@@ -275,7 +275,7 @@ function sync(write) {
       changes++; log("update issue", `#${issue.number} ${item.id} (${Object.keys(patch).join(", ")})`);
       if (write) send("PATCH", `${REPO}/issues/${issue.number}`, patch);
     }
-    if (!depsAvailable || item.blockedBy.length === 0) continue;
+    if (!depsAvailable) continue;
     const linked = blockedByOnGitHub(issue.number);
     if (linked === null) { depsAvailable = false; console.log("note  blocked-by links are not available on this repository; the issue text carries them"); continue; }
     for (const b of item.blockedBy) {
@@ -283,6 +283,14 @@ function sync(write) {
       if (!blocker || linked.includes(blocker.number)) continue;
       changes++; log("link", `#${issue.number} blocked by #${blocker.number}`);
       if (write) send("POST", `${REPO}/issues/${issue.number}/dependencies/blocked_by`, { issue_id: blocker.id });
+    }
+    // A blocker the manifest no longer names is unlinked, so GitHub never shows a stale one.
+    const wanted = item.blockedBy.map((b) => r.tracked.get(b)?.number);
+    for (const n of linked.filter((x) => !wanted.includes(x))) {
+      const stale = r.issues.find((i) => i.number === n);
+      if (!stale) continue;
+      changes++; log("unlink", `#${issue.number} is no longer blocked by #${n}`);
+      if (write) gh(["api", "-X", "DELETE", `${REPO}/issues/${issue.number}/dependencies/blocked_by/${stale.id}`]);
     }
   }
   console.log(changes === 0 ? "Nothing to change." : `${changes} change${changes === 1 ? "" : "s"}${write ? " made" : " pending. Run again with --write to make them"}.`);
@@ -341,7 +349,7 @@ function check() {
     const have = issue.labels.map((l) => l.name).filter((l) => managedLabels.has(l)).sort().join();
     if (have !== [...item.labels].sort().join()) bad(`${n} labels are {${have}}, expected {${[...item.labels].sort().join()}}`);
     if (unticked(issue.body) !== bodyOf(item, tasks, numberOf, r.repoUrl)) bad(`${n} text differs from items.json`);
-    if (!depsAvailable || item.blockedBy.length === 0) continue;
+    if (!depsAvailable) continue;
     const linked = blockedByOnGitHub(issue.number);
     if (linked === null) { depsAvailable = false; continue; }
     const want = item.blockedBy.map((b) => numberOf.get(b)).sort().join();
