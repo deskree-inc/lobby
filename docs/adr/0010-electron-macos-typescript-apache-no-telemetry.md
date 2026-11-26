@@ -1,6 +1,6 @@
 # 0010. Electron, macOS only, TypeScript, Apache-2.0, no telemetry, bring your own harness
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by 0017
 - **Date:** 2026-11-25
 - **Decided by:** the product owner (Electron; open source first with revenue possibly later; bring your own harness; no new programming language); writer's call on macOS-only testing, TypeScript throughout, Apache-2.0 and no telemetry
 - **Design section:** 2, 4
@@ -33,3 +33,7 @@ The design did not compare other desktop shells, licences or telemetry options. 
 ## Revisit when
 
 A revenue decision is made, Windows or Linux support is scheduled, or a vendor's terms change what bring-your-own-harness permits.
+
+## Amended by 0017
+
+Since 2026-11-26 the relay is written in Rust. Everything else in Lobby stays TypeScript: the Electron app, the toolkit, the command-line tool and the microapps themselves. The no-telemetry rule stands, and 0017 keeps it true by having Lobby contact a relay only when the person opens or joins a session.

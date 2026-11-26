@@ -1,7 +1,7 @@
 # Lobby: design
 
 - **Date:** 2026-11-25
-- **Status:** approved by the product owner on 2026-11-25, and amended on 2026-11-26 by decision records 0013 to 0016. What Lobby defends against is in `docs/security/threat-model.md`. The reasons behind each decision are recorded in `docs/adr/`.
+- **Status:** approved by the product owner on 2026-11-25, and amended on 2026-11-26 by decision records 0013 to 0017. What Lobby defends against is in `docs/security/threat-model.md`. The reasons behind each decision are recorded in `docs/adr/`.
 - **Scope of this document:** version 1 (v1), with the later versions listed so v1 does not block them
 
 How to read the attributions: everything in this document was decided by the product owner in conversation unless it carries the tag **[writer's call]**. A writer's call was made while writing this up and was never put to the product owner. Correct those freely.
@@ -28,14 +28,13 @@ The product is open source first. A public launch with revenue is a later decisi
 2. A person can add a microapp in each of the three ways above, and an agent given only the microapp guide can produce a working one.
 3. Microapps are harness-native in both directions: a microapp can ask the person's agent to do work, and the agent can call tools the microapp declares.
 4. A person can run one real meeting through the meeting microapp, with their own agent prompting them privately and offering to start their action items.
-5. People on different networks can share one microapp session through a relay that the person hosts themselves, with a direct connection between their machines whenever the network allows, so that a fast real-time game is playable.
+5. People on different networks can share one microapp session through a relay, which is the one the project runs or one they host themselves, with a direct connection between their machines whenever the network allows, so that a fast real-time game is playable.
 6. Documentation on how to create microapps ships with v1.
 
 ### Non-goals for v1
 
 - Replacing the harness's own coding window. Lobby sits beside it.
 - A hosted store or registry for microapps.
-- A relay run by the project for everyone. In v1 each person or team hosts their own (6.8).
 - Accounts or verified identity for participants.
 - The meeting microapp for several people (6.10).
 - Audio or video calling. The call stays in an existing call tool.
@@ -77,7 +76,7 @@ A team product, **Obysphere**, already provides a shared space where each person
 - **Licence:** Apache-2.0. The licence file is added when building starts.
 - **Repository:** this repository. Its remote already exists, which settles where the project is published.
 - **Before any public launch:** written confirmation from each harness vendor that running tasks through a subscription login from a third-party app is permitted (section 11).
-- **TypeScript throughout, no telemetry.** **[writer's call]**
+- **TypeScript throughout, except the relay, which is written in Rust** (the product owner, 2026-11-26; ADR 0017). **No telemetry.** **[writer's call]** on TypeScript and on no telemetry.
 
 ## 5. Approaches considered
 
@@ -101,7 +100,7 @@ The folder format was picked because being easy to add is the stated priority. T
 | Reuse Obysphere for identity, presence, channels and asking each other's agents | The security-sensitive half already exists and already enforces owner approval. It is store-and-forward and not real time, so it suits a meeting panel and not a game. The product owner chose to use nothing from Obysphere yet. |
 | Each microapp brings its own server | Possible through declared network domains, with no work in Lobby. Each author runs and pays for a server, and every microapp re-does joining and encryption. A hosted publish-and-subscribe service such as Pusher fits games poorly: its messages are capped at 10 KB [S20]. It stays available as an escape hatch. |
 
-The decision moved twice. Obysphere was first chosen for v1. The product owner then cut all sharing to keep the core small, then asked for a self-hosted relay in v1 so that a multiplayer microapp works from the start, and then for direct connections on top so that a fast action game is playable.
+The decision moved twice. Obysphere was first chosen for v1. The product owner then cut all sharing to keep the core small, then asked for a self-hosted relay in v1 so that a multiplayer microapp works from the start, and then for direct connections on top so that a fast action game is playable. On 2026-11-26 it moved once more: the project runs a main relay that Lobby uses by default, people can still host their own, and the relay is written in Rust (ADR 0017).
 
 ### 5.3 How Lobby reaches a harness
 
@@ -277,16 +276,16 @@ A microapp can open a **shared session** that other people join. This is in v1 s
 
 **The relay.** The product owner asked for a recommendation here, so every detail below is a **[writer's call]**.
 
-- It is one small server in this repository, written in TypeScript, speaking WebSockets, and packaged as a container.
-- **Why TypeScript:** the relay's work is forwarding small messages, which is waiting on the network and not computing, and that suits it. It also shares one language, one toolchain and the same message definitions with Lobby. A relay in Go or Rust would hold more connections per machine with less memory. That only matters if the project one day runs a relay for everyone.
-- **The messages between Lobby and the relay are written down as a specification.** The relay can then be rewritten in another language later without changing Lobby or any microapp.
-- **Capacity:** with direct connections, fast game traffic mostly bypasses the relay, which carries the setup messages and the fallback traffic. The target is 1,000 simultaneous connections on a small virtual machine, checked by a load test when the relay is built. The number is a target, not a measurement.
-- **It is self-hosted.** A person or team runs their own on a virtual machine or on any host that runs one long-lived container. The project runs no relay for everyone in v1.
+- It is one small server in this repository, written in Rust, speaking WebSockets, and packaged as a container.
+- **Why Rust:** the project runs the main relay, so one relay has to hold many connections, and the product owner chose Rust for that on 2026-11-26 (ADR 0017). The first version of this document chose TypeScript, to share one language, one toolchain and the same message definitions with Lobby.
+- **The messages between Lobby and the relay are written down as a specification.** Lobby and the relay are in different languages, so the specification is the contract between them, and both are tested against the same recorded messages.
+- **Capacity:** with direct connections, fast game traffic mostly bypasses the relay, which carries the setup messages and the fallback traffic. The target is 1,000 simultaneous connections on a small virtual machine, checked by a load test when the relay is built. The number is a target, not a measurement, and it was set for a self-hosted relay. The main relay's target is set when stage 4 is planned.
+- **The project runs a main relay, and anyone can run their own.** Lobby uses the main relay by default. A person or team can deploy their own on a virtual machine or on any host that runs one long-lived container, in their own cloud, and point Lobby at it in settings (the product owner, 2026-11-26; ADR 0017). Lobby contacts a relay only when the person opens or joins a session.
 - **It runs as a single process and keeps sessions in memory.** Hosts that run code as short-lived functions do not fit. Vercel Functions close a WebSocket when the function reaches its maximum duration [S21], which third-party reports put at about five minutes by default. Google Cloud Run closes one after at most 60 minutes [S22]. A plain virtual machine or a long-lived container has no such cap and is the recommended home.
 - **Lobby reconnects and rejoins on its own** when a connection drops, because every host drops connections sometimes.
-- **An access key** set by whoever runs the relay limits who can open sessions on it. A host enters the relay's address and key once in Lobby's settings. A participant needs only the invitation.
+- **Limits on use.** The main relay is open to anyone running Lobby, with no sign-in, and caps sessions, players and traffic per network address. A self-hosted relay can also set an access key, which a host enters with the relay's address once in Lobby's settings. A participant needs only the invitation.
 - **The relay cannot read a session.** Messages are encrypted between the participants with the key from the invitation. The encryption comes from an established library, not hand-written code.
-- **With no relay configured**, sessions are unavailable and everything else in Lobby works.
+- **With no relay reachable**, sessions are unavailable and everything else in Lobby works.
 - **Speed through the relay:** every message takes one extra hop. That is fine for a shared panel or a turn-based game, and too slow for a fast action game. Direct connections cover those.
 
 **Direct connections.** The product owner asked for these in v1 so that a fast action game works, where each player sees the others move. The details are a **[writer's call]**.
@@ -417,7 +416,6 @@ v1 works when all of these are true:
 
 ## 10. Later
 
-- A relay run by the project, so that nobody has to host one.
 - Accounts or verified identity for participants.
 - The meeting microapp for a whole team, with everyone's agents and a shared summary.
 - Reusing Obysphere for presence and for asking each other's agents (5.2).
@@ -434,7 +432,7 @@ v1 works when all of these are true:
 - **Vendors absorb the idea.** Their own desktop apps keep gaining features. The stop rule is the check on whether Lobby has a place.
 - **Subscription terms.** No vendor clearly permits in writing what Lobby does. For Claude Code, launching the unmodified program is closest to what the vendor's legal page describes, by inference and not by name [S6]. For Codex it is unstated, and the sanctioned route is the vendor's own sign-in programme [S8]. For Cursor the terms are silent and allow suspension at any time [S5]. Nothing here blocks a team's own use. The full terms of service were not read. Written confirmation is required before a public launch.
 - **Plan limits.** Agent tasks started from Lobby draw on the person's plan allowance [S7]. The cap and switch in 6.6 are the guard.
-- **Running a relay.** Whoever hosts one operates a small internet-facing service. The access key limits who can use it, and it cannot read sessions (6.8). With no accounts, anyone who obtains an invitation can join that session.
+- **Running a relay.** Whoever hosts one operates a small internet-facing service. The access key limits who can use it, and it cannot read sessions (6.8). With no accounts, anyone who obtains an invitation can join that session. The project runs the main relay, which is open to anyone running Lobby within its caps, so the project carries its cost, its uptime and its abuse, and sees the network addresses of the people who use it.
 - **Direct connections vary by network.** Some networks block them, and those players are slower. A direct connection also shows each side the other's network address (6.8). How smooth a fast game feels depends on the players' connections and on the game's own code.
 - **WebMCP is a moving draft** [S15]. Lobby pins a version and follows changes.
 - **The meeting transcript route is unproven** (experiment 1).

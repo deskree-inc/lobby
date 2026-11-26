@@ -39,17 +39,17 @@ Lobby opens the page in a sandbox and injects a small library, which is the micr
 
 **Nothing by default.** An imported microapp declares every permission it wants. You approve them when you add it, and each one has its own switch in settings that you can change at any time. Its agent tasks are read-only unless you allowed more, and the harness's own approval prompts still come to you. Other people's words, such as a meeting transcript or a message from another player, are treated as data and never as instructions to your agent.
 
-**Shared sessions need no accounts.** Whoever starts a session is its host, and their machine runs the microapp's `host.js`. A small relay only connects people, and you host it yourself on any machine that keeps one container running. An invitation link carries everything a guest needs, including the key that encrypts the session, which the relay never sees.
+**Shared sessions need no accounts.** Whoever starts a session is its host, and their machine runs the microapp's `host.js`. A small relay only connects people. The project runs a main one that Lobby uses by default, and you can deploy your own in your own cloud, on any machine that keeps one container running. An invitation link carries everything a guest needs, including the key that encrypts the session, which the relay never sees.
 
 ## What v1 is
 
-- macOS only, built with Electron and TypeScript. No telemetry.
+- macOS only, built with Electron and TypeScript. The relay is written in Rust. No telemetry.
 - The session glance, for Claude Code first, then Cursor, then Codex.
 - The microapp platform: the manifest, the toolkit, tools, permissions, a command-line tool with `create` and `check`, and a guide written so that an agent can follow it.
-- A self-hosted relay, shared sessions and direct connections.
+- A relay, shared sessions and direct connections. The project runs the main relay, and anyone can host their own.
 - Two example microapps: a meeting companion for one person, and a small real-time multiplayer game that an agent generates from the guide alone.
 
-Not in v1: a store or registry, accounts, a relay run by the project, audio or video calling, Windows and Linux, and running a microapp's local program.
+Not in v1: a store or registry, accounts, audio or video calling, Windows and Linux, and running a microapp's local program.
 
 ## Stages
 

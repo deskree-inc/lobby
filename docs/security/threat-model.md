@@ -41,7 +41,8 @@
 - **Anyone holding an invitation.** There are no accounts in v1, so the invitation is the only key to a session (0005).
 - **Plan allowance, up to the cap.** A microapp can spend allowance until it reaches its hourly cap or the person switches it off (0007).
 - **A command the person has allowed.** A direct command is not sandboxed. Once allowed, it can do anything the person's account can (0016).
-- **Metadata on the relay.** The relay cannot read a session, but its operator sees addresses, times and sizes (0005).
+- **Metadata on the relay.** The relay cannot read a session, but its operator sees addresses, times and sizes (0005). For the main relay that operator is the project (0017). A person who does not want that deploys their own.
+- **Abuse of the main relay, up to its caps.** It is open to anyone, and it cannot tell Lobby from another program speaking the same messages (0017).
 
 ## Rules that must hold
 
@@ -53,7 +54,7 @@ A reviewer looks for a way around each of these. They are the ones a mistake wou
 4. A permission request nobody answers is never treated as allowed.
 5. Prompt text, tool input and the person's email address are never written to disk, logged or sent to the window, except a task's own permission prompt, which is shown and not stored.
 6. Lobby changes a harness settings file only after the person agrees, shows exactly what it will add, and removes exactly that.
-7. Nothing leaves the machine except through the harness the person already uses, and a relay the person configured.
+7. Nothing leaves the machine except through the harness the person already uses, and a relay, which Lobby contacts only when the person opens or joins a session.
 8. A task Lobby starts gets nothing the person did not grant: not their own allow rules, hooks, instruction files or MCP servers.
 9. An imported microapp gets nothing by default, and every capability it has comes through the toolkit, was declared, was approved, and can be switched off in settings.
 10. Other people's words are data. They never start a task that can change files, and never start a command.
@@ -104,9 +105,11 @@ None of these has a plan yet. Each stage's plan must turn its rows into planned 
 | 31 | **B**'s words make the person's agent act | Such content is data in a read-only task; it never starts an acting task or a command | Designed, stages 3 to 5. Reduces prompt injection; does not end it | 0008 |
 | 32 | **B** sends the person a microapp through a session | Nothing runs until the person approves the import the normal way | Designed, stage 4 | 0005 |
 | 33 | **E** reads a session | Encrypted between participants with a key that travels only in the invitation | Designed, stage 4 | 0005 |
-| 34 | A stranger opens sessions on the person's relay | An access key set by whoever runs it | Designed, stage 4 | 0005 |
+| 34 | A stranger opens sessions on a relay someone hosts themselves | An access key set by whoever runs it | Designed, stage 4 | 0005, 0017 |
 | 35 | A direct connection shows a participant's network address | Lobby says so when a person joins; a setting keeps them on the relay only | Designed, stage 4. Unverified: experiment 5 | 0006 |
 | 36 | A meeting transcript carries instructions | Read as data in read-only tasks; action items start only when the person says so | Designed, stage 5 | 0008, 0012 |
+| 37 | Someone floods the main relay, which is open to anyone | Caps on sessions, players and traffic per network address | Designed, stage 4. The numbers are not set | 0017 |
+| 38 | Lobby contacts the project's relay without the person doing anything | It connects only when the person opens or joins a session | Designed, stage 4 | 0017 |
 
 ## Open items
 
@@ -119,6 +122,7 @@ Found while writing this document.
 5. **How a direct command is approved is not designed.** Every time, once per exact command, or by a list the person sets for that microapp. This is for the stage 3 plan, and it is the riskiest thing a microapp can do.
 6. **No signing, notarising or update channel.** The plan leaves packaging out. An unsigned app that edits harness settings is a hard thing to ask a stranger to trust.
 7. **No single "remove Lobby and everything it added" path.** Hooks are removed per harness from settings. The Lobby connector, data folder and saved snapshot are not covered.
+8. **Who operates the main relay is not decided:** where it runs, who has access to its logs, how long addresses are kept, and under what terms. The project sees the network address of everyone who uses it (0017).
 
 ## Keeping this current
 

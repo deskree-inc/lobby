@@ -599,7 +599,7 @@
       ],
       "title": "Plan stage 4: relay, shared sessions, direct connections and the proof game",
       "runBy": "Planner, then the product owner reviews",
-      "context": "Design section 8, stage 4. Planned from experiment 5: if direct connections fail, v1 ships on the relay alone and they move to the later list.",
+      "context": "Design section 8, stage 4. Planned from experiment 5: if direct connections fail, v1 ships on the relay alone and they move to the later list. The plan must cover what the product owner decided on 2026-11-26 (ADR 0017): the relay is written in Rust; the project runs a main relay that Lobby uses by default; anyone can deploy their own in their own cloud; and the main relay is open to anyone running Lobby, with caps per network address. Still to settle in the plan: the caps and the capacity target, with a load test, and who operates the main relay and under what terms.",
       "blockedBy": [
         "T6",
         "T4"
