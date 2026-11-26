@@ -68,6 +68,7 @@ Stages 3 to 5 are planned once the experiments they depend on have results.
 | Document | What it holds |
 |---|---|
 | [Design](docs/superpowers/specs/2026-11-25-lobby-design.md) | What v1 is, what it is not, and how success is judged |
+| [Architecture](docs/architecture.md) | The parts, where they run, how they talk, who owns what, and what is not settled |
 | [Plan for stages 1 and 2](docs/superpowers/plans/2026-11-25-lobby-stage-1-2.md) | The tasks, with their files, interfaces and tests |
 | [Decision records](docs/adr/README.md) | Why each load-bearing choice was made, and what was turned down |
 | [Threat model](docs/security/threat-model.md) | What Lobby protects, against whom, and what it does not defend |
