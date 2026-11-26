@@ -4,6 +4,7 @@
 //   node scripts/tracking/track.mjs sync           print what would change, change nothing
 //   node scripts/tracking/track.mjs sync --write   create and update labels, milestones, issues
 //   node scripts/tracking/track.mjs check          compare GitHub with the plan and the manifest
+//                                                  (--ref <branch> reads headings from that branch, not main)
 //   node scripts/tracking/track.mjs status         progress per milestone and what is ready
 //
 // The plan file owns the steps. items.json owns milestone, labels, blockers and
@@ -321,8 +322,10 @@ function check() {
   }
 
   // 5. Every plan link lands on a heading GitHub actually rendered.
-  const html = ghText(["api", `${REPO}/contents/${manifest.plan}?ref=main`, "-H", "Accept: application/vnd.github.html"]);
-  for (const t of tasks) if (!html.includes(`#${anchor(t.heading)}"`)) bad(`no rendered heading on main for the link to "${t.heading}"`);
+  const refAt = process.argv.indexOf("--ref");
+  const ref = refAt > 0 ? process.argv[refAt + 1] : "main";
+  const html = ghText(["api", `${REPO}/contents/${manifest.plan}?ref=${ref}`, "-H", "Accept: application/vnd.github.html"]);
+  for (const t of tasks) if (!html.includes(`#${anchor(t.heading)}"`)) bad(`no rendered heading on ${ref} for the link to "${t.heading}"`);
 
   // 6. Every item has exactly one issue that matches the manifest.
   const numberOf = new Map([...r.tracked].map(([id, issue]) => [id, issue.number]));

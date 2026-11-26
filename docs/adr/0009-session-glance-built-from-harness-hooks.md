@@ -1,6 +1,6 @@
 # 0009. The session glance is built from harness hooks and is view-only for outside sessions
 
-- **Status:** Proposed (experiment 3)
+- **Status:** Proposed (experiment 3), amended by 0013 and 0015
 - **Date:** 2026-11-25
 - **Decided by:** the product owner (a default session glance as the one built-in microapp); writer's call on privileges, view-only, and leaving Cursor out in v1
 - **Design section:** 6.1, 6.2, 7 (experiment 3)
@@ -33,8 +33,17 @@ The reason to open Lobby is to see which agent sessions need the person, includi
 
 - Editing a person's real harness settings is a sensitive step: Lobby needs a once-per-harness approval, a clean removal, and tests against the real settings structure.
 - **Not verified:** whether Claude Code's desktop app fires the same permission and idle hooks as the terminal (experiment 3). **If it fails,** the glance covers terminal sessions only and the product owner is told, because the stop rule tests the glance.
-- Privileged built-in code is an interface with one user. Whether it should stay in the shell instead of being modelled as a microapp is an open question (recommended: keep it in the shell).
+- **Settled by 0015:** privileged built-in code would be an interface with one user, so the glance stays in the shell and is not a microapp.
 
 ## Revisit when
 
 Experiment 3 passes or fails; Cursor ships an approval event; or answering approvals from the glance is wanted.
+
+## Amended by 0013 and 0015
+
+Two parts of the decision above are no longer current. Since 2026-11-26:
+
+- The glance is part of the shell, not a built-in microapp with privileges (0015).
+- The glance covers Claude Code first, then Cursor in a limited form (running or finished only), then Codex (0013). Cursor's hooks are wired up in v1.
+
+The rest stands: the glance is built from harness hooks, Lobby asks once per harness and can remove its hooks cleanly, and it is view-only for sessions started outside Lobby.

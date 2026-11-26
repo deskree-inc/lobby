@@ -1,7 +1,7 @@
 # Lobby: design
 
 - **Date:** 2026-11-25
-- **Status:** approved by the product owner on 2026-11-25. The reasons behind each decision are recorded in `docs/adr/`.
+- **Status:** approved by the product owner on 2026-11-25, and amended on 2026-11-26 by decision records 0013 to 0015. The reasons behind each decision are recorded in `docs/adr/`.
 - **Scope of this document:** version 1 (v1), with the later versions listed so v1 does not block them
 
 How to read the attributions: everything in this document was decided by the product owner in conversation unless it carries the tag **[writer's call]**. A writer's call was made while writing this up and was never put to the product owner. Correct those freely.
@@ -46,7 +46,7 @@ The product is open source first. A public launch with revenue is a later decisi
 - Any new programming language.
 - Running a microapp's local program (6.3). **[writer's call]**
 - Answering an approval from the session glance for a session started outside Lobby (6.2). **[writer's call]**
-- Cursor sessions in the session glance (6.2). **[writer's call]**
+- A "waiting for approval" state for Cursor sessions, which Cursor's hooks do not report (6.2).
 
 ### Anti-goals
 
@@ -132,16 +132,16 @@ The exact look is not decided. Mockups come before the shell is built.
 
 ### 6.2 The session glance
 
-The session glance is the one microapp Lobby ships with. It shows the person's agent sessions and which of them are running, waiting for approval, idle or finished.
+The session glance is part of Lobby's shell. It shows the person's agent sessions and which of them are running, waiting for approval, idle or finished.
 
-- It is a **built-in microapp with privileges** an imported microapp can never have. **[writer's call]**
+- It is **part of the shell, not a microapp**, so the microapp platform has no privileged path (the product owner, 2026-11-26; ADR 0015).
 - Lobby asks permission **once per harness** to add its own hook to that harness's settings. The status view is built from the events those hooks send. Lobby must be able to remove its hooks cleanly.
 - A harness with no approval event shows only "running" or "stopped".
 - Every agent task a microapp starts also appears here (6.6).
 - For sessions started outside Lobby, the glance is **view-only** in v1. It shows that a session needs the person and lets them jump to it. Answering an approval from inside Lobby for such a session is not built in v1. **[writer's call]**
-- The glance is built for Claude Code and Codex in v1. Cursor's hooks are not wired up in v1. **[writer's call]**
+- The glance is built for Claude Code first, then Cursor, then Codex (the product owner, 2026-11-26; ADR 0013). A Cursor session shows only as running or finished, because Cursor's hooks have no approval event.
 
-The session glance is the only microapp built into Lobby. The meeting microapp and the proof microapp are **ordinary microapps with no privileges**. They live in this repository as examples and are added the same way as any other. **[writer's call]**
+No microapp is built into Lobby with privileges. The meeting microapp and the proof microapp are **ordinary microapps with no privileges**. They live in this repository as examples and are added the same way as any other. **[writer's call]**
 
 What the lookups found, per harness:
 
@@ -174,7 +174,7 @@ The manifest declares the following. Exact field names are left to the builder.
 
 - Name, identifier, version and icon.
 - What the microapp asks for: agent access and in which mode (6.6), which folders, which network domains, whether it uses shared sessions (6.8), and whether it has a local program.
-- The names and descriptions of the tools it offers (6.5).
+- The names, descriptions and input schemas of the tools it offers (6.5).
 - The tools of other microapps it wants to use (6.5).
 
 **Three ways to add a microapp:**
@@ -209,7 +209,7 @@ Tools are the single interface between a microapp and everything outside it.
 
 - **A microapp declares tools in its page the WebMCP way**: a call that registers a tool with a name, a description, an input schema and a function to run [S15].
 - **Lobby supplies that call itself**, at a pinned version of the draft. It does not rely on the web engine's own implementation. Reasons: the feature is in a trial and not on by default, its entry point was renamed during 2026, Electron's documentation says nothing about it, and the engine's version refuses to run tools in a fully sandboxed frame [S15] [S16].
-- **The manifest also lists each tool's name and description.** This covers what the draft standard lacks: approval at import, and tools an agent can see while the microapp is closed [S16].
+- **The manifest lists each tool's name, description and input schema, and owns them.** The page supplies only the function to run. A tool the page registers that the manifest does not list is refused, and where the two differ the manifest's definition is used (the product owner, 2026-11-26; ADR 0014). This also covers what the draft standard lacks: approval at import, and tools an agent can see while the microapp is closed [S16].
 - **The person's agent can call those tools** from tasks Lobby starts, and from sessions the person runs in the harness's own app, through one Lobby connector.
 - **Another microapp can call them** only if its manifest declares that use and the person approved it.
 
@@ -249,16 +249,18 @@ Vendor-only features are not exposed to microapps in v1. They can come later as 
 
 | Harness | Route | v1 status |
 |---|---|---|
-| Claude Code | Launch the unmodified program on the person's machine | Tested |
-| Codex | Agent Client Protocol | Tested |
-| Cursor | Agent Client Protocol, which its documentation says is intended for custom clients [S5] | Should work, untested |
+| Claude Code | Launch the unmodified program on the person's machine | Tested first |
+| Cursor | Agent Client Protocol, which its documentation says is intended for custom clients [S5] | Tested second |
+| Codex | Agent Client Protocol | Added last, once it is installed |
+
+The order is the product owner's, set on 2026-11-26 (ADR 0013). It replaces the first version of this table, in which Codex was tested and Cursor was not.
 
 Lobby never sees or stores a login or token. It only starts the vendor's program and exchanges messages with it.
 
 Details: **[writer's call]**
 
 - **Claude Code connector:** Lobby starts the installed, unmodified `claude` program without its interactive screen, passes the task, the working folder and any granted folders, reads the streamed output, and routes permission requests to the person. Starting this program in a restricted mode with allow and deny lists and granted folders, in which it never asks, is a pattern already seen working in another tool. So the launching is proven and the routing of permission requests is not (experiment 4). The exact options are the builder's to take from the current Claude Code documentation.
-- **Protocol connector:** one connector speaks the Agent Client Protocol. Codex uses it and is tested. Cursor is an entry in that connector's configuration with no Cursor-specific work in v1.
+- **Protocol connector:** one connector speaks the Agent Client Protocol. Cursor uses it and is tested. Codex is a further entry in that connector's configuration, added last.
 
 ### 6.8 Shared sessions and the relay
 
@@ -378,6 +380,8 @@ Five facts are unverified and each can change the design. They are checked befor
 | 4 | Can a permission request from an unmodified `claude` program that Lobby launched be shown in Lobby and wait for the person's answer? | An edit request reaches Lobby, waits, and follows the person's answer | On that harness, tasks run with a fixed allow-list and everything else denied, and microapps cannot start acting tasks |
 | 5 | Does a direct connection open between two Lobby apps on different home networks, from the place where `host.js` runs, and does a blocked network fall back to the relay? | Messages flow directly between two home networks, a blocked network stays on the relay, and the delay of both paths is measured | v1 ships on the relay alone, direct connections move to the later list, and the product owner is told, because the fast game depends on them |
 
+A sixth experiment was added on 2026-11-26, when Cursor became the second tested harness: which Cursor hook events are safe to listen to, and whether a protocol-mode task runs on the person's existing login (plan Task 5b). If its hooks half fails, Cursor stays out of the glance.
+
 The relay itself needs no experiment. Forwarding messages over WebSockets is well understood, and its delay is measured while it is built.
 
 What counts as "still useful" in experiment 1 is the product owner's judgement, given the measured delay. **[writer's call]**
@@ -389,7 +393,7 @@ Experiment 1 needs an account the builder may not have: a Claude plan with the m
 **[writer's call]** on the order. Each stage is usable on its own.
 
 1. **Experiments** (section 7).
-2. **Shell, first connector, session glance.** Lobby opens, reaches Claude Code, and shows sessions that need the person. Then the protocol connector with Codex, and the glance for Codex.
+2. **Shell, first connector, session glance.** Lobby opens, reaches Claude Code, and shows sessions that need the person. Then the protocol connector and the glance for Cursor, and last for Codex.
 3. **Microapp platform.** Manifest, sandboxed page, injected library, tools, the Lobby connector, trust, the three ways to add, the command-line tool and the guide. It is proven with the template microapp that `create` produces, which declares one tool and runs one agent task.
 4. **Relay, shared sessions, direct connections and the proof microapp.** The relay server and its container, session calls in the library, running `host.js`, invitations, direct connections with the relay as fallback, and the generated real-time game.
 5. **The meeting microapp**, for one person.
@@ -416,7 +420,7 @@ v1 works when all of these are true:
 - Reusing Obysphere for presence and for asking each other's agents (5.2).
 - Exporting a microapp as an MCP App.
 - Running a microapp's local program, built when the first microapp needs one.
-- Answering approvals from the session glance, and Cursor sessions in it.
+- Answering approvals from the session glance.
 - Windows and Linux.
 - Vendor-only harness features as optional extras.
 - Agents speaking in a call.

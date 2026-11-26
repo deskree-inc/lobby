@@ -6,6 +6,7 @@ One file per load-bearing decision in Lobby's design. The design document (`docs
 
 - **Accepted**: decided, and nothing unverified holds it up.
 - **Proposed**: approved in the design, but it rests on a fact an experiment has not yet checked (design section 7). It becomes Accepted when the experiment passes, and is superseded by a new record when it fails.
+- **Amended by NNNN**: still in force, with one part changed by a later record. The old record says which part at its end.
 - **Superseded by NNNN**: replaced. The old record stays as history. Never edit a decision away; write a new record.
 
 ## "Decided by"
@@ -17,24 +18,27 @@ Each record says whether the product owner made the decision in conversation, or
 | # | Decision | Status |
 |---|---|---|
 | [0001](0001-microapp-is-a-folder-with-a-web-page.md) | A microapp is a folder with a manifest and an ordinary web page | Accepted |
-| [0002](0002-one-connector-per-harness.md) | One small connector per harness behind a common interface | Accepted |
+| [0002](0002-one-connector-per-harness.md) | One small connector per harness behind a common interface | Accepted, amended by 0013 |
 | [0003](0003-claude-code-by-launching-the-unmodified-program.md) | Reach Claude Code by launching the unmodified program | Proposed (experiment 4) |
-| [0004](0004-tools-declared-the-webmcp-way.md) | Microapp tools are declared the WebMCP way, with a Lobby-supplied shim | Proposed (experiment 2) |
+| [0004](0004-tools-declared-the-webmcp-way.md) | Microapp tools are declared the WebMCP way, with a Lobby-supplied shim | Proposed (experiment 2), amended by 0014 |
 | [0005](0005-self-hosted-relay-for-shared-sessions.md) | Shared sessions go through a self-hosted TypeScript relay | Accepted |
 | [0006](0006-direct-connections-on-top-of-the-relay.md) | Direct peer-to-peer connections on top of the relay | Proposed (experiment 5) |
 | [0007](0007-imported-microapps-get-nothing-by-default.md) | Imported microapps get nothing by default | Accepted |
 | [0008](0008-other-peoples-words-are-data.md) | Other people's words are data, never instructions | Accepted |
-| [0009](0009-session-glance-built-from-harness-hooks.md) | The session glance is built from harness hooks and is view-only for outside sessions | Proposed (experiment 3) |
+| [0009](0009-session-glance-built-from-harness-hooks.md) | The session glance is built from harness hooks and is view-only for outside sessions | Proposed (experiment 3), amended by 0013 and 0015 |
 | [0010](0010-electron-macos-typescript-apache-no-telemetry.md) | Electron, macOS only, TypeScript, Apache-2.0, no telemetry, bring your own harness | Accepted |
 | [0011](0011-use-nothing-from-obysphere-in-v1.md) | Use nothing from Obysphere in v1 | Accepted |
 | [0012](0012-meeting-microapp-is-solo-in-v1.md) | The meeting microapp serves one person in v1 and reads Claude's meeting transcript | Proposed (experiment 1) |
+| [0013](0013-test-order-claude-code-cursor-codex.md) | The harness test order is Claude Code, then Cursor, then Codex | Accepted |
+| [0014](0014-the-manifest-owns-a-tools-definition.md) | The manifest owns a tool's definition | Accepted |
+| [0015](0015-the-session-glance-stays-in-the-shell.md) | The session glance stays in the shell | Accepted |
 
 ## Template
 
 ```markdown
 # NNNN. Title
 
-- **Status:** Accepted | Proposed (experiment N) | Superseded by NNNN
+- **Status:** Accepted | Proposed (experiment N) | Amended by NNNN | Superseded by NNNN
 - **Date:** YYYY-MM-DD
 - **Decided by:** the product owner | writer's call
 - **Design section:** n.n

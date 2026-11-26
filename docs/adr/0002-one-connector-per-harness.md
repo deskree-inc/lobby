@@ -1,6 +1,6 @@
 # 0002. One small connector per harness behind a common interface
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by 0013
 - **Date:** 2026-11-25
 - **Decided by:** the product owner (agnostic across harnesses); writer's call on the v1 test matrix and Cursor being untested
 - **Design section:** 5.3, 6.7
@@ -44,3 +44,7 @@ Lobby never sees or stores a login or token. It only starts the vendor's program
 ## Revisit when
 
 A harness adds a route that makes a shared protocol safe for all three, or when Cursor needs more than a configuration entry.
+
+## Amended by 0013
+
+The table above is no longer current. Since 2026-11-26 the test order is Claude Code, then Cursor, then Codex: Cursor is the second tested harness and Codex is added last. The decision itself, one connector per harness behind a common interface, stands.

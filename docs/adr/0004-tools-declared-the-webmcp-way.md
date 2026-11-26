@@ -1,6 +1,6 @@
 # 0004. Microapp tools are declared the WebMCP way, with a Lobby-supplied shim
 
-- **Status:** Proposed (experiment 2)
+- **Status:** Proposed (experiment 2), amended by 0014
 - **Date:** 2026-11-25
 - **Decided by:** the product owner (tools reachable by the person's agent, WebMCP as the rule); writer's calls on the shim, the manifest listing and the details below
 - **Design section:** 6.5, 7 (experiment 2), 11
@@ -28,9 +28,9 @@ The design did not weigh a hand-made tool format; the product owner asked for We
 ## Consequences
 
 - When the draft changes Lobby has to follow it. That cost is accepted.
-- **Open gap, not decided:** a tool is described both in the manifest and at run time, with no rule for a mismatch. The recommended rule is that the manifest owns the name, description and schema, the page supplies only the function, and unlisted tools are refused. Settle it before the platform stage and record it here.
+- **Settled by 0014:** a tool is described both in the manifest and at run time. The manifest owns the name, description and input schema, the page supplies only the function, and a tool the manifest does not list is refused.
 - **If experiment 2 fails:** loosen how the page is isolated, within the rules of 0007; if those rules cannot hold, bring it to the product owner.
 
 ## Revisit when
 
-Experiment 2 passes (move to Accepted); the WebMCP draft stabilises or ships in the engine Lobby uses; or the manifest-versus-page rule is decided.
+Experiment 2 passes (move to Accepted), or the WebMCP draft stabilises or ships in the engine Lobby uses.
