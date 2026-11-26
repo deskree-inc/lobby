@@ -241,6 +241,7 @@
         "`docs/experiments/RESULTS.md` has one row per experiment: result, the fallback that now applies, and the design sections affected",
         "`grep -rn \"$HOME\" apps/lobby/test/fixtures` prints nothing",
         "The connector contract is chosen from the fresh-versus-resumed numbers, and the numbers and the choice are written down",
+        "The threat model's Unverified rows are updated for every experiment that has a result",
         "The product owner has the report, and any change the results force on stage 2 is applied to the plan"
       ]
     },
@@ -257,6 +258,7 @@
       ],
       "doneWhen": [
         "`pnpm --filter lobby e2e` passes: the window opens with the \"Needs you\" and \"Microapps\" regions",
+        "The window refuses every web permission request: a page asking for the microphone is rejected with no system prompt",
         "`pnpm --filter lobby typecheck` passes",
         "The shared types and channel names exist, and any corrected version pin is in the plan header"
       ]
@@ -364,6 +366,8 @@
         "The contract suite passes against the Claude Code connector with the fake program",
         "Broker, endpoint and program-lookup tests pass, including the unanswered-request cases",
         "Every launch includes `CLAUDE_ISOLATION_FLAGS`, asserted on the recorded arguments",
+        "The permission address is passed in a file only the person can read and never appears in the child's arguments",
+        "A permission ask's summary carries the file path for an edit and the command line for a command",
         "An opt-in live test exists behind `LOBBY_LIVE=1`"
       ]
     },
@@ -445,6 +449,7 @@
       ],
       "doneWhen": [
         "`pnpm --filter lobby typecheck`, `test` and `e2e` all pass, and `git grep -n \"$HOME\"` prints nothing",
+        "A reviewer who did not write the code has checked every Planned row of the threat model against its test and looked for a way around each rule, before any hook goes into a real settings file",
         "A terminal session and a desktop-app session each show under \"Needs you\" within two seconds of a permission prompt and clear when answered (product owner)",
         "With Lobby quit, sessions still run normally with no visible error",
         "One acting task is allowed and one denied from the task panel",
@@ -573,7 +578,7 @@
       ],
       "title": "Plan stage 3: the microapp platform",
       "runBy": "Planner, then the product owner reviews",
-      "context": "Design section 8, stage 3. Planned from the results gate and from experiment 2, which says how a microapp's page is isolated and how the tool call is supplied.",
+      "context": "Design section 8, stage 3. Planned from the results gate and from experiment 2, which says how a microapp's page is isolated and how the tool call is supplied. The plan must cover what the product owner decided on 2026-11-26: a permissions page per microapp where each permission has its own switch (ADR 0016); commands through the agent and directly, each its own permission, including how a direct command is approved (ADR 0016); the camera and microphone as declared permissions, refused by default; and the manifest owning a tool's definition (ADR 0014).",
       "blockedBy": [
         "T6",
         "T3",
@@ -582,6 +587,7 @@
       ],
       "doneWhen": [
         "A plan file for stage 3 exists under `docs/superpowers/plans/` and the product owner has reviewed it",
+        "The plan turns this stage's Designed rows in the threat model into planned tests, and has a security review step of its own",
         "Its tasks are added to `scripts/tracking/items.json` and synced to this milestone"
       ]
     },
@@ -600,6 +606,7 @@
       ],
       "doneWhen": [
         "A plan file for stage 4 exists under `docs/superpowers/plans/` and the product owner has reviewed it",
+        "The plan turns this stage's Designed rows in the threat model into planned tests, and has a security review step of its own",
         "Its tasks are added to `scripts/tracking/items.json` and synced to this milestone"
       ]
     },
@@ -618,6 +625,7 @@
       ],
       "doneWhen": [
         "A plan file for stage 5 exists under `docs/superpowers/plans/` and the product owner has reviewed it",
+        "The plan turns this stage's Designed rows in the threat model into planned tests, and has a security review step of its own",
         "Its tasks are added to `scripts/tracking/items.json` and synced to this milestone"
       ]
     },

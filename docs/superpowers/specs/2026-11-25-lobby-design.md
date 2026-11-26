@@ -1,7 +1,7 @@
 # Lobby: design
 
 - **Date:** 2026-11-25
-- **Status:** approved by the product owner on 2026-11-25, and amended on 2026-11-26 by decision records 0013 to 0015. The reasons behind each decision are recorded in `docs/adr/`.
+- **Status:** approved by the product owner on 2026-11-25, and amended on 2026-11-26 by decision records 0013 to 0016. What Lobby defends against is in `docs/security/threat-model.md`. The reasons behind each decision are recorded in `docs/adr/`.
 - **Scope of this document:** version 1 (v1), with the later versions listed so v1 does not block them
 
 How to read the attributions: everything in this document was decided by the product owner in conversation unless it carries the tag **[writer's call]**. A writer's call was made while writing this up and was never put to the product owner. Correct those freely.
@@ -173,7 +173,7 @@ my-microapp/
 The manifest declares the following. Exact field names are left to the builder.
 
 - Name, identifier, version and icon.
-- What the microapp asks for: agent access and in which mode (6.6), which folders, which network domains, whether it uses shared sessions (6.8), and whether it has a local program.
+- What the microapp asks for: agent access and in which mode (6.6), which folders, which network domains, whether it uses shared sessions (6.8), whether it runs commands directly, whether it uses the camera or microphone, and whether it has a local program.
 - The names, descriptions and input schemas of the tools it offers (6.5).
 - The tools of other microapps it wants to use (6.5).
 
@@ -197,7 +197,8 @@ Lobby injects a small library into each microapp's page. This library is the mic
 - read and save the microapp's own state;
 - create, join and use a shared session, if declared and approved, sending each message either reliably or fast (6.8);
 - declare tools (6.5);
-- call another microapp's tools, if declared and approved (6.5).
+- call another microapp's tools, if declared and approved (6.5);
+- run a command on the person's machine, if declared, approved and switched on (6.6).
 
 Talking to the microapp's own local program is added to this list when local programs are built (6.3).
 
@@ -227,6 +228,8 @@ When the draft changes, Lobby has to follow it. That cost is accepted.
 An imported microapp gets nothing by default.
 
 - It declares what it wants in the manifest. The person approves that at import.
+- **Every capability is a permission with its own switch.** Each installed microapp has a page in settings listing every permission it holds, and the person can switch any of them off or on at any time (the product owner, 2026-11-26; ADR 0016).
+- **Commands can run in two ways, each its own permission:** through the person's agent, where the harness's own prompt still appears, and directly through the toolkit, where Lobby asks the person itself. Both are off by default. A direct command is not sandboxed, so importing a microapp that declares it shows the strongest warning. How each direct command is approved is settled when stage 3 is planned.
 - Its page runs sandboxed, with network access only to the domains it declared.
 - Its agent tasks run in the microapp's own empty folder unless the person grants a repository or folder.
 - Its agent tasks are **read-only by default**. A microapp that wants tasks that can change files or run commands must declare that in the manifest, and the person approves it at import. **[writer's call]**

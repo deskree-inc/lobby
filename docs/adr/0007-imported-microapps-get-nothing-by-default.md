@@ -1,6 +1,6 @@
 # 0007. Imported microapps get nothing by default
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by 0016
 - **Date:** 2026-11-25
 - **Decided by:** writer's call, on the product owner's anti-goals (an imported microapp must not prompt a person's agent in their code without approval; no unseen use of the plan allowance)
 - **Design section:** 2 (anti-goals), 6.6
@@ -34,3 +34,7 @@ The design did not compare alternatives; the rules follow from the anti-goals. T
 ## Revisit when
 
 A signed or reviewed microapp channel exists, or the sandbox is shown to be too tight or too loose in use.
+
+## Amended by 0016
+
+Approval is no longer only at import. Since 2026-11-26 each microapp has a page in settings where every permission it holds has its own switch, changeable at any time, and running commands directly is a permission of its own beside acting agent tasks. The rest stands: an imported microapp gets nothing by default, and import approval never replaces the harness's own permission requests.
