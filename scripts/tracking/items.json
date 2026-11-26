@@ -1,0 +1,326 @@
+{
+  "plan": "docs/superpowers/plans/2026-11-25-lobby-stage-1-2.md",
+  "spec": "docs/superpowers/specs/2026-11-25-lobby-design.md",
+  "labels": [
+    { "name": "experiment", "color": "5319e7", "description": "Throwaway experiment that ends in a written result" },
+    { "name": "build", "color": "0e8a16", "description": "Builds part of the app, test first" },
+    { "name": "planning", "color": "1d76db", "description": "Plans a later stage" },
+    { "name": "decision", "color": "fbca04", "description": "A choice the product owner has to make" },
+    { "name": "needs-owner", "color": "d93f0b", "description": "Needs the product owner's hands, go-ahead or approval" },
+    { "name": "touches-real-config", "color": "b60205", "description": "Edits a real harness settings file, with backup and verified restore" }
+  ],
+  "milestones": [
+    { "key": "s1", "title": "Stage 1: Experiments", "description": "Five throwaway experiments, each ending in a written result. Exit: docs/experiments/RESULTS.md records the gate decision (plan Task 6). Experiments 1 and 5 need the product owner's own runs and may close after the gate; they inform stages 3 to 5." },
+    { "key": "s2", "title": "Stage 2: Shell, connectors, session glance", "description": "Lobby opens, shows which agent sessions need the person, and runs one agent task through Claude Code and a second harness with permission requests answered inside Lobby. Exit: the whole-stage check on the real machine (plan Task 16), which is day one of the two-week stop rule." },
+    { "key": "s3", "title": "Stage 3: Microapp platform", "description": "Manifest, sandboxed page, injected library, tools, the Lobby connector, trust, the three ways to add, the command-line tool and the guide. Not planned yet: it is planned after the results gate." },
+    { "key": "s4", "title": "Stage 4: Relay, shared sessions, proof game", "description": "The relay and its container, session calls, host.js, invitations, direct connections with the relay as fallback, and the generated real-time game. Not planned yet." },
+    { "key": "s5", "title": "Stage 5: Meeting microapp", "description": "The meeting microapp for one person. Not planned yet." },
+    { "key": "v1", "title": "v1 success", "description": "The success conditions and the stop rule from design section 9." }
+  ],
+  "items": [
+    {
+      "id": "T0", "task": "0", "milestone": "s1", "labels": ["build"],
+      "runBy": "Executor",
+      "blockedBy": [],
+      "doneWhen": [
+        "Branch `stage-1-2` is level with `main` and holds `LICENSE` (the unmodified Apache-2.0 text), a private root `package.json` with `\"packageManager\": \"pnpm@10.10.0\"`, `pnpm-workspace.yaml` and `.gitignore`",
+        "The groundwork is committed"
+      ]
+    },
+    {
+      "id": "T1", "task": "1", "milestone": "s1", "labels": ["experiment"],
+      "runBy": "Executor. Spends a few small `claude` runs.",
+      "blockedBy": ["T0"], "settles": "0003",
+      "doneWhen": [
+        "`docs/experiments/04-permission-routing.md` starts with `Result: PASS` or `Result: FAIL`",
+        "It names the accepted reply shapes, the longest wait tolerated, and the `Host` and `Origin` headers seen",
+        "It has an `Isolation flags` heading naming the flag set that keeps the login and stops the person's own rules, hooks and instruction files from applying, or records `FAIL` for isolation",
+        "It records time and cost for a fresh and a resumed follow-up",
+        "Five scrubbed fixtures are committed under `apps/lobby/test/fixtures/claude-code/`"
+      ]
+    },
+    {
+      "id": "T2", "task": "2", "milestone": "s1", "labels": ["experiment", "needs-owner", "touches-real-config"],
+      "runBy": "Executor builds the kit and runs the cost check. The product owner runs both halves, about ten minutes.",
+      "realConfig": "The desktop half edits `~/.claude/settings.json` temporarily. It needs the product owner's go-ahead in chat first, a backup, a restore, and an empty `diff` between the restored file and the backup.",
+      "blockedBy": ["T0"], "settles": "0009",
+      "doneWhen": [
+        "Kit and cost check committed (executor)",
+        "Terminal half run and recorded (product owner)",
+        "Desktop half run after a go-ahead, the real settings restored, and `diff` against the backup prints nothing (product owner)",
+        "`docs/experiments/03-hooks.md` starts with `Result: PASS` or `Result: FAIL` and holds the measured answers: events per surface, the effect of an empty reply, delay and visibility with the listener down, cost of each kind of hook, matcher behaviour, and the first event after an approval",
+        "One scrubbed fixture per event received, plus `settings-with-hooks.json` holding no path and no command text"
+      ]
+    },
+    {
+      "id": "T2b", "task": "2b", "milestone": "s1", "labels": ["experiment", "needs-owner", "touches-real-config"],
+      "runBy": "Executor installs and removes. The product owner works normally for one day in between.",
+      "realConfig": "Capture hooks stay in `~/.claude/settings.json` for one working day. It needs the product owner's go-ahead in chat first, a backup, a restore, and an empty `diff` between the restored file and the backup.",
+      "note": "This does not block the results gate or stage 2. The replay test in Task 9 is added when the capture is in.",
+      "blockedBy": ["T2"],
+      "doneWhen": [
+        "Go-ahead given in chat, backup taken, capture hooks merged in",
+        "After one working day the backup is restored and `diff` prints nothing",
+        "`day.ndjson` has more than 200 lines and no key outside `event`, `session`, `at`, `tool`, `notification`, `source`, `reason`, `subagent`",
+        "The fixture is committed"
+      ]
+    },
+    {
+      "id": "T3", "task": "3", "milestone": "s1", "labels": ["experiment"],
+      "runBy": "Executor",
+      "blockedBy": ["T0"], "settles": "0004",
+      "doneWhen": [
+        "Both isolation variants (`view` and `frame`) are run and recorded",
+        "`docs/experiments/02-sandboxed-tools.md` starts with `Result: PASS` or `Result: FAIL` and names the variant stage 3 should use and the exact way the call was supplied"
+      ]
+    },
+    {
+      "id": "T4", "task": "4", "milestone": "s1", "labels": ["experiment", "needs-owner"],
+      "runBy": "Executor builds the kit. The product owner runs it with a second network.",
+      "note": "The plan's task ends when the kit is committed. This issue stays open until the experiment has a result, because stage 4 is planned from it.",
+      "blockedBy": ["T0"], "settles": "0006",
+      "doneWhen": [
+        "Kit committed, and on one machine the direct path opens, `--block-direct` falls back, and numbers print (executor)",
+        "Run across two home networks, and once more with `--block-direct` (product owner)",
+        "`docs/experiments/05-direct.md` holds the median and 95th percentile of each path, where `RTCPeerConnection` exists, and `Result: PASS` or `Result: FAIL`"
+      ]
+    },
+    {
+      "id": "T5", "task": "5", "milestone": "s1", "labels": ["experiment", "needs-owner"],
+      "runBy": "Executor builds the kit. The product owner runs it during a live call. Spends `claude` runs.",
+      "note": "The plan's task ends when the kit is committed. This issue stays open until the experiment has a result, because stage 5 is planned from it.",
+      "blockedBy": ["T0"], "settles": "0012",
+      "doneWhen": [
+        "Kit committed (executor)",
+        "Probe and follow run during a live call with three marker phrases (product owner)",
+        "`docs/experiments/01-transcript.md` holds whether the probe found the tools, the three delays, runs per hour, cost per run, and the product owner's judgement of whether that delay is still useful"
+      ]
+    },
+    {
+      "id": "T6", "task": "6", "milestone": "s1", "labels": ["experiment"],
+      "runBy": "Executor, then stop and report to the product owner.",
+      "note": "Stage 2 needs experiments 3 and 4 only. Experiments 1, 2 and 5 may still be waiting; their rows say so.",
+      "blockedBy": ["T1", "T2"],
+      "doneWhen": [
+        "`docs/experiments/RESULTS.md` has one row per experiment: result, the fallback that now applies, and the design sections affected",
+        "`grep -rn \"$HOME\" apps/lobby/test/fixtures` prints nothing",
+        "The connector contract is chosen from the fresh-versus-resumed numbers, and the numbers and the choice are written down",
+        "The product owner has the report, and any change the results force on stage 2 is applied to the plan"
+      ]
+    },
+    {
+      "id": "T7", "task": "7", "milestone": "s2", "labels": ["build"],
+      "runBy": "Executor",
+      "blockedBy": ["T6"],
+      "doneWhen": [
+        "`pnpm --filter lobby e2e` passes: the window opens with the \"Needs you\" and \"Microapps\" regions",
+        "`pnpm --filter lobby typecheck` passes",
+        "The shared types and channel names exist, and any corrected version pin is in the plan header"
+      ]
+    },
+    {
+      "id": "T7b", "task": "7b", "milestone": "s2", "labels": ["build"],
+      "runBy": "Executor. Spends one small `claude` run.",
+      "blockedBy": ["T7"],
+      "doneWhen": [
+        "`skeleton.spec.ts` passes: the event is visible under \"Needs you\" within 500 ms of the script exiting",
+        "A real `claude -p` session's hook events appear in the window, and the commit message says which"
+      ]
+    },
+    {
+      "id": "T8", "task": "8", "milestone": "s2", "labels": ["build"],
+      "runBy": "Executor",
+      "blockedBy": ["T7"],
+      "doneWhen": [
+        "`pnpm --filter lobby test state` passes, including the table of seven transitions and the fast-check properties"
+      ]
+    },
+    {
+      "id": "T9", "task": "9", "milestone": "s2", "labels": ["build"],
+      "runBy": "Executor",
+      "blockedBy": ["T8"],
+      "doneWhen": [
+        "Normalizer tests pass for every hook fixture, and no normalized event carries prompt text or tool input",
+        "Endpoint tests pass: empty `200` for a valid post, `403` for a wrong token, an `Origin` header or a foreign `Host`, and `413` for an oversized body",
+        "Store and config tests pass",
+        "The replay of `day.ndjson` is added and passes once Task 2b is in"
+      ]
+    },
+    {
+      "id": "T10", "task": "10", "milestone": "s2", "labels": ["build"],
+      "runBy": "Executor",
+      "blockedBy": ["T9"],
+      "doneWhen": [
+        "Installer tests pass once per target, including the fast-check properties: install then remove restores the file, install is idempotent, and remove leaves an untouched file alone",
+        "Script tests pass: exit 0 and no output with no listener or no address file",
+        "No test touches a real settings file"
+      ]
+    },
+    {
+      "id": "T11", "task": "11", "milestone": "s2", "labels": ["build", "needs-owner"],
+      "runBy": "Executor. The product owner approves the mockup before anything is built.",
+      "blockedBy": ["T7b", "T9", "T10"],
+      "doneWhen": [
+        "The product owner approved `docs/mockups/home.html`",
+        "`pnpm --filter lobby test` and `e2e` pass, including `skeleton.spec.ts` through the real endpoint, token and state machine",
+        "`skeleton.ts` is deleted",
+        "The settings panel shows the three-state harness status and \"Opened on N of the last 14 days\""
+      ]
+    },
+    {
+      "id": "T12", "task": "12", "milestone": "s2", "labels": ["build"],
+      "runBy": "Executor",
+      "note": "If the results gate changes the connector contract, this task is re-planned before it starts.",
+      "blockedBy": ["T7"],
+      "doneWhen": [
+        "The contract suite passes against the Claude Code connector with the fake program",
+        "Broker, endpoint and program-lookup tests pass, including the unanswered-request cases",
+        "Every launch includes `CLAUDE_ISOLATION_FLAGS`, asserted on the recorded arguments",
+        "An opt-in live test exists behind `LOBBY_LIVE=1`"
+      ]
+    },
+    {
+      "id": "T13", "task": "13", "milestone": "s2", "labels": ["build"],
+      "runBy": "Executor",
+      "blockedBy": ["T11", "T12"],
+      "doneWhen": [
+        "`task.spec.ts` passes: text streams, Allow and Deny work, and closing the app with a prompt open ends the child process",
+        "A task started in Lobby shows once in the glance, and a hook event for its session id neither changes nor duplicates the row"
+      ]
+    },
+    {
+      "id": "T14", "task": "14", "milestone": "s2", "labels": ["build", "needs-owner"],
+      "runBy": "Executor, after the product owner installs Codex and signs in.",
+      "blockedBy": ["T12", "T13", "D1"],
+      "doneWhen": [
+        "`codex --version` works on the build machine",
+        "The contract suite passes against the protocol connector with the fake agent",
+        "The opt-in live test records whether the existing login was reused, whether the person's own configuration applied, whether a second prompt is accepted, and whether hooks fire for an adapter-run session"
+      ]
+    },
+    {
+      "id": "T15", "task": "15", "milestone": "s2", "labels": ["build", "needs-owner", "touches-real-config"],
+      "runBy": "Executor, after the product owner installs Codex and signs in.",
+      "realConfig": "Capturing the fixtures installs Lobby's hooks into `~/.codex/hooks.json`, on the product owner's go-ahead, with the installer's backup.",
+      "blockedBy": ["T10", "T11", "D1"],
+      "doneWhen": [
+        "One scrubbed fixture per Codex hook event, captured from a real session",
+        "Normalizer tests pass, and no prompt text or tool input survives",
+        "`codex-status.spec.ts` passes: the trust instruction shows while no event has arrived and disappears once one has"
+      ]
+    },
+    {
+      "id": "T16", "task": "16", "milestone": "s2", "labels": ["build", "needs-owner", "touches-real-config"],
+      "runBy": "Executor and the product owner together, on the real machine.",
+      "realConfig": "Installs Lobby's hooks for real, on the product owner's go-ahead. Every hook that was in the settings file before must still be there, and disconnecting must leave the file matching the backup.",
+      "note": "The Codex steps run only if Tasks 14 and 15 were built, so this issue does not wait for them.",
+      "blockedBy": ["T11", "T13"],
+      "doneWhen": [
+        "`pnpm --filter lobby typecheck`, `test` and `e2e` all pass, and `git grep -n \"$HOME\"` prints nothing",
+        "A terminal session and a desktop-app session each show under \"Needs you\" within two seconds of a permission prompt and clear when answered (product owner)",
+        "With Lobby quit, sessions still run normally with no visible error",
+        "One acting task is allowed and one denied from the task panel",
+        "Each harness is disconnected and its settings file matches the backup",
+        "`docs/experiments/stage-2-check.md` is written with the date as day one of the two-week stop rule, and the README says what Lobby is and how to run it"
+      ]
+    },
+    {
+      "id": "D1", "milestone": "s2", "labels": ["decision", "needs-owner"],
+      "title": "Decide the second tested harness: install Codex, or test Cursor",
+      "runBy": "The product owner",
+      "context": "Codex is not installed on the build machine and has no login there, and Cursor's agent is. The design says Codex is tested and Cursor is untested. Tasks 14 and 15 wait on this.",
+      "options": [
+        "Install Codex and sign in. The plan runs as written.",
+        "Test Cursor as the second harness. This reverses the design's test matrix, Cursor has no documented approval-waiting hook, and Tasks 14 and 15 are re-planned."
+      ],
+      "recommendation": "Install Codex. It keeps the design as approved, and Codex is the harness with an approval event for the glance.",
+      "adr": "0002",
+      "blockedBy": [],
+      "doneWhen": [
+        "The choice is written into the plan's \"Things the product owner should know\" section",
+        "If Cursor is chosen, ADR 0002 is superseded and Tasks 14 and 15 are re-planned"
+      ]
+    },
+    {
+      "id": "D2", "milestone": "s3", "labels": ["decision", "needs-owner"],
+      "title": "Decide the rule when a tool's manifest entry and its page registration disagree",
+      "runBy": "The product owner",
+      "context": "A tool is described twice: in `lobby.json`, which the person approves at import, and in the page at run time. The design has no rule for a mismatch, so a page could register a tool the person never approved, or change a description after approval.",
+      "options": [
+        "The manifest owns the name, description and input schema. The page supplies only the function, and a tool the manifest does not list is refused.",
+        "The page owns the definition, and the manifest is a hint checked at import only."
+      ],
+      "recommendation": "The manifest owns it. What the person approved is then exactly what an agent can call.",
+      "adr": "0004",
+      "blockedBy": [],
+      "doneWhen": [
+        "The rule is recorded in ADR 0004 or in a record that supersedes it",
+        "Design section 6.5 says the same"
+      ]
+    },
+    {
+      "id": "D3", "milestone": "s3", "labels": ["decision", "needs-owner"],
+      "title": "Decide whether the session glance stays in the shell or becomes a privileged built-in microapp",
+      "runBy": "The product owner",
+      "context": "The design calls the glance a built-in microapp with privileges no imported microapp can have. Stage 2 builds it as a plain view in the shell, and the plan moves it onto the microapp platform in stage 3. A privileged path through the platform would have exactly one user.",
+      "options": [
+        "Keep the glance in the shell. The microapp platform then has no privileged path.",
+        "Move it onto the platform as a privileged built-in, as the design says."
+      ],
+      "recommendation": "Keep it in the shell. One fewer permission level to build, test and defend.",
+      "adr": "0009",
+      "blockedBy": [],
+      "doneWhen": [
+        "The choice is recorded in ADR 0009 or in a record that supersedes it",
+        "Design section 6.2 says the same"
+      ]
+    },
+    {
+      "id": "P3", "milestone": "s3", "labels": ["planning"],
+      "title": "Plan stage 3: the microapp platform",
+      "runBy": "Planner, then the product owner reviews",
+      "context": "Design section 8, stage 3. Planned from the results gate and from experiment 2, which says how a microapp's page is isolated and how the tool call is supplied.",
+      "blockedBy": ["T6", "T3", "D2", "D3"],
+      "doneWhen": [
+        "A plan file for stage 3 exists under `docs/superpowers/plans/` and the product owner has reviewed it",
+        "Its tasks are added to `scripts/tracking/items.json` and synced to this milestone"
+      ]
+    },
+    {
+      "id": "P4", "milestone": "s4", "labels": ["planning"],
+      "title": "Plan stage 4: relay, shared sessions, direct connections and the proof game",
+      "runBy": "Planner, then the product owner reviews",
+      "context": "Design section 8, stage 4. Planned from experiment 5: if direct connections fail, v1 ships on the relay alone and they move to the later list.",
+      "blockedBy": ["T6", "T4"],
+      "doneWhen": [
+        "A plan file for stage 4 exists under `docs/superpowers/plans/` and the product owner has reviewed it",
+        "Its tasks are added to `scripts/tracking/items.json` and synced to this milestone"
+      ]
+    },
+    {
+      "id": "P5", "milestone": "s5", "labels": ["planning"],
+      "title": "Plan stage 5: the meeting microapp",
+      "runBy": "Planner, then the product owner reviews",
+      "context": "Design section 8, stage 5. Planned from experiment 1: if a launched program cannot follow the meeting transcript usefully, the fallbacks in design section 6.10 apply in order.",
+      "blockedBy": ["T6", "T5"],
+      "doneWhen": [
+        "A plan file for stage 5 exists under `docs/superpowers/plans/` and the product owner has reviewed it",
+        "Its tasks are added to `scripts/tracking/items.json` and synced to this milestone"
+      ]
+    },
+    {
+      "id": "V1", "milestone": "v1", "labels": ["needs-owner"],
+      "title": "v1 success conditions and the stop rule",
+      "runBy": "The product owner",
+      "context": "Design section 9. Stop rule: if Lobby is not being opened daily after two weeks of real use, the pitch is rethought before anything from the later list is built. The settings panel's \"Opened on N of the last 14 days\" line is the record.",
+      "blockedBy": ["T16", "P3", "P4", "P5"],
+      "doneWhen": [
+        "The product owner runs one real meeting through the meeting microapp",
+        "Their agent starts at least one of their action items",
+        "The product owner and one other person, on different networks, play one session of the proof game on a relay the product owner deployed, with at least one player connected directly and movement smooth enough to play",
+        "The microapp guide exists and passes its test: an agent given only the guide produces a working microapp",
+        "The product owner still opens Lobby daily two weeks later"
+      ]
+    }
+  ]
+}
