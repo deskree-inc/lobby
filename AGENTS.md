@@ -1,0 +1,50 @@
+# Lobby: notes for coding agents
+
+Lobby is a desktop app that sits beside an AI coding harness, shows which agent sessions need the person, and hosts microapps. **Nothing is built yet.** The repository holds the design, the plan for stages 1 and 2, the decision records and the tracking script.
+
+## Start here
+
+1. [README.md](README.md) for what Lobby is.
+2. [docs/architecture.md](docs/architecture.md) for the parts, where they run, who owns each piece of state, and what is not settled.
+3. [The plan](docs/superpowers/plans/2026-11-25-lobby-stage-1-2.md) for the task you are doing. Read its Global Constraints and its "Who runs what" table before any task.
+4. `node scripts/tracking/track.mjs status` to see which task is ready. Take only a task it lists as ready.
+
+## Commands
+
+These work today, from inside the repository with `gh` signed in:
+
+```bash
+node scripts/tracking/track.mjs status         # progress per milestone, and what is ready
+node scripts/tracking/track.mjs check          # GitHub issues against the plan; exits non-zero on any difference
+node scripts/tracking/track.mjs sync           # prints what would change; add --write to change it
+```
+
+These exist once plan Task 7 has landed:
+
+```bash
+pnpm --filter lobby dev                        # run the app
+pnpm --filter lobby test                       # unit tests
+pnpm --filter lobby test state                 # one test file, by name
+pnpm --filter lobby e2e                        # end-to-end tests of the built app
+pnpm --filter lobby typecheck
+```
+
+## Rules that must hold
+
+- **Real harness settings files.** Never edit `~/.claude/settings.json`, `~/.cursor/hooks.json` or `~/.codex/hooks.json` without the product owner's go-ahead in chat first, a backup, a restore, and an empty `diff` between the restored file and the backup. Tests never touch them: they use temp folders through `LOBBY_CLAUDE_SETTINGS` and `LOBBY_USER_DATA`.
+- **Nothing private, anywhere it is kept.** The repository is headed public. No person's name, email address, home-directory path, private repository name, prompt text or captured tool input in a commit, a fixture or an issue. Write "the product owner". Before every push, run this and expect no output:
+
+  ```bash
+  git grep -nIE "$HOME|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}" -- . ':!pnpm-lock.yaml'
+  ```
+
+- **Branches.** Build work goes on `stage-1-2`, pushed after each task. Nothing is pushed to or merged into `main` without the product owner's word.
+- **The harness login is not Lobby's.** Lobby never sees, reads or stores a harness login, key or token. Claude Code is reached by starting the installed `claude` program, never through the Claude Agent SDK. A Lobby hook never returns a decision.
+- **Experiments are throwaway.** Code under `experiments/` is never imported by `apps/lobby`. Tests replay the fixtures the experiments captured, so no test asserts a message shape nobody has seen.
+
+## Keeping the records in step
+
+- **Issues.** When a task's last step is committed, tick its issue's "done when" boxes and close it with a comment naming the commit and the evidence. See [scripts/tracking/README.md](scripts/tracking/README.md).
+- **Plan changes.** If a task is added, renamed or re-planned, change `scripts/tracking/items.json` in the same commit, then run `sync --write` and `check`.
+- **Decisions.** Never edit a decision away. Write a new record under [docs/adr/](docs/adr/README.md), mark the old one amended or superseded, and update the index. Say whether the product owner decided it or it was a writer's call.
+- **Security.** A change to a protection updates its row in the [threat model](docs/security/threat-model.md) in the same commit.
