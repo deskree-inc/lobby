@@ -260,7 +260,8 @@
         "`pnpm --filter lobby e2e` passes: the window opens with the \"Needs you\" and \"Microapps\" regions",
         "The window refuses every web permission request: a page asking for the microphone is rejected with no system prompt",
         "`pnpm --filter lobby typecheck` passes",
-        "The shared types and channel names exist, and any corrected version pin is in the plan header"
+        "The shared types and channel names exist, and any corrected version pin is in the plan header",
+        "The empty shell's memory, idle processor use, start time and size are recorded in `docs/experiments/baseline.md` and reported to the product owner"
       ]
     },
     {
@@ -326,6 +327,7 @@
       "doneWhen": [
         "Installer tests pass against the Claude Code target and its real-structure fixture, including the fast-check properties: install then remove restores the file, install is idempotent, and remove leaves an untouched file alone",
         "Script tests pass: exit 0 and no output with no listener or no address file",
+        "The token appears in no process's arguments while a post is in flight, and a proxy variable or a personal `curl` settings file is ignored",
         "No test touches a real settings file"
       ]
     },
@@ -449,6 +451,7 @@
       ],
       "doneWhen": [
         "`pnpm --filter lobby typecheck`, `test` and `e2e` all pass, and `git grep -n \"$HOME\"` prints nothing",
+        "Footprint measured against the baseline: idle processor use under 1 percent, memory within 50 MB, start within 500 ms, or the miss reported with its cause",
         "A reviewer who did not write the code has checked every Planned row of the threat model against its test and looked for a way around each rule, before any hook goes into a real settings file",
         "A terminal session and a desktop-app session each show under \"Needs you\" within two seconds of a permission prompt and clear when answered (product owner)",
         "With Lobby quit, sessions still run normally with no visible error",

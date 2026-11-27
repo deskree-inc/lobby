@@ -93,13 +93,15 @@ flowchart TB
 | Forwarding script | Four lines of shell, started by the harness for each hook event | One local address, read from a file in Lobby's own folder |
 | Relay | A separate Rust server, on another machine | Forwards messages. Stores nothing and cannot read a session |
 
+**Staying light.** Lobby is meant to add as little as it can on top of an empty Electron window (0018). Nothing polls: harnesses push events. There is one timer and one window, nothing of Lobby's runs while idle beyond the app itself, a microapp's page exists only while it is open, and there is no network use outside a session. Plan Task 7 measures the empty shell and Task 16 holds the finished stage to that baseline.
+
 **Trust boundaries.** The letters are the actors in the [threat model](security/threat-model.md).
 
 | Boundary | Who is on the far side | What holds it |
 |---|---|---|
 | Microapp page to main process | **A**, an imported microapp | Sandbox, declared permissions with a switch each, the toolkit as the only way through (0007, 0016) |
 | Session content to the person's agent | **B**, another participant or a transcript | Such content is data in a read-only task and never starts an acting task or a command (0008) |
-| The two local addresses | **C**, a web page in the person's browser. **D**, another user account on the machine | Loopback only, a token or an unguessable address, and refusal of any browser origin or foreign host. The approval address is kept off the command line (plan Tasks 9 and 12) |
+| The two local addresses | **C**, a web page in the person's browser. **D**, another user account on the machine | Loopback only, a token or an unguessable address, and refusal of any browser origin or foreign host. Both addresses are kept off every command line (plan Tasks 9, 10 and 12) |
 | Lobby to the relay | **E**, the relay's operator and the network | Sessions encrypted with a key that travels only in the invitation (0005) |
 | Lobby to a harness settings file | **F**, Lobby's own mistakes | A plan shown first, a backup, an atomic write, and removal of only Lobby's entries (plan Task 10) |
 
@@ -282,7 +284,7 @@ sequenceDiagram
 | File | Holds | Access | Written by |
 |---|---|---|---|
 | Lobby's own folder: `config.json` | The port and token of the local event endpoint | Owner only | Config, Task 9 |
-| Lobby's own folder: `ingest-<harness>.url` | The full local address for one harness, token included | Owner only | Config, Task 9 |
+| Lobby's own folder: `ingest-<harness>.conf` | The full local address for one harness, token included, as a `curl` configuration file | Owner only | Config, Task 9 |
 | Lobby's own folder: `hook-forward.sh` | The forwarding script | Executable | Hook installer, Task 10 |
 | Lobby's own folder: `opens.log` | One date per day Lobby was started | | Record of opens, Task 11 |
 | Lobby's own folder: the session snapshot | Session ids, folder paths, titles and states, saved on quit | | Glance store, Task 11. The file's name is left to the builder |
@@ -306,6 +308,7 @@ sequenceDiagram
 | The relay | Rust, WebSockets, one container | 0017 |
 | Direct connections | The web engine's own peer-to-peer data connections | 0006 |
 | Tests | Unit tests, generated-case tests and end-to-end tests of the real app | Plan header |
+| Footprint | Measured against an empty shell, with limits on memory, idle processor use and start time | 0018 |
 
 Exact versions are in the plan's header.
 
@@ -323,7 +326,6 @@ Exact versions are in the plan's header.
 | Where does a direct command run, how is each one approved, and how does it relate to a microapp's local program, which v1 does not run? | The stage 3 plan (0016) |
 | The exact names in the manifest and the toolkit | The stage 3 plan (design section 12) |
 | The main relay's caps, its capacity target, and who operates it | The stage 4 plan (0017) |
-| The hook token is visible on a command line for a moment | The product owner. Open item 2 in the threat model |
 | Signing, notarising, updating and fully removing the app | Not in any plan. Open items 6 and 7 in the threat model |
 
 ## 10. Where to read more

@@ -1,7 +1,7 @@
 # Lobby: design
 
 - **Date:** 2026-11-25
-- **Status:** approved by the product owner on 2026-11-25, and amended on 2026-11-26 by decision records 0013 to 0017. What Lobby defends against is in `docs/security/threat-model.md`. The reasons behind each decision are recorded in `docs/adr/`.
+- **Status:** approved by the product owner on 2026-11-25, and amended on 2026-11-26 and 2026-11-27 by decision records 0013 to 0018. What Lobby defends against is in `docs/security/threat-model.md`. The reasons behind each decision are recorded in `docs/adr/`.
 - **Scope of this document:** version 1 (v1), with the later versions listed so v1 does not block them
 
 How to read the attributions: everything in this document was decided by the product owner in conversation unless it carries the tag **[writer's call]**. A writer's call was made while writing this up and was never put to the product owner. Correct those freely.
@@ -75,6 +75,7 @@ A team product, **Obysphere**, already provides a shared space where each person
 - **macOS only** for building and testing in v1.
 - **Licence:** Apache-2.0. The licence file is added when building starts.
 - **Repository:** this repository. Its remote already exists, which settles where the project is published.
+- **As light as its shell allows** (the product owner, 2026-11-27; ADR 0018). Nothing polls, nothing of Lobby's runs while idle beyond the app itself, and a microapp costs nothing while closed. Each stage is measured against an empty shell.
 - **Before any public launch:** written confirmation from each harness vendor that running tasks through a subscription login from a third-party app is permitted (section 11).
 - **TypeScript throughout, except the relay, which is written in Rust** (the product owner, 2026-11-26; ADR 0017). **No telemetry.** **[writer's call]** on TypeScript and on no telemetry.
 

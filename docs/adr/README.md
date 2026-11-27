@@ -34,6 +34,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0015](0015-the-session-glance-stays-in-the-shell.md) | The session glance stays in the shell | Accepted |
 | [0016](0016-capabilities-are-toolkit-permissions-switchable-per-microapp.md) | Every capability is a toolkit permission, switchable per microapp at any time | Accepted |
 | [0017](0017-rust-relay-and-a-main-relay-run-by-the-project.md) | The relay is written in Rust, and the project runs a main relay | Accepted |
+| [0018](0018-lobby-stays-as-light-as-its-shell-allows.md) | Lobby stays as light as its shell allows | Accepted |
 
 ## Template
 

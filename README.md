@@ -44,6 +44,7 @@ Lobby opens the page in a sandbox and injects a small library, which is the micr
 ## What v1 is
 
 - macOS only, built with Electron and TypeScript. The relay is written in Rust. No telemetry.
+- As light as its shell allows: nothing polls, nothing runs while idle beyond the app itself, and a microapp costs nothing while closed.
 - The session glance, for Claude Code first, then Cursor, then Codex.
 - The microapp platform: the manifest, the toolkit, tools, permissions, a command-line tool with `create` and `check`, and a guide written so that an agent can follow it.
 - A relay, shared sessions and direct connections. The project runs the main relay, and anyone can host their own.
