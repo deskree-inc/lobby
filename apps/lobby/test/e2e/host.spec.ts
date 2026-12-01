@@ -139,6 +139,14 @@ test("the window opens on the board, and a widget of the saved layout is a frame
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--lobby-space-16").trim())).toBe("16px");
   expect(await page.locator(".bar").evaluate((e) => getComputedStyle(e).paddingLeft)).toBe("16px");
   await expect(page.locator(".card")).toHaveCount(2);
+  // The design system's fonts load from the board's own site, under the same policy.
+  const fonts = await page.evaluate(async () => {
+    const loaded = await Promise.all(['16px "Space Grotesk"', '700 16px "Space Grotesk"', '16px "Space Mono"', '700 16px "Space Mono"']
+      .map((font) => document.fonts.load(font).then((faces) => faces.length)));
+    return { loaded, bar: getComputedStyle(document.querySelector(".bar")!).fontFamily };
+  });
+  expect(fonts.loaded.every((n) => n > 0)).toBe(true);
+  expect(fonts.bar).toMatch(/^"?Space Grotesk"?,/);
   expect(problems).toEqual([]);
 });
 
@@ -210,8 +218,8 @@ test("the intruder's frame, sent to another microapp's site, stays on its own: t
   expect(policy).toContain("lobby-app://m-sessions-probe");
   await firstFeed(page);
   await intruderDone(page);
-  // The intruder's own script ran on after the attempt, so its document was never replaced.
-  await expect(widget(page, "intruder").getByText("navigate to sessions-probe: stayed on m-intruder")).toBeVisible();
+  // The intruder's own script ran on after each of its three attempts, so its document was never replaced.
+  await expect(widget(page, "intruder").getByText("navigate to sessions-probe 3 times: stayed on m-intruder")).toBeVisible();
   const frame = await frameOf(page, "intruder");
   expect(await frame.evaluate(() => location.href)).toBe("lobby-app://m-intruder/widget.html");
   // Still recognised as a microapp (an unknown frame is refused), and that microapp holds no grant.
