@@ -392,7 +392,8 @@
       "blockedBy": [
         "T12",
         "T14",
-        "T27"
+        "T27",
+        "T32"
       ],
       "doneWhen": [
         "`task.spec.ts` passes: text streams, a follow-up prompt continues the same session, Allow and Deny work, Close ends the session, and closing the app with a prompt open ends the child process",
@@ -726,7 +727,8 @@
         "T21",
         "T23",
         "T26",
-        "T28"
+        "T28",
+        "T31"
       ],
       "doneWhen": [
         "`connector.spec.ts` passes: with the switch on, an MCP client lists the eight commands as tools and operates the board the person is looking at",
@@ -751,6 +753,47 @@
         "The microapps view shows memory and processor use for each running microapp",
         "Nothing reads usage while the view is closed",
         "Lobby shows the numbers and does nothing else with them"
+      ]
+    },
+    {
+      "id": "T31",
+      "task": "31",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Split out of Task 29 on 2026-12-01: the part with no page and no harness file.",
+      "blockedBy": [
+        "T20",
+        "T23"
+      ],
+      "doneWhen": [
+        "`connectorTools` names the eight commands and nothing else, and no tool mentions a harness, a setting or a permission",
+        "With the MCP library's client as the agent, the eight tools are listed and `add_widget` changes the board the commands hold",
+        "A wrong token, an `Origin` header or a foreign `Host` gets no tool, and a taken port rejects with `EADDRINUSE`",
+        "The connector's port and token are made once, saved in `config.json` with mode 0600, and an older `config.json` still loads"
+      ]
+    },
+    {
+      "id": "T32",
+      "task": "32",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Split out of Task 13 on 2026-12-01: its main-process half, with no view.",
+      "blockedBy": [
+        "T12",
+        "T14",
+        "T22"
+      ],
+      "doneWhen": [
+        "`service.test.ts` passes against the fake programs: text streams, a follow-up prompt continues the same session, Allow and Deny work, cancel and close end the child process",
+        "A session started through the service shows once in the store with origin lobby, and a hook event for its session id neither changes nor duplicates the row",
+        "The same flow passes through the protocol connector with the fake agent",
+        "No Electron import, and nothing of a prompt or a tool's input is kept"
       ]
     },
     {

@@ -55,7 +55,7 @@ The design left these to the planner or the builder, or the code showed somethin
 | 19 | Executor | No |
 | 20 | Executor | The recording and the live test spend a few small `claude` runs |
 | 21 | Executor builds the kit and runs the terminal half. The product owner runs the desktop half, and gives the go-ahead if a real file has to be touched | Possibly the file that holds Claude Code's MCP servers, with backup and verified restore. Spends a few small `claude` runs |
-| 22 to 30 | Executor | No. Task 29's tests use a temp file; the real install is Task 16's |
+| 22 to 32 | Executor | No. Task 29's tests use a temp file; the real install is Task 16's |
 
 ## Tracking
 
@@ -686,6 +686,8 @@ The view is a `WebContentsView` over the whole window with its own preload, serv
 
 **Prerequisite:** `docs/experiments/08-agent-tools.md` starts with `Result: PASS`. If `Terminal:` says FAIL, this task is not built: report it. If `Desktop:` says FAIL, build it and have settings say that it covers terminal sessions.
 
+**Split on 2026-12-01.** The tools, the connector's server and the two config fields are Task 31, which has no page and is built first. This task keeps the installer, the switch in settings, starting and stopping the server with that switch, and the end-to-end tests. Where the lists below name `tools.ts`, the tools' tests or the config fields, they are Task 31's and are not built again here.
+
 **To re-plan before this task is built.** The terminal half of experiment 8 (`docs/experiments/08-agent-tools.md`, 2026-12-01) changes three things below, and the desktop half may change more:
 
 - **Lobby does not edit the file.** Claude Code keeps user-scope servers in a file it rewrites and backs up itself while sessions run, and it has commands of its own that add and remove a server under a lock. So the installer runs the harness's own command, and the tests below that assume Lobby edits a file (the backup beside it, every other key byte-for-byte, `LOBBY_CLAUDE_MCP_CONFIG`) are replaced by tests against a temp configuration folder.
@@ -697,7 +699,7 @@ The view is a `WebContentsView` over the whole window with its own preload, serv
 - Modify: `apps/lobby/src/main/config.ts`, `config.test.ts`, `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/settings/view.ts`, `apps/lobby/src/preload/settings.ts`, `apps/lobby/src/renderer/settings/settings.ts`, `docs/security/threat-model.md`
 
 **Interfaces:**
-- Consumes: `startMcpServer`, `McpTool` and `McpToolResult` from Task 20; `Commands` and `COMMAND_NAMES` from Task 23; `SurfaceHost` from Task 26, so that `open_microapp` really opens a page; the settings view from Task 28; the six first lines of the result of Task 21.
+- Consumes: `connectorTools`, `startConnectorServer` and `ensureConnectorAddress` from Task 31; `startMcpServer`, `McpTool` and `McpToolResult` from Task 20; `Commands` and `COMMAND_NAMES` from Task 23; `SurfaceHost` from Task 26, so that `open_microapp` really opens a page; the settings view from Task 28; the six first lines of the result of Task 21.
 - Produces:
 
 ```ts
@@ -764,6 +766,91 @@ usage(): Promise<Usage[]>;
 - [ ] **Step 4:** Run `pnpm --filter lobby test` and `e2e`. Expected: PASS.
 - [ ] **Step 5:** Commit with message `feat: what each microapp is using`.
 
+### Task 31: The connector's tools
+
+Split out of Task 29 on 2026-12-01, so that the part with no page and no harness file is built first. Nothing here touches a harness's configuration, a page or `index.ts`.
+
+**Files:**
+- Create: `apps/lobby/src/main/connector/tools.ts`, `tools.test.ts`, `apps/lobby/src/main/connector/server.ts`, `server.test.ts`
+- Modify: `apps/lobby/src/main/config.ts`, `config.test.ts`, `docs/security/threat-model.md` (rows 48 and 49)
+
+**Interfaces:**
+- Consumes: `startMcpServer`, `McpTool` and `McpToolResult` from Task 20; `Commands`, `COMMAND_NAMES` and `createCommands` from Task 23.
+- Produces:
+
+```ts
+// connector/tools.ts
+export function connectorTools(): McpTool[];                 // one per name in COMMAND_NAMES, in that order
+export function callConnectorTool(commands: Commands, name: string, args: Record<string, unknown>): Promise<McpToolResult>;
+// connector/server.ts
+export interface ConnectorServer { url(): string; port: number; stopped(): boolean; close(): Promise<void> }
+export function startConnectorServer(opts: { commands: Commands; port: number; token: string }): Promise<ConnectorServer>;
+// config.ts: LobbyConfig gains two optional fields, and one function
+connectorPort?: number; connectorToken?: string;             // token: 64 hex chars; both absent until first asked for
+export function ensureConnectorAddress(dir: string, cfg: LobbyConfig): Promise<LobbyConfig & { connectorPort: number; connectorToken: string }>;
+```
+
+A tool's name is its command's name, its description is one plain sentence, and its input schema is the command's input from Task 23's table. A tool's result is the command's `Result` as JSON text, with `isError` when the command refused. A name outside `COMMAND_NAMES` is refused without reaching a command.
+
+`startConnectorServer` runs Lobby's MCP server under the name `lobby`, on `port`, and answers only the path `/mcp/<token>`, compared in constant time. If the port is taken it rejects with an error whose `code` is `EADDRINUSE`. `url()` is `http://127.0.0.1:<port>/mcp/<token>`. `ensureConnectorAddress` picks a free loopback port and a new token the first time, saves both in `config.json` (mode 0600, as the other fields are), and returns the saved ones afterwards. A `config.json` written before this task still loads.
+
+- [ ] **Step 1: Write the failing tests.**
+  - Tools: `connectorTools names the eight commands and nothing else`, `no tool's name or description mentions a harness, a setting or a permission`, `each tool's input schema names exactly the fields of its command's input`, `a refused command comes back with isError and its reason`, `a name outside COMMAND_NAMES is refused without reaching a command`, `list_microapps through the tool equals the command's own value`.
+  - Server, with the MCP library's client as the agent and real commands over temp folders: `the client lists eight tools`, `add_widget through the client is in the layout the commands hold and in board.json`, `a refused command reaches the client as an error result, not as a dropped connection`, `a request with the wrong token gets no tool`, `a request with an Origin header or a foreign Host is refused`, `a port that is taken rejects with code EADDRINUSE`, `after close nothing listens on the port`.
+  - Config: `a config.json written before this task loads with neither field`, `ensureConnectorAddress makes both once and returns the same ones after a restart`, `the token is 64 hex characters and config.json keeps mode 0600`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test tools server config`. Expected: FAIL.
+- [ ] **Step 3:** Implement the two files and the config change. Run the tests. Expected: PASS.
+- [ ] **Step 4:** Run `pnpm --filter lobby typecheck` and `test`. Expected: PASS.
+- [ ] **Step 5:** Commit with message `feat: the board's commands as the lobby connector's tools`.
+
+### Task 32: The task service
+
+Split out of Task 13 of the stage 1-2 plan on 2026-12-01: everything that task does in the main process, with no view. Task 13 becomes the view over this. No Electron in this task, and nothing here touches `index.ts`.
+
+**Files:**
+- Create: `apps/lobby/src/main/tasks/service.ts`, `service.test.ts`
+
+**Interfaces:**
+- Consumes: `HarnessConnector`, `ConnectorSession`, `SessionRequest`, `TaskEvent`, `TaskHandlers`, `PermissionAsk`, `SessionBusyError`, `claudeCodeConnector`, `startPermissionEndpoint`, `PermissionBroker` and the fake `claude` program from Task 12; `acpConnector`, `cursorAgent` and the fake agent from Task 14; `GlanceStore` and its `applyFromLobby` from Task 9.
+- Produces:
+
+```ts
+// tasks/service.ts
+export interface TaskService {
+  harnesses(): Promise<{ id: HarnessId; installed: boolean; version?: string; reason?: string }[]>;
+  openSession(harness: HarnessId, req: SessionRequest): Promise<string>;      // the session's id
+  prompt(session: string, text: string): Promise<string>;                    // the task id of the new turn
+  onTaskEvent(cb: (taskId: string, e: TaskEvent) => void): () => void;
+  cancelTask(taskId: string): Promise<void>;
+  closeSession(session: string): Promise<void>;
+  onPermissions(cb: (pending: PermissionAsk[]) => void): () => void;
+  answerPermission(id: string, allow: boolean): void;
+  close(): Promise<void>;                                                     // closes every session, denies everything pending
+}
+export function createTaskService(deps: { connectors: HarnessConnector[]; broker: PermissionBroker; store: GlanceStore; now(): number }): TaskService;
+```
+
+A session opened here shows in the store with `origin: "lobby"`, and the service is the only writer of its row. It calls `applyFromLobby` with `started` when the session opens, `prompted` when each task starts, `permission-asked` and `permission-settled` around each ask, `turn-ended` when each task is done, and `ended` when the session closes. The row is keyed by the session's `sessionId`, or by the session's own `id` when the connector has none yet. Each prompt's `onPermission` goes to the broker, and the broker's answer goes back. The service keeps a prompt's text and a tool's input nowhere.
+
+- [ ] **Step 1: Write the failing tests,** with the connectors pointed at the fake programs:
+  - `harnesses lists each connector with what its available() says`.
+  - `opening a session and prompting it gives its text events and a done event`.
+  - `a follow-up prompt runs as a second turn of the same session and keeps one row in the store`.
+  - `a second prompt while a turn runs is refused, and the running turn is not disturbed`.
+  - `closeSession removes the row and ends the child process`.
+  - `a permission ask is pending with the tool's name and its summary; Allow lets the task finish and Deny ends it`.
+  - `the session's row has origin lobby, and reads waiting while an ask is pending`.
+  - `a hook event applied to the store for that session id neither changes nor duplicates its row`.
+  - `cancelTask ends the turn as cancelled and denies its pending ask`.
+  - `close with an ask pending denies it and ends every child process`.
+  - `prompting, cancelling or closing an id the service does not know is refused, and nothing else changes`.
+  - `openSession for a harness with no connector is refused`.
+  - `the same flow passes through the protocol connector with the fake agent`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test service`. Expected: FAIL.
+- [ ] **Step 3:** Implement `service.ts`. Run the tests. Expected: PASS.
+- [ ] **Step 4:** Run `pnpm --filter lobby typecheck` and `test`. Expected: PASS.
+- [ ] **Step 5:** Commit with message `feat: the task service, running a task without a view`.
+
 ---
 
 ## Changes to the stage 1-2 plan
@@ -771,7 +858,7 @@ usage(): Promise<Usage[]>;
 Made in the same commit as this plan:
 
 - **Task 11** is replaced by a pointer to this plan.
-- **Task 13** builds its panel and its permission prompt as a view of its own with its own preload, in plain TypeScript, opened from the board's bar. It consumes `SessionsService`, the settings view's pattern and the glance microapp its tests look at, not `window.lobby`.
+- **Task 13** builds its panel and its permission prompt as a view of its own with its own preload, in plain TypeScript, opened from the board's bar. Its main-process half is Task 32 here, so the view is a thin layer over `TaskService`. It consumes `SessionsService`, the settings view's pattern and the glance microapp its tests look at, not `window.lobby`.
 - **Task 15** changes the settings view and the glance microapp, not `Settings.tsx` and `SessionList.tsx`.
 - **Task 16** measures the core with a `board.json` that holds no widget, reports the glance widget's cost beside it as a number, reviews this plan's threat-model rows too, and connects "Let my agent operate Lobby" for real on the product owner's go-ahead.
 - **Task 18** names the settings view and the glance microapp where it named the React files.
