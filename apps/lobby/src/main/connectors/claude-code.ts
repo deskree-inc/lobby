@@ -1,0 +1,303 @@
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { chmod, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { PermissionEndpoint } from "../permissions/mcp-endpoint";
+import { resolveProgram } from "./resolve-program";
+import {
+  SessionBusyError, SessionClosedError,
+  type ConnectorSession, type HarnessConnector, type PermissionAsk, type SessionRequest, type TaskEvent,
+  type TaskHandle, type TaskHandlers,
+} from "./types";
+
+// --restricted keeps the login and keeps the person's settings, hooks, rules and instruction files out;
+// --tools gives back the command tools it removes (the product owner, 2026-11-30).
+export const CLAUDE_ISOLATION_FLAGS: string[] = ["--restricted", "--tools", "Bash,Read,Edit,Write,Glob,Grep"];
+
+const READ_ONLY_FLAGS = ["--allowedTools", "Read", "Glob", "Grep", "--permission-prompts", "none"];
+const PERMISSION_TOOL = "mcp__lobby_perm__approve";
+const MIN_VERSION = [2, 1, 302];
+const VERSION_TIMEOUT_MS = 10_000;
+const KILL_AFTER_MS = 2_000;
+const STDERR_LIMIT = 2_000;
+const NOT_INSTALLED = "Claude Code is not installed";
+const ENDPOINT_STOPPED = "Lobby's approval endpoint stopped";
+const ADDRESS_PLACEHOLDER = "<approval address>";
+
+type Done = Extract<TaskEvent, { type: "done" }>;
+type Options = { program?: string; endpoint: PermissionEndpoint; model(): string };
+type Exit = { code: number | null; signal: NodeJS.Signals | null; spawnError?: Error; stderr: string };
+
+// One task is one turn: one launch of `claude`, its events, and its done.
+type Turn = {
+  taskId: string;
+  handlers: TaskHandlers;
+  child?: ChildProcess;
+  killTimer?: ReturnType<typeof setTimeout>;
+  stopRequested: boolean;                           // cancel or close
+  ended: boolean;                                   // done has been sent
+  finished: Promise<void>;
+  resolveFinished: () => void;
+  pending: Map<string, (allow: boolean) => void>;   // asks waiting on onPermission, by ask id
+  started: Map<string, string>;                     // tool id to name
+  endedTools: Set<string>;                          // tool ids that had their completed or failed
+  reportedSessionId?: string;
+  resultError?: string;
+};
+
+export function claudeCodeConnector(opts: Options): HarnessConnector {
+  let found = opts.program;
+  const program = async (): Promise<string | null> => {
+    found ??= (await resolveProgram("claude", process.env)) ?? undefined;
+    return found ?? null;
+  };
+  return {
+    id: "claude-code",
+    async available() {
+      const path = await program();
+      if (!path) return { installed: false, reason: NOT_INSTALLED };
+      const out = await new Promise<string | null>((resolve) => {
+        try {
+          execFile(path, ["--version"], { timeout: VERSION_TIMEOUT_MS }, (err, stdout) => {
+            // A string code (ENOENT, EACCES) means the program could not be started at all.
+            resolve(err && typeof err.code === "string" ? null : String(stdout));
+          });
+        } catch {
+          resolve(null);
+        }
+      });
+      if (out === null) return { installed: false, reason: NOT_INSTALLED };
+      const m = /(\d+)\.(\d+)\.(\d+)/.exec(out);
+      if (!m) return { installed: true, reason: "Could not read Claude Code's version" };
+      if (olderThan(m.slice(1).map(Number), MIN_VERSION)) {
+        return { installed: true, version: m[0], reason: "Claude Code 2.1.302 or later is needed" };
+      }
+      return { installed: true, version: m[0] };
+    },
+    openSession: (req) => openSession(req, program, opts),
+  };
+}
+
+function olderThan(version: number[], min: number[]): boolean {
+  for (let i = 0; i < min.length; i++) {
+    if (version[i] !== min[i]) return version[i] < min[i];
+  }
+  return false;
+}
+
+function refused(taskId: string, error: Error): TaskHandle {
+  const done = Promise.reject(error);
+  done.catch(() => {}); // still rejects for whoever awaits it, without an unhandled rejection otherwise
+  return { id: taskId, cancel: async () => {}, done };
+}
+
+function openSession(req: SessionRequest, program: () => Promise<string | null>, opts: Options): ConnectorSession {
+  const sessionId = randomUUID(); // given to --session-id; never changes
+  let lastReported: string | undefined; // the session_id the most recent turn that reported one reported
+  let closed = false;
+  let closing: Promise<void> | undefined;
+  let current: Turn | undefined;
+
+  function emit(turn: Turn, e: TaskEvent): void {
+    if (!turn.ended) turn.handlers.onEvent(e);
+  }
+
+  function toolFailed(turn: Turn, id: string, name: string): void {
+    if (turn.ended || turn.endedTools.has(id)) return;
+    turn.endedTools.add(id);
+    emit(turn, { type: "tool", id, name, status: "failed" });
+  }
+
+  function denyPending(turn: Turn): void {
+    for (const settle of [...turn.pending.values()]) settle(false);
+  }
+
+  function onAsk(turn: Turn, ask: PermissionAsk, toolUseId: string): Promise<{ allow: boolean }> {
+    if (turn.ended) return Promise.resolve({ allow: false });
+    if (turn.stopRequested) {
+      toolFailed(turn, toolUseId, ask.toolName);
+      return Promise.resolve({ allow: false });
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const settle = (allow: boolean) => {
+        if (settled) return; // a late answer after a cancel or close has no effect
+        settled = true;
+        turn.pending.delete(ask.id);
+        if (!allow) toolFailed(turn, toolUseId, ask.toolName);
+        resolve({ allow });
+      };
+      turn.pending.set(ask.id, settle);
+      new Promise<{ allow: boolean }>((r) => r(turn.handlers.onPermission(ask))).then(
+        (answer) => settle(answer?.allow === true),
+        () => settle(false),
+      );
+    });
+  }
+
+  function stop(turn: Turn): Promise<void> {
+    if (turn.ended || turn.stopRequested) return turn.finished;
+    turn.stopRequested = true;
+    denyPending(turn);
+    const child = turn.child;
+    if (child && child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGTERM");
+      turn.killTimer = setTimeout(() => child.kill("SIGKILL"), KILL_AFTER_MS);
+    }
+    return turn.finished;
+  }
+
+  // Maps one stream-json line to events. Text and tool input are never logged or kept.
+  function onLine(turn: Turn, line: string): void {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (typeof parsed !== "object" || parsed === null) return;
+    const msg = parsed as Record<string, unknown>;
+    if (typeof msg.session_id === "string") turn.reportedSessionId = msg.session_id;
+    const content = (msg.message as { content?: unknown } | undefined)?.content;
+    const blocks = (Array.isArray(content) ? content : []) as Record<string, unknown>[];
+    if (msg.type === "assistant") {
+      for (const b of blocks) {
+        if (b.type === "text" && typeof b.text === "string") emit(turn, { type: "text", text: b.text });
+        if (b.type === "tool_use" && typeof b.id === "string" && typeof b.name === "string" && !turn.started.has(b.id)) {
+          turn.started.set(b.id, b.name);
+          emit(turn, { type: "tool", id: b.id, name: b.name, status: "started" });
+        }
+      }
+    } else if (msg.type === "user") {
+      for (const b of blocks) {
+        if (b.type !== "tool_result" || typeof b.tool_use_id !== "string") continue;
+        const name = turn.started.get(b.tool_use_id);
+        if (name === undefined || turn.endedTools.has(b.tool_use_id)) continue;
+        turn.endedTools.add(b.tool_use_id);
+        emit(turn, { type: "tool", id: b.tool_use_id, name, status: b.is_error === true ? "failed" : "completed" });
+      }
+    } else if (msg.type === "result") {
+      turn.resultError = msg.is_error === true ? String(msg.subtype) : undefined;
+    }
+  }
+
+  function runChild(turn: Turn, path: string, args: string[]): Promise<Exit> {
+    return new Promise((resolve) => {
+      let child: ChildProcess;
+      try {
+        // No shell and no env option: the child inherits Lobby's environment unchanged.
+        child = spawn(path, args, { cwd: req.cwd, stdio: ["ignore", "pipe", "pipe"] });
+      } catch (e) {
+        resolve({ code: null, signal: null, spawnError: e as Error, stderr: "" });
+        return;
+      }
+      turn.child = child;
+      let spawnError: Error | undefined;
+      let stderr = "";
+      let partial = "";
+      child.stdout?.setEncoding("utf8");
+      child.stdout?.on("data", (chunk: string) => {
+        const lines = (partial + chunk).split("\n");
+        partial = lines.pop() ?? "";
+        for (const line of lines) onLine(turn, line);
+      });
+      child.stderr?.setEncoding("utf8");
+      child.stderr?.on("data", (chunk: string) => {
+        stderr = (stderr + chunk).slice(-2 * STDERR_LIMIT);
+      });
+      child.on("error", (e) => {
+        spawnError ??= e;
+      });
+      child.on("exit", () => clearTimeout(turn.killTimer));
+      child.on("close", (code, signal) => {
+        clearTimeout(turn.killTimer);
+        if (partial !== "") onLine(turn, partial);
+        resolve({ code, signal, spawnError, stderr });
+      });
+    });
+  }
+
+  async function launch(turn: Turn, text: string, setup: { configDir?: string; url?: string }): Promise<Done> {
+    const path = await program();
+    if (!path) return { type: "done", outcome: "failed", error: NOT_INSTALLED };
+    const modeArgs = req.mode === "read-only" ? [...READ_ONLY_FLAGS] : [];
+    if (req.mode === "acting") {
+      setup.configDir = await mkdtemp(join(tmpdir(), "lobby-perm-"));
+      const route = { cwd: await realpath(req.cwd), onAsk: (ask: PermissionAsk, id: string) => onAsk(turn, ask, id) };
+      setup.url = opts.endpoint.urlFor(turn.taskId, route);
+      // The address authorises an answer, so it goes in a file only the person can read, never on a command line.
+      const file = join(setup.configDir, "mcp.json");
+      await writeFile(file, JSON.stringify({ mcpServers: { lobby_perm: { type: "http", url: setup.url } } }), { mode: 0o600 });
+      await chmod(file, 0o600);
+      modeArgs.push("--mcp-config", file, "--permission-prompt-tool", PERMISSION_TOOL);
+    }
+    if (turn.stopRequested) return { type: "done", outcome: "cancelled" };
+    const args = [
+      "-p", text, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--model", opts.model(),
+      ...CLAUDE_ISOLATION_FLAGS,
+      ...modeArgs,
+      ...(lastReported === undefined ? ["--session-id", sessionId] : ["--resume", lastReported]),
+    ];
+    const exit = await runChild(turn, path, args);
+    if (turn.stopRequested) return { type: "done", outcome: "cancelled" };
+    if (req.mode === "acting" && opts.endpoint.stopped()) return { type: "done", outcome: "failed", error: ENDPOINT_STOPPED };
+    if (exit.spawnError) return { type: "done", outcome: "failed", error: exit.spawnError.message };
+    if (exit.code !== 0) {
+      const stderr = exit.stderr.trim().slice(-STDERR_LIMIT);
+      const fallback = exit.code === null ? `claude was ended by ${exit.signal}` : `claude exited with code ${exit.code}`;
+      return { type: "done", outcome: "failed", error: stderr || fallback };
+    }
+    if (turn.resultError !== undefined) return { type: "done", outcome: "failed", error: turn.resultError };
+    return { type: "done", outcome: "completed" };
+  }
+
+  async function runTurn(turn: Turn, text: string): Promise<void> {
+    const setup: { configDir?: string; url?: string } = {};
+    let done: Done;
+    try {
+      done = await launch(turn, text, setup);
+    } catch (e) {
+      done = turn.stopRequested
+        ? { type: "done", outcome: "cancelled" }
+        : { type: "done", outcome: "failed", error: e instanceof Error ? e.message : String(e) };
+    }
+    denyPending(turn);
+    if (setup.configDir) await rm(setup.configDir, { recursive: true, force: true }).catch(() => {});
+    if (done.error !== undefined && setup.url) done = { ...done, error: done.error.split(setup.url).join(ADDRESS_PLACEHOLDER) };
+    if (turn.reportedSessionId !== undefined) lastReported = turn.reportedSessionId;
+    // The session is free again before done is sent, so a handler may prompt the next turn at once.
+    current = undefined;
+    turn.ended = true;
+    turn.handlers.onEvent(done);
+    turn.resolveFinished();
+  }
+
+  return {
+    id: randomUUID(),
+    sessionId,
+    prompt(text, handlers) {
+      const taskId = randomUUID();
+      if (closed) return refused(taskId, new SessionClosedError("The session is closed"));
+      if (current) return refused(taskId, new SessionBusyError("Another task of this session is running"));
+      let resolveFinished!: () => void;
+      const finished = new Promise<void>((r) => {
+        resolveFinished = r;
+      });
+      const turn: Turn = {
+        taskId, handlers, stopRequested: false, ended: false, finished, resolveFinished,
+        pending: new Map(), started: new Map(), endedTools: new Set(),
+      };
+      current = turn;
+      void runTurn(turn, text);
+      return { id: taskId, cancel: () => stop(turn), done: finished };
+    },
+    close() {
+      if (!closing) {
+        closed = true;
+        closing = current ? stop(current) : Promise.resolve();
+      }
+      return closing;
+    },
+  };
+}

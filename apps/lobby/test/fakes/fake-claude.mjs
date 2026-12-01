@@ -1,0 +1,114 @@
+#!/usr/bin/env node
+// A stand-in for the `claude` program (plan Task 12). It replays the fixtures Task 1 captured and never
+// invents a stream line. Controls, all optional, come from the environment:
+//   FAKE_SCENARIO  allow-flow | exit-nonzero | hangs | no-output, played on every launch
+//   FAKE_ARGS_OUT  file that gets one {"pid","args"} line per launch
+//   FAKE_ENV_OUT   file that gets the names (never the values) of this process's environment
+//   FAKE_TOOL      Bash to ask about a command instead of the fixture's Write
+//   FAKE_VERSION   what --version prints
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../fixtures/claude-code");
+const read = (name) => readFileSync(join(fixtures, name), "utf8");
+const lines = (name) => read(name).split("\n").filter((line) => line !== "");
+const args = process.argv.slice(2);
+
+if (process.env.FAKE_ARGS_OUT) appendFileSync(process.env.FAKE_ARGS_OUT, JSON.stringify({ pid: process.pid, args }) + "\n");
+if (process.env.FAKE_ENV_OUT) writeFileSync(process.env.FAKE_ENV_OUT, JSON.stringify(Object.keys(process.env).sort()));
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Wait for each write to drain, so exiting never cuts a line off.
+const print = async (line) => {
+  await sleep(20);
+  await new Promise((r) => process.stdout.write(line + "\n", r));
+};
+const printAll = async (all) => {
+  for (const line of all) await print(line);
+};
+const fail = (text) => new Promise((r) => process.stderr.write(text + "\n", r));
+
+const allowed = lines("stream-edit-allowed.ndjson");
+const denied = lines("stream-edit-denied.ndjson");
+
+// The values after a variadic flag, up to the next flag.
+function listAfter(flag) {
+  const at = args.indexOf(flag);
+  if (at === -1) return [];
+  const out = [];
+  for (const arg of args.slice(at + 1)) {
+    if (arg.startsWith("--")) break;
+    out.push(...arg.split(",").map((s) => s.trim()).filter(Boolean));
+  }
+  return out;
+}
+
+// Asks the approval endpoint the --mcp-config file names. Resolves true for allow, false for deny,
+// and rejects when the call fails.
+async function approve(tool) {
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+  const config = JSON.parse(readFileSync(args[args.indexOf("--mcp-config") + 1], "utf8"));
+  const request = JSON.parse(read("permission-request.json"));
+  if (tool === "Bash") {
+    request.tool_name = "Bash";
+    request.input = { command: "touch command-ran" };
+  } else {
+    request.input.file_path = join(process.cwd(), "hello.txt");
+  }
+  const client = new Client({ name: "fake-claude", version: "0.0.0" });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(config.mcpServers.lobby_perm.url)));
+    const result = await client.callTool({ name: "approve", arguments: request });
+    return JSON.parse(result.content[0].text).behavior === "allow";
+  } finally {
+    await client.close().catch(() => {});
+  }
+}
+
+if (args.length === 1 && args[0] === "--version") {
+  await print(process.env.FAKE_VERSION ?? "2.1.333 (Claude Code)");
+  process.exit(0);
+}
+
+switch (process.env.FAKE_SCENARIO) {
+  case "allow-flow": {
+    await printAll(allowed.slice(0, 3));
+    const tool = process.env.FAKE_TOOL === "Bash" ? "Bash" : "Write";
+    let runs = false;
+    if (listAfter("--allowedTools").includes(tool)) {
+      runs = true;
+    } else if (args.includes("--permission-prompt-tool")) {
+      try {
+        runs = await approve(tool);
+      } catch {
+        // As the real program did when its permission server stopped: a result line, exit 0.
+        await print(allowed[5]);
+        process.exit(0);
+      }
+    }
+    if (runs) {
+      // The fake never runs a shell command: "running" the tool only leaves its marker file.
+      writeFileSync(join(process.cwd(), tool === "Bash" ? "command-ran" : "hello.txt"), "hi\n");
+      await printAll(allowed.slice(3, 6));
+    } else {
+      await printAll(denied.slice(3, 7));
+    }
+    process.exit(0);
+  }
+  case "exit-nonzero":
+    await print(allowed[4]);
+    await fail("fake-claude: exit-nonzero");
+    process.exit(1);
+  case "hangs":
+    await print(allowed[4]);
+    setInterval(() => {}, 60_000);
+    break;
+  case "no-output":
+    await fail("fake-claude: no-output");
+    process.exit(1);
+  default:
+    await fail(`fake-claude: unknown scenario ${process.env.FAKE_SCENARIO}`);
+    process.exit(2);
+}
