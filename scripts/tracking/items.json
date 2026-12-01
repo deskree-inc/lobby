@@ -1,5 +1,8 @@
 {
-  "plan": "docs/superpowers/plans/2026-11-25-lobby-stage-1-2.md",
+  "plans": [
+    "docs/superpowers/plans/2026-11-25-lobby-stage-1-2.md",
+    "docs/superpowers/plans/2026-12-01-widget-board.md"
+  ],
   "spec": "docs/superpowers/specs/2026-11-25-lobby-design.md",
   "labels": [
     {
@@ -292,7 +295,8 @@
         "T7"
       ],
       "doneWhen": [
-        "`pnpm --filter lobby test state` passes, including the table of seven transitions and the fast-check properties"
+        "`pnpm --filter lobby test state` passes, including the table of seven transitions and the fast-check properties",
+        "A waiting session leaves waiting on its next event of any kind except `permission-asked`, and `turn-ended` gives `idle` for a desktop session and `finished` for a terminal one"
       ]
     },
     {
@@ -308,8 +312,9 @@
       ],
       "doneWhen": [
         "Normalizer tests pass for every hook fixture, and no normalized event carries prompt text or tool input",
+        "The surface is `desktop` when a payload has a `session_title` key and `terminal` otherwise",
         "Endpoint tests pass: empty `200` for a valid post, `403` for a wrong token, an `Origin` header or a foreign `Host`, and `413` for an oversized body",
-        "Store and config tests pass",
+        "Store and config tests pass, including `taskModel` with its default and `saveConfig`",
         "The replay of `day.ndjson` is added and passes once Task 2b is in"
       ]
     },
@@ -339,18 +344,19 @@
         "build",
         "needs-owner"
       ],
-      "runBy": "Executor. The product owner approves the mockup before anything is built.",
+      "runBy": "Executor draws. The product owner picks the window's opening size and approves the mockup.",
       "blockedBy": [
         "T7b",
         "T9",
-        "T10"
+        "T10",
+        "T19"
       ],
       "doneWhen": [
-        "The product owner approved `docs/mockups/home.html`",
-        "`pnpm --filter lobby test` and `e2e` pass, including `skeleton.spec.ts` through the real endpoint, token and state machine",
-        "`skeleton.ts` is deleted",
-        "The settings panel shows the three-state harness status and \"Opened on N of the last 14 days\""
-      ]
+        "The product owner chose the size the window opens at",
+        "`design/components.css` is what `design/extract-components.mjs` writes, and a test says so",
+        "The product owner approved `docs/mockups/board.html`"
+      ],
+      "note": "Re-planned on 2026-12-01 from the widget board design (docs/superpowers/specs/2026-12-01-widget-board-design.md). Task 11 was the whole home screen; it is now the mockup, and Tasks 19 to 30 build the rest."
     },
     {
       "id": "T12",
@@ -360,14 +366,16 @@
         "build"
       ],
       "runBy": "Executor",
-      "note": "If the results gate changes the connector contract, this task is re-planned before it starts.",
+      "note": "Re-planned at the results gate: the connector contract is a session with turns (docs/experiments/RESULTS.md).",
       "blockedBy": [
         "T7"
       ],
       "doneWhen": [
-        "The contract suite passes against the Claude Code connector with the fake program",
+        "The contract suite passes against the Claude Code connector with the fake program, including a second prompt in the same session, `close()` ending the child and denying anything pending, and a prompt after `close()` rejecting",
+        "A second prompt launches with `--resume` and the session id the first run's stream reported",
         "Broker, endpoint and program-lookup tests pass, including the unanswered-request cases",
-        "Every launch includes `CLAUDE_ISOLATION_FLAGS`, asserted on the recorded arguments",
+        "Every launch includes `CLAUDE_ISOLATION_FLAGS` (`--restricted --tools Bash,Read,Edit,Write,Glob,Grep`) and `--model` from Lobby's setting, asserted on the recorded arguments",
+        "An acting task whose permission endpoint stopped ends as failed, and a deny reply carries `message`",
         "The permission address is passed in a file only the person can read and never appears in the child's arguments",
         "A permission ask's summary carries the file path for an edit and the command line for a command",
         "An opt-in live test exists behind `LOBBY_LIVE=1`"
@@ -382,13 +390,14 @@
       ],
       "runBy": "Executor",
       "blockedBy": [
-        "T11",
-        "T12"
+        "T12",
+        "T28"
       ],
       "doneWhen": [
-        "`task.spec.ts` passes: text streams, Allow and Deny work, and closing the app with a prompt open ends the child process",
-        "A task started in Lobby shows once in the glance, and a hook event for its session id neither changes nor duplicates the row"
-      ]
+        "`task.spec.ts` passes: text streams, a follow-up prompt continues the same session, Allow and Deny work, Close ends the session, and closing the app with a prompt open ends the child process",
+        "A session started in Lobby shows once in the glance, and a hook event for its session id neither changes nor duplicates the row"
+      ],
+      "note": "Re-planned on 2026-12-01 from the widget board design (docs/superpowers/specs/2026-12-01-widget-board-design.md). The panel and its permission prompt are a view of their own with their own preload, in plain TypeScript."
     },
     {
       "id": "T14",
@@ -404,7 +413,7 @@
         "T5b"
       ],
       "doneWhen": [
-        "The contract suite passes against the protocol connector with the fake agent",
+        "The contract suite passes against the protocol connector with the fake agent, and two prompts share one protocol session",
         "Permission tests pass: the agent's own option id is echoed, options without kinds are matched by id, and an allow-always option is never selected",
         "A request with an unknown method, including Cursor's own, gets a reply and the task does not hang",
         "The Cursor agent is started with `acp` and no key or token flag, asserted on the recorded arguments",
@@ -422,7 +431,7 @@
       "runBy": "Executor",
       "blockedBy": [
         "T10",
-        "T11",
+        "T27",
         "T5b"
       ],
       "doneWhen": [
@@ -443,19 +452,23 @@
         "touches-real-config"
       ],
       "runBy": "Executor and the product owner together, on the real machine.",
-      "realConfig": "Installs Lobby's hooks for real into `~/.claude/settings.json` and `~/.cursor/hooks.json`, on the product owner's go-ahead. Every hook that was in each file before must still be there, and disconnecting must leave the file matching the backup.",
+      "realConfig": "Installs Lobby's hooks for real into `~/.claude/settings.json` and `~/.cursor/hooks.json`, and Lobby's entry into the file that holds Claude Code's MCP servers, each on the product owner's go-ahead. Everything that was in each file before must still be there, and disconnecting must leave the file matching the backup.",
       "note": "The Cursor steps run only if Tasks 14 and 15 were built, so this issue does not wait for them. Codex has its own check in Task 18.",
       "blockedBy": [
-        "T11",
-        "T13"
+        "T13",
+        "T19",
+        "T20",
+        "T27",
+        "T29"
       ],
       "doneWhen": [
         "`pnpm --filter lobby typecheck`, `test` and `e2e` all pass, and `git grep -n \"$HOME\"` prints nothing",
-        "Footprint measured against the baseline: idle processor use under 1 percent, memory within 50 MB, start within 500 ms, or the miss reported with its cause",
+        "Footprint of the core measured with an empty board against the baseline: idle processor use under 1 percent, memory within 50 MB, start within 500 ms, or the miss reported with its cause. The glance widget's cost is reported beside it as a number",
         "A reviewer who did not write the code has checked every Planned row of the threat model against its test and looked for a way around each rule, before any hook goes into a real settings file",
-        "A terminal session and a desktop-app session each show under \"Needs you\" within two seconds of a permission prompt and clear when answered (product owner)",
+        "A terminal session and a desktop-app session each show under \"Needs you\" within two seconds of a permission prompt and clear once the approved tool has finished (product owner)",
         "With Lobby quit, sessions still run normally with no visible error",
         "One acting task is allowed and one denied from the task panel",
+        "With \"Let my agent operate Lobby\" on, the agent in a real session lists Lobby's tools and adds a widget, and the harness asked before the call",
         "If Tasks 14 and 15 were built: a Cursor session shows as running and then as finished, and one acting task runs through Cursor from the task panel",
         "Each harness is disconnected and its settings file matches the backup",
         "`docs/experiments/stage-2-check.md` is written with the date as day one of the two-week stop rule, and the README says what Lobby is and how to run it"
@@ -493,7 +506,6 @@
       "realConfig": "Installs Lobby's hooks into `~/.codex/hooks.json`, on the product owner's go-ahead, with the installer's backup. Disconnecting must leave the file matching the backup.",
       "note": "Codex comes last in the test order. This task does not hold up the whole-stage check.",
       "blockedBy": [
-        "T11",
         "T15",
         "T17"
       ],
@@ -502,6 +514,239 @@
         "One scrubbed fixture per Codex hook event, captured from a real session, and no prompt text or tool input survives the normalizer",
         "`codex-status.spec.ts` passes: the trust instruction shows while no event has arrived and disappears once one has",
         "On the real machine: the Lobby hook is trusted inside Codex, the settings panel moves to receiving, one acting task runs through Codex, and disconnecting leaves the file matching the backup"
+      ]
+    },
+    {
+      "id": "T19",
+      "task": "19",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [],
+      "doneWhen": [
+        "`origin/main` is merged into `stage-1-2`, bringing `design/`",
+        "Decision records 0019, 0020 and 0021 exist, 0015 is marked superseded and 0018 amended, and the index lists them",
+        "The main design, the architecture document, the threat model and `AGENTS.md` are in step with the widget board design",
+        "`docs/experiments/07-widget-board.md` starts with `Result: PASS`",
+        "`node scripts/tracking/track.mjs check --ref stage-1-2` says OK"
+      ]
+    },
+    {
+      "id": "T20",
+      "task": "20",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor. The recording and the live test spend a few small `claude` runs.",
+      "blockedBy": [
+        "T12"
+      ],
+      "doneWhen": [
+        "What the real `claude` program and the merged server said to each other is recorded, scrubbed and committed as fixtures",
+        "`server.test.ts` passes, including the replay of those fixtures and a tool call that waits past the 15-second keep-alive",
+        "The six tests of `mcp-endpoint.test.ts` pass unchanged, through the MCP library's own client",
+        "`LOBBY_LIVE=1` passes against the real program: an allow, a deny, and an allow given after 40 s",
+        "No runtime dependency on the MCP library: it is a dev dependency, and nothing of it is in the built app",
+        "A reviewer who did not write it found no way around the token, the `Host` and `Origin` checks or the deny-on-any-error rule"
+      ]
+    },
+    {
+      "id": "T21",
+      "task": "21",
+      "milestone": "s2",
+      "labels": [
+        "experiment",
+        "needs-owner",
+        "touches-real-config"
+      ],
+      "runBy": "Executor builds the kit and runs the terminal half. The product owner runs the desktop half, about five minutes.",
+      "realConfig": "Only if no temp configuration works: the file that holds Claude Code's MCP servers. It needs the product owner's go-ahead in chat, a backup, and a verified restore.",
+      "blockedBy": [],
+      "doneWhen": [
+        "The result file records where Claude Code reads MCP servers from and whether it rewrites that file itself, from its documentation and its own help, not from memory",
+        "Terminal half run with both forms of the entry (executor)",
+        "Desktop half run and recorded (product owner)",
+        "`docs/experiments/08-agent-tools.md` starts with its six result lines and answers the four questions of design 6.12",
+        "If a real file was touched: go-ahead in chat, backup, and a verified restore"
+      ]
+    },
+    {
+      "id": "T22",
+      "task": "22",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T9",
+        "T10"
+      ],
+      "doneWhen": [
+        "`pnpm --filter lobby test sessions opens` passes against temp folders",
+        "The three harness states, the snapshot on close and the taken-port case are each asserted",
+        "No harness file is touched at start"
+      ]
+    },
+    {
+      "id": "T23",
+      "task": "23",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T7"
+      ],
+      "doneWhen": [
+        "Manifest, registry, grants, layout and command tests pass under Vitest, with no Electron",
+        "The fast-check property holds: after any sequence of commands the board holds no id twice and only installed widgets at listed sizes",
+        "A broken `grants.json` grants nothing, and a broken `board.json` counts as no layout"
+      ]
+    },
+    {
+      "id": "T24",
+      "task": "24",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T19",
+        "T22",
+        "T23"
+      ],
+      "doneWhen": [
+        "`host.spec.ts` passes: one test for each isolation claim of design 6.3 and 6.5, against the intruder fixture",
+        "A hook posted by the forwarding script shows in a widget within 500 ms",
+        "A session id that is not a plain id is never copied to the clipboard",
+        "`dependencies` in `apps/lobby/package.json` is empty, and no built preload requires anything but `electron`",
+        "`skeleton.ts` and the React files are deleted"
+      ]
+    },
+    {
+      "id": "T25",
+      "task": "25",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Prerequisite: the product owner approved the mockup of Task 11.",
+      "blockedBy": [
+        "T11",
+        "T24"
+      ],
+      "doneWhen": [
+        "`board.spec.ts` passes: add, remove, size, drag to reorder, the empty board, the microapps view and its search",
+        "Every button and every drop goes through a command, and the page redraws only from the main process's layout",
+        "A widget whose process was killed can be reloaded while the others keep working",
+        "Every control works from the keyboard"
+      ]
+    },
+    {
+      "id": "T26",
+      "task": "26",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Prerequisite: the product owner approved the mockup of Task 11.",
+      "blockedBy": [
+        "T25"
+      ],
+      "doneWhen": [
+        "`surfaces.spec.ts` passes: a microapp opens inside Lobby by default, moves outside and back with its state kept, and is destroyed when closed",
+        "A full page is held to the same rules as a widget: opaque origin, no storage, cannot leave its site",
+        "Nothing opens outside unless outside was asked for"
+      ]
+    },
+    {
+      "id": "T27",
+      "task": "27",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Prerequisite: the product owner approved the mockup of Task 11.",
+      "blockedBy": [
+        "T26",
+        "T28"
+      ],
+      "doneWhen": [
+        "`glance.spec.ts` passes with the repository's own `microapps/glance/`: waiting, idle and finished sessions under \"Needs you\" within 500 ms of the hook",
+        "No tool input and no markup from a session reaches the widget's page",
+        "\"Copy resume command\" copies `claude --resume <sessionId>`",
+        "With no harness connected the widget says so and opens settings",
+        "The folder holds plain files with no build step, and no check anywhere treats the glance differently"
+      ]
+    },
+    {
+      "id": "T28",
+      "task": "28",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Prerequisite: the product owner approved the mockup of Task 11.",
+      "blockedBy": [
+        "T11",
+        "T24"
+      ],
+      "doneWhen": [
+        "`settings.spec.ts` passes: Connect shows the plan text and installs only after the person confirms, and Disconnect removes the entries",
+        "The three-state harness status, the task model field and \"Opened on N of the last 14 days\" show",
+        "A settings call from the board's frame or a widget's frame is refused",
+        "The view's process is gone after Close",
+        "Per-microapp permission switches, unless the product owner dropped them"
+      ]
+    },
+    {
+      "id": "T29",
+      "task": "29",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Prerequisite: experiment 8 says `Result: PASS`. If `Terminal:` says FAIL this task is not built. Tests use a temp file; the real install is Task 16's.",
+      "blockedBy": [
+        "T20",
+        "T21",
+        "T23",
+        "T28"
+      ],
+      "doneWhen": [
+        "`connector.spec.ts` passes: with the switch on, an MCP client lists the eight commands as tools and operates the board the person is looking at",
+        "With the switch off nothing listens",
+        "The installer tests pass against the fixture: install is idempotent, remove restores the file, an invalid file is left untouched",
+        "No tool reaches a harness, a setting or a permission"
+      ]
+    },
+    {
+      "id": "T30",
+      "task": "30",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "A planner's addition. It can be dropped without changing anything else.",
+      "blockedBy": [
+        "T26"
+      ],
+      "doneWhen": [
+        "The microapps view shows memory and processor use for each running microapp",
+        "Nothing reads usage while the view is closed",
+        "Lobby shows the numbers and does nothing else with them"
       ]
     },
     {

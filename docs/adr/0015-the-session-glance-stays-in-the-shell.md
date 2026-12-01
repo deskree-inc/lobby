@@ -1,6 +1,6 @@
 # 0015. The session glance stays in the shell
 
-- **Status:** Accepted
+- **Status:** Superseded by 0019
 - **Date:** 2026-11-26
 - **Decided by:** the product owner
 - **Amends:** 0009 (it replaces "a built-in microapp with privileges")
@@ -28,3 +28,7 @@ The session glance is part of Lobby's shell. It is not a microapp, and it is not
 ## Revisit when
 
 A second built-in view wants the same privileges, or people ask to replace the glance with their own.
+
+## Superseded (2026-12-01)
+
+The product owner decided on 2026-12-01 that the home screen is a board of widgets and the session glance is an ordinary microapp on it ([0019](0019-the-home-screen-is-a-board-and-the-glance-is-a-microapp.md)). What this record wanted still holds in a different form: the microapp platform has one permission level, and the glance gets nothing another microapp could not ask for. Connecting a harness stays out of every microapp's reach, in Lobby's own settings view.

@@ -1,6 +1,6 @@
 # 0004. Microapp tools are declared the WebMCP way, with a Lobby-supplied shim
 
-- **Status:** Proposed (experiment 2), amended by 0014
+- **Status:** Accepted (experiment 2 passed, 2026-11-30), amended by 0014
 - **Date:** 2026-11-25
 - **Decided by:** the product owner (tools reachable by the person's agent, WebMCP as the rule); writer's calls on the shim, the manifest listing and the details below
 - **Design section:** 6.5, 7 (experiment 2), 11
@@ -34,3 +34,9 @@ The design did not weigh a hand-made tool format; the product owner asked for We
 ## Revisit when
 
 Experiment 2 passes (move to Accepted), or the WebMCP draft stabilises or ships in the engine Lobby uses.
+
+## Experiment 2 result (2026-11-30)
+
+`Result: PASS`, in [docs/experiments/02-sandboxed-tools.md](../experiments/02-sandboxed-tools.md). In both variants a sandboxed page registered a tool through a `document.modelContext` that a sandboxed preload supplied, Lobby listed it and called it from outside the page, the page's network request was blocked before it left, and the page had no `require`. Nothing was loosened. The result names the `view` variant (one web contents per microapp) for stage 3. Moved to Accepted by plan Task 6: the decision is unchanged.
+
+Blocking was shown for a `connect-src 'none'` policy only. Allowing just the domains a microapp declared is stage 3's to build and test.

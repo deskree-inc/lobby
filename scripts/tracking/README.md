@@ -4,7 +4,7 @@ Progress is tracked in GitHub milestones and issues, generated from the plan.
 
 | What | Where it lives |
 |---|---|
-| The steps of a task | The plan file under `docs/superpowers/plans/` |
+| The steps of a task | A plan file under `docs/superpowers/plans/`. `items.json` lists every plan under `plans`, and a task number appears in only one of them |
 | Milestone, labels, blockers and "done when" for each task | `items.json` in this folder |
 | Open or closed, and the evidence | The GitHub issue |
 

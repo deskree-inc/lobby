@@ -1,0 +1,57 @@
+# Experiment results and the gate decision
+
+Plan Task 6, written 2026-11-30. Part B (stage 2) needs experiments 3 and 4. Tasks 14 and 15 also need experiment 6. Experiments 1, 2 and 5 inform stages 3 to 5.
+
+| # | Question | Result | Fallback that now applies | Design sections affected |
+|---|---|---|---|---|
+| 1 | Meeting transcript from a launched `claude` | Not run yet (plan Task 5, needs the product owner) | None yet | 6.10 |
+| 2 | A Lobby-supplied tool call inside a sandboxed page ([02](02-sandboxed-tools.md)) | **PASS** in both variants with nothing loosened. Stage 3 variant: `view` | None. Network blocking was shown for `connect-src 'none'` only; a per-domain allow-list is still to be built and tested in stage 3 | 6.3, 6.5, 6.6 |
+| 3 | "Needs you" hooks in the terminal and the desktop app ([03](03-hooks.md)) | **FAIL** for the desktop app's idle event. Terminal: every event. Desktop: prompt, tool and stop events, no `idle_prompt`; `PermissionRequest` not tested | "The glance covers terminal sessions only, and the product owner is told" (design 7). See the decision asked below | 6.2, 9 |
+| 4 | Permission routing from a launched `claude` ([04](04-permission-routing.md)) | **PASS**. Loopback HTTP MCP server works as the prompt tool. Isolation flags: `--restricted` | None. `--restricted` removes the command tools; see the decision asked below | 6.6, 6.7 |
+| 5 | Direct connections between home networks | Not run yet (plan Task 4, needs the product owner) | None yet | 6.8 |
+| 6 | Cursor hooks and protocol mode | Not run yet (plan Task 5b, needs the product owner) | None yet. Blocks Tasks 14 and 15 only | 6.2, 6.7 |
+| 7 | A board of live, sandboxed widgets ([07](07-widget-board.md)) | **PASS**, run on 2026-12-01 during the widget board design. About 91 MB for each microapp with a widget; every isolation claim held with two extra scheme privileges | None | 6.1 to 6.4; the widget board design |
+| 8 | Lobby's tools in the person's own harness sessions | Not run yet (widget board plan Task 21, needs the product owner for the desktop half) | None yet. Blocks the Lobby connector (Task 29) only | 6.5 |
+
+## Scrubbing check (step 2)
+
+`grep -rn "$HOME" apps/lobby/test/fixtures` printed nothing on 2026-11-30.
+
+## The connector contract (step 2a)
+
+The rule: keep the one-shot contract if a resumed follow-up costs 70% or more of a fresh one in **both** time and money.
+
+| Follow-up | `duration_ms` | Cost of this run |
+|---|---|---|
+| Fresh, given the summary in its prompt | 3,659 | $0.0447 |
+| Resumed with `--resume` | 4,191 | $0.0161 |
+| Resumed against fresh | **115%** | **36%** |
+
+Time passes the 70% line; money does not. **The contract becomes a session with turns:** `openSession(req)` returning an object with `prompt(text, handlers): TaskHandle` and `close()`. Tasks 12 to 14 are re-planned before they start.
+
+The numbers are one sample each, run in order, so the cache favoured the later runs. The gap in money (36% against a 70% line) is wide enough that a second sample is unlikely to flip it. `--resume` works together with `-p` and `--restricted`.
+
+## What else the results change in stage 2
+
+From the plan's "How results change Part B" table:
+
+| Result | Change |
+|---|---|
+| Experiment 3 fails for the desktop app | Task 11 labels the glance "terminal sessions only", unless the product owner decides otherwise (below). |
+| Experiment 3 shows no event between an approval and the end of a long command | A session keeps showing as waiting while an approved command runs (29.7 s in the test). Reported to the product owner before Task 11. |
+| Script hooks slow a 20-tool run by more than 10%, or `async` refused | Did not happen: +1.6% (median 14,547 ms against 14,318 ms with no hooks), inside run-to-run noise, and `async: true` was accepted on every event. Task 10 stays as planned. |
+| Experiment 4 passes only with a stdio server | Did not happen: the loopback HTTP server works. Task 12's endpoint stays as planned. |
+
+Findings that are not in that table but change the build:
+
+- **A rejected permission prompt sends no event** (experiment 3). Task 8 must clear "waiting for permission" on the next event of any kind.
+- **A stopped approval endpoint still ends the run with `result: success`** and nothing written (experiment 4). Task 12 has to detect its own endpoint stopping.
+- **A deny reply needs a `message` field** (experiment 4). The reply fixtures carry it.
+- **Desktop payloads carry `session_title`** (experiment 3), the one field that tells them from terminal payloads.
+
+## Decisions (the product owner, 2026-11-30)
+
+1. **Desktop sessions in the glance:** a desktop session that has sent `Stop` counts as waiting for the person. The glance is not labelled "terminal sessions only". A desktop payload is told apart by its `session_title` key.
+2. **Commands in acting tasks:** keep `--restricted` and give the tools back with `--tools`. Checked the same day with `claude` 2.1.333: under `--restricted`, `--tools "Bash,Read,Edit,Write,Glob,Grep"` lists exactly those six tools, `Bash` included, and the person's allow rules stay ignored, so a command still goes through the permission check (with no approval tool, `echo hi > out.txt` was denied and nothing was written). Lobby's launch flags are therefore `--restricted --tools Bash,Read,Edit,Write,Glob,Grep`.
+3. **The model:** Lobby passes `--model` from its own setting, which defaults to a cheaper model and can be changed in Lobby's settings.
+4. **The approval wait:** asked to add `PreToolUse`, but a check the same day showed `PreToolUse` fires *before* `PermissionRequest` for the same tool, so it cannot mark the moment of approval. No hook does. For sessions started outside Lobby the gap stays: a session shows as waiting until the approved tool ends. Tasks Lobby launches do not have the gap, because Lobby answers the approval itself.

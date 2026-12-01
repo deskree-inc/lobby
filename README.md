@@ -2,7 +2,7 @@
 
 A desktop app that sits beside your AI coding harness. It shows which of your agent sessions need you, and it hosts **microapps**: small apps of any kind that are easy to add and that your own agent can both power and operate.
 
-> **Status: design stage.** Nothing is built yet, so there is nothing to install or run. The design, the plan for the first two stages, and the decision records are in this repository. Progress is tracked in the [milestones](../../milestones) and [issues](../../issues).
+> **Status: early build.** The experiments are done and the stage 2 shell is being built, but there is no release to install yet. The design, the plan for the first two stages, and the decision records are in this repository. Progress is tracked in the [milestones](../../milestones) and [issues](../../issues).
 
 ## Why
 
@@ -87,7 +87,7 @@ That prints progress per milestone and which tasks are ready to start.
 
 ## Security
 
-The [threat model](docs/security/threat-model.md) lists the rules that must hold and the gaps that are still open. Lobby is not built yet, so there is nothing to report a vulnerability against.
+The [threat model](docs/security/threat-model.md) lists the rules that must hold and the gaps that are still open. Lobby has no release yet, so there is nothing to report a vulnerability against.
 
 ## Licence
 

@@ -19,7 +19,8 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
 const manifest = JSON.parse(readFileSync(join(here, "items.json"), "utf8"));
-const planText = readFileSync(join(root, manifest.plan), "utf8");
+// A plan is one file. A re-plan of part of a stage is a second file, so the manifest names every plan.
+const plans = manifest.plans.map((file) => ({ file, text: readFileSync(join(root, file), "utf8") }));
 const MARK = /<!-- lobby-track: (\S+) -->/;
 const REPO = "repos/{owner}/{repo}";
 
@@ -65,24 +66,28 @@ const anchor = (heading) =>
   heading.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, "").replace(/ /g, "-");
 
 function planTasks() {
-  const lines = planText.split("\n");
-  const tasks = [];
-  lines.forEach((line, i) => {
-    const m = /^### (Task (\S+): .+)$/.exec(line);
-    if (m) tasks.push({ task: m[2], heading: m[1], start: i });
-  });
-  tasks.forEach((t, i) => {
-    const end = i + 1 < tasks.length ? tasks[i + 1].start : lines.length;
-    t.section = lines.slice(t.start, end).join("\n").split(/\n## /)[0];
-  });
-  return tasks;
+  const all = [];
+  for (const { file, text } of plans) {
+    const lines = text.split("\n");
+    const tasks = [];
+    lines.forEach((line, i) => {
+      const m = /^### (Task (\S+): .+)$/.exec(line);
+      if (m) tasks.push({ task: m[2], heading: m[1], start: i, file });
+    });
+    tasks.forEach((t, i) => {
+      const end = i + 1 < tasks.length ? tasks[i + 1].start : lines.length;
+      t.section = lines.slice(t.start, end).join("\n").split(/\n## /)[0];
+    });
+    all.push(...tasks);
+  }
+  return all;
 }
 
 // Tasks the plan says need the product owner: the "Who runs what" table,
 // any step that stops to ask them, and any prerequisite naming them.
 function ownerTasksFromPlan(tasks) {
   const owner = new Set();
-  const table = planText.split(/\n## Who runs what[^\n]*\n/)[1]?.split(/\n## /)[0] ?? "";
+  const table = plans.map(({ text }) => text.split(/\n## Who runs what[^\n]*\n/)[1]?.split(/\n## /)[0] ?? "").join("\n");
   const num = (t) => parseInt(t, 10);
   for (const row of table.split("\n").filter((l) => l.startsWith("|"))) {
     const cells = row.split("|").map((c) => c.trim());
@@ -149,7 +154,7 @@ function bodyOf(item, tasks, numberOf, repoUrl) {
   const out = [`<!-- lobby-track: ${item.id} -->`];
   if (item.task) {
     const t = tasks.find((x) => x.task === item.task);
-    out.push(`**Plan:** [${t.heading}](${blob}/${manifest.plan}#${anchor(t.heading)}). The plan holds the steps. This issue holds the status.`);
+    out.push(`**Plan:** [${t.heading}](${blob}/${t.file}#${anchor(t.heading)}). The plan holds the steps. This issue holds the status.`);
   }
   if (item.context) out.push(item.context);
   out.push(`**Run by:** ${item.runBy}`);
@@ -307,6 +312,7 @@ function check() {
   const itemTasks = items.filter((i) => i.task).map((i) => i.task);
   for (const t of planSet) if (!itemTasks.includes(t)) bad(`plan Task ${t} has no item in items.json`);
   for (const t of itemTasks) if (!planSet.has(t)) bad(`items.json names Task ${t}, which the plan does not have`);
+  if (planSet.size !== tasks.length) bad("two plans have a task with the same number");
   if (new Set(items.map((i) => i.id)).size !== items.length) bad("items.json has a repeated id");
 
   // 2. Blockers exist and never form a loop.
@@ -332,8 +338,12 @@ function check() {
   // 5. Every plan link lands on a heading GitHub actually rendered.
   const refAt = process.argv.indexOf("--ref");
   const ref = refAt > 0 ? process.argv[refAt + 1] : "main";
-  const html = ghText(["api", `${REPO}/contents/${manifest.plan}?ref=${ref}`, "-H", "Accept: application/vnd.github.html"]);
-  for (const t of tasks) if (!html.includes(`#${anchor(t.heading)}"`)) bad(`no rendered heading on ${ref} for the link to "${t.heading}"`);
+  for (const { file } of plans) {
+    const html = ghText(["api", `${REPO}/contents/${file}?ref=${ref}`, "-H", "Accept: application/vnd.github.html"]);
+    for (const t of tasks.filter((x) => x.file === file)) {
+      if (!html.includes(`#${anchor(t.heading)}"`)) bad(`no rendered heading on ${ref} for the link to "${t.heading}"`);
+    }
+  }
 
   // 6. Every item has exactly one issue that matches the manifest.
   const numberOf = new Map([...r.tracked].map(([id, issue]) => [id, issue.number]));

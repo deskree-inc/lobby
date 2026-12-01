@@ -1,6 +1,6 @@
 # 0018. Lobby stays as light as its shell allows
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by 0020
 - **Date:** 2026-11-27
 - **Decided by:** the product owner (Lobby should be as light an app as possible). Writer's call on the rules and the numbers below, which are proposals until the first measurement is in.
 - **Design section:** 4
@@ -44,3 +44,12 @@ Each later stage's plan sets its own limits the same way, including the cost of 
 ## Revisit when
 
 Task 7's baseline is in (confirm the limits), a stage misses its limits, or the floor proves too heavy for an app that stays open all day.
+
+## Limits confirmed (2026-11-30)
+
+The product owner confirmed the three proposed limits against Task 7's baseline (`docs/experiments/baseline.md`: memory 382.1 MB, idle processor 0.08 percent, start 283 ms, size 252.6 MB). Plan Task 16 holds the finished stage 2 to idle processor use under 1 percent, memory at most 432 MB, and start at most 783 ms.
+
+
+## Amended (2026-12-01)
+
+[0020](0020-the-limits-bind-the-core-and-the-core-ships-no-package.md) changes what the limits measure and restates three rules. The limits themselves are unchanged, and they now bind the core only: an empty board, no microapp open and settings closed. Lobby puts no limit on what a microapp uses. "One window" and "a microapp costs nothing while closed" are restated there, and the core ships no runtime package beyond Electron.
