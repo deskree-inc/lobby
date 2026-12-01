@@ -1,0 +1,21 @@
+{
+  "method": "POST",
+  "path": "/mcp/<token>",
+  "headers": {
+    "accept": "application/json, text/event-stream",
+    "content-type": "application/json",
+    "mcp-method": null,
+    "mcp-protocol-version": "2025-11-25",
+    "mcp-session-id": true
+  },
+  "body": {
+    "jsonrpc": "2.0",
+    "method": "notifications/initialized"
+  },
+  "reply": {
+    "status": 202,
+    "contentType": null,
+    "body": "",
+    "open": false
+  }
+}
