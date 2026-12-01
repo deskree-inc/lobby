@@ -1,0 +1,48 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Experiment 2: a microapp page</title>
+  </head>
+  <body>
+    <h1>Experiment 2: a microapp page</h1>
+    <ul>
+      <li>registration: <span id="registration-outcome">pending</span></li>
+      <li>fetch: <span id="fetch-outcome">pending</span></li>
+      <li>typeof require: <span id="require-outcome">pending</span></li>
+      <li>CSP violation: <span id="csp-outcome">none</span></li>
+    </ul>
+    <script>
+      const show = (id, text) => {
+        document.getElementById(id).textContent = text;
+      };
+
+      document.addEventListener("securitypolicyviolation", (event) => {
+        show("csp-outcome", `${event.effectiveDirective || event.violatedDirective} ${event.blockedURI}`);
+      });
+
+      try {
+        document.modelContext.registerTool({
+          name: "add",
+          description: "Adds two numbers",
+          inputSchema: {
+            type: "object",
+            properties: { a: { type: "number" }, b: { type: "number" } },
+            required: ["a", "b"],
+          },
+          execute: ({ a, b }) => ({ sum: a + b }),
+        });
+        show("registration-outcome", "ok");
+      } catch (error) {
+        show("registration-outcome", `error ${error.name}: ${error.message}`);
+      }
+
+      fetch("https://example.com").then(
+        (response) => show("fetch-outcome", `resolved ${response.status}`),
+        (error) => show("fetch-outcome", `rejected ${error.name}: ${error.message}`),
+      );
+
+      show("require-outcome", typeof require);
+    </script>
+  </body>
+</html>
