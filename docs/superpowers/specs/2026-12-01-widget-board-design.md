@@ -1,6 +1,6 @@
 # The widget board: design
 
-Written 2026-12-01. Status: **draft, waiting for the product owner's approval.** It changes sections 6.1 to 6.4 and 6.6 of [the Lobby design](2026-11-25-lobby-design.md), reverses ADR 0015 and changes one number and one rule in ADR 0018. It re-plans Task 11 of [the stage 1-2 plan](../plans/2026-11-25-lobby-stage-1-2.md) and adds one task that replaces the MCP library.
+Written 2026-12-01. Status: **draft, waiting for the product owner's approval.** It changes sections 6.1 to 6.4 and 6.6 of [the Lobby design](2026-11-25-lobby-design.md), reverses ADR 0015 and changes one number and one rule in ADR 0018. It re-plans Task 11 of [the stage 1-2 plan](../plans/2026-11-25-lobby-stage-1-2.md) into several tasks, moves the Lobby connector from stage 3 into stage 2, and replaces the MCP library. The product owner agreed on 2026-12-01 that the documents and milestones change with it.
 
 Everything here is the product owner's decision from the conversation of 2026-12-01 unless it is marked **[writer's call]**.
 
@@ -11,6 +11,8 @@ Lobby's home screen belongs to the person, not to Lobby. The home screen is a **
 The session glance stops being a fixed part of Lobby's shell. It becomes an ordinary microapp that is added by default and puts a "Needs you" widget on the board.
 
 **The principle behind the numbers (the product owner, 2026-12-01).** Lobby's core must be as light as possible, and without dependencies where that is possible. What a microapp consumes is not limited by Lobby: it is the choice of the person who adds it. What Lobby can offer is a view of what each microapp is using.
+
+**Seamless, inside Lobby, and AI native (the product owner, 2026-12-01).** The default and the main idea is that everything happens inside Lobby and feels like one thing, not like separate apps. And Lobby is AI native: whatever the person can do by clicking, their agent can do for them.
 
 "The core" in this document means what runs when the board is empty and nothing else is open: the main process and the board page. The settings view is Lobby's own code too, but it exists only while the person has it open, so it is not part of what the limit measures (section 3).
 
@@ -26,10 +28,12 @@ The session glance stops being a fixed part of Lobby's shell. It becomes an ordi
 - The glance is built once, in its final form, inside stage 2.
 - The core ships with no runtime dependency beyond Electron (section 6.9).
 - The person can see what each running microapp is using (section 6.8).
+- A microapp opens inside Lobby by default and does not look like a foreign page (6.1).
+- Every action on the board is a named command, and the person's agent can run those commands from this slice on (6.11, 6.12).
 
 **Non-goals for this piece of work**
 
-- Importing a microapp (the three ways to add one), tools, agent tasks, shared sessions and the command-line tool. They stay in stage 3 and later.
+- Importing a microapp (the three ways to add one), a microapp's own tools, agent tasks that a microapp starts, shared sessions and the command-line tool. They stay in stage 3 and later.
 - Searching inside a microapp's own content. Search finds microapps by name and description. **[writer's call]**
 - A second widget format that Lobby draws from data. Turned down, see section 4.
 
@@ -37,6 +41,7 @@ The session glance stops being a fixed part of Lobby's shell. It becomes an ordi
 
 - A privileged path through the microapp platform. No check anywhere reads "unless it is the built-in one".
 - A widget that can edit a harness's settings, or reach the controls that do.
+- An agent that can do more than the person could do by clicking on the board: no command connects a harness, changes a setting or grants a permission.
 - A core that grows heavier because of the board. The board's own page must fit the existing limit.
 - A limit, a cap or a throttle that Lobby puts on a microapp's memory or processor use.
 
@@ -144,7 +149,9 @@ Not shown: whether a request filter (`webRequest`) could guard these navigations
 - **The window's own page is the board.** It is an unprivileged page: it is offered only what the board needs (the list of installed microapps, the saved layout, saving a layout, opening a microapp's full page, opening settings, and the usage numbers of 6.8). It has no call that connects, disconnects or reads a harness, and none that changes the task model.
 - **One preload script serves the board and every widget frame,** because a window has one preload and it runs in each subframe. It offers the board's calls in the window's main frame and the library in a widget frame. That is a convenience, not the protection: **the main process checks the sending frame on every call.** A board call is accepted only from the window's main frame, and a library call only from a widget frame that Lobby created.
 - **Settings is a separate view with its own preload,** opened over the board when the person asks and destroyed when closed. It holds the harness rows (Connect shows the plan text and installs only after the person confirms; Disconnect removes the entries), the "Model for tasks Lobby runs" field and "Opened on N of the last 14 days". Only this view has the `harness:*` and `config:*` calls from plan Task 11.
-- **A microapp opens inside Lobby** (the product owner, 2026-12-01): its full page is its own view over the board, with a way back. It is destroyed when closed. One is open inside Lobby at a time. **[writer's call]**
+- **A microapp opens inside Lobby, and that is always the default** (the product owner, 2026-12-01): its full page is its own view over the board, with a way back. Opening outside is a secondary choice in a menu and never happens by itself.
+- **Seamless. [writer's call]** on what that means in practice: a microapp gets Lobby's colours, type and spacing by default (6.10). Around an open microapp there is only a slim header with its name, a way back and the menu; no second title bar and no frame. A widget on the board has the same card as everything else, with nothing that marks it as a separate page. Opening and closing happen in place, in the same window.
+- The full page is destroyed when closed. One is open inside Lobby at a time. **[writer's call]**
 - **A microapp can also be opened outside,** in a window of its own, and brought back (the product owner, 2026-12-01). "Outside" means a separate window that Lobby still runs: a microapp cannot run in an ordinary browser, because it needs the library Lobby puts in its page. The open page is moved, not reloaded, so it keeps what it was doing (section 5). Any number can be outside at once; each is its own process and the person's choice. The window has Lobby's own title bar with the microapp's name and a way back in, and closing it closes the microapp. **[writer's call]** on those details.
 - A full page, inside or outside, is held to the same rules as a widget (6.3): the same policy, with `sandbox allow-scripts` added to it so that its origin is opaque and it has no storage, the same navigation guard, and the same identity rule. **[writer's call]** on the opaque origin: it keeps a widget and a page of the same microapp alike, and the microapp state that stage 3 adds goes through the library, not through the page's own storage.
 - **The microapps view** lists installed microapps (icon, name, description), filters as the person types, and opens a microapp's full page on a click. It is part of the board page. In this slice it lists one microapp.
@@ -239,6 +246,7 @@ Today `apps/lobby` ships three runtime packages: `react` and `react-dom`, used o
 
 - **React goes.** The board page and the settings view are written in plain TypeScript against the page's own DOM. The skeleton screen that uses React is deleted in this work anyway.
 - **The glance microapp uses no framework and has no build step.** Its folder holds plain files that are ready to open.
+- **Lobby has one small MCP server of its own,** hand-written on Node's own `http`. It serves the approval tool today and the Lobby connector (6.12) in this slice.
 - **`@modelcontextprotocol/sdk` goes too** (the product owner, 2026-12-01: replace it if that is possible and doable, confirmed the same day). It is used in one file, `permissions/mcp-endpoint.ts`, to serve the single `approve` tool that a `claude` program started by Lobby asks before it edits a file or runs a command. The library brings 17 packages of its own with it, a web framework among them. The replacement is a small hand-written server on Node's own `http`: it answers `initialize`, `notifications/initialized`, `ping`, `tools/list` and `tools/call` as plain JSON replies, keeps the session id header, and refuses everything else. The address, the per-task token, the host and origin checks and the deny-on-any-error rule stay exactly as they are.
   - It is its own task, separate from the board, because it touches merged code that the security review covered. That review is repeated on it.
   - **It is proven against the real `claude` program before it merges,** with the opt-in live test, because the recorded fixtures only show what Lobby expects, not everything the program sends. If the real program does not accept the hand-written server, the library stays and the product owner is told.
@@ -255,18 +263,66 @@ The design system reached `main` on 2026-12-01 (`design/`: `tokens.json`, the ge
 - The board itself (grid, widget frame, handle, add) has no piece in the design system yet. It is drawn in the mockup from the existing tokens and cards, and the mockup is approved before it is built.
 - `design/shell` and its native window module are tooling for viewing the design system. The app does not take the native module: a compiled add-on in the core would be a runtime dependency and needs a decision record first. Electron's own title bar options are used.
 
-### 6.11 Records that change with it
+### 6.11 Commands
+
+Every action the board offers is a named command in the main process, and the board's buttons and drags call those commands. Nothing on the board changes state any other way. This is what makes the board operable by an agent without a second implementation.
+
+The commands of this slice:
+
+| Command | What it does |
+|---|---|
+| list microapps | Installed microapps: name, description, whether each has a widget and a page, whether its widget is on the board, whether it is open and where |
+| read the board | The widgets on the board, their order and sizes |
+| add a widget | Puts an installed microapp's widget on the board, at a size it supports |
+| remove a widget | Takes one off the board |
+| move or resize a widget | Changes its place or its size |
+| open a microapp | Opens its full page inside Lobby, or outside when asked |
+| close a microapp | Closes its open page |
+| bring Lobby forward | Shows Lobby's window |
+
+Each command checks its own input, returns a plain result or a plain reason for refusing, and is tested without any screen. Names are the builder's.
+
+**What is deliberately not a command:** connecting or disconnecting a harness, changing the task model or any other setting, switching a microapp's permission, installing or removing a microapp, and anything that reads session status. Session status belongs to the glance and is covered by its permission; it reaches an agent only when microapps' own tools arrive in stage 3.
+
+### 6.12 The Lobby connector, moved into this slice
+
+The main design already has it (section 6.5 there): one MCP server named for Lobby, added to each harness's configuration with a once-per-harness permission like the hooks, and removable the same way. It was stage 3. It moves here so that the person's agent can operate the board from the start (the product owner, 2026-12-01).
+
+- **What it offers in this slice:** the commands of 6.11 as tools, and nothing else. A microapp's own tools join it in stage 3, under the rules the main design sets for them.
+- **Who can call it:** a session the person runs in their own harness, once they have connected Lobby in settings. A task that Lobby itself starts gets the same tools when plan Task 13 builds that.
+- **The harness still asks.** A tool call from the agent goes through the harness's own permission prompt, as any MCP tool does. Lobby adds no approval of its own for these commands, because none of them can do what the person could not undo with a click. **[writer's call]**
+- **The server is Lobby's own small MCP server** (6.9), the same code that serves the approval tool, on the loopback address, with its own secret, and with the same checks on where a request comes from.
+- **Settings gets a second switch per harness:** "Let my agent operate Lobby", separate from the hooks, off until the person turns it on. Connecting shows exactly what will be added to the harness's configuration first, keeps a copy, and Disconnect removes it. **[writer's call]** on it being separate: seeing sessions and being operated are different things to agree to.
+- **Results are Lobby's own words.** In this slice every name and description a tool returns comes from a microapp that ships with Lobby. From stage 3, text written by a microapp's author is marked as untrusted content, as the main design says.
+- **When Lobby is not running** the tools are simply not there. What the person sees in the harness then is recorded by the experiment below.
+
+**An experiment comes first (experiment 8),** because none of this has been seen working for a session started outside Lobby. Experiment 4 showed a loopback MCP server reached by a program that Lobby launched with `--mcp-config`. It did not show a server added to the person's own configuration. The experiment answers, in a temp configuration where the harness allows one and otherwise with the product owner's go-ahead, a backup and a verified restore:
+
+1. Does Claude Code in the terminal, and in the desktop app, load an MCP server from the person's configuration and list Lobby's tools?
+2. Which form works and leaks least: an address with a secret in the configuration, or a small command that reads the address from a file only the person can read, as the hooks do?
+3. What does the person see in a session when Lobby is closed, and when Lobby starts after the session did?
+4. Does a call wait for the harness's permission prompt?
+
+If the desktop app does not load it, the connector covers terminal sessions and the product owner is told, as with experiment 3.
+
+**The rule about real harness files grows.** The file that holds a harness's MCP servers is a real harness settings file like the ones `AGENTS.md` already names. It is never edited without the product owner's go-ahead in chat, a backup, a restore and an empty `diff`, and tests never touch it.
+
+### 6.13 Records that change with it
 
 - A new decision record that supersedes ADR 0015 (the glance is a microapp; the home screen is a board), and one that amends ADR 0018 (the limits bind the core only, microapps are not limited, the restated rule in section 3, and no runtime dependency in the core without a record). Both name the product owner as the decider.
 - The main design's sections 6.1 to 6.4 and 6.6, and the architecture document, are brought into step.
 - The threat model gains rows for: widget pages that run whenever Lobby is open; a microapp's use of memory and processor being unlimited; the sessions feed; a frame's identity being its address; a widget loading another microapp's files; the board page having no harness calls.
 - Plan Task 11 is re-planned, and `scripts/tracking/items.json` with it. Task 16 measures the core with an empty board against the unchanged limits, and reports the glance widget's cost beside it as a number, not a limit.
 - The kit in `experiments/07-widget-board/` is committed with a result file, like the other experiments.
-- A new plan task replaces `@modelcontextprotocol/sdk` (6.9), with its own issue.
+- New plan tasks, each with its own issue: the hand-written MCP server that replaces `@modelcontextprotocol/sdk` (6.9), experiment 8 and the Lobby connector (6.12). Task 11 itself is split, at least into the mockup, the microapp host with the board and its commands, the glance microapp, and the settings view. The milestones are updated to match.
+- The main design's section 6.5 and its build order (section 8) change: the Lobby connector is in stage 2, with Lobby's own commands as its first tools.
+- `AGENTS.md` names the harness's MCP configuration file among the real settings files.
+- The threat model also gains rows for: an agent in an outside session operating the board, including one that was steered by text it read; the connector's address and secret; and the connector's entry in a harness's configuration.
 
 ## 7. Risks accepted
 
 - **A full board is heavy.** At about 91 MB for each microapp with a widget, six widgets add about 550 MB. Lobby does not limit it; it shows it (6.8). If that turns out to put people off, the shared process of section 4 is the saving to reach for.
+- **An agent that was steered by something it read can rearrange the board or open a microapp.** The harness's own prompt stands in front of every call, no command reaches settings, permissions or a harness, and everything a command does can be undone with a click. From stage 3, when imported microapps exist, opening one is running a stranger's page, and this is looked at again then.
 - **A stranger's code on the home screen.** Not in this slice, where the only widget is Lobby's own. From stage 3 it runs sandboxed whenever the window is open.
 - **The memory numbers come from a three-row widget.** A heavier widget costs more, and that is its author's and the person's business, not Lobby's.
 
@@ -274,7 +330,7 @@ The design system reached `main` on 2026-12-01 (`design/`: `tokens.json`, the ge
 
 1. **The size the window opens at.** A narrow window that sits beside the harness (about 420 px wide, one column of widgets) or a wide one (about 960 px, three columns). The design system's pieces are shown wide, but that is the design tool's window, not a decision about Lobby's. The grid reflows either way, so this does not block the plan; it is needed before the mockup is drawn.
 2. **What a first start weighs.** The limit now describes an empty board, but a first start shows the glance's widget, which Lobby itself put there. That is about 97 MB more, so roughly 480 MB against the 432 MB limit. Under the principle in section 1 that is the glance's cost and the person can remove it, and plan Task 16 reports both numbers. This is named here so that it is approved knowingly, not found later.
-3. **How much this slice holds.** The slice chosen was "the board, the sandboxed widget page and one permission". As designed it also holds a full-page view for a microapp, the microapps view with search, the removal of React, and, as the writer's additions, the permission switches in settings (6.5) and the usage numbers (6.8). The two additions can be left for stage 3 without changing anything else. The MCP library's replacement is a separate task.
+3. **How much this slice holds.** The slice chosen was "the board, the sandboxed widget page and one permission". It now holds a good deal more, all of it asked for or agreed on 2026-12-01: a full-page view for a microapp, inside and outside; the microapps view with search; the removal of React; Lobby's own MCP server in place of the library; the named commands; and the Lobby connector with its experiment. It is no longer thin: it is most of what stage 2 has left, and several tasks. The writer's two additions, the permission switches in settings (6.5) and the usage numbers (6.8), can still be left for stage 3 without changing anything else.
 
 Writer's calls most worth a second look: one process per microapp, which reverses the shared process first agreed (section 4); settings not counted against the limit while open (section 3); and no way to dismiss a finished session (6.6).
 
