@@ -37,7 +37,7 @@ describe("grants", () => {
     expect(grants.has("page-only", "sessions")).toBe(true);
     expect(grants.has("widget-only", "sessions")).toBe(false);
     expect(grants.has("escapes", "sessions")).toBe(false);
-    expect(await readJson()).toEqual({ "both": { sessions: true }, "page-only": { sessions: true }, "widget-only": {} });
+    expect(await readJson()).toEqual({ "both": { sessions: true }, "intruder": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: true }, "widget-only": {} });
     expect((await stat(file())).mode & 0o777).toBe(0o600);
   });
 
@@ -50,7 +50,7 @@ describe("grants", () => {
     const again = await loadGrants(dir, registry);
     expect(again.has("both", "sessions")).toBe(false);
     expect(again.has("page-only", "sessions")).toBe(true);
-    expect(await readFile(file(), "utf8")).toBe(`${JSON.stringify({ "both": { sessions: false }, "page-only": { sessions: true }, "widget-only": {} }, null, 2)}\n`);
+    expect(await readFile(file(), "utf8")).toBe(`${JSON.stringify({ "both": { sessions: false }, "intruder": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: true }, "widget-only": {} }, null, 2)}\n`);
   });
 
   it("a permission the manifest does not declare is not held although grants.json says true", async () => {
@@ -70,7 +70,7 @@ describe("grants", () => {
     await grants.set("both", "sessions", true);
     expect(grants.has("both", "sessions")).toBe(true);
     expect(grants.has("page-only", "sessions")).toBe(false);
-    expect(await readJson()).toEqual({ "both": { sessions: true }, "page-only": { sessions: false }, "widget-only": {} });
+    expect(await readJson()).toEqual({ "both": { sessions: true }, "intruder": {}, "page-only": { sessions: false }, "sessions-probe": { sessions: false }, "widget-only": {} });
 
     const again = await loadGrants(dir, registry);
     expect(again.has("both", "sessions")).toBe(true);
@@ -89,6 +89,17 @@ describe("grants", () => {
     expect(seen).toHaveLength(2);
   });
 
+  it("a listener that throws does not make a saved change report failure, and the other listeners still run", async () => {
+    const grants = await loadGrants(dir, registry);
+    const seen: unknown[] = [];
+    grants.onChange(() => { throw new Error("listener failed"); });
+    grants.onChange((...args) => seen.push(args));
+    await expect(grants.set("both", "sessions", false)).resolves.toBeUndefined();
+    expect(grants.has("both", "sessions")).toBe(false);
+    expect(await readJson()).toMatchObject({ both: { sessions: false } });
+    expect(seen).toEqual([["both", "sessions", false]]);
+  });
+
   it("a grants.json that is valid JSON but not an object, [] or \"x\", holds nothing and is left alone until a set", async () => {
     for (const text of ["[]", "\"x\"", "null", "3"]) {
       await writeFile(file(), text);
@@ -96,7 +107,7 @@ describe("grants", () => {
       for (const m of registry.list()) expect(grants.has(m.id, "sessions"), text).toBe(false);
       expect(await readFile(file(), "utf8"), text).toBe(text);
       await grants.set("page-only", "sessions", true);
-      expect(await readJson(), text).toEqual({ "both": { sessions: false }, "page-only": { sessions: true }, "widget-only": {} });
+      expect(await readJson(), text).toEqual({ "both": { sessions: false }, "intruder": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: false }, "widget-only": {} });
       const again = await loadGrants(dir, registry);
       expect(again.has("both", "sessions"), text).toBe(false);
       expect(again.has("page-only", "sessions"), text).toBe(true);

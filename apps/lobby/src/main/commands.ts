@@ -85,7 +85,13 @@ export function createCommands(deps: { registry: MicroappRegistry; dir: string; 
       throw new Refusal(REASONS.save);
     }
     board = next;
-    for (const cb of listeners) cb(copy(board));
+    for (const cb of [...listeners]) {
+      try {
+        cb(copy(board));
+      } catch {
+        // One listener's failure never turns a saved change into a failure, nor stops the other listeners.
+      }
+    }
     return copy(board);
   };
 

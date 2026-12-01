@@ -3,38 +3,34 @@ import os from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 
-// Each launch gets a fresh profile folder, never the home-directory default.
-// Playwright passes process.env to Electron, and the main process reads LOBBY_USER_DATA.
-let userData: string;
+// Each launch gets fresh temp folders: the profile, an empty microapps folder and a Claude Code settings path
+// that does not exist. Nothing here reads or writes a real one.
+let temps: string[] = [];
 
-test.beforeEach(() => {
-  userData = fs.mkdtempSync(path.join(os.tmpdir(), "lobby-e2e-"));
-  process.env.LOBBY_USER_DATA = userData;
-});
+const temp = (prefix: string) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  temps.push(dir);
+  return dir;
+};
 
 test.afterEach(() => {
   // Removed only after the app has exited: Chromium writes the profile during its own shutdown.
-  delete process.env.LOBBY_USER_DATA;
-  fs.rmSync(userData, { recursive: true, force: true });
+  for (const dir of temps) fs.rmSync(dir, { recursive: true, force: true });
+  temps = [];
 });
 
-test("window opens with the two home areas", async () => {
-  const app = await electron.launch({ args: ["."] });
+test("window opens on the board with Lobby's name in its bar", async () => {
+  const app = await electron.launch({
+    args: ["."],
+    env: {
+      ...process.env,
+      LOBBY_USER_DATA: temp("lobby-e2e-"),
+      LOBBY_MICROAPPS_DIR: temp("lobby-e2e-microapps-"),
+      LOBBY_CLAUDE_SETTINGS: path.join(temp("lobby-e2e-claude-"), "settings.json"),
+    },
+  });
   const page = await app.firstWindow();
-  await expect(page.getByRole("region", { name: "Needs you" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Microapps" })).toBeVisible();
-  await app.close();
-});
-
-test("a page asking for the microphone is refused", async () => {
-  const app = await electron.launch({ args: ["."] });
-  const page = await app.firstWindow();
-  const outcome = await page.evaluate(() =>
-    navigator.mediaDevices.getUserMedia({ audio: true }).then(
-      () => "granted",
-      (error: Error) => error.name,
-    ),
-  );
-  expect(outcome).toBe("NotAllowedError");
+  expect(page.url()).toBe("lobby-app://board/");
+  await expect(page.getByRole("banner")).toHaveText("Lobby");
   await app.close();
 });

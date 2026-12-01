@@ -46,7 +46,13 @@ export async function loadGrants(dir: string, registry: MicroappRegistry): Promi
     next.set(id, { ...(isPlainObject(entry) ? entry : {}), [p]: on });
     await write(dir, next);
     store = next;
-    for (const cb of listeners) cb(id, p, on);
+    for (const cb of [...listeners]) {
+      try {
+        cb(id, p, on);
+      } catch {
+        // One listener's failure never turns a saved change into a failure, nor stops the other listeners.
+      }
+    }
   }
 
   return {

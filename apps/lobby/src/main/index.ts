@@ -1,24 +1,81 @@
+import { homedir } from "node:os";
 import { join } from "node:path";
-import { app, BrowserWindow } from "electron";
-import { SKELETON_EVENT, startSkeleton } from "./skeleton";
+import { app, BrowserWindow, protocol, webFrameMain, type WebFrameMain } from "electron";
+import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN } from "../shared/ipc";
+import { loadLayout } from "./board/layout";
+import { createCommands } from "./commands";
+import { callerCheck, handleFor } from "./host/callers";
+import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host/frames";
+import { startLibrary } from "./host/library";
+import { handler, registerScheme, SCHEME } from "./host/scheme";
+import { loadGrants } from "./microapps/grants";
+import { folderRegistry, siteOf } from "./microapps/registry";
+import { recordOpen } from "./opens";
+import { startSessions } from "./sessions";
+
+const BOARD_URL = "lobby-app://board/";
 
 // Tests and measurements keep the profile in a temp folder of their own.
 if (process.env.LOBBY_USER_DATA) {
   app.setPath("userData", process.env.LOBBY_USER_DATA);
 }
 
-function createWindow(): void {
+// The scheme's privileges can only be set before the app is ready.
+registerScheme();
+
+// Claude Code's own settings file, read to report the hook state. Tests always name a temp one.
+function claudeSettingsPath(): string {
+  if (process.env.LOBBY_CLAUDE_SETTINGS) return process.env.LOBBY_CLAUDE_SETTINGS;
+  if (process.env.CLAUDE_CONFIG_DIR) return join(process.env.CLAUDE_CONFIG_DIR, "settings.json");
+  return join(homedir(), ".claude", "settings.json");
+}
+
+// A packaged app never reads microapps from a folder named in the environment.
+function microappsDir(): string {
+  if (!app.isPackaged && process.env.LOBBY_MICROAPPS_DIR) return process.env.LOBBY_MICROAPPS_DIR;
+  return app.isPackaged ? join(process.resourcesPath, "microapps") : join(__dirname, "../../../../microapps");
+}
+
+function designDir(): string {
+  return app.isPackaged ? join(process.resourcesPath, "design") : join(__dirname, "../../../../design");
+}
+
+function today(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// The window open now, if any; the board's calls and pushes go to its main frame only.
+let current: { window: BrowserWindow; boardToken: string | undefined } | undefined;
+
+function mainFrame(): WebFrameMain | undefined {
+  if (!current || current.window.isDestroyed()) return undefined;
+  return current.window.webContents.mainFrame;
+}
+
+// The board is the window's main frame while it holds the document it loaded from lobby-app://board/.
+function isBoard(frame: WebFrameMain): boolean {
+  const main = mainFrame();
+  return main !== undefined && current?.boardToken !== undefined
+    && frame.frameTreeNodeId === main.frameTreeNodeId && frame.frameToken === current.boardToken;
+}
+
+function createWindow(identity: FrameIdentity): void {
   const mainWindow = new BrowserWindow({
     width: 900,
     height: 670,
     show: false,
     webPreferences: {
-      preload: join(__dirname, "../preload/index.js"),
+      preload: join(__dirname, "../preload/lobby.js"),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      // Runs the one preload in each widget frame too; the main process checks the sending frame of every call.
+      nodeIntegrationInSubFrames: true,
     },
   });
+  const state: { window: BrowserWindow; boardToken: string | undefined } = { window: mainWindow, boardToken: undefined };
+  current = state;
 
   // Electron grants every web permission by default; refuse them all before any page loads.
   const { session } = mainWindow.webContents;
@@ -33,35 +90,107 @@ function createWindow(): void {
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
-  // electron-vite dev serves the renderer with hot reload; a build loads the local file.
-  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
-    mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);
-  } else {
-    mainWindow.loadFile(join(__dirname, "../renderer/index.html"));
-  }
+  const contents = mainWindow.webContents;
+  guardNavigation(contents);
+
+  // Places recorded for this window. Electron 45 has no event for a frame leaving its parent, so a place is
+  // forgotten when it is no longer among the board's children, checked on every frame navigation. Pushes go
+  // only to the board's present children in any case.
+  const recorded = new Set<number>();
+  const forgetAll = () => {
+    for (const node of recorded) identity.forget(node);
+    recorded.clear();
+  };
+  const prune = () => {
+    const main = contents.isDestroyed() ? undefined : contents.mainFrame;
+    const present = new Set(main?.frames.map((f) => f.frameTreeNodeId) ?? []);
+    for (const node of recorded) {
+      if (!present.has(node)) {
+        identity.forget(node);
+        recorded.delete(node);
+      }
+    }
+  };
+
+  contents.on("did-frame-navigate", (_event, url, _code, _status, isMainFrame, processId, routingId) => {
+    if (isMainFrame) {
+      forgetAll();
+      if (state.boardToken === undefined && url.startsWith(BOARD_URL)) state.boardToken = contents.mainFrame.frameToken;
+      return;
+    }
+    const frame = webFrameMain.fromId(processId, routingId);
+    if (frame) {
+      identity.record(frame);
+      if (identity.microappOf(frame) !== undefined) recorded.add(frame.frameTreeNodeId);
+    }
+    prune();
+  });
+  contents.on("destroyed", forgetAll);
+  mainWindow.on("closed", () => {
+    if (current === state) current = undefined;
+  });
+
+  mainWindow.loadURL(BOARD_URL);
 }
 
-app.whenReady().then(() => {
-  createWindow();
+async function start(): Promise<void> {
+  const userData = app.getPath("userData");
+  const sessions = await startSessions({ dir: userData, claudeSettingsPath: claudeSettingsPath(), env: process.env, now: Date.now });
+  app.on("will-quit", () => void sessions.close());
 
-  // The walking skeleton until Task 11 replaces it. A failure to start leaves the window working.
-  startSkeleton({
-    dir: app.getPath("userData"),
-    scriptPath: join(__dirname, "../../../../experiments/03-hooks/hook-forward.sh"),
-    onEvent: (e) => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        if (!window.isDestroyed()) window.webContents.send(SKELETON_EVENT, e);
-      }
+  const registry = await folderRegistry(microappsDir());
+  const grants = await loadGrants(userData, registry);
+  const layout = await loadLayout(userData, registry, ["glance"]);
+  const commands = createCommands({
+    registry, dir: userData, layout,
+    surfaces: {                                            // Task 26 builds the real one
+      where: () => "no",
+      open: async () => { throw new Error("not built yet"); },
+      close: async () => { throw new Error("not built yet"); },
+      bringForward: () => {},
     },
-  }).then(
-    (skeleton) => app.on("will-quit", () => void skeleton.close()),
-    () => process.stderr.write("lobby: the walking skeleton did not start\n"),
-  );
+  });
+  await recordOpen(userData, today());
+
+  const identity = createFrameIdentity(registry);
+  const check = callerCheck({
+    isBoard,
+    microappOf: (frame) => identity.microappOf(frame),
+    isSettings: () => false,
+    isTasks: () => false,
+  });
+
+  // The board's calls: the eight commands, the list of microapps, and settings (Task 28). Nothing that reaches
+  // a harness, a setting or a permission.
+  handleFor("board", BOARD_RUN, check, (_caller, name, input) => commands.run(name as string, input));
+  handleFor("board", BOARD_MICROAPPS, check, () => registry.list().map((m) => {
+    const entry: { id: string; name: string; site: string; widgetFile?: string } = { id: m.id, name: m.name, site: siteOf(m.id) };
+    if (m.widget) entry.widgetFile = m.widget.file;
+    return entry;
+  }));
+  handleFor("board", BOARD_OPEN_SETTINGS, check, () => undefined);
+  commands.onBoardChange((next) => {
+    const main = mainFrame();
+    if (main && isBoard(main)) main.send(BOARD_CHANGED, next);
+  });
+
+  startLibrary({
+    check, grants, sessions, identity,
+    widgets: () => mainFrame()?.frames ?? [],
+  });
+
+  protocol.handle(SCHEME, handler({ registry, pagesDir: join(__dirname, "../renderer"), designDir: designDir() }));
+  createWindow(identity);
 
   app.on("activate", () => {
     // On macOS the app stays open with no windows; clicking the dock icon opens one again.
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (BrowserWindow.getAllWindows().length === 0) createWindow(identity);
   });
+}
+
+app.whenReady().then(start).catch((error: unknown) => {
+  process.stderr.write(`lobby: could not start: ${(error as Error).message}\n`);
+  app.quit();
 });
 
 // Quit when all windows are closed, except on macOS, where apps stay open until Cmd + Q.
