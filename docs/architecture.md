@@ -140,7 +140,7 @@ All **Planned**. Paths are under `apps/lobby/`.
 | Forwarding script | What every Lobby hook runs. It posts the event and prints nothing | `resources/hook-forward.sh` | 10 |
 | Connector interface | Start a task, stream its output, pass on its permission requests, cancel it | `src/main/connectors/types.ts`, `contract.ts` | 12 |
 | Claude Code connector | Starts the unmodified `claude` program with a fixed set of isolation flags | `src/main/connectors/claude-code.ts`, `resolve-program.ts` | 12 |
-| Protocol connector | Speaks the Agent Client Protocol. Cursor and Codex are entries in it | `src/main/connectors/acp.ts`, `acp-agents.ts` | 14, 17 |
+| Protocol connector | Speaks the Agent Client Protocol through a small client of Lobby's own (0020). Cursor and Codex are entries in it | `src/main/connectors/acp-wire.ts`, `acp.ts`, `acp-agents.ts` | 14, 17 |
 | Permission broker | Holds every pending permission request until the person answers | `src/main/permissions/broker.ts` | 12 |
 | Local approval endpoint | The address a started `claude` program calls to ask for approval, one per task | `src/main/permissions/mcp-endpoint.ts` | 12, 20 |
 | Record of opens | Notes each day Lobby is started, in a local file | `src/main/opens.ts` | 22 |
@@ -328,7 +328,7 @@ sequenceDiagram
 | Microapps and the toolkit | Ordinary web pages and JavaScript | 0001 |
 | Tools | The WebMCP way of declaring tools, with a call Lobby supplies itself | 0004 |
 | Reaching Claude Code | Starting the installed, unmodified program | 0003 |
-| Reaching Cursor and Codex | The Agent Client Protocol | 0002, 0013 |
+| Reaching Cursor and Codex | The Agent Client Protocol, with a client of Lobby's own | 0002, 0013, 0020 |
 | Reaching outside sessions | The Model Context Protocol, served by a small server of Lobby's own | 0004, 0020, 0021 |
 | The relay | Rust, WebSockets, one container | 0017 |
 | Direct connections | The web engine's own peer-to-peer data connections | 0006 |

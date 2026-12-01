@@ -391,6 +391,7 @@
       "runBy": "Executor",
       "blockedBy": [
         "T12",
+        "T14",
         "T27"
       ],
       "doneWhen": [
@@ -408,18 +409,18 @@
       ],
       "runBy": "Executor. The opt-in live test spends a small Cursor run.",
       "blockedBy": [
-        "T12",
-        "T13",
-        "T5b"
+        "T12"
       ],
       "doneWhen": [
+        "The wire tests pass, and the connector's messages in the allow flow equal the ones experiment 6 recorded",
         "The contract suite passes against the protocol connector with the fake agent, and two prompts share one protocol session",
         "Permission tests pass: the agent's own option id is echoed, options without kinds are matched by id, and an allow-always option is never selected",
         "A request with an unknown method, including Cursor's own, gets a reply and the task does not hang",
         "The Cursor agent is started with `acp` and no key or token flag, asserted on the recorded arguments",
-        "An opt-in live test with real Cursor exists behind `LOBBY_LIVE=1`"
+        "An opt-in live test with real Cursor exists behind `LOBBY_LIVE=1`",
+        "No runtime package: the three connector files import only Node's own modules and local files, and the protocol SDK is a dev dependency used by the fake agent only"
       ],
-      "note": "Prerequisite: experiment 6 says `Protocol: PASS`."
+      "note": "Re-planned on 2026-12-01: the protocol client is written by hand and the app gains no runtime package (ADR 0020). Prerequisite: `docs/experiments/06-cursor.md` says `Protocol: PASS`, which it does."
     },
     {
       "id": "T15",
@@ -483,7 +484,7 @@
         "needs-owner"
       ],
       "runBy": "Executor, after the product owner installs Codex and signs in.",
-      "note": "Codex comes last in the test order. This task does not hold up the whole-stage check.",
+      "note": "Codex comes last in the test order. This task does not hold up the whole-stage check. Open since 2026-12-01: its adapter would be a package the app ships, which needs a decision record or another route first (ADR 0020).",
       "blockedBy": [
         "T14"
       ],
