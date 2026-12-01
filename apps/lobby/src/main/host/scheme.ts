@@ -1,7 +1,7 @@
 // The lobby-app scheme. The board is lobby-app://board/ and each microapp is served from a site of its own,
 // lobby-app://m-<id>/, under a policy that lets it load its own files and nothing else.
 import { readFile, realpath, stat } from "node:fs/promises";
-import { extname, join, sep } from "node:path";
+import { extname, join, posix, sep } from "node:path";
 import { protocol } from "electron";
 import { idOfSite, siteOf, type MicroappRegistry } from "../microapps/registry";
 
@@ -78,13 +78,14 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
     let file: string | undefined;
     if (path === undefined || path.endsWith("/")) file = undefined;
     else if (path.startsWith("/_lobby/")) file = await designFile(path);
-    else file = await inside(m.dir, path);
+    else file = await inside(m.dir, path, "_lobby");
     // Every HTML file of a microapp is sandboxed however it is loaded.
     return serve(file, policy, "; sandbox allow-scripts");
   };
 }
 
-// The path decoded once, or undefined when it cannot be or holds a NUL byte or a backslash.
+// The path decoded once, its dot segments resolved so it is routed as it will be read, or undefined when it
+// cannot be decoded or holds a NUL byte or a backslash.
 function decode(pathname: string): string | undefined {
   let path: string;
   try {
@@ -92,16 +93,17 @@ function decode(pathname: string): string | undefined {
   } catch {
     return undefined;
   }
-  return path.includes("\0") || path.includes("\\") ? undefined : path;
+  return path.includes("\0") || path.includes("\\") ? undefined : posix.normalize(path);
 }
 
 // The real path of a file inside root, symlinks resolved, or undefined when it is missing, not a file, or
-// resolves to anywhere outside root.
-async function inside(root: string, relative: string): Promise<string | undefined> {
+// resolves to anywhere outside root or inside root's `refused` folder.
+async function inside(root: string, relative: string, refused?: string): Promise<string | undefined> {
   try {
     const base = await realpath(root);
     const real = await realpath(join(base, relative));
     if (!real.startsWith(base + sep)) return undefined;
+    if (refused !== undefined && real.startsWith(join(base, refused) + sep)) return undefined;
     return (await stat(real)).isFile() ? real : undefined;
   } catch {
     return undefined;

@@ -256,12 +256,17 @@ test("a microapp's own module script with an import, its stylesheet, its image a
 });
 
 test("/_lobby/tokens.css is served inside a microapp's site, and a microapp's own file at that path is not", async () => {
+  // A link inside the folder to its own _lobby/tokens.css, made in the temp copy.
+  fs.symlinkSync("_lobby/tokens.css", path.join(microapps, "sessions-probe", "tokens-link.css"));
   const { page } = await launch();
   await firstFeed(page);
   const frame = await frameOf(page, "sessions-probe");
   const served = await frame.evaluate(() => fetch("/_lobby/tokens.css").then((r) => r.text()));
   expect(served).toBe(fs.readFileSync(path.join(design, "tokens.css"), "utf8"));
   expect(served).not.toContain("probe-own-tokens-marker");
+  // Nor by a path that reaches it through a dot segment, nor through the link.
+  expect(await frame.evaluate(() => fetch("x%2F..%2F_lobby/tokens.css").then((r) => r.text()))).toBe(served);
+  expect(await fetchStatus(frame, "tokens-link.css")).toBe(404);
   // Nothing else under /_lobby/ is served: not components.css before Task 11, and not the microapp's own folder.
   expect(await fetchStatus(frame, "/_lobby/components.css")).toBe(404);
   expect(await fetchStatus(frame, "/_lobby/other.css")).toBe(404);
@@ -303,9 +308,10 @@ test("the board page has no harness, config or settings call on any of its globa
     Object.getOwnPropertyNames(window).filter((name) => {
       if (name === "lobby" || name === "lobbySkeleton") return true;
       if (!/harness|config/i.test(name)) return false;
-      // The browser's own interfaces, such as USBConfiguration, are native functions; anything Lobby put there is not.
+      // The browser's own interfaces, such as USBConfiguration, are constructors whose prototype carries their
+      // name; a bridged function also prints as native code, so that test alone would let one through.
       const value = (window as unknown as Record<string, unknown>)[name];
-      return !(typeof value === "function" && Function.prototype.toString.call(value).includes("[native code]"));
+      return !(typeof value === "function" && (value as { prototype?: Record<symbol, unknown> }).prototype?.[Symbol.toStringTag] === name);
     }));
   expect(globals).toEqual([]);
 });
