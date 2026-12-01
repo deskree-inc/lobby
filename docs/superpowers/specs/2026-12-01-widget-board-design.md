@@ -1,6 +1,6 @@
 # The widget board: design
 
-Written 2026-12-01. Status: **draft, waiting for the product owner's approval.** It changes sections 6.1 to 6.4 and 6.6 of [the Lobby design](2026-11-25-lobby-design.md), reverses ADR 0015 and changes one number and one rule in ADR 0018. It re-plans Task 11 of [the stage 1-2 plan](../plans/2026-11-25-lobby-stage-1-2.md) into several tasks, moves the Lobby connector from stage 3 into stage 2, and replaces the MCP library. The product owner agreed on 2026-12-01 that the documents and milestones change with it.
+Written 2026-12-01. Status: **approved by the product owner on 2026-12-01.** The plan is [the widget board plan](../plans/2026-12-01-widget-board.md). It changes sections 6.1 to 6.4 and 6.6 of [the Lobby design](2026-11-25-lobby-design.md), reverses ADR 0015 and changes one number and one rule in ADR 0018. It re-plans Task 11 of [the stage 1-2 plan](../plans/2026-11-25-lobby-stage-1-2.md) into several tasks, moves the Lobby connector from stage 3 into stage 2, and replaces the MCP library. The product owner agreed on 2026-12-01 that the documents and milestones change with it.
 
 Everything here is the product owner's decision from the conversation of 2026-12-01 unless it is marked **[writer's call]**.
 
