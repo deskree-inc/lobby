@@ -20,6 +20,9 @@ importers:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
     devDependencies:
+      '@agentclientprotocol/sdk':
+        specifier: 2.12.0
+        version: 2.12.0(zod@4.6.7)
       '@playwright/test':
         specifier: 1.65.1
         version: 1.65.1
