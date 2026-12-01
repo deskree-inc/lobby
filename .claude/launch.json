@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "design-system-app",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--dir", "design/shell", "start"],
+      "port": 4310
+    },
+    {
+      "name": "design-system",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["design/serve.mjs"],
+      "port": 4310
+    }
+  ]
+}
