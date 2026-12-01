@@ -1,0 +1,15 @@
+{
+  "name": "lobby-design-shell",
+  "private": true,
+  "description": "Opens the design system page in a bare Electron window until the real Lobby shell exists.",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "build:native": "node-gyp rebuild --directory native/window-style --target=45.5.0 --dist-url=https://electronjs.org/headers"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "node-gyp": "12.4.0"
+  }
+}
