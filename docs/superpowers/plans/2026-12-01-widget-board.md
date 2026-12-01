@@ -537,6 +537,7 @@ A widget wider than the window has columns is drawn at the window's width. `matc
   - `the handle, the title and the menu belong to the board page: the widget's frame holds none of them`.
   - `the microapps view lists every installed microapp and filters as the person types`.
   - `a microapp whose name and description hold <img src=x onerror=alert(1)> shows those characters in its card, in the add list and in the microapps view, and adds no element`.
+  - `the icon route serves only a .svg or .png file with an image type, and 404 for any other file a manifest names as its icon`, a limit the review of Task 24 asked for before the first page loads an icon.
   - `resizing the window from wide to narrow reflows the board to one column`.
   - `a remove_widget that runs while that widget is being dragged redraws the board, and the drop shows no error`.
   - `after a widget's process is killed, the other widget still updates, and Reload brings the first one back with its feed`.
@@ -573,7 +574,7 @@ onSurface(cb: (open: { id: string; name: string } | null) => void): () => void;
 surfaceMenu(): void;
 ```
 
-A full page is a `WebContentsView` with the preload of Task 24, `sandbox: true`, context isolation and no Node. Inside, it covers the board below a header of `headerHeight` that the board page draws: the microapp's name, a way back, and a button that opens the macOS menu with "Open in its own window" and "Close". Outside, the same view is moved, not reloaded, into a window of its own with macOS's title bar showing the microapp's name; Lobby's application menu and the microapps view offer "Bring back into Lobby", and closing the window closes the microapp. One microapp is open inside at a time: opening a second closes the first. Any number can be outside. A closed page is destroyed. The library answers a full page under the same rule as a widget: the main frame's recorded token must match.
+A full page is a `WebContentsView` with the preload of Task 24, `sandbox: true`, context isolation and no Node. Every response a full page loads from its microapp's site carries `sandbox allow-scripts` in its policy, not only the HTML ones (from the review of Task 24). Inside, it covers the board below a header of `headerHeight` that the board page draws: the microapp's name, a way back, and a button that opens the macOS menu with "Open in its own window" and "Close". Outside, the same view is moved, not reloaded, into a window of its own with macOS's title bar showing the microapp's name; Lobby's application menu and the microapps view offer "Bring back into Lobby", and closing the window closes the microapp. One microapp is open inside at a time: opening a second closes the first. Any number can be outside. A closed page is destroyed. The library answers a full page under the same rule as a widget: the main frame's recorded token must match.
 
 - [ ] **Step 1: Write the fixture** `keeps-state`: a page with a text field and a counter that a button raises.
 - [ ] **Step 2: Write the failing end-to-end tests** in `surfaces.spec.ts`:
@@ -597,11 +598,12 @@ A full page is a `WebContentsView` with the preload of Task 24, `sandbox: true`,
 **Prerequisite:** Task 11's mockup is approved.
 
 **Files:**
-- Create: `microapps/glance/lobby.json`, `widget.html`, `widget.js`, `page.html`, `page.js`, `rows.js`, `glance.css`
-- Create: `apps/lobby/test/glance-rows.test.js`, `apps/lobby/test/e2e/glance.spec.ts`
+- Create: `microapps/glance/lobby.json`, `widget.html`, `widget.js`, `page.html`, `page.js`, `glance.css`
+- Create: `apps/lobby/test/e2e/glance.spec.ts`
+- Already there from Task 27b: `microapps/glance/rows.js` and its unit tests. This task uses it and does not rewrite it.
 
 **Interfaces:**
-- Consumes: `window.lobby` and the `/_lobby/` files from Task 24; the widget card of Task 25; the full page of Task 26; the settings view of Task 28, which the widget's button opens.
+- Consumes: `rows.js` from Task 27b; `window.lobby` and the `/_lobby/` files from Task 24; the widget card of Task 25; the full page of Task 26; the settings view of Task 28, which the widget's button opens.
 - Produces, in `rows.js`, which both pages import and which imports nothing:
 
 ```js
@@ -631,6 +633,32 @@ The manifest: `id` `glance`, name "Session glance", a widget in sizes small and 
 - [ ] **Step 4:** Write the microapp to the approved mockup, with the session row, Needs you and status pill pieces of `components.css`.
 - [ ] **Step 5:** Run `pnpm --filter lobby test` and `e2e`. Expected: PASS.
 - [ ] **Step 6:** Commit with message `feat: the session glance as a microapp`.
+
+### Task 27b: The glance's rows
+
+Split out of Task 27 on 2026-12-01: the part of the glance that decides what is shown, with nothing about how it looks. No page, no manifest and no stylesheet here.
+
+**Files:**
+- Create: `microapps/glance/rows.js`, `apps/lobby/test/glance-rows.test.js`
+
+**Interfaces:**
+- Consumes: nothing from another task. `rows.js` imports nothing, because a microapp's files cannot reach the app's code. It takes records in the shape of `SessionRecord` and a feed in the shape of Task 24's `SessionsFeed`.
+- Produces, in `rows.js`, exactly what Task 27 lists for it:
+
+```js
+export const LABELS = { running: "Running", waiting: "Waiting", idle: "Idle", finished: "Finished", stale: "Stale" };
+export function needsYouRows(records);  // waiting, then idle, then finished; newest first inside each
+export function allRows(records);       // every session, newest first
+export function emptyMessage(feed);     // one of the three sentences, or null when there are rows
+```
+
+A row is `{ key, title, status, label, detail, canCopy }`. `title` is the session's title, or the last part of its folder when it has none. `label` is `LABELS[status]`. `detail` is the waiting tool's name for a waiting session that has one, "Waiting for your next message" for an idle one, and empty otherwise. `canCopy` is true for a Claude Code session. The three sentences are "Nothing needs you", "No harness is connected" and "Lobby's access to your sessions is switched off for this microapp". Every function returns new objects and changes nothing it was given. Nothing here builds markup: a row's text is plain strings for the page to put in as text.
+
+- [ ] **Step 1: Write the failing tests** in `glance-rows.test.js`: `needsYouRows keeps only waiting, idle and finished sessions, waiting first`, `inside one status the newest event comes first`, `a waiting row's detail is the tool's name, and empty when the record has none`, `an idle row's detail is Waiting for your next message`, `a session with no title is titled by the last part of its folder, and a folder that ends in a slash still gives a name`, `canCopy is true only for Claude Code`, `allRows keeps stale and running sessions, newest first`, `emptyMessage: not granted wins, then no harness that is installed-silent or receiving, then nothing needs you, and null when a row exists`, `a title of <img src=x onerror=alert(1)> comes back as those same characters`, `an empty list, and records with fields missing, give rows or an empty list and never throw`, `the input array and its records are not changed`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test glance-rows`. Expected: FAIL.
+- [ ] **Step 3:** Write `rows.js`. Run the tests. Expected: PASS.
+- [ ] **Step 4:** Run `pnpm --filter lobby typecheck` and `test`. Expected: PASS.
+- [ ] **Step 5:** Commit with message `feat: the glance's rows, what needs you and in what order`.
 
 ### Task 28: The settings view
 
@@ -687,6 +715,8 @@ The view is a `WebContentsView` over the whole window with its own preload, serv
 **Prerequisite:** `docs/experiments/08-agent-tools.md` starts with `Result: PASS`. If `Terminal:` says FAIL, this task is not built: report it. If `Desktop:` says FAIL, build it and have settings say that it covers terminal sessions.
 
 **Split on 2026-12-01.** The tools, the connector's server and the two config fields are Task 31, which has no page and is built first. This task keeps the installer, the switch in settings, starting and stopping the server with that switch, and the end-to-end tests. Where the lists below name `tools.ts`, the tools' tests or the config fields, they are Task 31's and are not built again here.
+
+**From the review of Task 31.** `sessions.ts` writes back its own copy of the config, loaded at start. That write would drop the connector's port and token, and the next `ensureConnectorAddress` would make new ones, so the address a harness holds would stop working. Close that first: every save keeps the connector's fields, pinned by a test that a task-model change after `ensureConnectorAddress` leaves both as they were.
 
 **To re-plan before this task is built.** The terminal half of experiment 8 (`docs/experiments/08-agent-tools.md`, 2026-12-01) changes three things below, and the desktop half may change more:
 
