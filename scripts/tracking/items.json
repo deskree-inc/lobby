@@ -720,7 +720,7 @@
         "build"
       ],
       "runBy": "Executor",
-      "note": "Prerequisite: experiment 8 says `Result: PASS`. If `Terminal:` says FAIL this task is not built. Tests use a temp file; the real install is Task 16's.",
+      "note": "Prerequisite: experiment 8 says `Result: PASS`. If `Terminal:` says FAIL this task is not built. To re-plan first: the terminal half (2026-12-01) found that the entry is added with the harness's own command, not by editing its file, in the command form, with a bridge that survives Lobby starting late. Tests use a temp configuration folder; the real install is Task 16's.",
       "blockedBy": [
         "T20",
         "T21",
