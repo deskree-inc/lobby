@@ -20,3 +20,18 @@ test("nothing under out/main or out/preload contains the string modelcontextprot
     expect(hits).toEqual([]);
   }
 });
+
+test("no built preload requires anything but electron", () => {
+  const files = filesUnder(path.join(out, "preload"));
+  expect(files.length, "out/preload holds no file").toBeGreaterThan(0);
+  for (const file of files) {
+    const text = fs.readFileSync(file, "utf8");
+    const specifiers = [
+      ...text.matchAll(/\brequire\(\s*["'`]([^"'`]+)["'`]\s*\)/g),
+      ...text.matchAll(/\bimport\b[^"'`;]*?\bfrom\s*["'`]([^"'`]+)["'`]/g),
+      ...text.matchAll(/\bimport\s*["'`]([^"'`]+)["'`]/g),
+      ...text.matchAll(/\bimport\(\s*["'`]([^"'`]+)["'`]\s*\)/g),
+    ].map((m) => m[1]);
+    expect(specifiers.filter((s) => s !== "electron"), path.relative(out, file)).toEqual([]);
+  }
+});

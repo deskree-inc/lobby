@@ -1,0 +1,71 @@
+import type { IpcMainInvokeEvent, WebFrameMain } from "electron";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
+vi.mock("electron", () => ({
+  ipcMain: {
+    handle: vi.fn((channel: string, fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => {
+      handlers.set(channel, fn);
+    }),
+  },
+}));
+
+const { callerCheck, handleFor } = await import("./callers");
+
+// Stand-in frames, told apart by object identity only.
+const boardFrame = { name: "board" } as unknown as WebFrameMain;
+const widgetFrame = { name: "widget" } as unknown as WebFrameMain;
+const strayFrame = { name: "stray" } as unknown as WebFrameMain;
+
+const check = callerCheck({
+  isBoard: (f) => f === boardFrame,
+  microappOf: (f) => (f === widgetFrame ? "sessions-probe" : undefined),
+  isSettings: () => false,
+  isTasks: () => false,
+});
+
+const call = (channel: string, senderFrame: WebFrameMain | null, ...args: unknown[]) =>
+  Promise.resolve().then(() => handlers.get(channel)!({ senderFrame } as IpcMainInvokeEvent, ...args));
+
+beforeEach(() => {
+  handlers.clear();
+});
+
+describe("callers", () => {
+  it("a board channel called from a microapp's frame is refused and its function never runs", async () => {
+    const fn = vi.fn(() => "ran");
+    handleFor("board", "test:board", check, fn);
+    await expect(call("test:board", widgetFrame)).rejects.toThrow();
+    await expect(call("test:board", strayFrame)).rejects.toThrow();
+    expect(fn).not.toHaveBeenCalled();
+    await expect(call("test:board", boardFrame)).resolves.toBe("ran");
+  });
+
+  it("a microapp channel called from the board's frame is refused", async () => {
+    const fn = vi.fn(() => "ran");
+    handleFor("microapp", "test:microapp", check, fn);
+    await expect(call("test:microapp", boardFrame)).rejects.toThrow();
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("a call with no sending frame is refused", async () => {
+    const board = vi.fn(() => "ran");
+    const microapp = vi.fn(() => "ran");
+    handleFor("board", "test:board", check, board);
+    handleFor("microapp", "test:microapp", check, microapp);
+    await expect(call("test:board", null)).rejects.toThrow();
+    await expect(call("test:microapp", null)).rejects.toThrow();
+    expect(board).not.toHaveBeenCalled();
+    expect(microapp).not.toHaveBeenCalled();
+  });
+
+  it("a microapp caller is handed the id the check gave, never one from the arguments", async () => {
+    const seen: unknown[] = [];
+    handleFor("microapp", "test:microapp", check, (caller, ...args) => {
+      seen.push(caller, args);
+      return caller.id;
+    });
+    await expect(call("test:microapp", widgetFrame, { id: "intruder" }, "intruder")).resolves.toBe("sessions-probe");
+    expect(seen).toEqual([{ kind: "microapp", id: "sessions-probe" }, [{ id: "intruder" }, "intruder"]]);
+  });
+});

@@ -13,3 +13,15 @@ export const PERMISSION_REQUEST = "permission:request" as const;
 export const PERMISSION_ANSWER = "permission:answer" as const;
 export const CONFIG_TASK_MODEL = "config:task-model" as const;
 export const CONFIG_SET_TASK_MODEL = "config:set-task-model" as const;
+
+// The board's own calls (widget board plan Task 24), registered for the board caller only.
+export const BOARD_RUN = "board:run" as const;
+export const BOARD_CHANGED = "board:changed" as const;
+export const BOARD_MICROAPPS = "board:microapps" as const;
+export const BOARD_OPEN_SETTINGS = "board:open-settings" as const;
+
+// The library in a microapp's frame, registered for microapp callers only.
+export const LOBBY_SESSIONS_READ = "lobby:sessions-read" as const;
+export const LOBBY_SESSIONS_CHANGED = "lobby:sessions-changed" as const;
+export const LOBBY_COPY_RESUME = "lobby:copy-resume" as const;
+export const LOBBY_OPEN_SETTINGS = "lobby:open-settings" as const;
