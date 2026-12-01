@@ -1,0 +1,8 @@
+{
+  "id": "escapes",
+  "name": "Escapes",
+  "version": "1.0.0",
+  "description": "A fixture whose widget file climbs out of its folder.",
+  "widget": { "file": "../outside.html", "sizes": ["small"] },
+  "permissions": []
+}

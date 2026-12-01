@@ -1,0 +1,355 @@
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import fc from "fast-check";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { BoardLayout } from "./board/layout";
+import { COMMAND_NAMES, createCommands, type Result, type Surfaces, type Where } from "./commands";
+import { folderRegistry, type MicroappRegistry } from "./microapps/registry";
+
+const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../test/fixtures/microapps");
+
+let dir: string;
+let registry: MicroappRegistry;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "lobby-commands-"));
+  registry = await folderRegistry(fixtures);
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+// A surface that remembers what is open and records each call.
+function fakeSurfaces(): Surfaces & { calls: unknown[][]; opened: Map<string, Where> } {
+  const opened = new Map<string, Where>();
+  const calls: unknown[][] = [];
+  return {
+    calls, opened,
+    where: (id) => opened.get(id) ?? "no",
+    open: async (id, where) => { calls.push(["open", id, where]); opened.set(id, where); },
+    close: async (id) => { calls.push(["close", id]); opened.delete(id); },
+    bringForward: () => { calls.push(["bringForward"]); },
+  };
+}
+
+const EMPTY: BoardLayout = { widgets: [] };
+
+function setup(layout: BoardLayout = EMPTY, surfaces: Surfaces = fakeSurfaces(), configDir = dir) {
+  const commands = createCommands({ registry, dir: configDir, layout, surfaces });
+  const changes: BoardLayout[] = [];
+  commands.onBoardChange((l) => changes.push(l));
+  return { commands, changes, surfaces };
+}
+
+const boardFile = () => join(dir, "board.json");
+const savedBoard = async (): Promise<unknown> => JSON.parse(await readFile(boardFile(), "utf8"));
+
+function refused(result: Result<unknown>): string {
+  expect(result.ok).toBe(false);
+  const reason = (result as { reason: string }).reason;
+  expect(typeof reason).toBe("string");
+  expect(reason.length).toBeGreaterThan(0);
+  expect(reason).not.toContain("/");
+  expect(reason).not.toContain(basename(dir));
+  return reason;
+}
+
+function value<T>(result: Result<unknown>): T {
+  expect(result).toMatchObject({ ok: true });
+  return (result as { value: T }).value;
+}
+
+const TAKES_INPUT = ["add_widget", "remove_widget", "move_widget", "open_microapp", "close_microapp"];
+
+describe("commands", () => {
+  it("list_microapps reports onBoard and open for each", async () => {
+    const surfaces = fakeSurfaces();
+    surfaces.opened.set("page-only", "outside");
+    const { commands } = setup({ widgets: [{ id: "widget-only", size: "small" }] }, surfaces);
+    expect(value(await commands.run("list_microapps", undefined))).toEqual([
+      { id: "both", name: "Both", description: "A fixture with a page and a widget.", hasWidget: true, hasPage: true, sizes: ["medium", "large"], onBoard: false, open: "no" },
+      { id: "page-only", name: "Page only", description: "A fixture with a page and no widget.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "outside" },
+      { id: "widget-only", name: "Widget only", description: "A fixture with a widget and no page.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: true, open: "no" },
+    ]);
+  });
+
+  it("add_widget without a size uses the first listed size and puts the widget last", async () => {
+    const { commands } = setup({ widgets: [{ id: "widget-only", size: "small" }] });
+    expect(value(await commands.run("add_widget", { id: "both" }))).toEqual({ widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "medium" }] });
+    expect(await savedBoard()).toEqual({ widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "medium" }] });
+    const { commands: other } = setup();
+    expect(value(await other.run("add_widget", { id: "both", size: "large", extra: 1, unused: undefined }))).toEqual({ widgets: [{ id: "both", size: "large" }] });
+  });
+
+  it("add_widget at a size the manifest does not list is refused", async () => {
+    const { commands, changes } = setup();
+    for (const size of ["small", "huge", 3, null]) refused(await commands.run("add_widget", { id: "both", size }));
+    expect(value(await commands.run("read_board", undefined))).toEqual(EMPTY);
+    expect(changes).toEqual([]);
+    expect(existsSync(boardFile())).toBe(false);
+  });
+
+  it("adding a widget that is already on the board is refused", async () => {
+    const { commands } = setup({ widgets: [{ id: "both", size: "large" }] });
+    refused(await commands.run("add_widget", { id: "both" }));
+    expect(value(await commands.run("read_board", undefined))).toEqual({ widgets: [{ id: "both", size: "large" }] });
+  });
+
+  it("add_widget for a microapp with no widget is refused", async () => {
+    const { commands } = setup();
+    refused(await commands.run("add_widget", { id: "page-only" }));
+    refused(await commands.run("add_widget", { id: "escapes" }));
+    refused(await commands.run("add_widget", { id: "nope" }));
+    expect(existsSync(boardFile())).toBe(false);
+  });
+
+  it("remove_widget of one not on the board is refused", async () => {
+    const { commands, changes } = setup({ widgets: [{ id: "both", size: "medium" }] });
+    refused(await commands.run("remove_widget", { id: "widget-only" }));
+    refused(await commands.run("remove_widget", { id: "nope" }));
+    expect(changes).toEqual([]);
+    expect(value(await commands.run("remove_widget", { id: "both" }))).toEqual(EMPTY);
+    expect(await savedBoard()).toEqual(EMPTY);
+  });
+
+  it("move_widget to index 0 puts it first, and an index past the end puts it last", async () => {
+    const { commands } = setup({ widgets: [{ id: "both", size: "medium" }, { id: "widget-only", size: "small" }] });
+    expect(value(await commands.run("move_widget", { id: "widget-only", index: 0 }))).toEqual({ widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "medium" }] });
+    expect(value(await commands.run("move_widget", { id: "widget-only", index: 99 }))).toEqual({ widgets: [{ id: "both", size: "medium" }, { id: "widget-only", size: "small" }] });
+    expect(value(await commands.run("move_widget", { id: "both", size: "large" }))).toEqual({ widgets: [{ id: "both", size: "large" }, { id: "widget-only", size: "small" }] });
+    expect(value(await commands.run("move_widget", { id: "both", index: 1, size: "medium" }))).toEqual({ widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "medium" }] });
+    expect(await savedBoard()).toEqual({ widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "medium" }] });
+  });
+
+  it("move_widget with neither index nor size is refused", async () => {
+    const { commands, changes } = setup({ widgets: [{ id: "both", size: "medium" }] });
+    refused(await commands.run("move_widget", { id: "both" }));
+    refused(await commands.run("move_widget", { id: "both", index: undefined, size: undefined }));
+    expect(changes).toEqual([]);
+  });
+
+  it("open_microapp for a microapp with no page is refused", async () => {
+    const surfaces = fakeSurfaces();
+    const { commands } = setup(EMPTY, surfaces);
+    refused(await commands.run("open_microapp", { id: "widget-only" }));
+    refused(await commands.run("open_microapp", { id: "nope" }));
+    expect(surfaces.calls).toEqual([]);
+  });
+
+  it("open_microapp defaults to inside", async () => {
+    const surfaces = fakeSurfaces();
+    const { commands } = setup(EMPTY, surfaces);
+    expect(value(await commands.run("open_microapp", { id: "both" }))).toEqual({ id: "both", where: "inside" });
+    expect(value(await commands.run("open_microapp", { id: "page-only", where: "outside" }))).toEqual({ id: "page-only", where: "outside" });
+    expect(surfaces.calls).toEqual([["open", "both", "inside"], ["open", "page-only", "outside"]]);
+  });
+
+  it("a where that is neither inside nor outside is refused", async () => {
+    const surfaces = fakeSurfaces();
+    const { commands } = setup(EMPTY, surfaces);
+    for (const where of ["elsewhere", "Inside", null, 1]) refused(await commands.run("open_microapp", { id: "both", where }));
+    expect(surfaces.calls).toEqual([]);
+  });
+
+  it("an unknown command name is refused", async () => {
+    const { commands } = setup();
+    for (const name of ["nope", "constructor", "toString", "__proto__", "hasOwnProperty", "", "LIST_MICROAPPS", 3, null, undefined]) {
+      refused(await commands.run(name as string, { id: "both" }));
+    }
+  });
+
+  it("an input that is a string, an array or null is refused for every command that takes one", async () => {
+    const { commands, changes } = setup({ widgets: [{ id: "both", size: "medium" }] });
+    for (const name of TAKES_INPUT) {
+      for (const input of ["both", ["both"], null, undefined, 3, true, { id: 3 }, {}]) {
+        refused(await commands.run(name, input));
+      }
+    }
+    expect(changes).toEqual([]);
+    for (const name of ["list_microapps", "read_board", "bring_forward"]) {
+      for (const input of ["x", [1], null, undefined, { id: 3 }]) expect((await commands.run(name, input)).ok, name).toBe(true);
+    }
+  });
+
+  it("each change is in board.json before run resolves, and onBoardChange fired once", async () => {
+    const { commands, changes } = setup();
+    const steps: [string, unknown, BoardLayout][] = [
+      ["add_widget", { id: "both" }, { widgets: [{ id: "both", size: "medium" }] }],
+      ["add_widget", { id: "widget-only" }, { widgets: [{ id: "both", size: "medium" }, { id: "widget-only", size: "small" }] }],
+      ["move_widget", { id: "widget-only", index: 0 }, { widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "medium" }] }],
+      ["remove_widget", { id: "both" }, { widgets: [{ id: "widget-only", size: "small" }] }],
+    ];
+    for (const [i, [name, input, expected]] of steps.entries()) {
+      const result = await commands.run(name, input);
+      expect(value(result)).toEqual(expected);
+      expect(await savedBoard()).toEqual(expected);
+      expect(changes).toHaveLength(i + 1);
+      expect(changes[i]).toEqual(expected);
+    }
+  });
+
+  it("two runs started together apply in the order they were started", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const surfaces: Surfaces = { ...fakeSurfaces(), open: () => held };
+    const { commands, changes } = setup(EMPTY, surfaces);
+    const order: string[] = [];
+    const opening = commands.run("open_microapp", { id: "both" }).then((r) => { order.push("open"); return r; });
+    const adding = commands.run("add_widget", { id: "both" }).then((r) => { order.push("add"); return r; });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(order).toEqual([]);
+    expect(changes).toEqual([]);
+    expect(existsSync(boardFile())).toBe(false);
+    release();
+    const [opened, added] = await Promise.all([opening, adding]);
+    expect(order).toEqual(["open", "add"]);
+    expect(value(opened)).toEqual({ id: "both", where: "inside" });
+    expect(value(added)).toEqual({ widgets: [{ id: "both", size: "medium" }] });
+    expect(changes).toHaveLength(1);
+  });
+
+  it("an unknown name and a command after a failed one wait their turn and still run", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const surfaces: Surfaces = { ...fakeSurfaces(), open: () => held };
+    const { commands } = setup(EMPTY, surfaces);
+    const order: string[] = [];
+    const opening = commands.run("open_microapp", { id: "both" }).then(() => order.push("open"));
+    const unknown = commands.run("nope", {}).then(() => order.push("nope"));
+    const failing = commands.run("add_widget", { id: "page-only" }).then(() => order.push("refused"));
+    const adding = commands.run("add_widget", { id: "both" }).then(() => order.push("add"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(order).toEqual([]);
+    release();
+    await Promise.all([opening, unknown, failing, adding]);
+    expect(order).toEqual(["open", "nope", "refused", "add"]);
+  });
+
+  it("a surface that throws comes back as a refusal", async () => {
+    const secret = "/tmp/secret/path";
+    const throwing: Surfaces = {
+      where: () => { throw new Error(secret); },
+      open: async () => { throw new Error(secret); },
+      close: () => Promise.reject(new Error(secret)),
+      bringForward: () => { throw new Error(secret); },
+    };
+    const { commands } = setup(EMPTY, throwing);
+    for (const [name, input] of [["open_microapp", { id: "both" }], ["close_microapp", { id: "both" }], ["bring_forward", undefined], ["list_microapps", undefined]] as const) {
+      expect(refused(await commands.run(name, input)), name).not.toContain("secret");
+    }
+    const openThenClose: Surfaces = { ...fakeSurfaces(), where: () => "inside", close: async () => { throw new Error(secret); } };
+    refused(await setup(EMPTY, openThenClose).commands.run("close_microapp", { id: "both" }));
+    // A command that failed does not stop the next one.
+    expect(value(await commands.run("add_widget", { id: "both" }))).toEqual({ widgets: [{ id: "both", size: "medium" }] });
+  });
+
+  it("open, close, bring forward, list and read neither write board.json nor fire onBoardChange", async () => {
+    const surfaces = fakeSurfaces();
+    const { commands, changes } = setup({ widgets: [{ id: "both", size: "medium" }] }, surfaces);
+    expect(value(await commands.run("open_microapp", { id: "both", where: "outside" }))).toEqual({ id: "both", where: "outside" });
+    expect(value(await commands.run("close_microapp", { id: "both" }))).toEqual({ id: "both" });
+    refused(await commands.run("close_microapp", { id: "both" }));
+    refused(await commands.run("close_microapp", { id: "nope" }));
+    expect(value(await commands.run("bring_forward", undefined))).toBeNull();
+    value(await commands.run("list_microapps", {}));
+    value(await commands.run("read_board", {}));
+    expect(surfaces.calls).toEqual([["open", "both", "outside"], ["close", "both"], ["bringForward"]]);
+    expect(existsSync(boardFile())).toBe(false);
+    expect(changes).toEqual([]);
+  });
+
+  it("a failed save is refused with no path, and the board stays as it was", async () => {
+    const notAFolder = join(dir, "config-file");
+    await writeFile(notAFolder, "");
+    const start = { widgets: [{ id: "both", size: "medium" as const }] };
+    const { commands, changes } = setup(start, fakeSurfaces(), notAFolder);
+    for (const [name, input] of [["add_widget", { id: "widget-only" }], ["remove_widget", { id: "both" }], ["move_widget", { id: "both", size: "large" }]] as const) {
+      const reason = refused(await commands.run(name, input));
+      expect(reason).not.toContain("config-file");
+    }
+    expect(value(await commands.run("read_board", undefined))).toEqual(start);
+    expect(changes).toEqual([]);
+  });
+
+  it("the board returned, read or sent to listeners is a copy", async () => {
+    const start = { widgets: [{ id: "both", size: "medium" as const }] };
+    const { commands, changes } = setup(start);
+    start.widgets.push({ id: "widget-only", size: "small" } as never);
+    const read = value<BoardLayout>(await commands.run("read_board", undefined));
+    expect(read).toEqual({ widgets: [{ id: "both", size: "medium" }] });
+    read.widgets.length = 0;
+    const moved = value<BoardLayout>(await commands.run("move_widget", { id: "both", size: "large" }));
+    moved.widgets[0]!.size = "small";
+    changes[0]!.widgets.pop();
+    expect(value(await commands.run("read_board", undefined))).toEqual({ widgets: [{ id: "both", size: "large" }] });
+  });
+
+  it("move_widget refuses a negative, fractional or wrong-typed index and an unlisted size, and onBoardChange can unsubscribe", async () => {
+    const { commands } = setup({ widgets: [{ id: "both", size: "medium" }, { id: "widget-only", size: "small" }] });
+    const seen: BoardLayout[] = [];
+    const off = commands.onBoardChange((l) => seen.push(l));
+    for (const input of [{ index: -1 }, { index: 0.5 }, { index: "0" }, { index: Number.NaN }, { index: Number.POSITIVE_INFINITY }, { size: "small" }, { size: 2 }, { index: 0, size: "huge" }]) {
+      refused(await commands.run("move_widget", { id: "both", ...input }));
+    }
+    refused(await commands.run("move_widget", { id: "page-only", index: 0 }));
+    expect(seen).toEqual([]);
+    expect(value(await commands.run("move_widget", { id: "both", index: Number.MAX_SAFE_INTEGER }))).toEqual({ widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "medium" }] });
+    expect(seen).toHaveLength(1);
+    off();
+    value(await commands.run("move_widget", { id: "both", index: 0 }));
+    expect(seen).toHaveLength(1);
+  });
+
+  it("after any sequence of commands with any inputs, the board holds no id twice, every id is installed and has a widget, and every size is one its manifest lists", async () => {
+    const ids = fc.constantFrom("both", "widget-only", "page-only", "neither", "escapes", "nope", "constructor", "__proto__");
+    const sizes = fc.oneof(fc.constantFrom("small", "medium", "large", "huge", ""), fc.anything());
+    const index = fc.oneof(fc.integer({ min: -5, max: 5 }), fc.double(), fc.constant(Number.MAX_SAFE_INTEGER), fc.constant(1e300), fc.anything());
+    // Weighted toward well-formed calls, so the board actually changes often enough to test.
+    const input = fc.oneof(
+      { arbitrary: fc.record({ id: fc.constantFrom("both", "widget-only") }), weight: 4 },
+      { arbitrary: fc.record({ id: fc.constantFrom("both", "widget-only"), size: fc.constantFrom("small", "medium", "large"), index: fc.nat({ max: 3 }) }, { requiredKeys: ["id"] }), weight: 4 },
+      { arbitrary: fc.record({ id: ids, size: sizes, index, where: fc.oneof(fc.constantFrom("inside", "outside", "elsewhere"), fc.anything()) }, { requiredKeys: ["id"] }), weight: 2 },
+      { arbitrary: fc.record({ id: fc.anything() }), weight: 1 },
+      { arbitrary: fc.anything(), weight: 1 },
+      { arbitrary: fc.constant(null), weight: 1 },
+      { arbitrary: fc.string(), weight: 1 },
+      { arbitrary: fc.array(ids), weight: 1 },
+    );
+    const name = fc.oneof(
+      { arbitrary: fc.constantFrom(...COMMAND_NAMES), weight: 8 },
+      { arbitrary: fc.constantFrom("constructor", "toString", "__proto__", "hasOwnProperty", "nope"), weight: 1 },
+      { arbitrary: fc.string(), weight: 1 },
+    );
+    const runs = fc.array(fc.tuple(name, input), { minLength: 5, maxLength: 40 });
+
+    const check = (board: unknown) => {
+      const widgets = (board as BoardLayout).widgets;
+      const seen = new Set<string>();
+      for (const w of widgets) {
+        expect(seen.has(w.id)).toBe(false);
+        seen.add(w.id);
+        const m = registry.get(w.id);
+        expect(m?.widget?.sizes).toContain(w.size);
+      }
+    };
+
+    await fc.assert(fc.asyncProperty(runs, async (sequence) => {
+      const config = await mkdtemp(join(tmpdir(), "lobby-commands-prop-"));
+      try {
+        const commands = createCommands({ registry, dir: config, layout: EMPTY, surfaces: fakeSurfaces() });
+        for (const [n, i] of sequence) {
+          const result = await commands.run(n, i);
+          if (!result.ok) expect(result.reason).not.toContain("/");
+          check(value(await commands.run("read_board", undefined)));
+          if (existsSync(join(config, "board.json"))) check(JSON.parse(await readFile(join(config, "board.json"), "utf8")));
+        }
+      } finally {
+        await rm(config, { recursive: true, force: true });
+      }
+    }), { numRuns: 150 });
+  }, 60_000);
+});

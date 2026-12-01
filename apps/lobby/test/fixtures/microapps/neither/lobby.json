@@ -1,0 +1,7 @@
+{
+  "id": "neither",
+  "name": "Neither",
+  "version": "1.0.0",
+  "description": "A fixture with neither a page nor a widget.",
+  "permissions": []
+}
