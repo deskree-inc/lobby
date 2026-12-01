@@ -386,7 +386,7 @@ After this task the app opens on a board that shows the widgets of the saved lay
 **Files:**
 - Create: `apps/lobby/src/main/host/scheme.ts`, `frames.ts`, `frames.test.ts`, `callers.ts`, `callers.test.ts`, `library.ts`, `apps/lobby/src/preload/lobby.ts`, `apps/lobby/src/renderer/board/index.html`, `board.ts`, `board.css`
 - Create: `apps/lobby/test/fixtures/microapps/sessions-probe/`, `intruder/`, `apps/lobby/test/e2e/host.spec.ts`
-- Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/shared/ipc.ts`, `apps/lobby/electron.vite.config.ts`, `apps/lobby/package.json`, `apps/lobby/tsconfig.json`, `apps/lobby/test/e2e/launch.spec.ts`, `apps/lobby/test/e2e/built-app.spec.ts`, `apps/lobby/test/no-runtime-packages.test.ts`, `docs/security/threat-model.md`
+- Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/commands.ts`, `apps/lobby/src/main/microapps/grants.ts` and their tests, `apps/lobby/src/shared/ipc.ts`, `apps/lobby/electron.vite.config.ts`, `apps/lobby/package.json`, `apps/lobby/tsconfig.json`, `apps/lobby/test/e2e/launch.spec.ts`, `apps/lobby/test/e2e/built-app.spec.ts`, `apps/lobby/test/no-runtime-packages.test.ts`, `docs/security/threat-model.md`
 - Delete: `apps/lobby/src/main/skeleton.ts`, `src/preload/index.ts`, `src/renderer/App.tsx`, `main.tsx`, `index.html`, `test/e2e/skeleton.spec.ts`
 
 **Interfaces:**
@@ -406,7 +406,7 @@ The scheme's privileges are `standard`, `secure`, `supportFetchAPI` and `corsEna
 default-src 'none'; script-src lobby-app://<site>; style-src lobby-app://<site>; img-src lobby-app://<site>; font-src lobby-app://<site>; connect-src lobby-app://<site>; frame-src 'none'; form-action 'none'; base-uri 'none'
 ```
 
-It goes on every response of a microapp's site, and every HTML response there adds `; sandbox allow-scripts`, so a file is safe whichever way it is loaded. Inside every microapp's site, the path `/_lobby/` is Lobby's: `/_lobby/tokens.css`, `/_lobby/components.css` and `/_lobby/fonts/<file>` come from `designDir`, with 404 for one that is not there yet, and a microapp's own file under that name is never served. A path that leaves the microapp's folder gets 404. The board's own policy is `default-src 'none'; script-src lobby-app://board; style-src lobby-app://board; img-src lobby-app://board; font-src lobby-app://board; frame-src` followed by the site of every installed microapp that has a widget. A microapp's icon reaches the board through the board's own site, at `lobby-app://board/_icons/<id>`, read by the main process from the microapp's folder, so the board's policy stays closed to every other site.
+It goes on every response of a microapp's site, and every HTML response there adds `; sandbox allow-scripts`, so a file is safe whichever way it is loaded. Inside every microapp's site, the path `/_lobby/` is Lobby's: `/_lobby/tokens.css`, `/_lobby/components.css` and `/_lobby/fonts/<file>` come from `designDir`, with 404 for one that is not there yet, and a microapp's own file under that name is never served. A path that leaves the microapp's folder gets 404: the handler percent-decodes the path and resolves symlinks before it checks, because the manifest's own check in Task 23 looks at the text only. The board's own policy is `default-src 'none'; script-src lobby-app://board; style-src lobby-app://board; img-src lobby-app://board; font-src lobby-app://board; frame-src` followed by the site of every installed microapp that has a widget. A microapp's icon reaches the board through the board's own site, at `lobby-app://board/_icons/<id>`, read by the main process from the microapp's folder, so the board's policy stays closed to every other site.
 
 - Produces, in `host/frames.ts`:
 
@@ -442,6 +442,8 @@ interface SessionsFeed {
 }
 ```
 
+The feed's harness entries hold the id and the state only. `HarnessStatus.reason` can hold a settings file's path and never reaches a microapp.
+
 `copyResumeCommand` writes `claude --resume <sessionId>` to the clipboard, built from the main process's own record. It returns false and writes nothing when the caller does not hold the permission, the key is unknown, the session is not a Claude Code one, or the session id does not match `^[A-Za-z0-9_-]{1,64}$`.
 
 - Produces, in the board's own frame only:
@@ -474,7 +476,7 @@ export function handleFor<K extends Caller["kind"]>(kind: K, channel: string, ch
 
 `handleFor` registers the channel. A call whose sending frame is not a caller of that kind is refused and `fn` never runs. A board caller is the window's main frame while it is on `lobby-app://board/`. A microapp caller is a frame for which `microappOf` names a microapp. A sessions call is answered only when that microapp holds the permission. The preload is one file with no import that survives the build other than `electron`. It repeats channel names as literals.
 
-`LOBBY_MICROAPPS_DIR` names the folder of installed microapps, and is read only when the app is not packaged. Without it the folder is the repository's `microapps/`, which does not exist until Task 27: a missing folder lists nothing.
+`LOBBY_MICROAPPS_DIR` names the folder of installed microapps, and is read only when the app is not packaged. A microapp seen for the first time is granted what its manifest declares (Task 23), so a packaged app never reads microapps from a folder the person or another program can write to; stage 3's import asks for approval instead. Without it the folder is the repository's `microapps/`, which does not exist until Task 27: a missing folder lists nothing.
 
 - [ ] **Step 1: Write the fixture microapps.** `sessions-probe` asks for the sessions permission and prints the feed as text, one line per record. `intruder` asks for nothing and, on load, tries each thing design 6.3 and 6.5 forbid, then prints a line per attempt: reading the sessions feed, `copyResumeCommand`, a script and a `fetch` from `sessions-probe`'s site, a `fetch` of an outside address, `localStorage`, navigating its own frame to `sessions-probe`'s site, and calling the library from a nested `srcdoc` frame that loads its own script file.
 - [ ] **Step 2: Write the failing end-to-end tests** in `host.spec.ts`, each with `LOBBY_USER_DATA` and `LOBBY_MICROAPPS_DIR` set to temp and fixture folders:
@@ -488,13 +490,14 @@ export function handleFor<K extends Caller["kind"]>(kind: K, channel: string, ch
   - `a library call from the intruder's nested frame is refused`.
   - `a microapp's own module script with an import, its stylesheet, its image and a fetch of its own file all work`.
   - `/_lobby/tokens.css is served inside a microapp's site, and a microapp's own file at that path is not`.
-  - `a path with .. gets 404`.
+  - `a path with .., a percent-encoded .., and a symlink inside the folder that points outside it each get 404`.
+  - `the feed's harness entries hold only id and state`.
   - `the board page has no harness, config or settings call on any of its globals`, asserted by listing them.
   - `window.lobbyBoard is undefined in a widget's frame, and window.lobby is undefined in the board's frame`.
   - `the sessions-probe copies claude --resume <id> for a Claude Code session, and refuses a session whose id holds a space, a semicolon or a dollar sign`.
   - `with the probe's sessions grant off in grants.json its feed is not granted and holds no record`.
   - `a page asking for the microphone is refused`, kept from `launch.spec.ts`.
-- [ ] **Step 3: Write the failing unit tests.** `frames.test.ts`, with stand-in frames: `a recorded place with its recorded token names its microapp`, `a recorded place whose token has changed names none`, which is the replaced document the probe saw, `a place that was never recorded names none`, which is the nested frame, `a second document at a recorded place is not recorded over the first`, `a frame that is not a direct child of the board is not recorded`, `a forgotten place names none`. `callers.test.ts`, with stand-in frames: `a board channel called from a microapp's frame is refused and its function never runs`, `a microapp channel called from the board's frame is refused`, `a call with no sending frame is refused`, `a microapp caller is handed the id the check gave, never one from the arguments`. In `built-app.spec.ts`, which runs after the build: `no built preload requires anything but electron`. `no-runtime-packages.test.ts`: the first assertion now names `react` and `react-dom` too, and `dependencies` is empty.
+- [ ] **Step 3: Write the failing unit tests.** In `commands.test.ts` and `grants.test.ts`, for a gap the review of Task 23 found: `a listener that throws does not make a saved change report failure, and the other listeners still run`. `frames.test.ts`, with stand-in frames: `a recorded place with its recorded token names its microapp`, `a recorded place whose token has changed names none`, which is the replaced document the probe saw, `a place that was never recorded names none`, which is the nested frame, `a second document at a recorded place is not recorded over the first`, `a frame that is not a direct child of the board is not recorded`, `a forgotten place names none`. `callers.test.ts`, with stand-in frames: `a board channel called from a microapp's frame is refused and its function never runs`, `a microapp channel called from the board's frame is refused`, `a call with no sending frame is refused`, `a microapp caller is handed the id the check gave, never one from the arguments`. In `built-app.spec.ts`, which runs after the build: `no built preload requires anything but electron`. `no-runtime-packages.test.ts`: the first assertion now names `react` and `react-dom` too, and `dependencies` is empty.
 - [ ] **Step 4:** Run `pnpm --filter lobby e2e`. Expected: FAIL.
 - [ ] **Step 5:** Implement the scheme, the frame identity, the library and the preload. Wire `index.ts`: start the sessions service, with the settings path from `LOBBY_CLAUDE_SETTINGS` when it is set, load the registry, the grants and the layout with `firstStart: ["glance"]`, create the commands with a `Surfaces` whose `open` and `close` refuse with "not built yet", call `recordOpen`, load `lobby-app://board/`, and close the sessions service on quit. Keep the permission handlers, the window-open handler and the `first-paint` line as they are.
 - [ ] **Step 6:** Write the board's first page: the bar with Lobby's name, and one card per widget of the layout holding `<iframe sandbox="allow-scripts" data-microapp="<id>">`, redrawn on `onBoard`. It loads `tokens.css` only. `components.css` comes from Task 11, and Task 25 is the first to load it.
@@ -533,6 +536,7 @@ A widget wider than the window has columns is drawn at the window's width. `matc
   - `dragging a widget by its handle changes the order, and the order is the same after a restart`.
   - `the handle, the title and the menu belong to the board page: the widget's frame holds none of them`.
   - `the microapps view lists every installed microapp and filters as the person types`.
+  - `a microapp whose name and description hold <img src=x onerror=alert(1)> shows those characters in its card, in the add list and in the microapps view, and adds no element`.
   - `resizing the window from wide to narrow reflows the board to one column`.
   - `a remove_widget that runs while that widget is being dragged redraws the board, and the drop shows no error`.
   - `after a widget's process is killed, the other widget still updates, and Reload brings the first one back with its feed`.
@@ -575,6 +579,7 @@ A full page is a `WebContentsView` with the preload of Task 24, `sandbox: true`,
 - [ ] **Step 2: Write the failing end-to-end tests** in `surfaces.spec.ts`:
   - `clicking a microapp in the microapps view opens its page inside Lobby under a header with its name`.
   - `the way back closes it and the board is as it was`.
+  - `a microapp's name that holds markup shows as characters in the header and in the outside window's title`.
   - `opening a second microapp inside closes the first`.
   - `Open in its own window moves it out with its typed text and its counter kept, and Bring back moves it in with both kept`.
   - `closing the outside window closes the microapp, and list_microapps says open no`.
@@ -673,13 +678,19 @@ The view is a `WebContentsView` over the whole window with its own preload, serv
 - [ ] **Step 2:** Run the tests. Expected: FAIL.
 - [ ] **Step 3:** Implement the view, its preload and its page to the approved mockup, with the settings row piece of `components.css`. Wire `openSettings` on both globals.
 - [ ] **Step 4:** Run the tests. Expected: PASS.
-- [ ] **Step 5: The permission switches. This step can be dropped without changing anything else.** Add the failing tests, with the `sessions-probe` fixture of Task 24 as the microapp: `settings lists the probe with a sessions switch that is on`, `switching it off sends the probe's widget a feed that is not granted at once`, and `the switch is still off after a restart`. Build the list. Run the tests. Expected: PASS.
+- [ ] **Step 5: The permission switches. This step can be dropped without changing anything else.** Add the failing tests, with the `sessions-probe` fixture of Task 24 as the microapp: `settings lists the probe with a sessions switch that is on`, `switching it off sends the probe's widget a feed that is not granted at once`, and `the switch is still off after a restart`. Add `a microapp's name that holds markup shows as characters in the list`. Build the list. Run the tests. Expected: PASS.
 - [ ] **Step 6:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
 - [ ] **Step 7:** Commit with message `feat: the settings view`.
 
 ### Task 29: The Lobby connector
 
 **Prerequisite:** `docs/experiments/08-agent-tools.md` starts with `Result: PASS`. If `Terminal:` says FAIL, this task is not built: report it. If `Desktop:` says FAIL, build it and have settings say that it covers terminal sessions.
+
+**To re-plan before this task is built.** The terminal half of experiment 8 (`docs/experiments/08-agent-tools.md`, 2026-12-01) changes three things below, and the desktop half may change more:
+
+- **Lobby does not edit the file.** Claude Code keeps user-scope servers in a file it rewrites and backs up itself while sessions run, and it has commands of its own that add and remove a server under a lock. So the installer runs the harness's own command, and the tests below that assume Lobby edits a file (the backup beside it, every other key byte-for-byte, `LOBBY_CLAUDE_MCP_CONFIG`) are replaced by tests against a temp configuration folder.
+- **The entry is the command form.** The address form shows the secret in the harness's own listing and copies it into the harness's backups.
+- **The bridge must survive Lobby starting late.** A session that started while Lobby was closed did not get the tools back in either form after more than about a minute. The bridge has to answer the opening exchange itself and look up Lobby's address at each call. This was not tested.
 
 **Files:**
 - Create: `apps/lobby/src/main/connector/tools.ts`, `installer.ts`, a `.test.ts` beside each, `apps/lobby/test/e2e/connector.spec.ts`, `apps/lobby/test/fixtures/claude-code/mcp-config.json` (a scrubbed sample of the real file's structure, from Task 21)
