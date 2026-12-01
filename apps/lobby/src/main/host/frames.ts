@@ -55,13 +55,16 @@ export function createFrameIdentity(registry: MicroappRegistry): FrameIdentity {
   };
 }
 
-// A subframe may navigate only within the site of its first document, recorded when that document commits,
-// and the window's own page not at all once it is on the board. Never the address a frame reports: after a
-// blocked navigation it may report the address it tried to reach (experiment 7). A frame with no document
-// yet may navigate only when it is a direct child of the board: that is the board placing a widget.
+// A subframe may navigate only within the site it was placed on, and the window's own page not at all once
+// it is on the board. Never the address a frame reports: after a blocked navigation it may report the
+// address it tried to reach (experiment 7). A direct child of the board gets one placing navigation, and its
+// site is recorded from that navigation's own address; the commit of its first document records it too, for
+// a frame whose placing navigation was not seen. Any other frame without a site, and a placed frame whose
+// site is missing, is stopped.
 export function guardNavigation(contents: WebContents): void {
   let boardLoaded = false;
-  const sites = new Map<number, string>();                 // frameTreeNodeId to the site of its first document
+  const sites = new Map<number, string>();                 // frameTreeNodeId to the site it was placed on
+  const placed = new Set<number>();                        // frames that have had their one placing navigation
 
   contents.on("did-frame-navigate", (_event, url, _code, _status, isMainFrame, processId, routingId) => {
     if (isMainFrame) {
@@ -91,11 +94,18 @@ export function guardNavigation(contents: WebContents): void {
         event.preventDefault();
         return;
       }
-      const site = sites.get(frame.frameTreeNodeId);
+      const node = frame.frameTreeNodeId;
+      const site = sites.get(node);
       if (site === undefined) {
         const parent = frame.parent;
-        const placing = parent !== null && parent.parent === null && onBoard(parent.url);
-        if (!placing) event.preventDefault();
+        const placing = !placed.has(node) && parent !== null && parent.parent === null && onBoard(parent.url);
+        if (!placing) {
+          event.preventDefault();
+          return;
+        }
+        placed.add(node);
+        const target = siteOfUrl(event.url);
+        if (target !== null) sites.set(node, target);
         return;
       }
       const target = siteOfUrl(event.url);

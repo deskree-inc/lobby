@@ -116,6 +116,35 @@ describe("navigation guard", () => {
     expect(navigate("lobby-app://m-intruder/widget.html")).toBe(false);
   });
 
+  it("a frame whose first-document record was missed is still held to the site it was placed on", () => {
+    const { navigate } = setup();
+    // Placed, and its document's commit never recorded (the lookup missed): no did-frame-navigate for it.
+    expect(navigate("lobby-app://m-intruder/widget.html")).toBe(false);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      expect(navigate("lobby-app://m-sessions-probe/widget.html"), `attempt ${attempt}`).toBe(true);
+    }
+    expect(navigate("http://outside.invalid/")).toBe(true);
+    expect(navigate("lobby-app://m-intruder/other.html")).toBe(false);
+  });
+
+  it("a placed frame with no site on record is stopped", () => {
+    const { navigate } = setup();
+    // Its placing address has no site to record, and no commit recorded one either.
+    expect(navigate("about:srcdoc")).toBe(false);
+    expect(navigate("lobby-app://m-sessions-probe/widget.html")).toBe(true);
+    expect(navigate("lobby-app://m-intruder/widget.html")).toBe(true);
+    expect(navigate("about:srcdoc")).toBe(true);
+  });
+
+  it("a second placing navigation of the same frame to another installed site is stopped", () => {
+    const { navigate, commit } = setup();
+    expect(navigate("lobby-app://m-intruder/widget.html")).toBe(false);
+    expect(navigate("lobby-app://m-sessions-probe/widget.html")).toBe(true);
+    // Nor after its first document commits.
+    commit("lobby-app://m-intruder/widget.html");
+    expect(navigate("lobby-app://m-sessions-probe/widget.html")).toBe(true);
+  });
+
   it("a frame with no document yet may be placed only by the board, and the board's own page never moves", () => {
     const { widget, navigate } = setup();
     const nested = { frameTreeNodeId: 8, url: "about:blank", parent: widget };
