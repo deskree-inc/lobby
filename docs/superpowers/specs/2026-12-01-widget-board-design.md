@@ -12,7 +12,7 @@ The session glance stops being a fixed part of Lobby's shell. It becomes an ordi
 
 **The principle behind the numbers (the product owner, 2026-12-01).** Lobby's core must be as light as possible, and without dependencies where that is possible. What a microapp consumes is not limited by Lobby: it is the choice of the person who adds it. What Lobby can offer is a view of what each microapp is using.
 
-"The core" in this document means everything that runs when the board is empty and no microapp is open: the main process, the board page, and the settings view while it is open.
+"The core" in this document means what runs when the board is empty and nothing else is open: the main process and the board page. The settings view is Lobby's own code too, but it exists only while the person has it open, so it is not part of what the limit measures (section 3).
 
 ## 2. Goals, non-goals and anti-goals
 
@@ -119,7 +119,9 @@ A second throwaway script in the same kit (`probe.cjs`) loaded one microapp as a
 | What address does a blocked frame report? | **The address it tried to reach**, although its document is empty and runs no script. So a frame's current address cannot be what identifies it |
 | Can it create a nested frame? | Yes, a `srcdoc` frame is created in spite of `frame-src 'none'`, and the preload runs in it. No inline script runs there, but the microapp's own script files could |
 | Does a top-level page get an opaque origin? | Yes, with `sandbox allow-scripts` in its policy header, and `will-frame-navigate` stops it leaving |
-| Does a request filter (`webRequest`) see these navigations? | No. It is not a usable guard for this scheme |
+| What stays the same for a widget's frame, and what changes? | The frame's place in the tree (`frameTreeNodeId`) stayed the same through every navigation attempt. The frame's token changed when its document was replaced by the blocked, empty one, and did not change when the main process stopped the navigation. A nested frame got a place and a token of its own |
+
+Not shown: whether a request filter (`webRequest`) could guard these navigations. The one run that had it on was blocked earlier by the board's policy.
 
 ## 6. The design
 
@@ -150,7 +152,7 @@ A second throwaway script in the same kit (`probe.cjs`) loaded one microapp as a
 - The layout (which widgets, where, what size) is saved in Lobby's config folder and restored at start. A saved widget whose microapp is gone is dropped silently.
 - **Any widget can be removed, the glance's included.** An empty board says so and points at "Add". **[writer's call]**
 - A first start puts the glance's "Needs you" widget on the board.
-- The window is resizable and the grid reflows to its width. It opens wide by default, about 960 by 640, because the design system's pieces (6.10) are drawn for a wide window. **[writer's call]**
+- The window is resizable and the grid reflows to its width. The size it opens at is the product owner's to choose (section 8).
 
 ### 6.3 A widget's page
 
@@ -159,7 +161,7 @@ A second throwaway script in the same kit (`probe.cjs`) loaded one microapp as a
 - The scheme is registered with `standard`, `secure`, `supportFetchAPI` and `corsEnabled`. The last two are what let a microapp with no build step use module scripts and read its own files (section 5).
 - **The policy on every response of a microapp** starts from nothing allowed and then allows scripts, styles, images, fonts and `fetch` from that microapp's own site only. Frames, forms and a changed base address are refused. No inline script runs. A per-domain allow-list for outside addresses is stage 3's.
 - **The design tokens and fonts (6.10) are served inside each microapp's own site,** at a fixed path Lobby owns, so a microapp can use them without the policy being opened to a shared address. **[writer's call]**
-- **Identity.** Lobby records which microapp a frame belongs to when the board creates it, and uses that record, never anything the page says and never the address the frame currently reports. A library call is answered only when it comes from the frame Lobby created, while that frame's document is still its own microapp's. A nested frame, of any kind, is refused.
+- **Identity.** When a widget's document first loads, the main process records the frame's place in the tree and that document's frame token against the microapp. A library call is answered only when the sending frame has a recorded place **and** its token is the recorded one. Nothing the page says is used, and neither is the address the frame reports. This follows what the probe saw (section 5): a replaced document has a new token, so it is refused, and a nested frame has a place of its own that was never recorded, so it is refused. The task's first test proves this rule against a frame that has tried to leave and against a nested frame.
 - **Leaving.** A widget frame that tries to navigate away from its own microapp is stopped by the main process's `will-frame-navigate` handler, and the board's own policy allows frames from installed microapps' sites only. A frame that ends up blocked is treated as dead: its calls are refused and the board can reload it.
 - Every permission check is made in the main process.
 - A widget runs while the window is open. When the window is hidden, timers in widget frames are throttled by the engine; Lobby adds nothing of its own for this. **[writer's call]**
@@ -265,7 +267,11 @@ The design system reached `main` on 2026-12-01 (`design/`: `tokens.json`, the ge
 
 ## 8. Still the product owner's to decide
 
-Nothing blocks the plan. Three things are settled here as writer's calls and are the ones most worth a second look: the window opens wide (6.2), a finished session cannot be dismissed (6.6), and the usage numbers are built in this slice (6.8).
+1. **The size the window opens at.** A narrow window that sits beside the harness (about 420 px wide, one column of widgets) or a wide one (about 960 px, three columns). The design system's pieces are shown wide, but that is the design tool's window, not a decision about Lobby's. The grid reflows either way, so this does not block the plan; it is needed before the mockup is drawn.
+2. **What a first start weighs.** The limit now describes an empty board, but a first start shows the glance's widget, which Lobby itself put there. That is about 97 MB more, so roughly 480 MB against the 432 MB limit. Under the principle in section 1 that is the glance's cost and the person can remove it, and plan Task 16 reports both numbers. This is named here so that it is approved knowingly, not found later.
+3. **How much this slice holds.** The slice chosen was "the board, the sandboxed widget page and one permission". As designed it also holds a full-page view for a microapp, the microapps view with search, the removal of React, and, as the writer's additions, the permission switches in settings (6.5) and the usage numbers (6.8). The two additions can be left for stage 3 without changing anything else. The MCP library's replacement is a separate task.
+
+Writer's calls most worth a second look: one process per microapp, which reverses the shared process first agreed (section 4); settings not counted against the limit while open (section 3); and no way to dismiss a finished session (6.6).
 
 ## 9. Left to the builder
 

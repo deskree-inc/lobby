@@ -102,6 +102,17 @@ app.whenReady().then(() => {
       if (url && url.includes("w1")) console.log("EVENT " + name + " " + url + " isMainFrame=" + (event.isMainFrame ?? rest[2]));
     });
   }
+  // Identity: what does the main process see for the widget's frame before and after a blocked navigation?
+  const seen = [];
+  const note = (when) => {
+    for (const f of win.webContents.mainFrame.framesInSubtree.slice(1))
+      seen.push({ when, node: f.frameTreeNodeId, token: f.frameToken?.slice(0, 6), pid: f.processId, routing: f.routingId, url: f.url, origin: f.origin });
+  };
+  win.webContents.on("did-start-navigation", (details) => {
+    if (!details.isMainFrame) seen.push({ when: "did-start-navigation", node: details.frame?.frameTreeNodeId, url: details.url });
+  });
+  setTimeout(() => note("after first load"), 600);
+  setTimeout(() => { note("after blocked navigation"); console.log("IDENTITY " + JSON.stringify(seen)); }, 3000);
   ipcMain.on("report", (event, report) => {
     console.log("REPORT " + JSON.stringify({ cors, top, priv, frame: event.senderFrame.url, pid: event.senderFrame.processId, ...report }));
   });
