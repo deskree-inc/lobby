@@ -1,6 +1,6 @@
 # 0003. Reach Claude Code by launching the unmodified program
 
-- **Status:** Proposed (experiment 4)
+- **Status:** Accepted (experiment 4 passed, 2026-11-30)
 - **Date:** 2026-11-25
 - **Decided by:** writer's call
 - **Design section:** 5.3, 6.7, 7 (experiment 4), 11
@@ -29,3 +29,12 @@ Launching in a restricted mode with allow and deny lists, in which the program n
 ## Revisit when
 
 Experiment 4 passes (move to Accepted) or fails (apply the fallback above); or a vendor states in writing which route is permitted.
+
+## Experiment 4 result (2026-11-30)
+
+`Result: PASS`, in [docs/experiments/04-permission-routing.md](../experiments/04-permission-routing.md). An unmodified `claude` program launched with a loopback HTTP MCP server as its `--permission-prompt-tool` sent each edit request to that server, waited for the answer (150 seconds without a timeout), and followed it. Moved to Accepted by plan Task 6, as issue #2 asked: the decision is unchanged.
+
+Two consequences the experiment added:
+
+- The isolation flag that keeps the login and keeps the person's own settings out is `--restricted`. It also removes the command tools, so whether acting tasks may run commands is a choice left to the product owner ([RESULTS](../experiments/RESULTS.md)).
+- A resumed follow-up cost 36% of a fresh one, so the connector contract becomes a session with turns (plan Task 6, step 2a).

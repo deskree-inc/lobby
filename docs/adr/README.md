@@ -19,8 +19,8 @@ Each record says whether the product owner made the decision in conversation, or
 |---|---|---|
 | [0001](0001-microapp-is-a-folder-with-a-web-page.md) | A microapp is a folder with a manifest and an ordinary web page | Accepted |
 | [0002](0002-one-connector-per-harness.md) | One small connector per harness behind a common interface | Accepted, amended by 0013 |
-| [0003](0003-claude-code-by-launching-the-unmodified-program.md) | Reach Claude Code by launching the unmodified program | Proposed (experiment 4) |
-| [0004](0004-tools-declared-the-webmcp-way.md) | Microapp tools are declared the WebMCP way, with a Lobby-supplied shim | Proposed (experiment 2), amended by 0014 |
+| [0003](0003-claude-code-by-launching-the-unmodified-program.md) | Reach Claude Code by launching the unmodified program | Accepted (experiment 4 passed) |
+| [0004](0004-tools-declared-the-webmcp-way.md) | Microapp tools are declared the WebMCP way, with a Lobby-supplied shim | Accepted (experiment 2 passed), amended by 0014 |
 | [0005](0005-self-hosted-relay-for-shared-sessions.md) | Shared sessions go through a self-hosted TypeScript relay | Accepted, amended by 0017 |
 | [0006](0006-direct-connections-on-top-of-the-relay.md) | Direct peer-to-peer connections on top of the relay | Proposed (experiment 5) |
 | [0007](0007-imported-microapps-get-nothing-by-default.md) | Imported microapps get nothing by default | Accepted, amended by 0016 |
