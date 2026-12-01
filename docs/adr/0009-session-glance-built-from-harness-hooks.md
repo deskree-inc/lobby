@@ -1,6 +1,6 @@
 # 0009. The session glance is built from harness hooks and is view-only for outside sessions
 
-- **Status:** Proposed; experiment 3 failed for the desktop app's idle event (see the result below), amended by 0013 and 0015
+- **Status:** Proposed; experiment 3 failed for the desktop app's idle event (see the result below), amended by 0013 and 0019 (0015, which amended it first, is superseded)
 - **Date:** 2026-11-25
 - **Decided by:** the product owner (a default session glance as the one built-in microapp); writer's call on privileges, view-only, and leaving Cursor out in v1
 - **Design section:** 6.1, 6.2, 7 (experiment 3)

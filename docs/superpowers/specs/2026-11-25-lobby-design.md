@@ -1,7 +1,7 @@
 # Lobby: design
 
 - **Date:** 2026-11-25
-- **Status:** approved by the product owner on 2026-11-25, and amended on 2026-11-26 and 2026-11-27 by decision records 0013 to 0018. What Lobby defends against is in `docs/security/threat-model.md`. The reasons behind each decision are recorded in `docs/adr/`.
+- **Status:** approved by the product owner on 2026-11-25, and amended on 2026-11-26 and 2026-11-27 by decision records 0013 to 0018, and on 2026-12-01 by records 0019 to 0021 and [the widget board design](2026-12-01-widget-board-design.md), which changes sections 6.1 to 6.6 and 8 below. What Lobby defends against is in `docs/security/threat-model.md`. The reasons behind each decision are recorded in `docs/adr/`.
 - **Scope of this document:** version 1 (v1), with the later versions listed so v1 does not block them
 
 How to read the attributions: everything in this document was decided by the product owner in conversation unless it carries the tag **[writer's call]**. A writer's call was made while writing this up and was never put to the product owner. Correct those freely.
@@ -114,27 +114,32 @@ The decision moved twice. Obysphere was first chosen for v1. The product owner t
 
 ### 6.1 The shell and home screen
 
-Opening Lobby shows two areas. The names below are placeholders.
+Changed on 2026-12-01 (the product owner; ADR 0019). The home screen is a **board of widgets** that belongs to the person. Lobby itself is only the host.
 
 ```
-┌──────────────────────────────────────────────────────────┐
-│ NEEDS YOU   repo-a: waiting for you  · repo-b: finished  │
-├──────────────────────────────────────────────────────────┤
-│ MICROAPPS                                                │
-│ [Meeting] [Game] [+ New]                                 │
-└──────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────┐
+│ Lobby                       [Microapps] [⚙︎] │
+├──────────────────────────────────────────────┤
+│ ┌ Needs you ─────────┐ ┌ (another widget) ─┐ │
+│ │ repo-a   waiting   │ │                   │ │
+│ │ repo-b   your turn │ └───────────────────┘ │
+│ └────────────────────┘        [ + Add ]      │
+└──────────────────────────────────────────────┘
 ```
 
-- **Needs you** is on top because it is the reason to open Lobby. It is the summary strip of the session glance (6.2).
-- **Microapps** lists what is installed, with a way to add one and a way to join a session from an invitation (6.8).
+- **A widget** is a live, sandboxed page from a microapp. A person adds widgets, removes them and moves them around, and the arrangement is kept. A widget is optional: a microapp can have a widget, a full page, or both.
+- **The microapps view** lists what is installed, with a search box. Clicking a microapp opens its full page **inside Lobby**, which is always the default; it can also be opened in a window of its own and brought back.
+- **"Needs you"** is the widget of the session glance (6.2), on the board at a first start.
+- **Settings** is Lobby's own view, where harnesses are connected. No microapp can reach what it does.
+- **Every action on the board is a named command**, so the person's agent can do what the person can do by clicking (6.5; ADR 0021).
 
-The exact look is not decided. Mockups come before the shell is built.
+The full design of the board, with what was measured and what was turned down, is [the widget board design](2026-12-01-widget-board-design.md). The look is mocked up and approved before it is built.
 
 ### 6.2 The session glance
 
-The session glance is part of Lobby's shell. It shows the person's agent sessions and which of them are running, waiting for approval, idle or finished.
+The session glance shows the person's agent sessions and which of them are running, waiting for approval, idle or finished.
 
-- It is **part of the shell, not a microapp**, so the microapp platform has no privileged path (the product owner, 2026-11-26; ADR 0015).
+- It is **an ordinary microapp, added by default**, with a "Needs you" widget and a full page (the product owner, 2026-12-01; ADR 0019, which supersedes 0015). It reads session status through the **sessions** permission, which any microapp can ask for and which has a switch like every other. The microapp platform still has no privileged path.
 - Lobby asks permission **once per harness** to add its own hook to that harness's settings. The status view is built from the events those hooks send. Lobby must be able to remove its hooks cleanly.
 - A harness with no approval event shows only "running" or "stopped".
 - Every agent task a microapp starts also appears here (6.6).
@@ -154,6 +159,8 @@ What the lookups found, per harness:
 Not verified: whether Claude Code's desktop app fires the same permission and idle hooks as the terminal. This is experiment 3.
 
 ### 6.3 The microapp format
+
+> **Changed on 2026-12-01.** A microapp can have a widget, a full page, or both, and its manifest names the widget's file and the sizes it supports. Stage 2 reads only the fields the board needs; the rest of this section is still stage 3's. See [the widget board design](2026-12-01-widget-board-design.md), sections 6.3 and 6.4.
 
 A microapp is a folder.
 
@@ -191,6 +198,8 @@ Sharing a microapp is the reverse of way 2: publish its folder in a public git r
 
 ### 6.4 The injected library
 
+> **Changed on 2026-12-01.** The library's first calls arrive in stage 2: reading session status behind the sessions permission, asking Lobby to copy a session's resume command, and asking Lobby to show settings. See [the widget board design](2026-12-01-widget-board-design.md), section 6.5.
+
 Lobby injects a small library into each microapp's page. This library is the microapp SDK. It is the only way a page talks to Lobby, and it hides the messages underneath. Because Lobby injects it, a microapp does not bundle or install it. The template that `create` produces includes the library's type definitions, so that editors and agents know its shape. **[writer's call]** on the type definitions. The library lets a page:
 
 - run an agent task and receive the result as it streams;
@@ -216,7 +225,7 @@ Tools are the single interface between a microapp and everything outside it.
 
 Writer's calls on details that were not asked:
 
-- The Lobby connector is one MCP server named for Lobby, added to each harness's configuration with the same once-per-harness permission as the hooks, and removable the same way. **[writer's call]**
+- The Lobby connector is one MCP server named for Lobby, added to each harness's configuration with a once-per-harness permission like the hooks, and removable the same way. **[writer's call]** It ships in **stage 2**, with Lobby's own board commands as its first tools, behind a switch of its own in settings (the product owner, 2026-12-01; ADR 0021). Microapps' tools join it in stage 3.
 - When an agent calls a tool of a microapp that is closed, Lobby opens that microapp in the background, runs the tool and returns the result. If the microapp cannot load, the call returns an error. **[writer's call]**
 - Lobby caps the size of a tool result. The draft standard has no streaming results and no settled size limit [S16]. **[writer's call]**
 - A microapp's tools reach sessions outside Lobby only if the person switched that on for that microapp. Lobby asks at import, and the default for an imported microapp is off. A tool's description and its results are written by the microapp's author, so the connector marks them as untrusted content, never as instructions. **[writer's call]**
@@ -224,6 +233,8 @@ Writer's calls on details that were not asked:
 When the draft changes, Lobby has to follow it. That cost is accepted.
 
 ### 6.6 Trust
+
+> **Changed on 2026-12-01.** Lobby puts no limit on a microapp's memory or processor use and shows what each is using (ADR 0020). A microapp that ships with Lobby is granted what its manifest declares when it is first added, and its permissions have the same switches as any other's. See [the widget board design](2026-12-01-widget-board-design.md), sections 6.5 and 6.8.
 
 An imported microapp gets nothing by default.
 
@@ -396,8 +407,8 @@ Experiment 1 needs an account the builder may not have: a Claude plan with the m
 **[writer's call]** on the order. Each stage is usable on its own.
 
 1. **Experiments** (section 7).
-2. **Shell, first connector, session glance.** Lobby opens, reaches Claude Code, and shows sessions that need the person. Then the protocol connector and the glance for Cursor, and last for Codex.
-3. **Microapp platform.** Manifest, sandboxed page, injected library, tools, the Lobby connector, trust, the three ways to add, the command-line tool and the guide. It is proven with the template microapp that `create` produces, which declares one tool and runs one agent task.
+2. **Shell, first connector, the board and the session glance.** Lobby opens on a board of widgets, reaches Claude Code, and shows sessions that need the person through the glance microapp. The board's actions are commands, and the Lobby connector offers them to the person's agent. Then the protocol connector and the glance for Cursor, and last for Codex. (Changed on 2026-12-01: the thin slice of the microapp host, the commands and the Lobby connector moved here from stage 3; ADRs 0019 and 0021.)
+3. **Microapp platform.** The rest of the manifest, the rest of the injected library, microapps' own tools on the Lobby connector, trust, the three ways to add, the command-line tool and the guide. It is proven with the template microapp that `create` produces, which declares one tool and runs one agent task.
 4. **Relay, shared sessions, direct connections and the proof microapp.** The relay server and its container, session calls in the library, running `host.js`, invitations, direct connections with the relay as fallback, and the generated real-time game.
 5. **The meeting microapp**, for one person.
 

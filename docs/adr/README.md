@@ -25,16 +25,19 @@ Each record says whether the product owner made the decision in conversation, or
 | [0006](0006-direct-connections-on-top-of-the-relay.md) | Direct peer-to-peer connections on top of the relay | Proposed (experiment 5) |
 | [0007](0007-imported-microapps-get-nothing-by-default.md) | Imported microapps get nothing by default | Accepted, amended by 0016 |
 | [0008](0008-other-peoples-words-are-data.md) | Other people's words are data, never instructions | Accepted |
-| [0009](0009-session-glance-built-from-harness-hooks.md) | The session glance is built from harness hooks and is view-only for outside sessions | Proposed; experiment 3 failed for the desktop idle event, amended by 0013 and 0015 |
+| [0009](0009-session-glance-built-from-harness-hooks.md) | The session glance is built from harness hooks and is view-only for outside sessions | Proposed; experiment 3 failed for the desktop idle event, amended by 0013 and 0019 |
 | [0010](0010-electron-macos-typescript-apache-no-telemetry.md) | Electron, macOS only, TypeScript, Apache-2.0, no telemetry, bring your own harness | Accepted, amended by 0017 |
 | [0011](0011-use-nothing-from-obysphere-in-v1.md) | Use nothing from Obysphere in v1 | Accepted |
 | [0012](0012-meeting-microapp-is-solo-in-v1.md) | The meeting microapp serves one person in v1 and reads Claude's meeting transcript | Proposed (experiment 1) |
 | [0013](0013-test-order-claude-code-cursor-codex.md) | The harness test order is Claude Code, then Cursor, then Codex | Accepted |
 | [0014](0014-the-manifest-owns-a-tools-definition.md) | The manifest owns a tool's definition | Accepted |
-| [0015](0015-the-session-glance-stays-in-the-shell.md) | The session glance stays in the shell | Accepted |
+| [0015](0015-the-session-glance-stays-in-the-shell.md) | The session glance stays in the shell | Superseded by 0019 |
 | [0016](0016-capabilities-are-toolkit-permissions-switchable-per-microapp.md) | Every capability is a toolkit permission, switchable per microapp at any time | Accepted |
 | [0017](0017-rust-relay-and-a-main-relay-run-by-the-project.md) | The relay is written in Rust, and the project runs a main relay | Accepted |
-| [0018](0018-lobby-stays-as-light-as-its-shell-allows.md) | Lobby stays as light as its shell allows | Accepted |
+| [0018](0018-lobby-stays-as-light-as-its-shell-allows.md) | Lobby stays as light as its shell allows | Accepted, amended by 0020 |
+| [0019](0019-the-home-screen-is-a-board-and-the-glance-is-a-microapp.md) | The home screen is a board of widgets, and the session glance is a microapp | Accepted |
+| [0020](0020-the-limits-bind-the-core-and-the-core-ships-no-package.md) | The limits bind the core, and the core ships no runtime package | Accepted |
+| [0021](0021-board-actions-are-commands-and-the-lobby-connector-ships-in-stage-2.md) | Every board action is a command, and the Lobby connector ships in stage 2 | Accepted (experiment 8 decides how far it reaches) |
 
 ## Template
 

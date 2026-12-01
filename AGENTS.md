@@ -1,12 +1,12 @@
 # Lobby: notes for coding agents
 
-Lobby is a desktop app that sits beside an AI coding harness, shows which agent sessions need the person, and hosts microapps. **Stage 2 is being built:** the Electron shell is in `apps/lobby`, and the experiments' results are in `docs/experiments/`. The repository also holds the design, the plan for stages 1 and 2, the decision records and the tracking script.
+Lobby is a desktop app that sits beside an AI coding harness, shows which agent sessions need the person, and hosts microapps. **Stage 2 is being built:** the Electron shell is in `apps/lobby`, and the experiments' results are in `docs/experiments/`. The repository also holds the design, the two plans, the decision records and the tracking script.
 
 ## Start here
 
 1. [README.md](README.md) for what Lobby is.
 2. [docs/architecture.md](docs/architecture.md) for the parts, where they run, who owns each piece of state, and what is not settled.
-3. [The plan](docs/superpowers/plans/2026-11-25-lobby-stage-1-2.md) for the task you are doing. Read its Global Constraints and its "Who runs what" table before any task.
+3. The plan for the task you are doing. There are two: [stages 1 and 2](docs/superpowers/plans/2026-11-25-lobby-stage-1-2.md), and [the widget board](docs/superpowers/plans/2026-12-01-widget-board.md), which holds Task 11 and Tasks 19 to 30. The task's issue links to the right one. Read that plan's Global Constraints and its "Who runs what" table before any task.
 4. `node scripts/tracking/track.mjs status` to see which task is ready. Take only a task it lists as ready.
 
 ## Commands
@@ -31,7 +31,7 @@ pnpm --filter lobby typecheck
 
 ## Rules that must hold
 
-- **Real harness settings files.** Never edit `~/.claude/settings.json`, `~/.cursor/hooks.json` or `~/.codex/hooks.json` without the product owner's go-ahead in chat first, a backup, a restore, and an empty `diff` between the restored file and the backup. Tests never touch them: they use temp folders through `LOBBY_CLAUDE_SETTINGS` and `LOBBY_USER_DATA`.
+- **Real harness settings files.** Never edit `~/.claude/settings.json`, `~/.cursor/hooks.json`, `~/.codex/hooks.json` or the file that holds a harness's MCP servers without the product owner's go-ahead in chat first, a backup, a restore, and an empty `diff` between the restored file and the backup. Tests never touch them: they use temp folders through `LOBBY_CLAUDE_SETTINGS`, `LOBBY_CLAUDE_MCP_CONFIG` and `LOBBY_USER_DATA`.
 - **Nothing private, anywhere it is kept.** The repository is headed public. No person's name, email address, home-directory path, private repository name, prompt text or captured tool input in a commit, a fixture or an issue. Write "the product owner". Before every push, run this and expect no output:
 
   ```bash
@@ -40,6 +40,8 @@ pnpm --filter lobby typecheck
 
 - **Branches.** Build work goes on `stage-1-2`, pushed after each task. Nothing is pushed to or merged into `main` without the product owner's word.
 - **The harness login is not Lobby's.** Lobby never sees, reads or stores a harness login, key or token. Claude Code is reached by starting the installed `claude` program, never through the Claude Agent SDK. A Lobby hook never returns a decision.
+- **The core ships no runtime package.** Lobby's own pages are plain TypeScript with no framework, and `apps/lobby/package.json` ends with an empty `dependencies`: the MCP library leaves in Task 20 and React in Task 24. Never add a runtime package without a decision record first (ADR 0020).
+- **The board page is unprivileged.** Only the settings view can connect a harness or change a setting. The main process checks which frame sent every call, and no check treats the built-in glance differently from any other microapp (ADR 0019).
 - **Experiments are throwaway.** Code under `experiments/` is never imported by `apps/lobby`. Tests replay the fixtures the experiments captured, so no test asserts a message shape nobody has seen.
 
 ## Keeping the records in step

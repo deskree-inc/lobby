@@ -1,8 +1,8 @@
 # Lobby: threat model
 
-- **Date:** 2026-11-26
+- **Date:** 2026-11-26, with the widget board's rows added on 2026-12-01
 - **Covers:** the v1 design, with the detail of stages 1 and 2, which are the only stages planned so far
-- **Sources:** the design document, the decision records under `docs/adr/`, and the stage 1-2 plan. Nothing here is a new protection. Where this document found a gap, it is listed under "Open items" and not quietly filled.
+- **Sources:** the design document, the widget board design, the decision records under `docs/adr/`, the stage 1-2 plan and the widget board plan. Task numbers 11 and 19 to 30 are the widget board plan's. Nothing here is a new protection. Where this document found a gap, it is listed under "Open items" and not quietly filled.
 
 ## How to read the status column
 
@@ -58,6 +58,8 @@ A reviewer looks for a way around each of these. They are the ones a mistake wou
 8. A task Lobby starts gets nothing the person did not grant: not their own allow rules, hooks, instruction files or MCP servers.
 9. An imported microapp gets nothing by default, and every capability it has comes through the toolkit, was declared, was approved, and can be switched off in settings.
 10. Other people's words are data. They never start a task that can change files, and never start a command.
+11. No microapp, and no agent through the Lobby connector, can connect a harness, change a setting or switch a permission. Only the person can, in the settings view.
+12. The main process decides which microapp a call comes from. Nothing a page says about itself, and no address a frame reports, is used.
 
 ## Threats and protections
 
@@ -86,6 +88,18 @@ A reviewer looks for a way around each of these. They are the ones a mistake wou
 | 18 | Web content is granted the camera or microphone without anyone asking, which is Electron's default | The shell's session refuses every web permission request | Planned: built in Task 7 with both permission handlers set before the page loads, pinned by `a page asking for the microphone is refused`; Task 16's review marks it Tested | Open item 4, now in the plan |
 | 19 | A private detail is pushed in a fixture or a commit | Captures are scrubbed; a scan for home paths and email addresses runs before every push | Planned: plan constraints, Tasks 6 and 16 | Plan |
 | 20 | Session titles and folder paths are kept on disk | Kept in Lobby's own folder on the machine only, and never sent anywhere | Accepted | Plan Task 11 |
+| 40 | **A**'s page runs on the home screen whenever Lobby is open, not only when the person opens it | A widget is a frame with `sandbox="allow-scripts"`: an opaque origin, no storage, no Node, and only Lobby's library in its world. Each microapp runs in a process of its own. In stage 2 the only widget is Lobby's own; from stage 3 an imported one runs there too | Planned: Task 24, `host.spec.ts`: `a widget of the saved layout is a frame with sandbox allow-scripts on its own site` and `the intruder has no storage`. Shown by experiment 7 ([07-widget-board](../experiments/07-widget-board.md)) | 0019 |
+| 41 | **A** loads another microapp's files, or sends what it sees to an outside address | Every response of a microapp's site carries a policy that allows scripts, styles, images, fonts and `fetch` from that site only, and refuses frames, forms and a changed base address. A per-domain allow-list for outside addresses is stage 3's | Planned: Task 24, `the intruder cannot run a script or fetch a file from another microapp's site, nor fetch an outside address` and `a path with .. gets 404` | 0019 |
+| 42 | **A** passes itself off as another microapp, by navigating its frame to that microapp's site or by calling from a nested frame | The main process identifies a frame by its place in the tree and its document's token, recorded at first load, never by the address the frame reports. A frame that leaves its site is stopped in `will-frame-navigate` | Planned: Task 24, `frames.test.ts` (`a recorded place whose token has changed names none`, `a place that was never recorded names none`) and `host.spec.ts` (`the intruder's frame, sent to another microapp's site, stays on its own`, `a library call from the intruder's nested frame is refused`) | 0019 |
+| 43 | **A** reads the person's sessions: folder paths, titles and tool names | Session status is behind the **sessions** permission, checked in the main process on every call and switchable per microapp. The feed carries the session record's fields and never a tool's input. The import warning that names what the permission shows is stage 3's | Planned: Task 24, `the intruder's sessions read comes back not granted with empty lists`; Task 28, `switching it off empties the glance's widget at once` | 0016, 0019 |
+| 44 | A session id that a hook payload carried is copied to the clipboard and pasted into a terminal as a command | Lobby builds the resume command from its own record, and refuses any session id that is not a plain id (`^[A-Za-z0-9_-]{1,64}$`). A widget cannot write anything else to the clipboard | Planned: Task 24, `refuses a session whose id holds a space, a semicolon or a dollar sign` | Plan Task 24 |
+| 45 | A session's title, written by whatever the harness ran, is shown as markup in a widget | The glance puts every piece of session text on the page as text. Its policy also allows no inline script | Planned: Task 27, `a title of <img src=x onerror=alert(1)> shows as those characters and adds no element` | Plan Task 27 |
+| 46 | **A**, or a flaw in the board page, connects a harness, changes a setting or switches a permission | The board page has no such call. Those calls exist only in the settings view, which has its own preload, and every call is registered for one kind of caller and refused for any other | Planned: Task 24, `callers.test.ts` and `the board page has no harness, config or settings call on any of its globals`; Task 28, `every settings channel is registered for the settings caller only` | 0019 |
+| 47 | **A** uses all the memory or processor it can | **Not defended, on purpose.** Lobby puts no limit on a microapp. It shows what each is using, and the person can remove the widget or close the page | Not defended (0020). The numbers: Task 30 | 0020 |
+| 48 | An agent in an outside session, possibly steered by text it read, operates the board | The harness's own permission prompt stands in front of every call. The tools are the eight board commands and nothing else: none reaches a harness, a setting, a permission or session status, and each can be undone with a click. The switch is off until the person turns it on. Looked at again in stage 3, when opening an imported microapp means running a stranger's page | Planned: Task 29, `connectorTools names the eight commands and nothing else` and `no tool's name or description mentions a harness, a setting or a permission`. Unverified that the harness asks before a call: experiment 8 | 0021 |
+| 49 | **C** or **D** calls the Lobby connector's address | Listens on this machine only, and only while a switch is on; a 64-hex secret in the address; a request with a browser origin or a foreign host is refused. Where the secret sits, in the harness's file or in a file only the person can read, is what experiment 8 decides | Planned: Task 20 (`an Origin header, a Host of localhost, and a Host without the port each get 403`) and Task 29 (`a request with the wrong token, an Origin header or a foreign Host gets no tool`, `the secret is never on a command line`, `with the switch off nothing listens`) | 0021 |
+| 50 | **F**: adding Lobby's entry damages the file that holds a harness's MCP servers, a file the harness may rewrite itself | Plan text shown first; a backup; remove takes out exactly Lobby's entry; an invalid file is left untouched. Which file it is and the safest way to add to it come from experiment 8 | Planned: Task 29's installer tests. Unverified: experiment 8 | 0021 |
+| 51 | Lobby's own MCP server, written by hand, mishandles a request the library would have handled | It reproduces a recording of what the merged server answered the real program, the MCP library's own client tests it, and the opt-in live test runs it against the real program before it replaces the library. Any error in the approval path is a deny | Planned: Task 20, `server.test.ts`, the six unchanged tests of `mcp-endpoint.test.ts`, and a security review by someone who did not write it | 0020 |
 
 ### Stages 3 to 5: microapps, shared sessions, the meeting microapp
 
@@ -93,7 +107,7 @@ None of these has a plan yet. Each stage's plan must turn its rows into planned 
 
 | # | Threat | Protection | Status | Source |
 |---|---|---|---|---|
-| 21 | **A** reads the person's files or the network | The page is sandboxed, with network access only to the domains it declared | Designed, stage 3. Experiment 2 ([02-sandboxed-tools](../experiments/02-sandboxed-tools.md)) showed a sandboxed page with `connect-src 'none'` made no network request and had no `require`. Allowing only declared domains is not tested yet and is stage 3's to build | 0001, 0007 |
+| 21 | **A** reads the person's files or the network | The page is sandboxed, with network access only to the domains it declared | Designed, stage 3; the sandbox itself is built in stage 2 (rows 40 to 42). Experiment 2 ([02-sandboxed-tools](../experiments/02-sandboxed-tools.md)) showed a sandboxed page with `connect-src 'none'` made no network request and had no `require`. Allowing only declared domains is not tested yet and is stage 3's to build | 0001, 0007 |
 | 22 | **A** prompts the person's agent inside their code | Tasks run in the microapp's own folder unless a folder was granted, read-only unless acting tasks were declared and approved, and the harness's own prompt still appears | Designed, stage 3 | 0007 |
 | 23 | **A** runs commands on the machine | A direct command is a declared permission, off by default, with its own switch. How each command is approved is not designed yet | Designed in outline, stage 3 | 0016 |
 | 24 | **A** keeps a permission the person no longer wants it to have | Each microapp has a page in settings where every permission can be switched off at any time | Designed, stage 3 | 0016 |
@@ -122,13 +136,14 @@ Found while writing this document.
 4. **Electron approves every web permission request by default.** **Now in the plan** for the shell window (Task 7). Each microapp's own session needs the same rule in stage 3, with the camera and microphone as declared permissions (0016).
 5. **How a direct command is approved is not designed.** Every time, once per exact command, or by a list the person sets for that microapp. This is for the stage 3 plan, and it is the riskiest thing a microapp can do.
 6. **No signing, notarising or update channel.** The plan leaves packaging out. An unsigned app that edits harness settings is a hard thing to ask a stranger to trust.
-7. **No single "remove Lobby and everything it added" path.** Hooks are removed per harness from settings. The Lobby connector, data folder and saved snapshot are not covered.
+7. **No single "remove Lobby and everything it added" path.** Hooks are removed per harness from settings, and from stage 2 so is the Lobby connector's entry (Task 29). The data folder, the saved board, the grants and the saved snapshot are not covered.
 8. **Who operates the main relay is not decided:** where it runs, who has access to its logs, how long addresses are kept, and under what terms. The project sees the network address of everyone who uses it (0017).
 9. **The forwarding script would have sent hook payloads through a proxy.** A payload holds prompt text and tool input, and `curl` obeys a proxy named in the environment or in the person's own settings file. Found while prototyping the fix for item 2: with a proxy variable set, the post never reached the local listener. **Now in the plan:** the script uses no proxy and ignores those settings, with a test in Task 10.
 
 ## Keeping this current
 
 - **Task 6** changes each Unverified row whose experiment has a result.
-- **Task 16** has a reviewer who did not write the code check every Planned row against its test, and look for a way around each rule above.
+- **Task 16** has a reviewer who did not write the code check every Planned row against its test, and look for a way around each rule above. Task 20 has a review of its own first, because it replaces merged code that an earlier review covered.
+- **Experiment 8** (widget board plan Task 21) changes rows 48 to 50, which rest on what it finds.
 - **Each later stage's plan** turns its Designed rows into planned tests, and adds a review step of its own.
 - **A new decision record** that changes a protection updates its row in the same commit.
