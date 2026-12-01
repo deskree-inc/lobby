@@ -1,0 +1,8 @@
+{
+  "id": "page-only",
+  "name": "Page only",
+  "version": "1.0.0",
+  "description": "A fixture with a page and no widget.",
+  "page": "page.html",
+  "permissions": ["sessions"]
+}

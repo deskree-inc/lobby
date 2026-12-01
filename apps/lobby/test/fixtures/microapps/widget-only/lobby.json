@@ -1,0 +1,8 @@
+{
+  "id": "widget-only",
+  "name": "Widget only",
+  "version": "1.0.0",
+  "description": "A fixture with a widget and no page.",
+  "widget": { "file": "widget.html", "sizes": ["small"] },
+  "permissions": []
+}
