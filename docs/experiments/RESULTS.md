@@ -47,9 +47,9 @@ Findings that are not in that table but change the build:
 - **A deny reply needs a `message` field** (experiment 4). The reply fixtures carry it.
 - **Desktop payloads carry `session_title`** (experiment 3), the one field that tells them from terminal payloads.
 
-## Decisions for the product owner
+## Decisions (the product owner, 2026-11-30)
 
-1. **Desktop sessions in the glance.** Either the glance says "terminal sessions only", as the design's fallback says, or a desktop session that has sent `Stop` counts as waiting for the person. A two-minute rerun of experiment 3's desktop half in a mode that asks would also settle whether the desktop app sends `PermissionRequest`.
-2. **Commands in acting tasks.** `--restricted` is the only flag that keeps the login and keeps the person's rules, hooks and instructions out. It also removes `Bash` and the other command tools, so a task Lobby launches can read, search, edit and write but not run a command. Options: accept that for v1; or test whether `--tools` adds `Bash` back under `--restricted` (a short follow-up run); or use `--setting-sources project`, which keeps commands but keeps auto-memory and the working folder's own project settings.
-3. **The model.** Under `--restricted` a task runs on the default model, not the person's chosen one; in the test that was about five times the cost per edit. Whether Lobby passes `--model` is open.
-4. **The approval wait.** While an approved command runs, the glance cannot tell it from a session still waiting. Adding `PreToolUse` to the hook list would close that gap at the cost of one more event per tool call.
+1. **Desktop sessions in the glance:** a desktop session that has sent `Stop` counts as waiting for the person. The glance is not labelled "terminal sessions only". A desktop payload is told apart by its `session_title` key.
+2. **Commands in acting tasks:** keep `--restricted` and give the tools back with `--tools`. Checked the same day with `claude` 2.1.333: under `--restricted`, `--tools "Bash,Read,Edit,Write,Glob,Grep"` lists exactly those six tools, `Bash` included, and the person's allow rules stay ignored, so a command still goes through the permission check (with no approval tool, `echo hi > out.txt` was denied and nothing was written). Lobby's launch flags are therefore `--restricted --tools Bash,Read,Edit,Write,Glob,Grep`.
+3. **The model:** Lobby passes `--model` from its own setting, which defaults to a cheaper model and can be changed in Lobby's settings.
+4. **The approval wait:** asked to add `PreToolUse`, but a check the same day showed `PreToolUse` fires *before* `PermissionRequest` for the same tool, so it cannot mark the moment of approval. No hook does. For sessions started outside Lobby the gap stays: a session shows as waiting until the approved tool ends. Tasks Lobby launches do not have the gap, because Lobby answers the approval itself.

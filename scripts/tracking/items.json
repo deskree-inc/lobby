@@ -292,7 +292,8 @@
         "T7"
       ],
       "doneWhen": [
-        "`pnpm --filter lobby test state` passes, including the table of seven transitions and the fast-check properties"
+        "`pnpm --filter lobby test state` passes, including the table of seven transitions and the fast-check properties",
+        "A waiting session leaves waiting on its next event of any kind except `permission-asked`, and `turn-ended` gives `idle` for a desktop session and `finished` for a terminal one"
       ]
     },
     {
@@ -308,8 +309,9 @@
       ],
       "doneWhen": [
         "Normalizer tests pass for every hook fixture, and no normalized event carries prompt text or tool input",
+        "The surface is `desktop` when a payload has a `session_title` key and `terminal` otherwise",
         "Endpoint tests pass: empty `200` for a valid post, `403` for a wrong token, an `Origin` header or a foreign `Host`, and `413` for an oversized body",
-        "Store and config tests pass",
+        "Store and config tests pass, including `taskModel` with its default and `saveConfig`",
         "The replay of `day.ndjson` is added and passes once Task 2b is in"
       ]
     },
@@ -349,7 +351,8 @@
         "The product owner approved `docs/mockups/home.html`",
         "`pnpm --filter lobby test` and `e2e` pass, including `skeleton.spec.ts` through the real endpoint, token and state machine",
         "`skeleton.ts` is deleted",
-        "The settings panel shows the three-state harness status and \"Opened on N of the last 14 days\""
+        "The settings panel shows the three-state harness status, \"Opened on N of the last 14 days\" and the task model field",
+        "A desktop session that has sent `Stop` shows under \"Needs you\", and the glance has no \"terminal sessions only\" label"
       ]
     },
     {
@@ -360,14 +363,16 @@
         "build"
       ],
       "runBy": "Executor",
-      "note": "If the results gate changes the connector contract, this task is re-planned before it starts.",
+      "note": "Re-planned at the results gate: the connector contract is a session with turns (docs/experiments/RESULTS.md).",
       "blockedBy": [
         "T7"
       ],
       "doneWhen": [
-        "The contract suite passes against the Claude Code connector with the fake program",
+        "The contract suite passes against the Claude Code connector with the fake program, including a second prompt in the same session, `close()` ending the child and denying anything pending, and a prompt after `close()` rejecting",
+        "A second prompt launches with `--resume` and the session id the first run's stream reported",
         "Broker, endpoint and program-lookup tests pass, including the unanswered-request cases",
-        "Every launch includes `CLAUDE_ISOLATION_FLAGS`, asserted on the recorded arguments",
+        "Every launch includes `CLAUDE_ISOLATION_FLAGS` (`--restricted --tools Bash,Read,Edit,Write,Glob,Grep`) and `--model` from Lobby's setting, asserted on the recorded arguments",
+        "An acting task whose permission endpoint stopped ends as failed, and a deny reply carries `message`",
         "The permission address is passed in a file only the person can read and never appears in the child's arguments",
         "A permission ask's summary carries the file path for an edit and the command line for a command",
         "An opt-in live test exists behind `LOBBY_LIVE=1`"
@@ -386,8 +391,8 @@
         "T12"
       ],
       "doneWhen": [
-        "`task.spec.ts` passes: text streams, Allow and Deny work, and closing the app with a prompt open ends the child process",
-        "A task started in Lobby shows once in the glance, and a hook event for its session id neither changes nor duplicates the row"
+        "`task.spec.ts` passes: text streams, a follow-up prompt continues the same session, Allow and Deny work, Close ends the session, and closing the app with a prompt open ends the child process",
+        "A session started in Lobby shows once in the glance, and a hook event for its session id neither changes nor duplicates the row"
       ]
     },
     {
@@ -404,7 +409,7 @@
         "T5b"
       ],
       "doneWhen": [
-        "The contract suite passes against the protocol connector with the fake agent",
+        "The contract suite passes against the protocol connector with the fake agent, and two prompts share one protocol session",
         "Permission tests pass: the agent's own option id is echoed, options without kinds are matched by id, and an allow-always option is never selected",
         "A request with an unknown method, including Cursor's own, gets a reply and the task does not hang",
         "The Cursor agent is started with `acp` and no key or token flag, asserted on the recorded arguments",
@@ -453,7 +458,7 @@
         "`pnpm --filter lobby typecheck`, `test` and `e2e` all pass, and `git grep -n \"$HOME\"` prints nothing",
         "Footprint measured against the baseline: idle processor use under 1 percent, memory within 50 MB, start within 500 ms, or the miss reported with its cause",
         "A reviewer who did not write the code has checked every Planned row of the threat model against its test and looked for a way around each rule, before any hook goes into a real settings file",
-        "A terminal session and a desktop-app session each show under \"Needs you\" within two seconds of a permission prompt and clear when answered (product owner)",
+        "A terminal session and a desktop-app session each show under \"Needs you\" within two seconds of a permission prompt and clear once the approved tool has finished (product owner)",
         "With Lobby quit, sessions still run normally with no visible error",
         "One acting task is allowed and one denied from the task panel",
         "If Tasks 14 and 15 were built: a Cursor session shows as running and then as finished, and one acting task runs through Cursor from the task panel",
