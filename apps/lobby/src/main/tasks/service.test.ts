@@ -187,7 +187,7 @@ describe("Task service", () => {
     expect(doneOf(taskId)).toBeUndefined();
     await service.cancelTask(taskId);
     expect(doneOf(taskId)).toEqual({ type: "done", outcome: "cancelled" });
-    expectNothingKept();
+    expectNothingKept("hello.txt");
   }, TIMEOUT);
 
   it("closeSession removes the row and ends the child process", async () => {
@@ -266,6 +266,7 @@ describe("Task service", () => {
     store.applyFromHooks({ harness, sessionId, cwd, at: Date.now(), kind: "ended" });
     expect(store.snapshot()).toEqual(before);
     expect(store.snapshot()[0].origin).toBe("lobby");
+    expectNothingKept("hello.txt");
   }, TIMEOUT);
 
   it("cancelTask ends the turn as cancelled and denies its pending ask", async () => {
@@ -329,6 +330,7 @@ describe("Task service", () => {
     expect(eventsOf(taskId).some((e) => e.type === "done")).toBe(false);
     await service.cancelTask(taskId);
     expect(doneOf(taskId)).toEqual({ type: "done", outcome: "cancelled" });
+    expectNothingKept("hello.txt");
   }, TIMEOUT);
 
   it("openSession for a harness with no connector is refused", async () => {
