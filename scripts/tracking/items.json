@@ -682,6 +682,7 @@
       "note": "Prerequisite: the product owner approved the mockup of Task 11.",
       "blockedBy": [
         "T26",
+        "T27b",
         "T28"
       ],
       "doneWhen": [
@@ -690,6 +691,22 @@
         "\"Copy resume command\" copies `claude --resume <sessionId>`",
         "With no harness connected the widget says so and opens settings",
         "The folder holds plain files with no build step, and no check anywhere treats the glance differently"
+      ]
+    },
+    {
+      "id": "T27b",
+      "task": "27b",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Split out of Task 27 on 2026-12-01: what the glance shows and in what order, with nothing about how it looks.",
+      "blockedBy": [],
+      "doneWhen": [
+        "`glance-rows.test.js` passes: waiting first, then idle, then finished, newest first inside each",
+        "A title that holds markup comes back as the same characters, and nothing in `rows.js` builds markup",
+        "`rows.js` imports nothing and changes nothing it is given"
       ]
     },
     {
