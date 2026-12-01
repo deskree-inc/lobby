@@ -212,6 +212,7 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
       child.on("exit", () => clearTimeout(turn.killTimer));
       child.on("close", (code, signal) => {
         clearTimeout(turn.killTimer);
+        turn.child = undefined; // its spawnargs hold the prompt text, and the endpoint's route outlives the turn
         if (partial !== "") onLine(turn, partial);
         resolve({ code, signal, spawnError, stderr });
       });
