@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { app, BrowserWindow } from "electron";
+import { SKELETON_EVENT, startSkeleton } from "./skeleton";
 
 // Tests and measurements keep the profile in a temp folder of their own.
 if (process.env.LOBBY_USER_DATA) {
@@ -42,6 +43,20 @@ function createWindow(): void {
 
 app.whenReady().then(() => {
   createWindow();
+
+  // The walking skeleton until Task 11 replaces it. A failure to start leaves the window working.
+  startSkeleton({
+    dir: app.getPath("userData"),
+    scriptPath: join(__dirname, "../../../../experiments/03-hooks/hook-forward.sh"),
+    onEvent: (e) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.webContents.send(SKELETON_EVENT, e);
+      }
+    },
+  }).then(
+    (skeleton) => app.on("will-quit", () => void skeleton.close()),
+    () => process.stderr.write("lobby: the walking skeleton did not start\n"),
+  );
 
   app.on("activate", () => {
     // On macOS the app stays open with no windows; clicking the dock icon opens one again.
