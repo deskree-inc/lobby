@@ -30,7 +30,7 @@ type Id = string | number | null;
 // put in an error: the session map holds only its id, scope and activity.
 export async function startMcpServer(opts: McpServerOptions): Promise<McpServer> {
   const sessions = new Map<string, Session>(); // by MCP session id
-  const streams = new Set<ServerResponse>();   // event streams still open
+  const streams = new Map<ServerResponse, { call?: Id }>(); // event streams still open, and the tool call each waits on
   let stopped = false;
   let closing: Promise<void> | undefined;
 
@@ -145,7 +145,7 @@ export async function startMcpServer(opts: McpServerOptions): Promise<McpServer>
       const args = (typeof params.arguments === "object" && params.arguments !== null && !Array.isArray(params.arguments)
         ? params.arguments : {}) as Record<string, unknown>;
       // Headers go out at once, and the stream keeps alive while the call waits.
-      openStream(res, sid);
+      openStream(res, sid, id);
       let result: McpToolResult;
       try {
         result = await opts.call(scope, name, args);
@@ -192,10 +192,10 @@ export async function startMcpServer(opts: McpServerOptions): Promise<McpServer>
   }
 
   // Starts an event stream with its headers sent at once, and a keep-alive comment every 15 s until it ends.
-  function openStream(res: ServerResponse, sid: string): void {
+  function openStream(res: ServerResponse, sid: string, call?: Id): void {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive", "mcp-session-id": sid });
     res.flushHeaders();
-    streams.add(res);
+    streams.set(res, { call });
     const keepalive = setInterval(() => {
       if (!res.writableEnded && !res.destroyed) res.write(": keepalive\n\n");
     }, KEEPALIVE_MS);
@@ -227,8 +227,16 @@ export async function startMcpServer(opts: McpServerOptions): Promise<McpServer>
         stopped = true;
         sessions.clear();
         const done = new Promise<void>((resolve) => http.close(() => resolve()));
+        // A waiting call is answered with an error before the connections go, since a client may not notice a
+        // stream that is only cut once its headers are in. A GET stream just ends.
+        await Promise.all([...streams].map(([res, { call }]) => new Promise<void>((resolve) => {
+          res.once("close", () => resolve());
+          res.once("finish", () => resolve());
+          if (call === undefined) res.end();
+          else finish(res, { jsonrpc: "2.0", id: call, error: { code: -32000, message: "The server closed." } });
+          if (res.writableFinished || res.destroyed) resolve();
+        })));
         http.closeAllConnections();
-        for (const res of [...streams]) res.destroy();
         await done;
       })();
       return closing;

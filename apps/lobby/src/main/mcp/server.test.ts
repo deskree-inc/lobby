@@ -193,14 +193,18 @@ describe("startMcpServer", () => {
   it("close ends a waiting event stream and stopped turns true", async () => {
     const server = await start({ call: () => new Promise(() => {}) });
     const sid = await initialize(server);
-    const res = await send(server, { headers: { "mcp-session-id": sid }, body: rpc("tools/call", { name: "echo", arguments: { text: "x" } }) });
+    const res = await send(server, { headers: { "mcp-session-id": sid }, body: rpc("tools/call", { name: "echo", arguments: { text: "x" } }, 5) });
     expect(res.headers["content-type"]).toBe("text/event-stream");
     const ended = new Promise<void>((resolve) => res.on("close", () => resolve()));
-    res.resume();
+    let raw = "";
+    res.setEncoding("utf8");
+    res.on("data", (chunk: string) => (raw += chunk));
     expect(server.stopped()).toBe(false);
     await server.close();
     await ended;
     expect(server.stopped()).toBe(true);
+    // The waiting call gets an error, never a result, so a client cannot read the close as an answer.
+    expect(dataOf(raw)).toEqual([{ jsonrpc: "2.0", id: 5, error: { code: -32000, message: "The server closed." } }]);
     await server.close();
     expect(server.stopped()).toBe(true);
   });
