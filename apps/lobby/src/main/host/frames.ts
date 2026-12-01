@@ -55,39 +55,66 @@ export function createFrameIdentity(registry: MicroappRegistry): FrameIdentity {
   };
 }
 
-// A subframe may navigate only within the site it is on, and the window's own page not at all once it is
-// on the board. A frame's first navigation, from its initial empty document, is the board placing it.
+// A subframe may navigate only within the site of its first document, recorded when that document commits,
+// and the window's own page not at all once it is on the board. Never the address a frame reports: after a
+// blocked navigation it may report the address it tried to reach (experiment 7). A frame with no document
+// yet may navigate only when it is a direct child of the board: that is the board placing a widget.
 export function guardNavigation(contents: WebContents): void {
   let boardLoaded = false;
-  contents.on("did-navigate", (_event, url) => {
-    if (onBoard(url)) boardLoaded = true;
+  const sites = new Map<number, string>();                 // frameTreeNodeId to the site of its first document
+
+  contents.on("did-frame-navigate", (_event, url, _code, _status, isMainFrame, processId, routingId) => {
+    if (isMainFrame) {
+      if (onBoard(url)) boardLoaded = true;
+      sites.clear();
+      return;
+    }
+    try {
+      const frame = contents.mainFrame.framesInSubtree.find((f) => f.processId === processId && f.routingId === routingId);
+      // An initial empty document is not a first document: the board's placing navigation comes after it.
+      if (frame !== undefined && url !== "about:blank" && !sites.has(frame.frameTreeNodeId)) {
+        sites.set(frame.frameTreeNodeId, siteOfUrl(url) ?? NO_SITE);
+      }
+    } catch {
+      // A frame that is gone records nothing, so its next navigation counts as having no site and is stopped.
+    }
   });
+
   contents.on("will-frame-navigate", (event) => {
     if (event.isMainFrame) {
       if (boardLoaded) event.preventDefault();
       return;
     }
-    let from: string | undefined;
     try {
-      from = event.frame?.url;
+      const frame = event.frame;
+      if (frame === null) {
+        event.preventDefault();
+        return;
+      }
+      const site = sites.get(frame.frameTreeNodeId);
+      if (site === undefined) {
+        const parent = frame.parent;
+        const placing = parent !== null && parent.parent === null && onBoard(parent.url);
+        if (!placing) event.preventDefault();
+        return;
+      }
+      const target = siteOfUrl(event.url);
+      if (target === null || target !== site) event.preventDefault();
     } catch {
-      from = undefined;
-    }
-    if (from === undefined) {
       event.preventDefault();
-      return;
     }
-    if (from === "" || from === "about:blank") return;
-    if (!sameSite(from, event.url)) event.preventDefault();
   });
 }
 
-function sameSite(a: string, b: string): boolean {
+// A first document with no site of its own, such as a srcdoc frame's, which no target matches.
+const NO_SITE = "none";
+
+// The scheme and host of an address, or null for one that has no host or does not parse.
+function siteOfUrl(url: string): string | null {
   try {
-    const x = new URL(a);
-    const y = new URL(b);
-    return x.protocol === y.protocol && x.host === y.host;
+    const u = new URL(url);
+    return u.host === "" ? null : `${u.protocol}//${u.host}`;
   } catch {
-    return false;
+    return null;
   }
 }

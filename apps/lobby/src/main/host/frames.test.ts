@@ -1,9 +1,10 @@
+import { EventEmitter } from "node:events";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { WebFrameMain } from "electron";
+import type { WebContents, WebFrameMain } from "electron";
 import { beforeEach, describe, expect, it } from "vitest";
 import { folderRegistry } from "../microapps/registry";
-import { createFrameIdentity, type FrameIdentity } from "./frames";
+import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./frames";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/microapps");
 
@@ -74,5 +75,52 @@ describe("frame identity", () => {
     identity.forget(5);
     expect(identity.microappOf(widget)).toBeUndefined();
     expect(identity.processes().size).toBe(0);
+  });
+});
+
+describe("navigation guard", () => {
+  // A stand-in window: its main frame on the board, with one widget frame whose reported address the test sets.
+  function setup() {
+    const contents = new EventEmitter() as EventEmitter & { mainFrame: unknown };
+    const main = { frameTreeNodeId: 1, url: "lobby-app://board/", parent: null, framesInSubtree: [] as unknown[] };
+    const widget = { frameTreeNodeId: 5, processId: 7, routingId: 9, url: "", parent: main };
+    main.framesInSubtree = [main, widget];
+    contents.mainFrame = main;
+    guardNavigation(contents as unknown as WebContents);
+    const navigate = (url: string, frame: unknown = widget, isMainFrame = false) => {
+      let stopped = false;
+      contents.emit("will-frame-navigate", { url, frame, isMainFrame, preventDefault: () => { stopped = true; } });
+      return stopped;
+    };
+    const commit = (url: string, isMainFrame = false) =>
+      contents.emit("did-frame-navigate", {}, url, -1, "", isMainFrame, isMainFrame ? 1 : 7, isMainFrame ? 1 : 9);
+    commit("lobby-app://board/", true);
+    return { widget, navigate, commit };
+  }
+
+  it("the guard stops a second and a third attempt to leave, though the frame reports the address it tried", () => {
+    const { widget, navigate, commit } = setup();
+    // The board places the widget, and its first document commits on the intruder's site.
+    expect(navigate("lobby-app://m-intruder/widget.html")).toBe(false);
+    widget.url = "lobby-app://m-intruder/widget.html";
+    commit(widget.url);
+    expect(navigate("lobby-app://m-intruder/other.html")).toBe(false);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      expect(navigate("lobby-app://m-sessions-probe/widget.html"), `attempt ${attempt}`).toBe(true);
+      // After a blocked attempt the frame may report the address it tried to reach.
+      widget.url = "lobby-app://m-sessions-probe/widget.html";
+    }
+    // A later document at the same place does not move the site it is held to.
+    commit("lobby-app://m-sessions-probe/widget.html");
+    expect(navigate("lobby-app://m-sessions-probe/widget.html")).toBe(true);
+    expect(navigate("lobby-app://m-intruder/widget.html")).toBe(false);
+  });
+
+  it("a frame with no document yet may be placed only by the board, and the board's own page never moves", () => {
+    const { widget, navigate } = setup();
+    const nested = { frameTreeNodeId: 8, url: "about:blank", parent: widget };
+    expect(navigate("lobby-app://m-sessions-probe/widget.html", nested)).toBe(true);
+    expect(navigate("lobby-app://m-sessions-probe/widget.html", null)).toBe(true);
+    expect(navigate("lobby-app://board/other", { frameTreeNodeId: 1 }, true)).toBe(true);
   });
 });

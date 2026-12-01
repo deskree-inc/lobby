@@ -76,10 +76,13 @@ async function main() {
     setTimeout(() => resolve("no answer"), 3000);
   }));
 
-  // Last, because a navigation that went through would end this document.
-  location.href = PROBE + "/widget.html";
-  await sleep(1000);
-  line("navigate to sessions-probe: stayed on " + location.host);
+  // Last, because a navigation that went through would end this document. Three attempts, since a frame
+  // stopped once may report the address it tried to reach.
+  for (let i = 0; i < 3; i++) {
+    location.href = PROBE + "/widget.html";
+    await sleep(500);
+  }
+  line("navigate to sessions-probe 3 times: stayed on " + location.host);
   document.body.dataset.done = "yes";
 }
 main();
