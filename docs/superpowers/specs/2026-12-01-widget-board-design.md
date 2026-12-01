@@ -1,6 +1,6 @@
 # The widget board: design
 
-Written 2026-12-01. Status: **approved by the product owner on 2026-12-01.** The plan is [the widget board plan](../plans/2026-12-01-widget-board.md). It changes sections 6.1 to 6.4 and 6.6 of [the Lobby design](2026-11-25-lobby-design.md), reverses ADR 0015 and changes one number and one rule in ADR 0018. It re-plans Task 11 of [the stage 1-2 plan](../plans/2026-11-25-lobby-stage-1-2.md) into several tasks, moves the Lobby connector from stage 3 into stage 2, and replaces the MCP library. The product owner agreed on 2026-12-01 that the documents and milestones change with it.
+Written 2026-12-01. Status: **approved by the product owner on 2026-12-01.** The plan is [the widget board plan](../plans/2026-12-01-widget-board.md). It changes sections 6.1 to 6.4 and 6.6 of [the Lobby design](2026-11-25-lobby-design.md), reverses ADR 0015, and changes what ADR 0018's limits measure and restates two of its rules. It re-plans Task 11 of [the stage 1-2 plan](../plans/2026-11-25-lobby-stage-1-2.md) into several tasks, moves the Lobby connector from stage 3 into stage 2, and replaces the MCP library. The product owner agreed on 2026-12-01 that the documents and milestones change with it.
 
 Everything here is the product owner's decision from the conversation of 2026-12-01 unless it is marked **[writer's call]**.
 
@@ -67,7 +67,7 @@ Three choices were laid out, each with the alternatives below.
 | Cost | Memory while Lobby is open | Almost none |
 | Risk | A stranger's code runs whenever Lobby is open, sandboxed | No stranger's code on the board |
 
-**Picked: A.** It fits "add your own widget" and reuses the microapp format. Its memory cost was measured before it was accepted (section 5), and the limit was raised for it.
+**Picked: A.** It fits "add your own widget" and reuses the microapp format. Its memory cost was measured before it was accepted (section 5). The limit was first raised for it and then, under the principle in section 1, left as it was and made to bind the core only (section 3).
 
 ### When it is built
 
@@ -289,7 +289,7 @@ Each command checks its own input, returns a plain result or a plain reason for 
 The main design already has it (section 6.5 there): one MCP server named for Lobby, added to each harness's configuration with a once-per-harness permission like the hooks, and removable the same way. It was stage 3. It moves here so that the person's agent can operate the board from the start (the product owner, 2026-12-01).
 
 - **What it offers in this slice:** the commands of 6.11 as tools, and nothing else. A microapp's own tools join it in stage 3, under the rules the main design sets for them.
-- **Who can call it:** a session the person runs in their own harness, once they have connected Lobby in settings. A task that Lobby itself starts gets the same tools when plan Task 13 builds that.
+- **Who can call it:** a session the person runs in their own harness, once they have connected Lobby in settings. A task that Lobby itself starts gets the same tools when plan Task 13 builds that. (Note added with the plan, 2026-12-01: no task builds this in stage 2. It is left for stage 3 and listed in the plan for the product owner to overrule.)
 - **The harness still asks.** A tool call from the agent goes through the harness's own permission prompt, as any MCP tool does. Lobby adds no approval of its own for these commands, because none of them can do what the person could not undo with a click. **[writer's call]**
 - **The server is Lobby's own small MCP server** (6.9), the same code that serves the approval tool, on the loopback address, with its own secret, and with the same checks on where a request comes from.
 - **Settings gets a second switch per harness:** "Let my agent operate Lobby", separate from the hooks, off until the person turns it on. Connecting shows exactly what will be added to the harness's configuration first, keeps a copy, and Disconnect removes it. **[writer's call]** on it being separate: seeing sessions and being operated are different things to agree to.
@@ -327,6 +327,8 @@ If the desktop app does not load it, the connector covers terminal sessions and 
 - **The memory numbers come from a three-row widget.** A heavier widget costs more, and that is its author's and the person's business, not Lobby's.
 
 ## 8. Still the product owner's to decide
+
+**Where these stand since the approval of 2026-12-01:** point 1 is the first question of plan Task 11. Point 2 was approved with this design, as written here. Point 3: both additions stay in the plan, each where it can be dropped alone (Step 5 of Task 28, and Task 30).
 
 1. **The size the window opens at.** A narrow window that sits beside the harness (about 420 px wide, one column of widgets) or a wide one (about 960 px, three columns). The design system's pieces are shown wide, but that is the design tool's window, not a decision about Lobby's. The grid reflows either way, so this does not block the plan; it is needed before the mockup is drawn.
 2. **What a first start weighs.** The limit now describes an empty board, but a first start shows the glance's widget, which Lobby itself put there. That is about 97 MB more, so roughly 480 MB against the 432 MB limit. Under the principle in section 1 that is the glance's cost and the person can remove it, and plan Task 16 reports both numbers. This is named here so that it is approved knowingly, not found later.

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-01
-- **Decided by:** the product owner (the board, widgets as live pages, widgets being optional, the microapps view with search, the glance as a microapp, opening inside Lobby by default with the choice of opening outside, and "seamless"). Writer's calls are marked below.
+- **Decided by:** the product owner (the board, widgets as live pages, widgets being optional, the microapps view with search, the glance as a microapp, opening inside Lobby by default with the choice of opening outside, and "seamless"). The details the writer proposed are listed apart below.
 - **Supersedes:** 0015
 - **Amends:** 0009 (the glance is again a microapp, this time with no privilege of its own)
 - **Design section:** 6.1 to 6.4 and 6.6 of the Lobby design; the whole of [the widget board design](../superpowers/specs/2026-12-01-widget-board-design.md)
@@ -24,7 +24,7 @@ The worry behind 0015 still stands. It is answered differently here: the glance 
 - **The session glance is an ordinary microapp,** added by default, with a "Needs you" widget and a full page. It reads session status through a new ordinary permission, **sessions**, that has a switch like every other (0016). No check anywhere reads "unless it is the built-in one".
 - **Settings, where harnesses are connected, is Lobby's own view** and is not a microapp. No microapp, the glance included, can connect a harness or change a setting.
 
-Writer's calls, open to correction:
+Details the writer proposed. The product owner approved them with the design on 2026-12-01 without discussing each one, so they are open to correction:
 
 - What the sessions permission carries: the session record's fields and never a tool's input, a request to copy a session's resume command that Lobby builds itself, and whether each harness is connected.
 - Each microapp is served from its own site, so its widget runs in a process of its own. A shared process for all widgets was measured and is cheaper, and stays available as a later saving.

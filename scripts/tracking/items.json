@@ -391,7 +391,7 @@
       "runBy": "Executor",
       "blockedBy": [
         "T12",
-        "T28"
+        "T27"
       ],
       "doneWhen": [
         "`task.spec.ts` passes: text streams, a follow-up prompt continues the same session, Allow and Deny work, Close ends the session, and closing the app with a prompt open ends the child process",
@@ -545,7 +545,7 @@
         "T12"
       ],
       "doneWhen": [
-        "What the real `claude` program and the merged server said to each other is recorded, scrubbed and committed as fixtures",
+        "What the real `claude` program and the merged server said to each other is recorded, scrubbed and committed as fixtures, or the task reports that the program could not be run and leaves the library in place",
         "`server.test.ts` passes, including the replay of those fixtures and a tool call that waits past the 15-second keep-alive",
         "The six tests of `mcp-endpoint.test.ts` pass unchanged, through the MCP library's own client",
         "`LOBBY_LIVE=1` passes against the real program: an allow, a deny, and an allow given after 40 s",
@@ -588,7 +588,8 @@
       "doneWhen": [
         "`pnpm --filter lobby test sessions opens` passes against temp folders",
         "The three harness states, the snapshot on close and the taken-port case are each asserted",
-        "No harness file is touched at start"
+        "No harness file is touched at start",
+        "`GlanceStore.load` restores the snapshot, with every running record marked stale"
       ]
     },
     {
@@ -618,6 +619,7 @@
       "runBy": "Executor",
       "blockedBy": [
         "T19",
+        "T20",
         "T22",
         "T23"
       ],
@@ -722,6 +724,7 @@
         "T20",
         "T21",
         "T23",
+        "T26",
         "T28"
       ],
       "doneWhen": [
