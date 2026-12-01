@@ -1,0 +1,270 @@
+{
+  "permissions": {
+    "defaultMode": "<scrubbed>"
+  },
+  "model": "<scrubbed>",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<scrubbed>",
+            "timeout": "<scrubbed>"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<scrubbed>",
+            "timeout": "<scrubbed>",
+            "async": "<scrubbed>"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<scrubbed>",
+            "timeout": "<scrubbed>"
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<scrubbed>",
+            "timeout": "<scrubbed>"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<scrubbed>",
+            "timeout": "<scrubbed>"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<scrubbed>",
+            "timeout": "<scrubbed>"
+          }
+        ]
+      }
+    ],
+    "TeammateIdle": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<scrubbed>",
+            "timeout": "<scrubbed>"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<scrubbed>",
+            "timeout": "<scrubbed>"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<scrubbed>",
+            "timeout": "<scrubbed>"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<scrubbed>",
+            "timeout": "<scrubbed>"
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<scrubbed>",
+            "timeout": "<scrubbed>"
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<scrubbed>",
+            "timeout": "<scrubbed>"
+          }
+        ]
+      }
+    ],
+    "Elicitation": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<scrubbed>",
+            "timeout": "<scrubbed>"
+          }
+        ]
+      }
+    ],
+    "ElicitationResult": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<scrubbed>",
+            "timeout": "<scrubbed>"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<scrubbed>",
+            "timeout": "<scrubbed>"
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "<scrubbed>",
+            "timeout": "<scrubbed>"
+          }
+        ]
+      }
+    ]
+  },
+  "statusLine": {
+    "type": "<scrubbed>",
+    "command": "<scrubbed>"
+  },
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": "<scrubbed>",
+    "context7@claude-plugins-official": "<scrubbed>",
+    "frontend-design@claude-plugins-official": "<scrubbed>",
+    "code-review@claude-plugins-official": "<scrubbed>",
+    "code-simplifier@claude-plugins-official": "<scrubbed>",
+    "github@claude-plugins-official": "<scrubbed>",
+    "chrome-devtools-mcp@claude-plugins-official": "<scrubbed>",
+    "ralph-loop@claude-plugins-official": "<scrubbed>",
+    "security-guidance@claude-plugins-official": "<scrubbed>",
+    "claude-md-management@claude-plugins-official": "<scrubbed>",
+    "pstack@cursor-plugins": "<scrubbed>"
+  },
+  "extraKnownMarketplaces": {
+    "context-mode": {
+      "source": {
+        "source": "<scrubbed>",
+        "repo": "<scrubbed>"
+      }
+    },
+    "cursor-plugins": {
+      "source": {
+        "source": "<scrubbed>",
+        "repo": "<scrubbed>"
+      }
+    }
+  },
+  "effortLevel": "<scrubbed>",
+  "autoCompactWindow": "<scrubbed>",
+  "advisorModel": "<scrubbed>",
+  "skipWorkflowUsageWarning": "<scrubbed>",
+  "inputNeededNotifEnabled": "<scrubbed>",
+  "agentPushNotifEnabled": "<scrubbed>",
+  "autoMode": {
+    "allow": [
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>"
+    ],
+    "soft_deny": [
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>"
+    ],
+    "environment": [
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>",
+      "<scrubbed>"
+    ]
+  }
+}

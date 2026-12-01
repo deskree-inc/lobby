@@ -1,0 +1,175 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47823/http",
+            "timeout": 2
+          },
+          {
+            "type": "command",
+            "command": "/bin/sh \"EXPERIMENT_DIR/hook-forward.sh\" claude-code",
+            "timeout": 2,
+            "async": true
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47823/http",
+            "timeout": 2
+          },
+          {
+            "type": "command",
+            "command": "/bin/sh \"EXPERIMENT_DIR/hook-forward.sh\" claude-code",
+            "timeout": 2,
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47823/http",
+            "timeout": 2
+          },
+          {
+            "type": "command",
+            "command": "/bin/sh \"EXPERIMENT_DIR/hook-forward.sh\" claude-code",
+            "timeout": 2,
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PermissionDenied": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47823/http",
+            "timeout": 2
+          },
+          {
+            "type": "command",
+            "command": "/bin/sh \"EXPERIMENT_DIR/hook-forward.sh\" claude-code",
+            "timeout": 2,
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47823/http",
+            "timeout": 2
+          },
+          {
+            "type": "command",
+            "command": "/bin/sh \"EXPERIMENT_DIR/hook-forward.sh\" claude-code",
+            "timeout": 2,
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47823/http",
+            "timeout": 2
+          },
+          {
+            "type": "command",
+            "command": "/bin/sh \"EXPERIMENT_DIR/hook-forward.sh\" claude-code",
+            "timeout": 2,
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt|idle_prompt",
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47823/http",
+            "timeout": 2
+          },
+          {
+            "type": "command",
+            "command": "/bin/sh \"EXPERIMENT_DIR/hook-forward.sh\" claude-code",
+            "timeout": 2,
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47823/http",
+            "timeout": 2
+          },
+          {
+            "type": "command",
+            "command": "/bin/sh \"EXPERIMENT_DIR/hook-forward.sh\" claude-code",
+            "timeout": 2,
+            "async": true
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47823/http",
+            "timeout": 2
+          },
+          {
+            "type": "command",
+            "command": "/bin/sh \"EXPERIMENT_DIR/hook-forward.sh\" claude-code",
+            "timeout": 2,
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47823/http",
+            "timeout": 2
+          },
+          {
+            "type": "command",
+            "command": "/bin/sh \"EXPERIMENT_DIR/hook-forward.sh\" claude-code",
+            "timeout": 2,
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "<scrubbed>",
+  "cwd": "<scrubbed>",
+  "scratchpad_dir": "<scrubbed>",
+  "prompt_id": "ccf0f8b0-efed-458a-a1b7-0df6f73fde1d",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "<scrubbed>",
+    "content": "<scrubbed>"
+  },
+  "tool_response": {
+    "type": "<scrubbed>",
+    "filePath": "<scrubbed>",
+    "content": "<scrubbed>",
+    "structuredPatch": [],
+    "originalFile": null,
+    "userModified": false
+  },
+  "tool_use_id": "toolu_01SmkG3vtejtYUZohF1qDH4j",
+  "duration_ms": 39
+}
