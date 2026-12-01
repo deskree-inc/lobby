@@ -83,40 +83,47 @@ describe("startIngestServer", () => {
 
   it("oversized body gets 413", async () => {
     // A declared length over the limit is refused before any body is sent.
-    const status = await new Promise<number>((resolve, reject) => {
+    const reply = await new Promise<Reply>((resolve, reject) => {
       const req = request({
         host: "127.0.0.1", port: server.port, agent: false, method: "POST", path: `/hooks/claude-code/${token}`,
         headers: { "content-length": String(LIMIT + 1) },
       }, (res) => {
-        resolve(res.statusCode ?? 0);
-        res.resume();
-        req.destroy();
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("end", () => {
+          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks) });
+          req.destroy();
+        });
       });
       req.on("error", reject);
       req.flushHeaders();
     });
-    expect(status).toBe(413);
+    expect(reply.status).toBe(413);
+    expect(reply.body.length).toBe(0);
     expect(events).toEqual([]);
   });
 
   it("a streamed body with no declared length gets 413 once it passes the limit", async () => {
-    const status = await new Promise<number>((resolve, reject) => {
-      let received: number | undefined;
+    const reply = await new Promise<Reply>((resolve, reject) => {
+      let status: number | undefined;
+      const chunks: Buffer[] = [];
+      const done = () => resolve({ status: status ?? 0, body: Buffer.concat(chunks) });
       const req = request({
         host: "127.0.0.1", port: server.port, agent: false, method: "POST", path: `/hooks/claude-code/${token}`,
         headers: { "transfer-encoding": "chunked" },
       }, (res) => {
-        received = res.statusCode;
-        res.resume();
-        res.on("end", () => resolve(received ?? 0));
-        res.on("error", () => resolve(received ?? 0));
+        status = res.statusCode;
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("end", done);
+        res.on("error", done);
       });
       // The server stops reading, so the rest of the write may fail; that counts only once the status arrived.
-      req.on("error", (error) => (received === undefined ? reject(error) : resolve(received)));
+      req.on("error", (error) => (status === undefined ? reject(error) : done()));
       req.write(Buffer.alloc(LIMIT, 0x20));
       req.end(Buffer.alloc(1024, 0x20));
     });
-    expect(status).toBe(413);
+    expect(reply.status).toBe(413);
+    expect(reply.body.length).toBe(0);
     expect(events).toEqual([]);
   });
 
@@ -168,6 +175,7 @@ describe("startIngestServer", () => {
     }
     const missing = await send({ setHost: false, body: JSON.stringify(PAYLOAD) });
     expect(missing.status).toBe(403);
+    expect(missing.body.length).toBe(0);
     expect(events).toEqual([]);
   });
 
@@ -176,6 +184,7 @@ describe("startIngestServer", () => {
     const wrongPath = await send({ path: "/nowhere", headers: { origin: "http://example.test" } });
     const foreignHost = await send({ path: "/nowhere", headers: { host: "example.test" } });
     expect([wrongToken.status, wrongPath.status, foreignHost.status]).toEqual([403, 403, 403]);
+    expect([wrongToken.body.length, wrongPath.body.length, foreignHost.body.length]).toEqual([0, 0, 0]);
     expect(events).toEqual([]);
   });
 
