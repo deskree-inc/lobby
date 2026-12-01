@@ -39,3 +39,7 @@ The design said v1 is tested on Claude Code and Codex, with Cursor as an unteste
 ## Revisit when
 
 Experiment 6 fails for hooks (Cursor leaves the glance) or for protocol mode (Codex becomes the second tested harness), or Cursor ships an approval event.
+
+## Cursor's limits accepted (2026-12-01)
+
+Experiment 6 found two things Lobby cannot change about a Cursor task it starts: the task loads the person's own Cursor MCP servers and rules although Lobby sends none, and a command on the person's own Cursor allowlist runs without a permission request, in a read-only task too. So rule 8 of the threat model (a task Lobby starts gets nothing the person did not grant) does not hold for Cursor. The product owner accepted both on 2026-12-01. Lobby offers Cursor and says in plain words what a Cursor task inherits (threat model row 11).
