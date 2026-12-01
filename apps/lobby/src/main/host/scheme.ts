@@ -1,0 +1,128 @@
+// The lobby-app scheme. The board is lobby-app://board/ and each microapp is served from a site of its own,
+// lobby-app://m-<id>/, under a policy that lets it load its own files and nothing else.
+import { readFile, realpath, stat } from "node:fs/promises";
+import { extname, join, posix, sep } from "node:path";
+import { protocol } from "electron";
+import { idOfSite, siteOf, type MicroappRegistry } from "../microapps/registry";
+
+export const SCHEME = "lobby-app";
+
+const BOARD = "board";
+const BOARD_POLICY = "default-src 'none'; script-src lobby-app://board; style-src lobby-app://board; img-src lobby-app://board; font-src lobby-app://board; frame-src ";
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+};
+
+// Module scripts and fetch of a microapp's own files need the last two privileges (experiment 7).
+export function registerScheme(): void {
+  protocol.registerSchemesAsPrivileged([
+    { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+  ]);
+}
+
+export function policyFor(site: string): string {
+  return `default-src 'none'; script-src lobby-app://${site}; style-src lobby-app://${site}; img-src lobby-app://${site}; font-src lobby-app://${site}; connect-src lobby-app://${site}; frame-src 'none'; form-action 'none'; base-uri 'none'`;
+}
+
+export function handler(deps: { registry: MicroappRegistry; pagesDir: string; designDir: string }): (request: Request) => Promise<Response> {
+  const { registry, pagesDir, designDir } = deps;
+
+  // The board may frame the site of every installed microapp that has a widget, and no other.
+  const framed = registry.list().filter((m) => m.widget !== undefined).map((m) => `${SCHEME}://${siteOf(m.id)}`);
+  const boardPolicy = BOARD_POLICY + (framed.length > 0 ? framed.join(" ") : "'none'");
+
+  // /_lobby/ is Lobby's inside every site: the design files, never a microapp's own file of that name.
+  const designFile = (path: string): Promise<string | undefined> => {
+    const name = path.slice("/_lobby/".length);
+    if (name === "tokens.css" || name === "components.css") return inside(designDir, name);
+    const font = /^fonts\/([^/]+)$/.exec(name);
+    return font ? inside(join(designDir, "fonts"), font[1]!) : Promise.resolve(undefined);
+  };
+
+  return async (request) => {
+    let url: URL;
+    try {
+      url = new URL(request.url);
+    } catch {
+      return respond(404, "default-src 'none'");
+    }
+
+    if (url.host === BOARD) {
+      if (request.method !== "GET") return respond(405, boardPolicy);
+      const path = decode(url.pathname);
+      let file: string | undefined;
+      if (path === "/") file = await inside(pagesDir, "index.html");
+      else if (path === undefined || path.endsWith("/")) file = undefined;
+      else if (path.startsWith("/_lobby/")) file = await designFile(path);
+      else if (path.startsWith("/_icons/")) {
+        const icon = registry.get(path.slice("/_icons/".length));
+        file = icon?.icon === undefined ? undefined : await inside(icon.dir, icon.icon);
+      } else file = await inside(pagesDir, path);
+      return serve(file, boardPolicy);
+    }
+
+    const id = idOfSite(url.host);
+    const m = id === undefined ? undefined : registry.get(id);
+    if (!m) return respond(404, "default-src 'none'");
+    const policy = policyFor(url.host);
+    if (request.method !== "GET") return respond(405, policy);
+    const path = decode(url.pathname);
+    let file: string | undefined;
+    if (path === undefined || path.endsWith("/")) file = undefined;
+    else if (path.startsWith("/_lobby/")) file = await designFile(path);
+    else file = await inside(m.dir, path, "_lobby");
+    // Every HTML file of a microapp is sandboxed however it is loaded.
+    return serve(file, policy, "; sandbox allow-scripts");
+  };
+}
+
+// The path decoded once, its dot segments resolved so it is routed as it will be read, or undefined when it
+// cannot be decoded or holds a NUL byte or a backslash.
+function decode(pathname: string): string | undefined {
+  let path: string;
+  try {
+    path = decodeURIComponent(pathname);
+  } catch {
+    return undefined;
+  }
+  return path.includes("\0") || path.includes("\\") ? undefined : posix.normalize(path);
+}
+
+// The real path of a file inside root, symlinks resolved, or undefined when it is missing, not a file, or
+// resolves to anywhere outside root or inside root's `refused` folder.
+async function inside(root: string, relative: string, refused?: string): Promise<string | undefined> {
+  try {
+    const base = await realpath(root);
+    const real = await realpath(join(base, relative));
+    if (!real.startsWith(base + sep)) return undefined;
+    if (refused !== undefined && real.startsWith(join(base, refused) + sep)) return undefined;
+    return (await stat(real)).isFile() ? real : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function serve(file: string | undefined, policy: string, htmlExtra = ""): Promise<Response> {
+  if (file === undefined) return respond(404, policy);
+  let body: Buffer;
+  try {
+    body = await readFile(file);
+  } catch {
+    return respond(404, policy);
+  }
+  const type = TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
+  const csp = type.startsWith("text/html") ? policy + htmlExtra : policy;
+  return new Response(new Uint8Array(body), { status: 200, headers: { "content-type": type, "content-security-policy": csp } });
+}
+
+function respond(status: number, policy: string): Response {
+  return new Response(null, { status, headers: { "content-security-policy": policy } });
+}

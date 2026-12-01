@@ -2,7 +2,7 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_TASK_MODEL, loadOrCreateConfig, saveConfig, writeIngestAddresses, type LobbyConfig } from "./config";
+import { DEFAULT_TASK_MODEL, ensureConnectorAddress, loadOrCreateConfig, saveConfig, writeIngestAddresses, type LobbyConfig } from "./config";
 
 // Made-up test values, never a real token.
 const TOKEN_A = "a".repeat(64);
@@ -109,6 +109,96 @@ describe("config", () => {
       expect(error!.message.toLowerCase()).not.toContain(TOKEN_A.slice(0, 8));
       expect(error!.cause).toBeUndefined();
       // The file is left as it was, not regenerated.
+      expect(await readFile(file, "utf8")).toBe(content);
+    }
+  });
+
+  it("a config.json written before this task loads with neither field", async () => {
+    await writeFile(join(dir, "config.json"), JSON.stringify({ ingestPort: 41_000, ingestToken: TOKEN_A, taskModel: "opus" }), { mode: 0o600 });
+    const cfg = await loadOrCreateConfig(dir);
+    expect(cfg).toEqual({ ingestPort: 41_000, ingestToken: TOKEN_A, taskModel: "opus" });
+    expect("connectorPort" in cfg).toBe(false);
+    expect("connectorToken" in cfg).toBe(false);
+  });
+
+  it("a new config has neither connector field", async () => {
+    const cfg = await loadOrCreateConfig(dir);
+    expect("connectorPort" in cfg).toBe(false);
+    expect("connectorToken" in cfg).toBe(false);
+    const saved = JSON.parse(await readFile(join(dir, "config.json"), "utf8")) as Record<string, unknown>;
+    expect(Object.keys(saved).sort()).toEqual(["ingestPort", "ingestToken", "taskModel"]);
+  });
+
+  it("ensureConnectorAddress makes both once and returns the same ones after a restart", async () => {
+    const file = join(dir, "config.json");
+    const created = await loadOrCreateConfig(dir);
+    const first = await ensureConnectorAddress(dir, created);
+    expect(first).toEqual({ ...created, connectorPort: first.connectorPort, connectorToken: first.connectorToken });
+    expect(Number.isInteger(first.connectorPort) && first.connectorPort >= 1 && first.connectorPort <= 65535).toBe(true);
+    expect(first.connectorPort).not.toBe(created.ingestPort);
+
+    const before = await stat(file);
+    const again = await ensureConnectorAddress(dir, first);
+    expect(again).toEqual(first);
+    const restarted = await loadOrCreateConfig(dir);
+    expect(restarted).toEqual(first);
+    const afterRestart = await ensureConnectorAddress(dir, restarted);
+    expect(afterRestart).toEqual(first);
+    expect((await stat(file)).ino).toBe(before.ino);
+    expect(await readdir(dir)).toEqual(["config.json"]);
+  });
+
+  it("the token is 64 hex characters and config.json keeps mode 0600", async () => {
+    const cfg = await ensureConnectorAddress(dir, await loadOrCreateConfig(dir));
+    expect(cfg.connectorToken).toMatch(/^[0-9a-f]{64}$/);
+    expect(cfg.connectorToken).not.toBe(cfg.ingestToken);
+    expect(await modeOf(join(dir, "config.json"))).toBe(0o600);
+  });
+
+  it("a later saveConfig with a new taskModel keeps both connector fields", async () => {
+    const cfg = await ensureConnectorAddress(dir, await loadOrCreateConfig(dir));
+    await saveConfig(dir, { ...cfg, taskModel: "opus" });
+    expect(await loadOrCreateConfig(dir)).toEqual({ ...cfg, taskModel: "opus" });
+    expect(await modeOf(join(dir, "config.json"))).toBe(0o600);
+  });
+
+  it("two ensureConnectorAddress calls started together return one address", async () => {
+    const created = await loadOrCreateConfig(dir);
+    const [a, b] = await Promise.all([ensureConnectorAddress(dir, created), ensureConnectorAddress(dir, created)]);
+    expect(b).toEqual(a);
+    expect(await loadOrCreateConfig(dir)).toEqual(a);
+  });
+
+  it("a stale config without the connector fields gets the ones already saved", async () => {
+    const stale = await loadOrCreateConfig(dir);
+    const saved = await ensureConnectorAddress(dir, stale);
+    const before = await stat(join(dir, "config.json"));
+    expect(await ensureConnectorAddress(dir, stale)).toEqual(saved);
+    expect((await stat(join(dir, "config.json"))).ino).toBe(before.ino);
+  });
+
+  it("a config file with one connector field, or a broken one, rejects with its path and none of its contents", async () => {
+    const file = join(dir, "config.json");
+    const base = { ingestPort: 41_000, ingestToken: TOKEN_A, taskModel: "sonnet" };
+    const bad = [
+      { ...base, connectorPort: 42_000 },
+      { ...base, connectorToken: TOKEN_B },
+      { ...base, connectorPort: 0, connectorToken: TOKEN_B },
+      { ...base, connectorPort: 70_000, connectorToken: TOKEN_B },
+      { ...base, connectorPort: 42_000.5, connectorToken: TOKEN_B },
+      { ...base, connectorPort: "42000", connectorToken: TOKEN_B },
+      { ...base, connectorPort: 42_000, connectorToken: TOKEN_B.toUpperCase() },
+      { ...base, connectorPort: 42_000, connectorToken: TOKEN_B.slice(1) },
+      { ...base, connectorPort: 42_000, connectorToken: null },
+    ].map((cfg) => JSON.stringify(cfg));
+    for (const content of bad) {
+      await writeFile(file, content);
+      const error = await loadOrCreateConfig(dir).then(() => undefined, (e: unknown) => e as Error);
+      expect(error).toBeInstanceOf(Error);
+      expect(error!.message).toContain(file);
+      expect(error!.message).not.toContain(TOKEN_A);
+      expect(error!.message.toLowerCase()).not.toContain(TOKEN_B.slice(0, 8));
+      expect(error!.cause).toBeUndefined();
       expect(await readFile(file, "utf8")).toBe(content);
     }
   });

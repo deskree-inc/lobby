@@ -1,0 +1,9 @@
+{
+  "id": "sessions-probe",
+  "name": "Sessions probe",
+  "version": "1.0.0",
+  "description": "A fixture that prints the sessions feed as text.",
+  "icon": "pic.svg",
+  "widget": { "file": "widget.html", "sizes": ["medium"] },
+  "permissions": ["sessions"]
+}
