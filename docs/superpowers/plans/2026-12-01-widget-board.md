@@ -509,6 +509,12 @@ export function handleFor<K extends Caller["kind"]>(kind: K, channel: string, ch
 
 **Prerequisite:** Task 11's mockup is approved.
 
+**Carried from Task 24's security review (2026-12-01).** Three things about the navigation guard in `apps/lobby/src/main/host/frames.ts` hold today and must still hold when this task is done:
+
+- The guard checks who starts a frame's first navigation and records where it goes. It does not check that address against the installed microapps. Only the board's own code places a frame, and the board's `frame-src` policy keeps it on a microapp's site. If this task lets anything less trusted than Lobby's own code choose a frame's address, the guard checks the address against the registry as well, with a test.
+- Electron does not report back and forward moves or redirects to the guard. The scheme handler never redirects, and a frame can only commit documents on its own site. `scheme.ts` must not start answering with a redirect.
+- The guard's record of placed frames is never cleared, so it grows a little with each redraw. A redraw here reuses a widget's frame where it can, and does not rebuild every frame on each change.
+
 **Files:**
 - Create: `apps/lobby/src/renderer/board/grid.ts`, `microapps-view.ts`, `apps/lobby/src/renderer/board/grid.test.ts`, `search.test.ts`, `apps/lobby/test/e2e/board.spec.ts`
 - Modify: `apps/lobby/src/renderer/board/board.ts`, `board.css`, `index.html`, `apps/lobby/src/main/index.ts`
@@ -551,6 +557,8 @@ A widget wider than the window has columns is drawn at the window's width. `matc
 
 **Prerequisite:** Task 11's mockup is approved.
 
+**Split on 2026-12-02.** Everything in the main process is Task 26b: `surfaces.ts`, the wiring, the `keeps-state` fixture and the tests that run commands. This task is what the person sees and clicks: the header the board page draws over an open microapp (its name, a way back, the button that opens the menu), opening a microapp by clicking it in the microapps view, and "Bring back into Lobby" there. Its tests are the ones below that click. Where the lists below name `surfaces.ts` or a test that Task 26b already has, they are Task 26b's and are not built again.
+
 **Files:**
 - Create: `apps/lobby/src/main/host/surfaces.ts`, `apps/lobby/test/e2e/surfaces.spec.ts`, `apps/lobby/test/fixtures/microapps/keeps-state/`
 - Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/host/library.ts`, `apps/lobby/src/preload/lobby.ts`, `apps/lobby/src/renderer/board/board.ts`, `microapps-view.ts`, `board.css`, `docs/security/threat-model.md`
@@ -592,6 +600,45 @@ A full page is a `WebContentsView` with the preload of Task 24, `sandbox: true`,
 - [ ] **Step 4:** Implement `surfaces.ts`, pass it to `createCommands` in place of the refusing one, and draw the header on the board page.
 - [ ] **Step 5:** Run `pnpm --filter lobby test` and `e2e`. Expected: PASS.
 - [ ] **Step 6:** Commit with message `feat: a microapp opens inside lobby or in its own window`.
+
+### Task 26b: A microapp's page, from the main process
+
+Split out of Task 26 on 2026-12-02: everything about a microapp's full page that happens in the main process. Its tests open and move pages by running the board's commands, so nothing here draws on the board page.
+
+**Files:**
+- Create: `apps/lobby/src/main/host/surfaces.ts`, `surfaces.test.ts`, `apps/lobby/test/e2e/surfaces.spec.ts`, `apps/lobby/test/fixtures/microapps/keeps-state/`
+- Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/host/library.ts`, `apps/lobby/src/main/host/scheme.ts`, `apps/lobby/src/main/host/callers.ts`, `apps/lobby/src/preload/lobby.ts`, `docs/security/threat-model.md`
+
+**Interfaces:**
+- Consumes: `Surfaces`, `Where` and the commands from Task 23; `policyFor`, `guardNavigation`, `CallerSources`, the library and `window.lobbyBoard` from Task 24.
+- Produces: `SurfaceHost`, `createSurfaces`, and `onSurface` and `surfaceMenu` on `window.lobbyBoard`, exactly as Task 26 writes them, and:
+
+```ts
+export const SURFACE_HEADER_HEIGHT: number;   // the strip the board page keeps for the header; 44 until the mockup says otherwise
+```
+
+Everything Task 26 says about a full page holds here: a `WebContentsView` with the preload of Task 24, `sandbox: true`, context isolation and no Node; inside, it covers the board below `SURFACE_HEADER_HEIGHT`; outside, the same view is moved, not reloaded, into a window of its own whose macOS title is the microapp's name; one inside at a time, any number outside; a closed page is destroyed; the library answers a full page only when its main frame's recorded token matches; and every response a full page loads from its microapp's site carries `sandbox allow-scripts`. `popUpMenu` shows a macOS menu with "Open in its own window" and "Close", and Lobby's application menu offers "Bring back into Lobby" while a microapp is outside. `index.ts` passes the real surfaces to `createCommands` in place of the refusing one.
+
+- [ ] **Step 1: Write the fixture** `keeps-state`: a page with a text field and a counter that a button raises.
+- [ ] **Step 2: Write the failing tests.** In `surfaces.spec.ts`, with every open, move and close done by `window.lobbyBoard.run` from the board page:
+  - `open_microapp opens the page inside Lobby below a strip of SURFACE_HEADER_HEIGHT, and list_microapps says open inside`.
+  - `close_microapp destroys it: its process is gone, and the board is as it was`.
+  - `opening a second microapp inside closes the first`.
+  - `open_microapp with where outside, on a page that is inside, moves it out with its typed text and its counter kept, and where inside moves it back with both kept`.
+  - `closing the outside window closes the microapp, and list_microapps says open no`.
+  - `open_microapp with where outside opens it outside without it ever being inside`.
+  - `nothing opens outside unless outside was asked for`.
+  - `a full page has an opaque origin and no storage, cannot leave its site in three attempts, and its sessions read is refused without the permission`.
+  - `every response a full page loads carries sandbox allow-scripts, the stylesheet and the script too`.
+  - `onSurface tells the board which microapp is open inside, and null when none is`.
+  - `the outside window's title is the microapp's name, and a name that holds markup shows as those characters`.
+  - `a library call from a page that was closed and opened again is answered, and one from the old document is not`.
+
+  In `surfaces.test.ts`: `the menu of an inside microapp offers Open in its own window and Close, and each runs its command`, and `the application menu offers Bring back into Lobby only while a microapp is outside`.
+- [ ] **Step 3:** Run `pnpm --filter lobby test surfaces` and `e2e`. Expected: FAIL.
+- [ ] **Step 4:** Implement `surfaces.ts` and the wiring.
+- [ ] **Step 5:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
+- [ ] **Step 6:** Commit with message `feat: a microapp's page opens inside lobby or in its own window, from the main process`.
 
 ### Task 27: The glance microapp
 
@@ -664,12 +711,14 @@ A row is `{ key, title, status, label, detail, canCopy }`. `title` is the sessio
 
 **Prerequisite:** Task 11's mockup is approved.
 
+**Split on 2026-12-02.** The view, its preload, every call and their tests are Task 28b, which leaves a bare page. This task replaces that page with the real one, to the mockup: the harness rows with the plan text and the confirm step, the model field, the opens line and the permission switches. Its tests are the ones below that a person's clicks drive. Where the lists below name `view.ts`, the preload or a test that Task 28b already has, they are Task 28b's and are not built again.
+
 **Files:**
 - Create: `apps/lobby/src/main/settings/view.ts`, `apps/lobby/src/preload/settings.ts`, `apps/lobby/src/renderer/settings/index.html`, `settings.ts`, `settings.css`, `apps/lobby/test/e2e/settings.spec.ts`
 - Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/host/scheme.ts`, `apps/lobby/src/main/host/library.ts`, `apps/lobby/electron.vite.config.ts`, `apps/lobby/src/shared/ipc.ts`, `docs/security/threat-model.md`
 
 **Interfaces:**
-- Consumes: `SessionsService` and `openedDays` from Task 22; `Grants` and `MicroappRegistry` from Task 23; the scheme, `handleFor` and `openSettings` on both globals from Task 24.
+- Consumes: `SettingsView`, `window.lobbySettings` and the bare page from Task 28b; `SessionsService` and `openedDays` from Task 22; `Grants` and `MicroappRegistry` from Task 23; the scheme, `handleFor` and `openSettings` on both globals from Task 24.
 - Produces:
 
 ```ts
@@ -710,6 +759,38 @@ The view is a `WebContentsView` over the whole window with its own preload, serv
 - [ ] **Step 6:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
 - [ ] **Step 7:** Commit with message `feat: the settings view`.
 
+### Task 28b: The settings view, from the main process
+
+Split out of Task 28 on 2026-12-02: the view, its preload and every call it offers, with a bare page that holds only the word "Settings" and a Close button. The real page, to the mockup, is Task 28.
+
+**Files:**
+- Create: `apps/lobby/src/main/settings/view.ts`, `view.test.ts`, `apps/lobby/src/preload/settings.ts`, `apps/lobby/src/renderer/settings/index.html`, `settings.ts`, `apps/lobby/test/e2e/settings-view.spec.ts`
+- Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/host/scheme.ts`, `apps/lobby/src/main/host/library.ts`, `apps/lobby/src/main/host/callers.ts`, `apps/lobby/electron.vite.config.ts`, `apps/lobby/src/shared/ipc.ts`, `apps/lobby/test/e2e/built-app.spec.ts`, `docs/security/threat-model.md`
+
+**Interfaces:**
+- Consumes: `SessionsService` and `openedDays` from Task 22; `Grants` and `MicroappRegistry` from Task 23; the scheme, `handleFor`, `CallerSources` and `openSettings` on both globals from Task 24.
+- Produces: `SettingsView`, `createSettingsView` and `window.lobbySettings`, exactly as Task 28 writes them.
+
+The view is a `WebContentsView` over the whole window with its own preload, served from `lobby-app://settings/` under a policy that allows only its own site. It exists only while open and is destroyed on close. Every settings call is registered with `handleFor("settings", ...)`, and a settings caller is that view's main frame while it is on `lobby-app://settings/`. `harnessConnect` is the confirmed action: showing the plan text and asking first is the page's job, in Task 28. The settings preload is a second built file, and it too requires nothing but `electron`. The claude settings path comes from `LOBBY_CLAUDE_SETTINGS` when set, and no test leaves it unset.
+
+- [ ] **Step 1: Write the failing tests.** In `settings-view.spec.ts`, against temp folders, calling `window.lobbySettings` inside the view's page from the main process:
+  - `openSettings from the board shows the view over the whole window, and Close destroys it: its process is gone`.
+  - `a widget's openSettings shows the view and does nothing else`.
+  - `window.lobbySettings is undefined in the board's frame and in a widget's frame, and the settings view has neither lobbyBoard nor lobby`.
+  - `harnessConnect changes the temp settings file only as harnessPlan said, and harnessDisconnect removes the entries`.
+  - `onHarnessStatus fires when one posted event moves a harness from connected with no event yet to receiving`.
+  - `setTaskModel is in config.json after a restart`, and `openedDays gives the count from opens.log`.
+  - `microapps lists each installed microapp with the permissions it declares and whether each is on`.
+  - `setPermission switches the probe's sessions permission off, its widget gets a feed that is not granted at once, and it is still off after a restart`.
+  - `setPermission for a permission the microapp does not declare is refused and nothing is saved`.
+  - `the settings page cannot leave lobby-app://settings/`.
+
+  In `view.test.ts`: `every settings channel is registered for the settings caller only`. In `built-app.spec.ts`: `the settings preload requires nothing but electron`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test view` and `e2e`. Expected: FAIL.
+- [ ] **Step 3:** Implement the view, its preload, the calls and the bare page. Wire `openSettings` on both globals.
+- [ ] **Step 4:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
+- [ ] **Step 5:** Commit with message `feat: the settings view and its calls, with a bare page`.
+
 ### Task 29: The Lobby connector
 
 **Prerequisite:** `docs/experiments/08-agent-tools.md` starts with `Result: PASS`. If `Terminal:` says FAIL, this task is not built: report it. If `Desktop:` says FAIL, build it and have settings say that it covers terminal sessions.
@@ -729,7 +810,7 @@ The view is a `WebContentsView` over the whole window with its own preload, serv
 - Modify: `apps/lobby/src/main/config.ts`, `config.test.ts`, `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/settings/view.ts`, `apps/lobby/src/preload/settings.ts`, `apps/lobby/src/renderer/settings/settings.ts`, `docs/security/threat-model.md`
 
 **Interfaces:**
-- Consumes: `connectorTools`, `startConnectorServer` and `ensureConnectorAddress` from Task 31; `startMcpServer`, `McpTool` and `McpToolResult` from Task 20; `Commands` and `COMMAND_NAMES` from Task 23; `SurfaceHost` from Task 26, so that `open_microapp` really opens a page; the settings view from Task 28; the six first lines of the result of Task 21.
+- Consumes: `connectorTools`, `startConnectorServer` and `ensureConnectorAddress` from Task 31; `startMcpServer`, `McpTool` and `McpToolResult` from Task 20; `Commands` and `COMMAND_NAMES` from Task 23; `SurfaceHost` from Task 26b, so that `open_microapp` really opens a page; the settings view from Task 28; the six first lines of the result of Task 21.
 - Produces:
 
 ```ts
@@ -769,6 +850,25 @@ The entry's form, the file and the way it is added are the ones the result of Ta
 - [ ] **Step 4:** Implement the tools, the installer, the config fields and the switch in settings, "Let my agent operate Lobby".
 - [ ] **Step 5:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
 - [ ] **Step 6:** Commit with message `feat: the lobby connector, the board's commands as the agent's tools`.
+
+### Task 16b: Measure the core now
+
+Split out of Task 16 of the stage 1-2 plan on 2026-12-02. The limits bind the core (ADR 0020), and the core exists since Task 24, so it is measured now and not only at the end.
+
+**Files:**
+- Modify: `scripts/measure-footprint.mjs`
+- Create: `docs/experiments/core-footprint.md`, `apps/lobby/test/measure-footprint.test.ts`
+
+**Interfaces:**
+- Consumes: the app as Task 24 left it: `board.json` in `LOBBY_USER_DATA`, `LOBBY_CLAUDE_SETTINGS`, `LOBBY_MICROAPPS_DIR`, and the `sessions-probe` fixture microapp.
+- Produces: `node scripts/measure-footprint.mjs --board empty|probe [--dry-run]`. It always sets `LOBBY_CLAUDE_SETTINGS` to a temp path, so a measurement never reads a real harness file. `--board empty` writes a `board.json` that holds no widget. `--board probe` points `LOBBY_MICROAPPS_DIR` at the fixture microapps and writes a `board.json` that holds the probe's widget. `--dry-run` prints the environment and the files it would write, as JSON, and starts nothing. Without `--board` it measures the empty board.
+
+- [ ] **Step 1: Write the failing tests** in `measure-footprint.test.ts`, each on `--dry-run`: `LOBBY_CLAUDE_SETTINGS is always a temp path, whatever the caller's environment holds`, `--board empty writes a board.json with no widget`, `--board probe names the fixture microapps folder and a board.json with the probe's widget`, `an unknown --board value exits non-zero and starts nothing`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test measure-footprint`. Expected: FAIL.
+- [ ] **Step 3:** Change the script. Run the tests. Expected: PASS.
+- [ ] **Step 4:** Build the app, then run the script three times with `--board empty` and three times with `--board probe`, and take the medians.
+- [ ] **Step 5:** Write `docs/experiments/core-footprint.md`: the baseline (382.1 MB, 0.08 percent, 283 ms, from `docs/experiments/baseline.md`), the core with an empty board against the limits (memory at most 432 MB, idle processor use under 1 percent, start at most 783 ms), and one widget's cost beside it as a number that no limit applies to. Its first line is `Result: PASS` or `Result: FAIL` for the core. Say what else was running on the machine: if other builds ran at the same time, the numbers are an upper bound, and Task 16 repeats them on a quiet machine. A miss is reported with its likely cause and is not fixed here.
+- [ ] **Step 6:** Commit with message `chore: measure the core with an empty board`.
 
 ### Task 30: What each microapp is using
 
@@ -890,7 +990,7 @@ Made in the same commit as this plan:
 - **Task 11** is replaced by a pointer to this plan.
 - **Task 13** builds its panel and its permission prompt as a view of its own with its own preload, in plain TypeScript, opened from the board's bar. Its main-process half is Task 32 here, so the view is a thin layer over `TaskService`. It consumes `SessionsService`, the settings view's pattern and the glance microapp its tests look at, not `window.lobby`.
 - **Task 15** changes the settings view and the glance microapp, not `Settings.tsx` and `SessionList.tsx`.
-- **Task 16** measures the core with a `board.json` that holds no widget, reports the glance widget's cost beside it as a number, reviews this plan's threat-model rows too, and connects "Let my agent operate Lobby" for real on the product owner's go-ahead.
+- **Task 16** uses the script and the first numbers of Task 16b here, and measures the core with a `board.json` that holds no widget, reports the glance widget's cost beside it as a number, reviews this plan's threat-model rows too, and connects "Let my agent operate Lobby" for real on the product owner's go-ahead.
 - **Task 18** names the settings view and the glance microapp where it named the React files.
 
 ## What this plan does not cover
