@@ -1,0 +1,1480 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lobby Design System</title>
+<style id="tokens"></style>
+<style>
+/* Fonts from the IDE prototype. OFL, licences in fonts/. */
+@font-face { font-family: "Space Grotesk"; src: url("fonts/space-grotesk-latin.woff2") format("woff2"); font-weight: 300 700; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Space Grotesk"; src: url("fonts/space-grotesk-latin-ext.woff2") format("woff2"); font-weight: 300 700; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Space Mono"; src: url("fonts/space-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Space Mono"; src: url("fonts/space-mono-latin-ext-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Space Mono"; src: url("fonts/space-mono-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Space Mono"; src: url("fonts/space-mono-latin-ext-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+/* ───────────── Components. Every value comes from a --lobby-* variable. ───────────── */
+*{box-sizing:border-box}
+.ic{width:14px;height:14px;flex:none}
+.mono{font-family:var(--lobby-font-mono)}
+.muted{color:var(--lobby-color-text-muted)}
+.faint{color:var(--lobby-color-text-faint)}
+.grow{flex:1;min-width:0}
+.row{display:flex;align-items:center;gap:var(--lobby-space-8)}
+.col{display:flex;flex-direction:column;gap:var(--lobby-space-6)}
+
+.c-btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--lobby-button-gap);height:var(--lobby-button-height);padding:0 var(--lobby-button-padding-x);border-radius:var(--lobby-button-radius);border:var(--lobby-button-border-width) solid var(--lobby-color-border-strong);background:var(--lobby-button-bg);color:var(--lobby-color-text);font:inherit;font-size:var(--lobby-button-font-size);line-height:var(--lobby-button-font-size-leading);letter-spacing:var(--lobby-button-font-size-tracking);font-weight:var(--lobby-button-font-weight);white-space:nowrap;cursor:pointer}
+.c-btn:hover:not(:disabled),.c-btn.is-hover{background:var(--lobby-color-hover);border-color:var(--lobby-color-border-hover)}
+.c-btn.primary:hover:not(:disabled),.c-btn.primary.is-hover{background:var(--lobby-button-primary-bg);border-color:var(--lobby-button-primary-bg);opacity:.9}
+.c-btn.danger:hover:not(:disabled),.c-btn.danger.is-hover{background:color-mix(in srgb,var(--lobby-color-danger) 18%,transparent);border-color:color-mix(in srgb,var(--lobby-color-danger) 55%,transparent)}
+.c-btn.primary{background:var(--lobby-button-primary-bg);border-color:var(--lobby-button-primary-bg);color:var(--lobby-button-primary-text)}
+.c-btn.ghost{background:transparent;border-color:transparent;color:var(--lobby-color-text-muted)}
+.c-btn.ghost:hover:not(:disabled),.c-btn.ghost.is-hover{background:var(--lobby-color-hover);border-color:transparent;color:var(--lobby-color-text)}
+.c-btn.danger{color:var(--lobby-color-danger);background:color-mix(in srgb,var(--lobby-color-danger) 10%,transparent);border-color:color-mix(in srgb,var(--lobby-color-danger) 40%,transparent)}
+.c-btn:disabled{opacity:.5;cursor:default}
+.c-btn .c-kbd{background:transparent;border-color:color-mix(in srgb,currentColor 30%,transparent);color:inherit;opacity:.75;height:calc(var(--lobby-kbd-height) - 2px)}
+
+.c-ibtn{display:inline-grid;place-items:center;width:var(--lobby-icon-button-size);height:var(--lobby-icon-button-size);padding:0;border:0;border-radius:var(--lobby-icon-button-radius);background:transparent;color:var(--lobby-color-text-muted);cursor:pointer}
+.c-ibtn .ic{width:var(--lobby-icon-button-icon-size);height:var(--lobby-icon-button-icon-size)}
+.c-ibtn:hover,.c-ibtn.is-hover{background:var(--lobby-icon-button-hover-bg);color:var(--lobby-color-text)}
+
+.c-input,.c-select,.c-textarea{height:var(--lobby-input-height);padding:0 var(--lobby-input-padding-x);border-radius:var(--lobby-input-radius);border:var(--lobby-input-border-width) solid var(--lobby-input-border-color);background:var(--lobby-input-bg);color:var(--lobby-color-text);font:inherit;font-size:var(--lobby-input-font-size);line-height:var(--lobby-input-font-size-leading);letter-spacing:var(--lobby-input-font-size-tracking);outline:none;min-width:0}
+.c-input::placeholder,.c-textarea::placeholder{color:var(--lobby-color-text-faint)}
+.c-input:hover,.c-select:hover,.c-textarea:hover{border-color:var(--lobby-color-border-hover)}
+.c-input:focus,.c-select:focus,.c-textarea:focus,.is-focus{border-color:var(--lobby-input-focus-color);box-shadow:0 0 0 1px var(--lobby-input-focus-color)}
+.c-input.is-error{border-color:var(--lobby-color-danger);box-shadow:none}
+.c-input:disabled{opacity:.5}
+.c-textarea{height:auto;min-height:72px;padding:var(--lobby-space-6) var(--lobby-input-padding-x);resize:vertical}
+.c-select{appearance:none;padding-right:calc(var(--lobby-input-padding-x) + 16px);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23888' stroke-width='1.5'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 6px center;background-size:12px;cursor:pointer}
+.c-input-wrap{position:relative;display:inline-flex;align-items:center}
+.c-input-wrap>.ic{position:absolute;left:var(--lobby-input-padding-x);color:var(--lobby-color-text-faint);pointer-events:none}
+.c-input-wrap>.c-input{padding-left:calc(var(--lobby-input-padding-x) + 20px);width:100%}
+.field-msg{font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11);color:var(--lobby-color-danger)}
+
+.c-switch{--h:var(--lobby-switch-height);position:relative;display:inline-block;flex:none;width:calc(var(--h) * 1.75);height:var(--h);border-radius:var(--lobby-switch-radius);background:var(--lobby-switch-off-color);cursor:pointer;transition:background .15s}
+.c-switch::after{content:"";position:absolute;top:2px;left:2px;width:calc(var(--h) - 4px);height:calc(var(--h) - 4px);border-radius:var(--lobby-switch-radius);background:var(--lobby-color-on-primary);transition:transform .15s}
+.c-switch.on{background:var(--lobby-switch-on-color)}
+.c-switch.on::after{transform:translateX(calc(var(--h) * .75))}
+.c-switch.is-disabled{opacity:.5}
+
+.c-check{display:inline-grid;place-items:center;flex:none;width:var(--lobby-checkbox-size);height:var(--lobby-checkbox-size);border-radius:var(--lobby-checkbox-radius);border:var(--lobby-border-1) solid var(--lobby-color-border-strong);background:var(--lobby-color-input);color:var(--lobby-color-on-primary)}
+.c-check .ic{width:calc(var(--lobby-checkbox-size) - 4px);height:calc(var(--lobby-checkbox-size) - 4px);visibility:hidden}
+.c-check.on{background:var(--lobby-checkbox-on-color);border-color:var(--lobby-checkbox-on-color)}
+.c-check.on .ic{visibility:visible}
+
+.c-seg{display:inline-flex;gap:2px;padding:2px;height:var(--lobby-segmented-height);border-radius:var(--lobby-segmented-radius);background:var(--lobby-color-hover)}
+.c-seg>span{display:inline-flex;align-items:center;padding:0 var(--lobby-segmented-padding-x);border-radius:calc(var(--lobby-segmented-radius) - 2px);font-size:var(--lobby-segmented-font-size);line-height:var(--lobby-segmented-font-size-leading);letter-spacing:var(--lobby-segmented-font-size-tracking);color:var(--lobby-color-text-muted);cursor:pointer;white-space:nowrap}
+.c-seg>span.on{background:var(--lobby-segmented-on-bg);color:var(--lobby-color-text);box-shadow:var(--lobby-shadow-sm)}
+
+/* Tabs live in the title bar, as in the IDE: rounded, lit when in front, close on hover. */
+.c-tabs{display:flex;align-items:center;gap:2px;min-width:0}
+.c-tab{display:flex;align-items:center;gap:var(--lobby-space-8);flex:0 1 var(--lobby-tabs-max-width);min-width:var(--lobby-tabs-min-width);height:var(--lobby-tabs-height);padding:0 var(--lobby-space-4) 0 var(--lobby-tabs-padding-x);border-radius:var(--lobby-tabs-radius);font-size:var(--lobby-tabs-font-size);line-height:var(--lobby-tabs-font-size-leading);letter-spacing:var(--lobby-tabs-font-size-tracking);color:var(--lobby-color-text-faint);cursor:pointer;white-space:nowrap;transition:color .28s,background-color .28s}
+.c-tab>span{flex:1;min-width:0;overflow:hidden;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
+.c-tab:hover,.c-tab.is-hover{color:var(--lobby-color-text-muted);background:var(--lobby-color-hover)}
+.c-tab.on{color:var(--lobby-color-text);background:var(--lobby-tabs-on-bg)}
+.c-tab .x{flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:5px;color:var(--lobby-color-text-faint);opacity:0}
+.c-tab>.ic{width:var(--lobby-tabs-icon-size);height:var(--lobby-tabs-icon-size)}
+.c-tab .x .ic{width:var(--lobby-tabs-close-size);height:var(--lobby-tabs-close-size)}
+.c-tab:hover .x,.c-tab.is-hover .x,.c-tab.on .x{opacity:1}
+.c-tab.home{flex:none;min-width:0;width:var(--lobby-tabs-height);padding:0;justify-content:center}
+
+.c-pill{--c:var(--lobby-color-text-faint);display:inline-flex;align-items:center;gap:var(--lobby-space-4);height:var(--lobby-pill-height);padding:0 var(--lobby-pill-padding-x);border-radius:var(--lobby-pill-radius);font-size:var(--lobby-pill-font-size);line-height:var(--lobby-pill-font-size-leading);letter-spacing:var(--lobby-pill-font-size-tracking);font-weight:var(--lobby-pill-font-weight);color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);white-space:nowrap;flex:none}
+.c-pill::before,.c-dot{content:"";display:inline-block;flex:none;width:var(--lobby-pill-dot-size);height:var(--lobby-pill-dot-size);border-radius:50%;background:var(--c, currentColor)}
+.running{--c:var(--lobby-color-running)} .waiting{--c:var(--lobby-color-waiting)} .idle{--c:var(--lobby-color-idle)} .finished{--c:var(--lobby-color-finished)} .stale{--c:var(--lobby-color-stale)}
+.c-pill.running::before,.c-dot.running{animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.c-pill.running::before,.c-dot.running{animation:none}}
+
+.c-tag{display:inline-flex;align-items:center;gap:4px;height:var(--lobby-tag-height);padding:0 var(--lobby-tag-padding-x);border-radius:var(--lobby-tag-radius);border:var(--lobby-tag-border-width) solid var(--lobby-color-border-strong);font-size:var(--lobby-tag-font-size);line-height:var(--lobby-tag-font-size-leading);letter-spacing:var(--lobby-tag-font-size-tracking);color:var(--lobby-color-text-muted);white-space:nowrap;flex:none}
+.c-tag.accent{color:var(--lobby-color-link);border-color:color-mix(in srgb,var(--lobby-color-link) 45%,transparent)}
+
+.c-kbd{display:inline-flex;align-items:center;justify-content:center;min-width:var(--lobby-kbd-height);height:var(--lobby-kbd-height);padding:0 var(--lobby-kbd-padding-x);border-radius:var(--lobby-kbd-radius);border:var(--lobby-border-1) solid var(--lobby-color-border-strong);background:var(--lobby-color-hover);font-family:var(--lobby-font-ui);font-size:var(--lobby-kbd-font-size);line-height:var(--lobby-kbd-font-size-leading);letter-spacing:var(--lobby-kbd-font-size-tracking);color:var(--lobby-color-text-muted);white-space:nowrap;flex:none}
+
+.c-avatar{--bgc:var(--lobby-color-idle);position:relative;display:inline-grid;place-items:center;flex:none;width:var(--lobby-avatar-size);height:var(--lobby-avatar-size);border-radius:var(--lobby-avatar-radius);background:var(--bgc);color:#fff;font-size:var(--lobby-avatar-font-size);line-height:var(--lobby-avatar-font-size-leading);letter-spacing:var(--lobby-avatar-font-size-tracking);font-weight:var(--lobby-weight-550)}
+.c-avatar .presence{position:absolute;right:-1px;bottom:-1px;width:7px;height:7px;border-radius:50%;background:var(--lobby-color-finished);box-shadow:0 0 0 2px var(--lobby-color-bg)}
+.c-avatars{display:inline-flex}
+.c-avatars .c-avatar{box-shadow:0 0 0 2px var(--lobby-color-surface-raised)}
+.c-avatars .c-avatar+.c-avatar{margin-left:-4px}
+
+.c-card{padding:var(--lobby-card-padding);border-radius:var(--lobby-card-radius);border:var(--lobby-card-border-width) solid var(--lobby-color-border);background:var(--lobby-card-bg)}
+
+.c-callout{--c:var(--lobby-color-info);display:flex;align-items:flex-start;gap:var(--lobby-callout-gap);padding:var(--lobby-callout-padding);border-radius:var(--lobby-callout-radius);font-size:var(--lobby-callout-font-size);line-height:var(--lobby-callout-font-size-leading);letter-spacing:var(--lobby-callout-font-size-tracking);color:var(--lobby-color-text);background:color-mix(in srgb,var(--c) 10%,transparent);border:var(--lobby-border-1) solid color-mix(in srgb,var(--c) 35%,transparent)}
+.c-callout>.ic{color:var(--c);margin-top:2px}
+.c-callout.warning{--c:var(--lobby-color-warning)} .c-callout.danger{--c:var(--lobby-color-danger)} .c-callout.success{--c:var(--lobby-color-success)}
+
+.c-code{margin:0;padding:var(--lobby-code-padding);border-radius:var(--lobby-code-radius);border:var(--lobby-border-1) solid var(--lobby-color-border);background:var(--lobby-code-bg);font-family:var(--lobby-font-mono);font-size:var(--lobby-code-font-size);letter-spacing:var(--lobby-code-font-size-tracking);line-height:var(--lobby-code-line-height);color:var(--lobby-color-text);white-space:pre-wrap}
+.c-code .m{color:var(--lobby-color-text-faint)} .c-code .k{color:var(--lobby-color-link)} .c-code .s{color:var(--lobby-color-finished)}
+
+.c-row{display:flex;align-items:center;gap:var(--lobby-list-row-gap);height:var(--lobby-list-row-height);padding:0 var(--lobby-list-row-padding-x);border-radius:var(--lobby-list-row-radius);font-size:var(--lobby-list-row-font-size);line-height:var(--lobby-list-row-font-size-leading);letter-spacing:var(--lobby-list-row-font-size-tracking);color:var(--lobby-color-text-muted);white-space:nowrap;cursor:pointer;user-select:none}
+.c-row:hover,.c-row.is-hover{background:var(--lobby-list-row-hover-bg);color:var(--lobby-color-text)}
+.c-row.on{background:var(--lobby-list-row-selected-bg);color:var(--lobby-color-text)}
+.c-row .grow{overflow:hidden;text-overflow:ellipsis}
+.c-row .trail{font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11);color:var(--lobby-color-text-faint)}
+.c-row.indent{padding-left:calc(var(--lobby-list-row-padding-x) + 18px)}
+
+.c-sh{display:flex;align-items:center;justify-content:space-between;gap:var(--lobby-space-8);height:var(--lobby-section-header-height);padding:0 var(--lobby-section-header-padding-x);font-size:var(--lobby-section-header-font-size);line-height:var(--lobby-section-header-font-size-leading);font-weight:var(--lobby-section-header-font-weight);color:var(--lobby-section-header-color);text-transform:uppercase;letter-spacing:.06em;white-space:nowrap}
+.c-sh.normal{text-transform:none;font-size:var(--lobby-section-header-normal-size);line-height:var(--lobby-section-header-normal-size-leading);letter-spacing:var(--lobby-section-header-normal-size-tracking);color:var(--lobby-section-header-normal-color)}
+.c-sh a{color:var(--lobby-color-link);text-transform:none;letter-spacing:0;font-weight:var(--lobby-weight-400);cursor:pointer}
+
+.c-menu{display:inline-flex;flex-direction:column;min-width:220px;padding:var(--lobby-menu-padding);border-radius:var(--lobby-menu-radius);border:var(--lobby-border-1) solid var(--lobby-color-border);background:var(--lobby-color-surface-raised);box-shadow:var(--lobby-menu-shadow)}
+.c-menu .mi{display:flex;align-items:center;gap:var(--lobby-space-8);height:var(--lobby-menu-item-height);padding:0 var(--lobby-menu-item-padding-x);border-radius:var(--lobby-menu-item-radius);font-size:var(--lobby-menu-font-size);line-height:var(--lobby-menu-font-size-leading);letter-spacing:var(--lobby-menu-font-size-tracking);color:var(--lobby-color-text)}
+.c-menu .mi.on{background:var(--lobby-color-hover)}
+.c-menu .mi.danger{color:var(--lobby-color-danger)}
+.c-menu .mi .k{margin-left:auto;font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11);color:var(--lobby-color-text-faint)}
+.c-menu .mi.on .k{color:inherit;opacity:.8}
+.c-menu hr{border:0;border-top:var(--lobby-border-1) solid var(--lobby-color-border);margin:var(--lobby-space-4) 0}
+
+.c-tip{border:var(--lobby-border-1) solid var(--lobby-color-border-strong);display:inline-flex;align-items:center;gap:var(--lobby-space-6);height:var(--lobby-tooltip-height);padding:0 var(--lobby-tooltip-padding-x);border-radius:var(--lobby-tooltip-radius);background:var(--lobby-tooltip-bg);color:var(--lobby-tooltip-text);font-size:var(--lobby-tooltip-font-size);line-height:var(--lobby-tooltip-font-size-leading);letter-spacing:var(--lobby-tooltip-font-size-tracking);box-shadow:var(--lobby-shadow-popover);white-space:nowrap}
+.c-tip .c-kbd{background:transparent;color:inherit;border-color:color-mix(in srgb,currentColor 30%,transparent)}
+
+.c-modal{display:flex;flex-direction:column;gap:var(--lobby-modal-gap);width:var(--lobby-modal-width);max-width:100%;padding:var(--lobby-modal-padding);border-radius:var(--lobby-modal-radius);border:var(--lobby-border-1) solid var(--lobby-color-border);background:var(--lobby-color-surface-raised);box-shadow:var(--lobby-modal-shadow)}
+.c-modal h3{margin:0;font-size:var(--lobby-modal-title-size);line-height:var(--lobby-modal-title-size-leading);letter-spacing:var(--lobby-modal-title-size-tracking);font-weight:var(--lobby-weight-550)}
+.actions{display:flex;justify-content:flex-end;gap:var(--lobby-space-8)}
+.scrim{display:flex;justify-content:center;align-items:center;padding:40px 24px;border-radius:var(--lobby-radius-6);background:var(--lobby-color-scrim)}
+
+/* ───────────── Composed pieces ───────────── */
+.x-win{display:grid;grid-template-rows:var(--lobby-window-frame-titlebar-height) minmax(0,1fr) var(--lobby-window-frame-statusbar-height);overflow:hidden;background:var(--lobby-color-bg);border:var(--lobby-border-1) solid var(--lobby-color-border);border-radius:var(--lobby-window-frame-radius)}
+.x-title{display:flex;align-items:center;gap:var(--lobby-space-8);padding:0 var(--lobby-space-12);background:var(--lobby-color-surface);border-bottom:var(--lobby-border-1) solid var(--lobby-color-border);font-size:var(--lobby-text-12);line-height:var(--lobby-leading-12);letter-spacing:var(--lobby-tracking-12);color:var(--lobby-color-text-muted);-webkit-user-select:none;user-select:none}
+.x-title .t{flex:1;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lights{display:flex;gap:8px;width:72px;flex:none}
+.lights i{width:11px;height:11px;border-radius:50%;background:var(--lobby-color-border-strong)}
+.x-title .end{display:flex;align-items:center;gap:var(--lobby-space-6);justify-content:flex-end;min-width:60px}
+.x-body{display:grid;grid-template-columns:var(--lobby-window-frame-sidebar-width) minmax(0,1fr);min-height:0}
+/* No visible scrollbars anywhere; trackpad and wheel still scroll. */
+*{scrollbar-width:none}
+*::-webkit-scrollbar{display:none}
+.edit-toggle{display:inline-flex;align-items:center;gap:var(--lobby-space-8);margin-right:var(--lobby-space-4);font-size:var(--lobby-text-12);line-height:var(--lobby-leading-12);color:var(--lobby-color-text-muted);cursor:pointer;-webkit-app-region:no-drag}
+.editing .edit-toggle{color:var(--lobby-color-text)}
+/* A visible gap between groups: sidebar groups and inspector sections. */
+.x-side>.c-sh~.c-sh{position:relative;margin-top:var(--lobby-space-24)}
+.x-side>.c-sh~.c-sh::before{content:"";position:absolute;left:var(--lobby-space-8);right:var(--lobby-space-8);top:calc(-1 * var(--lobby-space-12));border-top:var(--lobby-border-1) solid var(--lobby-color-border)}
+.inspector .ins-sec+.ins-sec{margin-top:var(--lobby-space-8);padding-top:var(--lobby-space-8);border-top:var(--lobby-border-1) solid var(--lobby-color-border)}
+.x-side{min-height:0;overflow:auto;padding:var(--lobby-space-6);background:var(--lobby-color-surface);border-right:var(--lobby-border-1) solid var(--lobby-color-border)}
+.x-status{display:flex;align-items:center;gap:var(--lobby-space-12);padding:0 var(--lobby-space-8);background:var(--lobby-color-surface);border-top:var(--lobby-border-1) solid var(--lobby-color-border);font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11);color:var(--lobby-color-text-muted);white-space:nowrap;overflow:hidden}
+.x-status .item{display:inline-flex;align-items:center;gap:var(--lobby-space-4)}
+
+.x-list{border:var(--lobby-border-1) solid var(--lobby-color-border);border-radius:var(--lobby-radius-6);background:var(--lobby-color-surface);overflow:hidden}
+.x-session{display:flex;align-items:center;gap:var(--lobby-session-row-gap);padding:var(--lobby-session-row-padding-y) var(--lobby-session-row-padding-x)}
+.x-session+.x-session{border-top:var(--lobby-border-1) solid var(--lobby-color-border)}
+.x-session:hover{background:var(--lobby-color-hover)}
+.x-session .top{display:flex;align-items:center;gap:var(--lobby-space-6);font-size:var(--lobby-session-row-title-size);line-height:var(--lobby-session-row-title-size-leading);letter-spacing:var(--lobby-session-row-title-size-tracking);white-space:nowrap}
+.x-session .sub{margin-top:2px;font-size:var(--lobby-session-row-sub-size);line-height:var(--lobby-session-row-sub-size-leading);letter-spacing:var(--lobby-session-row-sub-size-tracking);color:var(--lobby-color-text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Time and the item after it size to their content; the row's gap sits between them, whatever the item is. */
+.x-session .time{flex:none;white-space:nowrap;font-size:var(--lobby-session-row-sub-size);line-height:var(--lobby-session-row-sub-size-leading);letter-spacing:var(--lobby-session-row-sub-size-tracking);color:var(--lobby-color-text-faint)}
+.x-session .slot{flex:none;display:flex}
+
+.x-needs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--lobby-needs-you-card-min-width),1fr));gap:var(--lobby-needs-you-gap)}
+.x-need{display:flex;flex-direction:column;gap:var(--lobby-space-8)}
+.x-need .acts{display:flex;gap:var(--lobby-space-6);margin-top:var(--lobby-space-4)}
+
+.x-perm{width:var(--lobby-permission-prompt-width)}
+.x-perm .ic-box{display:grid;place-items:center;flex:none;width:var(--lobby-size-32);height:var(--lobby-size-32);border-radius:var(--lobby-radius-6);color:var(--lobby-color-waiting);background:color-mix(in srgb,var(--lobby-color-waiting) 14%,transparent)}
+.x-perm .ic-box .ic{width:var(--lobby-permission-prompt-icon-size);height:var(--lobby-permission-prompt-icon-size)}
+.check-line{display:flex;align-items:center;gap:var(--lobby-space-8);font-size:var(--lobby-text-13);line-height:var(--lobby-leading-13);letter-spacing:var(--lobby-tracking-13);cursor:pointer}
+
+.x-task{display:flex;flex-direction:column;overflow:hidden;border:var(--lobby-border-1) solid var(--lobby-color-border);border-radius:var(--lobby-task-panel-radius);background:var(--lobby-color-surface)}
+.x-task .h{display:flex;align-items:center;gap:var(--lobby-space-8);padding:var(--lobby-space-6) var(--lobby-space-8) var(--lobby-space-6) var(--lobby-space-12);border-bottom:var(--lobby-border-1) solid var(--lobby-color-border)}
+.x-task .stream{height:var(--lobby-task-panel-stream-height);overflow:auto;padding:var(--lobby-task-panel-stream-padding);background:var(--lobby-color-code);font-family:var(--lobby-font-mono);font-size:var(--lobby-task-panel-stream-font-size);letter-spacing:var(--lobby-task-panel-stream-font-size-tracking);line-height:var(--lobby-task-panel-stream-line-height);color:var(--lobby-color-text-muted)}
+.x-task .stream .tool{color:var(--lobby-color-running)} .x-task .stream .ok{color:var(--lobby-color-finished)} .x-task .stream .wait{color:var(--lobby-color-waiting)}
+.x-task .f{display:flex;gap:var(--lobby-space-8);padding:var(--lobby-space-8);border-top:var(--lobby-border-1) solid var(--lobby-color-border)}
+.x-task .f .c-input{flex:1}
+
+.x-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--lobby-microapp-tile-width),1fr));gap:var(--lobby-space-8)}
+.x-tile{display:flex;flex-direction:column;justify-content:space-between;height:var(--lobby-microapp-tile-height);padding:var(--lobby-microapp-tile-padding);border-radius:var(--lobby-microapp-tile-radius);border:var(--lobby-border-1) solid var(--lobby-color-border);background:var(--lobby-color-surface);cursor:pointer}
+.x-tile:hover{border-color:var(--lobby-color-border-strong)}
+.x-tile .n{font-weight:var(--lobby-weight-550)}
+.x-tile .d{font-size:var(--lobby-text-12);line-height:var(--lobby-leading-12);letter-spacing:var(--lobby-tracking-12);color:var(--lobby-color-text-muted)}
+.x-tile.add{align-items:center;justify-content:center;gap:var(--lobby-space-6);flex-direction:row;border-style:dashed;color:var(--lobby-color-text-muted);background:transparent}
+.app-ic{--tc:var(--lobby-color-link);display:grid;place-items:center;flex:none;width:var(--lobby-microapp-tile-icon-size);height:var(--lobby-microapp-tile-icon-size);border-radius:var(--lobby-microapp-tile-icon-radius);color:var(--tc);background:color-mix(in srgb,var(--tc) 16%,transparent)}
+.app-ic .ic{width:var(--lobby-microapp-tile-glyph-size);height:var(--lobby-microapp-tile-glyph-size)}
+
+.x-setlist{border:var(--lobby-border-1) solid var(--lobby-color-border);border-radius:var(--lobby-radius-6);background:var(--lobby-color-surface)}
+.x-set{display:flex;align-items:center;gap:var(--lobby-settings-row-gap);padding:var(--lobby-settings-row-padding-y) var(--lobby-space-12);border-top:var(--lobby-border-1) solid var(--lobby-color-border)}
+.x-set .l{display:flex;align-items:center;gap:var(--lobby-space-6);font-size:var(--lobby-settings-row-label-size);line-height:var(--lobby-settings-row-label-size-leading);letter-spacing:var(--lobby-settings-row-label-size-tracking)}
+.x-set .d{margin-top:2px;font-size:var(--lobby-settings-row-desc-size);line-height:var(--lobby-settings-row-desc-size-leading);letter-spacing:var(--lobby-settings-row-desc-size-tracking);color:var(--lobby-color-text-muted)}
+
+.x-palette{display:flex;flex-direction:column;width:var(--lobby-command-palette-width);max-width:100%;overflow:hidden;border-radius:var(--lobby-command-palette-radius);border:var(--lobby-border-1) solid var(--lobby-color-border);background:var(--lobby-color-surface-raised);box-shadow:var(--lobby-command-palette-shadow)}
+.x-palette .in{display:flex;align-items:center;gap:var(--lobby-space-8);height:var(--lobby-command-palette-input-height);padding:0 var(--lobby-space-12);border-bottom:var(--lobby-border-1) solid var(--lobby-color-border);color:var(--lobby-color-text-faint)}
+.x-palette .in input{all:unset;flex:1;min-width:0;font-size:var(--lobby-command-palette-input-font-size);line-height:var(--lobby-command-palette-input-font-size-leading);letter-spacing:var(--lobby-command-palette-input-font-size-tracking);color:var(--lobby-color-text)}
+.x-palette .list{padding:var(--lobby-space-4);max-height:340px;overflow:auto}
+
+.x-invite{display:flex;flex-direction:column;gap:var(--lobby-invitation-gap);width:var(--lobby-invitation-width);max-width:100%}
+.x-invite .n{font-weight:var(--lobby-weight-550)}
+
+.x-transcript{display:flex;flex-direction:column;gap:var(--lobby-transcript-gap);max-width:560px}
+.x-line{display:flex;gap:var(--lobby-space-8)}
+.x-line .who{display:flex;gap:var(--lobby-space-6);align-items:baseline;margin-bottom:2px}
+.x-note{padding:var(--lobby-transcript-note-padding);border-radius:var(--lobby-transcript-note-radius);background:var(--lobby-color-surface-raised);border-left:var(--lobby-transcript-note-accent-width) solid var(--lobby-color-link)}
+.x-note .who{display:flex;align-items:center;gap:var(--lobby-space-6);margin-bottom:4px;color:var(--lobby-color-link);font-size:var(--lobby-text-12);line-height:var(--lobby-leading-12);letter-spacing:var(--lobby-tracking-12);font-weight:var(--lobby-weight-550)}
+
+/* ── From the web design system: radio, progress, spinner, skeleton, separator, breadcrumb,
+      accordion, table, toggle, field, pagination, selector button, item. Foreground-at-opacity colors. ── */
+.c-radio{position:relative;display:inline-grid;place-items:center;flex:none;width:var(--lobby-radio-size);height:var(--lobby-radio-size);border-radius:50%;border:var(--lobby-border-1) solid var(--lobby-color-border-hover);cursor:pointer}
+.c-radio:hover{border-color:color-mix(in srgb,var(--lobby-color-text) 30%,transparent)}
+.c-radio::after{content:"";width:var(--lobby-radio-dot-size);height:var(--lobby-radio-dot-size);border-radius:50%;background:var(--lobby-radio-on-color);opacity:0;transition:opacity .3s ease-in-out}
+.c-radio.on{border-color:color-mix(in srgb,var(--lobby-radio-on-color) 50%,transparent)}
+.c-radio.on::after{opacity:1}
+.choices{display:flex;flex-direction:column;gap:var(--lobby-space-8)}
+.choice{display:flex;align-items:center;gap:var(--lobby-space-8);font-size:var(--lobby-text-13);line-height:var(--lobby-leading-13);cursor:pointer}
+
+.c-progress{width:100%;height:var(--lobby-progress-height);border-radius:var(--lobby-progress-radius);background:var(--lobby-progress-track);overflow:hidden}
+.c-progress>i{display:block;height:100%;width:var(--v);border-radius:inherit;background:var(--c,var(--lobby-progress-fill));transition:width .3s ease-out}
+.c-progress.success{--c:var(--lobby-color-success)} .c-progress.warning{--c:var(--lobby-color-warning)} .c-progress.danger{--c:var(--lobby-color-danger)}
+.meter{display:flex;flex-direction:column;gap:var(--lobby-space-6);width:280px}
+.meter .row{justify-content:space-between;font-size:var(--lobby-text-12);line-height:var(--lobby-leading-12);color:var(--lobby-color-text-muted)}
+
+.c-spin{flex:none;width:var(--lobby-spinner-size);height:var(--lobby-spinner-size);color:var(--lobby-spinner-color);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.c-spin{animation-duration:2.4s}}
+
+.c-skel{display:block;border-radius:var(--lobby-skeleton-radius);background:var(--lobby-skeleton-color);animation:pulse 1.6s ease-in-out infinite}
+
+.c-sep{flex:none;width:100%;height:var(--lobby-separator-width);background:var(--lobby-separator-color)}
+.c-sep.v{width:var(--lobby-separator-width);height:auto;align-self:stretch}
+.sep-label{display:flex;align-items:center;gap:var(--lobby-space-12);width:100%;font-size:var(--lobby-text-12);line-height:var(--lobby-leading-12);color:var(--lobby-color-text-faint)}
+.sep-label .c-sep{flex:1}
+
+.c-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:var(--lobby-breadcrumb-gap);font-size:var(--lobby-breadcrumb-font-size);line-height:1;letter-spacing:var(--lobby-breadcrumb-font-size-tracking)}
+.c-crumbs a{color:color-mix(in srgb,var(--lobby-color-text) 50%,transparent);cursor:pointer}
+.c-crumbs a:hover{color:var(--lobby-color-text)}
+.c-crumbs .cur{font-weight:var(--lobby-weight-475);color:var(--lobby-color-text)}
+.c-crumbs .sep{color:color-mix(in srgb,var(--lobby-color-text) 25%,transparent)}
+.c-crumbs>*{display:inline-flex;align-items:center}
+.c-crumbs .ic{width:var(--lobby-breadcrumb-icon-size);height:var(--lobby-breadcrumb-icon-size)}
+
+.c-acc{display:flex;flex-direction:column;width:100%;max-width:560px}
+.c-acc .it{border-bottom:var(--lobby-border-1) solid var(--lobby-color-border)}
+.c-acc .q{display:flex;align-items:center;justify-content:space-between;gap:var(--lobby-space-12);padding:var(--lobby-accordion-padding-y) 0;font-size:var(--lobby-accordion-font-size);line-height:var(--lobby-accordion-font-size-leading);letter-spacing:var(--lobby-accordion-font-size-tracking);font-weight:var(--lobby-weight-475);color:var(--lobby-color-text);cursor:pointer}
+.c-acc .q .ic{color:color-mix(in srgb,var(--lobby-color-text) 50%,transparent);transition:transform .3s cubic-bezier(.1,-.01,0,.99)}
+.c-acc .it.open .q .ic{transform:rotate(180deg)}
+.c-acc .a{display:none;padding:0 0 var(--lobby-accordion-padding-y);font-size:var(--lobby-accordion-font-size);line-height:var(--lobby-accordion-font-size-leading);color:color-mix(in srgb,var(--lobby-color-text) 70%,transparent)}
+.c-acc .it.open .a{display:block}
+
+.c-table{width:100%;border-collapse:collapse;font-size:var(--lobby-table-font-size);line-height:var(--lobby-table-font-size-leading);letter-spacing:var(--lobby-table-font-size-tracking)}
+.c-table th{height:var(--lobby-table-header-height);padding:0 var(--lobby-table-cell-padding-x);text-align:left;vertical-align:middle;font-size:var(--lobby-text-12);line-height:var(--lobby-leading-12);font-weight:var(--lobby-weight-475);color:color-mix(in srgb,var(--lobby-color-text) 50%,transparent);border-bottom:var(--lobby-border-1) solid var(--lobby-color-border);white-space:nowrap}
+.c-table td{height:var(--lobby-table-row-height);padding:0 var(--lobby-table-cell-padding-x);vertical-align:middle;border-bottom:var(--lobby-border-1) solid var(--lobby-color-border);white-space:nowrap}
+.c-table tbody tr:last-child td{border-bottom:0}
+.c-table tbody tr:hover,.c-table tbody tr.on{background:var(--lobby-color-hover)}
+.c-table th.sort{cursor:pointer}
+.c-table th.sort .ic{width:var(--lobby-table-icon-size);height:var(--lobby-table-icon-size);vertical-align:-2px;margin-left:4px}
+.c-table .w{width:1%}
+
+.c-toggle{display:inline-flex;align-items:center;justify-content:center;gap:var(--lobby-space-6);min-width:var(--lobby-toggle-height);height:var(--lobby-toggle-height);padding:0 var(--lobby-toggle-padding-x);border:0;border-radius:var(--lobby-toggle-radius);background:transparent;font:inherit;font-size:var(--lobby-toggle-font-size);line-height:var(--lobby-toggle-font-size-leading);font-weight:var(--lobby-weight-475);color:color-mix(in srgb,var(--lobby-color-text) 60%,transparent);cursor:pointer}
+.c-toggle:hover{background:var(--lobby-color-hover);color:var(--lobby-color-text)}
+.c-toggle.on{background:var(--lobby-toggle-on-bg);color:var(--lobby-color-text)}
+.c-toggle>.ic{width:var(--lobby-toggle-icon-size);height:var(--lobby-toggle-icon-size)}
+.c-toggles{display:inline-flex;gap:2px}
+
+.c-field{display:flex;flex-direction:column;gap:var(--lobby-field-gap);width:300px}
+.c-label{font-size:var(--lobby-field-label-size);line-height:var(--lobby-field-label-size-leading);letter-spacing:var(--lobby-field-label-size-tracking);font-weight:var(--lobby-weight-475);color:var(--lobby-color-text)}
+.c-label .req{margin-left:2px;color:var(--lobby-color-danger)}
+.c-help{font-size:var(--lobby-field-help-size);line-height:var(--lobby-field-help-size-leading);letter-spacing:var(--lobby-field-help-size-tracking);color:color-mix(in srgb,var(--lobby-color-text) 50%,transparent)}
+.c-help.err{color:var(--lobby-color-danger)}
+
+.c-pages{display:flex;align-items:center;gap:2px}
+.c-pages>*{display:inline-flex;align-items:center;justify-content:center;gap:var(--lobby-space-6);min-width:var(--lobby-pagination-height);height:var(--lobby-pagination-height);padding:0 var(--lobby-space-8);border:0;border-radius:var(--lobby-pagination-radius);background:transparent;font:inherit;font-size:var(--lobby-pagination-font-size);line-height:var(--lobby-pagination-font-size-leading);color:color-mix(in srgb,var(--lobby-color-text) 50%,transparent);cursor:pointer}
+.c-pages .ic{width:var(--lobby-pagination-icon-size);height:var(--lobby-pagination-icon-size)}
+.c-pages>*:hover{background:var(--lobby-color-hover);color:var(--lobby-color-text)}
+.c-pages>.on,.c-pages>.on:hover{background:var(--lobby-color-primary);color:var(--lobby-color-on-primary);font-weight:var(--lobby-weight-475)}
+.c-pages>.dots,.c-pages>.dots:hover{background:transparent;color:color-mix(in srgb,var(--lobby-color-text) 30%,transparent);cursor:default}
+
+.c-selector{display:inline-flex;align-items:center;gap:var(--lobby-space-6);height:var(--lobby-selector-height);padding:0 var(--lobby-selector-padding-x);border:var(--lobby-border-1) solid transparent;border-radius:var(--lobby-selector-radius);background:transparent;font:inherit;font-size:var(--lobby-selector-font-size);line-height:var(--lobby-selector-font-size-leading);font-weight:var(--lobby-weight-475);color:var(--lobby-color-text);cursor:pointer;white-space:nowrap}
+.c-selector .chev{color:color-mix(in srgb,var(--lobby-color-text) 40%,transparent)}
+.c-selector:hover,.c-selector.on{background:var(--lobby-color-hover)}
+.c-selector.outline{border-color:var(--lobby-color-border-strong)}
+.c-selector.outline:hover,.c-selector.outline.on{border-color:var(--lobby-color-border-hover)}
+.c-selector.full{width:100%}
+.c-selector.full>span{flex:1;text-align:left}
+.popwrap{display:inline-flex;flex-direction:column;gap:var(--lobby-space-4)}
+
+.c-item{display:flex;align-items:center;gap:var(--lobby-item-gap);width:100%;min-height:var(--lobby-item-height);padding:var(--lobby-item-padding-y) var(--lobby-item-padding-x);border:var(--lobby-border-1) solid transparent;border-radius:var(--lobby-item-radius);cursor:pointer;user-select:none}
+.c-item:hover,.c-item.on{background:var(--lobby-color-hover)}
+.c-item.outline{border-color:var(--lobby-color-border-strong)}
+.c-item.outline:hover,.c-item.outline.on{border-color:var(--lobby-color-border-hover)}
+.c-item.muted{background:color-mix(in srgb,var(--lobby-color-text) 4%,transparent)}
+.c-item.muted:hover,.c-item.muted.on{background:color-mix(in srgb,var(--lobby-color-text) 6%,transparent)}
+.c-item>.ic{width:var(--lobby-item-icon-size);height:var(--lobby-item-icon-size)}
+.c-item>.ic,.c-item>.lead{flex:none;color:color-mix(in srgb,var(--lobby-color-text) 50%,transparent)}
+.c-item .body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.c-item .t{font-size:var(--lobby-item-title-size);line-height:var(--lobby-item-title-size-leading);font-weight:var(--lobby-weight-475);color:var(--lobby-color-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-item .d{font-size:var(--lobby-item-desc-size);line-height:var(--lobby-item-desc-size-leading);color:color-mix(in srgb,var(--lobby-color-text) 50%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.items{display:flex;flex-direction:column;gap:var(--lobby-space-4);width:320px}
+
+/* ── Composed, from the web design system ── */
+/* ── Chat input and Message: an earlier desktop app's message box and conversation, as the IDE prototype uses them. ── */
+/* One line, it's a row: +, the text, send. Past a line it stacks: the text full width over + and send. */
+.x-composer{width:100%;max-width:640px;border:var(--lobby-border-1) solid var(--lobby-chat-input-border);border-radius:var(--lobby-chat-input-radius);background:var(--lobby-chat-input-bg)}
+.x-composer .grid{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"plus text send";align-items:end;column-gap:2px;padding:var(--lobby-chat-input-padding)}
+.x-composer.stacked .grid{grid-template-areas:"text text text" "plus . send"}
+.x-composer.has-pics .grid{grid-template-areas:"pics pics pics" "plus text send"}
+.x-composer.has-pics.stacked .grid{grid-template-areas:"pics pics pics" "text text text" "plus . send"}
+.x-composer .pics{grid-area:pics;display:flex;flex-wrap:wrap;gap:var(--lobby-space-8);padding:0 0 var(--lobby-space-4)}
+.x-composer .pic{width:56px;height:56px;border:var(--lobby-border-1) solid var(--lobby-color-border-strong);border-radius:var(--lobby-radius-8);background:var(--p)}
+.x-composer .cb{grid-area:plus;display:grid;place-items:center;width:var(--lobby-chat-input-button-size);height:var(--lobby-chat-input-button-size);padding:0;border:0;border-radius:var(--lobby-chat-input-button-radius);background:transparent;color:color-mix(in srgb,var(--lobby-color-text) 80%,transparent);cursor:pointer;transition:color .28s,background-color .28s,opacity .18s}
+.x-composer .cb:hover{background:var(--lobby-color-hover);color:var(--lobby-color-text)}
+.x-composer .cb .ic{width:var(--lobby-chat-input-icon-size);height:var(--lobby-chat-input-icon-size)}
+.x-composer .send{grid-area:send;border-radius:50%;color:var(--lobby-color-text);opacity:.3}
+.x-composer .send.ready{opacity:1}
+.x-composer .send.stop,.x-composer .send.stop:hover{opacity:1;background:var(--lobby-color-danger);color:#fff}
+.x-composer .send.stop .ic{width:12px;height:12px}
+.x-composer .ed{grid-area:text;min-width:0;min-height:var(--lobby-chat-input-button-size);max-height:calc(5 * var(--lobby-chat-input-font-size-leading) + 10px);overflow-y:auto;padding:calc((var(--lobby-chat-input-button-size) - var(--lobby-chat-input-font-size-leading)) / 2) 4px;font-size:var(--lobby-chat-input-font-size);line-height:var(--lobby-chat-input-font-size-leading);letter-spacing:var(--lobby-chat-input-font-size-tracking);color:color-mix(in srgb,var(--lobby-color-text) 80%,transparent);white-space:pre-wrap;overflow-wrap:anywhere;outline:none;cursor:text}
+.x-composer.stacked .ed{padding:10px 12px}
+.x-composer .ed:empty::before{content:attr(data-ph);color:var(--lobby-color-text-faint);pointer-events:none}
+/* What the box sets apart as it's typed: paths and `code` in mono on white 8%, in the words' own colour */
+.tok{padding:1px 4px;border-radius:var(--lobby-radius-4);background:var(--lobby-color-bubble);font-family:var(--lobby-font-mono);font-size:.9em}
+
+/* A conversation: turns 48 apart; your message to its reply 48; within a reply 16 */
+.x-thread{display:flex;flex-direction:column;gap:var(--lobby-message-turn-gap);width:100%;max-width:640px}
+.x-turn{display:flex;flex-direction:column;gap:var(--lobby-message-step-gap)}
+.x-turn>.x-user+*{margin-top:calc(var(--lobby-message-turn-gap) - var(--lobby-message-step-gap))}
+/* your words: in a bubble, white 80% on white 8% */
+.x-user{font-size:var(--lobby-message-font-size);line-height:var(--lobby-message-font-size-leading);letter-spacing:var(--lobby-message-font-size-tracking);align-self:flex-end;max-width:80%;padding:var(--lobby-message-bubble-padding-y) var(--lobby-message-bubble-padding-x);border-radius:var(--lobby-message-bubble-radius);background:var(--lobby-message-bubble-bg);color:color-mix(in srgb,var(--lobby-color-text) 80%,transparent);white-space:pre-wrap}
+/* Prose: a reply's words, white 90%; words on the way 60% (90% pointed at) */
+.x-prose{width:100%;font-size:var(--lobby-prose-body-size);line-height:var(--lobby-prose-body-size-leading);letter-spacing:var(--lobby-prose-body-size-tracking);color:color-mix(in srgb,var(--lobby-color-text) 90%,transparent);overflow-wrap:anywhere}
+.x-prose.interim{opacity:.6}
+.x-prose.interim:hover{opacity:1}
+.x-prose>*{margin:0}
+.x-prose>*+*{margin-top:var(--lobby-prose-block-gap)}
+.x-prose>:is(h3,h4):not(:first-child){margin-top:var(--lobby-space-24)}
+.x-prose>:is(h3,h4)+*{margin-top:var(--lobby-space-4)}
+.x-prose h3{font-size:var(--lobby-text-18);line-height:var(--lobby-leading-18);letter-spacing:var(--lobby-tracking-18);font-weight:var(--lobby-prose-heading-weight);color:var(--lobby-color-text)}
+.x-prose h4{font-size:inherit;line-height:inherit;font-weight:var(--lobby-prose-heading-weight);color:var(--lobby-color-text)}
+.x-prose strong{font-weight:var(--lobby-prose-heading-weight);color:var(--lobby-color-text)}
+.x-prose hr{height:1px;border:0;background:var(--lobby-color-border)}
+.x-prose>*+.pre-wrap,.x-prose>.pre-wrap+*{margin-top:var(--lobby-space-16)}
+.x-prose .pre-wrap{position:relative}
+.x-prose pre{margin:0;padding:var(--lobby-space-12) 44px var(--lobby-space-12) 14px;border-radius:var(--lobby-prose-code-radius);background:color-mix(in srgb,var(--lobby-color-text) 4%,transparent);box-shadow:inset 0 0 0 1px var(--lobby-color-border);color:var(--lobby-color-text-muted);font-family:var(--lobby-font-mono);font-size:var(--lobby-text-12);line-height:20px;white-space:pre;overflow:auto}
+.x-prose .copy{position:absolute;top:var(--lobby-space-8);right:var(--lobby-space-8);display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:var(--lobby-radius-6);background:var(--lobby-color-surface-raised);color:var(--lobby-color-text-faint);opacity:0;cursor:pointer;transition:opacity .28s}
+.x-prose .pre-wrap:hover .copy{opacity:1}
+.x-prose .copy:hover{color:var(--lobby-color-text)}
+.x-prose ul,.x-prose ol{padding-left:20px}
+.x-prose li+li{margin-top:var(--lobby-space-4)}
+.x-prose li::marker{color:var(--lobby-color-text-faint)}
+.x-prose a{color:inherit;text-decoration:none;cursor:pointer}
+.x-prose a:hover{text-decoration:underline;text-underline-offset:3px}
+.x-prose .quote{position:relative;padding:2px 0 2px 19px}
+.x-prose .quote::before{content:"";position:absolute;top:0;bottom:0;left:0;width:3px;border-radius:1.5px;background:var(--lobby-color-border-strong)}
+/* a run of tool calls: one line, 35% (70% pointed at or open) */
+.x-fold{display:flex;align-items:center;gap:var(--lobby-space-4);font-size:var(--lobby-text-14);line-height:var(--lobby-leading-14);color:var(--lobby-color-text);opacity:.35;cursor:pointer;user-select:none}
+.x-fold:hover,.x-fold.open{opacity:.7}
+.x-fold .ic{transition:transform .15s}
+.x-fold.open .ic{transform:rotate(90deg)}
+/* copy and the time, under a message; seen while the turn is pointed at */
+.x-acts{display:flex;align-items:center;gap:var(--lobby-space-4);margin-left:-7px;opacity:0;transition:opacity .28s}
+.x-turn:hover .x-acts,.x-acts:focus-within{opacity:1}
+.x-acts.mine{justify-content:flex-end;margin-left:0;margin-right:-7px}
+.x-acts button{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:var(--lobby-radius-6);background:transparent;color:var(--lobby-color-text-faint);cursor:pointer}
+.x-acts button:hover{background:var(--lobby-color-hover);color:var(--lobby-color-text)}
+.x-acts time{order:2;margin-left:var(--lobby-space-4);font-size:var(--lobby-text-13);line-height:var(--lobby-leading-13);color:var(--lobby-color-text-faint);font-variant-numeric:tabular-nums}
+.x-acts.mine time{order:0;margin:0 var(--lobby-space-4) 0 0}
+
+.x-ph{display:flex;align-items:center;justify-content:space-between;gap:var(--lobby-space-8);padding:var(--lobby-panel-header-padding-y) var(--lobby-panel-header-padding-x);border-bottom:var(--lobby-border-1) solid var(--lobby-color-border)}
+.x-ph .t{font-size:var(--lobby-panel-header-title-size);line-height:var(--lobby-panel-header-title-size-leading);font-weight:var(--lobby-weight-550);color:var(--lobby-color-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x-ph .s{font-size:var(--lobby-text-12);line-height:var(--lobby-leading-12);color:color-mix(in srgb,var(--lobby-color-text) 50%,transparent)}
+.x-ph .acts{display:flex;align-items:center;gap:var(--lobby-space-4);flex:none}
+.panel{width:100%;max-width:480px;border:var(--lobby-border-1) solid var(--lobby-color-border);border-radius:var(--lobby-radius-8);background:var(--lobby-color-surface)}
+.panel .pb{padding:var(--lobby-space-16)}
+
+.x-srcs{display:flex;flex-wrap:wrap;gap:var(--lobby-space-8)}
+.x-src{width:240px;padding:var(--lobby-source-card-padding);border:var(--lobby-border-1) solid var(--lobby-color-border);border-radius:var(--lobby-source-card-radius);background:var(--lobby-color-surface-raised);cursor:pointer}
+.x-src:hover{border-color:color-mix(in srgb,var(--lobby-color-text) 14%,transparent)}
+.x-src.on{border-color:var(--lobby-color-primary)}
+.x-src .top{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--lobby-space-8)}
+.x-src .t{font-size:var(--lobby-source-card-title-size);line-height:var(--lobby-source-card-title-size-leading);font-weight:var(--lobby-weight-475);color:var(--lobby-color-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x-src .d{margin-top:var(--lobby-space-4);font-size:var(--lobby-text-12);line-height:var(--lobby-leading-12);color:color-mix(in srgb,var(--lobby-color-text) 60%,transparent)}
+.x-src .m{margin-top:var(--lobby-space-6);font-size:var(--lobby-text-12);line-height:var(--lobby-leading-12);color:color-mix(in srgb,var(--lobby-color-text) 40%,transparent)}
+
+.x-chips{display:flex;flex-wrap:wrap;gap:var(--lobby-space-6)}
+.x-chip{display:inline-flex;align-items:center;gap:var(--lobby-space-6);height:var(--lobby-agent-chip-height);padding:0 var(--lobby-agent-chip-padding-x);border:var(--lobby-border-1) solid transparent;border-radius:var(--lobby-agent-chip-radius);background:color-mix(in srgb,var(--lobby-color-text) 6%,transparent);font-size:var(--lobby-agent-chip-font-size);line-height:1;font-weight:var(--lobby-weight-475);color:var(--lobby-color-text);cursor:pointer;white-space:nowrap}
+.x-chip .ic{opacity:.5}
+.x-chip:hover{background:var(--lobby-color-hover)}
+.x-chip.on{background:color-mix(in srgb,var(--lobby-color-primary) 10%,transparent);border-color:color-mix(in srgb,var(--lobby-color-primary) 20%,transparent);color:var(--lobby-color-primary)}
+.x-chip.on .ic{opacity:1}
+
+.x-dtable{width:100%;max-width:760px;display:flex;flex-direction:column;gap:var(--lobby-space-12)}
+.x-dtable .dt-bar{display:flex;align-items:center;gap:var(--lobby-space-8)}
+.x-dtable .frame{border:var(--lobby-border-1) solid var(--lobby-color-border);border-radius:var(--lobby-radius-8);overflow:hidden}
+.x-dtable .foot{display:flex;align-items:center;justify-content:space-between;font-size:var(--lobby-text-12);line-height:var(--lobby-leading-12);color:color-mix(in srgb,var(--lobby-color-text) 50%,transparent)}
+
+/* Icon sizes, one setting per component. */
+.x-acts .ic{width:var(--lobby-message-icon-size);height:var(--lobby-message-icon-size)}
+.c-btn>.ic,.c-btn>.c-spin{width:var(--lobby-button-icon-size);height:var(--lobby-button-icon-size)}
+.c-selector>.ic{width:var(--lobby-selector-icon-size);height:var(--lobby-selector-icon-size)}
+.x-chip>.ic{width:var(--lobby-agent-chip-icon-size);height:var(--lobby-agent-chip-icon-size)}
+.c-row>.ic{width:var(--lobby-list-row-icon-size);height:var(--lobby-list-row-icon-size)}
+.c-menu .mi>.ic{width:var(--lobby-menu-icon-size);height:var(--lobby-menu-icon-size)}
+.c-tag>.ic{width:var(--lobby-tag-icon-size);height:var(--lobby-tag-icon-size)}
+.c-callout>.ic{width:var(--lobby-callout-icon-size);height:var(--lobby-callout-icon-size)}
+.c-acc .q>.ic{width:var(--lobby-accordion-icon-size);height:var(--lobby-accordion-icon-size)}
+.x-palette .in>.ic{width:var(--lobby-command-palette-icon-size);height:var(--lobby-command-palette-icon-size)}
+.x-note .who>.ic{width:var(--lobby-transcript-icon-size);height:var(--lobby-transcript-icon-size)}
+
+/* Rows, chips and title-bar controls that take focus from the keyboard */
+[role="button"][tabindex]:focus-visible,[role="switch"]:focus-visible,[role="radio"]:focus-visible{outline:1px solid var(--lobby-color-focus);outline-offset:1px}
+
+/* Optical centering. Space Grotesk's lowercase letters sit 0.1em below the middle of their line box, at any line
+   height, so an icon centered on the box reads high (1.3px at 13px). Icons, dots and small controls beside one line
+   of text move down by that much. `translate`, not `transform`, so spinning and rotating icons keep working.
+   Not moved: icon-only buttons, two-line items, callouts (top-aligned to their first line), icon boxes. */
+.c-btn>.ic,.c-btn>.c-spin,.c-row>.ic,.c-row>.c-dot,.c-tab>.ic,.c-tab .x .ic,.c-selector>.ic,.x-chip>.ic,.c-pages .ic,
+.c-menu .mi>.ic,.x-acts .ic,.c-tag>.ic,.c-crumbs .sep .ic,.c-toggle>.ic:not(:only-child),.c-acc .q>.ic,.x-tile.add>.ic,
+.x-status .item>.c-dot,.x-note .who>.ic,.choice>.c-radio,.check-line>.c-check,.c-input-wrap>.ic,.x-palette .in>.ic,
+.edit-toggle>.c-switch,.row>.c-spin,.c-pill::before{translate:0 var(--lobby-icon-nudge)}
+
+/* ───────────── This page (the editor itself) ───────────── */
+html,body{height:100%;margin:0}
+body{background:var(--lobby-color-bg);color:var(--lobby-color-text);font-family:var(--lobby-font-ui);font-size:var(--lobby-text-13);line-height:var(--lobby-leading-13);letter-spacing:var(--lobby-tracking-13);-webkit-font-smoothing:antialiased}
+.app{height:100vh;border:0;border-radius:0;min-width:900px}
+.app>.x-body{grid-template-columns:var(--lobby-window-frame-sidebar-width) minmax(0,1fr) 320px}
+/* Inside the Electron window, as the IDE does it: the title bar is as tall as twice the traffic lights' middle,
+   its content starts 10 past them, and in full screen it eases to 12 from the edge where they were. */
+.in-shell .app{grid-template-rows:var(--shell-bar) minmax(0,1fr) var(--lobby-window-frame-statusbar-height)}
+.in-shell .app>.x-title{padding-left:var(--after-lights);-webkit-app-region:drag;transition:padding-left .35s cubic-bezier(.2,.7,.2,1)}
+.in-shell .app>.x-title .lights{display:none}
+.in-shell .app>.x-title .t{text-align:left}
+.in-shell .app>.x-title button,.in-shell .app>.x-title .c-seg{-webkit-app-region:no-drag}
+.side-filter{margin:var(--lobby-space-4) var(--lobby-space-4) var(--lobby-space-6);display:flex}
+.side-filter .c-input-wrap{flex:1}
+.canvas{overflow:auto;min-height:0;padding:28px 32px 64px}
+.backbar{position:sticky;top:0;z-index:2;margin:-20px -16px 12px;padding:8px 8px 8px 0;background:var(--lobby-color-bg)}
+.backbar .c-btn{padding-left:var(--lobby-space-6)}
+.canvas h1{margin:0 0 4px;font-size:var(--lobby-text-24);line-height:var(--lobby-leading-24);letter-spacing:var(--lobby-tracking-24);font-weight:var(--lobby-weight-550)}
+.canvas .lead{margin:0 0 24px;color:var(--lobby-color-text-muted);max-width:640px}
+.spec{margin-bottom:24px}
+.spec-h{margin-bottom:8px;font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);font-weight:var(--lobby-weight-550);color:var(--lobby-color-text-faint);text-transform:uppercase;letter-spacing:.06em}
+.spec-b{display:flex;flex-wrap:wrap;align-items:flex-end;gap:20px 28px;padding:24px;border:var(--lobby-border-1) solid var(--lobby-color-border);border-radius:var(--lobby-radius-6);background:var(--lobby-color-bg)}
+.spec-b.block{display:block}
+.cell{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.cell-l{font-family:var(--lobby-font-mono);font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11);color:var(--lobby-color-text-faint)}
+.editing .canvas [data-c]{cursor:default}
+/* Outlines only while editing; otherwise the parts behave as they would in the app. */
+.editing .canvas .hl{outline:1px dashed var(--lobby-color-link);outline-offset:2px}
+.editing .canvas .sel{outline:1px solid var(--lobby-color-link);outline-offset:2px}
+
+.inspector{min-height:0;overflow:auto;background:var(--lobby-color-surface);border-left:var(--lobby-border-1) solid var(--lobby-color-border);padding-bottom:40px}
+.ins-head{padding:var(--lobby-space-12) var(--lobby-space-12) var(--lobby-space-8);border-bottom:var(--lobby-border-1) solid var(--lobby-color-border)}
+.ins-head .crumb{font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11);color:var(--lobby-color-text-faint);margin-bottom:2px}
+.ins-head .crumb a{color:var(--lobby-color-link);cursor:pointer}
+.ins-head h2{margin:0;font-size:var(--lobby-text-14);line-height:var(--lobby-leading-14);letter-spacing:var(--lobby-tracking-14);font-weight:var(--lobby-weight-550)}
+.ins-head .var{font-family:var(--lobby-font-mono);font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11);color:var(--lobby-color-text-faint)}
+.ins-sec{padding:var(--lobby-space-4) var(--lobby-space-6) var(--lobby-space-6)}
+.ins-row{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:var(--lobby-space-8);padding:3px var(--lobby-space-8)}
+.ins-row>label{font-size:var(--lobby-text-12);line-height:var(--lobby-leading-12);letter-spacing:var(--lobby-tracking-12);color:var(--lobby-color-text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ins-row .ctl{display:flex;align-items:center;gap:var(--lobby-space-6);min-width:0}
+.ins-row .ctl>.c-select,.ins-row .ctl>.c-input{flex:1;width:100%}
+.ins-row .ctl>.num{flex:0 0 64px;width:64px}
+.ins-row .off{color:var(--lobby-color-warning);font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11);white-space:nowrap}
+.ins-row.color{grid-template-columns:84px minmax(0,1fr) minmax(0,1fr)}
+.ins-row.stack{grid-template-columns:1fr}
+.ins-row.step{grid-template-columns:minmax(0,1fr) auto;min-height:28px}
+.ins-row.step .ctl{justify-content:flex-end}
+.ins-row .uses{min-width:44px;text-align:right;font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11);color:var(--lobby-color-text-faint);white-space:nowrap}
+.ins-row.step .c-ibtn{width:22px;height:22px}
+.ins-row .ctl>.c-input.pair{flex:0 0 54px;width:54px;height:24px;padding:0 6px}
+.ins-colhead.text{grid-template-columns:1fr 54px 54px 44px 22px;gap:var(--lobby-space-6);padding-right:var(--lobby-space-8)}
+.ins-colhead{display:grid;grid-template-columns:84px 1fr 1fr;gap:var(--lobby-space-8);padding:0 var(--lobby-space-8);font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11);color:var(--lobby-color-text-faint)}
+.sw{position:relative;flex:none;width:18px;height:18px;border-radius:var(--lobby-radius-4);border:var(--lobby-border-1) solid var(--lobby-color-border-strong);overflow:hidden}
+.sw input{position:absolute;inset:-6px;width:32px;height:32px;padding:0;border:0;opacity:0;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:4px;padding:0 var(--lobby-space-8)}
+.chip{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:var(--lobby-radius-4);background:var(--lobby-color-hover);font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11);color:var(--lobby-color-text-muted);cursor:pointer;white-space:nowrap}
+.chip:hover{color:var(--lobby-color-text);background:var(--lobby-color-selected)}
+.ins-foot{padding:var(--lobby-space-12)}
+
+.vtable{display:grid;gap:2px;border:var(--lobby-border-1) solid var(--lobby-color-border);border-radius:var(--lobby-radius-6);background:var(--lobby-color-bg);padding:var(--lobby-space-6)}
+.vrow{display:grid;grid-template-columns:96px auto minmax(0,1fr);align-items:center;gap:6px 16px;padding:8px 10px;border-radius:var(--lobby-radius-4)}
+.vrow>.chips,.vrow>.none{grid-column:3}
+.vrow:hover{background:var(--lobby-color-surface)}
+.vrow .name{font-family:var(--lobby-font-mono);font-size:var(--lobby-text-12);line-height:var(--lobby-leading-12);letter-spacing:var(--lobby-tracking-12)}
+.vrow .val{font-family:var(--lobby-font-mono);font-size:var(--lobby-text-12);line-height:var(--lobby-leading-12);letter-spacing:var(--lobby-tracking-12);color:var(--lobby-color-text-muted)}
+.vrow .chips{padding:0}
+.vrow .none{font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11);color:var(--lobby-color-text-faint)}
+.bar{height:10px;border-radius:2px;background:color-mix(in srgb,var(--lobby-color-link) 55%,transparent)}
+.box{border:var(--lobby-border-1) solid var(--lobby-color-border-strong);background:var(--lobby-color-surface-raised)}
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.swatch{border:var(--lobby-border-1) solid var(--lobby-color-border);border-radius:var(--lobby-radius-6);overflow:hidden;background:var(--lobby-color-surface)}
+.swatch .chipc{height:44px;border-bottom:var(--lobby-border-1) solid var(--lobby-color-border)}
+.swatch .meta{padding:6px 8px}
+.swatch .meta .n{font-family:var(--lobby-font-mono);font-size:var(--lobby-text-12);line-height:var(--lobby-leading-12);letter-spacing:var(--lobby-tracking-12)}
+.swatch .meta .v{font-family:var(--lobby-font-mono);font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11);color:var(--lobby-color-text-faint)}
+
+.x-status .dirty{color:var(--lobby-color-warning)}
+.x-status .ok{color:var(--lobby-color-finished)}
+.x-status .warn{color:var(--lobby-color-warning);cursor:pointer}
+.x-status .spacer{flex:1}
+.overlay{position:fixed;inset:0;display:none;justify-content:center;align-items:flex-start;padding-top:12vh;background:var(--lobby-color-scrim);z-index:10}
+.overlay.open{display:flex}
+.empty{max-width:520px}
+</style>
+</head>
+<body>
+<div class="x-win app">
+  <div class="x-title">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="t">Lobby — Design system</div>
+    <div class="end">
+      <div class="edit-toggle" role="switch" aria-checked="false" tabindex="0" title="Edit: hover outlines parts, click inspects them (E)"><span class="c-switch" id="editSw"></span>Edit</div>
+      <div class="c-seg" id="theme" role="radiogroup" aria-label="Theme"><span data-t="dark" role="radio" tabindex="0">Dark</span><span data-t="light" role="radio" tabindex="0">Light</span></div>
+      <button class="c-btn" id="undo" title="Undo (⌘Z)">Undo</button>
+      <button class="c-btn" id="redo" title="Redo (⇧⌘Z)">Redo</button>
+      <button class="c-btn primary" id="save">Save <span class="c-kbd">⌘S</span></button>
+    </div>
+  </div>
+  <div class="x-body">
+    <nav class="x-side" id="side"></nav>
+    <main class="canvas" id="canvas"></main>
+    <aside class="inspector" id="inspector"></aside>
+  </div>
+  <div class="x-status" id="status"></div>
+</div>
+
+<div class="overlay" id="jump" role="dialog" aria-modal="true" aria-label="Go to">
+  <div class="x-palette">
+    <div class="in"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25L13.5 13.5"/></svg><input id="jumpIn" aria-label="Go to a value, component or composed piece" placeholder="Go to a value, component or composed piece…" autocomplete="off"><span class="c-kbd">Esc</span></div>
+    <div class="list" id="jumpList"></div>
+  </div>
+</div>
+
+<script>
+// In the Electron window (design/shell): size the title bar from where macOS put the traffic lights.
+if (window.shell?.chrome) {
+  const root = document.documentElement, c = window.shell.chrome;
+  root.classList.add('in-shell');
+  root.style.setProperty('--shell-bar', `${Math.round(c.lightsCenterY * 2)}px`);
+  const lights = full => root.style.setProperty('--after-lights', full ? '12px' : `${Math.round(c.lightsRight + 10)}px`);
+  lights(window.shell.fullScreen);
+  window.shell.onFullScreen(lights);
+}
+
+/* ════════════════ Helpers ════════════════ */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const kebab = s => s.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+
+const ICONS = {
+  play: '<path d="M5 3.5l7.5 4.5L5 12.5z"/>',
+  x: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
+  plus: '<path d="M8 3.5v9M3.5 8h9"/>',
+  check: '<path d="M3.5 8.5l3 3 6-7"/>',
+  search: '<circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25L13.5 13.5"/>',
+  gear: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6L5 5M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4"/>',
+  more: '<circle cx="3.5" cy="8" r=".9" fill="currentColor"/><circle cx="8" cy="8" r=".9" fill="currentColor"/><circle cx="12.5" cy="8" r=".9" fill="currentColor"/>',
+  chevron: '<path d="M6 4l4 4-4 4"/>',
+  chevronDown: '<path d="M4 6l4 4 4-4"/>',
+  chevronLeft: '<path d="M10 4L6 8l4 4"/>',
+  shield: '<path d="M8 1.75l5 2v4c0 3-2.2 5.3-5 6.5-2.8-1.2-5-3.5-5-6.5v-4z"/>',
+  info: '<circle cx="8" cy="8" r="6"/><path d="M8 7.25v3.75M8 5v.01"/>',
+  alert: '<path d="M8 2l6.5 11.5h-13z"/><path d="M8 6.5v3.25M8 11.5v.01"/>',
+  terminal: '<path d="M3 4.5l3 3-3 3M8 11h5"/>',
+  mic: '<rect x="6" y="2" width="4" height="7.5" rx="2"/><path d="M3.5 8a4.5 4.5 0 009 0M8 12.5V14"/>',
+  game: '<rect x="1.75" y="4.5" width="12.5" height="7" rx="3.5"/><path d="M5 7v2M4 8h2M10.5 7.5v.01M12 8.75v.01"/>',
+  pen: '<path d="M10.5 2.5l3 3-8 8H2.5v-3z"/>',
+  folder: '<path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/>',
+  link: '<path d="M7 9a2.5 2.5 0 003.5 0l2-2A2.5 2.5 0 009 3.5l-.75.75M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.75-.75"/>',
+  spark: '<path d="M8 2v3M8 11v3M2 8h3M11 8h3M4 4l1.75 1.75M10.25 10.25L12 12M4 12l1.75-1.75M10.25 5.75L12 4"/>',
+  branch: '<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><path d="M4.5 5v6M11.5 7c0 2.5-3 2.5-7 4"/>',
+  list: '<path d="M5.5 4.5h8M5.5 8h8M5.5 11.5h8M2.5 4.5h.01M2.5 8h.01M2.5 11.5h.01"/>',
+  eye: '<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>',
+  copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4A1.5 1.5 0 009 2.5H4A1.5 1.5 0 002.5 4v5A1.5 1.5 0 004 10.5h1.5"/>',
+  file: '<path d="M9 1.75H4.5A1.5 1.5 0 003 3.25v9.5a1.5 1.5 0 001.5 1.5h7a1.5 1.5 0 001.5-1.5V5.75z"/><path d="M9 1.75v4h4"/>',
+  arrowUp: '<path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/>',
+  stop: '<rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/>',
+  grid: '<rect x="2.5" y="2.5" width="4.25" height="4.25" rx="1"/><rect x="9.25" y="2.5" width="4.25" height="4.25" rx="1"/><rect x="2.5" y="9.25" width="4.25" height="4.25" rx="1"/><rect x="9.25" y="9.25" width="4.25" height="4.25" rx="1"/>',
+};
+const icon = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>`;
+
+/* ════════════════ Value groups ════════════════ */
+const UNIT = { space: 'px', size: 'px', radius: 'px', fontSize: 'px', border: 'px', px: 'px', fontWeight: '' };
+// Steps are named by their value (space-8 is 8px). Colors, line heights, shadows and fonts are named by job.
+const PREFIX = { space: 'space', size: 'size', radius: 'radius', fontSize: 'text', fontWeight: 'weight', border: 'border', color: 'color', shadow: 'shadow' };
+const VALUE_NAMED = new Set(['space', 'size', 'radius', 'fontSize', 'fontWeight', 'border']);
+const tokenName = (g, k) => `${PREFIX[g]}-${k}`;
+const cssVar = (g, k) => `--lobby-${tokenName(g, k)}`;
+const GROUP_LABEL = { space: 'Spacing', size: 'Sizes', radius: 'Radius', fontSize: 'Font size', fontWeight: 'Font weight', fontFamily: 'Font family', border: 'Border width', color: 'Color', shadow: 'Shadow' };
+const CATEGORY = { size: 'Size', px: 'Size', space: 'Spacing', radius: 'Shape', border: 'Shape', fontSize: 'Type', fontWeight: 'Type', color: 'Color', shadow: 'Effects' };
+const THEMED = new Set(['color', 'shadow']);
+const COLOR_GROUPS = [
+  ['Surfaces', ['bg', 'surface', 'surface-raised', 'popover', 'tab', 'bubble', 'field', 'hover', 'selected', 'input', 'code', 'scrim']],
+  ['Lines', ['border', 'border-strong', 'border-hover']],
+  ['Text', ['text', 'text-muted', 'text-faint']],
+  ['Action', ['primary', 'on-primary', 'focus', 'link']],
+  ['Session status', ['running', 'waiting', 'idle', 'finished', 'stale']],
+  ['Feedback', ['info', 'success', 'warning', 'danger']],
+];
+
+const VALUE_PAGES = [
+  { id: 'v-space', label: 'Spacing', groups: ['space'], lead: 'Gaps and padding. Each step is named by its value: space-8 is 8px.' },
+  { id: 'v-size', label: 'Sizes', groups: ['size'], lead: 'Heights of controls and rows, and icon and avatar sizes.' },
+  { id: 'v-radius', label: 'Radius', groups: ['radius'], lead: 'Corner rounding.' },
+  { id: 'v-type', label: 'Typography', groups: ['fontSize', 'fontWeight', 'fontFamily'], lead: 'Each text size carries its own line height and letter-spacing, from the web design system: text-14 is 14/20, text-48 is 48/48 at −0.017em.' },
+  { id: 'v-color', label: 'Colors', groups: ['color'], lead: 'Named by job, not by hue. Each has a dark and a light value.' },
+  { id: 'v-border', label: 'Borders & shadows', groups: ['border', 'shadow'], lead: 'Border widths and elevation.' },
+];
+
+/* ════════════════ Components and composed pieces ════════════════
+   props: [key, label, group, default]. Default is a step name, or a number for "px". */
+const sec = (title, body, cls = '') => `<div class="spec"><div class="spec-h">${title}</div><div class="spec-b ${cls}">${body}</div></div>`;
+const cell = (label, html) => `<div class="cell">${html}<div class="cell-l">${label}</div></div>`;
+const kbd = k => `<span class="c-kbd" data-c="kbd">${k}</span>`;
+const pill = (s, t) => `<span class="c-pill ${s}" data-c="pill">${t}</span>`;
+const tag = (t, cls = '') => `<span class="c-tag ${cls}" data-c="tag">${t}</span>`;
+const btn = (t, cls = '', extra = '') => `<button class="c-btn ${cls}" data-c="button" ${extra}>${t}</button>`;
+const IBTN_NAME = { gear: 'Settings', plus: 'Add', x: 'Close', more: 'More', search: 'Search', link: 'Copy link' };
+const ibtn = (n, cls = '', name = IBTN_NAME[n] || n) => `<button class="c-ibtn ${cls}" data-c="icon-button" title="${name}" aria-label="${name}">${icon(n)}</button>`;
+const sw = (on, cls = '') => `<span class="c-switch ${on ? 'on' : ''} ${cls}" data-c="switch"></span>`;
+const chk = on => `<span class="c-check ${on ? 'on' : ''}" data-c="checkbox">${icon('check')}</span>`;
+const av = (l, c, presence = '') => `<span class="c-avatar" data-c="avatar" style="--bgc:${c}">${l}${presence ? '<span class="presence"></span>' : ''}</span>`;
+const A1 = '#5b7cfa', A2 = '#d0674f', A3 = '#2f9e8f';
+const sh = (t, a = '', cls = '') => `<div class="c-sh ${cls}" data-c="section-header"><span>${t}</span>${a ? `<a>${a}</a>` : ''}</div>`;
+const lrow = (inner, cls = '') => `<div class="c-row ${cls}" data-c="list-row">${inner}</div>`;
+const tab = (ic, name, cls = '') => `<span class="c-tab ${cls}">${icon(ic)}<span>${name}</span><span class="x">${icon('x')}</span></span>`;
+const spin = () => `<svg class="c-spin" data-c="spinner" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="8" cy="8" r="6" opacity=".25"/><path d="M14 8a6 6 0 00-6-6"/></svg>`;
+const SESSIONS = [['lobby', 'Claude Code', 'waiting', 'Waiting', '1m'], ['proof-game', 'Cursor', 'running', 'Running', 'now'], ['relay', 'Codex', 'finished', 'Finished', '6m'], ['docs', 'Claude Code', 'idle', 'Idle', '22m'], ['sketch', 'Claude Code', 'stale', 'Stale', '2h']];
+const it = (ic, t, d, cls = '') => `<div class="c-item ${cls}" data-c="item">${icon(ic)}<div class="body"><span class="t">${t}</span>${d ? `<span class="d">${d}</span>` : ''}</div></div>`;
+const tok = t => `<span class="tok">${t}</span>`;
+const PIC = ['linear-gradient(135deg,#2b3a55,#0b0b0b)', 'linear-gradient(135deg,#3d2f22,#0b0b0b)'];
+const composer = ({ ph = '', text = '', stacked = false, pics = false, stop = false }) => `<form class="x-composer${stacked ? ' stacked' : ''}${pics ? ' has-pics' : ''}" data-c="chat-input" onsubmit="return false"><div class="grid">${pics ? `<div class="pics">${PIC.map(p => `<span class="pic" style="--p:${p}"></span>`).join('')}</div>` : ''}<button type="button" class="cb" title="Add files or photos" aria-label="Add files or photos">${icon('plus')}</button><div class="ed" contenteditable="true" data-ph="${ph}">${text}</div>${stop ? `<button type="button" class="cb send stop" title="Stop" aria-label="Stop">${icon('stop')}</button>` : `<button type="submit" class="cb send${text ? ' ready' : ''}" title="Send" aria-label="Send">${icon('arrowUp')}</button>`}</div></form>`;
+const acts = (time, mine = false) => `<div class="x-acts${mine ? ' mine' : ''}"><time>${time}</time><button title="Copy" aria-label="Copy">${icon('copy')}</button></div>`;
+const tabBar = () => `<div class="c-tabs" data-c="tabs" style="flex:1"><span class="c-tab home on">${icon('grid')}</span>${tab('mic', 'Meeting')}${tab('game', 'Proof game')}${tab('pen', 'Sketch')}</div>`;
+
+const COMPONENTS = [
+  { id: 'button', label: 'Button', desc: 'Actions. Primary for the one main action on a surface.',
+    props: [['height', 'Height', 'size', '32'], ['paddingX', 'Padding x', 'space', '10'], ['gap', 'Gap', 'space', '6'], ['radius', 'Radius', 'radius', '8'], ['borderWidth', 'Border', 'border', '1'], ['fontSize', 'Font size', 'fontSize', '12'], ['fontWeight', 'Weight', 'fontWeight', '475'], ['bg', 'Background', 'color', 'input'], ['primaryBg', 'Primary bg', 'color', 'primary'], ['primaryText', 'Primary text', 'color', 'on-primary'], ['iconSize', 'Icon size', 'size', '14']],
+    demo: () => sec('Variants', cell('primary', btn('Run task', 'primary')) + cell('secondary', btn('Open')) + cell('ghost', btn('Cancel', 'ghost')) + cell('danger', btn('Deny', 'danger')))
+      + sec('With icon or shortcut', cell('icon', btn(icon('play') + 'Run', 'primary')) + cell('shortcut', btn('Allow ' + kbd('⏎'), 'primary')) + cell('shortcut', btn('Deny ' + kbd('Esc'), 'danger')))
+      + sec('States', cell('default', btn('Join')) + cell('hover', btn('Join', 'is-hover')) + cell('disabled', btn('Join', '', 'disabled')) + cell('primary disabled', btn('Save', 'primary', 'disabled'))) },
+  { id: 'icon-button', label: 'Icon button', desc: 'Toolbar and row actions with no label. Always has a tooltip.',
+    props: [['size', 'Size', 'size', '32'], ['iconSize', 'Icon size', 'size', '16'], ['radius', 'Radius', 'radius', '8'], ['hoverBg', 'Hover bg', 'color', 'hover']],
+    demo: () => sec('Icons', ['gear', 'plus', 'x', 'more', 'search', 'link'].map(n => cell(n, ibtn(n))).join(''))
+      + sec('States', cell('default', ibtn('gear')) + cell('hover', ibtn('gear', 'is-hover'))) },
+  { id: 'input', label: 'Input', desc: 'Text fields, text areas and selects share one look.',
+    props: [['height', 'Height', 'size', '32'], ['paddingX', 'Padding x', 'space', '12'], ['radius', 'Radius', 'radius', '8'], ['borderWidth', 'Border', 'border', '1'], ['fontSize', 'Font size', 'fontSize', '13'], ['bg', 'Background', 'color', 'input'], ['borderColor', 'Border color', 'color', 'border-strong'], ['focusColor', 'Focus', 'color', 'focus']],
+    demo: () => sec('Text', cell('placeholder', '<input class="c-input" data-c="input" placeholder="Task title">') + cell('filled', '<input class="c-input" data-c="input" value="Fix the glance store">') + cell('focused', '<input class="c-input is-focus" data-c="input" value="Fix the glance">') + cell('error', '<div class="col"><input class="c-input is-error" data-c="input" value="not a url"><span class="field-msg">Paste a git URL</span></div>') + cell('disabled', '<input class="c-input" data-c="input" value="claude" disabled>'))
+      + sec('With icon, select, text area', cell('search', `<label class="c-input-wrap">${icon('search')}<input class="c-input" data-c="input" placeholder="Search sessions"></label>`) + cell('select', '<select class="c-select" data-c="input"><option>Claude Code</option><option>Cursor</option><option>Codex</option></select>') + cell('text area', '<textarea class="c-textarea" data-c="input" style="width:260px">Make a sketch microapp with a shared canvas.</textarea>')) },
+  { id: 'switch', label: 'Switch', desc: 'Turns one setting on or off, right away.',
+    props: [['height', 'Height', 'size', '16'], ['radius', 'Radius', 'radius', 'full'], ['onColor', 'On color', 'color', 'primary'], ['offColor', 'Off color', 'color', 'border-strong']],
+    demo: () => sec('States', cell('off', sw(false)) + cell('on', sw(true)) + cell('disabled', sw(false, 'is-disabled')) + cell('on, disabled', sw(true, 'is-disabled'))) },
+  { id: 'checkbox', label: 'Checkbox', desc: 'Choices that apply when a form or prompt is submitted.',
+    props: [['size', 'Size', 'size', '14'], ['radius', 'Radius', 'radius', '4'], ['onColor', 'On color', 'color', 'primary']],
+    demo: () => sec('States', cell('off', chk(false)) + cell('on', chk(true)) + cell('with label', `<label class="check-line">${chk(true)} Always allow in this folder</label>`)) },
+  { id: 'segmented', label: 'Segmented control', desc: 'Picks one of 2–4 options, like a filter or a view.',
+    props: [['height', 'Height', 'size', '30'], ['paddingX', 'Padding x', 'space', '8'], ['radius', 'Radius', 'radius', '8'], ['fontSize', 'Font size', 'fontSize', '12'], ['onBg', 'Selected bg', 'color', 'tab']],
+    demo: () => sec('Examples', cell('filter', '<div class="c-seg" data-c="segmented"><span class="on">All</span><span>Waiting</span><span>Running</span><span>Done</span></div>') + cell('theme', '<div class="c-seg" data-c="segmented"><span>Dark</span><span class="on">Light</span></div>')) },
+  { id: 'tabs', label: 'Tabs', desc: 'Open microapps, in the title bar as in the IDE. The first is home and can\'t be closed.',
+    props: [['height', 'Height', 'size', '30'], ['minWidth', 'Min width', 'px', 96], ['maxWidth', 'Max width', 'px', 200], ['paddingX', 'Padding x', 'space', '12'], ['radius', 'Radius', 'radius', '8'], ['fontSize', 'Font size', 'fontSize', '12'], ['iconSize', 'Icon size', 'size', '14'], ['closeSize', 'Close icon size', 'size', '12'], ['onBg', 'In front bg', 'color', 'selected']],
+    demo: () => sec('Tab bar', tabBar(), 'block') + sec('States', cell('in front', `<div class="c-tabs" data-c="tabs" style="width:200px">${tab('mic', 'Meeting', 'on')}</div>`) + cell('hover', `<div class="c-tabs" data-c="tabs" style="width:200px">${tab('pen', 'Sketch', 'is-hover')}</div>`) + cell('rest', `<div class="c-tabs" data-c="tabs" style="width:200px">${tab('game', 'Proof game')}</div>`)) },
+  { id: 'pill', label: 'Status pill', desc: 'The five session states. The dot alone works in tight rows.',
+    props: [['height', 'Height', 'size', '20'], ['paddingX', 'Padding x', 'space', '8'], ['radius', 'Radius', 'radius', 'full'], ['fontSize', 'Font size', 'fontSize', '11'], ['fontWeight', 'Weight', 'fontWeight', '475'], ['dotSize', 'Dot size', 'px', 6]],
+    demo: () => sec('Session states', cell('running', pill('running', 'Running')) + cell('waiting', pill('waiting', 'Waiting')) + cell('idle', pill('idle', 'Idle')) + cell('finished', pill('finished', 'Finished')) + cell('stale', pill('stale', 'Stale')))
+      + sec('Dot only', ['running', 'waiting', 'idle', 'finished', 'stale'].map(s => cell(s, `<span class="c-dot ${s}" data-c="pill"></span>`)).join('')) },
+  { id: 'tag', label: 'Tag', desc: 'Small facts: harness, version, sharing.',
+    props: [['height', 'Height', 'size', '20'], ['paddingX', 'Padding x', 'space', '6'], ['radius', 'Radius', 'radius', '4'], ['borderWidth', 'Border', 'border', '1'], ['fontSize', 'Font size', 'fontSize', '11'], ['iconSize', 'Icon size', 'size', '12']],
+    demo: () => sec('Examples', cell('harness', tag('Claude Code')) + cell('harness', tag('Cursor')) + cell('version', tag('v0.4.1', 'mono')) + cell('accent', tag(icon('link') + 'Shared · 3', 'accent')) + cell('default off', tag('Off by default'))) },
+  { id: 'kbd', label: 'Keyboard key', desc: 'Shortcut hints in buttons, menus and tooltips.',
+    props: [['height', 'Height', 'size', '16'], ['paddingX', 'Padding x', 'space', '4'], ['radius', 'Radius', 'radius', '4'], ['fontSize', 'Font size', 'fontSize', '11']],
+    demo: () => sec('Keys', ['⌘K', '⏎', 'Esc', '⇧⌘P', '⌘S'].map(k => cell(k, kbd(k))).join('')) },
+  { id: 'avatar', label: 'Avatar', desc: 'People in a shared session or a meeting.',
+    props: [['size', 'Size', 'size', '20'], ['radius', 'Radius', 'radius', 'full'], ['fontSize', 'Font size', 'fontSize', '11']],
+    demo: () => sec('Examples', cell('single', av('A', A1)) + cell('present', av('J', A2, true)) + cell('group', `<div class="c-avatars">${av('A', A1)}${av('J', A2)}${av('M', A3)}${av('+2', '#6e737c')}</div>`)) },
+  { id: 'card', label: 'Card', desc: 'Groups related content on a surface.',
+    props: [['padding', 'Padding', 'space', '16'], ['radius', 'Radius', 'radius', '12'], ['borderWidth', 'Border', 'border', '1'], ['bg', 'Background', 'color', 'surface-raised']],
+    demo: () => sec('Example', `<div class="c-card" data-c="card" style="width:320px"><div class="row" style="margin-bottom:6px"><b>Relay</b><span class="grow"></span>${pill('finished', 'Connected')}</div><div class="muted">wss://relay.example.org · end-to-end encrypted</div></div>`) },
+  { id: 'callout', label: 'Callout', desc: 'Inline notes: info, warning, danger, success.',
+    props: [['padding', 'Padding', 'space', '8'], ['gap', 'Gap', 'space', '8'], ['radius', 'Radius', 'radius', '4'], ['fontSize', 'Font size', 'fontSize', '12'], ['iconSize', 'Icon size', 'size', '14']],
+    demo: () => sec('Variants', `<div class="col" style="gap:10px;width:100%;max-width:520px">`
+      + `<div class="c-callout" data-c="callout">${icon('info')}<span>Imported microapps get no permissions until you turn them on.</span></div>`
+      + `<div class="c-callout warning" data-c="callout">${icon('alert')}<span>This command runs in <span class="mono">~/Projects/lobby</span> with your user's access.</span></div>`
+      + `<div class="c-callout danger" data-c="callout">${icon('alert')}<span>Couldn't reach the relay. Shared sessions are paused.</span></div>`
+      + `<div class="c-callout success" data-c="callout">${icon('check')}<span>Hooks added to Claude Code. A backup was saved first.</span></div></div>`, 'block') },
+  { id: 'code', label: 'Code block', desc: 'Commands, paths and output.',
+    props: [['padding', 'Padding', 'space', '8'], ['radius', 'Radius', 'radius', '4'], ['fontSize', 'Font size', 'fontSize', '12'], ['lineHeight', 'Line height', 'px', 20], ['bg', 'Background', 'color', 'code']],
+    demo: () => sec('Example', `<pre class="c-code" data-c="code" style="width:100%;max-width:520px"><span class="m">$</span> <span class="k">npx</span> lobby create sketch\n<span class="m">created</span> sketch/lobby.json\n<span class="m">created</span> sketch/index.html\n<span class="s">✓</span> ready. Open Lobby and click Sketch.</pre>`, 'block') },
+  { id: 'list-row', label: 'List row', desc: 'Sidebar, menus and pickers. One line, IDE density.',
+    props: [['height', 'Height', 'size', '30'], ['paddingX', 'Padding x', 'space', '8'], ['gap', 'Gap', 'space', '8'], ['radius', 'Radius', 'radius', '8'], ['fontSize', 'Font size', 'fontSize', '13'], ['hoverBg', 'Hover bg', 'color', 'hover'], ['selectedBg', 'Selected bg', 'color', 'selected'], ['iconSize', 'Icon size', 'size', '14']],
+    demo: () => sec('States', `<div style="width:260px">`
+      + lrow(`${icon('terminal')}<span class="grow">Sessions</span><span class="trail">5</span>`, 'on')
+      + lrow(`${icon('chevronDown')}<span class="grow">Microapps</span>`)
+      + lrow(`${icon('mic')}<span class="grow">Meeting</span>`, 'indent is-hover')
+      + lrow(`${icon('pen')}<span class="grow">Sketch</span><span class="c-dot waiting"></span>`, 'indent')
+      + lrow(`${icon('gear')}<span class="grow">Settings</span>${kbd('⌘,')}`) + `</div>`) },
+  { id: 'section-header', label: 'Section header', desc: 'Labels a group in a sidebar, list or page.',
+    props: [['height', 'Height', 'size', '30'], ['paddingX', 'Padding x', 'space', '8'], ['fontSize', 'Font size', 'fontSize', '11'], ['fontWeight', 'Weight', 'fontWeight', '550'], ['color', 'Color', 'color', 'text-faint'], ['normalSize', 'Normal case size', 'fontSize', '13'], ['normalColor', 'Normal case color', 'color', 'text-muted']],
+    demo: () => sec('All caps', `<div style="width:320px">${sh('Needs you', 'View all')}${sh('Microapps')}</div>`)
+      + sec('Normal case', `<div style="width:320px">${sh('Needs you', 'View all', 'normal')}${sh('Microapps', '', 'normal')}</div>`) },
+  { id: 'menu', label: 'Menu', desc: 'Context menus and dropdowns, with shortcuts on the right.',
+    props: [['padding', 'Padding', 'space', '4'], ['radius', 'Radius', 'radius', '8'], ['itemHeight', 'Item height', 'size', '30'], ['itemPaddingX', 'Item padding', 'space', '8'], ['itemRadius', 'Item radius', 'radius', '6'], ['fontSize', 'Font size', 'fontSize', '13'], ['shadow', 'Shadow', 'shadow', 'popover'], ['iconSize', 'Icon size', 'size', '14']],
+    demo: () => sec('Context menu', `<div class="c-menu" data-c="menu"><div class="mi on">${icon('play')}Open<span class="k">⏎</span></div><div class="mi">${icon('grid')}Open in new window</div><hr><div class="mi">${icon('link')}Copy invite link<span class="k">⌘L</span></div><div class="mi">${icon('gear')}Settings<span class="k">⌘,</span></div><hr><div class="mi danger">${icon('x')}Remove microapp</div></div>`) },
+  { id: 'tooltip', label: 'Tooltip', desc: 'Names an icon button and shows its shortcut.',
+    props: [['height', 'Height', 'size', '24'], ['paddingX', 'Padding x', 'space', '8'], ['radius', 'Radius', 'radius', '6'], ['fontSize', 'Font size', 'fontSize', '12'], ['bg', 'Background', 'color', 'surface-raised'], ['text', 'Text', 'color', 'text-muted']],
+    demo: () => sec('Example', `<div class="col" style="align-items:center;gap:6px"><span class="c-tip" data-c="tooltip">Settings ${kbd('⌘,')}</span>${ibtn('gear', 'is-hover')}</div>`) },
+  { id: 'modal', label: 'Modal', desc: 'Asks for a decision before anything else happens.',
+    props: [['width', 'Width', 'px', 460], ['padding', 'Padding', 'space', '24'], ['gap', 'Gap', 'space', '16'], ['radius', 'Radius', 'radius', '12'], ['titleSize', 'Title size', 'fontSize', '18'], ['shadow', 'Shadow', 'shadow', 'modal']],
+    demo: () => sec('Example', `<div class="scrim" style="width:100%"><div class="c-modal" data-c="modal"><div><h3>Remove Sketch?</h3><div class="muted" style="margin-top:4px">Its saved state is deleted too. You can import it again from its git URL.</div></div><div class="actions">${btn('Cancel', 'ghost')}${btn('Remove', 'danger')}</div></div></div>`, 'block') },
+  // ── From the web design system ──
+  { id: 'radio', label: 'Radio', desc: 'One choice out of a few, all visible.',
+    props: [['size', 'Size', 'size', '16'], ['dotSize', 'Dot size', 'px', 8], ['onColor', 'On color', 'color', 'primary']],
+    demo: () => sec('Group', `<div class="choices" data-c="radio">${[['Claude Code', true], ['Cursor'], ['Codex']].map(([l, on]) => `<label class="choice"><span class="c-radio ${on ? 'on' : ''}"></span>${l}</label>`).join('')}</div>`)
+      + sec('States', cell('off', '<span class="c-radio" data-c="radio"></span>') + cell('on', '<span class="c-radio on" data-c="radio"></span>')) },
+  { id: 'progress', label: 'Progress', desc: 'How far along something is.',
+    props: [['height', 'Height', 'px', 6], ['radius', 'Radius', 'radius', 'full'], ['track', 'Track', 'color', 'border'], ['fill', 'Fill', 'color', 'primary']],
+    demo: () => {
+      const m = (label, v, cls = '') => `<div class="meter"><div class="row"><span>${label}</span><span>${v}%</span></div><div class="c-progress ${cls}" data-c="progress" style="--v:${v}%"><i></i></div></div>`;
+      return sec('Examples', m('Importing Sketch', 40) + m('Usage this week', 64, 'success') + m('Usage this week', 86, 'warning') + m('Usage this week', 97, 'danger'));
+    } },
+  { id: 'spinner', label: 'Spinner', desc: 'Something is working and the wait is short.',
+    props: [['size', 'Size', 'size', '16'], ['color', 'Color', 'color', 'text-faint']],
+    demo: () => sec('Examples', cell('alone', spin()) + cell('inline', `<span class="row muted">${spin()}Starting the task…</span>`) + cell('in a button', btn(spin() + 'Joining', '', 'disabled'))) },
+  { id: 'skeleton', label: 'Skeleton', desc: 'Holds the shape of content that is still loading.',
+    props: [['radius', 'Radius', 'radius', '6'], ['color', 'Color', 'color', 'hover']],
+    demo: () => sec('Loading sessions', `<div class="col" style="gap:14px;width:360px">${[1, 2, 3].map(() => `<div class="row" style="gap:12px"><span class="c-skel" data-c="skeleton" style="width:20px;height:20px;border-radius:50%"></span><div class="col" style="flex:1;gap:6px"><span class="c-skel" data-c="skeleton" style="width:60%;height:12px"></span><span class="c-skel" data-c="skeleton" style="width:85%;height:10px"></span></div></div>`).join('')}</div>`) },
+  { id: 'separator', label: 'Separator', desc: 'A line between groups.',
+    props: [['width', 'Thickness', 'border', '1'], ['color', 'Color', 'color', 'border']],
+    demo: () => sec('Horizontal', `<div class="col" style="width:360px;gap:12px"><span>Sessions</span><span class="c-sep" data-c="separator"></span><span>Microapps</span><div class="sep-label"><span class="c-sep" data-c="separator"></span>or<span class="c-sep" data-c="separator"></span></div></div>`)
+      + sec('Vertical', `<div class="row" style="height:20px;gap:12px"><span>Claude Code</span><span class="c-sep v" data-c="separator"></span><span>main</span><span class="c-sep v" data-c="separator"></span><span class="muted">2 running</span></div>`) },
+  { id: 'breadcrumb', label: 'Breadcrumb', desc: 'Where a page sits, with a way up.',
+    props: [['fontSize', 'Font size', 'fontSize', '13'], ['gap', 'Gap', 'space', '6'], ['iconSize', 'Icon size', 'size', '12']],
+    demo: () => sec('Example', `<nav class="c-crumbs" data-c="breadcrumb"><a>Settings</a><span class="sep">${icon('chevron')}</span><a>Microapps</a><span class="sep">${icon('chevron')}</span><span class="cur">Sketch</span></nav>`) },
+  { id: 'accordion', label: 'Accordion', desc: 'Sections that open one at a time.',
+    props: [['fontSize', 'Font size', 'fontSize', '14'], ['paddingY', 'Padding y', 'space', '16'], ['iconSize', 'Icon size', 'size', '14']],
+    demo: () => sec('Example', `<div class="c-acc" data-c="accordion">${[['What can Sketch reach?', 'Only what you switched on in its settings: agent tasks, saved state, and the domains it declared.', true], ['Who can see a shared session?', 'Only the people who have the invitation link. The relay passes messages on and cannot read them.'], ['How do I remove a microapp?', 'Open its settings and choose Remove. Its saved state is deleted too.']].map(([q, a, open]) => `<div class="it ${open ? 'open' : ''}"><div class="q">${q}${icon('chevronDown')}</div><div class="a">${a}</div></div>`).join('')}</div>`, 'block') },
+  { id: 'table', label: 'Table', desc: 'Rows of the same kind of thing, compared across columns.',
+    props: [['headerHeight', 'Header height', 'size', '36'], ['rowHeight', 'Row height', 'size', '40'], ['cellPaddingX', 'Cell padding', 'space', '16'], ['fontSize', 'Font size', 'fontSize', '13'], ['iconSize', 'Sort icon size', 'size', '12']],
+    demo: () => sec('Example', `<div style="width:100%;border:var(--lobby-border-1) solid var(--lobby-color-border);border-radius:var(--lobby-radius-8);overflow:hidden"><table class="c-table" data-c="table"><thead><tr><th>Repo</th><th>Harness</th><th>State</th><th style="text-align:right">Last event</th></tr></thead><tbody>${SESSIONS.map(([repo, h, s, l, t]) => `<tr><td><b>${repo}</b></td><td class="muted">${h}</td><td>${pill(s, l)}</td><td class="muted" style="text-align:right">${t}</td></tr>`).join('')}</tbody></table></div>`, 'block') },
+  { id: 'toggle', label: 'Toggle', desc: 'A button that stays pressed: a filter or a view.',
+    props: [['height', 'Height', 'size', '32'], ['paddingX', 'Padding x', 'space', '8'], ['radius', 'Radius', 'radius', '6'], ['fontSize', 'Font size', 'fontSize', '12'], ['iconSize', 'Icon size', 'size', '14'], ['onBg', 'Pressed bg', 'color', 'selected']],
+    demo: () => sec('Examples', cell('icons', `<div class="c-toggles" data-c="toggle"><button class="c-toggle on" aria-label="List view" title="List view">${icon('list')}</button><button class="c-toggle" aria-label="Grid view" title="Grid view">${icon('grid')}</button></div>`) + cell('text', `<div class="c-toggles" data-c="toggle"><button class="c-toggle on">Waiting</button><button class="c-toggle">Running</button><button class="c-toggle">Finished</button></div>`) + cell('single', `<button class="c-toggle" data-c="toggle">${icon('eye')}<span>Show stale</span></button>`)) },
+  { id: 'field', label: 'Field', desc: 'A label, its input, and help or an error under it.',
+    props: [['gap', 'Gap', 'space', '6'], ['labelSize', 'Label size', 'fontSize', '13'], ['helpSize', 'Help size', 'fontSize', '12']],
+    demo: () => sec('States', `<div class="c-field" data-c="field"><label class="c-label">Git URL<span class="req">*</span></label><input class="c-input" data-c="input" placeholder="https://github.com/…"><span class="c-help">Lobby pins the version it imports.</span></div>`
+      + `<div class="c-field" data-c="field"><label class="c-label">Relay address</label><input class="c-input is-error" data-c="input" value="relay.example"><span class="c-help err">Start it with wss://</span></div>`) },
+  { id: 'pagination', label: 'Pagination', desc: 'Moves through long lists a page at a time.',
+    props: [['height', 'Height', 'size', '32'], ['radius', 'Radius', 'radius', '6'], ['fontSize', 'Font size', 'fontSize', '13'], ['iconSize', 'Icon size', 'size', '14']],
+    demo: () => sec('Example', `<nav class="c-pages" data-c="pagination"><button>${icon('chevronLeft')}Previous</button><button>1</button><button class="on">2</button><button>3</button><span class="dots">…</span><button>9</button><button>Next${icon('chevron')}</button></nav>`) },
+  { id: 'selector', label: 'Selector button', desc: 'Opens a menu to pick one thing: a harness, a branch.',
+    props: [['height', 'Height', 'size', '32'], ['paddingX', 'Padding x', 'space', '10'], ['radius', 'Radius', 'radius', '8'], ['fontSize', 'Font size', 'fontSize', '12'], ['iconSize', 'Icon size', 'size', '14']],
+    demo: () => sec('Variants', cell('ghost', `<button class="c-selector" data-c="selector">${icon('terminal')}Claude Code${icon('chevronDown', 'chev')}</button>`) + cell('outline', `<button class="c-selector outline" data-c="selector">${icon('branch')}main${icon('chevronDown', 'chev')}</button>`) + cell('full width', `<button class="c-selector outline full" data-c="selector" style="width:220px">${icon('folder')}<span>~/Projects/lobby</span>${icon('chevronDown', 'chev')}</button>`))
+      + sec('Open', `<div class="popwrap"><button class="c-selector on" data-c="selector">${icon('terminal')}Claude Code${icon('chevronDown', 'chev')}</button><div class="c-menu" data-c="menu"><div class="mi on">${icon('check')}Claude Code</div><div class="mi"><span style="width:14px"></span>Cursor</div><div class="mi"><span style="width:14px"></span>Codex</div></div></div>`) },
+  { id: 'item', label: 'Item', desc: 'A row with an icon, a title and a line of detail.',
+    props: [['height', 'Min height', 'size', '32'], ['paddingX', 'Padding x', 'space', '10'], ['paddingY', 'Padding y', 'space', '6'], ['gap', 'Gap', 'space', '10'], ['radius', 'Radius', 'radius', '6'], ['titleSize', 'Title size', 'fontSize', '13'], ['descSize', 'Detail size', 'fontSize', '12'], ['iconSize', 'Icon size', 'size', '14']],
+    demo: () => {
+      return sec('Ghost', `<div class="items">${it('mic', 'Meeting', 'Live notes and actions', 'on')}${it('game', 'Proof game', 'Shared map game')}${it('pen', 'Sketch')}</div>`)
+        + sec('Outline and muted', `<div class="items">${it('folder', '~/Projects/lobby', 'Last opened 2 hours ago', 'outline')}${it('folder', '~/Projects/relay', 'Last opened yesterday', 'muted')}</div>`);
+    } },
+];
+
+const COMPOSED = [
+  { id: 'window-frame', label: 'Window frame', desc: 'The shell, built like the IDE\'s window: macOS draws the corners and places the traffic lights; tabs start just past them. This page is built on it.',
+    props: [['titlebarHeight', 'Title bar', 'px', 52], ['statusbarHeight', 'Status bar', 'size', '24'], ['sidebarWidth', 'Sidebar width', 'px', 220], ['radius', 'Radius', 'radius', '12']],
+    demo: () => sec('Frame', `<div class="x-win" data-c="window-frame" style="height:380px;width:100%">
+      <div class="x-title"><div class="lights"><i></i><i></i><i></i></div>${tabBar()}<div class="end">${ibtn('search')}${ibtn('gear')}</div></div>
+      <div class="x-body"><div class="x-side">${sh('Lobby')}${lrow(`${icon('terminal')}<span class="grow">Sessions</span><span class="trail">5</span>`, 'on')}${sh('Microapps', '+')}${lrow(`${icon('mic')}<span class="grow">Meeting</span>`)}${lrow(`${icon('game')}<span class="grow">Proof game</span><span class="c-dot running"></span>`)}${lrow(`${icon('pen')}<span class="grow">Sketch</span>`)}</div>
+      <div style="padding:16px" class="muted">Screen content</div></div>
+      <div class="x-status"><span class="item"><span class="c-dot waiting"></span>1 needs you</span><span class="item"><span class="c-dot running"></span>2 running</span><span style="flex:1"></span><span class="item">Relay connected</span><span class="item">Claude Code</span></div></div>`, 'block')
+      + sec('In the real window', `<div class="c-callout" data-c="callout" style="max-width:620px">${icon('info')}<span>In the app, macOS sets the title bar's height and the corners. The shell reads where the traffic lights landed: title bar = 2 × their middle (52 px on macOS 26), content starts 10 px past them, and in full screen it slides to 12 px from the edge in 0.35 s.</span></div>`, 'block') },
+  { id: 'session-row', label: 'Session row', desc: 'One agent session in the glance: where, what, and its state.',
+    props: [['paddingY', 'Padding y', 'space', '8'], ['paddingX', 'Padding x', 'space', '12'], ['gap', 'Gap', 'space', '8'], ['titleSize', 'Title size', 'fontSize', '13'], ['subSize', 'Detail size', 'fontSize', '12']],
+    demo: () => {
+      const r = (repo, br, h, sub, t, s, label, act) => `<div class="x-session" data-c="session-row"><div class="grow"><div class="top"><b>${repo}</b><span class="faint mono">${br}</span>${tag(h)}</div><div class="sub">${sub}</div></div><span class="time">${t}</span><span class="slot">${act || pill(s, label)}</span></div>`;
+      return sec('All five states', `<div class="x-list" style="width:100%;max-width:680px">`
+        + r('lobby', 'main', 'Claude Code', 'Wants to run <span class="mono">npm test</span>', '1m', 'waiting', 'Waiting', btn('Review', 'primary'))
+        + r('proof-game', 'feat/map', 'Cursor', 'Editing src/host.js', 'now', 'running', 'Running')
+        + r('relay', 'main', 'Codex', 'Finished: 3 files changed', '6m', 'finished', 'Finished')
+        + r('docs', 'adr-18', 'Claude Code', 'Waiting for your next message', '22m', 'idle', 'Idle')
+        + r('sketch', 'main', 'Claude Code', 'No events for 2 hours', '2h', 'stale', 'Stale') + `</div>`, 'block');
+    } },
+  { id: 'needs-you', label: 'Needs you', desc: 'The strip at the top of home: sessions waiting on the person.',
+    props: [['gap', 'Gap', 'space', '8'], ['cardMinWidth', 'Card min width', 'px', 260]],
+    demo: () => sec('Strip', `<div data-c="needs-you" style="width:100%">${sh('Needs you', 'All sessions')}<div class="x-needs-grid">
+      <div class="c-card x-need" data-c="card"><div class="row">${pill('waiting', 'Waiting')}${tag('Claude Code')}<span class="grow"></span><span class="faint">1m</span></div><div><b>lobby</b> <span class="faint mono">main</span><div class="muted">Wants to run <span class="mono">npm test</span></div></div><div class="acts">${btn('Review', 'primary')}${btn('Jump to session', 'ghost')}</div></div>
+      <div class="c-card x-need" data-c="card"><div class="row">${pill('finished', 'Finished')}${tag('Codex')}<span class="grow"></span><span class="faint">6m</span></div><div><b>relay</b> <span class="faint mono">main</span><div class="muted">3 files changed, tests pass</div></div><div class="acts">${btn('Open')}${btn('Dismiss', 'ghost')}</div></div>
+    </div></div>`, 'block') },
+  { id: 'permission-prompt', label: 'Permission prompt', desc: 'A harness asks to run something. Nothing runs until the person answers.',
+    props: [['width', 'Width', 'px', 500], ['iconSize', 'Icon size', 'size', '16']],
+    demo: () => sec('Prompt', `<div class="scrim" style="width:100%"><div class="c-modal x-perm" data-c="permission-prompt" data-uses="modal">
+      <div class="row" style="align-items:flex-start"><span class="ic-box">${icon('shield')}</span><div><h3>Claude Code wants to run a command</h3><div class="muted">lobby · main · task “Fix the glance store”</div></div></div>
+      <pre class="c-code" data-c="code"><span class="m">$</span> npm test -- --watch=false</pre>
+      <div class="c-callout warning" data-c="callout">${icon('alert')}<span>Runs in <span class="mono">~/Projects/lobby</span> with your user's access.</span></div>
+      <label class="check-line">${chk(false)} Always allow <span class="mono">npm test</span> in this folder</label>
+      <div class="actions">${btn('Deny ' + kbd('Esc'), 'danger')}${btn('Allow ' + kbd('⏎'), 'primary')}</div></div></div>`, 'block') },
+  { id: 'task-panel', label: 'Task panel', desc: 'A running agent task: live output and a reply box.',
+    props: [['radius', 'Radius', 'radius', '12'], ['streamHeight', 'Output height', 'px', 190], ['streamPadding', 'Output padding', 'space', '12'], ['streamFontSize', 'Output font', 'fontSize', '12'], ['streamLineHeight', 'Output line height', 'px', 20]],
+    demo: () => sec('Panel', `<div class="x-task" data-c="task-panel" style="width:100%;max-width:680px">
+      <div class="h">${pill('running', 'Running')}<b>Fix the glance store</b>${tag('Claude Code')}<span class="grow"></span><span class="faint mono">00:42</span>${btn('Cancel', 'ghost')}</div>
+      <div class="stream"><div>› Reading src/main/glance/store.ts</div><div class="tool">● Edit src/main/glance/store.ts (+12 −3)</div><div>  Marks silent sessions stale after 90 s</div><div class="tool">● Bash npm test -- glance</div><div class="ok">  ✓ 14 passed</div><div class="wait">◌ Waiting for approval: git commit</div></div>
+      <div class="f"><input class="c-input" data-c="input" placeholder="Reply to the task…">${btn('Send ' + kbd('⌘⏎'), 'primary')}</div></div>`, 'block') },
+  { id: 'microapp-tile', label: 'Microapp tile', desc: 'One installed microapp on home, plus the add tile.',
+    props: [['width', 'Min width', 'px', 168], ['height', 'Height', 'px', 112], ['padding', 'Padding', 'space', '12'], ['radius', 'Radius', 'radius', '12'], ['iconSize', 'Icon box', 'size', '36'], ['iconRadius', 'Icon radius', 'radius', '8'], ['glyphSize', 'Icon size', 'size', '18']],
+    demo: () => {
+      const t = (ic, c, n, d, extra = '') => `<div class="x-tile" data-c="microapp-tile"><div class="row"><span class="app-ic" style="--tc:${c}">${icon(ic)}</span><span class="grow"></span>${extra}</div><div><div class="n">${n}</div><div class="d">${d}</div></div></div>`;
+      return sec('Tiles', `<div class="x-tiles" style="width:100%">${t('mic', '#e8a23a', 'Meeting', 'Live notes and actions')}${t('game', '#34b3a5', 'Proof game', 'Shared map game', tag(icon('link') + '3', 'accent'))}${t('pen', '#9d8cf2', 'Sketch', 'Draw with your agent')}<div class="x-tile add" data-c="microapp-tile">${icon('plus')}New microapp</div></div>`, 'block');
+    } },
+  { id: 'settings-row', label: 'Settings row', desc: 'One setting: what it is, what it means, and its switch.',
+    props: [['paddingY', 'Padding y', 'space', '12'], ['gap', 'Gap', 'space', '12'], ['labelSize', 'Label size', 'fontSize', '13'], ['descSize', 'Detail size', 'fontSize', '12']],
+    demo: () => {
+      const r = (l, d, on, extra = '', dis = '') => `<div class="x-set" data-c="settings-row"><div class="grow"><div class="l">${l}${extra}</div><div class="d">${d}</div></div>${sw(on, dis)}</div>`;
+      return sec('Microapp permissions', `<div class="x-setlist" style="width:100%;max-width:620px">${sh('Sketch · Permissions')}`
+        + r('Run agent tasks', 'Sketch can start tasks with your agent. Up to 20 an hour.', true)
+        + r('Save state', 'Keeps drawings between launches.', true)
+        + r('Network: cdn.example.com', 'Loads brushes from this domain only.', false)
+        + r('Offer tools to outside sessions', 'Lets your other agent sessions call Sketch\'s tools.', false, tag('Off by default'))
+        + r('Run commands', 'Not requested by this microapp.', false, '', 'is-disabled') + `</div>`, 'block');
+    } },
+  { id: 'command-palette', label: 'Command palette', desc: 'Jump anywhere and run anything from the keyboard. Try ⌘K on this page.',
+    props: [['width', 'Width', 'px', 520], ['radius', 'Radius', 'radius', '12'], ['inputHeight', 'Input height', 'size', '40'], ['inputFontSize', 'Input font', 'fontSize', '14'], ['shadow', 'Shadow', 'shadow', 'modal'], ['iconSize', 'Icon size', 'size', '14']],
+    demo: () => sec('Palette', `<div class="x-palette" data-c="command-palette"><div class="in">${icon('search')}<input value="run" readonly>${kbd('Esc')}</div><div class="list">${sh('Actions')}${lrow(`${icon('play')}<span class="grow">Run a task…</span>${kbd('⌘R')}`, 'on')}${lrow(`${icon('pen')}<span class="grow">Run Sketch</span>`)}${lrow(`${icon('link')}<span class="grow">Join a session from an invite</span>`)}${sh('Sessions')}${lrow(`<span class="c-dot running"></span><span class="grow">proof-game · run e2e tests</span><span class="trail">Cursor</span>`)}</div></div>`) },
+  { id: 'invitation', label: 'Invitation', desc: 'Someone asks the person to join a shared session.',
+    props: [['width', 'Width', 'px', 420], ['gap', 'Gap', 'space', '12']],
+    demo: () => sec('Invitation', `<div class="c-card x-invite" data-c="invitation" data-uses="card">
+      <div class="row"><span class="app-ic" style="--tc:#34b3a5">${icon('game')}</span><div class="grow"><div class="n">Proof game</div><div class="muted">Ana invites you · 3 in session</div></div>${tag('v0.4.1', 'mono')}</div>
+      <div class="row"><div class="c-avatars">${av('A', A1)}${av('J', A2)}${av('M', A3)}</div><span class="muted">Ana (host), Jo, Mei</span></div>
+      <div class="c-callout" data-c="callout">${icon('info')}<span>Proof game gets no permissions until you allow them.</span></div>
+      <div class="faint mono" style="font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11)">wss://relay.example.org · end-to-end encrypted</div>
+      <div class="actions">${btn('Decline', 'ghost')}${btn('Join', 'primary')}</div></div>`) },
+  { id: 'transcript', label: 'Transcript', desc: 'Meeting lines and the agent\'s notes between them.',
+    props: [['gap', 'Gap', 'space', '12'], ['notePadding', 'Note padding', 'space', '8'], ['noteRadius', 'Note radius', 'radius', '6'], ['noteAccentWidth', 'Note accent', 'border', '2'], ['iconSize', 'Icon size', 'size', '14']],
+    demo: () => sec('Meeting', `<div class="x-transcript" data-c="transcript">
+      <div class="x-line">${av('A', A1)}<div><div class="who"><b>Ana</b><span class="faint" style="font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11)">10:02</span></div><div>Let's ship the relay before the meeting app.</div></div></div>
+      <div class="x-line">${av('J', A2)}<div><div class="who"><b>Jo</b><span class="faint" style="font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11)">10:03</span></div><div>Fine by me. I'll write the deploy guide.</div></div></div>
+      <div class="x-note"><div class="who">${icon('spark')}Agent note</div><div><b>Decision:</b> the relay ships first.<br><b>Action:</b> Jo writes the deploy guide.</div></div></div>`, 'block') },
+  // ── From the web design system ──
+  { id: 'chat-input', rev: 2, label: 'Chat input', desc: 'An earlier desktop app\'s message box, as the IDE prototype uses it. One line, a row: +, the text, send; past a line, the text sits over + and send. Paths and `code` are set apart (in the app, as they\'re typed).',
+    props: [['radius', 'Radius', 'radius', '16'], ['padding', 'Padding', 'space', '6'], ['fontSize', 'Font size', 'fontSize', '15'], ['buttonSize', 'Button size', 'size', '32'], ['buttonRadius', '+ radius', 'radius', '10'], ['iconSize', 'Icon size', 'size', '18'], ['bg', 'Background', 'color', 'field'], ['border', 'Border', 'color', 'border-strong']],
+    demo: () => sec('Empty', composer({ ph: 'Reply to Claude Code…' }), 'block')
+      + sec('One line', composer({ text: `Run ${tok('pnpm test')} again` }), 'block')
+      + sec('Past one line: stacked', composer({ text: `The store only checks for silence when an event arrives. Add a timer in ${tok('src/main/glance/store.ts')} that marks a session stale after 90 s, and cover it in ${tok('store.test.ts')}.`, stacked: true }), 'block')
+      + sec('With images', composer({ text: 'This is what the glance shows now', pics: true }), 'block')
+      + sec('While the agent works, nothing written', composer({ ph: 'Add to the task…', stop: true }), 'block') },
+  { id: 'message', rev: 2, label: 'Message', desc: 'A conversation as the IDE shows it: your words in a bubble, the reply as prose, tool calls folded to a line. Copy and the time show while a turn is pointed at.',
+    props: [['fontSize', 'Bubble font size', 'fontSize', '15'], ['bubbleBg', 'Bubble bg', 'color', 'bubble'], ['bubbleRadius', 'Bubble radius', 'radius', '16'], ['bubblePaddingX', 'Bubble padding x', 'space', '12'], ['bubblePaddingY', 'Bubble padding y', 'space', '8'], ['turnGap', 'Between turns', 'space', '48'], ['stepGap', 'Within a reply', 'space', '16'], ['iconSize', 'Action icon size', 'size', '14']],
+    demo: () => sec('Two turns', `<div class="x-thread" data-c="message" data-uses="prose">
+      <div class="x-turn"><div class="x-user">Why do silent sessions never go stale?</div>${acts('10:41', true)}
+        <div class="x-fold">${icon('chevron')}Read 3 files, ran 1 command</div>
+        <div class="x-prose interim">Found it: the check only runs when an event arrives.</div>
+        <div class="x-fold">${icon('chevron')}Edited 2 files, ran the tests</div>
+        <div class="x-prose"><p>The store only checked for silence when a new event arrived, so a session that went quiet was never looked at again. I added a timer that checks every 15 s and marks a session stale after 90 s with no events.</p><ul><li>${tok('store.ts')}: the timer, started with the store</li><li>${tok('store.test.ts')}: a session that goes quiet, and one that comes back</li></ul></div>${acts('10:43')}</div>
+      <div class="x-turn"><div class="x-user">Does it stop when Lobby quits?</div>
+        <div class="x-prose"><p>Yes. The timer is cleared in ${tok('dispose()')}, which runs before the window closes.</p></div>${acts('10:44')}</div></div>`, 'block') },
+  { id: 'panel-header', label: 'Panel header', desc: 'Titles a panel and holds its actions.',
+    props: [['paddingX', 'Padding x', 'space', '16'], ['paddingY', 'Padding y', 'space', '10'], ['titleSize', 'Title size', 'fontSize', '14']],
+    demo: () => sec('Panel', `<div class="panel"><div class="x-ph" data-c="panel-header"><div style="min-width:0"><div class="t">Fix the glance store</div><div class="s">lobby · main · Claude Code</div></div><div class="acts">${ibtn('more')}${ibtn('x')}</div></div><div class="pb muted">Panel content</div></div>`, 'block') },
+  { id: 'source-card', label: 'Source card', desc: 'A file, page or tool result an agent used, picked to look closer.',
+    props: [['padding', 'Padding', 'space', '12'], ['radius', 'Radius', 'radius', '8'], ['titleSize', 'Title size', 'fontSize', '14']],
+    demo: () => {
+      const c = (t, d, m, on = '') => `<div class="x-src ${on}" data-c="source-card"><div class="top"><span class="t">${t}</span>${icon('file')}</div><div class="d">${d}</div><div class="m">${m}</div></div>`;
+      return sec('Cards', `<div class="x-srcs">${c('store.ts', 'Holds session states and marks silent ones stale.', 'src/main/glance · edited', 'on')}${c('state.ts', 'Pure functions from events to session states.', 'src/main/glance · read')}${c('ADR 0009', 'The session glance is built from harness hooks.', 'docs/adr · read')}</div>`, 'block');
+    } },
+  { id: 'agent-chip', label: 'Agent chip', desc: 'Picks which harness or agent a task goes to.',
+    props: [['height', 'Height', 'size', '32'], ['paddingX', 'Padding x', 'space', '12'], ['radius', 'Radius', 'radius', '6'], ['fontSize', 'Font size', 'fontSize', '12'], ['iconSize', 'Icon size', 'size', '14']],
+    demo: () => sec('Harnesses', `<div class="x-chips">${[['Claude Code', true], ['Cursor'], ['Codex']].map(([l, on]) => `<button class="x-chip ${on ? 'on' : ''}" data-c="agent-chip">${icon('terminal')}${l}</button>`).join('')}</div>`) },
+  { id: 'prose', rev: 2, label: 'Prose', desc: 'Text an agent wrote, as the IDE sets a reply: white 90%, headings, lists, quotes, inline code and code blocks with copy.',
+    props: [['bodySize', 'Body size', 'fontSize', '15'], ['blockGap', 'Block gap', 'space', '12'], ['headingWeight', 'Heading weight', 'fontWeight', '550'], ['codeRadius', 'Code block radius', 'radius', '8']],
+    demo: () => sec('Agent summary', `<div class="x-prose" data-c="prose" style="max-width:620px">
+      <h3>Glance store fixed</h3>
+      <p>Silent sessions now go stale. The store had only checked for silence when an event arrived, so a session that went quiet was <a>never looked at again</a>.</p>
+      <h4>What changed</h4>
+      <ul><li>A timer in ${tok('store.ts')} checks every 15 s.</li><li>A session with no events for <strong>90 s</strong> is marked stale.</li><li>Tests cover a session that goes quiet and one that comes back.</li></ul>
+      <div class="pre-wrap"><pre>pnpm --filter lobby test -- glance
+✓ 16 passed (412 ms)</pre><button class="copy" title="Copy" aria-label="Copy">${icon('copy')}</button></div>
+      <div class="quote">Sessions started outside Lobby are still view-only (ADR 0015).</div>
+      <hr>
+      <p>Next: show stale sessions greyed out in the glance.</p></div>`, 'block') },
+  { id: 'data-table', label: 'Data table', desc: 'A table you can search, filter, select from and page through.',
+    props: [],
+    demo: () => sec('Sessions', `<div class="x-dtable" data-c="data-table" data-uses="table checkbox pagination input toggle pill">
+      <div class="dt-bar"><label class="c-input-wrap" style="width:240px">${icon('search')}<input class="c-input" placeholder="Search sessions"></label><span class="grow"></span><div class="c-toggles"><button class="c-toggle on">All</button><button class="c-toggle">Waiting</button><button class="c-toggle">Running</button></div></div>
+      <div class="frame"><table class="c-table"><thead><tr><th class="w">${chk(false)}</th><th class="sort">Repo${icon('chevronDown')}</th><th>Harness</th><th>State</th><th style="text-align:right">Last event</th></tr></thead>
+      <tbody>${SESSIONS.map(([repo, h, s, l, t], i) => `<tr class="${i === 1 ? 'on' : ''}"><td class="w">${chk(i === 1)}</td><td><b>${repo}</b></td><td class="muted">${h}</td><td>${pill(s, l)}</td><td class="muted" style="text-align:right">${t}</td></tr>`).join('')}</tbody></table></div>
+      <div class="foot"><span>1 of 5 selected</span><nav class="c-pages"><button aria-label="Previous page">${icon('chevronLeft')}</button><button class="on">1</button><button>2</button><button aria-label="Next page">${icon('chevron')}</button></nav></div></div>`, 'block') },
+  { id: 'item-list', label: 'Item list', desc: 'Items grouped under headers, as in a picker or a sidebar.',
+    props: [['gap', 'Gap', 'space', '2']],
+    demo: () => {
+      return sec('Picker', `<div class="items" data-c="item-list" style="gap:var(--lobby-item-list-gap)">${sh('Recent folders')}${it('folder', 'lobby', '~/Projects/lobby', 'on')}${it('folder', 'relay', '~/Projects/relay')}${sh('Microapps')}${it('mic', 'Meeting', 'Live notes and actions')}${it('pen', 'Sketch', 'Draw with your agent')}</div>`);
+    } },
+];
+
+const ALL = [...COMPONENTS.map(d => ({ ...d, kind: 'component' })), ...COMPOSED.map(d => ({ ...d, kind: 'composed' }))];
+const DEF = Object.fromEntries(ALL.map(d => [d.id, d]));
+const PAGES = Object.fromEntries(VALUE_PAGES.map(p => [p.id, p]));
+
+// Which components each composed piece is built from, read from its own markup.
+const BUILT_FROM = {};
+for (const d of ALL) {
+  const html = d.demo();
+  const ids = new Set();
+  for (const m of html.matchAll(/data-(?:c|uses)="([^"]+)"/g)) m[1].split(' ').forEach(x => ids.add(x));
+  ids.delete(d.id);
+  BUILT_FROM[d.id] = [...ids].filter(x => DEF[x]);
+}
+const USED_IN = {};
+for (const [id, list] of Object.entries(BUILT_FROM)) for (const x of list) (USED_IN[x] ||= []).push(id);
+
+/* ════════════════ State ════════════════ */
+let T = null, saved = '', loadError = '';
+const undoStack = [], redoStack = [];
+let page = store.get('ds.page') || 'button';
+let inspected = page;
+let theme = store.get('ds.theme') === 'light' ? 'light' : 'dark';
+let hoverName = '';
+
+const isRef = (g, v) => typeof v === 'string' && v.startsWith(g + '.');
+const stepOf = v => v.slice(v.indexOf('.') + 1);
+function propValue(id, key) {
+  const p = DEF[id].props.find(p => p[0] === key);
+  const v = T.components?.[id]?.[key];
+  if (v !== undefined) return v;
+  return p[2] === 'px' ? p[3] : `${p[2]}.${p[3]}`;
+}
+const num = v => (v && typeof v === 'object' ? v.size : v);
+function resolve(g, v) {
+  if (!isRef(g, v)) return v;
+  const s = stepOf(v);
+  return THEMED.has(g) ? T[g][theme][s] : num(T[g][s]);
+}
+function normalize() {
+  // Colors added after a tokens.json was written (the selected tab, white 8% on dark)
+  T.color.dark.tab ??= 'rgba(255,255,255,0.08)';
+  T.color.light.tab ??= '#ffffff';
+  // From the IDE's conversation: your words' bubble (white 8%) and the message box (white 10%). Light: a 5% grey
+  // bubble, and a white box on its border, as the web design system's chat input
+  T.color.dark.bubble ??= 'rgba(255,255,255,0.08)';
+  T.color.light.bubble ??= 'rgba(0,0,0,0.05)';
+  T.color.dark.field ??= 'rgba(255,255,255,0.10)';
+  T.color.light.field ??= '#ffffff';
+  sanitize();
+  T.components ||= {};
+  // A piece rebuilt from scratch (rev) drops the settings saved for its old version
+  for (const d of ALL) if (d.rev && T.components[d.id] && T.components[d.id]._rev !== d.rev) T.components[d.id] = { _rev: d.rev };
+  // A step a setting points at but the scale lacks (an older tokens.json): add it, named by its value.
+  for (const d of ALL) for (const [k, , g, def] of d.props) {
+    if (!VALUE_NAMED.has(g)) continue;
+    const v = T.components[d.id]?.[k] ?? `${g}.${def}`;
+    const step = isRef(g, v) && stepOf(v);
+    if (step && /^\d+$/.test(step) && T[g][step] === undefined) T[g][step] = g === 'fontSize' ? textStep(Number(step)) : Number(step);
+  }
+  for (const d of ALL) {
+    const was = T.components[d.id] || {}, now = {};
+    for (const [k, , g, def] of d.props) {
+      let v = was[k] ?? (g === 'px' ? def : `${g}.${def}`);
+      // a setting pointing at a step that no longer exists goes back to its default
+      if (isRef(g, v) && (THEMED.has(g) ? T[g].dark : T[g])[stepOf(v)] === undefined) v = `${g}.${def}`;
+      now[k] = v;
+    }
+    if (d.rev) now._rev = d.rev;
+    T.components[d.id] = now;   // (settings that no longer exist are dropped)
+  }
+}
+// What comes from tokens.json is data: keys must be plain names, numbers numbers, and no value may close a CSS rule
+// or open markup (a tokens.json from a pull request could otherwise run script in this page, which can write files).
+const NAME = /^[\w-]+$/;
+const cssSafe = v => String(v).replace(/[{};<>]/g, '');
+function sanitize() {
+  const keep = (o, f) => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => NAME.test(k) && f(v)));
+  for (const g of ['space', 'size', 'radius', 'fontWeight', 'border']) T[g] = keep(T[g], v => Number.isFinite(v));
+  T.fontSize = keep(T.fontSize, v => v && [v.size, v.leading, v.tracking].every(Number.isFinite));
+  T.fontFamily = keep(T.fontFamily, v => typeof v === 'string');
+  for (const g of ['color', 'shadow']) for (const t of ['dark', 'light']) { T[g] ||= {}; T[g][t] = keep(T[g][t], v => typeof v === 'string'); }
+}
+const textStep = n => ({ size: n, leading: Math.round(n * 1.4 / 2) * 2, tracking: 0 });
+function setPath(path, value) {
+  const keys = path.split('.');
+  let o = T;
+  for (const k of keys.slice(0, -1)) o = o[k] ||= {};
+  o[keys.at(-1)] = value;
+}
+function getPath(path) { return path.split('.').reduce((o, k) => o?.[k], T); }
+
+function offScale() {
+  const out = [];
+  for (const d of ALL) for (const [k, label, g] of d.props) {
+    if (g !== 'px' && !isRef(g, propValue(d.id, k))) out.push({ id: d.id, label: `${d.label} · ${label}` });
+  }
+  return out;
+}
+// How often the page's own stylesheet and markup name a step directly (not through a component setting).
+const SOURCE = [...document.querySelectorAll('style:not(#tokens), script')].map(e => e.textContent).join('\n');
+const SOURCE_USES = new Map();
+for (const [name] of SOURCE.matchAll(/--lobby-[\w-]+/g)) SOURCE_USES.set(name, (SOURCE_USES.get(name) || 0) + 1);
+const styleUses = (g, k) => SOURCE_USES.get(cssVar(g, k)) || 0;
+function addStep(g) {
+  const el = document.querySelector(`[data-add-in="${g}"]`);
+  const v = Number(el?.value);
+  if (!el || el.value === '' || !Number.isInteger(v) || v < 0) { el?.select(); return; }
+  if (T[g][String(v)] !== undefined) { el.select(); return; }
+  commit(() => { T[g][String(v)] = g === 'fontSize' ? textStep(v) : v; });
+  renderInspector();
+  document.querySelector(`[data-add-in="${g}"]`)?.focus();
+}
+function usage() {
+  const u = {};
+  for (const d of ALL) for (const [k, label, g] of d.props) {
+    const v = propValue(d.id, k);
+    if (isRef(g, v)) (u[v] ||= []).push({ id: d.id, label: `${d.label} · ${label}` });
+  }
+  return u;
+}
+
+/* ════════════════ CSS from tokens ════════════════ */
+function cssValue(g, v) {
+  if (isRef(g, v)) return `var(${cssVar(g, stepOf(v))})`;
+  return typeof v === 'number' ? `${v}${UNIT[g] ?? ''}` : v;
+}
+function buildCSS() {
+  const base = [];
+  for (const g of ['space', 'size', 'radius', 'fontWeight', 'border'])
+    for (const [k, v] of Object.entries(T[g])) base.push(`  ${cssVar(g, k)}: ${cssSafe(v)}${UNIT[g]};`);
+  for (const [k, v] of Object.entries(T.fontSize))
+    base.push(`  --lobby-text-${k}: ${cssSafe(v.size)}px;`, `  --lobby-leading-${k}: ${cssSafe(v.leading)}px;`, `  --lobby-tracking-${k}: ${cssSafe(v.tracking)}em;`);
+  for (const [k, v] of Object.entries(T.fontFamily)) base.push(`  --lobby-font-${k}: ${cssSafe(v)};`);
+  base.push('  --lobby-icon-nudge: 0.1em; /* lowercase middle sits this far below the line box middle (Space Grotesk) */');
+  const comp = [];
+  for (const d of ALL) for (const [k, , g] of d.props) {
+    const name = `--lobby-${d.id}-${kebab(k)}`, v = propValue(d.id, k);
+    comp.push(`  ${name}: ${cssSafe(cssValue(g, v))};`);
+    if (g === 'fontSize') {   // a text size brings its line height and letter-spacing along
+      const ref = isRef(g, v);
+      comp.push(`  ${name}-leading: ${ref ? `var(--lobby-leading-${stepOf(v)})` : 'normal'};`, `  ${name}-tracking: ${ref ? `var(--lobby-tracking-${stepOf(v)})` : '0em'};`);
+    }
+  }
+  const themed = t => [
+    `  color-scheme: ${t};`,
+    ...Object.entries(T.color[t]).map(([k, v]) => `  --lobby-color-${k}: ${cssSafe(v)};`),
+    ...Object.entries(T.shadow[t]).map(([k, v]) => `  --lobby-shadow-${k}: ${cssSafe(v)};`),
+  ].join('\n');
+  return `/* Generated from tokens.json by design/system.html. Don't edit by hand. */
+/* Override any --lobby-* variable in your own stylesheet to change it. */
+
+:root {
+${base.join('\n')}
+}
+
+:root, [data-theme="dark"] {
+${themed('dark')}
+}
+
+[data-theme="light"] {
+${themed('light')}
+}
+
+/* Component values point at the values above. Declared on themed roots so they follow the theme. */
+:root, [data-theme] {
+${comp.join('\n')}
+}
+`;
+}
+
+/* ════════════════ Rendering ════════════════ */
+const side = $('#side'), canvas = $('#canvas'), inspector = $('#inspector'), statusEl = $('#status');
+let filter = '';
+
+// A row that goes somewhere: reachable and pressable from the keyboard (Enter or Space, below)
+const goRow = (id, inner, cls = '') => lrow(inner, cls).replace('data-c="list-row"', `data-go="${id}" role="button" tabindex="0"`);
+function renderSide() {
+  if (!$('#sideList')) {
+    side.innerHTML = `<div class="side-filter"><label class="c-input-wrap">${icon('search')}<input class="c-input" id="sideFilter" placeholder="Filter" aria-label="Filter the list"></label></div><div id="sideList"></div>`;
+    $('#sideFilter').oninput = e => { filter = e.target.value; renderSide(); };
+  }
+  const f = filter.toLowerCase();
+  const item = (id, label) => label.toLowerCase().includes(f) ? goRow(id, `<span class="grow">${esc(label)}</span>`, page === id ? 'on' : '') : '';
+  const group = (title, rows) => rows ? sh(title) + rows : '';
+  $('#sideList').innerHTML = group('Values', VALUE_PAGES.map(p => item(p.id, p.label)).join(''))
+    + group(`Components · ${COMPONENTS.length}`, COMPONENTS.map(d => item(d.id, d.label)).join(''))
+    + group(`Composed · ${COMPOSED.length}`, COMPOSED.map(d => item(d.id, d.label)).join(''));
+}
+
+function chipsFor(list) {
+  return list?.length ? `<div class="chips">${list.map(x => `<span class="chip" data-go="${x.id}" role="button" tabindex="0">${esc(x.label)}</span>`).join('')}</div>` : '<span class="none">Not used yet</span>';
+}
+
+function renderCanvas() {
+  if (loadError) {
+    canvas.innerHTML = `<div class="empty"><h1>Couldn't load tokens.json</h1><p class="lead">This page reads and saves <span class="mono">design/tokens.json</span>, so it needs its small local server.</p><pre class="c-code">node design/serve.mjs\n<span class="m"># then open http://localhost:4310</span></pre></div>`;
+    return;
+  }
+  if (PAGES[page]) { canvas.innerHTML = backBar() + renderValuePage(PAGES[page]); return; }
+  const d = DEF[page];
+  canvas.innerHTML = backBar() + `<h1>${esc(d.label)}</h1><p class="lead">${esc(d.desc)} <span class="faint">With Edit on (E), click any part to inspect it.</span></p>${d.demo()}`;
+  markInspected();
+}
+
+// Back: the page you were on before the last jump. Always shown, so the page never shifts; disabled with nowhere to go.
+function backBar() {
+  const prev = backStack.at(-1);
+  const name = prev && (DEF[prev]?.label || PAGES[prev]?.label);
+  return `<div class="backbar"><button class="c-btn ghost" data-back ${prev ? '' : 'disabled'} title="Back (⌘[)">${icon('chevronLeft')}${prev ? `Back to ${esc(name)}` : 'Back'}</button></div>`;
+}
+
+function markInspected() {
+  $$('.sel', canvas).forEach(el => el.classList.remove('sel'));
+  if (inspected === page) return;
+  $$(`[data-c="${inspected}"]`, canvas).forEach(el => el.classList.add('sel'));
+}
+
+function renderValuePage(p) {
+  const u = usage();
+  let html = `<h1>${esc(p.label)}</h1><p class="lead">${esc(p.lead)} <span class="faint">Add or remove steps in the panel on the right.</span></p>`;
+  for (const g of p.groups) {
+    if (g === 'color') {
+      for (const [title, names] of COLOR_GROUPS) {
+        html += sec(title, `<div class="swatches" style="width:100%">${names.map(n => {
+          const v = T.color[theme][n];
+          const used = (u[`color.${n}`] || []).length;
+          return `<div class="swatch"><div class="chipc" style="background:var(--lobby-color-${esc(n)})"></div><div class="meta"><div class="n">${esc(n)}</div><div class="v">${esc(v)}${used ? ` · ${used} uses` : ''}</div></div></div>`;
+        }).join('')}</div>`, 'block');
+      }
+      continue;
+    }
+    if (g === 'fontFamily') {
+      html += sec('Font family', Object.entries(T.fontFamily).map(([k]) => cell(esc(k), `<div style="font-family:var(--lobby-font-${esc(k)});font-size:var(--lobby-text-16);line-height:var(--lobby-leading-16);letter-spacing:var(--lobby-tracking-16)">Sessions that need you</div>`)).join(''));
+      continue;
+    }
+    const rows = Object.entries(THEMED.has(g) ? T[g][theme] : T[g]).map(([k, v]) => {
+      const ref = `${g}.${k}`;
+      let viz = '';
+      const varName = `var(${cssVar(g, k)})`;
+      if (g === 'space') viz = `<div class="bar" style="width:${Math.min(v * 5, 220)}px"></div>`;
+      if (g === 'size') viz = `<div class="box" style="width:${varName};height:${varName};border-radius:3px"></div>`;
+      if (g === 'radius') viz = `<div class="box" style="width:56px;height:36px;border-radius:${varName}"></div>`;
+      if (g === 'fontSize') viz = `<div style="font-size:${varName};line-height:var(--lobby-leading-${k});letter-spacing:var(--lobby-tracking-${k});white-space:nowrap;box-shadow:inset 0 -1px 0 var(--lobby-color-border),inset 0 1px 0 var(--lobby-color-border);display:inline-block">3 sessions need you</div>`;
+      if (g === 'fontWeight') viz = `<div style="font-weight:${varName};font-size:var(--lobby-text-14);line-height:var(--lobby-leading-14);letter-spacing:var(--lobby-tracking-14)">3 sessions need you</div>`;
+      if (g === 'border') viz = `<div style="width:56px;height:28px;border:${varName} solid var(--lobby-color-text-muted);border-radius:4px"></div>`;
+      if (g === 'shadow') viz = `<div class="box" style="width:96px;height:44px;border-radius:6px;box-shadow:${varName};border-color:var(--lobby-color-border)"></div>`;
+      const shown = g === 'fontSize' ? `/${v.leading} · ${v.tracking}em` : g === 'shadow' || (VALUE_NAMED.has(g) && k === String(v)) ? '' : `${v}${UNIT[g] ?? ''}`;
+      return `<div class="vrow"><span class="name">${esc(tokenName(g, k))}</span><span class="val">${esc(shown)}</span><div>${viz}</div>${chipsFor(u[ref])}</div>`;
+    }).join('');
+    html += `<div class="spec"><div class="spec-h">${GROUP_LABEL[g]}</div><div class="vtable">${rows}</div></div>`;
+  }
+  return html;
+}
+
+function optionList(g, current) {
+  const src = THEMED.has(g) ? T[g][theme] : T[g];
+  const opts = Object.entries(src).map(([k, v]) => {
+    const val = `${g}.${k}`;
+    const label = THEMED.has(g) ? k : VALUE_NAMED.has(g) && k === String(num(v)) ? tokenName(g, k) : `${tokenName(g, k)} · ${num(v)}${UNIT[g]}`;
+    return `<option value="${esc(val)}" ${current === val ? 'selected' : ''}>${esc(label)}</option>`;
+  });
+  opts.push(`<option value="__custom" ${isRef(g, current) ? '' : 'selected'}>Custom…</option>`);
+  return opts.join('');
+}
+
+function propControl(id, [key, label, g]) {
+  const v = propValue(id, key);
+  const path = `components.${id}.${key}`, name = `aria-label="${esc(label)}"`;
+  const custom = g !== 'px' && !isRef(g, v);
+  let ctl;
+  if (g === 'px') {
+    ctl = `<input class="c-input num" type="number" ${name} data-path="${path}" data-kind="num" value="${esc(v)}"><span class="faint">px</span>`;
+  } else {
+    // colors and shadows are text when custom; everything else a number
+    const text = THEMED.has(g);
+    ctl = (g === 'color' ? `<span class="sw" style="background:${custom ? esc(v) : `var(--lobby-color-${esc(stepOf(v))})`}"></span>` : '')
+      + `<select class="c-select" ${name} data-path="${path}" data-group="${g}">${optionList(g, v)}</select>`
+      + (!custom ? '' : text ? `<input class="c-input num" aria-label="${esc(label)}, custom" data-path="${path}" data-kind="text" value="${esc(v)}">`
+        : `<input class="c-input num" type="number" step="1" aria-label="${esc(label)}, custom" data-path="${path}" data-kind="num" value="${esc(v)}">`);
+  }
+  const warn = custom ? `<span class="off" title="Not on the ${GROUP_LABEL[g]} scale">off scale</span>` : '';
+  return `<div class="ins-row"><label title="--lobby-${id}-${kebab(key)}">${esc(label)}</label><div class="ctl">${ctl}${warn}</div></div>`;
+}
+
+function renderInspector() {
+  if (loadError) { inspector.innerHTML = ''; return; }
+  if (PAGES[inspected]) { inspector.innerHTML = renderValueInspector(PAGES[inspected]); return; }
+  const d = DEF[inspected];
+  const crumb = inspected !== page && DEF[page]
+    ? `<div class="crumb"><a data-inspect="${page}" role="button" tabindex="0">${esc(DEF[page].label)}</a> › ${esc(d.label)}</div>`
+    : `<div class="crumb">${d.kind === 'component' ? 'Component' : 'Composed piece'}</div>`;
+  let html = `<div class="ins-head">${crumb}<h2>${esc(d.label)}</h2><div class="var">--lobby-${d.id}-*</div></div>`;
+  const cats = {};
+  for (const p of d.props) (cats[CATEGORY[p[2]]] ||= []).push(p);
+  for (const [cat, props] of Object.entries(cats)) html += `<div class="ins-sec">${sh(cat)}${props.map(p => propControl(d.id, p)).join('')}</div>`;
+  const built = BUILT_FROM[d.id] || [], used = USED_IN[d.id] || [];
+  if (built.length) html += `<div class="ins-sec">${sh('Built from')}${chipsFor(built.map(id => ({ id, label: DEF[id].label })))}</div>`;
+  if (used.length) html += `<div class="ins-sec">${sh('Used in')}${chipsFor(used.map(id => ({ id, label: DEF[id].label })))}</div>`;
+  html += `<div class="ins-foot">${btn('Reset to defaults', 'ghost', `id="resetComp"`)}</div>`;
+  inspector.innerHTML = html;
+}
+
+function renderValueInspector(p) {
+  const named = p.groups.some(g => VALUE_NAMED.has(g));
+  let html = `<div class="ins-head"><div class="crumb">Values</div><h2>${esc(p.label)}</h2><div class="var">${named ? 'Names are values. Add a step, or remove one nothing uses.' : 'Changes reach every component using them'}</div></div>`;
+  for (const g of p.groups) {
+    let rows = '';
+    if (g === 'color') {
+      rows = `<div class="ins-colhead"><span></span><span>Dark</span><span>Light</span></div>`;
+      for (const n of Object.keys(T.color.dark)) {
+        const c = t => { const v = T.color[t][n] ?? ''; const hex = /^#[0-9a-f]{6}$/i.test(v); return `<div class="ctl"><span class="sw" style="background:${esc(v)}">${hex ? `<input type="color" aria-label="${esc(n)}, ${t}, picker" data-path="color.${t}.${esc(n)}" data-kind="color" value="${esc(v)}">` : ''}</span><input class="c-input" aria-label="${esc(n)}, ${t}" data-path="color.${t}.${esc(n)}" data-kind="text" value="${esc(v)}"></div>`; };
+        rows += `<div class="ins-row color"><label class="mono" title="--lobby-color-${esc(n)}">${esc(n)}</label>${c('dark')}${c('light')}</div>`;
+      }
+    } else if (g === 'shadow') {
+      for (const n of Object.keys(T.shadow.dark)) for (const t of ['dark', 'light'])
+        rows += `<div class="ins-row"><label class="mono">${esc(n)} · ${t}</label><div class="ctl"><input class="c-input" aria-label="Shadow ${esc(n)}, ${t}" data-path="shadow.${t}.${esc(n)}" data-kind="text" value="${esc(T.shadow[t][n] ?? '')}"></div></div>`;
+    } else if (g === 'fontFamily') {
+      for (const [k, v] of Object.entries(T.fontFamily))
+        rows += `<div class="ins-row stack"><label class="mono">${esc(k)}</label><div class="ctl"><input class="c-input" aria-label="Font family ${esc(k)}" data-path="fontFamily.${esc(k)}" data-kind="text" value="${esc(v)}"></div></div>`;
+    } else if (VALUE_NAMED.has(g)) {
+      const u = usage();
+      if (g === 'fontSize') rows += `<div class="ins-colhead text"><span></span><span>Leading</span><span>Tracking</span><span></span></div>`;
+      for (const [k, v] of Object.entries(T[g])) {
+        const n = (u[`${g}.${k}`] || []).length + styleUses(g, k);
+        const shown = k === String(num(v)) ? '' : ` · ${num(v)}${UNIT[g]}`;
+        const tn = esc(tokenName(g, k));
+        const pairs = g === 'fontSize' ? `<input class="c-input pair" type="number" step="1" title="Line height (px)" aria-label="${tn} line height" data-path="fontSize.${esc(k)}.leading" data-kind="num" value="${esc(v.leading)}"><input class="c-input pair" type="number" step="0.001" title="Letter-spacing (em)" aria-label="${tn} letter-spacing" data-path="fontSize.${esc(k)}.tracking" data-kind="num" value="${esc(v.tracking)}">` : '';
+        rows += `<div class="ins-row step"><label class="mono" title="${esc(cssVar(g, k))}">${tn}${esc(shown)}</label><div class="ctl">${pairs}<span class="uses">${n ? `${n} use${n > 1 ? 's' : ''}` : 'unused'}</span>${n ? '' : `<button class="c-ibtn" data-remove="${g}.${esc(k)}" title="Remove ${tn}" aria-label="Remove ${tn}">${icon('x')}</button>`}</div></div>`;
+      }
+      rows += `<div class="ins-row step"><label class="faint">Add a step</label><div class="ctl"><input class="c-input num" type="number" min="0" step="1" aria-label="New ${esc(GROUP_LABEL[g])} step" placeholder="${UNIT[g] || 'value'}" data-add-in="${g}">${btn('Add', '', `data-add="${g}"`)}</div></div>`;
+    }
+    html += `<div class="ins-sec">${sh(GROUP_LABEL[g])}${rows}</div>`;
+  }
+  return html;
+}
+
+function renderStatus() {
+  const dirty = T && JSON.stringify(T) !== saved;
+  const off = T ? offScale() : [];
+  statusEl.innerHTML = loadError ? `<span class="item warn">tokens.json not loaded</span>` : `
+    <span class="item ${dirty ? 'dirty' : 'ok'}">${dirty ? '● Unsaved changes' : '✓ Saved'}</span>
+    <span class="item mono">design/tokens.json</span>
+    ${saveError ? `<span class="item warn">Save failed (${esc(saveError)}). Is node design/serve.mjs running?</span>` : ''}
+    ${off.length ? `<span class="item warn" id="offscale" role="button" tabindex="0" title="${esc(off.map(o => o.label).join('\n'))}">⚠ ${off.length} off scale</span>` : ''}
+    <span class="spacer"></span>
+    <span class="item" id="hoverName">${hoverName ? `◎ ${esc(hoverName)}` : ''}</span>
+    <span class="item">${COMPONENTS.length} components · ${COMPOSED.length} composed</span>
+    <span class="item">⌘K jump</span>`;
+  $('#save').disabled = !dirty;
+  $('#undo').disabled = !undoStack.length;
+  $('#redo').disabled = !redoStack.length;
+}
+
+function applyTheme() {
+  document.documentElement.dataset.theme = theme;
+  $$('#theme span').forEach(s => { s.classList.toggle('on', s.dataset.t === theme); s.setAttribute('aria-checked', s.dataset.t === theme); });
+}
+function showHover(name) { hoverName = name; const el = $('#hoverName'); if (el) el.textContent = name ? `◎ ${name}` : ''; }
+
+function refreshStyles() { $('#tokens').textContent = buildCSS(); }
+function renderAll() { applyTheme(); refreshStyles(); renderSide(); renderCanvas(); renderInspector(); renderStatus(); }
+
+/* ════════════════ Navigation and inspecting ════════════════ */
+const backStack = [];
+function go(id, isBack = false) {
+  if (!DEF[id] && !PAGES[id]) return;
+  if (id === page && inspected === page) return;
+  if (!isBack && id !== page) { backStack.push(page); if (backStack.length > 50) backStack.shift(); }
+  page = inspected = id;
+  store.set('ds.page', id);
+  hoverEl = null; showHover('');
+  renderSide(); renderCanvas(); renderInspector();
+  canvas.scrollTop = 0;
+}
+function back() { const id = backStack.pop(); if (id) go(id, true); }
+function inspect(id) { inspected = id; renderInspector(); markInspected(); }
+
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-back]')) { back(); return; }
+  const goEl = e.target.closest('[data-go]');
+  if (goEl) { e.preventDefault(); go(goEl.dataset.go); closeJump(); return; }
+  const insp = e.target.closest('[data-inspect]');
+  if (insp) { inspect(insp.dataset.inspect); return; }
+  const add = e.target.closest('[data-add]');
+  if (add) { addStep(add.dataset.add); return; }
+  const rm = e.target.closest('[data-remove]');
+  if (rm) { const r = rm.dataset.remove, i = r.indexOf('.'); commit(() => { delete T[r.slice(0, i)][r.slice(i + 1)]; }); renderInspector(); return; }
+  if (e.target.closest('#offscale')) { const o = offScale()[0]; if (o) go(o.id); return; }
+  if (e.target.closest('#resetComp')) { commit(() => { delete T.components[inspected]; normalize(); }); renderInspector(); return; }
+  const th = e.target.closest('#theme span');
+  if (th) { theme = th.dataset.t; store.set('ds.theme', theme); applyTheme(); if (PAGES[page]) renderCanvas(); renderInspector(); return; }
+  if (canvas.contains(e.target)) {
+    if (editing) {
+      const el = e.target.closest('[data-c]');
+      if (el) { e.preventDefault(); inspect(el.dataset.c); }
+    } else play(e.target);
+  }
+});
+
+// Edit off: the parts respond as they would in the app.
+function play(t) {
+  const sw = t.closest('.c-switch:not(.is-disabled)') || t.closest('.x-set')?.querySelector('.c-switch:not(.is-disabled)');
+  if (sw) { sw.classList.toggle('on'); return; }
+  const ck = t.closest('.c-check') || t.closest('.check-line')?.querySelector('.c-check');
+  if (ck) { ck.classList.toggle('on'); return; }
+  const radio = t.closest('.choice, .c-radio');
+  if (radio) { const r = radio.classList.contains('c-radio') ? radio : radio.querySelector('.c-radio'); const g = r.closest('.choices'); (g ? [...g.querySelectorAll('.c-radio')] : [r]).forEach(x => x.classList.toggle('on', x === r)); return; }
+  const fold = t.closest('.x-fold');
+  if (fold) { fold.classList.toggle('open'); return; }
+  const q = t.closest('.c-acc .q');
+  if (q) { q.parentElement.classList.toggle('open'); return; }
+  const tg = t.closest('.c-toggle');
+  if (tg) { const g = tg.closest('.c-toggles'); g ? [...g.children].forEach(c => c.classList.toggle('on', c === tg)) : tg.classList.toggle('on'); return; }
+  const pg = t.closest('.c-pages>button');
+  if (pg && /^\d+$/.test(pg.textContent.trim())) { [...pg.parentElement.children].forEach(c => c.classList.toggle('on', c === pg)); return; }
+  const pick = t.closest('.c-seg>span, .c-tab, .c-row, .c-menu .mi, .x-src, .x-chip, .c-item');
+  if (pick && !t.closest('.x')) { [...pick.parentElement.children].forEach(c => c.classList.toggle('on', c === pick)); return; }
+}
+
+let editing = store.get('ds.edit') === '1';
+function setEditing(on) {
+  editing = on;
+  store.set('ds.edit', on ? '1' : '0');
+  document.documentElement.classList.toggle('editing', on);
+  $('#editSw').classList.toggle('on', on);
+  $('.edit-toggle').setAttribute('aria-checked', on);
+  if (!on) { hoverEl?.classList.remove('hl'); hoverEl = null; showHover(''); }
+}
+$('.edit-toggle').addEventListener('click', e => { e.preventDefault(); setEditing(!editing); });
+
+let hoverEl = null;
+canvas.addEventListener('mouseover', e => {
+  if (!editing) return;
+  const el = e.target.closest('[data-c]');
+  if (el === hoverEl) return;
+  hoverEl?.classList.remove('hl');
+  hoverEl = el;
+  el?.classList.add('hl');
+  showHover(el ? DEF[el.dataset.c]?.label || '' : '');
+});
+canvas.addEventListener('mouseleave', () => { hoverEl?.classList.remove('hl'); hoverEl = null; showHover(''); });
+
+/* ════════════════ Editing, undo, save ════════════════ */
+let editStart = null;
+function commit(fn) {
+  const before = JSON.stringify(T);
+  fn();
+  if (JSON.stringify(T) !== before) { undoStack.push(before); redoStack.length = 0; }
+  afterEdit();
+}
+let canvasFrame = 0;
+function afterEdit() {
+  refreshStyles();
+  if (PAGES[page]) { cancelAnimationFrame(canvasFrame); canvasFrame = requestAnimationFrame(renderCanvas); }
+  renderStatus();
+}
+
+inspector.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.addIn) addStep(e.target.dataset.addIn); });
+inspector.addEventListener('focusin', e => { if (e.target.dataset.path) editStart = JSON.stringify(T); });
+inspector.addEventListener('input', e => {
+  const el = e.target, path = el.dataset.path;
+  if (!path) return;
+  if (el.tagName === 'SELECT') return;
+  let v = el.value;
+  if (el.dataset.kind === 'num') { if (v === '' || isNaN(+v)) return; v = +v; }
+  setPath(path, v);
+  if (el.dataset.kind === 'color') { const t = el.closest('.ctl').querySelector('[data-kind="text"]'); t.value = v; el.parentElement.style.background = v; }
+  const sw = el.dataset.kind === 'text' && el.closest('.ctl')?.querySelector('.sw');
+  if (sw) { sw.style.background = v; const pick = sw.querySelector('input'); if (pick && /^#[0-9a-f]{6}$/i.test(v)) pick.value = v; }
+  afterEdit();
+});
+inspector.addEventListener('change', e => {
+  const el = e.target, path = el.dataset.path;
+  if (!path) return;
+  if (el.tagName === 'SELECT') {
+    const before = JSON.stringify(T);
+    const g = el.dataset.group;
+    if (el.value === '__custom') {
+      const cur = getPath(path);
+      setPath(path, isRef(g, cur) ? resolve(g, cur) : cur);
+    } else setPath(path, el.value);
+    undoStack.push(before); redoStack.length = 0;
+    afterEdit(); renderInspector();
+    return;
+  }
+  if (editStart && editStart !== JSON.stringify(T)) { undoStack.push(editStart); redoStack.length = 0; }
+  editStart = JSON.stringify(T);
+  renderStatus();
+});
+
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(JSON.stringify(T)); T = JSON.parse(undoStack.pop());
+  refreshStyles(); renderCanvas(); renderInspector(); renderStatus();
+}
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(JSON.stringify(T)); T = JSON.parse(redoStack.pop());
+  refreshStyles(); renderCanvas(); renderInspector(); renderStatus();
+}
+
+let saving = false, saveError = '';
+async function save() {
+  if (!T || saving) return;
+  saving = true;
+  // what's written is what was there when Save was pressed; an edit made meanwhile stays unsaved
+  const snap = JSON.stringify(T), json = JSON.stringify(T, null, 2) + '\n', css = buildCSS();
+  try {
+    const a = await fetch('tokens.json', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: json });
+    if (!a.ok) throw new Error(`tokens.json ${a.status}`);
+    const b = await fetch('tokens.css', { method: 'PUT', headers: { 'content-type': 'text/css' }, body: css });
+    if (!b.ok) throw new Error(`tokens.css ${b.status}`);
+    saved = snap; saveError = '';
+  } catch (err) {
+    saveError = err.message;
+  } finally {
+    saving = false;
+    renderStatus();
+  }
+}
+$('#save').onclick = save;
+$('#undo').onclick = undo;
+$('#redo').onclick = redo;
+window.addEventListener('mouseup', e => { if (e.button === 3) { e.preventDefault(); back(); } });
+window.addEventListener('beforeunload', e => { if (T && JSON.stringify(T) !== saved) e.preventDefault(); });
+
+/* ════════════════ ⌘K jump ════════════════ */
+const jump = $('#jump'), jumpIn = $('#jumpIn'), jumpList = $('#jumpList');
+let jumpIdx = 0, jumpItems = [];
+function renderJump() {
+  const f = jumpIn.value.toLowerCase();
+  const all = [...VALUE_PAGES.map(p => ({ id: p.id, label: p.label, kind: 'Value' })), ...ALL.map(d => ({ id: d.id, label: d.label, kind: d.kind === 'component' ? 'Component' : 'Composed' }))];
+  jumpItems = all.filter(x => x.label.toLowerCase().includes(f));
+  jumpIdx = Math.min(jumpIdx, Math.max(0, jumpItems.length - 1));
+  jumpList.innerHTML = jumpItems.map((x, i) => goRow(x.id, `<span class="grow">${esc(x.label)}</span><span class="trail">${x.kind}</span>`, i === jumpIdx ? 'on' : '')).join('') || '<div class="faint" style="padding:8px">No match</div>';
+  jumpList.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+}
+let jumpFrom = null;
+function openJump() { jumpFrom = document.activeElement; jump.classList.add('open'); jumpIn.value = ''; jumpIdx = 0; renderJump(); jumpIn.focus(); }
+function closeJump() { if (!jump.classList.contains('open')) return; jump.classList.remove('open'); if (jumpFrom?.isConnected) jumpFrom.focus(); jumpFrom = null; }
+jumpIn.addEventListener('input', () => { jumpIdx = 0; renderJump(); });
+jumpIn.addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown') { jumpIdx = Math.min(jumpIdx + 1, jumpItems.length - 1); renderJump(); e.preventDefault(); }
+  if (e.key === 'ArrowUp') { jumpIdx = Math.max(jumpIdx - 1, 0); renderJump(); e.preventDefault(); }
+  if (e.key === 'Enter' && jumpItems[jumpIdx]) { go(jumpItems[jumpIdx].id); closeJump(); }
+});
+jump.addEventListener('mousedown', e => { if (e.target === jump) closeJump(); });
+
+document.addEventListener('keydown', e => {
+  const mod = e.metaKey || e.ctrlKey;
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || !!document.activeElement?.isContentEditable;
+  if ((e.key === 'Enter' || e.key === ' ') && !typing && e.target.matches?.('[role="button"]:not(button), [role="switch"], [role="radio"]')) { e.preventDefault(); e.target.click(); return; }
+  if (e.key === 'Escape' && jump.classList.contains('open')) { closeJump(); return; }
+  if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
+  if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); openJump(); return; }
+  if (mod && e.key === '[' && !typing) { e.preventDefault(); back(); return; }
+  if (!mod && !typing && e.key.toLowerCase() === 'e') { setEditing(!editing); return; }
+  if (mod && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+});
+
+/* ════════════════ Start ════════════════ */
+(async () => {
+  try {
+    const r = await fetch('tokens.json', { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    const text = await r.text();
+    T = JSON.parse(text);
+    saved = JSON.stringify(T);
+    normalize();
+  } catch (err) {
+    loadError = String(err.message || err);
+  }
+  if (!DEF[page] && !PAGES[page]) page = 'button';
+  inspected = page;
+  if (loadError) { applyTheme(); renderCanvas(); renderStatus(); return; }
+  renderAll();
+  setEditing(editing);
+})();
+</script>
+</body>
+</html>
