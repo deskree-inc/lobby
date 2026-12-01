@@ -461,7 +461,8 @@
         "T19",
         "T20",
         "T27",
-        "T29"
+        "T29",
+        "T16b"
       ],
       "doneWhen": [
         "`pnpm --filter lobby typecheck`, `test` and `e2e` all pass, and `git grep -n \"$HOME\"` prints nothing",
@@ -474,6 +475,24 @@
         "If Tasks 14 and 15 were built: a Cursor session shows as running and then as finished, and one acting task runs through Cursor from the task panel",
         "Each harness is disconnected and its settings file matches the backup",
         "`docs/experiments/stage-2-check.md` is written with the date as day one of the two-week stop rule, and the README says what Lobby is and how to run it"
+      ]
+    },
+    {
+      "id": "T16b",
+      "task": "16b",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Split out of Task 16 on 2026-12-02: the core exists since Task 24, so it is measured now.",
+      "blockedBy": [
+        "T24"
+      ],
+      "doneWhen": [
+        "`scripts/measure-footprint.mjs` never reads a real harness file and can start with an empty board or with one widget",
+        "`docs/experiments/core-footprint.md` starts with `Result: PASS` or `Result: FAIL` for the core against the limits, with one widget's cost beside it",
+        "A miss is reported with its likely cause"
       ]
     },
     {
@@ -663,11 +682,31 @@
       "runBy": "Executor",
       "note": "Prerequisite: the product owner approved the mockup of Task 11.",
       "blockedBy": [
-        "T25"
+        "T25",
+        "T26b"
       ],
       "doneWhen": [
         "`surfaces.spec.ts` passes: a microapp opens inside Lobby by default, moves outside and back with its state kept, and is destroyed when closed",
         "A full page is held to the same rules as a widget: opaque origin, no storage, cannot leave its site",
+        "Nothing opens outside unless outside was asked for"
+      ]
+    },
+    {
+      "id": "T26b",
+      "task": "26b",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Split out of Task 26 on 2026-12-02: its main-process half. Tests open and move pages by running commands, so no page is drawn.",
+      "blockedBy": [
+        "T23",
+        "T24"
+      ],
+      "doneWhen": [
+        "`surfaces.spec.ts` passes: `open_microapp` opens a page inside by default, moves it outside and back with its state kept, and a closed page's process is gone",
+        "A full page is held to the same rules as a widget, and every response it loads carries `sandbox allow-scripts`",
         "Nothing opens outside unless outside was asked for"
       ]
     },
@@ -720,7 +759,8 @@
       "note": "Prerequisite: the product owner approved the mockup of Task 11.",
       "blockedBy": [
         "T11",
-        "T24"
+        "T24",
+        "T28b"
       ],
       "doneWhen": [
         "`settings.spec.ts` passes: Connect shows the plan text and installs only after the person confirms, and Disconnect removes the entries",
@@ -728,6 +768,26 @@
         "A settings call from the board's frame or a widget's frame is refused",
         "The view's process is gone after Close",
         "Per-microapp permission switches, unless the product owner dropped them"
+      ]
+    },
+    {
+      "id": "T28b",
+      "task": "28b",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Split out of Task 28 on 2026-12-02: the view, its preload and its calls, with a bare page.",
+      "blockedBy": [
+        "T22",
+        "T23",
+        "T24"
+      ],
+      "doneWhen": [
+        "`settings-view.spec.ts` passes against temp folders: connect and disconnect, the harness status, the task model, the opens count and each microapp's permission switches",
+        "Every settings channel is registered for the settings caller only, and neither the board nor a widget has `lobbySettings`",
+        "The view's process is gone after Close, and its preload requires nothing but `electron`"
       ]
     },
     {
@@ -743,7 +803,7 @@
         "T20",
         "T21",
         "T23",
-        "T26",
+        "T26b",
         "T28",
         "T31"
       ],
