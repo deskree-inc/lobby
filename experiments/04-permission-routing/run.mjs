@@ -177,7 +177,7 @@ const SESSION = "00000000-0000-4000-8000-000000000001";
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}/g;
 const SCRUB_ALL = new Set([
   "text", "thinking", "signature", "input", "tool_input", "tool_use_result", "result", "prompt",
-  "cwd", "transcript_path", "session_title", "updatedInput", "message_text", "memory_paths", "credential_expires_at",
+  "cwd", "transcript_path", "session_title", "updatedInput", "message_text", "memory_paths", "credential_expires_at", "rate_limit_info",
   "slash_commands", "terminal_slash_commands", "agents", "skills", "plugins", "output_style",
 ]);
 const TEMP = [tmpdir(), join("/private", tmpdir())].sort((a, b) => b.length - a.length);

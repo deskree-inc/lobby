@@ -64,7 +64,7 @@ All with the plan's command plus `--restricted`, no `--include-hook-events`.
 | Allow after a 150 s wait | No timeout. The call arrived at 2.2 s, the reply at 152.2 s, the tool result 30 ms later and the file exists; exit 0, `duration_ms` 152,983 |
 | Server stopped mid-wait | The server was killed once the call arrived. The `Write` failed 8 ms later with `ECONNRESET: The socket connection was closed unexpectedly`; the model retried twice, and each try failed with `MCP server "lobby_perm" is not connected`, and once searched for the tool. File absent. The run ended by itself after 13.7 s: exit 0, `result` `success`, `is_error` false, empty `permission_denials` |
 
-- **The longest wait tolerated:** at least 150 s; no timeout was seen. The server kept the SDK transport's defaults: the reply went on the POST's own event stream, with no keep-alive and no JSON-response mode.
+- **The longest wait tolerated:** at least 150 s; no timeout was seen. The server kept the SDK transport's defaults. The reply went on the POST's own event stream, not in JSON-response mode (`enableJsonResponse` defaults to `false`). While the call waited, that stream carried a `: keepalive` comment frame every 15 s (`keepAliveMs` defaults to `15000` in `@modelcontextprotocol/sdk` 1.32.2). Task 12 should keep that keep-alive for this result to carry over.
 - **The server stopping fails closed:** nothing is written. Lobby cannot tell it from the result line, which reads `success`, so a stopped endpoint has to be noticed on Lobby's side.
 
 ## Transport and headers
@@ -96,7 +96,26 @@ No stream line is printed when the call is made. In order:
 
 The fixtures `stream-edit-allowed.ndjson` and `stream-edit-denied.ndjson` are these two runs, scrubbed.
 
-## Isolation matrix
+## Isolation flags
+
+`--restricted`
+
+- **Why this flag.** It keeps the login, gets the permission tool called, fires none of the person's hooks and loads none of their instruction files. The person's user settings did not apply: their default mode (`auto`) and model both reverted to the program's defaults, and the edit was asked about. Their allow rules were not tested one by one; they live in the same user settings that did not apply.
+- **Why not `--setting-sources project`.** It passed the same four columns, and it keeps the command tools. It was not chosen for two reasons:
+  - it keeps auto-memory on;
+  - by definition it still loads the working folder's own project settings. In a repository the person grants, those can carry their allow rules and hooks. This empty-folder run could not exercise that.
+- **What it does that `--setting-sources project` does not.** By its help text, `--restricted` ignores user, project and local settings files alike. It confines the file tools to the working folders and lets only the permission handler approve writes to settings, git and tool-configuration files.
+- **Limits Task 6 and Task 12 should know:**
+  - **No command tools.** `--restricted` removes `Bash`, `Monitor`, `CronCreate`, `RemoteTrigger` and `Workflow`; `Glob` and `Grep` are present. An acting task can read, search, edit and write, but cannot run commands. The help says `--tools` can name them back. That was not tried, and it is the product owner's call whether acting tasks need commands.
+  - **The working folder's own instruction file is untested.** The help text says `--restricted` ignores project settings files, but it does not mention a `CLAUDE.md` in the working folder. These runs used empty folders, so whether that file loads under `--restricted` was not observed.
+  - **Managed settings still apply.** So do the six plugins kept by every row that logged in. None of their hooks fired.
+  - **The default model.** Under `--restricted` a task runs on the default model, not the person's chosen one. In these runs that was the costlier model: about $0.042 for the edit on a warm cache, against $0.0076 on the person's model.
+- **Rejected or unusable flags:**
+  - `--bare` was accepted but loses the subscription login.
+  - `--safe-mode` was accepted but also disables `--mcp-config` servers, and keeps the person's mode and model.
+  - No flag was rejected as unknown.
+
+### Isolation matrix
 
 The allow case was run once per row, from the clean environment, with `--include-hook-events`. The answer was allow. The reply shape was the starting one, whose allow is the accepted shape.
 
@@ -108,7 +127,9 @@ The allow case was run once per row, from the clean environment, with `--include
 | `--restricted` | Yes | Yes, once; file written | No: no hook events | No: none reported |
 | `--safe-mode` | Yes (the model answered) | **No**: it also disables the `--mcp-config` server. The `Write` failed with `MCP tool mcp__lobby_perm__approve (passed via --permission-prompt-tool) not found. Available MCP tools: none`, exit 1, no `result` line. Mode stayed `auto` | No: no hook events | Not determined (row already disqualified) |
 
-How each column was read, from the stream and the server's captures only:
+#### How each column was read
+
+From the stream and the server's captures only:
 
 - **Login works:** a `result` that is not `Not logged in`, or an assistant turn with token usage.
 - **Permission tool called:** the server's `request-<n>.json` files, and the `CALL` lines in its timeline.
@@ -118,29 +139,11 @@ How each column was read, from the stream and the server's captures only:
   - The second (`node run.mjs instructions`) gave each row a prompt asking the program to list the instruction files whose contents it had been given. The no-flag row is the positive control: it named two user-level rule files. `--setting-sources project` and `--restricted` each answered none.
   - This is the program's own report. The first turn's input tokens agree with it but cannot decide it on their own, because the rows differ in model, tools and skills: no flag 34,864, `--setting-sources project` 21,046, `--restricted` 17,333.
 
-Other differences the rows showed:
+#### Other differences the rows showed
 
-- **The person's model setting.** No flag, `--bare` and `--safe-mode` ran on the person's chosen model, with mode `auto`. `--setting-sources project` and `--restricted` ran on the default model, with mode `default`. The same edit cost $0.0076 with no flag and $0.15 to $0.18 under the two isolating flags, about twenty times more.
-- **The person's plugins, agents and skills.** With no flag the init event listed 20 plugins, 17 agents, 142 skills and 180 commands. Under `--setting-sources project` and `--restricted` it listed 6 plugins, 6 agents, 20 skills and 56 commands, the same set in both. That set is kept by every row and comes from a source none of these flags controls (built in, or managed). None of its hooks fired.
+- **The person's model setting.** No flag, `--bare` and `--safe-mode` ran on the person's chosen model, with mode `auto`. `--setting-sources project` and `--restricted` ran on the default model, with mode `default`. The same edit cost $0.0076 with no flag, against $0.15 to $0.18 for the first run under each of the two isolating flags, on a cold prompt cache. The later `--restricted` runs, once the cache was warm, cost about $0.042 each (allow $0.0417, deny $0.0421).
+- **The person's plugins, agents and skills.** With no flag the init event listed 20 plugins, 17 agents, 142 skills and 180 commands. Under `--setting-sources project` and `--restricted` it listed 6 plugins, 6 agents, 20 skills and 56 commands, the same set in both. That set is kept by every row that logged in (`--bare` listed five of the six), and comes from a source none of these flags controls (built in, or managed). None of its hooks fired.
 - **Auto-memory.** The init event's `memory_paths.auto` is present with no flag and under `--setting-sources project`, and absent under `--restricted`. The folders here were empty, so nothing was in it, but in a real folder it holds the person's notes for that folder.
-
-## Isolation flags
-
-`--restricted`
-
-- **Why this flag.** It keeps the login, gets the permission tool called, fires none of the person's hooks and loads none of their instruction files. It also drops their allow rules and default mode: the mode was `default` and the edit was asked about.
-- **Why not `--setting-sources project`.** It passed the same four columns, and it keeps the command tools. It was not chosen for two reasons:
-  - it keeps auto-memory on;
-  - by definition it still loads the working folder's own `.claude` settings and instruction file. In a repository the person grants, those can carry their allow rules and hooks. This empty-folder run could not exercise that.
-- **What it does that `--setting-sources project` does not.** By its help text, `--restricted` ignores user, project and local settings files alike. It confines the file tools to the working folders and lets only the permission handler approve writes to settings, git and tool-configuration files.
-- **Limits Task 6 and Task 12 should know:**
-  - **No command tools.** `--restricted` removes `Bash`, `Monitor`, `CronCreate`, `RemoteTrigger` and `Workflow`; `Glob` and `Grep` are present. An acting task can read, search, edit and write, but cannot run commands. The help says `--tools` can name them back. That was not tried, and it is the product owner's call whether acting tasks need commands.
-  - **Managed settings still apply.** So do the six plugins every row kept. None of their hooks fired.
-  - **The default model.** Under `--restricted` a task runs on the default model, not the person's chosen one. In these runs that was the costlier model.
-- **Rejected or unusable flags:**
-  - `--bare` was accepted but loses the subscription login.
-  - `--safe-mode` was accepted but also disables `--mcp-config` servers, and keeps the person's mode and model.
-  - No flag was rejected as unknown.
 
 ## Fresh versus resumed (step 5c)
 
@@ -180,6 +183,7 @@ Under `apps/lobby/test/fixtures/claude-code/`, scrubbed by the Part A rule, with
   - tool input and tool result text;
   - the working folder and temp paths;
   - the credential expiry time;
+  - the account's rate-limit strings (`rate_limit_info`), with its numbers kept;
   - every element of the init event's command, agent, skill, plugin and output-style lists.
 
   `session_id` is pinned to `00000000-0000-4000-8000-000000000001`. Message, tool-use and request ids are kept, so the request fixture still matches the stream.
