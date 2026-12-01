@@ -1,0 +1,391 @@
+import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { PermissionBroker } from "../permissions/broker";
+import { startPermissionEndpoint, type PermissionEndpoint } from "../permissions/mcp-endpoint";
+import { CLAUDE_ISOLATION_FLAGS, claudeCodeConnector } from "./claude-code";
+import { describeConnectorContract } from "./contract";
+import { resolveProgram } from "./resolve-program";
+import type { ConnectorSession, PermissionAsk, SessionRequest, TaskEvent, TaskHandle } from "./types";
+
+const FAKE = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fakes/fake-claude.mjs");
+const FIXTURE_SESSION_ID = "00000000-0000-4000-8000-000000000001";
+const TIMEOUT = 20_000;
+const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_ENV_OUT", "FAKE_STDIN_OUT", "FAKE_TOOL", "FAKE_VERSION"] as const;
+
+let endpoint: PermissionEndpoint;
+beforeAll(async () => {
+  endpoint = await startPermissionEndpoint(new PermissionBroker());
+});
+afterAll(async () => {
+  await endpoint.close();
+});
+
+describeConnectorContract("claude-code", () =>
+  claudeCodeConnector({ program: FAKE, endpoint, model: () => "test-model" }));
+
+// Per test: a temp working folder, a temp folder for the fake's records, and the fake's variables restored after.
+let cwd: string;
+let scratch: string;
+let saved: Partial<Record<(typeof FAKE_VARS)[number], string>>;
+let sessions: ConnectorSession[];
+
+beforeEach(async () => {
+  cwd = await mkdtemp(join(tmpdir(), "lobby-claude-cwd-"));
+  scratch = await mkdtemp(join(tmpdir(), "lobby-claude-scratch-"));
+  saved = {};
+  for (const key of FAKE_VARS) saved[key] = process.env[key];
+  sessions = [];
+});
+
+afterEach(async () => {
+  for (const s of sessions) await s.close();
+  for (const key of FAKE_VARS) {
+    if (saved[key] === undefined) delete process.env[key];
+    else process.env[key] = saved[key];
+  }
+  await rm(cwd, { recursive: true, force: true });
+  await rm(scratch, { recursive: true, force: true });
+});
+
+function fake(scenario: string, extra: Partial<Record<(typeof FAKE_VARS)[number], string>> = {}) {
+  process.env.FAKE_SCENARIO = scenario;
+  process.env.FAKE_ARGS_OUT = join(scratch, "args.ndjson");
+  for (const [key, value] of Object.entries(extra)) process.env[key] = value;
+}
+
+function launches(): string[][] {
+  const file = join(scratch, "args.ndjson");
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line).args);
+}
+
+function open(mode: SessionRequest["mode"], opts: { endpoint?: PermissionEndpoint; model?: () => string } = {}) {
+  const connector = claudeCodeConnector({ program: FAKE, endpoint: opts.endpoint ?? endpoint, model: opts.model ?? (() => "test-model") });
+  const session = connector.openSession({ cwd, mode });
+  sessions.push(session);
+  return session;
+}
+
+type Run = { handle: TaskHandle; events: TaskEvent[]; asks: PermissionAsk[] };
+
+async function run(
+  session: ConnectorSession,
+  onPermission: (ask: PermissionAsk, handle: TaskHandle) => Promise<{ allow: boolean }> = async () => ({ allow: true }),
+  text = "make a file",
+): Promise<Run> {
+  const events: TaskEvent[] = [];
+  const asks: PermissionAsk[] = [];
+  const result: Run = { handle: undefined as unknown as TaskHandle, events, asks };
+  result.handle = session.prompt(text, {
+    onEvent: (e) => events.push(e),
+    onPermission: (ask) => {
+      asks.push(ask);
+      return onPermission(ask, result.handle);
+    },
+  });
+  await result.handle.done;
+  return result;
+}
+
+const valueAfter = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+
+function sliceOf(args: string[], part: string[]): boolean {
+  return args.some((_, i) => part.every((p, j) => args[i + j] === p));
+}
+
+describe("Sessions, Claude Code only", () => {
+  it("the first prompt passes --session-id with the session's sessionId and no --resume", async () => {
+    fake("allow-flow");
+    const session = open("acting");
+    expect(session.sessionId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(session.sessionId).not.toBe(session.id);
+    await run(session);
+    const [args] = launches();
+    expect(valueAfter(args, "--session-id")).toBe(session.sessionId);
+    expect(args).not.toContain("--resume");
+  }, TIMEOUT);
+
+  it("a second prompt passes --resume with the session_id the first run's stream reported and no --session-id", async () => {
+    fake("allow-flow");
+    const session = open("acting");
+    const sessionId = session.sessionId;
+    await run(session);
+    await run(session);
+    const [, second] = launches();
+    expect(valueAfter(second, "--resume")).toBe(FIXTURE_SESSION_ID);
+    expect(second).not.toContain("--session-id");
+    expect(session.sessionId).toBe(sessionId);
+  }, TIMEOUT);
+
+  it("a prompt after a run that reported no session id launches with --session-id and the same uuid", async () => {
+    fake("no-output");
+    const session = open("acting");
+    const first = await run(session);
+    expect(first.events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
+    fake("allow-flow");
+    await run(session);
+    const [a, b] = launches();
+    expect(valueAfter(a, "--session-id")).toBe(session.sessionId);
+    expect(valueAfter(b, "--session-id")).toBe(session.sessionId);
+    expect(b).not.toContain("--resume");
+  }, TIMEOUT);
+});
+
+describe("Connector", () => {
+  it("every launch includes CLAUDE_ISOLATION_FLAGS", async () => {
+    expect(CLAUDE_ISOLATION_FLAGS).toEqual(["--restricted", "--tools", "Bash,Read,Edit,Write,Glob,Grep"]);
+    fake("allow-flow");
+    const session = open("acting");
+    await run(session);
+    await run(session);
+    const all = launches();
+    expect(all).toHaveLength(2);
+    expect(all[1]).toContain("--resume");
+    for (const args of all) expect(sliceOf(args, CLAUDE_ISOLATION_FLAGS)).toBe(true);
+  }, TIMEOUT);
+
+  it("every launch carries --model from the setting", async () => {
+    fake("allow-flow");
+    let n = 0;
+    const session = open("acting", { model: () => `model-${++n}` });
+    await run(session);
+    await run(session);
+    const [first, second] = launches();
+    expect(valueAfter(first, "--model")).toBe("model-1");
+    expect(valueAfter(second, "--model")).toBe("model-2");
+    expect(second).toContain("--resume");
+  }, TIMEOUT);
+
+  it("an acting task whose permission endpoint stops while the fake waits on it ends with outcome failed, although the stream's result is success", async () => {
+    fake("allow-flow");
+    const own = await startPermissionEndpoint(new PermissionBroker());
+    const session = open("acting", { endpoint: own });
+    const result = await run(session, async () => {
+      await own.close();
+      return new Promise(() => {});
+    });
+    expect(own.stopped()).toBe(true);
+    expect(result.asks).toHaveLength(1);
+    expect(result.events.at(-1)).toEqual({ type: "done", outcome: "failed", error: "Lobby's approval endpoint stopped" });
+    expect(existsSync(join(cwd, "hello.txt"))).toBe(false);
+  }, TIMEOUT);
+
+  it("read-only mode passes the allow-list and no permission tool", async () => {
+    fake("allow-flow");
+    const result = await run(open("read-only"));
+    const [args] = launches();
+    expect(sliceOf(args, ["--allowedTools", "Read", "Glob", "Grep", "--permission-prompts", "none"])).toBe(true);
+    expect(args).not.toContain("--permission-prompt-tool");
+    expect(args).not.toContain("--mcp-config");
+    expect(result.asks).toEqual([]);
+    expect(existsSync(join(cwd, "hello.txt"))).toBe(false);
+    expect(result.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+  }, TIMEOUT);
+
+  it("a read-only task cannot run a command: the fake's Bash call is denied and no command runs", async () => {
+    fake("allow-flow", { FAKE_TOOL: "Bash" });
+    let asked = 0;
+    const result = await run(open("read-only"), async () => {
+      asked++;
+      return { allow: true };
+    });
+    const [args] = launches();
+    expect(sliceOf(args, ["--allowedTools", "Read", "Glob", "Grep"])).toBe(true);
+    expect(sliceOf(args, ["--permission-prompts", "none"])).toBe(true);
+    expect(args).not.toContain("--permission-prompt-tool");
+    expect(asked).toBe(0);
+    expect(existsSync(join(cwd, "command-ran"))).toBe(false);
+    expect(result.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+  }, TIMEOUT);
+
+  it("acting mode passes the permission tool and endpoint", async () => {
+    fake("allow-flow");
+    let configured: unknown;
+    const result = await run(open("acting"), async (_ask, handle) => {
+      const [args] = launches();
+      configured = JSON.parse(readFileSync(valueAfter(args, "--mcp-config"), "utf8"));
+      expect(configured).toEqual({ mcpServers: { lobby_perm: { type: "http", url: endpoint.urlFor(handle.id) } } });
+      return { allow: true };
+    });
+    const [args] = launches();
+    expect(valueAfter(args, "--permission-prompt-tool")).toBe("mcp__lobby_perm__approve");
+    expect(args).not.toContain("--allowedTools");
+    expect(args).not.toContain("--permission-prompts");
+    expect(configured).toBeDefined();
+    expect(result.asks).toHaveLength(1);
+    expect(existsSync(join(cwd, "hello.txt"))).toBe(true);
+  }, TIMEOUT);
+
+  it("no --add-dir is ever passed", async () => {
+    fake("allow-flow");
+    const acting = open("acting");
+    await run(acting);
+    await run(acting);
+    await run(open("read-only"));
+    const all = launches();
+    expect(all).toHaveLength(3);
+    for (const args of all) expect(args.some((a) => a.startsWith("--add"))).toBe(false);
+  }, TIMEOUT);
+
+  it("the child's environment keeps HOME, PATH and USER", async () => {
+    const envOut = join(scratch, "env.json");
+    fake("allow-flow", { FAKE_ENV_OUT: envOut });
+    await run(open("acting"));
+    const names: string[] = JSON.parse(readFileSync(envOut, "utf8"));
+    expect(names).toEqual(expect.arrayContaining(["HOME", "PATH", "USER"]));
+    const own = new Set(Object.keys(process.env));
+    expect(names.filter((n) => !own.has(n))).toEqual([]);
+    const [args] = launches();
+    expect(args.filter((a) => a.startsWith("--") && /key|token/i.test(a))).toEqual([]);
+  }, TIMEOUT);
+
+  it("the permission address never appears in the child's arguments", async () => {
+    fake("allow-flow");
+    const session = open("acting");
+    const first = await run(session);
+    const second = await run(session);
+    const urls = [endpoint.urlFor(first.handle.id), endpoint.urlFor(second.handle.id)];
+    const token = (url: string) => url.split("/").at(-1) ?? "";
+    const all = launches();
+    expect(all).toHaveLength(2);
+    for (const arg of all.flat()) {
+      expect(arg.includes("127.0.0.1")).toBe(false);
+      for (const url of urls) {
+        expect(arg.includes(url)).toBe(false);
+        expect(arg.includes(token(url))).toBe(false);
+      }
+    }
+  }, TIMEOUT);
+
+  it("the prompt is written to the child's stdin and never appears in its arguments", async () => {
+    const stdinOut = join(scratch, "stdin.ndjson");
+    fake("allow-flow", { FAKE_STDIN_OUT: stdinOut });
+    const session = open("acting");
+    const texts = ["Create hello.txt with the word hi", "Now say which file you made"];
+    await run(session, undefined, texts[0]);
+    const second = await run(session, undefined, texts[1]);
+    expect(second.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+    const received = readFileSync(stdinOut, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    expect(received).toEqual(texts);
+    const all = launches();
+    expect(all).toHaveLength(2);
+    for (const args of all) {
+      expect(args[0]).toBe("-p");
+      expect(args[1]).toBe("--output-format");
+      for (const text of texts) expect(args.some((a) => a.includes(text))).toBe(false);
+    }
+  }, TIMEOUT);
+
+  it("a prompt that looks like a flag (--dangerously-skip-permissions) is sent as text, not as an argument", async () => {
+    const stdinOut = join(scratch, "stdin.ndjson");
+    fake("allow-flow", { FAKE_STDIN_OUT: stdinOut });
+    let asked = 0;
+    const result = await run(open("acting"), async () => {
+      asked++;
+      return { allow: false };
+    }, "--dangerously-skip-permissions");
+    expect(readFileSync(stdinOut, "utf8")).toBe(JSON.stringify("--dangerously-skip-permissions") + "\n");
+    const [args] = launches();
+    expect(args).not.toContain("--dangerously-skip-permissions");
+    expect(args.filter((a) => a.startsWith("--dangerously"))).toEqual([]);
+    // The approval prompt still decides: the fake asked, the answer was deny, and nothing was written.
+    expect(asked).toBe(1);
+    expect(existsSync(join(cwd, "hello.txt"))).toBe(false);
+    expect(result.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+  }, TIMEOUT);
+
+  it("the config file has mode 0600 and is gone when the task ends", async () => {
+    fake("allow-flow");
+    let file = "";
+    let fileMode = 0;
+    let folderMode = 0;
+    const result = await run(open("acting"), async () => {
+      const [args] = launches();
+      file = valueAfter(args, "--mcp-config");
+      fileMode = statSync(file).mode & 0o777;
+      folderMode = statSync(dirname(file)).mode & 0o777;
+      return { allow: true };
+    });
+    expect(fileMode).toBe(0o600);
+    expect(folderMode).toBe(0o700);
+    expect(existsSync(file)).toBe(false);
+    expect(existsSync(dirname(file))).toBe(false);
+    expect(result.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+  }, TIMEOUT);
+
+  it("the summary of an ask carries the file path for an edit and the command line for a command", async () => {
+    fake("allow-flow");
+    const edit = await run(open("acting"));
+    expect(edit.asks.map((a) => [a.toolName, a.summary])).toEqual([["Write", "hello.txt"]]);
+    fake("allow-flow", { FAKE_TOOL: "Bash" });
+    const command = await run(open("acting"));
+    expect(command.asks.map((a) => [a.toolName, a.summary])).toEqual([["Bash", "touch command-ran"]]);
+    expect(existsSync(join(cwd, "command-ran"))).toBe(true);
+  }, TIMEOUT);
+
+  it("available reports a missing program", async () => {
+    const connector = claudeCodeConnector({ program: join(scratch, "no-such-claude"), endpoint, model: () => "test-model" });
+    expect(await connector.available()).toEqual({ installed: false, reason: "Claude Code is not installed" });
+  }, TIMEOUT);
+
+  it("a too-old version", async () => {
+    fake("allow-flow", { FAKE_VERSION: "2.1.301 (Claude Code)" });
+    const connector = claudeCodeConnector({ program: FAKE, endpoint, model: () => "test-model" });
+    expect(await connector.available()).toEqual({
+      installed: true, version: "2.1.301", reason: "Claude Code 2.1.302 or later is needed",
+    });
+    expect(launches()).toEqual([["--version"]]);
+    process.env.FAKE_VERSION = "2.1.333 (Claude Code)";
+    expect(await connector.available()).toEqual({ installed: true, version: "2.1.333" });
+  }, TIMEOUT);
+});
+
+describe("Program lookup", () => {
+  function script(dir: string, name: string, body: string): string {
+    const file = join(dir, name);
+    writeFileSync(file, `#!/bin/sh\n${body}\n`);
+    chmodSync(file, 0o755);
+    return file;
+  }
+
+  it("finds a program on PATH", async () => {
+    const empty = await mkdtemp(join(tmpdir(), "lobby-path-empty-"));
+    const bin = await mkdtemp(join(tmpdir(), "lobby-path-bin-"));
+    try {
+      const program = script(bin, "lobby-test-tool", "exit 0");
+      writeFileSync(join(empty, "lobby-test-tool"), "not executable\n");
+      expect(await resolveProgram("lobby-test-tool", { PATH: `${empty}:${bin}` })).toBe(program);
+    } finally {
+      await rm(empty, { recursive: true, force: true });
+      await rm(bin, { recursive: true, force: true });
+    }
+  });
+
+  it("finds a program that is only on the login shell's path", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lobby-shell-"));
+    try {
+      const program = script(dir, "lobby-test-tool", "exit 0");
+      const shell = script(dir, "stub-shell",
+        `if [ "$1" = "-lic" ] && [ "$2" = "command -v lobby-test-tool" ]; then echo "welcome"; echo "${program}"; fi`);
+      expect(await resolveProgram("lobby-test-tool", { PATH: scratch, SHELL: shell })).toBe(program);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("returns null when neither has it", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lobby-shell-"));
+    try {
+      const shell = script(dir, "stub-shell", `echo "noise"; exit 1`);
+      expect(await resolveProgram("lobby-test-tool", { PATH: scratch, SHELL: shell })).toBeNull();
+      expect(await resolveProgram("lobby-test-tool", { PATH: scratch })).toBeNull();
+      expect(await resolveProgram("bad name; touch x", { PATH: scratch, SHELL: shell })).toBeNull();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
