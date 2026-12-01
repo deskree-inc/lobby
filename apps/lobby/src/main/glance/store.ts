@@ -25,6 +25,11 @@ export class GlanceStore {
     this.opts.onChange(this.snapshot());
   }
 
+  // Replaces the state with these records, as given, and notifies nobody: called once, at start.
+  load(records: SessionRecord[]): void {
+    this.state = new Map(records.map((r) => [r.key, r]));
+  }
+
   lastHookEventAt(harness: HarnessId): number | undefined {
     return this.lastHookAt.get(harness);
   }
