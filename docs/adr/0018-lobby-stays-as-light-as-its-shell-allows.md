@@ -44,3 +44,8 @@ Each later stage's plan sets its own limits the same way, including the cost of 
 ## Revisit when
 
 Task 7's baseline is in (confirm the limits), a stage misses its limits, or the floor proves too heavy for an app that stays open all day.
+
+## Limits confirmed (2026-11-30)
+
+The product owner confirmed the three proposed limits against Task 7's baseline (`docs/experiments/baseline.md`: memory 382.1 MB, idle processor 0.08 percent, start 283 ms, size 252.6 MB). Plan Task 16 holds the finished stage 2 to idle processor use under 1 percent, memory at most 432 MB, and start at most 783 ms.
+

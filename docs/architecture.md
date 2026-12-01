@@ -1,7 +1,7 @@
 # Lobby: software architecture
 
 - **Date:** 2026-11-26
-- **State of the code:** nothing is built yet. This document describes what the design and the stage 1-2 plan say will be built.
+- **State of the code:** stage 2 is being built; the empty Electron shell (plan Task 7) is in `apps/lobby`. This document describes what the design and the stage 1-2 plan say will be built.
 
 This is a map. It shows the parts, where they run, how they talk and who owns what. It decides nothing: every choice here comes from the [design](superpowers/specs/2026-11-25-lobby-design.md), the [plan for stages 1 and 2](superpowers/plans/2026-11-25-lobby-stage-1-2.md) or a [decision record](adr/README.md), cited by number, and those say why. Where something is not settled, this document says so and names what settles it.
 

@@ -1,6 +1,6 @@
 # Lobby: notes for coding agents
 
-Lobby is a desktop app that sits beside an AI coding harness, shows which agent sessions need the person, and hosts microapps. **Nothing is built yet.** The repository holds the design, the plan for stages 1 and 2, the decision records and the tracking script.
+Lobby is a desktop app that sits beside an AI coding harness, shows which agent sessions need the person, and hosts microapps. **Stage 2 is being built:** the Electron shell is in `apps/lobby`, and the experiments' results are in `docs/experiments/`. The repository also holds the design, the plan for stages 1 and 2, the decision records and the tracking script.
 
 ## Start here
 
