@@ -1,0 +1,8 @@
+{
+  "name": "experiment-06-cursor",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.12.0"
+  }
+}

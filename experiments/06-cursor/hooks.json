@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "/bin/sh \"EXPERIMENT_DIR/hook-forward.sh\" cursor",
+        "timeout": 2
+      }
+    ],
+    "beforeSubmitPrompt": [
+      {
+        "command": "/bin/sh \"EXPERIMENT_DIR/hook-forward.sh\" cursor",
+        "timeout": 2
+      }
+    ],
+    "postToolUse": [
+      {
+        "command": "/bin/sh \"EXPERIMENT_DIR/hook-forward.sh\" cursor",
+        "timeout": 2
+      }
+    ],
+    "afterAgentResponse": [
+      {
+        "command": "/bin/sh \"EXPERIMENT_DIR/hook-forward.sh\" cursor",
+        "timeout": 2
+      }
+    ],
+    "stop": [
+      {
+        "command": "/bin/sh \"EXPERIMENT_DIR/hook-forward.sh\" cursor",
+        "timeout": 2
+      }
+    ],
+    "sessionEnd": [
+      {
+        "command": "/bin/sh \"EXPERIMENT_DIR/hook-forward.sh\" cursor",
+        "timeout": 2
+      }
+    ]
+  }
+}
