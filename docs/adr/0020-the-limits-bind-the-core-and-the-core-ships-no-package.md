@@ -48,3 +48,7 @@ Details the writer proposed. The product owner approved them with the design on 
 ## Revisit when
 
 The core misses a limit with an empty board, people are put off by what a full board costs, or the hand-written server falls behind what a harness expects.
+
+## Applied to the protocol connector (2026-12-01)
+
+The stage 1-2 plan's Task 14 was going to add `@agentclientprotocol/sdk` to the app. The product owner decided on 2026-12-01 that its client is written by hand as well: JSON-RPC, one object per line, over the agent program's standard input and output, built against the exchange experiment 6 recorded with Cursor. The SDK stays as a tool for tests only, in the fake agent. Task 17's adapter for Codex, `@agentclientprotocol/codex-acp`, is a package the app would ship, so that task needs a record of its own or another route before it runs.
