@@ -58,6 +58,11 @@ export async function startMcpServer(opts: McpServerOptions): Promise<McpServer>
   const port = (http.address() as AddressInfo).port;
 
   function handle(req: IncomingMessage, res: ServerResponse): void {
+    // Once closing, a kept-alive connection gets no answer and no call.
+    if (closing) {
+      req.socket.destroy();
+      return;
+    }
     if (req.headers.origin !== undefined || req.headers.host !== `127.0.0.1:${port}`) {
       refuse(req, res, 403);
       return;
