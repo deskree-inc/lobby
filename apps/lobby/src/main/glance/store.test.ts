@@ -127,4 +127,28 @@ describe("GlanceStore", () => {
     first.length = 0;
     expect(store.snapshot()).toHaveLength(1);
   });
+
+  it("load replaces the state, and a later hook event for a loaded session updates that record", () => {
+    const store = makeStore();
+    store.applyFromHooks(ev("started", { sessionId: "gone" }));
+    changes = [];
+    const loaded: SessionRecord[] = [
+      { key: "claude-code:s1", harness: "claude-code", sessionId: "s1", cwd: "/work/a", title: "a task",
+        origin: "outside", status: "running", lastEventAt: 500 },
+      { key: "claude-code:s2", harness: "claude-code", sessionId: "s2", cwd: "/work/b",
+        origin: "outside", status: "stale", lastEventAt: 600 },
+    ];
+    store.load(loaded);
+    // As given: no status changes, and nothing is notified.
+    expect(store.snapshot()).toEqual(loaded);
+    expect(changes).toEqual([]);
+
+    clock = 2_000;
+    store.applyFromHooks(ev("permission-asked", { sessionId: "s2", toolName: "Bash" }));
+    expect(changes).toHaveLength(1);
+    expect(store.snapshot()).toEqual([
+      loaded[0],
+      { ...loaded[1], cwd: "/work/a", status: "waiting", waitingTool: "Bash", lastEventAt: 2_000 },
+    ]);
+  });
 });
