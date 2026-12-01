@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lobby home mockup</title>
+<!--
+  Plan Task 11, step 1 (spec 6.1). A static mockup, not the app: nothing here is
+  imported by apps/lobby. The states below are switched by the bar at the top of the page.
+  Field names follow SessionRecord and HarnessStatus in apps/lobby/src/shared/types.ts.
+  Colours and type are placeholders until the design system is in the repository.
+-->
+<style>
+  :root {
+    --bg: #f6f6f4; --panel: #ffffff; --line: #e3e2dd; --text: #1d1d1b; --muted: #6b6a65;
+    --waiting: #b45309; --waiting-bg: #fdf3e4; --idle: #1d4ed8; --idle-bg: #e9effd;
+    --finished: #047857; --finished-bg: #e6f5ef; --running: #6b6a65; --stale: #9a9893;
+    --accent: #1d1d1b; --accent-text: #ffffff;
+    --radius: 8px; --gap: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #171716; --panel: #212120; --line: #343432; --text: #ecebe6; --muted: #a09f99;
+      --waiting: #f2a541; --waiting-bg: #3a2a12; --idle: #8fb0ff; --idle-bg: #1c2740;
+      --finished: #5fd0a4; --finished-bg: #14302a; --running: #a09f99; --stale: #75746f;
+      --accent: #ecebe6; --accent-text: #171716;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #d9d8d3; color: var(--text);
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  @media (prefers-color-scheme: dark) { body { background: #0b0b0b; } }
+
+  /* Mockup controls, not part of the design */
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; padding: 16px; }
+  .controls button { font: inherit; padding: 4px 10px; border-radius: 99px; border: 1px solid #00000030;
+    background: #ffffffb0; cursor: pointer; }
+  .controls button[aria-pressed="true"] { background: #1d1d1b; color: #fff; }
+
+  /* The window */
+  .window { width: 420px; max-width: calc(100vw - 32px); height: 720px; margin: 0 auto 32px;
+    background: var(--bg); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column;
+    box-shadow: 0 20px 50px #00000040, 0 0 0 1px #00000020; position: relative; }
+  .titlebar { height: 38px; flex: none; display: flex; align-items: center; padding: 0 12px; gap: 8px;
+    border-bottom: 1px solid var(--line); }
+  .lights { display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: var(--line); }
+  .titlebar .name { flex: 1; text-align: center; font-weight: 600; color: var(--muted); margin-right: 52px; }
+  .titlebar button { border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; padding: 4px; }
+  .content { flex: 1; overflow-y: auto; padding: var(--gap); display: flex; flex-direction: column; gap: 20px; }
+
+  h2 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+    margin: 0 0 8px; font-weight: 600; display: flex; justify-content: space-between; }
+  h2 .count { font-weight: 500; letter-spacing: 0; text-transform: none; }
+
+  /* Needs you */
+  .needs { display: flex; flex-direction: column; gap: 8px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 10px 12px; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; }
+  .card.waiting { border-left: 3px solid var(--waiting); }
+  .card.idle { border-left: 3px solid var(--idle); }
+  .card.finished { border-left: 3px solid var(--finished); }
+  .card .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .what { grid-column: 1; color: var(--muted); }
+  .card .actions { grid-row: 1 / span 2; grid-column: 2; display: flex; gap: 6px; }
+  .empty { background: var(--panel); border: 1px dashed var(--line); border-radius: var(--radius);
+    padding: 16px; text-align: center; color: var(--muted); }
+
+  .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 99px; }
+  .badge.waiting { color: var(--waiting); background: var(--waiting-bg); }
+  .badge.idle { color: var(--idle); background: var(--idle-bg); }
+  .badge.finished { color: var(--finished); background: var(--finished-bg); }
+  .badge.running { color: var(--running); border: 1px solid var(--line); }
+  .badge.stale { color: var(--stale); border: 1px dashed var(--line); }
+  code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  .btn { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--panel); color: var(--text); white-space: nowrap; }
+  .btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+
+  /* All sessions */
+  .list { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+  .row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 8px 12px;
+    border-top: 1px solid var(--line); align-items: center; }
+  .row:first-child { border-top: 0; }
+  .row .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .meta { color: var(--muted); font-size: 12px; }
+  .row .right { grid-row: 1 / span 2; grid-column: 2; display: flex; gap: 6px; align-items: center; }
+  .row.dim .title { color: var(--muted); }
+
+  /* Microapps */
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .tile { aspect-ratio: 1; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--muted); }
+  .tile .icon { width: 36px; height: 36px; border-radius: 8px; background: var(--line); }
+  .tile.add { border-style: dashed; }
+  .tile.add .icon { background: none; font-size: 24px; line-height: 36px; text-align: center; }
+  .join { margin-top: 8px; width: 100%; }
+
+  /* Settings */
+  .settings { position: absolute; inset: 38px 0 0 0; background: var(--bg); padding: var(--gap);
+    overflow-y: auto; display: none; flex-direction: column; gap: 20px; }
+  .settings.open { display: flex; }
+  .group { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+  .group .item { padding: 10px 12px; border-top: 1px solid var(--line); }
+  .group .item:first-child { border-top: 0; }
+  .harness { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; }
+  .harness .meta { color: var(--muted); font-size: 12px; }
+  .harness .right { grid-row: 1 / span 2; grid-column: 2; }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+  .dot.receiving { background: var(--finished); }
+  .dot.silent { background: var(--waiting); }
+  .dot.off { background: var(--line); }
+  label { display: block; font-weight: 600; margin-bottom: 4px; }
+  input[type=text] { font: inherit; width: 100%; padding: 6px 8px; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .later { color: var(--muted); }
+
+  /* Connect plan */
+  .sheet { position: absolute; inset: 0; background: #00000055; display: none; align-items: flex-end; }
+  .sheet.open { display: flex; }
+  .sheet .body { background: var(--panel); width: 100%; border-radius: 12px 12px 0 0; padding: 16px;
+    display: flex; flex-direction: column; gap: 10px; }
+  .sheet h3 { margin: 0; font-size: 15px; }
+  .sheet pre { margin: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+    padding: 10px; font: 11.5px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; max-height: 260px; overflow: auto; }
+  .sheet .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+
+  .notes { max-width: 640px; margin: 0 auto 48px; padding: 0 16px; color: #3a3a37; }
+  @media (prefers-color-scheme: dark) { .notes { color: #bdbcb6; } }
+  .notes h3 { font-size: 14px; }
+</style>
+</head>
+<body>
+
+<div class="controls" role="group" aria-label="Mockup state">
+  <button data-state="normal" aria-pressed="true">Home</button>
+  <button data-state="empty" aria-pressed="false">Nothing needs you</button>
+  <button data-state="settings" aria-pressed="false">Settings</button>
+  <button data-state="connect" aria-pressed="false">Connect Claude Code</button>
+</div>
+
+<div class="window" id="win">
+  <div class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="name">Lobby</div>
+    <button id="gear" title="Settings" aria-label="Settings">⚙︎</button>
+  </div>
+
+  <div class="content">
+    <!-- NEEDS YOU: needsYou() is true for waiting, idle and finished; waiting ones first -->
+    <section aria-labelledby="needs-title">
+      <h2 id="needs-title">Needs you <span class="count" id="needs-count">3</span></h2>
+      <div class="needs" id="needs">
+        <div class="card waiting">
+          <div class="title">repo-a <span class="badge waiting">Waiting for approval</span></div>
+          <div class="what">Wants to use <code>Bash</code> · 2 min</div>
+          <div class="actions"><button class="btn">Copy resume command</button></div>
+        </div>
+        <div class="card idle">
+          <div class="title">Fix the login page <span class="badge idle">Your turn</span></div>
+          <div class="what">Claude desktop app · repo-b · 6 min</div>
+          <div class="actions"></div>
+        </div>
+        <div class="card finished">
+          <div class="title">repo-c <span class="badge finished">Finished</span></div>
+          <div class="what">Ended 14 min ago</div>
+          <div class="actions"><button class="btn">Copy resume command</button></div>
+        </div>
+      </div>
+      <div class="empty" id="needs-empty" hidden>Nothing needs you right now.</div>
+    </section>
+
+    <!-- ALL SESSIONS -->
+    <section aria-labelledby="all-title">
+      <h2 id="all-title">All sessions <span class="count">5</span></h2>
+      <div class="list" id="all">
+        <div class="row" data-needs>
+          <div class="title">repo-a</div>
+          <div class="meta">Claude Code · terminal · ~/code/repo-a</div>
+          <div class="right"><span class="badge waiting">Waiting</span></div>
+        </div>
+        <div class="row" data-needs>
+          <div class="title">Fix the login page</div>
+          <div class="meta">Claude Code · desktop app · ~/code/repo-b</div>
+          <div class="right"><span class="badge idle">Idle</span></div>
+        </div>
+        <div class="row">
+          <div class="title">repo-d</div>
+          <div class="meta">Claude Code · terminal · ~/code/repo-d</div>
+          <div class="right"><span class="badge running">Running</span></div>
+        </div>
+        <div class="row" data-needs>
+          <div class="title">repo-c</div>
+          <div class="meta">Claude Code · terminal · ~/code/repo-c</div>
+          <div class="right"><span class="badge finished">Finished</span></div>
+        </div>
+        <div class="row dim">
+          <div class="title">repo-e</div>
+          <div class="meta">Claude Code · last seen before Lobby was closed</div>
+          <div class="right"><span class="badge stale">Unknown</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MICROAPPS: placeholders until stage 3 -->
+    <section aria-labelledby="apps-title">
+      <h2 id="apps-title">Microapps</h2>
+      <div class="tiles">
+        <div class="tile"><div class="icon"></div>Meeting</div>
+        <div class="tile"><div class="icon"></div>Game</div>
+        <div class="tile add"><div class="icon">+</div>New</div>
+      </div>
+      <button class="btn join">Join from an invitation…</button>
+    </section>
+  </div>
+
+  <!-- SETTINGS -->
+  <div class="settings" id="settings">
+    <section>
+      <h2>Harnesses</h2>
+      <div class="group">
+        <div class="item harness">
+          <div><strong>Claude Code</strong> <span class="meta">2.1.333</span></div>
+          <div class="meta" id="cc-state"><span class="dot receiving"></span>Receiving events · last 40 s ago</div>
+          <div class="right"><button class="btn" id="cc-btn">Disconnect</button></div>
+        </div>
+        <div class="item harness later">
+          <div><strong>Cursor</strong></div>
+          <div class="meta">Comes in a later stage</div>
+        </div>
+        <div class="item harness later">
+          <div><strong>Codex</strong></div>
+          <div class="meta">Not installed</div>
+        </div>
+      </div>
+    </section>
+    <section>
+      <h2>Tasks Lobby runs</h2>
+      <div class="group"><div class="item">
+        <label for="model">Model for tasks Lobby runs</label>
+        <input type="text" id="model" value="sonnet">
+        <div class="hint">Passed to the harness as <code>--model</code>. Sessions you start yourself are not affected.</div>
+      </div></div>
+    </section>
+    <section>
+      <h2>Usage</h2>
+      <div class="group"><div class="item">
+        Opened on 9 of the last 14 days
+        <div class="hint">Kept on this computer only.</div>
+      </div></div>
+    </section>
+    <button class="btn" id="back">Done</button>
+  </div>
+
+  <!-- CONNECT: harnessPlan() text, installs only after Connect -->
+  <div class="sheet" id="sheet">
+    <div class="body">
+      <h3>Connect Claude Code</h3>
+      <div>Lobby will add these entries to <code>~/.claude/settings.json</code>. Your other settings stay as they are, and a copy is saved first. Disconnect removes them.</div>
+<pre>Events: SessionStart, UserPromptSubmit,
+PermissionRequest, PostToolUse,
+PostToolUseFailure, Notification
+(permission and idle only), Stop,
+StopFailure, SessionEnd
+
+Each runs: hook-forward.sh claude-code
+from Lobby's own folder. Every entry is
+async and never returns a decision.</pre>
+      <div class="buttons">
+        <button class="btn" id="cancel">Cancel</button>
+        <button class="btn primary" id="confirm">Connect</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <h3>Questions for the product owner</h3>
+  <ol>
+    <li>Window: a narrow 420 px window meant to sit beside the harness, as shown. Or a wider main window?</li>
+    <li>"Your turn" is the label for an idle session, including a desktop session that sent <code>Stop</code>. Keep it, or say "Idle"?</li>
+    <li>Finished sessions stay under "Needs you" until dismissed? (Task 8's <code>needsYou</code> counts them; there is no dismiss yet.)</li>
+    <li>Colours and type are placeholders. They will be swapped for the design system once it is in the repository.</li>
+  </ol>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  function show(state) {
+    document.querySelectorAll(".controls button").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.state === state)));
+    const empty = state === "empty";
+    $("needs").hidden = empty; $("needs-empty").hidden = !empty;
+    $("needs-count").textContent = empty ? "0" : "3";
+    document.querySelectorAll("[data-needs]").forEach((r) => (r.hidden = empty));
+    $("settings").classList.toggle("open", state === "settings" || state === "connect");
+    $("sheet").classList.toggle("open", state === "connect");
+    if (state === "connect") {
+      $("cc-state").innerHTML = '<span class="dot off"></span>Not connected';
+      $("cc-btn").textContent = "Connect"; $("cc-btn").classList.add("primary");
+    } else {
+      $("cc-state").innerHTML = '<span class="dot receiving"></span>Receiving events · last 40 s ago';
+      $("cc-btn").textContent = "Disconnect"; $("cc-btn").classList.remove("primary");
+    }
+  }
+  document.querySelectorAll(".controls button").forEach((b) => b.onclick = () => show(b.dataset.state));
+  $("gear").onclick = () => show("settings");
+  $("back").onclick = () => show("normal");
+  $("cancel").onclick = () => show("settings");
+  $("confirm").onclick = () => {
+    $("sheet").classList.remove("open");
+    $("cc-state").innerHTML = '<span class="dot silent"></span>Connected · no event has arrived yet';
+    $("cc-btn").textContent = "Disconnect"; $("cc-btn").classList.remove("primary");
+  };
+</script>
+</body>
+</html>
