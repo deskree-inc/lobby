@@ -1,0 +1,18 @@
+{
+  "method": "GET",
+  "path": "/mcp/<token>",
+  "headers": {
+    "accept": "text/event-stream",
+    "content-type": null,
+    "mcp-method": null,
+    "mcp-protocol-version": "2025-11-25",
+    "mcp-session-id": true
+  },
+  "body": null,
+  "reply": {
+    "status": 200,
+    "contentType": "text/event-stream",
+    "body": "",
+    "open": true
+  }
+}

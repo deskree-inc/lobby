@@ -1,0 +1,37 @@
+{
+  "method": "POST",
+  "path": "/mcp/<token>",
+  "headers": {
+    "accept": "application/json, text/event-stream",
+    "content-type": "application/json",
+    "mcp-method": null,
+    "mcp-protocol-version": "2025-11-25",
+    "mcp-session-id": true
+  },
+  "body": {
+    "method": "tools/call",
+    "params": {
+      "name": "approve",
+      "arguments": {
+        "tool_name": "Write",
+        "input": {
+          "file_path": "/tmp/lobby-live/hello.txt",
+          "content": "hi"
+        },
+        "tool_use_id": "toolu_scrubbed"
+      },
+      "_meta": {
+        "claudecode/toolUseId": "toolu_scrubbed",
+        "progressToken": 2
+      }
+    },
+    "jsonrpc": "2.0",
+    "id": 2
+  },
+  "reply": {
+    "status": 200,
+    "contentType": "text/event-stream",
+    "body": "event: message\ndata: {\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"behavior\\\":\\\"allow\\\"}\"}]},\"jsonrpc\":\"2.0\",\"id\":2}\n\n",
+    "open": false
+  }
+}
