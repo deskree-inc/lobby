@@ -4,6 +4,7 @@
 //   FAKE_SCENARIO  allow-flow | exit-nonzero | hangs | no-output, played on every launch
 //   FAKE_ARGS_OUT  file that gets one {"pid","args"} line per launch
 //   FAKE_ENV_OUT   file that gets the names (never the values) of this process's environment
+//   FAKE_STDIN_OUT file that gets one JSON string per launch: the prompt read from stdin
 //   FAKE_TOOL      Bash to ask about a command instead of the fixture's Write
 //   FAKE_VERSION   what --version prints
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
@@ -71,6 +72,11 @@ if (args.length === 1 && args[0] === "--version") {
   await print(process.env.FAKE_VERSION ?? "2.1.333 (Claude Code)");
   process.exit(0);
 }
+
+// Like `claude -p` with no prompt argument, the prompt is read from stdin up to its end.
+let prompt = "";
+for await (const chunk of process.stdin) prompt += chunk;
+if (process.env.FAKE_STDIN_OUT) appendFileSync(process.env.FAKE_STDIN_OUT, JSON.stringify(prompt) + "\n");
 
 switch (process.env.FAKE_SCENARIO) {
   case "allow-flow": {

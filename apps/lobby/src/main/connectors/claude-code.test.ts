@@ -14,7 +14,7 @@ import type { ConnectorSession, PermissionAsk, SessionRequest, TaskEvent, TaskHa
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fakes/fake-claude.mjs");
 const FIXTURE_SESSION_ID = "00000000-0000-4000-8000-000000000001";
 const TIMEOUT = 20_000;
-const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_ENV_OUT", "FAKE_TOOL", "FAKE_VERSION"] as const;
+const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_ENV_OUT", "FAKE_STDIN_OUT", "FAKE_TOOL", "FAKE_VERSION"] as const;
 
 let endpoint: PermissionEndpoint;
 beforeAll(async () => {
@@ -75,11 +75,12 @@ type Run = { handle: TaskHandle; events: TaskEvent[]; asks: PermissionAsk[] };
 async function run(
   session: ConnectorSession,
   onPermission: (ask: PermissionAsk, handle: TaskHandle) => Promise<{ allow: boolean }> = async () => ({ allow: true }),
+  text = "make a file",
 ): Promise<Run> {
   const events: TaskEvent[] = [];
   const asks: PermissionAsk[] = [];
   const result: Run = { handle: undefined as unknown as TaskHandle, events, asks };
-  result.handle = session.prompt("make a file", {
+  result.handle = session.prompt(text, {
     onEvent: (e) => events.push(e),
     onPermission: (ask) => {
       asks.push(ask);
@@ -258,6 +259,43 @@ describe("Connector", () => {
         expect(arg.includes(token(url))).toBe(false);
       }
     }
+  }, TIMEOUT);
+
+  it("the prompt is written to the child's stdin and never appears in its arguments", async () => {
+    const stdinOut = join(scratch, "stdin.ndjson");
+    fake("allow-flow", { FAKE_STDIN_OUT: stdinOut });
+    const session = open("acting");
+    const texts = ["Create hello.txt with the word hi", "Now say which file you made"];
+    await run(session, undefined, texts[0]);
+    const second = await run(session, undefined, texts[1]);
+    expect(second.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+    const received = readFileSync(stdinOut, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    expect(received).toEqual(texts);
+    const all = launches();
+    expect(all).toHaveLength(2);
+    for (const args of all) {
+      expect(args[0]).toBe("-p");
+      expect(args[1]).toBe("--output-format");
+      for (const text of texts) expect(args.some((a) => a.includes(text))).toBe(false);
+    }
+  }, TIMEOUT);
+
+  it("a prompt that looks like a flag (--dangerously-skip-permissions) is sent as text, not as an argument", async () => {
+    const stdinOut = join(scratch, "stdin.ndjson");
+    fake("allow-flow", { FAKE_STDIN_OUT: stdinOut });
+    let asked = 0;
+    const result = await run(open("acting"), async () => {
+      asked++;
+      return { allow: false };
+    }, "--dangerously-skip-permissions");
+    expect(readFileSync(stdinOut, "utf8")).toBe(JSON.stringify("--dangerously-skip-permissions") + "\n");
+    const [args] = launches();
+    expect(args).not.toContain("--dangerously-skip-permissions");
+    expect(args.filter((a) => a.startsWith("--dangerously"))).toEqual([]);
+    // The approval prompt still decides: the fake asked, the answer was deny, and nothing was written.
+    expect(asked).toBe(1);
+    expect(existsSync(join(cwd, "hello.txt"))).toBe(false);
+    expect(result.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
   }, TIMEOUT);
 
   it("the config file has mode 0600 and is gone when the task ends", async () => {

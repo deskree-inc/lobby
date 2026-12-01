@@ -182,17 +182,21 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     }
   }
 
-  function runChild(turn: Turn, path: string, args: string[]): Promise<Exit> {
+  function runChild(turn: Turn, path: string, args: string[], text: string): Promise<Exit> {
     return new Promise((resolve) => {
       let child: ChildProcess;
       try {
         // No shell and no env option: the child inherits Lobby's environment unchanged.
-        child = spawn(path, args, { cwd: req.cwd, stdio: ["ignore", "pipe", "pipe"] });
+        child = spawn(path, args, { cwd: req.cwd, stdio: ["pipe", "pipe", "pipe"] });
       } catch (e) {
         resolve({ code: null, signal: null, spawnError: e as Error, stderr: "" });
         return;
       }
       turn.child = child;
+      // The prompt goes on stdin, never on the command line: every account can read process arguments, and
+      // `claude` would parse a prompt such as "--version" as a flag. A child that ends first only breaks the pipe.
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(text);
       let spawnError: Error | undefined;
       let stderr = "";
       let partial = "";
@@ -212,7 +216,7 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
       child.on("exit", () => clearTimeout(turn.killTimer));
       child.on("close", (code, signal) => {
         clearTimeout(turn.killTimer);
-        turn.child = undefined; // its spawnargs hold the prompt text, and the endpoint's route outlives the turn
+        turn.child = undefined; // the endpoint's route outlives the turn, so it keeps no process
         if (partial !== "") onLine(turn, partial);
         resolve({ code, signal, spawnError, stderr });
       });
@@ -235,12 +239,12 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     }
     if (turn.stopRequested) return { type: "done", outcome: "cancelled" };
     const args = [
-      "-p", text, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--model", opts.model(),
+      "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--model", opts.model(),
       ...CLAUDE_ISOLATION_FLAGS,
       ...modeArgs,
       ...(lastReported === undefined ? ["--session-id", sessionId] : ["--resume", lastReported]),
     ];
-    const exit = await runChild(turn, path, args);
+    const exit = await runChild(turn, path, args, text);
     if (turn.stopRequested) return { type: "done", outcome: "cancelled" };
     if (req.mode === "acting" && opts.endpoint.stopped()) return { type: "done", outcome: "failed", error: ENDPOINT_STOPPED };
     if (exit.spawnError) return { type: "done", outcome: "failed", error: exit.spawnError.message };
