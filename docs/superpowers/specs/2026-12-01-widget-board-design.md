@@ -24,7 +24,7 @@ The session glance stops being a fixed part of Lobby's shell. It becomes an ordi
 - Next to the board there is a **microapps view** that lists every installed microapp, with a search box. Clicking a microapp opens its full page.
 - The session glance is a microapp with no privilege that another microapp could not ask for.
 - The glance is built once, in its final form, inside stage 2.
-- The core ships with no runtime dependency beyond Electron, with one named exception (section 6.9).
+- The core ships with no runtime dependency beyond Electron (section 6.9).
 - The person can see what each running microapp is using (section 6.8).
 
 **Non-goals for this piece of work**
@@ -206,7 +206,9 @@ Today `apps/lobby` ships three runtime packages: `react` and `react-dom`, used o
 
 - **React goes.** The board page and the settings view are written in plain TypeScript against the page's own DOM. The skeleton screen that uses React is deleted in this work anyway.
 - **The glance microapp uses no framework and has no build step.** Its folder holds plain files that are ready to open.
-- **`@modelcontextprotocol/sdk` stays for now** and is the one named exception. Replacing it means writing the protocol's server side by hand for one tool. That is a separate piece of work for the product owner to order or not (section 8).
+- **`@modelcontextprotocol/sdk` goes too** (the product owner, 2026-12-01: replace it if that is possible and doable). It is used in one file, `permissions/mcp-endpoint.ts`, to serve the single `approve` tool that a `claude` program started by Lobby asks before it edits a file or runs a command. The library brings 17 packages of its own with it, a web framework among them. The replacement is a small hand-written server on Node's own `http`: it answers `initialize`, `notifications/initialized`, `ping`, `tools/list` and `tools/call` as plain JSON replies, keeps the session id header, and refuses everything else. The address, the per-task token, the host and origin checks and the deny-on-any-error rule stay exactly as they are.
+  - It is its own task, separate from the board, because it touches merged code that the security review covered. That review is repeated on it.
+  - **It is proven against the real `claude` program before it merges,** with the opt-in live test, because the recorded fixtures only show what Lobby expects, not everything the program sends. If the real program does not accept the hand-written server, the library stays and the product owner is told.
 - Electron is the platform and is not counted. Tools used only to build and test (TypeScript, Vite, Vitest, Playwright) are not shipped and are not counted.
 - From here on, adding a runtime package to the core needs a decision record.
 
@@ -229,7 +231,6 @@ Today `apps/lobby` ships three runtime packages: `react` and `react-dom`, used o
 1. **The window's default size.** A narrow window that sits beside the harness (420 px wide, one column of widgets) or a wider one (about 860 px, three columns). The grid reflows either way.
 2. **The label for an idle session:** "Your turn" or "Idle".
 3. **Finished sessions:** they stay under "Needs you" with no way to dismiss them today. Keep that, or add a dismiss.
-4. **Whether to replace `@modelcontextprotocol/sdk`** with a hand-written server for the approval endpoint, so that the core ships with no runtime package at all (6.9). It touches merged, security-reviewed code from plan Task 12.
 
 ## 9. Left to the builder
 
