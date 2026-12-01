@@ -1,0 +1,8 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"behavior\":\"deny\",\"message\":\"The person denied this.\"}"
+    }
+  ]
+}
