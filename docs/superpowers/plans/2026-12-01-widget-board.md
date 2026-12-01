@@ -642,7 +642,7 @@ Split out of Task 27 on 2026-12-01: the part of the glance that decides what is 
 - Create: `microapps/glance/rows.js`, `apps/lobby/test/glance-rows.test.js`
 
 **Interfaces:**
-- Consumes: nothing from another task. `rows.js` imports nothing, because a microapp's files cannot reach the app's code. It takes records in the shape of `SessionRecord` and a feed in the shape of Task 24's `SessionsFeed`.
+- Consumes: nothing from another task. `rows.js` imports nothing, because a microapp's files cannot reach the app's code. It takes records in the shape of `SessionRecord` and a feed in the shape of the host's `SessionsFeed`: `{ granted, records, harnesses: [{ id, state }] }`, where `state` is `not-installed`, `installed-silent` or `receiving`.
 - Produces, in `rows.js`, exactly what Task 27 lists for it:
 
 ```js
