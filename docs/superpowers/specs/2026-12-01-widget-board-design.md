@@ -1,6 +1,6 @@
 # The widget board: design
 
-Written 2026-12-01. Status: **draft, waiting for the product owner's approval.** It changes sections 6.1 to 6.4 and 6.6 of [the Lobby design](2026-11-25-lobby-design.md), reverses ADR 0015 and changes one number and one rule in ADR 0018. It re-plans Task 11 of [the stage 1-2 plan](../plans/2026-11-25-lobby-stage-1-2.md).
+Written 2026-12-01. Status: **draft, waiting for the product owner's approval.** It changes sections 6.1 to 6.4 and 6.6 of [the Lobby design](2026-11-25-lobby-design.md), reverses ADR 0015 and changes one number and one rule in ADR 0018. It re-plans Task 11 of [the stage 1-2 plan](../plans/2026-11-25-lobby-stage-1-2.md) and adds one task that replaces the MCP library.
 
 Everything here is the product owner's decision from the conversation of 2026-12-01 unless it is marked **[writer's call]**.
 
@@ -42,11 +42,11 @@ The session glance stops being a fixed part of Lobby's shell. It becomes an ordi
 
 ## 3. Constraints
 
-- **The limits bind the core only.** ADR 0018's limits stay as confirmed (memory within 50 MB of the 382.1 MB baseline, idle processor use under 1 percent, start within 500 ms of the baseline) and are measured with an empty board and no microapp open. A widget or an open microapp is outside them. The product owner first agreed on 2026-12-01 to raise the memory limit by 120 MB for the board, and then set the principle in section 1, which replaces that: nothing is raised, and microapps are not counted.
+- **The limits bind the core only.** ADR 0018's limits stay as confirmed (memory within 50 MB of the 382.1 MB baseline, idle processor use under 1 percent, start within 500 ms of the baseline) and are measured with an empty board, no microapp open and settings closed. A widget or an open microapp is outside them. Settings is a second page and costs about 88 MB while it is open; that is reported as a number, not held to the limit. **[writer's call]** The product owner first agreed on 2026-12-01 to raise the memory limit by 120 MB for the board, and then set the principle in section 1, which replaces that: nothing is raised, and microapps are not counted.
 - **ADR 0018's rule "a microapp costs nothing while closed" is restated:** a microapp costs nothing unless the person has put its widget on the board or opened its page.
 - **What is already merged stays.** The hook endpoint, the state machine, the session store, the hook installer and the connector (plan Tasks 8, 9, 10 and 12) run in the main process and do not change.
 - **Rules that already hold still hold:** no real harness settings file is touched without the product owner's go-ahead; a Lobby hook never returns a decision; nothing private in anything committed.
-- **The sandbox is the one experiment 2 proved:** a page with `sandbox: true`, context isolation, no Node, a `lobby-app` scheme, a content security policy that blocks network access, and Lobby's library put into the page's world by a preload.
+- **The sandbox is the one experiment 2 proved:** a page with `sandbox: true`, context isolation, no Node, a `lobby-app` scheme, a content security policy, and Lobby's library put into the page's world by a preload. Experiment 2 showed only that `connect-src 'none'` blocks `fetch`; the fuller policy this design needs was probed on 2026-12-01 (section 5).
 
 ## 4. Approaches
 
@@ -105,6 +105,22 @@ A throwaway kit (`experiments/07-widget-board/`, Electron 45.5.0, the method of 
 - One shared-process run came in low (+36 MB for one widget). All three shared-process runs were repeated and matched the table.
 - **Not measured:** how dragging feels, and a widget heavier than three rows of text.
 
+### The isolation probe
+
+A second throwaway script in the same kit (`probe.cjs`) loaded one microapp as a sandboxed frame in a board page, and as a top-level page, under the policy of section 6.3. What it showed on Electron 45.5.0:
+
+| Question | Result |
+|---|---|
+| Does the page's own stylesheet, image and classic script load in an opaque-origin frame? | Yes |
+| Does its own module script, with an import, and a `fetch` of its own file work? | Only when the `lobby-app` scheme is registered with `supportFetchAPI` and `corsEnabled` as well as `standard` and `secure`. With those two, yes |
+| Can it run another microapp's script, or `fetch` another microapp's file or an outside address? | No. The policy blocked each |
+| Does it have storage? | No. `localStorage` is refused in the frame and in the top-level page |
+| Can it navigate its own frame to another microapp? | No, in two ways. Where the board's own policy lists the allowed frame addresses, the engine blocks the navigation before any request, leaving an empty document. Where the board's policy allows it, the main process's `will-frame-navigate` handler fires and stops it |
+| What address does a blocked frame report? | **The address it tried to reach**, although its document is empty and runs no script. So a frame's current address cannot be what identifies it |
+| Can it create a nested frame? | Yes, a `srcdoc` frame is created in spite of `frame-src 'none'`, and the preload runs in it. No inline script runs there, but the microapp's own script files could |
+| Does a top-level page get an opaque origin? | Yes, with `sandbox allow-scripts` in its policy header, and `will-frame-navigate` stops it leaving |
+| Does a request filter (`webRequest`) see these navigations? | No. It is not a usable guard for this scheme |
+
 ## 6. The design
 
 ### 6.1 The window
@@ -120,9 +136,10 @@ A throwaway kit (`experiments/07-widget-board/`, Electron 45.5.0, the method of 
 └──────────────────────────────────────────────┘
 ```
 
-- **The window's own page is the board.** It is an unprivileged page: its preload offers only what the board needs (the list of installed microapps, the saved layout, saving a layout, opening a microapp's full page, opening settings). It has no call that connects, disconnects or reads a harness, and none that changes the task model.
+- **The window's own page is the board.** It is an unprivileged page: it is offered only what the board needs (the list of installed microapps, the saved layout, saving a layout, opening a microapp's full page, opening settings, and the usage numbers of 6.8). It has no call that connects, disconnects or reads a harness, and none that changes the task model.
+- **One preload script serves the board and every widget frame,** because a window has one preload and it runs in each subframe. It offers the board's calls in the window's main frame and the library in a widget frame. That is a convenience, not the protection: **the main process checks the sending frame on every call.** A board call is accepted only from the window's main frame, and a library call only from a widget frame that Lobby created.
 - **Settings is a separate view with its own preload,** opened over the board when the person asks and destroyed when closed. It holds the harness rows (Connect shows the plan text and installs only after the person confirms; Disconnect removes the entries), the "Model for tasks Lobby runs" field and "Opened on N of the last 14 days". Only this view has the `harness:*` and `config:*` calls from plan Task 11.
-- **A microapp's full page is its own view** over the board, with a way back. It is destroyed when closed. One is open at a time. **[writer's call]**
+- **A microapp's full page is its own view** over the board, with a way back. It is destroyed when closed. One is open at a time. **[writer's call]** It is held to the same rules as a widget (6.3): the same policy, with `sandbox allow-scripts` added to it so that its origin is opaque and it has no storage, the same navigation guard, and the same identity rule. **[writer's call]** on the opaque origin: it keeps a widget and a page of the same microapp alike, and the microapp state that stage 3 adds goes through the library, not through the page's own storage.
 - **The microapps view** lists installed microapps (icon, name, description), filters as the person types, and opens a microapp's full page on a click. It is part of the board page. In this slice it lists one microapp.
 
 ### 6.2 The board
@@ -133,16 +150,18 @@ A throwaway kit (`experiments/07-widget-board/`, Electron 45.5.0, the method of 
 - The layout (which widgets, where, what size) is saved in Lobby's config folder and restored at start. A saved widget whose microapp is gone is dropped silently.
 - **Any widget can be removed, the glance's included.** An empty board says so and points at "Add". **[writer's call]**
 - A first start puts the glance's "Needs you" widget on the board.
-- The window is resizable and the grid reflows to its width. The default size is the product owner's to choose (section 8).
+- The window is resizable and the grid reflows to its width. It opens wide by default, about 960 by 640, because the design system's pieces (6.10) are drawn for a wide window. **[writer's call]**
 
 ### 6.3 A widget's page
 
-- Each widget is a frame in the board page with `sandbox="allow-scripts"`, so its origin is opaque.
-- **Each microapp has its own site** under the `lobby-app` scheme, so its widget frame runs in a process of its own, apart from the board and from other microapps. Its full page is served from the same site.
-- The content security policy blocks network access, as in experiment 2. A per-domain allow-list is stage 3's.
-- **A widget can load only its own microapp's files.** The policy on each response allows that microapp's site only, and a frame that tries to navigate anywhere else is stopped.
-- Lobby's library reaches the frame through a preload that runs in subframes, as experiment 2's `frame` variant did.
-- **Lobby decides which microapp a frame is from by the frame's own address,** set when the board created it, and never by anything the page says. Every library call is checked against that microapp's permissions in the main process.
+- Each widget is a frame in the board page with `sandbox="allow-scripts"`, so its origin is opaque and it has no storage.
+- **Each microapp has its own site** under the `lobby-app` scheme, so its widget frame runs in a process of its own, apart from the board and from other microapps. Lobby makes the site's name itself from the microapp's identifier, as a single label with no dots, so that two microapps are never grouped as one site.
+- The scheme is registered with `standard`, `secure`, `supportFetchAPI` and `corsEnabled`. The last two are what let a microapp with no build step use module scripts and read its own files (section 5).
+- **The policy on every response of a microapp** starts from nothing allowed and then allows scripts, styles, images, fonts and `fetch` from that microapp's own site only. Frames, forms and a changed base address are refused. No inline script runs. A per-domain allow-list for outside addresses is stage 3's.
+- **The design tokens and fonts (6.10) are served inside each microapp's own site,** at a fixed path Lobby owns, so a microapp can use them without the policy being opened to a shared address. **[writer's call]**
+- **Identity.** Lobby records which microapp a frame belongs to when the board creates it, and uses that record, never anything the page says and never the address the frame currently reports. A library call is answered only when it comes from the frame Lobby created, while that frame's document is still its own microapp's. A nested frame, of any kind, is refused.
+- **Leaving.** A widget frame that tries to navigate away from its own microapp is stopped by the main process's `will-frame-navigate` handler, and the board's own policy allows frames from installed microapps' sites only. A frame that ends up blocked is treated as dead: its calls are refused and the board can reload it.
+- Every permission check is made in the main process.
 - A widget runs while the window is open. When the window is hidden, timers in widget frames are throttled by the engine; Lobby adds nothing of its own for this. **[writer's call]**
 
 ### 6.4 The manifest, for this slice
@@ -156,6 +175,8 @@ A throwaway kit (`experiments/07-widget-board/`, Electron 45.5.0, the method of 
 
 A microapp with neither a page nor a widget is refused.
 
+**Where an installed microapp lives.** The glance ships inside the app and is served from there, read-only, so it updates with Lobby. The list of installed microapps sits behind one small interface in the main process, so that stage 3 can add microapps that were imported into the config folder without changing the board. **[writer's call]**
+
 ### 6.5 The sessions permission
 
 A new ordinary permission, with its own switch per microapp like every other (ADR 0016). A microapp that holds it can, through the library:
@@ -163,7 +184,11 @@ A new ordinary permission, with its own switch per microapp like every other (AD
 - **read session status and be told when it changes.** It receives the `SessionRecord` fields: harness, session id, folder, title, origin, status, the waiting tool's name and the time of the last event. Never a tool's input.
 - **ask Lobby to copy a session's resume command** to the clipboard. Lobby builds the text (`claude --resume <sessionId>`) from its own record; the page supplies only which session. A widget cannot write anything else to the clipboard. **[writer's call]**
 
-It cannot change a session, answer an approval, or reach a harness.
+- **read whether each harness is connected:** the harness's name and one of not connected, connected with no event yet, or receiving events. Without this a widget cannot tell "nothing needs you" from "nothing is connected". **[writer's call]**
+
+It cannot change a session, answer an approval, connect or disconnect a harness, or read a harness's settings.
+
+**Grants.** Which permissions each microapp holds is kept in Lobby's config folder and read by every check. A microapp that ships with Lobby is granted what its manifest declares when it is first added, which is this slice's stand-in for approval at import. The settings view lists each installed microapp with a switch for each permission it declares (ADR 0016). Switching the glance's sessions permission off stops its feed at once and its widget says so. There is no other path: with the switch off, the glance gets nothing. **[writer's call]**
 
 Because the feed carries folder paths, titles and tool names, importing someone else's microapp that asks for this permission shows a warning that names what it will see. Importing is stage 3, so that warning is built there. In this slice the only holder is the glance.
 
@@ -176,7 +201,8 @@ An ordinary microapp folder in this repository, under `microapps/glance/`, added
 - **Widget, "Needs you":** the sessions for which `needsYou` is true, waiting ones first. A waiting session shows the tool's name. A desktop session that has sent `Stop` shows as idle. When nothing needs the person it says so. A Claude Code row has "Copy resume command".
 - **Full page:** every session with its status, the harness, where it runs and its folder, with stale sessions marked.
 - **When no harness is connected** the widget says so and offers a button that opens settings.
-- Labels, and whether a finished session can be dismissed, are the product owner's (section 8).
+- **Labels follow the design system (6.10):** Running, Waiting, Idle, Finished and Stale. An idle session's second line reads "Waiting for your next message".
+- **A finished session stays under "Needs you"** until its harness reports something new or it goes stale, as the design system's strip shows it. There is no dismiss. **[writer's call]** If one is wanted later it has to be a library call, because a widget has no storage of its own.
 
 ### 6.7 What moves and what stays
 
@@ -196,7 +222,7 @@ Stage 3 keeps the rest of the microapp platform and builds on this slice's host:
 
 The microapps view shows, for each microapp that is running (a widget on the board, or an open page), its memory and its processor use. **[writer's call]** to build it in this slice: the product owner said Lobby could offer this "if we want to", and it is the person's only way to see what a widget costs now that Lobby sets no limit.
 
-- The numbers come from what Electron already reports per process. Nothing is installed or sampled for it.
+- The numbers come from what Electron already reports per process. Nothing is installed for it. A microapp's widget and its open page are separate processes, and the view shows their sum.
 - They are read only while the microapps view is showing, and refreshed while it stays open. Nothing reads them while Lobby is idle, so ADR 0018's "nothing polls" holds.
 - Lobby shows the numbers and does nothing else with them: no warning, no cap, no closing a microapp.
 
@@ -206,19 +232,30 @@ Today `apps/lobby` ships three runtime packages: `react` and `react-dom`, used o
 
 - **React goes.** The board page and the settings view are written in plain TypeScript against the page's own DOM. The skeleton screen that uses React is deleted in this work anyway.
 - **The glance microapp uses no framework and has no build step.** Its folder holds plain files that are ready to open.
-- **`@modelcontextprotocol/sdk` goes too** (the product owner, 2026-12-01: replace it if that is possible and doable). It is used in one file, `permissions/mcp-endpoint.ts`, to serve the single `approve` tool that a `claude` program started by Lobby asks before it edits a file or runs a command. The library brings 17 packages of its own with it, a web framework among them. The replacement is a small hand-written server on Node's own `http`: it answers `initialize`, `notifications/initialized`, `ping`, `tools/list` and `tools/call` as plain JSON replies, keeps the session id header, and refuses everything else. The address, the per-task token, the host and origin checks and the deny-on-any-error rule stay exactly as they are.
+- **`@modelcontextprotocol/sdk` goes too** (the product owner, 2026-12-01: replace it if that is possible and doable, confirmed the same day). It is used in one file, `permissions/mcp-endpoint.ts`, to serve the single `approve` tool that a `claude` program started by Lobby asks before it edits a file or runs a command. The library brings 17 packages of its own with it, a web framework among them. The replacement is a small hand-written server on Node's own `http`: it answers `initialize`, `notifications/initialized`, `ping`, `tools/list` and `tools/call` as plain JSON replies, keeps the session id header, and refuses everything else. The address, the per-task token, the host and origin checks and the deny-on-any-error rule stay exactly as they are.
   - It is its own task, separate from the board, because it touches merged code that the security review covered. That review is repeated on it.
   - **It is proven against the real `claude` program before it merges,** with the opt-in live test, because the recorded fixtures only show what Lobby expects, not everything the program sends. If the real program does not accept the hand-written server, the library stays and the product owner is told.
 - Electron is the platform and is not counted. Tools used only to build and test (TypeScript, Vite, Vitest, Playwright) are not shipped and are not counted.
 - From here on, adding a runtime package to the core needs a decision record.
 
-### 6.10 Records that change with it
+### 6.10 The look
+
+The design system reached `main` on 2026-12-01 (`design/`: `tokens.json`, the generated `tokens.css` with its `--lobby-*` variables, the fonts, and `system.html`, which shows 32 components and the composed pieces). `stage-1-2` takes `main` in before this work starts.
+
+- The board, the settings view and the glance use the `--lobby-*` variables from `design/tokens.css` and are built to the composed pieces it already defines: window frame, section header, session row, Needs you, status pill, microapp tile and settings row. Nothing gets a colour, size or spacing of its own.
+- The token file and the two font families are plain files that ship with the app. They are not packages and add no runtime dependency.
+- The pieces' styles live inside `system.html` today, not in a stylesheet an app can load. How they reach the board and the glance (copied out into a stylesheet beside the tokens, or generated) is the builder's, with one rule: one source, not a second copy that can drift.
+- The board itself (grid, widget frame, handle, add) has no piece in the design system yet. It is drawn in the mockup from the existing tokens and cards, and the mockup is approved before it is built.
+- `design/shell` and its native window module are tooling for viewing the design system. The app does not take the native module: a compiled add-on in the core would be a runtime dependency and needs a decision record first. Electron's own title bar options are used.
+
+### 6.11 Records that change with it
 
 - A new decision record that supersedes ADR 0015 (the glance is a microapp; the home screen is a board), and one that amends ADR 0018 (the limits bind the core only, microapps are not limited, the restated rule in section 3, and no runtime dependency in the core without a record). Both name the product owner as the decider.
 - The main design's sections 6.1 to 6.4 and 6.6, and the architecture document, are brought into step.
 - The threat model gains rows for: widget pages that run whenever Lobby is open; a microapp's use of memory and processor being unlimited; the sessions feed; a frame's identity being its address; a widget loading another microapp's files; the board page having no harness calls.
 - Plan Task 11 is re-planned, and `scripts/tracking/items.json` with it. Task 16 measures the core with an empty board against the unchanged limits, and reports the glance widget's cost beside it as a number, not a limit.
 - The kit in `experiments/07-widget-board/` is committed with a result file, like the other experiments.
+- A new plan task replaces `@modelcontextprotocol/sdk` (6.9), with its own issue.
 
 ## 7. Risks accepted
 
@@ -228,9 +265,7 @@ Today `apps/lobby` ships three runtime packages: `react` and `react-dom`, used o
 
 ## 8. Still the product owner's to decide
 
-1. **The window's default size.** A narrow window that sits beside the harness (420 px wide, one column of widgets) or a wider one (about 860 px, three columns). The grid reflows either way.
-2. **The label for an idle session:** "Your turn" or "Idle".
-3. **Finished sessions:** they stay under "Needs you" with no way to dismiss them today. Keep that, or add a dismiss.
+Nothing blocks the plan. Three things are settled here as writer's calls and are the ones most worth a second look: the window opens wide (6.2), a finished session cannot be dismissed (6.6), and the usage numbers are built in this slice (6.8).
 
 ## 9. Left to the builder
 

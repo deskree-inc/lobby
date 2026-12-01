@@ -1,0 +1,14 @@
+{"variant":"none","count":0,"memoryMb":369.8,"idleCpuPercent":0.17,"startMs":295,"processes":4,"rendererMb":[85.4]}
+{"variant":"view","count":1,"memoryMb":466.5,"idleCpuPercent":0.37,"startMs":301,"processes":5,"rendererMb":[85.7,87.3]}
+{"variant":"view","count":3,"memoryMb":647.5,"idleCpuPercent":0.47,"startMs":292,"processes":7,"rendererMb":[85.7,87.3,87.5,87.2]}
+{"variant":"view","count":6,"memoryMb":916.3,"idleCpuPercent":0.73,"startMs":311,"processes":10,"rendererMb":[85.9,87.4,87.3,87.4,87.3,87.4,87.4]}
+{"variant":"frame","count":1,"memoryMb":554.8,"idleCpuPercent":0.37,"startMs":272,"processes":6,"rendererMb":[85.3,87.6,87]}
+{"variant":"frame","count":3,"memoryMb":735.4,"idleCpuPercent":0.47,"startMs":292,"processes":8,"rendererMb":[85.3,88.4,87.2,87.1,87.3]}
+{"variant":"frame","count":6,"memoryMb":1005,"idleCpuPercent":0.67,"startMs":279,"processes":11,"rendererMb":[85.4,89.3,87.3,87.1,87.3,87.4,87.3,87.3]}
+{"variant":"frame0","count":1,"memoryMb":468.4,"idleCpuPercent":0.43,"startMs":289,"processes":5,"rendererMb":[87.5,86.8]}
+{"variant":"frame0","count":3,"memoryMb":648.5,"idleCpuPercent":0.53,"startMs":298,"processes":7,"rendererMb":[88,87.1,87.2,86.9]}
+{"variant":"frame0","count":6,"memoryMb":914.6,"idleCpuPercent":0.73,"startMs":306,"processes":10,"rendererMb":[89,86.9,86.9,87.1,87.1,87.2,87.1]}
+{"variant":"frame0s","count":1,"memoryMb":405.3,"idleCpuPercent":0.37,"startMs":263,"processes":5,"rendererMb":[74.1,77.9]}
+{"variant":"frame0s","count":3,"memoryMb":477.5,"idleCpuPercent":0.6,"startMs":260,"processes":5,"rendererMb":[88,92.6]}
+{"variant":"frame0s","count":6,"memoryMb":487.5,"idleCpuPercent":0.73,"startMs":301,"processes":5,"rendererMb":[88.9,96.3]}
+{"variant":"none","count":0,"memoryMb":369.7,"idleCpuPercent":0.17,"startMs":295,"processes":4,"rendererMb":[85.2]}
