@@ -681,6 +681,12 @@ The view is a `WebContentsView` over the whole window with its own preload, serv
 
 **Prerequisite:** `docs/experiments/08-agent-tools.md` starts with `Result: PASS`. If `Terminal:` says FAIL, this task is not built: report it. If `Desktop:` says FAIL, build it and have settings say that it covers terminal sessions.
 
+**To re-plan before this task is built.** The terminal half of experiment 8 (`docs/experiments/08-agent-tools.md`, 2026-12-01) changes three things below, and the desktop half may change more:
+
+- **Lobby does not edit the file.** Claude Code keeps user-scope servers in a file it rewrites and backs up itself while sessions run, and it has commands of its own that add and remove a server under a lock. So the installer runs the harness's own command, and the tests below that assume Lobby edits a file (the backup beside it, every other key byte-for-byte, `LOBBY_CLAUDE_MCP_CONFIG`) are replaced by tests against a temp configuration folder.
+- **The entry is the command form.** The address form shows the secret in the harness's own listing and copies it into the harness's backups.
+- **The bridge must survive Lobby starting late.** A session that started while Lobby was closed did not get the tools back in either form after more than about a minute. The bridge has to answer the opening exchange itself and look up Lobby's address at each call. This was not tested.
+
 **Files:**
 - Create: `apps/lobby/src/main/connector/tools.ts`, `installer.ts`, a `.test.ts` beside each, `apps/lobby/test/e2e/connector.spec.ts`, `apps/lobby/test/fixtures/claude-code/mcp-config.json` (a scrubbed sample of the real file's structure, from Task 21)
 - Modify: `apps/lobby/src/main/config.ts`, `config.test.ts`, `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/settings/view.ts`, `apps/lobby/src/preload/settings.ts`, `apps/lobby/src/renderer/settings/settings.ts`, `docs/security/threat-model.md`
