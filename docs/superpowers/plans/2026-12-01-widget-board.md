@@ -41,7 +41,8 @@ The design left these to the planner or the builder, or the code showed somethin
 5. **Menus that sit over an open microapp are macOS menus.** A microapp's page is a native view on top of the board page, so a menu the board draws would be hidden behind it.
 6. **The "Run a task" panel of Task 13 becomes a view of its own, like settings.** It answers permission requests, and the board page is not allowed to. The design named no home for it.
 7. **`pnpm --filter lobby dev` loses hot reload.** The board is always served through the `lobby-app` scheme, the way the probe tested it, in development as in a release.
-8. **The three open points of design section 8:**
+8. **A task that Lobby itself starts does not get Lobby's tools in stage 2.** Design 6.12 said it would "when plan Task 13 builds that", but giving a launched program more tools changes what its permission prompt has to cover, and no task was planned for it. It is left for stage 3, with microapps' own tools. Say so if you want it sooner.
+9. **The three open points of design section 8:**
    - *The window's opening size* is the first thing Task 11 asks, before the mockup is drawn.
    - *A first start weighs about 480 MB with the glance's widget.* Recorded as approved with the design on 2026-12-01. Task 16 reports the empty board against the limit and the glance's cost beside it.
    - *The planner's two additions stay in, each where it can be dropped without touching anything else:* the per-microapp permission switches are Step 5 of Task 28, and the usage numbers are Task 30.
@@ -150,7 +151,7 @@ Deleted: `src/main/skeleton.ts`, `src/preload/index.ts`, `src/renderer/App.tsx`,
 ### Task 20: Lobby's own MCP server replaces the library
 
 **Files:**
-- Create: `apps/lobby/src/main/mcp/server.ts`, `apps/lobby/src/main/mcp/server.test.ts`, `apps/lobby/test/fixtures/claude-code/mcp-exchange/` (one scrubbed JSON file per request the real program made), `apps/lobby/test/no-runtime-packages.test.ts`
+- Create: `apps/lobby/src/main/mcp/server.ts`, `apps/lobby/src/main/mcp/server.test.ts`, `apps/lobby/src/main/permissions/mcp-endpoint.replay.test.ts`, `apps/lobby/test/fixtures/claude-code/mcp-exchange/` (one scrubbed JSON file per request the real program made), `apps/lobby/test/no-runtime-packages.test.ts`, `apps/lobby/test/e2e/built-app.spec.ts`
 - Modify: `apps/lobby/src/main/permissions/mcp-endpoint.ts`, `apps/lobby/src/main/connectors/claude-code.live.test.ts`, `apps/lobby/package.json`, `pnpm-lock.yaml`, `docs/security/threat-model.md`
 
 **Interfaces:**
@@ -171,12 +172,17 @@ export interface McpServer { port: number; stopped(): boolean; close(): Promise<
 export function startMcpServer(opts: McpServerOptions): Promise<McpServer>;
 ```
 
-The server listens on `127.0.0.1` only. It refuses with 403 any request that has an `Origin` header or whose `Host` is not exactly `127.0.0.1:<port>`, before it looks at the path. It gives each `initialize` a new session id in the `mcp-session-id` header, and a session belongs to the scope that opened it: a request naming a session of another scope gets 404. A body over 1 MB gets 413. It never stores, logs or puts in an error anything from a request's body. Each kind of request is answered in the form the recording of Step 1 shows for it, a JSON body or an event stream, and a tool call's event stream carries `: keepalive` every 15 seconds while it waits.
+The server listens on `127.0.0.1` only. It refuses with 403 any request that has an `Origin` header or whose `Host` is not exactly `127.0.0.1:<port>`, before it looks at the path. It gives each `initialize` a new session id in the `mcp-session-id` header, and a session belongs to the scope that opened it: a request naming a session of another scope gets 404. A body over 1 MB gets 413. If the port is taken, `startMcpServer` rejects with an error whose `code` is `EADDRINUSE`. It never stores, logs or puts in an error anything from a request's body. Each kind of request is answered in the form the recording of Step 1 shows for it, a JSON body or an event stream, and a tool call's event stream carries `: keepalive` every 15 seconds while it waits.
+
+**The real program.** Steps 1, 3 and 9 start the installed `claude` program and spend a few small runs. The builder runs them when the program is installed and signed in, in a temp folder. The recording mode of Step 1 is committed before Step 6, because it records the merged endpoint. If the program cannot be run: invent no fixture and write no replay test, build `server.ts` and its other tests (Steps 2, 4 and 5), leave `mcp-endpoint.ts` and `package.json` as they are (no Step 6, no Step 7), and report which steps were not run. The library is not replaced on an exchange nobody recorded.
 
 - [ ] **Step 1: Record what is true today.** Add a recording mode to the live test, on when `LOBBY_MCP_RECORD` names a folder: a small relay inside the test stands between the real `claude` program and the merged endpoint and writes, for each request in order, the method, the path with its token replaced by `<token>`, the headers `accept`, `content-type`, `mcp-method`, `mcp-protocol-version` and whether `mcp-session-id` was present, the JSON body, and the reply's status, content type and body. The test runs one acting session in a temp folder that writes one file and is allowed. Run it once with `LOBBY_LIVE=1`. Scrub the files: session ids, tool-use ids and paths become fixed stand-ins, and file content becomes `hi`. Commit them as the fixtures.
-- [ ] **Step 2: Write the failing tests** in `server.test.ts`:
+- [ ] **Step 2: Write the failing tests.** In `mcp-endpoint.replay.test.ts`, against `startPermissionEndpoint` with a broker that allows every ask, and with the recorded `<token>` replaced by the endpoint's own:
   - `each recorded request gets the recorded status and content type, and the JSON message its reply carries is equal once ids are set aside`, driven by the fixtures in order. A recorded reply that is a stream left open, as the program's own GET may be, is compared by status and content type only.
+
+  In `server.test.ts`, against `startMcpServer` with one made-up tool:
   - `a tool call that settles after 20 s is answered on an event stream that carried at least one keepalive line`, with fake timers.
+  - `a port that is taken rejects with code EADDRINUSE`.
   - `a path authorize does not know gets 404, and tools and call are never asked`.
   - `a session id opened under one scope gets 404 under another`.
   - `an Origin header, a Host of localhost, and a Host without the port each get 403`.
@@ -187,9 +193,9 @@ The server listens on `127.0.0.1` only. It refuses with 403 any request that has
 - [ ] **Step 3: Extend the live test** with an acting session, run only with `LOBBY_LIVE=1`: `Allow lets the file be written`, `Deny leaves it absent and the turn still ends done completed`, `an Allow given after 40 s still lets the file be written`.
 - [ ] **Step 4:** Run `pnpm --filter lobby test server`. Expected: FAIL, `startMcpServer` is not defined.
 - [ ] **Step 5:** Implement `startMcpServer` on Node's `http`.
-- [ ] **Step 6:** Rewrite `startPermissionEndpoint` on `startMcpServer`. `authorize` is the constant-time token comparison that is there now, and its scope is the task id. Remove every import of the library from `src/`.
-- [ ] **Step 7:** Move `@modelcontextprotocol/sdk` from `dependencies` to `devDependencies`. Write `no-runtime-packages.test.ts`: `package.json has no react, no react-dom and no MCP library under dependencies` and, after a build, `nothing under out/main or out/preload contains the string modelcontextprotocol`. `react` and `react-dom` leave in Task 24, so until then the first assertion names only the MCP library.
-- [ ] **Step 8:** Run `pnpm --filter lobby test` and `typecheck`. Expected: PASS, with the six tests of `mcp-endpoint.test.ts` unchanged and passing through the library's own client.
+- [ ] **Step 6:** Rewrite `startPermissionEndpoint` on `startMcpServer`. `authorize` is the constant-time token comparison that is there now, and its scope is the task id. Remove every import of the library from every file under `src/` that is not a test.
+- [ ] **Step 7:** Move `@modelcontextprotocol/sdk` from `dependencies` to `devDependencies`. Write `no-runtime-packages.test.ts`: `package.json has no MCP library under dependencies`. Write `test/e2e/built-app.spec.ts`, which runs after the build that `e2e` does: `nothing under out/main or out/preload contains the string modelcontextprotocol`. `react` and `react-dom` leave in Task 24, which widens the first test.
+- [ ] **Step 8:** Run `pnpm --filter lobby test`, `typecheck` and `e2e`. Expected: PASS, with the six tests of `mcp-endpoint.test.ts` unchanged and passing through the library's own client.
 - [ ] **Step 9:** Run `LOBBY_LIVE=1 pnpm --filter lobby test claude-code.live`. Expected: PASS. If the real program does not accept the hand-written server, do not merge: restore the library, write what was seen into `docs/experiments/04-permission-routing.md`, and report it.
 - [ ] **Step 10: Security review, by a reviewer who did not write it.** Give the reviewer the diff and the threat model's rows for the approval endpoint, not a summary. A way around the token, the `Host` and `Origin` checks or the deny-on-any-error rule stops the task.
 - [ ] **Step 11:** Commit with message `feat: lobby's own mcp server in place of the library`.
@@ -228,9 +234,10 @@ Everything Task 11 of the stage 1-2 plan wired into the main process, built with
 
 **Files:**
 - Create: `apps/lobby/src/main/sessions.ts`, `sessions.test.ts`, `apps/lobby/src/main/opens.ts`, `opens.test.ts`
+- Modify: `apps/lobby/src/main/glance/store.ts`, `store.test.ts`
 
 **Interfaces:**
-- Consumes: `loadOrCreateConfig`, `saveConfig`, `writeIngestAddresses`, `startIngestServer`, `normalizeClaude`, `GlanceStore`, `hookInstaller` and `claudeCodeTarget`, all as merged.
+- Consumes: `loadOrCreateConfig`, `saveConfig`, `writeIngestAddresses`, `startIngestServer`, `normalizeClaude`, `GlanceStore`, `hookInstaller`, `claudeCodeTarget` and `resolveProgram`, all as merged.
 - Produces:
 
 ```ts
@@ -247,20 +254,26 @@ export interface SessionsService {
   store: GlanceStore;                              // Task 13 writes Lobby's own sessions through it
   close(): Promise<void>;                          // saves the snapshot, stops the endpoint
 }
-export function startSessions(opts: { dir: string; claudeSettingsPath: string; now(): number }): Promise<SessionsService>;
+export function startSessions(opts: { dir: string; claudeSettingsPath: string; env: NodeJS.ProcessEnv; now(): number }): Promise<SessionsService>;
+// glance/store.ts: GlanceStore gains one method
+load(records: SessionRecord[]): void;             // replaces the state with these records, as given; called once, at start
 // opens.ts
 export function recordOpen(dir: string, today: string): Promise<void>;                    // today: YYYY-MM-DD
 export function openedDays(dir: string, today: string): Promise<{ last14: number }>;
 ```
 
-`HarnessStatus.hooks` is `not-installed` when `isInstalled()` is false, `receiving` when the store has a hook event for that harness, and `installed-silent` otherwise. The snapshot is `snapshot.json` in `dir`, mode 0600, written on `close` and read at start with every `running` record marked `stale`. If the saved port is taken at start, a free one is picked, saved, and the address files rewritten. No harness file is touched at start.
+`HarnessStatus.hooks` is `not-installed` when `isInstalled()` is false, `receiving` when the store has a hook event for that harness, and `installed-silent` otherwise. `harnesses` lists the harnesses that have a hook target: in this task `claude-code` only, and Tasks 15 and 18 of the stage 1-2 plan add the others. `installed` is whether `resolveProgram("claude", opts.env)` finds the program, and `version` is left absent. For any other id, `harnessPlan`, `harnessConnect` and `harnessDisconnect` reject with "This harness is not supported yet".
+
+The snapshot is `snapshot.json` in `dir`, mode 0600, written on `close`. At start it is read, every `running` record in it is changed to `stale`, and the result is handed to `store.load`. The record of opens is `opens.log` in `dir`, one date per line. If the saved port is taken at start, a free one is picked, saved, and the address files rewritten. No harness file is touched at start.
 
 - [ ] **Step 1: Write the failing tests,** each against temp folders:
   - `a PermissionRequest fixture posted to the endpoint shows as waiting with its tool's name, and SessionEnd removes it`.
   - `a Stop fixture with a session_title shows as idle`.
   - `onChange fires once per posted event`.
   - `before connecting a harness is not-installed, after connecting installed-silent, and after one event receiving`.
-  - `harnessConnect changes the settings file only as harnessPlan said, and harnessDisconnect leaves it equal to what it was`.
+  - `harnessConnect changes the settings file only as harnessPlan said, and harnessDisconnect leaves it equal, as parsed JSON, to what it was`, and `a settings file that did not exist before holds no Lobby entry after disconnect`.
+  - `a harness whose program is not found is installed false`, and `harnessPlan for cursor rejects`.
+  - Store: `load replaces the state, and a later hook event for a loaded session updates that record`.
   - `close writes snapshot.json with mode 0600, and a restart loads it with running records marked stale`.
   - `a saved port that is taken is replaced, saved, and written to the address file`.
   - `setTaskModel is in config.json after a restart`.
@@ -336,7 +349,9 @@ export function createCommands(deps: { registry: MicroappRegistry; dir: string; 
 
 The manifest's fields are `id`, `name`, `version`, `description`, `icon`, `page`, `widget: { file, sizes }` and `permissions`. `id` matches `^[a-z0-9][a-z0-9-]{0,39}$`. Any other field is ignored and is not an error, and so is a permission name this slice does not know. A file field must be a relative path that stays inside the folder. A manifest with neither `page` nor `widget` is refused.
 
-`grants.json` and `board.json` sit in the config folder, written with mode 0600 through a temp file and a rename. A microapp that `grants.json` has never seen is granted what its manifest declares, and that is written down at once. A permission the manifest does not declare is never held, whatever the file says. A missing `board.json` is a first start, and its board holds the widgets of the `firstStart` ids that are installed, each at the first size its manifest lists. `loadLayout` writes nothing: the file is first written by a command, so a start before the glance exists does not use up the first start.
+`grants.json` and `board.json` sit in the config folder, written with mode 0600 through a temp file and a rename. A microapp that `grants.json` has never seen is granted what its manifest declares, and that is written down at once. A permission the manifest does not declare is never held, whatever the file says. When a `set` rewrites a file that could not be read, every other declared permission of every installed microapp is written as off, so nothing comes back by itself at the next start.
+
+`folderRegistry` reads the folders in name order. Of two with the same `id` the later one is left out. A folder that does not exist lists nothing. `add_widget` without a `size` uses the first size the manifest lists, and puts the widget last. A missing `board.json` is a first start, and its board holds the widgets of the `firstStart` ids that are installed, each at the first size its manifest lists. `loadLayout` writes nothing: the file is first written by a command, so a start before the glance exists does not use up the first start.
 
 Each command's input and value:
 
@@ -355,10 +370,10 @@ A command never throws. Anything wrong with its input, or anything it cannot do,
 
 - [ ] **Step 1: Write the failing tests.**
   - Manifest: `a manifest with a page and a widget is read`, `unknown fields and unknown permissions are ignored`, `neither a page nor a widget is refused`, `an id with a dot, a slash, an upper-case letter or 41 characters is refused`, `a file that is absolute, or climbs out with .., is refused`, `a size outside small, medium and large is refused`, `JSON that is an array, a string or null is refused`.
-  - Registry: `every folder with a valid lobby.json is listed`, `a folder with a bad manifest is left out and the others still load`, `two folders with the same id: the second is left out`, `siteOf gives m-<id> and idOfSite reverses it and refuses board and settings`.
-  - Grants: `a microapp seen for the first time holds what its manifest declares`, `a permission switched off stays off after a restart`, `a permission the manifest does not declare is not held although grants.json says true`, `a grants.json that is not valid JSON means nothing is held, and the next set rewrites it`, `onChange fires on set`.
+  - Registry: `every folder with a valid lobby.json is listed`, `a folder with a bad manifest is left out and the others still load`, `two folders with the same id: the later one in name order is left out`, `a folder that does not exist lists nothing`, `siteOf gives m-<id> and idOfSite reverses it and refuses board and settings`.
+  - Grants: `a microapp seen for the first time holds what its manifest declares`, `a permission switched off stays off after a restart`, `a permission the manifest does not declare is not held although grants.json says true`, `a grants.json that is not valid JSON means nothing is held, the next set rewrites it, and after a restart only what was set is held`, `onChange fires on set`.
   - Layout: `a missing file gives the first-start board and writes no file`, `a first-start id that is not installed is left out`, `a file with no widgets gives an empty board, not the first-start one`, `a saved widget whose microapp is gone, or whose microapp has no widget, is dropped`, `a saved size its manifest no longer lists becomes the first listed size`, `a file that is not valid JSON counts as missing`, `save then load gives the same order and sizes`.
-  - Commands: `list_microapps reports onBoard and open for each`, `add_widget at a size the manifest does not list is refused`, `adding a widget that is already on the board is refused`, `add_widget for a microapp with no widget is refused`, `remove_widget of one not on the board is refused`, `move_widget to index 0 puts it first, and an index past the end puts it last`, `move_widget with neither index nor size is refused`, `open_microapp for a microapp with no page is refused`, `open_microapp defaults to inside`, `a where that is neither inside nor outside is refused`, `an unknown command name is refused`, `an input that is a string, an array or null is refused for every command that takes one`, `each change is in board.json before run resolves, and onBoardChange fired once`, `two runs started together apply in the order they were started`, `a surface that throws comes back as a refusal`.
+  - Commands: `list_microapps reports onBoard and open for each`, `add_widget without a size uses the first listed size and puts the widget last`, `add_widget at a size the manifest does not list is refused`, `adding a widget that is already on the board is refused`, `add_widget for a microapp with no widget is refused`, `remove_widget of one not on the board is refused`, `move_widget to index 0 puts it first, and an index past the end puts it last`, `move_widget with neither index nor size is refused`, `open_microapp for a microapp with no page is refused`, `open_microapp defaults to inside`, `a where that is neither inside nor outside is refused`, `an unknown command name is refused`, `an input that is a string, an array or null is refused for every command that takes one`, `each change is in board.json before run resolves, and onBoardChange fired once`, `two runs started together apply in the order they were started`, `a surface that throws comes back as a refusal`.
   - Property, with fast-check: `after any sequence of commands with any inputs, the board holds no id twice, every id is installed and has a widget, and every size is one its manifest lists`.
 - [ ] **Step 2:** Run `pnpm --filter lobby test manifest registry grants layout commands`. Expected: FAIL.
 - [ ] **Step 3:** Implement the five files. Run the tests. Expected: PASS.
@@ -370,12 +385,12 @@ After this task the app opens on a board that shows the widgets of the saved lay
 
 **Files:**
 - Create: `apps/lobby/src/main/host/scheme.ts`, `frames.ts`, `frames.test.ts`, `callers.ts`, `callers.test.ts`, `library.ts`, `apps/lobby/src/preload/lobby.ts`, `apps/lobby/src/renderer/board/index.html`, `board.ts`, `board.css`
-- Create: `apps/lobby/test/fixtures/microapps/sessions-probe/`, `intruder/`, `apps/lobby/test/e2e/host.spec.ts`, `apps/lobby/test/preload-bundles.test.ts`
-- Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/shared/ipc.ts`, `apps/lobby/electron.vite.config.ts`, `apps/lobby/package.json`, `apps/lobby/tsconfig.json`, `apps/lobby/test/e2e/launch.spec.ts`, `apps/lobby/test/no-runtime-packages.test.ts`, `docs/security/threat-model.md`
+- Create: `apps/lobby/test/fixtures/microapps/sessions-probe/`, `intruder/`, `apps/lobby/test/e2e/host.spec.ts`
+- Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/shared/ipc.ts`, `apps/lobby/electron.vite.config.ts`, `apps/lobby/package.json`, `apps/lobby/tsconfig.json`, `apps/lobby/test/e2e/launch.spec.ts`, `apps/lobby/test/e2e/built-app.spec.ts`, `apps/lobby/test/no-runtime-packages.test.ts`, `docs/security/threat-model.md`
 - Delete: `apps/lobby/src/main/skeleton.ts`, `src/preload/index.ts`, `src/renderer/App.tsx`, `main.tsx`, `index.html`, `test/e2e/skeleton.spec.ts`
 
 **Interfaces:**
-- Consumes: `startSessions`, `recordOpen` from Task 22; `folderRegistry`, `siteOf`, `idOfSite`, `loadGrants`, `loadLayout`, `createCommands` and their types from Task 23.
+- Consumes: `no-runtime-packages.test.ts` and `built-app.spec.ts` from Task 20; `startSessions`, `recordOpen` from Task 22; `folderRegistry`, `siteOf`, `idOfSite`, `loadGrants`, `loadLayout`, `createCommands` and their types from Task 23.
 - Produces, in `host/scheme.ts`:
 
 ```ts
@@ -391,7 +406,7 @@ The scheme's privileges are `standard`, `secure`, `supportFetchAPI` and `corsEna
 default-src 'none'; script-src lobby-app://<site>; style-src lobby-app://<site>; img-src lobby-app://<site>; font-src lobby-app://<site>; connect-src lobby-app://<site>; frame-src 'none'; form-action 'none'; base-uri 'none'
 ```
 
-It goes on every response of a microapp's site, and every HTML response there adds `; sandbox allow-scripts`, so a file is safe whichever way it is loaded. Inside every microapp's site, the path `/_lobby/` is Lobby's: `/_lobby/tokens.css`, `/_lobby/components.css` and `/_lobby/fonts/<file>` come from `designDir`, and a microapp's own file under that name is never served. A path that leaves the microapp's folder gets 404. The board's own policy is `default-src 'none'; script-src lobby-app://board; style-src lobby-app://board; img-src lobby-app://board; font-src lobby-app://board; frame-src` followed by the site of every installed microapp that has a widget. A microapp's icon reaches the board through the board's own site, at `lobby-app://board/_icons/<id>`, read by the main process from the microapp's folder, so the board's policy stays closed to every other site.
+It goes on every response of a microapp's site, and every HTML response there adds `; sandbox allow-scripts`, so a file is safe whichever way it is loaded. Inside every microapp's site, the path `/_lobby/` is Lobby's: `/_lobby/tokens.css`, `/_lobby/components.css` and `/_lobby/fonts/<file>` come from `designDir`, with 404 for one that is not there yet, and a microapp's own file under that name is never served. A path that leaves the microapp's folder gets 404. The board's own policy is `default-src 'none'; script-src lobby-app://board; style-src lobby-app://board; img-src lobby-app://board; font-src lobby-app://board; frame-src` followed by the site of every installed microapp that has a widget. A microapp's icon reaches the board through the board's own site, at `lobby-app://board/_icons/<id>`, read by the main process from the microapp's folder, so the board's policy stays closed to every other site.
 
 - Produces, in `host/frames.ts`:
 
@@ -400,6 +415,7 @@ export interface FrameIdentity {
   record(frame: WebFrameMain): void;                       // a direct child of the board, first document only
   microappOf(frame: WebFrameMain | null): string | undefined;
   forget(frameTreeNodeId: number): void;
+  processes(): Map<number, string>;                        // operating-system process id to microapp id, for Task 30
 }
 export function createFrameIdentity(registry: MicroappRegistry): FrameIdentity;
 export function guardNavigation(contents: WebContents): void;
@@ -445,6 +461,13 @@ interface BoardApi {
 ```ts
 export type Caller = { kind: "board" } | { kind: "microapp"; id: string } | { kind: "settings" } | { kind: "tasks" };
 export interface CallerCheck { of(frame: WebFrameMain | null): Caller | null }
+export interface CallerSources {
+  isBoard(frame: WebFrameMain): boolean;
+  microappOf(frame: WebFrameMain): string | undefined;   // a widget's frame; from Task 26 also a full page
+  isSettings(frame: WebFrameMain): boolean;              // always false until Task 28
+  isTasks(frame: WebFrameMain): boolean;                 // always false until Task 13 of the stage 1-2 plan
+}
+export function callerCheck(sources: CallerSources): CallerCheck;
 export function handleFor<K extends Caller["kind"]>(kind: K, channel: string, check: CallerCheck,
   fn: (caller: Extract<Caller, { kind: K }>, ...args: unknown[]) => unknown): void;
 ```
@@ -471,10 +494,10 @@ export function handleFor<K extends Caller["kind"]>(kind: K, channel: string, ch
   - `the sessions-probe copies claude --resume <id> for a Claude Code session, and refuses a session whose id holds a space, a semicolon or a dollar sign`.
   - `with the probe's sessions grant off in grants.json its feed is not granted and holds no record`.
   - `a page asking for the microphone is refused`, kept from `launch.spec.ts`.
-- [ ] **Step 3: Write the failing unit tests.** `frames.test.ts`, with stand-in frames: `a recorded place with its recorded token names its microapp`, `a recorded place whose token has changed names none`, which is the replaced document the probe saw, `a place that was never recorded names none`, which is the nested frame, `a second document at a recorded place is not recorded over the first`, `a frame that is not a direct child of the board is not recorded`, `a forgotten place names none`. `callers.test.ts`, with stand-in frames: `a board channel called from a microapp's frame is refused and its function never runs`, `a microapp channel called from the board's frame is refused`, `a call with no sending frame is refused`, `a microapp caller is handed the id the check gave, never one from the arguments`. `preload-bundles.test.ts`: `no built preload requires anything but electron`. `no-runtime-packages.test.ts`: the first assertion now names `react` and `react-dom` too, and `dependencies` is empty.
+- [ ] **Step 3: Write the failing unit tests.** `frames.test.ts`, with stand-in frames: `a recorded place with its recorded token names its microapp`, `a recorded place whose token has changed names none`, which is the replaced document the probe saw, `a place that was never recorded names none`, which is the nested frame, `a second document at a recorded place is not recorded over the first`, `a frame that is not a direct child of the board is not recorded`, `a forgotten place names none`. `callers.test.ts`, with stand-in frames: `a board channel called from a microapp's frame is refused and its function never runs`, `a microapp channel called from the board's frame is refused`, `a call with no sending frame is refused`, `a microapp caller is handed the id the check gave, never one from the arguments`. In `built-app.spec.ts`, which runs after the build: `no built preload requires anything but electron`. `no-runtime-packages.test.ts`: the first assertion now names `react` and `react-dom` too, and `dependencies` is empty.
 - [ ] **Step 4:** Run `pnpm --filter lobby e2e`. Expected: FAIL.
 - [ ] **Step 5:** Implement the scheme, the frame identity, the library and the preload. Wire `index.ts`: start the sessions service, with the settings path from `LOBBY_CLAUDE_SETTINGS` when it is set, load the registry, the grants and the layout with `firstStart: ["glance"]`, create the commands with a `Surfaces` whose `open` and `close` refuse with "not built yet", call `recordOpen`, load `lobby-app://board/`, and close the sessions service on quit. Keep the permission handlers, the window-open handler and the `first-paint` line as they are.
-- [ ] **Step 6:** Write the board's first page: the bar with Lobby's name, and one card per widget of the layout holding `<iframe sandbox="allow-scripts" data-microapp="<id>">`, redrawn on `onBoard`. It loads `tokens.css` and `components.css`.
+- [ ] **Step 6:** Write the board's first page: the bar with Lobby's name, and one card per widget of the layout holding `<iframe sandbox="allow-scripts" data-microapp="<id>">`, redrawn on `onBoard`. It loads `tokens.css` only. `components.css` comes from Task 11, and Task 25 is the first to load it.
 - [ ] **Step 7:** Remove `react`, `react-dom` and their types from `package.json`, and `jsx` from `tsconfig.json`. Change the `dev` script to build and then start the built app. Delete the files listed above.
 - [ ] **Step 8:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
 - [ ] **Step 9:** Commit with message `feat: the microapp host and the board's first page`.
@@ -528,7 +551,7 @@ A widget wider than the window has columns is drawn at the window's width. `matc
 - Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/host/library.ts`, `apps/lobby/src/preload/lobby.ts`, `apps/lobby/src/renderer/board/board.ts`, `microapps-view.ts`, `board.css`, `docs/security/threat-model.md`
 
 **Interfaces:**
-- Consumes: `Surfaces`, `Where` and the commands from Task 23; `policyFor`, `guardNavigation`, the library and `window.lobbyBoard` from Task 24; the board of Task 25.
+- Consumes: `Surfaces`, `Where` and the commands from Task 23; `policyFor`, `guardNavigation`, `CallerSources`, the library and `window.lobbyBoard` from Task 24; the board of Task 25.
 - Produces:
 
 ```ts
@@ -538,6 +561,7 @@ export interface SurfaceHost extends Surfaces {
   current(): { id: string; name: string } | null;               // the one open inside
   onChange(cb: () => void): () => void;
   popUpMenu(): void;                                            // the macOS menu of the one open inside
+  processes(): Map<number, string>;                             // operating-system process id to microapp id, for Task 30
 }
 export function createSurfaces(deps: { window: BrowserWindow; registry: MicroappRegistry; headerHeight: number }): SurfaceHost;
 // window.lobbyBoard gains
@@ -649,7 +673,7 @@ The view is a `WebContentsView` over the whole window with its own preload, serv
 - [ ] **Step 2:** Run the tests. Expected: FAIL.
 - [ ] **Step 3:** Implement the view, its preload and its page to the approved mockup, with the settings row piece of `components.css`. Wire `openSettings` on both globals.
 - [ ] **Step 4:** Run the tests. Expected: PASS.
-- [ ] **Step 5: The permission switches. This step can be dropped without changing anything else.** Add the failing tests `settings lists the glance with a sessions switch that is on`, `switching it off empties the glance's widget at once and it says access is switched off`, and `the switch is still off after a restart`. Build the list. Run the tests. Expected: PASS.
+- [ ] **Step 5: The permission switches. This step can be dropped without changing anything else.** Add the failing tests, with the `sessions-probe` fixture of Task 24 as the microapp: `settings lists the probe with a sessions switch that is on`, `switching it off sends the probe's widget a feed that is not granted at once`, and `the switch is still off after a restart`. Build the list. Run the tests. Expected: PASS.
 - [ ] **Step 6:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
 - [ ] **Step 7:** Commit with message `feat: the settings view`.
 
@@ -662,7 +686,7 @@ The view is a `WebContentsView` over the whole window with its own preload, serv
 - Modify: `apps/lobby/src/main/config.ts`, `config.test.ts`, `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/settings/view.ts`, `apps/lobby/src/preload/settings.ts`, `apps/lobby/src/renderer/settings/settings.ts`, `docs/security/threat-model.md`
 
 **Interfaces:**
-- Consumes: `startMcpServer`, `McpTool` and `McpToolResult` from Task 20; `Commands` and `COMMAND_NAMES` from Task 23; the settings view from Task 28; the six first lines of the result of Task 21.
+- Consumes: `startMcpServer`, `McpTool` and `McpToolResult` from Task 20; `Commands` and `COMMAND_NAMES` from Task 23; `SurfaceHost` from Task 26, so that `open_microapp` really opens a page; the settings view from Task 28; the six first lines of the result of Task 21.
 - Produces:
 
 ```ts
@@ -683,11 +707,11 @@ agentDisconnect(id: HarnessId): Promise<void>;
 
 The server is named `lobby` in the harness's configuration. A tool's name is its command's name, its description is one plain sentence, and its input schema is the command's input from Task 23's table. A tool's result is the command's `Result` as JSON text, with `isError` when it was refused. The server runs on `connectorPort` and answers only the path that ends in `connectorToken`. It listens only while at least one harness's switch is on.
 
-The entry's form, the file and the way it is added are the ones the result of Task 21 names. Whatever the form, the entry is recognisable as Lobby's by one fixed marker, `install` is idempotent, `remove` takes out exactly Lobby's entry and nothing else, and a file that is not valid is left untouched with a plain message. The config path comes from `LOBBY_CLAUDE_MCP_CONFIG` when set, which is how tests stay off the real file.
+The entry's form, the file and the way it is added are the ones the result of Task 21 names. Whatever the form, the entry is recognisable as Lobby's by one fixed marker, `install` is idempotent and, the first time only, keeps a copy of the file as it was beside it, as `<file name>.lobby-backup`, the way the hook installer does. `remove` takes out exactly Lobby's entry and nothing else, and a file that is not valid is left untouched with a plain message. The config path comes from `LOBBY_CLAUDE_MCP_CONFIG` when set, which is how tests stay off the real file.
 
 - [ ] **Step 1: Write the failing unit tests.**
   - Tools: `connectorTools names the eight commands and nothing else`, `no tool's name or description mentions a harness, a setting or a permission`, `a refused command comes back with isError and its reason`, `a name outside COMMAND_NAMES is refused without reaching a command`, `list_microapps through the tool equals the command's own value`.
-  - Installer, against the fixture and temp files: `install adds one entry and every other key of the file is byte-for-byte as it was`, `install twice leaves one entry`, `remove leaves the file equal to what it was before install`, `a missing file is handled as the result of Task 21 says`, `a file that is not valid JSON is left untouched and the error names no content`, `plan names exactly what install then adds`, `the secret is never on a command line`.
+  - Installer, against the fixture and temp files: `install adds one entry and every other key of the file is byte-for-byte as it was`, `install twice leaves one entry`, `the first install keeps a backup of the file as it was, and a second install does not overwrite it`, `remove leaves the file equal to what it was before install`, `a missing file is handled as the result of Task 21 says`, `a file that is not valid JSON is left untouched and the error names no content`, `plan names exactly what install then adds`, `the secret is never on a command line`.
   - Config: `a config.json written before this task loads, and gets a connector port and token only when a switch is first turned on`.
 - [ ] **Step 2: Write the failing end-to-end tests** in `connector.spec.ts`, with the MCP library's client as the agent:
   - `with the switch off nothing listens on the connector port`.
@@ -696,7 +720,7 @@ The entry's form, the file and the way it is added are the ones the result of Ta
   - `open_microapp through it opens the page inside Lobby`.
   - `a request with the wrong token, an Origin header or a foreign Host gets no tool`.
   - `turning the switch off removes the entry and stops listening`.
-  - `when the connector port is taken at start, settings says the connector is not reachable and why, and the harness's file is not rewritten`.
+  - `when the connector port is taken at start, which startMcpServer reports as EADDRINUSE, settings says the connector is not reachable and why, and the harness's file is not rewritten`.
   - `the switch is separate from the hooks switch: either can be on without the other`.
 - [ ] **Step 3:** Run the tests. Expected: FAIL.
 - [ ] **Step 4:** Implement the tools, the installer, the config fields and the switch in settings, "Let my agent operate Lobby".
@@ -725,7 +749,7 @@ usage(): Promise<Usage[]>;
 
 - [ ] **Step 1: Write the failing tests.** Unit: `a microapp with a widget and an open page reports the sum of both processes`, `a process that belongs to no microapp is left out`, `a microapp with nothing running is absent`. End to end: `the microapps view shows memory and processor use beside a microapp whose widget is on the board`, `nothing asks for usage while the microapps view is closed`, counted in the main process over 10 seconds, and `no usage number leads to a warning, a cap or a closed microapp`.
 - [ ] **Step 2:** Run the tests. Expected: FAIL.
-- [ ] **Step 3:** Implement it from `app.getAppMetrics()`. The page asks when the view opens and every 5 seconds while it stays open, and stops when it closes.
+- [ ] **Step 3:** Implement it from `app.getAppMetrics()`, with the process ids of `FrameIdentity.processes()` and `SurfaceHost.processes()`. The page asks when the view opens and every 5 seconds while it stays open, and stops when it closes.
 - [ ] **Step 4:** Run `pnpm --filter lobby test` and `e2e`. Expected: PASS.
 - [ ] **Step 5:** Commit with message `feat: what each microapp is using`.
 
@@ -736,7 +760,7 @@ usage(): Promise<Usage[]>;
 Made in the same commit as this plan:
 
 - **Task 11** is replaced by a pointer to this plan.
-- **Task 13** builds its panel and its permission prompt as a view of its own with its own preload, in plain TypeScript, opened from the board's bar. It consumes `SessionsService` and the settings view's pattern, not `window.lobby`.
+- **Task 13** builds its panel and its permission prompt as a view of its own with its own preload, in plain TypeScript, opened from the board's bar. It consumes `SessionsService`, the settings view's pattern and the glance microapp its tests look at, not `window.lobby`.
 - **Task 15** changes the settings view and the glance microapp, not `Settings.tsx` and `SessionList.tsx`.
 - **Task 16** measures the core with a `board.json` that holds no widget, reports the glance widget's cost beside it as a number, reviews this plan's threat-model rows too, and connects "Let my agent operate Lobby" for real on the product owner's go-ahead.
 - **Task 18** names the settings view and the glance microapp where it named the React files.

@@ -52,4 +52,4 @@ The product owner confirmed the three proposed limits against Task 7's baseline 
 
 ## Amended (2026-12-01)
 
-[0020](0020-the-limits-bind-the-core-and-the-core-ships-no-package.md) changes what the limits measure and restates three rules. The limits themselves are unchanged, and they now bind the core only: an empty board, no microapp open and settings closed. Lobby puts no limit on what a microapp uses. "One window" and "a microapp costs nothing while closed" are restated there, and the core ships no runtime package beyond Electron.
+[0020](0020-the-limits-bind-the-core-and-the-core-ships-no-package.md) changes what the limits measure and restates three rules. The limits themselves are unchanged, and they now bind the core only: an empty board, no microapp open and settings closed. Lobby puts no limit on what a microapp uses. "One window" and "a microapp costs nothing while closed" are restated there, "one timer" is made exact (a timer may also run while the view that needs it is showing), and the core ships no runtime package beyond Electron.

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-01
-- **Decided by:** the product owner (Lobby is AI native: whatever the person can do by clicking, their agent can do for them; named commands; the agent connection pulled into stage 2). Writer's calls are marked below.
+- **Decided by:** the product owner (Lobby is AI native: whatever the person can do by clicking, their agent can do for them; named commands; the agent connection pulled into stage 2). The details the writer proposed are listed apart below.
 - **Design section:** 6.5 and 8 of the Lobby design; sections 6.11 and 6.12 of [the widget board design](../superpowers/specs/2026-12-01-widget-board-design.md)
 
 ## Context
@@ -18,7 +18,7 @@ On 2026-12-01 the product owner said the default and main idea is that everythin
 - **The Lobby connector moves from stage 3 into stage 2.** In stage 2 its tools are those commands and nothing else. A microapp's own tools join it in stage 3, under the rules the Lobby design already sets.
 - **An experiment comes first** (experiment 8), because nothing has yet shown a session started outside Lobby loading a server from the person's own harness configuration. If the desktop app does not load it, the connector covers terminal sessions and the product owner is told.
 
-Writer's calls, open to correction:
+Details the writer proposed. The product owner approved them with the design on 2026-12-01 without discussing each one, so they are open to correction:
 
 - **What is not a command:** connecting or disconnecting a harness, changing any setting, switching a microapp's permission, installing or removing a microapp, and reading session status. An agent can do nothing the person could not undo with a click.
 - **The harness's own permission prompt stands in front of every call,** and Lobby adds no approval of its own.

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-01
-- **Decided by:** the product owner (the core as light as possible and without dependencies where possible; microapps not limited; Lobby may show what each uses; replace the MCP library if that is doable). Writer's calls are marked below.
+- **Decided by:** the product owner (the core as light as possible and without dependencies where possible; microapps not limited; Lobby may show what each uses; replace the MCP library if that is doable). The details the writer proposed are listed apart below.
 - **Amends:** 0018
 - **Design section:** 4 of the Lobby design; sections 1, 3, 6.8 and 6.9 of [the widget board design](../superpowers/specs/2026-12-01-widget-board-design.md)
 
@@ -19,12 +19,12 @@ The product owner first agreed to raise the limit, and then replaced that with a
 - **The limits bind the core only.** The core is what runs when the board is empty and nothing else is open: the main process and the board page. The three limits of 0018 stay as confirmed (memory at most 432 MB, idle processor use under 1 percent, start at most 783 ms) and are measured with an empty board, no microapp open and settings closed.
 - **Lobby puts no limit, cap or throttle on a microapp's memory or processor use.**
 - **The core ships no runtime package beyond Electron.** React leaves: Lobby's own pages are plain TypeScript. The MCP library leaves: Lobby has one small MCP server of its own, written on Node's own `http`. Adding a runtime package to the core needs a decision record.
-- **Three rules of 0018 are restated:**
+- **Two rules of 0018 are restated, and a third is made exact:**
   - "One window" becomes: Lobby has one window of its own. A microapp the person opened outside has a window while it is open. There is still no hidden window while idle.
   - "A microapp costs nothing while closed" becomes: a microapp costs nothing unless the person has put its widget on the board or opened its page.
   - "One timer" stands. A timer may also run while the view that needs it is showing, and stops when that view closes.
 
-Writer's calls, open to correction:
+Details the writer proposed. The product owner approved them with the design on 2026-12-01 without discussing each one, so they are open to correction:
 
 - The settings view is Lobby's own code, but it exists only while the person has it open and costs about 88 MB then. It is reported as a number and not held to the limit.
 - Lobby shows each running microapp's memory and processor use in the microapps view. The numbers are read only while that view is showing, and Lobby does nothing else with them: no warning, no cap, no closing a microapp.
