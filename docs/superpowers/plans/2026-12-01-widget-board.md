@@ -509,6 +509,12 @@ export function handleFor<K extends Caller["kind"]>(kind: K, channel: string, ch
 
 **Prerequisite:** Task 11's mockup is approved.
 
+**Carried from Task 24's security review (2026-12-01).** Three things about the navigation guard in `apps/lobby/src/main/host/frames.ts` hold today and must still hold when this task is done:
+
+- The guard checks who starts a frame's first navigation and records where it goes. It does not check that address against the installed microapps. Only the board's own code places a frame, and the board's `frame-src` policy keeps it on a microapp's site. If this task lets anything less trusted than Lobby's own code choose a frame's address, the guard checks the address against the registry as well, with a test.
+- Electron does not report back and forward moves or redirects to the guard. The scheme handler never redirects, and a frame can only commit documents on its own site. `scheme.ts` must not start answering with a redirect.
+- The guard's record of placed frames is never cleared, so it grows a little with each redraw. A redraw here reuses a widget's frame where it can, and does not rebuild every frame on each change.
+
 **Files:**
 - Create: `apps/lobby/src/renderer/board/grid.ts`, `microapps-view.ts`, `apps/lobby/src/renderer/board/grid.test.ts`, `search.test.ts`, `apps/lobby/test/e2e/board.spec.ts`
 - Modify: `apps/lobby/src/renderer/board/board.ts`, `board.css`, `index.html`, `apps/lobby/src/main/index.ts`
