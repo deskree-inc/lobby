@@ -1,0 +1,22 @@
+{
+  "method": "POST",
+  "path": "/mcp/<token>",
+  "headers": {
+    "accept": "application/json, text/event-stream",
+    "content-type": "application/json",
+    "mcp-method": null,
+    "mcp-protocol-version": "2025-11-25",
+    "mcp-session-id": true
+  },
+  "body": {
+    "method": "tools/list",
+    "jsonrpc": "2.0",
+    "id": 1
+  },
+  "reply": {
+    "status": 200,
+    "contentType": "text/event-stream",
+    "body": "event: message\ndata: {\"result\":{\"tools\":[{\"name\":\"approve\",\"description\":\"Asks the person whether a tool may run.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"tool_name\":{\"type\":\"string\"},\"input\":{\"type\":\"object\"},\"tool_use_id\":{\"type\":\"string\"}},\"required\":[\"tool_name\",\"input\",\"tool_use_id\"]}}]},\"jsonrpc\":\"2.0\",\"id\":1}\n\n",
+    "open": false
+  }
+}
