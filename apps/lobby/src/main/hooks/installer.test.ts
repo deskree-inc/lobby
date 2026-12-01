@@ -143,6 +143,7 @@ describe("hookInstaller on the Claude Code target", () => {
     const hooks = (JSON.parse(text) as Json).hooks as Json;
     const expected = `/bin/sh "${join(supportDir, "hook-forward.sh")}" claude-code`;
     for (const event of EVENTS) {
+      expect(lobbyEntries(hooks[event]), event).toHaveLength(1);
       for (const entry of lobbyEntries(hooks[event])) {
         expect(entry.command, event).toBe(expected);
         expect(entry.timeout, event).toBe(2);

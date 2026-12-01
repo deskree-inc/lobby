@@ -1,6 +1,6 @@
 // Adds Lobby's hooks to a harness's settings file and takes them out again. Each hook runs the forwarding
-// script with the harness's id; the script finds the port and token in Lobby's own address files, so no
-// harness file ever holds them. Nothing here logs, and no error carries a file's contents.
+// script with only the harness's id on its command line, so the harness file holds no address of Lobby's.
+// Nothing here logs, and no error carries a file's contents.
 import { randomBytes } from "node:crypto";
 import { mkdir, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";

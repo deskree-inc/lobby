@@ -132,26 +132,24 @@ describe("hook-forward.sh", () => {
 
   it("the token appears in no process's arguments while the post is in flight", async () => {
     const conf = join(dir, "ingest-claude-code.conf");
-    let sawCurl: boolean | undefined;
-    let sawToken: boolean | undefined;
+    let listed!: (seen: { sawCurl: boolean; sawToken: boolean } | undefined) => void;
+    const listing = new Promise<{ sawCurl: boolean; sawToken: boolean } | undefined>((resolve) => { listed = resolve; });
     const { received, port } = await listen((_req, res) => {
       // The script's curl is still waiting for this reply, so it is in the listing.
-      execFile("/bin/ps", ["-A", "-ww", "-o", "command="], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
-        if (!error) {
-          const lines = stdout.split("\n");
-          sawCurl = lines.some((line) => line.includes(conf));
-          sawToken = lines.some((line) => line.includes(TOKEN));
-        }
+      execFile("/bin/ps", ["-A", "-ww", "-o", "command="], { env: baseEnv(), maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
+        const lines = error ? undefined : stdout.split("\n");
+        listed(lines && { sawCurl: lines.some((line) => line.includes(conf)), sawToken: lines.some((line) => line.includes(TOKEN)) });
         res.end();
       });
     });
     await writeAddress(port);
 
     const result = await runScript(baseEnv());
+    const seen = await listing;
     expect(result.code).toBe(0);
     expect(received.length).toBe(1);
-    expect(sawCurl).toBe(true);
-    expect(sawToken).toBe(false);
+    expect(seen?.sawCurl).toBe(true);
+    expect(seen?.sawToken).toBe(false);
   }, TIMEOUT);
 
   it("a proxy variable and a personal curl settings file are ignored", async () => {
