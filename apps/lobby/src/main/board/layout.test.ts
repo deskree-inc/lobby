@@ -1,0 +1,93 @@
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { folderRegistry, type MicroappRegistry } from "../microapps/registry";
+import { loadLayout, saveLayout } from "./layout";
+
+const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/microapps");
+
+let dir: string;
+let registry: MicroappRegistry;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "lobby-layout-"));
+  registry = await folderRegistry(fixtures);
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+const file = () => join(dir, "board.json");
+const FIRST_START = ["both", "widget-only"];
+const FIRST_BOARD = { widgets: [{ id: "both", size: "medium" }, { id: "widget-only", size: "small" }] };
+
+describe("layout", () => {
+  it("a missing file gives the first-start board and writes no file", async () => {
+    expect(await loadLayout(dir, registry, FIRST_START)).toEqual(FIRST_BOARD);
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it("a first-start id that is not installed is left out", async () => {
+    const layout = await loadLayout(dir, registry, ["nope", "widget-only", "page-only", "both", "widget-only", "escapes"]);
+    expect(layout).toEqual({ widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "medium" }] });
+  });
+
+  it("a file with no widgets gives an empty board, not the first-start one", async () => {
+    await writeFile(file(), JSON.stringify({ widgets: [] }));
+    expect(await loadLayout(dir, registry, FIRST_START)).toEqual({ widgets: [] });
+  });
+
+  it("a saved widget whose microapp is gone, or whose microapp has no widget, is dropped", async () => {
+    await writeFile(file(), JSON.stringify({ widgets: [
+      { id: "gone", size: "small" }, { id: "page-only", size: "small" }, { id: "widget-only", size: "small" },
+      { id: "both", size: "large" }, { id: "widget-only", size: "small" }, "both", null, { id: 3, size: "small" }, { size: "small" },
+    ] }));
+    expect(await loadLayout(dir, registry, FIRST_START)).toEqual({ widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "large" }] });
+  });
+
+  it("a saved size its manifest no longer lists becomes the first listed size", async () => {
+    await writeFile(file(), JSON.stringify({ widgets: [
+      { id: "both", size: "small" }, { id: "widget-only", size: 7 },
+    ] }));
+    expect(await loadLayout(dir, registry, [])).toEqual({ widgets: [{ id: "both", size: "medium" }, { id: "widget-only", size: "small" }] });
+    await writeFile(file(), JSON.stringify({ widgets: [{ id: "both" }] }));
+    expect(await loadLayout(dir, registry, [])).toEqual({ widgets: [{ id: "both", size: "medium" }] });
+  });
+
+  it("a file that is not valid JSON counts as missing", async () => {
+    await writeFile(file(), "{ not json");
+    expect(await loadLayout(dir, registry, FIRST_START)).toEqual(FIRST_BOARD);
+    expect(await readFile(file(), "utf8")).toBe("{ not json");
+  });
+
+  it("save then load gives the same order and sizes", async () => {
+    const layout = { widgets: [{ id: "widget-only", size: "small" as const }, { id: "both", size: "large" as const }] };
+    await saveLayout(dir, layout);
+    expect((await stat(file())).mode & 0o777).toBe(0o600);
+    expect(await readdir(dir)).toEqual(["board.json"]);
+    expect(await loadLayout(dir, registry, FIRST_START)).toEqual(layout);
+    expect(await readFile(file(), "utf8")).toBe(`${JSON.stringify(layout, null, 2)}\n`);
+  });
+
+  it("valid JSON that is not an object with a widgets array counts as missing", async () => {
+    for (const text of ["[]", "null", "\"x\"", "{ \"widgets\": 3 }", "{}", "{ \"widgets\": {} }"]) {
+      await writeFile(file(), text);
+      expect(await loadLayout(dir, registry, FIRST_START), text).toEqual(FIRST_BOARD);
+      expect(await readFile(file(), "utf8"), text).toBe(text);
+    }
+  });
+
+  it("a file that cannot be read counts as missing", async () => {
+    await rm(dir, { recursive: true, force: true });
+    await writeFile(dir, "");
+    expect(await loadLayout(dir, registry, FIRST_START)).toEqual(FIRST_BOARD);
+  });
+
+  it("saveLayout keeps only id and size of each entry", async () => {
+    await saveLayout(dir, { widgets: [{ id: "both", size: "large", extra: "x" } as never] });
+    expect(JSON.parse(await readFile(file(), "utf8"))).toEqual({ widgets: [{ id: "both", size: "large" }] });
+  });
+});
