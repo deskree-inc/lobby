@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { PermissionEndpoint, PermissionRoute } from "../permissions/mcp-endpoint";
 import { resolveProgram } from "./resolve-program";
 import {
-  SessionBusyError, SessionClosedError,
+  hideAddress, SessionBusyError, SessionClosedError,
   type ConnectorSession, type HarnessConnector, type PermissionAsk, type SessionRequest, type TaskEvent,
   type TaskHandle, type TaskHandlers,
 } from "./types";
@@ -155,6 +155,11 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     });
   }
 
+  // Both addresses, and their tokens, out of a text that may reach an error.
+  function hidden(text: string, approvalUrl: string | undefined): string {
+    return hideAddress(hideAddress(text, approvalUrl, ADDRESS_PLACEHOLDER), req.lobbyTools?.url, TOOLS_PLACEHOLDER);
+  }
+
   // A read-only turn's answer to any tool that is not one of Lobby's: no, with nobody asked.
   function denyUnasked(turn: Turn, ask: PermissionAsk, toolUseId: string): Promise<{ allow: boolean }> {
     toolFailed(turn, toolUseId, ask.toolName);
@@ -290,7 +295,7 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     if (route && opts.endpoint.stopped()) return { type: "done", outcome: "failed", error: ENDPOINT_STOPPED };
     if (exit.spawnError) return { type: "done", outcome: "failed", error: exit.spawnError.message };
     if (exit.code !== 0) {
-      const stderr = exit.stderr.trim().slice(-STDERR_LIMIT);
+      const stderr = hidden(exit.stderr, setup.url).trim().slice(-STDERR_LIMIT);
       const fallback = exit.code === null ? `claude was ended by ${exit.signal}` : `claude exited with code ${exit.code}`;
       return { type: "done", outcome: "failed", error: stderr || fallback };
     }
@@ -310,8 +315,7 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     }
     denyPending(turn);
     if (setup.configDir) await rm(setup.configDir, { recursive: true, force: true }).catch(() => {});
-    if (done.error !== undefined && setup.url) done = { ...done, error: done.error.split(setup.url).join(ADDRESS_PLACEHOLDER) };
-    if (done.error !== undefined && req.lobbyTools) done = { ...done, error: done.error.split(req.lobbyTools.url).join(TOOLS_PLACEHOLDER) };
+    if (done.error !== undefined) done = { ...done, error: hidden(done.error, setup.url) };
     if (turn.reportedSessionId !== undefined) lastReported = turn.reportedSessionId;
     // The session is free again before done is sent, so a handler may prompt the next turn at once.
     current = undefined;

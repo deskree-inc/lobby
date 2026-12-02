@@ -20,7 +20,7 @@ import type { ConnectorSession, PermissionAsk, SessionRequest, TaskEvent, TaskHa
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fakes/fake-claude.mjs");
 const FIXTURE_SESSION_ID = "00000000-0000-4000-8000-000000000001";
 const TIMEOUT = 20_000;
-const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_ENV_OUT", "FAKE_STDIN_OUT", "FAKE_TOOL", "FAKE_VERSION"] as const;
+const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_ENV_OUT", "FAKE_STDIN_OUT", "FAKE_TOOL", "FAKE_VERSION", "FAKE_LEAK"] as const;
 
 let endpoint: PermissionEndpoint;
 beforeAll(async () => {
@@ -478,6 +478,30 @@ describe("Lobby's tools in a task", () => {
     expect(asked).toBe(0);
     expect(existsSync(join(cwd, "command-ran"))).toBe(false);
     expect(result.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+  }, TIMEOUT);
+});
+
+// Every 16-character piece of a token, none of which may be left in an error's text.
+const piecesOf = (token: string) => Array.from({ length: token.length - 15 }, (_, i) => token.slice(i, i + 16));
+
+describe("Addresses in an error's text", () => {
+  // The fake writes the address, then x characters, then its own 25-character line, and the error keeps the last
+  // 2,000 characters of that: with 1,942 x's the cut falls 32 characters before the address ends, inside its token.
+  it("an address whose token sits across the cut of a long stderr leaves no 16-character piece of it in the error", async () => {
+    const scope = madeUpScope();
+    fake("exit-nonzero", { FAKE_LEAK: "lobby:1942" });
+    const leaked = await run(open("read-only", { lobbyTools: scope }));
+    const scopeError = leaked.events.at(-1);
+    expect(scopeError).toMatchObject({ type: "done", outcome: "failed" });
+    const scopeText = (scopeError as { error: string }).error;
+    expect(scopeText).toContain("<tools address>");
+    for (const piece of piecesOf(scope.url.split("/").at(-1)!)) expect(scopeText).not.toContain(piece);
+
+    fake("exit-nonzero", { FAKE_LEAK: "lobby_perm:1942" });
+    const approval = await run(open("acting"));
+    const approvalText = (approval.events.at(-1) as { error: string }).error;
+    expect(approvalText).toContain("<approval address>");
+    for (const piece of piecesOf(endpoint.urlFor(approval.handle.id).split("/").at(-1)!)) expect(approvalText).not.toContain(piece);
   }, TIMEOUT);
 });
 

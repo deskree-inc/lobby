@@ -45,3 +45,12 @@ export function summarizeToolInput(toolName: string, input: unknown, cwd?: strin
   if (toolName === "Bash" && typeof fields.command === "string") return fields.command;
   return (JSON.stringify(input) ?? "").slice(0, SUMMARY_LIMIT);
 }
+
+// The text with an address, and then the token at its end, replaced by a placeholder wherever they appear. Run before
+// any cut, so a cut can never leave part of a token behind.
+export function hideAddress(text: string, url: string | undefined, placeholder: string): string {
+  if (url === undefined) return text;
+  const token = url.slice(url.lastIndexOf("/") + 1);
+  const hidden = text.split(url).join(placeholder);
+  return token === "" ? hidden : hidden.split(token).join(placeholder);
+}

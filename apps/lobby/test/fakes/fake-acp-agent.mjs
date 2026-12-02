@@ -7,6 +7,8 @@
 //   FAKE_ARGS_OUT  file that gets one {"pid","args"} line per launch
 //   FAKE_RECV_OUT  file that gets every raw line read from stdin
 //   FAKE_ENV_OUT   file that gets {HOME, PATH, USER} from this process's environment
+//   FAKE_LEAK      n, for exit-nonzero: first write to stderr the url of session/new's first mcpServers entry, then
+//                  n x characters, so a test can place the cut of a long stderr inside its token
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Readable, Transform, Writable } from "node:stream";
@@ -118,14 +120,16 @@ function serve() {
   const created = recorded.find((r) => r.dir === "agent->client" && r.msg.result?.modes !== undefined);
   let cancelled;
   let cancel = () => {};
+  let leakUrl; // the url of session/new's first mcpServers entry, for FAKE_LEAK
 
   const update = (client, sessionId, u) => client.notify("session/update", { sessionId, update: u });
   const chunk = (client, sessionId, text) => update(client, sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
 
   const app = agent({ name: "fake-acp-agent" })
     .onRequest("initialize", () => initialized.msg.result)
-    .onRequest("session/new", () => {
+    .onRequest("session/new", ({ params }) => {
       if (scenario === "signed-out") throw new RequestError(-32000, SIGNED_OUT_MARKER);
+      leakUrl = params.mcpServers?.[0]?.url;
       return { sessionId: SESSION_ID, modes: created.msg.result.modes };
     })
     .onRequest("session/set_mode", () => ({}))
@@ -169,6 +173,9 @@ function serve() {
         case "exit-nonzero":
           await chunk(client, sessionId, "Starting.");
           await sleep(50);
+          if (process.env.FAKE_LEAK && leakUrl) {
+            await new Promise((r) => process.stderr.write(leakUrl + "x".repeat(Number(process.env.FAKE_LEAK)) + "\n", r));
+          }
           await new Promise((r) => process.stderr.write("fake-acp-agent: exit-nonzero\n", r));
           process.exit(1);
           break;

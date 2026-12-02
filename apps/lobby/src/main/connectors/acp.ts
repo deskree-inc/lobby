@@ -4,13 +4,14 @@ import type { HarnessId } from "../../shared/types";
 import type { AcpAgentSpec } from "./acp-agents";
 import { ACP_PROTOCOL_VERSION, WireError, wirePeer, type WirePeer } from "./acp-wire";
 import {
-  SessionBusyError, SessionClosedError, summarizeToolInput,
+  hideAddress, SessionBusyError, SessionClosedError, summarizeToolInput,
   type ConnectorSession, type HarnessConnector, type PermissionAsk, type SessionRequest, type TaskEvent,
   type TaskHandle, type TaskHandlers,
 } from "./types";
 
 const KILL_AFTER_MS = 2_000;
 const STDERR_LIMIT = 2_000;
+const TOOLS_PLACEHOLDER = "<tools address>";
 const NOT_INSTALLED = "The agent program is not installed";
 const COULD_NOT_START = "The agent could not be started";
 const NOT_SIGNED_IN: Partial<Record<HarnessId, string>> = {
@@ -63,10 +64,11 @@ const isAllowOnce = (o: Option) => o.kind === "allow_once" || (o.kind == null &&
 const isRejectOnce = (o: Option) => o.kind === "reject_once" || (o.kind == null && o.optionId === "reject-once");
 const selected = (o: Option) => ({ outcome: { outcome: "selected", optionId: o.optionId } });
 
-function exitText(exit: Exit): string {
+// The task's scope address, and its token, are hidden from the agent's stderr before it is cut.
+function exitText(exit: Exit, req: SessionRequest): string {
   if (exit.spawnError) return COULD_NOT_START;
   if (exit.endedByLobby) return WIRE_BROKE;
-  const stderr = exit.stderr.trim().slice(-STDERR_LIMIT);
+  const stderr = hideAddress(exit.stderr, req.lobbyTools?.url, TOOLS_PLACEHOLDER).trim().slice(-STDERR_LIMIT);
   if (stderr) return stderr;
   return exit.code === null ? `the agent was ended by ${exit.signal}` : `the agent exited with code ${exit.code}`;
 }
@@ -196,7 +198,7 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest): ConnectorSession 
         if (step === "session/new" && e.code === -32000) return NOT_SIGNED_IN[spec.id] ?? NOT_SIGNED_IN_OTHER;
         return `The agent refused ${step}`;
       }
-      return exitText(await endAgent(KILL_AFTER_MS));
+      return exitText(await endAgent(KILL_AFTER_MS), req);
     }
   }
 
@@ -373,7 +375,7 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest): ConnectorSession 
       if (e instanceof WireError) return { type: "done", outcome: "failed", error: PROMPT_REFUSED };
       // The connection closed: the agent exited, or broke the protocol and is ended here.
       const ended = await endAgent(KILL_AFTER_MS);
-      return { type: "done", outcome: "failed", error: exitText(ended) };
+      return { type: "done", outcome: "failed", error: exitText(ended, req) };
     }
   }
 

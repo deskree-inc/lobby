@@ -14,7 +14,7 @@ const FAKE = join(HERE, "../../../test/fakes/fake-acp-agent.mjs");
 const FIXTURES = join(HERE, "../../../test/fixtures/cursor");
 const TIMEOUT = 20_000;
 const SIGNED_OUT_MARKER = "fake-acp-agent-signed-out-marker"; // the fake's own -32000 message
-const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_RECV_OUT", "FAKE_ENV_OUT", "FAKE_OPTIONS", "PATH", "SHELL"] as const;
+const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_RECV_OUT", "FAKE_ENV_OUT", "FAKE_OPTIONS", "FAKE_LEAK", "PATH", "SHELL"] as const;
 
 type Msg = { id?: number | string; method?: string; params?: any; result?: any; error?: any };
 const recording: { dir: string; msg: Msg }[] = readFileSync(join(FIXTURES, "acp-updates.ndjson"), "utf8")
@@ -261,6 +261,19 @@ describe("Lobby's tools", () => {
     // The HTTP server of the protocol's schema (@agentclientprotocol/sdk 2.12.0, McpServerHttp with type "http").
     expect(created[0].params.mcpServers).toEqual([{ type: "http", name: "lobby", url: scope.url, headers: [] }]);
     expect(launches()[0].args.some((a) => a.includes(scope.url))).toBe(false);
+  }, TIMEOUT);
+
+  // The fake writes the address, then x characters, then its own 28-character line, and the error keeps the last
+  // 2,000 characters of that: with 1,939 x's the cut falls 32 characters before the address ends, inside its token.
+  it("an address whose token sits across the cut of a long stderr leaves no 16-character piece of it in the error", async () => {
+    fake("exit-nonzero", { FAKE_LEAK: "1939" });
+    const r = await run(open("acting", fakeSpec(), scope), allow);
+    const done = r.events.at(-1);
+    expect(done).toMatchObject({ type: "done", outcome: "failed" });
+    const text = (done as { error: string }).error;
+    expect(text).toContain("<tools address>");
+    const token = scope.url.split("/").at(-1)!;
+    for (let i = 0; i + 16 <= token.length; i++) expect(text).not.toContain(token.slice(i, i + 16));
   }, TIMEOUT);
 
   it("a read-only session with Lobby's tools still denies every ask without asking", async () => {
