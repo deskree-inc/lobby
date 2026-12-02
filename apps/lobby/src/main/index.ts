@@ -92,18 +92,18 @@ let settings: SettingsHost | undefined;
 
 // Asks the person before a direct command runs. "Don't run" is the default, and Escape or closing the dialog is
 // "Don't run" too. Each argument is shown quoted, with every character that does not print as itself escaped, so
-// one cannot pass for another line or hide what it holds. "Always" is offered only when `always` is true.
-async function askToRun(name: string, argv: string[], cwd: string, always: boolean): Promise<CommandAnswer> {
+// one cannot pass for another line or hide what it holds. "Always" is offered only when `noAlways` gives no reason.
+async function askToRun(name: string, argv: string[], cwd: string, noAlways: string | undefined): Promise<CommandAnswer> {
   if (testAnswer) {
     // Nothing of the argv or the folder is written.
     if (testAnswer.askedFile) await appendFile(testAnswer.askedFile, "asked\n");
     return testAnswer.answer;
   }
-  const { message, detail, buttons } = commandDialog(name, argv, cwd, always);
+  const { message, detail, buttons } = commandDialog(name, argv, cwd, noAlways);
   const options: MessageBoxOptions = { type: "warning", buttons, defaultId: 0, cancelId: 0, noLink: true, message, detail };
   const parent = current && !current.window.isDestroyed() ? current.window : undefined;
   const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
-  return response === 1 ? "run-once" : response === 2 && always ? "always" : "dont-run";
+  return response === 1 ? "run-once" : response === 2 && noAlways === undefined ? "always" : "dont-run";
 }
 
 function mainFrame(): WebFrameMain | undefined {

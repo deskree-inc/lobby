@@ -7,9 +7,9 @@
 // command belongs to one install of the microapp, and Always is not offered for a command whose program or files
 // the microapp can change.
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { writePrivate } from "../private-file";
 import type { Grants } from "../microapps/grants";
 import { isPlainObject } from "../microapps/manifest";
@@ -105,35 +105,79 @@ function endGroup(child: ChildProcess): void {
   }
 }
 
-// The path itself when it does not exist, or what it really is: links followed, so one cannot hide where it points.
-function real(path: string): string {
+// Why Always is not offered for a command, or undefined when it is. Always is offered only when what would run
+// cannot be changed by the microapp: an absolute program outside every folder it can write, that is not a shell,
+// an interpreter or a tool that runs what it finds in its folder, and arguments that hold no path, are not "." or
+// "..", and name no file in the work folder.
+// Asked at every run, so a file made after Always was chosen is caught at the next run.
+const NOT_FULL_PATH = "the program is not given by its full path";
+const RUNS_OTHERS = "the program is a shell, an interpreter or a tool that runs what it is given or finds in its folder";
+const CHANGEABLE = "the program is in a folder the microapp can change";
+const NAMES_FILES = "an argument holds a path or names a file";
+
+// Matched by base name, lower-cased, with any version at its end left off: python3.12 is python.
+const RUNNERS = new Set([
+  "sh", "bash", "zsh", "fish", "dash", "ksh", "mksh", "csh", "tcsh",
+  "env", "xargs", "nohup", "nice", "timeout", "time", "sudo", "doas", "open", "launchctl", "xcrun", "osascript",
+  "node", "nodejs", "deno", "bun", "python", "pypy", "ruby", "perl", "php", "java", "swift", "lua", "luajit", "tclsh", "wish",
+  "r", "rscript", "julia", "awk", "gawk", "nawk",
+  "make", "gmake", "cmake", "ninja", "npm", "npx", "pnpm", "pnpx", "yarn", "cargo", "go", "mvn", "gradle", "rake", "bundle",
+  "pip", "uv", "poetry", "git",
+]);
+
+export function whyNoAlways(argv: string[], cwd: string, writable: string[]): string | undefined {
+  const program = argv[0];
+  if (!isAbsolute(program)) return NOT_FULL_PATH;
+  if (RUNNERS.has(basename(program).toLowerCase().replace(/[-_.\d]+$/, ""))) return RUNS_OTHERS;
+  const roots = new Set([cwd, ...writable].flatMap((folder) => identityOf(folder) ?? []));
+  if (above(program).some((id) => roots.has(id)) || links(program) > 1) return CHANGEABLE;
+  for (const arg of argv.slice(1)) {
+    const eq = arg.indexOf("=");
+    for (const name of eq > 0 ? [arg, arg.slice(eq + 1)] : [arg]) {
+      if (name.includes(sep) || name === "." || name === ".." || (name !== "" && existsSync(resolve(cwd, name)))) return NAMES_FILES;
+    }
+  }
+  return undefined;
+}
+
+// Folders are compared by device and inode, never by path, so a path in another case on a volume that ignores case,
+// or through a link, is still the same folder. As bigints: an inode can be larger than a number holds exactly.
+function identityOf(path: string): string | undefined {
   try {
-    return realpathSync(path);
+    const { dev, ino } = statSync(path, { bigint: true });
+    return `${dev}:${ino}`;
   } catch {
-    return path;
+    return undefined;
   }
 }
 
-const inside = (path: string, root: string) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
-
-// True when the microapp could change what the command runs: the program is not an absolute path, or the program
-// or an argument (whole, or after its first "=") names a file or folder that exists inside a folder the microapp
-// can write. Asked at every run, so a file made there after Always was chosen is caught at the next run.
-function changeable(argv: string[], cwd: string, writable: string[]): boolean {
-  if (!isAbsolute(argv[0])) return true;
-  const roots = [cwd, ...writable].map((f) => real(resolve(f)));
-  const names = argv.flatMap((arg) => {
-    const eq = arg.indexOf("=");
-    return eq > 0 ? [arg, arg.slice(eq + 1)] : [arg];
-  });
-  for (const name of names) {
-    if (name === "") continue;
-    const path = resolve(cwd, name);
-    if (!existsSync(path)) continue;
-    const at = real(path);
-    if (roots.some((root) => inside(at, root) || inside(path, root))) return true;
+// The identities of the path's deepest part that exists, links followed, and of every folder above it.
+function above(path: string): string[] {
+  let at = resolve(path);
+  for (;;) {
+    try {
+      at = realpathSync.native(at);
+      break;
+    } catch {
+      if (dirname(at) === at) return [];
+      at = dirname(at);
+    }
   }
-  return false;
+  const ids: string[] = [];
+  for (let up = at; ; up = dirname(up)) {
+    const id = identityOf(up);
+    if (id !== undefined) ids.push(id);
+    if (dirname(up) === up) return ids;
+  }
+}
+
+// A file with a second name could be changed through a name inside the microapp's folders.
+function links(path: string): number {
+  try {
+    return statSync(path).nlink;
+  } catch {
+    return 0;
+  }
 }
 
 // Every character that does not print as itself is shown as \uXXXX: controls, bidi and zero-width marks, line
@@ -144,15 +188,15 @@ export function shown(text: string): string {
     : Array.from({ length: ch.length }, (_, i) => `\\u${ch.charCodeAt(i).toString(16).padStart(4, "0")}`).join("")));
 }
 
-// What the dialog says. The program and each argument are quoted, on a line each, then the folder; Always is
-// offered only when the microapp cannot change what would run.
-export function commandDialog(name: string, argv: string[], cwd: string, always: boolean): { message: string; detail: string; buttons: string[] } {
+// What the dialog says. The program and each argument are quoted, on a line each, then the folder; when Always is
+// not offered, the last line says why.
+export function commandDialog(name: string, argv: string[], cwd: string, noAlways: string | undefined): { message: string; detail: string; buttons: string[] } {
   const lines = [`Program: ${shown(JSON.stringify(argv[0]))}`, ...argv.slice(1).map((arg) => `Argument: ${shown(JSON.stringify(arg))}`), `Folder: ${shown(cwd)}`];
-  if (!always) lines.push("", "\"Always run this command\" is not offered: the microapp can change the program or a file this command uses.");
+  if (noAlways !== undefined) lines.push("", `"Always run this command" is not offered because ${noAlways}.`);
   return {
     message: `${shown(name)} wants to run a command on this Mac.`,
     detail: lines.join("\n"),
-    buttons: always ? ["Don't run", "Run once", "Always run this command"] : ["Don't run", "Run once"],
+    buttons: noAlways === undefined ? ["Don't run", "Run once", "Always run this command"] : ["Don't run", "Run once"],
   };
 }
 
@@ -166,7 +210,8 @@ function fit(text: string, bytes: number): string {
 }
 
 export function createDirectCommands(deps: { dir: string; grants: Grants; registry: MicroappRegistry; workDir(id: string): string; env: string[];
-  ask(name: string, argv: string[], cwd: string, always: boolean): Promise<CommandAnswer>; maxOutputBytes: number; maxTimeoutMs: number;
+  ask(name: string, argv: string[], cwd: string, noAlways: string | undefined): Promise<CommandAnswer>;  // noAlways: why Always is not offered
+  maxOutputBytes: number; maxTimeoutMs: number;
   installOf(id: string): string | undefined;               // which install of the microapp this is; another never matches
   writableFolders(id: string): string[] }): DirectCommands {  // besides the work folder, every folder the microapp can write
   const { grants, registry } = deps;
@@ -317,12 +362,13 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
       const args = [...argv];
       const cwd = deps.workDir(id);
       const timeoutMs = Math.min(opts?.timeoutMs ?? deps.maxTimeoutMs, deps.maxTimeoutMs);
-      const always = !changeable(args, cwd, deps.writableFolders(id));
+      const noAlways = whyNoAlways(args, cwd, deps.writableFolders(id));
+      const always = noAlways === undefined;
 
       if (!(always && isRemembered(id, install, args, cwd))) {
         let answer: unknown;
         try {
-          answer = await deps.ask(m.name, [...args], cwd, always);
+          answer = await deps.ask(m.name, [...args], cwd, noAlways);
         } catch {
           answer = "dont-run";
         }
