@@ -360,6 +360,7 @@ test("microapps lists each installed microapp with the permissions it declares a
       { key: "domain:granted.example.com", on: true }, { key: "domain:off.example.com", on: true },
     ] },
     { id: "page-only", name: "Page only", permissions: [{ key: "sessions", on: true }] },
+    { id: "peer-probe", name: "Peer probe", permissions: [{ key: "domain:granted.example.com", on: true }] },
     { id: "sessions-probe", name: "Sessions probe", permissions: [{ key: "sessions", on: true }] },
     { id: "state-probe", name: "State probe", permissions: [] },
     { id: "tool-probe", name: "Tool probe", permissions: [] },

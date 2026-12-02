@@ -20,8 +20,8 @@ const NAMED: Record<PermissionName, { text: string; weight: Weight }> = {
     weight: "strongest",
   },
   "outside-tools": { text: "Offer its tools to agent sessions you run outside Lobby. What its tools say is written by its author.", weight: "strong" },
-  camera: { text: "Use the camera.", weight: "strong" },
-  microphone: { text: "Use the microphone.", weight: "strong" },
+  camera: { text: "Use the camera, and it can send what it captures to other machines.", weight: "strong" },
+  microphone: { text: "Use the microphone, and it can send what it captures to other machines.", weight: "strong" },
 };
 
 export function wordsFor(

@@ -246,8 +246,8 @@ Each key's words, exactly as Lobby shows them:
 | `agent-act` | `permissions` | strong | `Ask your agent to change files and run commands in this microapp's own folder. Your harness still asks you before each change.` |
 | `commands` | `permissions` | strongest | `Run programs on this Mac without your agent. A program can do anything your account can. Lobby asks you before each one, unless you choose to always run it.` |
 | `outside-tools` | `permissions` | strong | `Offer its tools to agent sessions you run outside Lobby. What its tools say is written by its author.` |
-| `camera` | `permissions` | strong | `Use the camera.` |
-| `microphone` | `permissions` | strong | `Use the microphone.` |
+| `camera` | `permissions` | strong | `Use the camera, and it can send what it captures to other machines.` |
+| `microphone` | `permissions` | strong | `Use the microphone, and it can send what it captures to other machines.` |
 | `domain:<host>` | each of `network` | normal | `Connect to <host>.` |
 | `uses:<id>` | each of `uses` | normal | `Use the tools of "<that microapp's name>".` (its `id` when that microapp is not installed) |
 | `folder:<n>` | the n-th of `folders`, from 0 | strong | `Read a folder you choose: <purpose>.` when `write` is `false`, and `Read and change a folder you choose: <purpose>.` when it is `true` |
