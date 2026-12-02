@@ -299,6 +299,16 @@ export function relayAddressProblem(address: string): string | undefined;   // u
 
 ### Task 82: The relay: sessions in memory
 
+**From the security review of Task 79 (2026-12-02).** Planner's calls on what the specification left open; each goes into `docs/relay/protocol.md` and gets a fixture or a test here:
+- **A place after a close.** A connection the relay closes itself, for anything not in the specification, loses its place at once: the host is sent `left`, or every guest `ended` with `host-left`. Only a connection that drops by itself keeps its place for the 30 seconds.
+- **The resume token is a secret.** The specification says so: 128 bits from a cryptographic source, chosen by the client, one per place, never in an invitation and never logged. The relay compares it in constant time.
+- **A `join` or `open` with a token already held in that session** is closed as not valid.
+- **A `resume`** that is not well formed is closed; a well-formed one for a session or token the relay does not know gets `no-session`.
+- **The `v` check comes first:** an `open`, `join` or `resume` whose `v` is not 1 gets `version`, whatever else it holds.
+- **A `drop`** naming nobody is ignored.
+- **A session that has handed out every participant number** refuses the next `join` with `session-full`. A connection replaced by a resume is closed with no frame.
+- **A receiver that does not read.** The relay holds at most 256 frames or 4 MB for one connection. Past that, fast frames for it are dropped, and a reliable one closes it and frees its place.
+
 **From the spec of Task 79 (2026-12-02).** That spec settled what the plan left open, and this task and Task 83 build it as written there: every refusal is the last frame on its connection and frees that participant's place at once; a wrong resume token gets `no-session`; a resume replaces an old connection that still looks open; `arrived` and `left` go to the host only, `ended` to guests, and an idle connection is itself sent `idle`; size and rate count whole frames, headers included.
 
 The first Rust in the repository.
@@ -320,6 +330,15 @@ A session exists from the host's `open` until the host leaves or is silent too l
 - [ ] **Step 4:** Commit with message `feat: the relay`.
 
 ### Task 83: The relay's limits and the access key
+
+**From the security review of Task 79 (2026-12-02).** Planner's calls, each pinned by a test here:
+- **The rate** is a bucket that refills continuously and holds one second's allowance.
+- **When several refusals apply,** the first of these is sent: `version`, `access-key`, `no-session`, `address-limit`, `session-full`, `too-large`, `too-fast`.
+- **A place that is away** still counts toward the caps for its 30 seconds.
+- **A connection with no place** counts toward its address's connections from the moment it is accepted, and is closed if it sends no valid first message within 10 seconds.
+- **An access key sent to a relay that has none** is ignored. An empty one is a wrong one.
+- **`max_message_bytes` below 1,024** stops the relay at start with words that say so.
+- **Joining and leaving over and over:** one address may join at most 10 times in 10 seconds, then gets `address-limit`.
 
 **Files:**
 - Create: `relay/src/limits.rs`, `relay/tests/limits.rs`
@@ -369,6 +388,13 @@ The access key is compared in constant time and checked on `open` only: a guest 
 ## Part C: Lobby's side, over the relay
 
 ### Task 86: Lobby's relay client
+
+**From the security review of Task 79 (2026-12-02).** The relay is not trusted, so the client checks what the decoder cannot:
+- `decodeControl` is tightened in `wire.ts` (add it to this task's Files): it gives `undefined` unless encoding its result again gives the text it was handed, so duplicate keys, extra whitespace and odd number forms are refused.
+- A data frame that reaches a guest with a sender other than 0, or a `resumed` naming another participant than before, ends the link.
+- Limits from the relay below 1,024 bytes a message or 1,024 bytes a second end the link with "This relay's limits are too small to use."; limits above Lobby's own caps are treated as Lobby's caps.
+- A text frame over 4 KB, or a binary frame larger than the relay's own stated size, ends the link before it is parsed.
+Each has a test on the scripted socket.
 
 No Electron. Node's own `WebSocket`, behind a seam so tests need no network.
 
