@@ -640,7 +640,7 @@ Split out of Task 26 on 2026-12-02: everything about a microapp's full page that
 - Produces: `SurfaceHost`, `createSurfaces`, and `onSurface` and `surfaceMenu` on `window.lobbyBoard`, exactly as Task 26 writes them, and:
 
 ```ts
-// The strip an open page sits below is the board's bar: its height, from where macOS put the traffic lights, is passed in as headerHeight (Task 11, ADR 0026).
+// The strip an open page sits below is the board's bar: its height, from where macOS put the traffic lights, is passed in as headerHeight (Task 11, ADR 0028).
 ```
 
 Everything Task 26 says about a full page holds here: a `WebContentsView` with the preload of Task 24, `sandbox: true`, context isolation and no Node; inside, it covers the board below the board's bar; outside, the same view is moved, not reloaded, into a window of its own whose macOS title is the microapp's name; one inside at a time, any number outside; a closed page is destroyed; the library answers a full page only when its main frame's recorded token matches; and every response a full page loads from its microapp's site carries `sandbox allow-scripts`. `popUpMenu` shows a macOS menu with "Open in its own window" and "Close", and Lobby's application menu offers "Bring back into Lobby" while a microapp is outside. `index.ts` passes the real surfaces to `createCommands` in place of the refusing one.
