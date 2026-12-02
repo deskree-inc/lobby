@@ -5,7 +5,9 @@
 //   FAKE_ARGS_OUT  file that gets one {"pid","args"} line per launch
 //   FAKE_ENV_OUT   file that gets the names (never the values) of this process's environment
 //   FAKE_STDIN_OUT file that gets one JSON string per launch: the prompt read from stdin
-//   FAKE_TOOL      Bash to ask about a command instead of the fixture's Write
+//   FAKE_TOOL      Bash to ask about a command instead of the fixture's Write; or mcp__lobby__<name> to ask about
+//                  that tool of Lobby's, with no input, and on allow to call <name> on the lobby server the
+//                  --mcp-config file names
 //   FAKE_VERSION   what --version prints
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -45,27 +47,37 @@ function listAfter(flag) {
   return out;
 }
 
-// Asks the approval endpoint the --mcp-config file names. Resolves true for allow, false for deny,
-// and rejects when the call fails.
-async function approve(tool) {
+const LOBBY_TOOL = "mcp__lobby__";
+
+// Calls one tool on a server the --mcp-config file names, and gives back its result.
+async function callOn(server, name, input) {
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
   const config = JSON.parse(readFileSync(args[args.indexOf("--mcp-config") + 1], "utf8"));
+  const client = new Client({ name: "fake-claude", version: "0.0.0" });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(config.mcpServers[server].url)));
+    return await client.callTool({ name, arguments: input });
+  } finally {
+    await client.close().catch(() => {});
+  }
+}
+
+// Asks the approval endpoint the --mcp-config file names. Resolves true for allow, false for deny,
+// and rejects when the call fails.
+async function approve(tool) {
   const request = JSON.parse(read("permission-request.json"));
   if (tool === "Bash") {
     request.tool_name = "Bash";
     request.input = { command: "touch command-ran" };
+  } else if (tool.startsWith(LOBBY_TOOL)) {
+    request.tool_name = tool;
+    request.input = {};
   } else {
     request.input.file_path = join(process.cwd(), "hello.txt");
   }
-  const client = new Client({ name: "fake-claude", version: "0.0.0" });
-  try {
-    await client.connect(new StreamableHTTPClientTransport(new URL(config.mcpServers.lobby_perm.url)));
-    const result = await client.callTool({ name: "approve", arguments: request });
-    return JSON.parse(result.content[0].text).behavior === "allow";
-  } finally {
-    await client.close().catch(() => {});
-  }
+  const result = await callOn("lobby_perm", "approve", request);
+  return JSON.parse(result.content[0].text).behavior === "allow";
 }
 
 if (args.length === 1 && args[0] === "--version") {
@@ -81,7 +93,8 @@ if (process.env.FAKE_STDIN_OUT) appendFileSync(process.env.FAKE_STDIN_OUT, JSON.
 switch (process.env.FAKE_SCENARIO) {
   case "allow-flow": {
     await printAll(allowed.slice(0, 3));
-    const tool = process.env.FAKE_TOOL === "Bash" ? "Bash" : "Write";
+    const asked = process.env.FAKE_TOOL ?? "";
+    const tool = asked === "Bash" || asked.startsWith(LOBBY_TOOL) ? asked : "Write";
     let runs = false;
     if (listAfter("--allowedTools").includes(tool)) {
       runs = true;
@@ -94,7 +107,10 @@ switch (process.env.FAKE_SCENARIO) {
         process.exit(0);
       }
     }
-    if (runs) {
+    if (runs && tool.startsWith(LOBBY_TOOL)) {
+      await callOn("lobby", tool.slice(LOBBY_TOOL.length), {});
+      await printAll(allowed.slice(3, 6));
+    } else if (runs) {
       // The fake never runs a shell command: "running" the tool only leaves its marker file.
       writeFileSync(join(process.cwd(), tool === "Bash" ? "command-ran" : "hello.txt"), "hi\n");
       await printAll(allowed.slice(3, 6));

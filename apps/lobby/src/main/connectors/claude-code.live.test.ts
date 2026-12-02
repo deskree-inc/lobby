@@ -2,13 +2,16 @@
 // Run it only on purpose, with LOBBY_LIVE=1 pnpm --filter lobby test claude-code.live
 // With LOBBY_MCP_RECORD=<folder> as well, only the recording runs: a relay between `claude` and the endpoint
 // writes each request and its reply to <folder>/NN.json, with the address's token replaced by <token>.
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, request, type IncomingHttpHeaders } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { Commands } from "../commands";
+import { startConnectorServer } from "../connector/server";
 import { PermissionBroker } from "../permissions/broker";
 import { startPermissionEndpoint, type PermissionEndpoint } from "../permissions/mcp-endpoint";
 import { claudeCodeConnector } from "./claude-code";
@@ -133,6 +136,18 @@ async function relay(inner: PermissionEndpoint) {
   };
 }
 
+// A loopback port the OS says is free now.
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createNetServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
 describe.skipIf(!live || recordTo !== undefined)("Claude Code, live", () => {
   it("a read-only session in a temp folder answers two prompts, each ending done completed", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "lobby-live-"));
@@ -145,6 +160,35 @@ describe.skipIf(!live || recordTo !== undefined)("Claude Code, live", () => {
       expect(second.at(-1)).toEqual({ type: "done", outcome: "completed" });
     } finally {
       await session.close();
+      await endpoint.close();
+      await rm(cwd, { recursive: true, force: true });
+    }
+  }, 300_000);
+
+  it("the task lists Lobby's tools and add_widget runs after Allow", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "lobby-live-"));
+    const endpoint = await startPermissionEndpoint(new PermissionBroker());
+    const ran: string[] = [];
+    const commands: Commands = {
+      run: async (name) => { ran.push(name); return { ok: true, value: { widgets: [{ id: "weather", size: "medium" }] } }; },
+      onBoardChange: () => () => {},
+    };
+    const server = await startConnectorServer({ commands, port: await freePort(), token: randomBytes(32).toString("hex") });
+    const scope = server.scopeFor({ board: true, microapps: [] });
+    const asked: string[] = [];
+    const session = claudeCodeConnector({ endpoint, model: () => "sonnet" }).openSession({ cwd, mode: "read-only", lobbyTools: { url: scope.url } });
+    try {
+      const events = await turn(session, 'Call the add_widget tool of the lobby MCP server once, with id "weather". Do nothing else.', async (ask) => {
+        asked.push(ask.toolName);
+        return { allow: ask.toolName === "mcp__lobby__add_widget" };
+      });
+      expect(events).toContainEqual(expect.objectContaining({ type: "tool", name: "mcp__lobby__add_widget", status: "completed" }));
+      expect(asked).toContain("mcp__lobby__add_widget");
+      expect(ran).toContain("add_widget");
+    } finally {
+      await session.close();
+      scope.close();
+      await server.close();
       await endpoint.close();
       await rm(cwd, { recursive: true, force: true });
     }

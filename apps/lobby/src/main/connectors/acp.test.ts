@@ -72,8 +72,8 @@ const launches = () => readLines<{ pid: number; args: string[] }>("args.ndjson")
 const replies = () => received().filter((m) => m.method === undefined);
 const selected = () => replies().map((m) => m.result?.outcome?.optionId ?? m.result?.outcome?.outcome);
 
-function open(mode: SessionRequest["mode"], spec: AcpAgentSpec = fakeSpec()) {
-  const session = acpConnector(spec).openSession({ cwd, mode });
+function open(mode: SessionRequest["mode"], spec: AcpAgentSpec = fakeSpec(), lobbyTools?: SessionRequest["lobbyTools"]) {
+  const session = acpConnector(spec).openSession(lobbyTools === undefined ? { cwd, mode } : { cwd, mode, lobbyTools });
   sessions.push(session);
   return session;
 }
@@ -246,6 +246,30 @@ describe("Permissions", () => {
     expect(statuses(r.events)).toEqual(["started", "failed"]);
     expect(existsSync(join(cwd, "hello.txt"))).toBe(false);
     expect(r.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+  }, TIMEOUT);
+});
+
+describe("Lobby's tools", () => {
+  const scope = { url: `http://127.0.0.1:9/mcp/${"ab".repeat(32)}` };
+
+  it("a protocol session with Lobby's tools passes them in session/new's mcpServers", async () => {
+    fake("allow-flow");
+    const r = await run(open("acting", fakeSpec(), scope), allow);
+    expect(r.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+    const created = received().filter((m) => m.method === "session/new");
+    expect(created).toHaveLength(1);
+    // The HTTP server of the protocol's schema (@agentclientprotocol/sdk 2.12.0, McpServerHttp with type "http").
+    expect(created[0].params.mcpServers).toEqual([{ type: "http", name: "lobby", url: scope.url, headers: [] }]);
+    expect(launches()[0].args.some((a) => a.includes(scope.url))).toBe(false);
+  }, TIMEOUT);
+
+  it("a read-only session with Lobby's tools still denies every ask without asking", async () => {
+    fake("allow-flow");
+    const r = await run(open("read-only", fakeSpec(), scope), allow);
+    expect(r.asks).toHaveLength(0);
+    expect(received().find((m) => m.method === "session/new")?.params.mcpServers).toEqual([{ type: "http", name: "lobby", url: scope.url, headers: [] }]);
+    expect(selected()).toEqual([optionId("reject_once")]);
+    expect(existsSync(join(cwd, "hello.txt"))).toBe(false);
   }, TIMEOUT);
 });
 

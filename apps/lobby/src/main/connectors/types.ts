@@ -6,6 +6,7 @@ export interface SessionRequest {
   mode: "read-only" | "acting";
   title?: string;              // the glance row's title, from Lobby
   extraFolders?: { path: string; write: boolean }[]; // real paths given with --add-dir; only the Claude Code connector uses it
+  lobbyTools?: { url: string };  // the task's own scope on the Lobby connector's server; a secret, never on a command line
 }
 export type TaskEvent =
   | { type: "text"; text: string }

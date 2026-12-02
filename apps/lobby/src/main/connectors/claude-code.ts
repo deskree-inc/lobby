@@ -16,8 +16,11 @@ import {
 // --tools gives back the command tools it removes (the product owner, 2026-11-30).
 export const CLAUDE_ISOLATION_FLAGS: string[] = ["--restricted", "--tools", "Bash,Read,Edit,Write,Glob,Grep"];
 
-const READ_ONLY_FLAGS = ["--allowedTools", "Read", "Glob", "Grep", "--permission-prompts", "none"];
+const READ_ONLY_ALLOWED = ["--allowedTools", "Read", "Glob", "Grep"];
+const READ_ONLY_FLAGS = [...READ_ONLY_ALLOWED, "--permission-prompts", "none"];
 const PERMISSION_TOOL = "mcp__lobby_perm__approve";
+// The task's scope is the server named lobby, so each of its tools is named mcp__lobby__<name> (decision 28).
+const LOBBY_TOOL = "mcp__lobby__";
 const MIN_VERSION = [2, 1, 302];
 const VERSION_TIMEOUT_MS = 10_000;
 const KILL_AFTER_MS = 2_000;
@@ -25,6 +28,7 @@ const STDERR_LIMIT = 2_000;
 const NOT_INSTALLED = "Claude Code is not installed";
 const ENDPOINT_STOPPED = "Lobby's approval endpoint stopped";
 const ADDRESS_PLACEHOLDER = "<approval address>";
+const TOOLS_PLACEHOLDER = "<tools address>";
 
 type Done = Extract<TaskEvent, { type: "done" }>;
 type Options = { program?: string; endpoint: PermissionEndpoint; model(): string };
@@ -151,6 +155,12 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     });
   }
 
+  // A read-only turn's answer to any tool that is not one of Lobby's: no, with nobody asked.
+  function denyUnasked(turn: Turn, ask: PermissionAsk, toolUseId: string): Promise<{ allow: boolean }> {
+    toolFailed(turn, toolUseId, ask.toolName);
+    return Promise.resolve({ allow: false });
+  }
+
   function stop(turn: Turn): Promise<void> {
     if (turn.ended || turn.stopRequested) return turn.finished;
     turn.stopRequested = true;
@@ -241,15 +251,25 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
   async function launch(turn: Turn, text: string, setup: { configDir?: string; url?: string }): Promise<Done> {
     const path = await program();
     if (!path) return { type: "done", outcome: "failed", error: NOT_INSTALLED };
-    const modeArgs = req.mode === "read-only" ? [...READ_ONLY_FLAGS] : [];
+    // A read-only task with Lobby's tools keeps its allow-list and gets the approval tool, so each call to the scope
+    // is asked; every other tool it would ask about is denied below, unasked, as a read-only task's is without it.
+    const readOnly = req.mode === "read-only";
+    const modeArgs = readOnly ? [...(req.lobbyTools ? READ_ONLY_ALLOWED : READ_ONLY_FLAGS)] : [];
     let route: PermissionRoute | undefined;
-    if (req.mode === "acting") {
+    if (!readOnly || req.lobbyTools) {
       setup.configDir = await mkdtemp(join(tmpdir(), "lobby-perm-"));
-      route = { cwd: await realpath(req.cwd), onAsk: (ask: PermissionAsk, id: string) => onAsk(turn, ask, id) };
+      route = {
+        cwd: await realpath(req.cwd),
+        onAsk: (ask: PermissionAsk, id: string) => (readOnly && !ask.toolName.startsWith(LOBBY_TOOL) ? denyUnasked(turn, ask, id) : onAsk(turn, ask, id)),
+      };
       setup.url = opts.endpoint.urlFor(turn.taskId, route);
-      // The address authorises an answer, so it goes in a file only the person can read, never on a command line.
+      // Both addresses authorise something, so they go in a file only the person can read, never on a command line.
       const file = join(setup.configDir, "mcp.json");
-      await writeFile(file, JSON.stringify({ mcpServers: { lobby_perm: { type: "http", url: setup.url } } }), { mode: 0o600 });
+      const servers = {
+        lobby_perm: { type: "http", url: setup.url },
+        ...(req.lobbyTools ? { lobby: { type: "http", url: req.lobbyTools.url } } : {}),
+      };
+      await writeFile(file, JSON.stringify({ mcpServers: servers }), { mode: 0o600 });
       await chmod(file, 0o600);
       modeArgs.push("--mcp-config", file, "--permission-prompt-tool", PERMISSION_TOOL);
     }
@@ -267,7 +287,7 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     ];
     const exit = await runChild(turn, path, args, text);
     if (turn.stopRequested) return { type: "done", outcome: "cancelled" };
-    if (req.mode === "acting" && opts.endpoint.stopped()) return { type: "done", outcome: "failed", error: ENDPOINT_STOPPED };
+    if (route && opts.endpoint.stopped()) return { type: "done", outcome: "failed", error: ENDPOINT_STOPPED };
     if (exit.spawnError) return { type: "done", outcome: "failed", error: exit.spawnError.message };
     if (exit.code !== 0) {
       const stderr = exit.stderr.trim().slice(-STDERR_LIMIT);
@@ -291,6 +311,7 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     denyPending(turn);
     if (setup.configDir) await rm(setup.configDir, { recursive: true, force: true }).catch(() => {});
     if (done.error !== undefined && setup.url) done = { ...done, error: done.error.split(setup.url).join(ADDRESS_PLACEHOLDER) };
+    if (done.error !== undefined && req.lobbyTools) done = { ...done, error: done.error.split(req.lobbyTools.url).join(TOOLS_PLACEHOLDER) };
     if (turn.reportedSessionId !== undefined) lastReported = turn.reportedSessionId;
     // The session is free again before done is sent, so a handler may prompt the next turn at once.
     current = undefined;

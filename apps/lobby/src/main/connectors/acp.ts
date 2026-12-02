@@ -173,7 +173,9 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest): ConnectorSession 
     try {
       await p.request("initialize", { protocolVersion: ACP_PROTOCOL_VERSION, clientCapabilities: {} });
       step = "session/new";
-      const created = fields(await p.request("session/new", { cwd: req.cwd, mcpServers: [] }));
+      // The task's scope, if it has one, as the protocol's HTTP server entry; Cursor asks about each call as it asks.
+      const mcpServers = req.lobbyTools ? [{ type: "http", name: "lobby", url: req.lobbyTools.url, headers: [] }] : [];
+      const created = fields(await p.request("session/new", { cwd: req.cwd, mcpServers }));
       if (typeof created.sessionId !== "string") {
         await endAgent(0);
         return NO_SESSION;

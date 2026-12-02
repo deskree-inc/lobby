@@ -1,14 +1,18 @@
+import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
+import { request } from "node:http";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { SessionRecord } from "../../shared/types";
+import { startConnectorServer, type ConnectorServer } from "../connector/server";
 import { acpConnector } from "../connectors/acp";
 import { cursorAgent, type AcpAgentSpec } from "../connectors/acp-agents";
 import { claudeCodeConnector } from "../connectors/claude-code";
-import { SessionBusyError, type HarnessConnector, type PermissionAsk, type TaskEvent } from "../connectors/types";
+import { SessionBusyError, type HarnessConnector, type PermissionAsk, type SessionRequest, type TaskEvent } from "../connectors/types";
 import { GlanceStore } from "../glance/store";
 import { PermissionBroker } from "../permissions/broker";
 import { startPermissionEndpoint, type PermissionEndpoint } from "../permissions/mcp-endpoint";
@@ -424,4 +428,80 @@ describe("Task service", () => {
     await service.close();
     expect(lastPending()).toEqual([]);
   }, TIMEOUT);
+
+  it("a scope stops answering when its session closes", async () => {
+    const server = await connectorServer();
+    try {
+      const made: string[] = [];
+      const reqs: SessionRequest[] = [];
+      const recording: HarnessConnector = { ...claude, openSession: (req) => { reqs.push(req); return claude.openSession(req); } };
+      const failing: HarnessConnector = { ...cursor, openSession: () => { throw new Error("made-up failure"); } };
+      const scoped = createTaskService({
+        connectors: [recording, failing], broker: new PermissionBroker(), store, now: () => Date.now(),
+        scopeFor: (spec) => { const scope = server.scopeFor(spec); made.push(scope.url); return scope; },
+      });
+      const tools = { board: true, microapps: [] };
+
+      const first = await scoped.openSession("claude-code", acting(), { tools });
+      expect(made).toHaveLength(1);
+      expect(reqs[0]).toEqual({ ...acting(), lobbyTools: { url: made[0] } });
+      expect(await status(made[0])).not.toBe(404);
+      await scoped.closeSession(first);
+      expect(await status(made[0])).toBe(404);
+
+      // Without a spec the session opens exactly as before, with no scope.
+      await scoped.openSession("claude-code", acting());
+      expect(made).toHaveLength(1);
+      expect(reqs[1]).toEqual(acting());
+
+      // A connector whose openSession throws leaves no scope answering.
+      await expect(scoped.openSession("cursor", acting(), { tools })).rejects.toThrow("made-up failure");
+      expect(made).toHaveLength(2);
+      expect(await status(made[1])).toBe(404);
+
+      // Closing the service closes every scope it holds.
+      await scoped.openSession("claude-code", acting(), { tools });
+      expect(await status(made[2])).not.toBe(404);
+      await scoped.close();
+      expect(await status(made[2])).toBe(404);
+      expect(await status(server.url())).not.toBe(404);
+    } finally {
+      await server.close();
+    }
+  }, TIMEOUT);
 });
+
+// A connector server on a loopback port the OS says is free, with stand-in commands; a clash picks another port.
+async function connectorServer(): Promise<ConnectorServer> {
+  const commands = { run: async () => ({ ok: true as const, value: null }), onBoardChange: () => () => {} };
+  for (let tries = 1; ; tries++) {
+    const port = await new Promise<number>((resolve, reject) => {
+      const probe = createServer();
+      probe.once("error", reject);
+      probe.listen(0, "127.0.0.1", () => {
+        const { port: free } = probe.address() as { port: number };
+        probe.close(() => resolve(free));
+      });
+    });
+    try {
+      return await startConnectorServer({ commands, port, token: randomBytes(32).toString("hex") });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE" || tries >= 5) throw error;
+    }
+  }
+}
+
+// The status a tools/list with no session gets at an address: 404 when no scope answers there.
+function status(url: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = request(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on("error", reject);
+    req.end(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
+  });
+}
