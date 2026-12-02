@@ -1,0 +1,7 @@
+{
+  "name": "builds-at-import",
+  "private": true,
+  "scripts": {
+    "install": "touch install-ran.marker"
+  }
+}
