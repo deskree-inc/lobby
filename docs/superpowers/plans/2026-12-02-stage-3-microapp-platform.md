@@ -91,7 +91,7 @@ Everything in the widget board plan's Global Constraints still holds. These are 
 
 The draft asked 34 questions. The product owner answered all of them on 2026-12-02. Each item below says what was decided and which tasks it changes. Where the answer left a detail open, the planner's call is marked as such and is open to correction. The numbers stay the draft's, so "decision N" in a task means item N here.
 
-1. **Direct commands are in stage 3, and how each is approved.** A macOS dialog is shown before every run, with three buttons: "Don't run" (the default), "Run once", and "Always run this command", which is remembered for that microapp and that exact program, arguments and folder. Settings lists the remembered commands of each microapp and can forget each one. Switching the direct-command permission off forgets them all. In the product owner's words: "should be ask every time, allow for the rest or always, depends on the user, the ask once and saved or keep asking everytime". Decided by: the product owner, 2026-12-02. Changes Tasks 54, 56, 65.
+1. **Direct commands are in stage 3, and how each is approved.** A macOS dialog is shown before every run, with three buttons: "Don't run" (the default), "Run once", and "Always run this command", which is remembered for that microapp and that exact program, arguments and folder. Settings lists the remembered commands of each microapp and can forget each one. Switching the direct-command permission off forgets them all. In the product owner's words: "should be ask every time, allow for the rest or always, depends on the user, the ask once and saved or keep asking everytime". Decided by: the product owner, 2026-12-02. Changes Tasks 54, 56, 65. Amended later the same day, decided by the product owner after the security reviews of Task 54: "Always run this command" is off. The dialog has only "Don't run" and "Run once", nothing is remembered, and ADR 0024 records why.
 2. **No hourly cap by default.** The person can set one per microapp in settings: 1 to 100 in a rolling hour, and the count survives a restart. In the product owner's words: "no cap by default but there might be a setting". Decided by: the product owner, 2026-12-02. Changes Tasks 37, 38, 53, 56, 65.
 3. **Imported microapps are copied into Lobby's own folder and pinned there:** `microapps/<id>/` for the files, `installed.json` for where each came from and its manifest's digest, `microapp-data/<id>/` for its state and its agent tasks' folder, `drafts/` for microapps an agent is writing. A folder an author is still working on is re-imported with "Update". Decided by: the product owner, 2026-12-02. Changes Tasks 40, 41.
 4. **The import warning says what the draft proposed.** The words, with what decisions 2, 11 and 15 add:
@@ -901,6 +901,8 @@ Each `run` is one turn (decision 23): it opens one session on Claude Code, the o
 
 ### Task 54: Direct commands
 
+**After the build of Task 54 (2026-12-02).** The product owner decided "Always" stays off (decision 1, ADR 0024). As built, the dialog offers "Don't run" and "Run once", nothing is remembered, and a command is started with `spawn` as the leader of its own process group, never through a shell. Where this task, Task 56 and Task 65 speak of remembered commands, `always-run.json` and `forgetAlwaysRun`, the list is empty in this build; Task 65 shows no remembered commands.
+
 Decisions 1 and 24.
 
 **Files:**
@@ -1401,6 +1403,26 @@ export function launcher(deps: { home: string; pathVar: string; target: string }
 - [ ] **Step 4:** Commit with message `feat: install the lobby command from settings`.
 
 ---
+
+### Task 77: Timing tests that hold under load
+
+Added on 2026-12-02. While up to four factory jobs ran at once, three timing tests failed on a loaded machine and passed when run again, costing gate reruns. No product code changes: each test keeps what it proves and stops depending on how quickly the machine schedules a process. No Electron change.
+
+**Files:**
+- Modify: `apps/lobby/src/main/microapps/git.test.ts`, `apps/lobby/src/main/host/run-command.test.ts`, `apps/lobby/test/e2e/background.spec.ts`, and the stand-in programs those tests start, if a test needs them to signal readiness
+
+**Interfaces:**
+- Consumes: the tests as merged. Produces: nothing new.
+
+The three tests:
+- `git.test.ts`, `a clone that takes longer than its timeout is stopped and leaves no temp folder`: the stand-in can be stopped at 500 ms before it writes its pid file. The test waits for the stand-in to say it has started (its pid file written) before the timeout is allowed to fire, or gives the clone a timeout long enough that a loaded machine still starts it, and still proves the clone is stopped and the temp folder is gone.
+- `run-command.test.ts`, `the time limit ends the command and a child it started in the background`: it hits Vitest's 5 s limit under load. Its own time limit and Vitest's are set so the test proves the same thing with room to spare.
+- `background.spec.ts`, `a closed microapp whose page never registers the tool is refused after the wait and its process is gone`: it measured 9,965 ms against a 10,000 ms floor, because the timer and the test's clock are not the same clock. The floor allows 100 ms of clock difference, and the test still proves the page was given its wait and no more.
+
+- [ ] **Step 1:** Change each test as above. Each still fails when the behaviour it pins is removed: show that once for each, by turning the behaviour off by hand, and record it in the PR.
+- [ ] **Step 2:** Run the three tests 20 times each while the machine is loaded (for example while `pnpm --filter lobby e2e` runs in another worktree). Expected: no failure.
+- [ ] **Step 3:** Run `factory/checks.sh`. Expected: PASS.
+- [ ] **Step 4:** Commit with message `test: timing tests that hold under load`.
 
 ## What this plan does not cover
 

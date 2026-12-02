@@ -13,6 +13,9 @@ export type JsonSchemaValue =
 // Decision 27: the schema objects on the longest path from the top, each step through properties or items one more.
 // An input may nest no deeper: its top object is level 1, and each object or list inside it one more.
 export const MAX_SCHEMA_DEPTH = 32;
+// Decision 27: the longest property name or enum value, and the longest description, in characters.
+const MAX_NAME = 64;
+const MAX_DESCRIPTION = 500;
 
 const KEYWORDS: Record<string, readonly string[]> = {
   object: ["type", "properties", "required", "additionalProperties", "description"],
@@ -49,6 +52,7 @@ function node(json: unknown, depth: number): JsonSchemaValue {
     const props: Record<string, JsonSchemaValue> = {};
     for (const [key, value] of Object.entries(properties)) {
       if (key === "__proto__") throw new ManifestError("A schema property has a name that is not allowed.");
+      if (longer(key, MAX_NAME)) throw new ManifestError(`A schema property name is longer than ${MAX_NAME} characters.`);
       props[key] = node(value, depth + 1);
     }
     const o: JsonSchema = { type, properties: props };
@@ -69,6 +73,7 @@ function node(json: unknown, depth: number): JsonSchemaValue {
       if (!Array.isArray(values) || values.length === 0 || !values.every((v) => typeof v === "string")) {
         throw new ManifestError("An enum must be a non-empty list of strings.");
       }
+      if (values.some((v) => longer(v, MAX_NAME))) throw new ManifestError(`An enum value is longer than ${MAX_NAME} characters.`);
       s.enum = [...values];
     }
     if (maxLength !== undefined) s.maxLength = count(maxLength, "maxLength");
@@ -87,9 +92,18 @@ function node(json: unknown, depth: number): JsonSchemaValue {
   }
   if (description !== undefined) {
     if (typeof description !== "string") throw new ManifestError("A schema description must be a string.");
+    if (longer(description, MAX_DESCRIPTION)) throw new ManifestError(`A schema description is longer than ${MAX_DESCRIPTION} characters.`);
     out.description = description;
   }
   return out;
+}
+
+// Whether text holds more than max characters, counted in code points; the count stops one past the limit.
+function longer(text: string, max: number): boolean {
+  if (text.length <= max) return false;
+  let n = 0;
+  for (const _ of text) if (++n > max) return true;
+  return false;
 }
 
 function count(value: unknown, keyword: string): number {
