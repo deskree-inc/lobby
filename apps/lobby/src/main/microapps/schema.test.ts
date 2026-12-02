@@ -214,26 +214,35 @@ describe("schema", () => {
     const start = performance.now();
     expect(validateInput(schema, { hidden: shared })).toEqual({ ok: false, reason: "The input is too large." });
     expect(performance.now() - start).toBeLessThan(1000);
-    // An object met again on its own path is a cycle, refused as nested too deeply.
+    // A cycle is an object met a second time too.
     const loop: Record<string, unknown> = { hidden: "x" };
     loop.self = loop;
-    expect(validateInput(schema, { hidden: loop })).toEqual({ ok: false, reason: expect.stringContaining("32") });
-    // Shared but not on its own path is no cycle: a small input that repeats an object passes.
-    const leaf = { hidden: "x" };
-    expect(validateInput(schema, { a: leaf, b: [leaf, leaf] })).toEqual({ ok: true });
+    expect(validateInput(schema, { hidden: loop })).toEqual({ ok: false, reason: "The input is too large." });
   });
 
-  it("an input with more than 10,000 nodes is refused", () => {
-    // The top object, the list and its items: every value counts, the top one included.
-    const schema = parseSchema(object({}));
-    expect(validateInput(schema, { hidden: new Array(9_998).fill(0) })).toEqual({ ok: true });
-    expect(validateInput(schema, { hidden: new Array(9_999).fill(0) })).toEqual({ ok: false, reason: "The input is too large." });
-    // Refused before a field the schema lists is checked, so the reason holds no field name.
-    const listed = parseSchema(object({ list: { type: "array", items: { type: "number" } } }));
-    expect(validateInput(listed, { list: new Array(10_000).fill(0) })).toEqual({ ok: false, reason: "The input is too large." });
+  it("a list of 10,000 numbers is accepted", () => {
+    const list = parseSchema(object({ list: { type: "array", items: { type: "number" } } }));
+    expect(validateInput(list, { list: Array.from({ length: 10_000 }, (_, i) => i) })).toEqual({ ok: true });
+    expect(validateInput(parseSchema(object({})), { hidden: new Array(100_000).fill(0) })).toEqual({ ok: true });
+    // A list with a huge length and no items is walked by its items, not its length, and refused at its first hole.
     const sparse: unknown[] = [];
     sparse.length = 4_000_000_000;
-    expect(validateInput(schema, { hidden: sparse })).toEqual({ ok: false, reason: "The input is too large." });
+    const start = performance.now();
+    expect(validateInput(list, { list: sparse }).ok).toBe(false);
+    expect(validateInput(parseSchema(object({})), { hidden: sparse })).toEqual({ ok: true });
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it("an input that uses the same object twice is refused", () => {
+    const schema = parseSchema(object({ a: object({ n: { type: "number" } }), b: { type: "array", items: object({ n: { type: "number" } }) } }));
+    const leaf = { n: 1 };
+    // Each place a copy of its own passes; the same object in two places, listed or not, does not.
+    expect(validateInput(schema, { a: { n: 1 }, b: [{ n: 1 }, { n: 1 }] })).toEqual({ ok: true });
+    for (const input of [{ a: leaf, b: [leaf] }, { b: [leaf, leaf] }, { a: leaf, hidden: leaf }, { hidden: [leaf, { deeper: leaf }] }]) {
+      expect(validateInput(schema, input)).toEqual({ ok: false, reason: "The input is too large." });
+    }
+    const list: unknown[] = [];
+    expect(validateInput(schema, { b: [], hidden: [list, list] })).toEqual({ ok: false, reason: "The input is too large." });
   });
 
   it("validateInput called from a nearly full stack refuses the input and does not throw", () => {

@@ -216,9 +216,29 @@ describe("tool registry", () => {
     const reason = refused(await tools.call(agent, "notes", "clear", {}));
     expect(performance.now() - start).toBeLessThan(1000);
     expect(writes).toBeLessThan(200);
-    // The same reason as any other result over the limit.
-    const over = make({ runner: runnerOf(async () => "x".repeat(100 * 1024 - 1)) });
-    expect(reason).toBe(refused(await over.call(agent, "notes", "clear", {})));
+    // Refused as not JSON, the same reason as a cycle.
+    const cycle: Record<string, unknown> = {};
+    cycle.self = cycle;
+    expect(reason).toBe(refused(await make({ runner: runnerOf(async () => cycle) }).call(agent, "notes", "clear", {})));
+    // Many distinct objects pass, each at its own place, up to the size limit.
+    const many = Array.from({ length: 5_000 }, (_, i) => ({ i }));
+    expect(await make({ runner: runnerOf(async () => many) }).call(agent, "notes", "clear", {})).toEqual({ ok: true, text: JSON.stringify(many) });
+  });
+
+  it("a result that uses the same object twice is refused", async () => {
+    const leaf = { n: 1 };
+    const list: unknown[] = [];
+    const date = new Date(0);
+    for (const value of [[leaf, leaf], { a: leaf, b: [leaf] }, { a: [list, list] }, [date, date], { a: { b: leaf }, c: { d: { e: leaf } } }]) {
+      refused(await make({ runner: runnerOf(async () => value) }).call(agent, "notes", "clear", {}));
+    }
+    // A toJSON that returns the same object each time repeats it too.
+    const same = { n: 1 };
+    const twice = [{ toJSON: () => same }, { toJSON: () => same }];
+    refused(await make({ runner: runnerOf(async () => twice) }).call(agent, "notes", "clear", {}));
+    // Copies at each place pass.
+    const copies = [{ n: 1 }, { n: 1 }, { a: { n: 1 } }];
+    expect(await make({ runner: runnerOf(async () => copies) }).call(agent, "notes", "clear", {})).toEqual({ ok: true, text: JSON.stringify(copies) });
   });
 
   it("listed works for a microapp that is not running", () => {

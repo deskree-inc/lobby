@@ -81,24 +81,33 @@ export function createToolRegistry(deps: { registry: MicroappRegistry; mayUse(ca
   };
 }
 
-// The value's JSON text as JSON.stringify writes it, or the refusal: NOT_JSON for a cycle, a BigInt, nothing to
-// write at the top, or a function or symbol anywhere inside, which JSON.stringify would drop without a word; and
-// TOO_LARGE once the text passes maxBytes UTF-8 bytes. A value copied over IPC may hold one object many times, so
-// the text is written part by part with a running count and the walk stops as soon as the count passes the limit,
-// never building the whole text first. Every visit writes at least one byte, so the work is bounded by maxBytes.
+// The value's JSON text as JSON.stringify writes it, or the refusal. NOT_JSON: a value that is not a tree (an object
+// met a second time anywhere, a cycle included; a value copied over IPC may hold one object many times, and its text
+// would be far larger than the value), a BigInt, nothing to write at the top, or a function or symbol anywhere
+// inside, which JSON.stringify would drop without a word. TOO_LARGE: text past maxBytes UTF-8 bytes. The text is
+// written part by part with a running count, and the walk stops as soon as the count passes the limit, never
+// building the whole text first.
 function json(value: unknown, maxBytes: number): string | typeof NOT_JSON | typeof TOO_LARGE {
   const parts: string[] = [];
-  const path = new Set<object>();
+  const seen = new WeakSet<object>();
   let bytes = 0;
   const write = (part: string) => {
     bytes += Buffer.byteLength(part, "utf8");
     if (bytes > maxBytes) throw TOO_LARGE;
     parts.push(part);
   };
+  const visit = (v: unknown) => {
+    if (typeof v !== "object" || v === null) return;
+    if (seen.has(v)) throw NOT_JSON;
+    seen.add(v);
+  };
   // What JSON.stringify would write for v, before it is written: its toJSON's value, unwrapped, or undefined.
   const resolve = (key: string, v: unknown): unknown => {
+    visit(v);
     if (typeof v === "object" && v !== null && typeof (v as { toJSON?: unknown }).toJSON === "function") {
+      const own = v;
       v = (v as { toJSON(key: string): unknown }).toJSON(key);
+      if (v !== own) visit(v);
     }
     if (v instanceof Number || v instanceof String || v instanceof Boolean) v = v.valueOf();
     if (typeof v === "function" || typeof v === "symbol" || typeof v === "bigint") throw NOT_JSON;
@@ -111,8 +120,6 @@ function json(value: unknown, maxBytes: number): string | typeof NOT_JSON | type
       write(JSON.stringify(v));
       return;
     }
-    if (path.has(v)) throw NOT_JSON;
-    path.add(v);
     if (Array.isArray(v)) {
       write("[");
       for (let i = 0; i < v.length; i++) {
@@ -134,7 +141,6 @@ function json(value: unknown, maxBytes: number): string | typeof NOT_JSON | type
       }
       write("}");
     }
-    path.delete(v);
   };
   try {
     const top = resolve("", value);

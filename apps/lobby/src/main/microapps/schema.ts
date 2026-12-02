@@ -13,8 +13,6 @@ export type JsonSchemaValue =
 // Decision 27: the schema objects on the longest path from the top, each step through properties or items one more.
 // An input may nest no deeper: its top object is level 1, and each object or list inside it one more.
 export const MAX_SCHEMA_DEPTH = 32;
-// The values an input may hold, counted at every visit: a value copied over IPC may hold one object many times.
-const MAX_INPUT_NODES = 10_000;
 
 const KEYWORDS: Record<string, readonly string[]> = {
   object: ["type", "properties", "required", "additionalProperties", "description"],
@@ -121,30 +119,22 @@ export function validateInput(schema: JsonSchema, input: unknown): { ok: true } 
   }
 }
 
-// Whether an input nests past the depth limit or holds more values than MAX_INPUT_NODES, anywhere, under fields
-// the schema does not list too. An object shared under many fields counts at each visit, and one met again on its
-// own path is a cycle. The walk stops at the first limit it passes, so its work and its stack are both bounded,
-// and so is the check that follows it, which visits no more than this walk did.
+// Whether an input nests past the depth limit, or is not a tree, anywhere, under fields the schema does not list
+// too. A value copied over IPC may hold one object many times, so a walk that visits it at each place could do work
+// far beyond the input's size; an object met a second time anywhere, a cycle included, is refused instead. Each
+// object is then walked once, so the work is linear in the input's size, and the walk stops one level past the depth
+// limit, so it never runs the stack out. The check that follows visits no more than this walk did.
 function measure(input: object): "deep" | "large" | undefined {
-  let visits = 0;
-  const path = new Set<object>();
-  const walk = (value: unknown, depth: number): "deep" | "large" | undefined => {
-    if (++visits > MAX_INPUT_NODES) return "large";
-    if (typeof value !== "object" || value === null) return undefined;
-    if (depth > MAX_SCHEMA_DEPTH || path.has(value)) return "deep";
-    path.add(value);
-    if (Array.isArray(value)) {
-      for (let i = 0; i < value.length; i++) {
-        const found = walk(value[i], depth + 1);
-        if (found !== undefined) return found;
-      }
-    } else {
-      for (const key of Object.keys(value)) {
-        const found = walk((value as Record<string, unknown>)[key], depth + 1);
-        if (found !== undefined) return found;
-      }
+  const seen = new WeakSet<object>();
+  const walk = (value: object, depth: number): "deep" | "large" | undefined => {
+    if (depth > MAX_SCHEMA_DEPTH) return "deep";
+    if (seen.has(value)) return "large";
+    seen.add(value);
+    for (const item of Object.values(value)) {
+      if (typeof item !== "object" || item === null) continue;
+      const found = walk(item, depth + 1);
+      if (found !== undefined) return found;
     }
-    path.delete(value);
     return undefined;
   };
   return walk(input, 1);
