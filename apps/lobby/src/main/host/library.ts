@@ -40,8 +40,9 @@ export function startLibrary(deps: {
   check: CallerCheck;
   grants: Grants;
   sessions: SessionsService;
-  identity: FrameIdentity;
-  widgets(): WebFrameMain[];                               // the direct children of the board's main frame
+  identity: Pick<FrameIdentity, "microappOf">;
+  widgets(): WebFrameMain[];                               // the board's direct children and the open full pages' main frames
+  openSettings(): void;
 }): () => void {
   const { check, grants, sessions, identity } = deps;
 
@@ -60,8 +61,10 @@ export function startLibrary(deps: {
     return true;
   });
 
-  // The settings view is Task 28's.
-  handleFor("microapp", LOBBY_OPEN_SETTINGS, check, () => undefined);
+  // Opens the settings view and does nothing else: no grant changes and nothing comes back.
+  handleFor("microapp", LOBBY_OPEN_SETTINGS, check, () => {
+    deps.openSettings();
+  });
 
   // Pushed on each change, one push at a time, to each widget frame that is a known microapp.
   let queue: Promise<void> = Promise.resolve();
@@ -77,7 +80,14 @@ export function startLibrary(deps: {
       }
     }
   };
-  return sessions.onChange(() => {
+  const schedule = () => {
     queue = queue.then(push, push);
-  });
+  };
+  const stopSessions = sessions.onChange(schedule);
+  // A grant switched in settings reaches the widget at once, not at the next session change.
+  const stopGrants = grants.onChange(schedule);
+  return () => {
+    stopSessions();
+    stopGrants();
+  };
 }

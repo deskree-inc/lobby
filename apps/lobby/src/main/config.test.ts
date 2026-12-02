@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_TASK_MODEL, ensureConnectorAddress, loadOrCreateConfig, saveConfig, writeIngestAddresses, type LobbyConfig } from "./config";
+import { updateConfig } from "./config";
 
 // Made-up test values, never a real token.
 const TOKEN_A = "a".repeat(64);
@@ -201,5 +202,70 @@ describe("config", () => {
       expect(error!.cause).toBeUndefined();
       expect(await readFile(file, "utf8")).toBe(content);
     }
+  });
+
+  it("a config.json written before this task loads with no agentOn", async () => {
+    await writeFile(join(dir, "config.json"), JSON.stringify({ ingestPort: 41_000, ingestToken: TOKEN_A, taskModel: "opus" }), { mode: 0o600 });
+    const cfg = await loadOrCreateConfig(dir);
+    expect("agentOn" in cfg).toBe(false);
+    const fresh = await mkdtemp(join(tmpdir(), "lobby-config-new-"));
+    try {
+      const created = await loadOrCreateConfig(fresh);
+      expect("agentOn" in created).toBe(false);
+      expect(Object.keys(JSON.parse(await readFile(join(fresh, "config.json"), "utf8")) as object)).not.toContain("agentOn");
+    } finally {
+      await rm(fresh, { recursive: true, force: true });
+    }
+  });
+
+  it("agentOn is saved after the connector fields, including an empty list, and loads again", async () => {
+    const cfg = await ensureConnectorAddress(dir, await loadOrCreateConfig(dir));
+    await saveConfig(dir, { ...cfg, agentOn: ["claude-code"] });
+    const saved = JSON.parse(await readFile(join(dir, "config.json"), "utf8")) as Record<string, unknown>;
+    expect(Object.keys(saved)).toEqual(["ingestPort", "ingestToken", "taskModel", "connectorPort", "connectorToken", "agentOn"]);
+    expect(await loadOrCreateConfig(dir)).toEqual({ ...cfg, agentOn: ["claude-code"] });
+    await saveConfig(dir, { ...cfg, agentOn: [] });
+    expect((await loadOrCreateConfig(dir)).agentOn).toEqual([]);
+    expect(await modeOf(join(dir, "config.json"))).toBe(0o600);
+  });
+
+  it("an agentOn that is not a list of harness ids rejects with the path and none of the contents", async () => {
+    const file = join(dir, "config.json");
+    const base = { ingestPort: 41_000, ingestToken: TOKEN_A, taskModel: "sonnet" };
+    for (const agentOn of ["claude-code", ["nope"], [1], {}, null, ["claude-code", "nope"]]) {
+      const content = JSON.stringify({ ...base, agentOn });
+      await writeFile(file, content);
+      const error = await loadOrCreateConfig(dir).then(() => undefined, (e: unknown) => e as Error);
+      expect(error).toBeInstanceOf(Error);
+      expect(error!.message).toBe(`Lobby's config file is not valid: ${file}`);
+      expect(await readFile(file, "utf8")).toBe(content);
+    }
+  });
+
+  it("updateConfig changes what is on disk, one save at a time, and keeps every other field", async () => {
+    const stale = await loadOrCreateConfig(dir);
+    const withAddress = await ensureConnectorAddress(dir, stale);
+    const [a, b] = await Promise.all([
+      updateConfig(dir, (saved) => ({ ...saved, taskModel: "opus" })),
+      updateConfig(dir, (saved) => ({ ...saved, agentOn: ["claude-code"] })),
+    ]);
+    expect(a).toEqual({ ...withAddress, taskModel: "opus" });
+    expect(b).toEqual({ ...withAddress, taskModel: "opus", agentOn: ["claude-code"] });
+    expect(await loadOrCreateConfig(dir)).toEqual(b);
+    // A stale copy without the address never writes it away.
+    const again = await ensureConnectorAddress(dir, stale);
+    expect(again).toEqual({ ...stale, connectorPort: withAddress.connectorPort, connectorToken: withAddress.connectorToken });
+    expect(await loadOrCreateConfig(dir)).toEqual(b);
+    expect(await readdir(dir)).toEqual(["config.json"]);
+  });
+
+  it("ensureConnectorAddress saves the file's own fields with the new address, never the caller's others", async () => {
+    const created = await loadOrCreateConfig(dir);
+    await saveConfig(dir, { ...created, taskModel: "opus", agentOn: ["claude-code"] });
+    const result = await ensureConnectorAddress(dir, { ...created, taskModel: "stale" });
+    expect(result.taskModel).toBe("stale");
+    expect(await loadOrCreateConfig(dir)).toEqual({
+      ...created, taskModel: "opus", agentOn: ["claude-code"], connectorPort: result.connectorPort, connectorToken: result.connectorToken,
+    });
   });
 });

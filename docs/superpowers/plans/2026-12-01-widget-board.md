@@ -46,6 +46,7 @@ The design left these to the planner or the builder, or the code showed somethin
    - *The window's opening size* is the first thing Task 11 asks, before the mockup is drawn.
    - *A first start weighs about 480 MB with the glance's widget.* Recorded as approved with the design on 2026-12-01. Task 16 reports the empty board against the limit and the glance's cost beside it.
    - *The planner's two additions stay in, each where it can be dropped without touching anything else:* the per-microapp permission switches are Step 5 of Task 28, and the usage numbers are Task 30.
+10. **How the agent's tools reach a session, after experiment 8's two terminal runs** (Task 29b). The entry in the harness's configuration is a command: a small `bash` script Lobby writes into its own folder, which holds the tool list and no secret, and passes each call to Lobby. Lobby adds and removes the entry with the harness's own command and never opens the harness's file. Lobby's server answers the script's calls on a one-shot path of its own, because the script holds no session. Whether the switch is on is saved in Lobby's own config, so Lobby's start never waits on the harness. Until the desktop half of experiment 8 is run, settings will say the switch covers terminal sessions.
 
 ## Who runs what, and what touches the real machine
 
@@ -55,7 +56,7 @@ The design left these to the planner or the builder, or the code showed somethin
 | 19 | Executor | No |
 | 20 | Executor | The recording and the live test spend a few small `claude` runs |
 | 21 | Executor builds the kit and runs the terminal half. The product owner runs the desktop half, and gives the go-ahead if a real file has to be touched | Possibly the file that holds Claude Code's MCP servers, with backup and verified restore. Spends a few small `claude` runs |
-| 22 to 32 | Executor | No. Task 29's tests use a temp file; the real install is Task 16's |
+| 22 to 32 | Executor | No. The tests of Tasks 29 and 29b use a temp configuration folder and a stand-in program; Task 29b's one live test runs the real program against a temp folder and spends no model run. The real install is Task 16's |
 
 ## Tracking
 
@@ -509,6 +510,12 @@ export function handleFor<K extends Caller["kind"]>(kind: K, channel: string, ch
 
 **Prerequisite:** Task 11's mockup is approved.
 
+**Carried from Task 24's security review (2026-12-01).** Three things about the navigation guard in `apps/lobby/src/main/host/frames.ts` hold today and must still hold when this task is done:
+
+- The guard checks who starts a frame's first navigation and records where it goes. It does not check that address against the installed microapps. Only the board's own code places a frame, and the board's `frame-src` policy keeps it on a microapp's site. If this task lets anything less trusted than Lobby's own code choose a frame's address, the guard checks the address against the registry as well, with a test.
+- Electron does not report back and forward moves or redirects to the guard. The scheme handler never redirects, and a frame can only commit documents on its own site. `scheme.ts` must not start answering with a redirect.
+- The guard's record of placed frames is never cleared, so it grows a little with each redraw. A redraw here reuses a widget's frame where it can, and does not rebuild every frame on each change.
+
 **Files:**
 - Create: `apps/lobby/src/renderer/board/grid.ts`, `microapps-view.ts`, `apps/lobby/src/renderer/board/grid.test.ts`, `search.test.ts`, `apps/lobby/test/e2e/board.spec.ts`
 - Modify: `apps/lobby/src/renderer/board/board.ts`, `board.css`, `index.html`, `apps/lobby/src/main/index.ts`
@@ -551,6 +558,10 @@ A widget wider than the window has columns is drawn at the window's width. `matc
 
 **Prerequisite:** Task 11's mockup is approved.
 
+**Split on 2026-12-02.** Everything in the main process is Task 26b: `surfaces.ts`, the wiring, the `keeps-state` fixture and the tests that run commands. This task is what the person sees and clicks: the header the board page draws over an open microapp (its name, a way back, the button that opens the menu), opening a microapp by clicking it in the microapps view, and "Bring back into Lobby" there. Its tests are the ones below that click. Where the lists below name `surfaces.ts` or a test that Task 26b already has, they are Task 26b's and are not built again.
+
+**From the reviews of Task 26b (2026-12-02).** The `board:surface` message carries the microapp's name, which its author wrote: the strip shows it as text, never as markup. No end-to-end test yet shows a sessions push reaching a full page; this task adds one, with the glance's full page.
+
 **Files:**
 - Create: `apps/lobby/src/main/host/surfaces.ts`, `apps/lobby/test/e2e/surfaces.spec.ts`, `apps/lobby/test/fixtures/microapps/keeps-state/`
 - Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/host/library.ts`, `apps/lobby/src/preload/lobby.ts`, `apps/lobby/src/renderer/board/board.ts`, `microapps-view.ts`, `board.css`, `docs/security/threat-model.md`
@@ -592,6 +603,45 @@ A full page is a `WebContentsView` with the preload of Task 24, `sandbox: true`,
 - [ ] **Step 4:** Implement `surfaces.ts`, pass it to `createCommands` in place of the refusing one, and draw the header on the board page.
 - [ ] **Step 5:** Run `pnpm --filter lobby test` and `e2e`. Expected: PASS.
 - [ ] **Step 6:** Commit with message `feat: a microapp opens inside lobby or in its own window`.
+
+### Task 26b: A microapp's page, from the main process
+
+Split out of Task 26 on 2026-12-02: everything about a microapp's full page that happens in the main process. Its tests open and move pages by running the board's commands, so nothing here draws on the board page.
+
+**Files:**
+- Create: `apps/lobby/src/main/host/surfaces.ts`, `surfaces.test.ts`, `apps/lobby/test/e2e/surfaces.spec.ts`, `apps/lobby/test/fixtures/microapps/keeps-state/`
+- Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/host/library.ts`, `apps/lobby/src/main/host/scheme.ts`, `apps/lobby/src/main/host/callers.ts`, `apps/lobby/src/preload/lobby.ts`, `docs/security/threat-model.md`
+
+**Interfaces:**
+- Consumes: `Surfaces`, `Where` and the commands from Task 23; `policyFor`, `guardNavigation`, `CallerSources`, the library and `window.lobbyBoard` from Task 24.
+- Produces: `SurfaceHost`, `createSurfaces`, and `onSurface` and `surfaceMenu` on `window.lobbyBoard`, exactly as Task 26 writes them, and:
+
+```ts
+export const SURFACE_HEADER_HEIGHT: number;   // the strip the board page keeps for the header; 44 until the mockup says otherwise
+```
+
+Everything Task 26 says about a full page holds here: a `WebContentsView` with the preload of Task 24, `sandbox: true`, context isolation and no Node; inside, it covers the board below `SURFACE_HEADER_HEIGHT`; outside, the same view is moved, not reloaded, into a window of its own whose macOS title is the microapp's name; one inside at a time, any number outside; a closed page is destroyed; the library answers a full page only when its main frame's recorded token matches; and every response a full page loads from its microapp's site carries `sandbox allow-scripts`. `popUpMenu` shows a macOS menu with "Open in its own window" and "Close", and Lobby's application menu offers "Bring back into Lobby" while a microapp is outside. `index.ts` passes the real surfaces to `createCommands` in place of the refusing one.
+
+- [ ] **Step 1: Write the fixture** `keeps-state`: a page with a text field and a counter that a button raises.
+- [ ] **Step 2: Write the failing tests.** In `surfaces.spec.ts`, with every open, move and close done by `window.lobbyBoard.run` from the board page:
+  - `open_microapp opens the page inside Lobby below a strip of SURFACE_HEADER_HEIGHT, and list_microapps says open inside`.
+  - `close_microapp destroys it: its process is gone, and the board is as it was`.
+  - `opening a second microapp inside closes the first`.
+  - `open_microapp with where outside, on a page that is inside, moves it out with its typed text and its counter kept, and where inside moves it back with both kept`.
+  - `closing the outside window closes the microapp, and list_microapps says open no`.
+  - `open_microapp with where outside opens it outside without it ever being inside`.
+  - `nothing opens outside unless outside was asked for`.
+  - `a full page has an opaque origin and no storage, cannot leave its site in three attempts, and its sessions read is refused without the permission`.
+  - `every response a full page loads carries sandbox allow-scripts, the stylesheet and the script too`.
+  - `onSurface tells the board which microapp is open inside, and null when none is`.
+  - `the outside window's title is the microapp's name, and a name that holds markup shows as those characters`.
+  - `a library call from a page that was closed and opened again is answered, and one from the old document is not`.
+
+  In `surfaces.test.ts`: `the menu of an inside microapp offers Open in its own window and Close, and each runs its command`, and `the application menu offers Bring back into Lobby only while a microapp is outside`.
+- [ ] **Step 3:** Run `pnpm --filter lobby test surfaces` and `e2e`. Expected: FAIL.
+- [ ] **Step 4:** Implement `surfaces.ts` and the wiring.
+- [ ] **Step 5:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
+- [ ] **Step 6:** Commit with message `feat: a microapp's page opens inside lobby or in its own window, from the main process`.
 
 ### Task 27: The glance microapp
 
@@ -664,12 +714,19 @@ A row is `{ key, title, status, label, detail, canCopy }`. `title` is the sessio
 
 **Prerequisite:** Task 11's mockup is approved.
 
+**Split on 2026-12-02.** The view, its preload, every call and their tests are Task 28b, which leaves a bare page. This task replaces that page with the real one, to the mockup: the harness rows with the plan text and the confirm step, the model field, the opens line and the permission switches. Its tests are the ones below that a person's clicks drive. Where the lists below name `view.ts`, the preload or a test that Task 28b already has, they are Task 28b's and are not built again.
+
+**From the reviews of Task 28b (2026-12-02).** Two things the page must do:
+
+- Show a harness's status reason and the plan text as text, never as markup. Both can hold words that came from outside Lobby.
+- Any widget, and since Task 26b any full page inside or outside, can open the settings view at any moment, over the whole window. So the confirm step of a harness row is never the first thing under the person's pointer when the view opens, and a click that landed while the view was opening confirms nothing. Pinned by a test.
+
 **Files:**
 - Create: `apps/lobby/src/main/settings/view.ts`, `apps/lobby/src/preload/settings.ts`, `apps/lobby/src/renderer/settings/index.html`, `settings.ts`, `settings.css`, `apps/lobby/test/e2e/settings.spec.ts`
 - Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/host/scheme.ts`, `apps/lobby/src/main/host/library.ts`, `apps/lobby/electron.vite.config.ts`, `apps/lobby/src/shared/ipc.ts`, `docs/security/threat-model.md`
 
 **Interfaces:**
-- Consumes: `SessionsService` and `openedDays` from Task 22; `Grants` and `MicroappRegistry` from Task 23; the scheme, `handleFor` and `openSettings` on both globals from Task 24.
+- Consumes: `SettingsView`, `window.lobbySettings` and the bare page from Task 28b; `SessionsService` and `openedDays` from Task 22; `Grants` and `MicroappRegistry` from Task 23; the scheme, `handleFor` and `openSettings` on both globals from Task 24.
 - Produces:
 
 ```ts
@@ -710,11 +767,47 @@ The view is a `WebContentsView` over the whole window with its own preload, serv
 - [ ] **Step 6:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
 - [ ] **Step 7:** Commit with message `feat: the settings view`.
 
+### Task 28b: The settings view, from the main process
+
+Split out of Task 28 on 2026-12-02: the view, its preload and every call it offers, with a bare page that holds only the word "Settings" and a Close button. The real page, to the mockup, is Task 28.
+
+**Files:**
+- Create: `apps/lobby/src/main/settings/view.ts`, `view.test.ts`, `apps/lobby/src/preload/settings.ts`, `apps/lobby/src/renderer/settings/index.html`, `settings.ts`, `apps/lobby/test/e2e/settings-view.spec.ts`
+- Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/host/scheme.ts`, `apps/lobby/src/main/host/library.ts`, `apps/lobby/src/main/host/callers.ts`, `apps/lobby/electron.vite.config.ts`, `apps/lobby/src/shared/ipc.ts`, `apps/lobby/test/e2e/built-app.spec.ts`, `docs/security/threat-model.md`
+
+**Interfaces:**
+- Consumes: `SessionsService` and `openedDays` from Task 22; `Grants` and `MicroappRegistry` from Task 23; the scheme, `handleFor`, `CallerSources` and `openSettings` on both globals from Task 24.
+- Produces: `SettingsView`, `createSettingsView` and `window.lobbySettings`, exactly as Task 28 writes them.
+
+The view is a `WebContentsView` over the whole window with its own preload, served from `lobby-app://settings/` under a policy that allows only its own site. It exists only while open and is destroyed on close. Every settings call is registered with `handleFor("settings", ...)`, and a settings caller is that view's main frame while it is on `lobby-app://settings/`. `harnessConnect` is the confirmed action: showing the plan text and asking first is the page's job, in Task 28. The settings preload is a second built file, and it too requires nothing but `electron`. The claude settings path comes from `LOBBY_CLAUDE_SETTINGS` when set, and no test leaves it unset.
+
+- [ ] **Step 1: Write the failing tests.** In `settings-view.spec.ts`, against temp folders, calling `window.lobbySettings` inside the view's page from the main process:
+  - `openSettings from the board shows the view over the whole window, and Close destroys it: its process is gone`.
+  - `a widget's openSettings shows the view and does nothing else`.
+  - `window.lobbySettings is undefined in the board's frame and in a widget's frame, and the settings view has neither lobbyBoard nor lobby`.
+  - `harnessConnect changes the temp settings file only as harnessPlan said, and harnessDisconnect removes the entries`.
+  - `onHarnessStatus fires when one posted event moves a harness from connected with no event yet to receiving`.
+  - `setTaskModel is in config.json after a restart`, and `openedDays gives the count from opens.log`.
+  - `microapps lists each installed microapp with the permissions it declares and whether each is on`.
+  - `setPermission switches the probe's sessions permission off, its widget gets a feed that is not granted at once, and it is still off after a restart`.
+  - `setPermission for a permission the microapp does not declare is refused and nothing is saved`.
+  - `the settings page cannot leave lobby-app://settings/`.
+
+  In `view.test.ts`: `every settings channel is registered for the settings caller only`. In `built-app.spec.ts`: `the settings preload requires nothing but electron`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test view` and `e2e`. Expected: FAIL.
+- [ ] **Step 3:** Implement the view, its preload, the calls and the bare page. Wire `openSettings` on both globals.
+- [ ] **Step 4:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
+- [ ] **Step 5:** Commit with message `feat: the settings view and its calls, with a bare page`.
+
 ### Task 29: The Lobby connector
 
 **Prerequisite:** `docs/experiments/08-agent-tools.md` starts with `Result: PASS`. If `Terminal:` says FAIL, this task is not built: report it. If `Desktop:` says FAIL, build it and have settings say that it covers terminal sessions.
 
 **Split on 2026-12-01.** The tools, the connector's server and the two config fields are Task 31, which has no page and is built first. This task keeps the installer, the switch in settings, starting and stopping the server with that switch, and the end-to-end tests. Where the lists below name `tools.ts`, the tools' tests or the config fields, they are Task 31's and are not built again here.
+
+**Split again on 2026-12-02.** The bridge, the installer, the switch as a service, the one-shot path and the config save are Task 29b, which has no page and is built first. This task keeps what needs settings and the running app: the calls on `window.lobbySettings`, the switch in the settings page, `start()` at Lobby's start, and the end-to-end tests. Its end-to-end tests start the app with a temp `CLAUDE_CONFIG_DIR` and the stand-in program of Task 29b, and one test proves that. Where the text below describes the installer editing a file, a backup beside it or `LOBBY_CLAUDE_MCP_CONFIG`, Task 29b's text replaces it.
+
+**From the security review of Task 29b (2026-12-02).** One window is still open (threat-model row 49): after a hard crash, the bridge's address file stays until Lobby's next start, so a tool call in that window can reach a program that took the port, and its reply comes back as the result. Close it before the switch is offered, by having the bridge check that it reached Lobby before it sends the secret path (for example a per-start value the server proves it knows), or by moving the connector to a socket file in Lobby's own 0700 folder, which no other account can open. Prototype the choice and record what was seen.
 
 **From the review of Task 31.** `sessions.ts` writes back its own copy of the config, loaded at start. That write would drop the connector's port and token, and the next `ensureConnectorAddress` would make new ones, so the address a harness holds would stop working. Close that first: every save keeps the connector's fields, pinned by a test that a task-model change after `ensureConnectorAddress` leaves both as they were.
 
@@ -722,14 +815,14 @@ The view is a `WebContentsView` over the whole window with its own preload, serv
 
 - **Lobby does not edit the file.** Claude Code keeps user-scope servers in a file it rewrites and backs up itself while sessions run, and it has commands of its own that add and remove a server under a lock. So the installer runs the harness's own command, and the tests below that assume Lobby edits a file (the backup beside it, every other key byte-for-byte, `LOBBY_CLAUDE_MCP_CONFIG`) are replaced by tests against a temp configuration folder.
 - **The entry is the command form.** The address form shows the secret in the harness's own listing and copies it into the harness's backups.
-- **The bridge must survive Lobby starting late.** A session that started while Lobby was closed did not get the tools back in either form after more than about a minute. The bridge has to answer the opening exchange itself and look up Lobby's address at each call. This was not tested.
+- **The bridge must survive Lobby starting late.** A session that started while Lobby was closed did not get the tools back in either form after more than about a minute. The bridge has to answer the opening exchange itself and look up Lobby's address at each call. Tested in experiment 8: a bridge that answered `initialize` and `tools/list` itself and re-read the address file at each call stayed connected with Lobby down, returned a tool error, and worked on the next turn once Lobby was up (10 s and 90 s late, and after a move to a new port); `claude -p` only, see "The bridge that answers the opening exchange itself" in `docs/experiments/08-agent-tools.md`.
 
 **Files:**
 - Create: `apps/lobby/src/main/connector/tools.ts`, `installer.ts`, a `.test.ts` beside each, `apps/lobby/test/e2e/connector.spec.ts`, `apps/lobby/test/fixtures/claude-code/mcp-config.json` (a scrubbed sample of the real file's structure, from Task 21)
 - Modify: `apps/lobby/src/main/config.ts`, `config.test.ts`, `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/settings/view.ts`, `apps/lobby/src/preload/settings.ts`, `apps/lobby/src/renderer/settings/settings.ts`, `docs/security/threat-model.md`
 
 **Interfaces:**
-- Consumes: `connectorTools`, `startConnectorServer` and `ensureConnectorAddress` from Task 31; `startMcpServer`, `McpTool` and `McpToolResult` from Task 20; `Commands` and `COMMAND_NAMES` from Task 23; `SurfaceHost` from Task 26, so that `open_microapp` really opens a page; the settings view from Task 28; the six first lines of the result of Task 21.
+- Consumes: `AgentConnector`, `AgentStatus` and `createAgentConnector` from Task 29b; `connectorTools`, `startConnectorServer` and `ensureConnectorAddress` from Task 31; `startMcpServer`, `McpTool` and `McpToolResult` from Task 20; `Commands` and `COMMAND_NAMES` from Task 23; `SurfaceHost` from Task 26b, so that `open_microapp` really opens a page; the settings view from Task 28; the six first lines of the result of Task 21.
 - Produces:
 
 ```ts
@@ -770,16 +863,128 @@ The entry's form, the file and the way it is added are the ones the result of Ta
 - [ ] **Step 5:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
 - [ ] **Step 6:** Commit with message `feat: the lobby connector, the board's commands as the agent's tools`.
 
+### Task 29b: The connector's bridge, installer and switch, from the main process
+
+Split out of Task 29 on 2026-12-02, after the second terminal run of experiment 8 (`docs/experiments/08-agent-tools.md`, "The bridge that answers the opening exchange itself"). This is everything of the Lobby connector that needs no page and no harness file. It wires nothing into `index.ts`, the preload or settings: Task 29 does that. So after this task the switch exists as a service that only tests call.
+
+**Prerequisite:** `docs/experiments/08-agent-tools.md` says `Terminal: PASS` and `Form: command`.
+
+**Files:**
+- Create: `apps/lobby/src/main/connector/bridge.ts`, `installer.ts`, `agent.ts`, a `.test.ts` beside each, `apps/lobby/src/main/connector/installer.live.test.ts`, `apps/lobby/test/fakes/claude-mcp.mjs`
+- Modify: `apps/lobby/src/main/mcp/server.ts`, `server.test.ts`, `apps/lobby/src/main/connector/server.ts`, `server.test.ts`, `apps/lobby/src/main/config.ts`, `config.test.ts`, `apps/lobby/src/main/sessions.ts`, its test, `AGENTS.md`, `docs/security/threat-model.md`
+
+**Interfaces:**
+- Consumes: `connectorTools`, `startConnectorServer` and `ensureConnectorAddress` from Task 31; `startMcpServer`, `McpTool` and `McpServerOptions` from Task 20; `Commands` from Task 23; `resolveProgram` from Task 12; `writePrivate` in `private-file.ts`; the five answers of experiment 8's second terminal run.
+- Produces:
+
+```ts
+// mcp/server.ts: McpServerOptions gains
+oneShot?(scope: string): boolean;   // true: a tools/call with no session id is answered at once, as one JSON reply, and makes no session
+// connector/bridge.ts
+export const BRIDGE_FILE = "lobby-bridge.sh";
+export const BRIDGE_ADDRESS_FILE = "connector-address";
+export const BRIDGE_DOWN = "Lobby is not running or not reachable";
+export function bridgeScript(tools: McpTool[]): string;                              // pure: the whole script, the tool list inside it
+export function writeBridge(supportDir: string, tools: McpTool[]): Promise<string>;  // the script's path; mode 0700; rewritten only when its text differs
+export function writeBridgeAddress(supportDir: string, url: string | null): Promise<void>; // mode 0600; null removes the file
+// connector/installer.ts
+export interface AgentInstaller { isInstalled(): Promise<boolean>; plan(): Promise<string>; install(): Promise<void>; remove(): Promise<void> }
+export function claudeCodeAgentInstaller(opts: { program(): Promise<string | null>; env: NodeJS.ProcessEnv; bridgePath: string }): AgentInstaller;
+// connector/agent.ts
+export interface AgentStatus { on: boolean; reachable: boolean; reason?: string; covers: "terminal and desktop" | "terminal" }
+export interface AgentConnector {
+  status(id: HarnessId): Promise<AgentStatus>;
+  plan(id: HarnessId): Promise<string>;
+  connect(id: HarnessId): Promise<void>;
+  disconnect(id: HarnessId): Promise<void>;
+  start(): Promise<void>;                                   // at Lobby's start: listens only if a saved switch is on, and starts no program
+  close(): Promise<void>;
+}
+export function createAgentConnector(deps: { dir: string; commands: Commands; installers: Partial<Record<HarnessId, AgentInstaller>> }): AgentConnector;
+// config.ts: LobbyConfig gains
+agentOn?: HarnessId[];                                      // the harnesses whose "Let my agent operate Lobby" switch is on
+```
+
+**The bridge.** The harness starts it as a server that speaks MCP on its standard input and output, one JSON object per line. It is a `bash` script that Lobby writes into its own support folder, and it uses only what every Mac has: `/bin/bash`, `cat`, `printf`, `sed`, `awk` and `/usr/bin/curl`, with `PATH` set to `/usr/bin:/bin` at its top. It never calls `node`, `jq` or `python3`.
+
+- It answers `initialize` itself, with the protocol version the client asked for, the `tools` capability and the server name `lobby`. It answers `ping` and `tools/list` itself, ignores a message with no `id`, and answers any other method with JSON-RPC error -32601.
+- The tool list inside the script is `connectorTools()` as JSON, put there by `bridgeScript`. It is never copied by hand, and a test compares what the running script lists with `connectorTools()`.
+- It finds `id` and `method` among the message's top-level keys only, with a scanner that tracks nesting and strings. The harness writes `id` after the nested `params`, and a first key found anywhere was the experiment's one failure.
+- For `tools/call` it reads `connector-address` beside it at that moment and sends the line to that address with `curl`. The address reaches `curl` through a `-K` file descriptor and is never on a command line. It waits 2 seconds to connect and 120 seconds in all.
+- When the address file is missing, `curl` fails or the reply is empty, it returns a tool result with `isError: true` and the text of `BRIDGE_DOWN`. It never returns a protocol error for that, so the harness keeps the server connected and the next call works once Lobby is up.
+- Nothing from a message is ever run or expanded by the shell. A message reaches `awk`, `sed` and `curl` on their standard input only.
+
+**The one-shot path.** Lobby's MCP server refuses a `tools/call` that carries no session id, and the bridge holds no session. So `startConnectorServer` passes `oneShot: () => true`: a `tools/call` posted to the connector's address with no session id is checked like any other request (the secret path, no `Origin`, the `Host`), answered with one `application/json` body holding the JSON-RPC result, and makes no session. Every other request is answered as before, and the replay of the recorded exchange passes unchanged. The approval tool's server does not set `oneShot`.
+
+**The installer.** It never opens the harness's file. It runs the harness's own program, found by `resolveProgram("claude", env)`, with the environment it was given, a 10 second limit on each run, and no shell:
+
+- `install` adds a user-scope server named `lobby` whose entry is the command form: the bridge's path and nothing else. No port and no secret is in it. If a server named `lobby` is already there and its command is the bridge's path, it does nothing. If one is there with any other command, it refuses with a plain message and changes nothing.
+- `remove` takes the entry out only when its command is the bridge's path.
+- `isInstalled` asks the program for the `lobby` entry and is true only for the bridge's path.
+- `plan` is the text settings will show before the person confirms: the exact command line `install` runs, and the entry it adds.
+- When the program is not found or a run fails, the error is one plain sentence that names no file content.
+
+Step 1 settles the exact command lines from the installed program's own help, because experiment 8 read them from the help and never ran them.
+
+**The switch.** `createAgentConnector` is the only owner of the connector's server.
+
+- `connect(id)`, in this order: `ensureConnectorAddress`, start the server, `writeBridge`, `writeBridgeAddress`, `install`, then save `id` in `agentOn`. If the port is taken, nothing after that step runs, the harness's program is never started, and `status` says not reachable and why. If `install` fails, the server is closed again when no other switch is on, the address file is removed, and `agentOn` is unchanged.
+- `disconnect(id)`: `remove`, take `id` out of `agentOn`, and when no switch is left on, close the server and remove the address file. If `remove` fails, the switch still goes off and the server still closes; the error names the command the person can run to take the entry out.
+- `start()`: when `agentOn` is not empty, it starts the server, rewrites the bridge if its text differs, and writes the address file. It starts no program, so Lobby's start does not wait on the harness.
+- `status(id)` reads `agentOn` and the server. It starts no program either. `covers` is the constant `"terminal"` until the desktop half of experiment 8 says PASS; Task 29 changes it then.
+- An id with no installer is refused with "Lobby cannot connect an agent for this harness yet". Calls run one after another.
+
+**The config save.** `sessions.ts` writes back its own copy of the config, loaded at start, which would drop `connectorPort`, `connectorToken` and `agentOn`. Every save there keeps what is on disk for those three fields.
+
+**Tests never touch the real harness.** Unit tests use `test/fakes/claude-mcp.mjs`, a stand-in for the harness's program that understands only the three `mcp` commands of Step 1 and keeps its entries in a JSON file in a temp folder. The live test uses the real program with `CLAUDE_CONFIG_DIR` set to a new temp folder, runs only when `LOBBY_LIVE=1`, and refuses to run when that variable does not point inside the system's temp folder. It spends no model run. `AGENTS.md` names a temp `CLAUDE_CONFIG_DIR` as the installer's test seam, in place of `LOBBY_CLAUDE_MCP_CONFIG`, which no code reads.
+
+- [ ] **Step 1: Settle the command lines.** Read `claude mcp add-json --help`, `claude mcp get --help` and `claude mcp remove --help` from the installed program. Write the three exact forms into a comment at the top of `installer.ts`: how the entry's JSON is passed, how user scope is named, and what `get` prints and exits with for a name that is there and one that is not. If the help offers no way to add a command-form entry at user scope, stop and report it.
+- [ ] **Step 2: Write the failing unit tests.**
+  - One-shot: `a tools/call with no session id on a one-shot scope gets one JSON reply and makes no session`, `the same request on a scope without oneShot is refused as before`, `a one-shot call with a wrong secret, an Origin header or a foreign Host gets no tool`, `the recorded exchange replays unchanged`.
+  - Bridge, run under `/bin/bash` against a real `startConnectorServer` on loopback: `tools/list from the bridge equals connectorTools()`, `initialize echoes the protocol version asked for`, `a message with no id gets no reply`, `an id written after nested params is found`, `an "id" and a "method" inside params or inside a string are not taken for the message's own`, `a string id comes back as the same string`, `an unknown method gets -32601`, `tools/call through the bridge runs the command and returns its result as one line`, `with no address file a call returns BRIDGE_DOWN as a tool error and the next call works once the file is there`, `with the server closed a call returns BRIDGE_DOWN, and after it starts on another port and the address file is rewritten the next call works`, `arguments that hold $( ), backticks, quotes and a semicolon run nothing: the marker file they name is never made`, `the secret is in no command line while a call is held`, `the script holds no secret and no port`, `the script calls no node, jq or python`, `writeBridge makes the file 0700 and leaves an identical file untouched`, `writeBridgeAddress makes the file 0600 and null removes it`.
+  - Installer, against the fake program: `install adds one lobby entry at user scope whose command is the bridge's path`, `install twice leaves one entry and runs no second add`, `a lobby entry with another command is left as it is and install refuses`, `remove takes out Lobby's entry and leaves every other entry as it was`, `remove leaves a lobby entry with another command alone`, `plan names exactly the command line install then runs`, `no secret and no port is in any argument, in the standard input or in the entry`, `a program that is not found gives one plain sentence`, `a run that takes longer than the limit is stopped and reported`.
+  - Switch: `with no switch on nothing listens and start() starts no server`, `connect starts the server, writes the bridge and the address, installs, and saves the switch`, `a taken port: not reachable with the reason, and the harness's program is never run`, `a failed install closes the server again and saves nothing`, `disconnect removes the entry, closes the server and removes the address file`, `a failed remove still turns the switch off and names the command to run`, `start() with a saved switch listens without running the harness's program`, `a harness with no installer is refused`, `two connects started together install once`.
+  - Config: `a task-model change after ensureConnectorAddress leaves the port, the token and agentOn as they were`, `a config.json written before this task loads with no agentOn`.
+- [ ] **Step 3:** Run `pnpm --filter lobby test`. Expected: FAIL.
+- [ ] **Step 4:** Implement the one-shot path, the bridge, the installer, the switch and the config save. Nothing is imported from `experiments/`.
+- [ ] **Step 5: Write and run the live test once,** `LOBBY_LIVE=1 pnpm --filter lobby test installer.live`: with the real program and a temp `CLAUDE_CONFIG_DIR`, `install`, then `isInstalled` is true and the temp folder's file names the bridge's path at user scope, then `remove`, then `isInstalled` is false. Put its output in the pull request. If the real program behaves differently from Step 1's notes, the notes and the fake change to match what was seen.
+- [ ] **Step 6:** Update the threat model: rows 48 and 49 gain the bridge, the one-shot path and the installer, each with the test that pins it. No Status becomes "Tested" without a test named beside it.
+- [ ] **Step 7:** Run `pnpm --filter lobby typecheck` and `test`. Expected: PASS.
+- [ ] **Step 8:** Commit with message `feat: the lobby connector's bridge, installer and switch`.
+
+### Task 16b: Measure the core now
+
+Split out of Task 16 of the stage 1-2 plan on 2026-12-02. The limits bind the core (ADR 0020), and the core exists since Task 24, so it is measured now and not only at the end.
+
+**Files:**
+- Modify: `scripts/measure-footprint.mjs`
+- Create: `docs/experiments/core-footprint.md`, `apps/lobby/test/measure-footprint.test.ts`
+
+**Interfaces:**
+- Consumes: the app as Task 24 left it: `board.json` in `LOBBY_USER_DATA`, `LOBBY_CLAUDE_SETTINGS`, `LOBBY_MICROAPPS_DIR`, and the `sessions-probe` fixture microapp.
+- Produces: `node scripts/measure-footprint.mjs --board empty|probe [--dry-run]`. It always sets `LOBBY_CLAUDE_SETTINGS` to a temp path, so a measurement never reads a real harness file. `--board empty` writes a `board.json` that holds no widget. `--board probe` points `LOBBY_MICROAPPS_DIR` at the fixture microapps and writes a `board.json` that holds the probe's widget. `--dry-run` prints the environment and the files it would write, as JSON, and starts nothing. Without `--board` it measures the empty board.
+
+- [ ] **Step 1: Write the failing tests** in `measure-footprint.test.ts`, each on `--dry-run`: `LOBBY_CLAUDE_SETTINGS is always a temp path, whatever the caller's environment holds`, `--board empty writes a board.json with no widget`, `--board probe names the fixture microapps folder and a board.json with the probe's widget`, `an unknown --board value exits non-zero and starts nothing`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test measure-footprint`. Expected: FAIL.
+- [ ] **Step 3:** Change the script. Run the tests. Expected: PASS.
+- [ ] **Step 4:** Build the app, then run the script three times with `--board empty` and three times with `--board probe`, and take the medians.
+- [ ] **Step 5:** Write `docs/experiments/core-footprint.md`: the baseline (382.1 MB, 0.08 percent, 283 ms, from `docs/experiments/baseline.md`), the core with an empty board against the limits (memory at most 432 MB, idle processor use under 1 percent, start at most 783 ms), and one widget's cost beside it as a number that no limit applies to. Its first line is `Result: PASS` or `Result: FAIL` for the core. Say what else was running on the machine: if other builds ran at the same time, the numbers are an upper bound, and Task 16 repeats them on a quiet machine. A miss is reported with its likely cause and is not fixed here.
+- [ ] **Step 6:** Commit with message `chore: measure the core with an empty board`.
+
 ### Task 30: What each microapp is using
 
 This task can be dropped without changing anything else.
+
+**Split on 2026-12-02.** `usage.ts`, its unit tests and the `usage()` call on `window.lobbyBoard` are Task 30b, which has no page and is built first. This task keeps the microapps view's numbers, asking when the view opens and every 5 seconds while it stays open, and the end-to-end tests that need the view. Where the lists below name `usage.ts`, its tests or the preload, they are Task 30b's and are not built again.
+
+**From the security review of Task 30b (2026-12-02).** When the numbers are shown, threat-model row 47 names `board:usage` and its tests as where Lobby reads what each microapp uses.
 
 **Files:**
 - Create: `apps/lobby/src/main/host/usage.ts`, `usage.test.ts`
 - Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/preload/lobby.ts`, `apps/lobby/src/renderer/board/microapps-view.ts`, `apps/lobby/test/e2e/board.spec.ts`
 
 **Interfaces:**
-- Consumes: `FrameIdentity` from Task 24, the microapps view of Task 25 and `SurfaceHost` from Task 26.
+- Consumes: `usageByMicroapp`, `Usage` and `usage()` from Task 30b, the microapps view of Task 25 and `SurfaceHost` from Task 26.
 - Produces:
 
 ```ts
@@ -795,6 +1000,36 @@ usage(): Promise<Usage[]>;
 - [ ] **Step 3:** Implement it from `app.getAppMetrics()`, with the process ids of `FrameIdentity.processes()` and `SurfaceHost.processes()`. The page asks when the view opens and every 5 seconds while it stays open, and stops when it closes.
 - [ ] **Step 4:** Run `pnpm --filter lobby test` and `e2e`. Expected: PASS.
 - [ ] **Step 5:** Commit with message `feat: what each microapp is using`.
+
+### Task 30b: What each microapp is using, from the main process
+
+Split out of Task 30 on 2026-12-02. This task can be dropped without changing anything else, and so can Task 30 after it.
+
+**Files:**
+- Create: `apps/lobby/src/main/host/usage.ts`, `usage.test.ts`
+- Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/shared/ipc.ts`, `apps/lobby/src/preload/lobby.ts`, `apps/lobby/test/e2e/host.spec.ts`
+
+**Interfaces:**
+- Consumes: `FrameIdentity` from Task 24, `SurfaceHost` from Task 26b and `handleFor` from Task 24.
+- Produces:
+
+```ts
+// host/usage.ts
+export interface Usage { id: string; memoryMB: number; cpuPercent: number }
+export function usageByMicroapp(metrics: Electron.ProcessMetric[], pids: Map<number, string>): Usage[];   // pure: sums a microapp's processes, sorted by id
+// shared/ipc.ts
+export const BOARD_USAGE = "board:usage" as const;
+// window.lobbyBoard gains
+usage(): Promise<Usage[]>;
+```
+
+`memoryMB` is the sum of each process's `memory.workingSetSize` (kilobytes) divided by 1024, rounded to one decimal. `cpuPercent` is the sum of `cpu.percentCPUUsage`, rounded to one decimal. The process ids are those of `FrameIdentity.processes()` and `SurfaceHost.processes()` together; a process that two maps both name counts once. `usage()` is registered with `handleFor("board", BOARD_USAGE, ...)`, reads `app.getAppMetrics()` only when called, keeps nothing between calls and starts no timer. Nothing in the main process acts on a number: no warning, no cap, no closed microapp.
+
+- [ ] **Step 1: Write the failing tests.** Unit: `a microapp with a widget and an open page reports the sum of both processes`, `a process that belongs to no microapp is left out`, `a microapp with nothing running is absent`, `a process named by both maps counts once`, `memory is in megabytes and both numbers are rounded to one decimal`. End to end, in `host.spec.ts`: `usage from the board names a microapp whose widget is on the board, with a memory above zero`, `usage from a widget's frame is refused`, and `the main process starts no timer for usage`, by counting `app.getAppMetrics` calls over 10 seconds with nobody calling `usage()`.
+- [ ] **Step 2:** Run the tests. Expected: FAIL.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
+- [ ] **Step 5:** Commit with message `feat: what each microapp is using, from the main process`.
 
 ### Task 31: The connector's tools
 
@@ -890,7 +1125,7 @@ Made in the same commit as this plan:
 - **Task 11** is replaced by a pointer to this plan.
 - **Task 13** builds its panel and its permission prompt as a view of its own with its own preload, in plain TypeScript, opened from the board's bar. Its main-process half is Task 32 here, so the view is a thin layer over `TaskService`. It consumes `SessionsService`, the settings view's pattern and the glance microapp its tests look at, not `window.lobby`.
 - **Task 15** changes the settings view and the glance microapp, not `Settings.tsx` and `SessionList.tsx`.
-- **Task 16** measures the core with a `board.json` that holds no widget, reports the glance widget's cost beside it as a number, reviews this plan's threat-model rows too, and connects "Let my agent operate Lobby" for real on the product owner's go-ahead.
+- **Task 16** uses the script and the first numbers of Task 16b here, and measures the core with a `board.json` that holds no widget, reports the glance widget's cost beside it as a number, reviews this plan's threat-model rows too, and connects "Let my agent operate Lobby" for real on the product owner's go-ahead.
 - **Task 18** names the settings view and the glance microapp where it named the React files.
 
 ## What this plan does not cover

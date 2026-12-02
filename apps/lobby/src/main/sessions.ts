@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { open, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { HarnessId, HarnessStatus, SessionRecord, SessionStatus } from "../shared/types";
-import { DEFAULT_TASK_MODEL, loadOrCreateConfig, saveConfig, writeIngestAddresses, type LobbyConfig } from "./config";
+import { DEFAULT_TASK_MODEL, loadOrCreateConfig, updateConfig, writeIngestAddresses, type LobbyConfig } from "./config";
 import { resolveProgram } from "./connectors/resolve-program";
 import { startIngestServer, type IngestServer } from "./glance/ingest-server";
 import { normalizeClaude } from "./glance/normalize-claude";
@@ -83,8 +83,7 @@ export async function startSessions(opts: {
   }
   try {
     if (server.port !== cfg.ingestPort) {
-      cfg = { ...cfg, ingestPort: server.port };
-      await saveConfig(dir, cfg);
+      cfg = await updateConfig(dir, (saved) => ({ ...saved, ingestPort: server.port }));
     }
     await writeIngestAddresses(dir, cfg, ["claude-code"]);
   } catch (error) {
@@ -159,9 +158,7 @@ export async function startSessions(opts: {
 
     async setTaskModel(model) {
       if (!isModel(model)) throw new Error("The model name is not valid");
-      const next = { ...cfg, taskModel: model };
-      await saveConfig(dir, next);
-      cfg = next;
+      cfg = await updateConfig(dir, (saved) => ({ ...saved, taskModel: model }));
     },
 
     close() {

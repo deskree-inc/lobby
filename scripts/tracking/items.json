@@ -1,7 +1,8 @@
 {
   "plans": [
     "docs/superpowers/plans/2026-11-25-lobby-stage-1-2.md",
-    "docs/superpowers/plans/2026-12-01-widget-board.md"
+    "docs/superpowers/plans/2026-12-01-widget-board.md",
+    "docs/superpowers/plans/2026-12-02-stage-3-state-store.md"
   ],
   "spec": "docs/superpowers/specs/2026-11-25-lobby-design.md",
   "labels": [
@@ -461,7 +462,8 @@
         "T19",
         "T20",
         "T27",
-        "T29"
+        "T29",
+        "T16b"
       ],
       "doneWhen": [
         "`pnpm --filter lobby typecheck`, `test` and `e2e` all pass, and `git grep -n \"$HOME\"` prints nothing",
@@ -474,6 +476,24 @@
         "If Tasks 14 and 15 were built: a Cursor session shows as running and then as finished, and one acting task runs through Cursor from the task panel",
         "Each harness is disconnected and its settings file matches the backup",
         "`docs/experiments/stage-2-check.md` is written with the date as day one of the two-week stop rule, and the README says what Lobby is and how to run it"
+      ]
+    },
+    {
+      "id": "T16b",
+      "task": "16b",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Split out of Task 16 on 2026-12-02: the core exists since Task 24, so it is measured now.",
+      "blockedBy": [
+        "T24"
+      ],
+      "doneWhen": [
+        "`scripts/measure-footprint.mjs` never reads a real harness file and can start with an empty board or with one widget",
+        "`docs/experiments/core-footprint.md` starts with `Result: PASS` or `Result: FAIL` for the core against the limits, with one widget's cost beside it",
+        "A miss is reported with its likely cause"
       ]
     },
     {
@@ -663,11 +683,31 @@
       "runBy": "Executor",
       "note": "Prerequisite: the product owner approved the mockup of Task 11.",
       "blockedBy": [
-        "T25"
+        "T25",
+        "T26b"
       ],
       "doneWhen": [
         "`surfaces.spec.ts` passes: a microapp opens inside Lobby by default, moves outside and back with its state kept, and is destroyed when closed",
         "A full page is held to the same rules as a widget: opaque origin, no storage, cannot leave its site",
+        "Nothing opens outside unless outside was asked for"
+      ]
+    },
+    {
+      "id": "T26b",
+      "task": "26b",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Split out of Task 26 on 2026-12-02: its main-process half. Tests open and move pages by running commands, so no page is drawn.",
+      "blockedBy": [
+        "T23",
+        "T24"
+      ],
+      "doneWhen": [
+        "`surfaces.spec.ts` passes: `open_microapp` opens a page inside by default, moves it outside and back with its state kept, and a closed page's process is gone",
+        "A full page is held to the same rules as a widget, and every response it loads carries `sandbox allow-scripts`",
         "Nothing opens outside unless outside was asked for"
       ]
     },
@@ -720,7 +760,8 @@
       "note": "Prerequisite: the product owner approved the mockup of Task 11.",
       "blockedBy": [
         "T11",
-        "T24"
+        "T24",
+        "T28b"
       ],
       "doneWhen": [
         "`settings.spec.ts` passes: Connect shows the plan text and installs only after the person confirms, and Disconnect removes the entries",
@@ -728,6 +769,26 @@
         "A settings call from the board's frame or a widget's frame is refused",
         "The view's process is gone after Close",
         "Per-microapp permission switches, unless the product owner dropped them"
+      ]
+    },
+    {
+      "id": "T28b",
+      "task": "28b",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Split out of Task 28 on 2026-12-02: the view, its preload and its calls, with a bare page.",
+      "blockedBy": [
+        "T22",
+        "T23",
+        "T24"
+      ],
+      "doneWhen": [
+        "`settings-view.spec.ts` passes against temp folders: connect and disconnect, the harness status, the task model, the opens count and each microapp's permission switches",
+        "Every settings channel is registered for the settings caller only, and neither the board nor a widget has `lobbySettings`",
+        "The view's process is gone after Close, and its preload requires nothing but `electron`"
       ]
     },
     {
@@ -743,15 +804,58 @@
         "T20",
         "T21",
         "T23",
-        "T26",
+        "T26b",
         "T28",
-        "T31"
+        "T31",
+        "T29b"
       ],
       "doneWhen": [
         "`connector.spec.ts` passes: with the switch on, an MCP client lists the eight commands as tools and operates the board the person is looking at",
         "With the switch off nothing listens",
         "The installer tests pass against the fixture: install is idempotent, remove restores the file, an invalid file is left untouched",
         "No tool reaches a harness, a setting or a permission"
+      ]
+    },
+    {
+      "id": "T29b",
+      "task": "29b",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Split out of Task 29 on 2026-12-02, after experiment 8's second terminal run: everything of the Lobby connector that needs no page and no harness file.",
+      "blockedBy": [
+        "T12",
+        "T20",
+        "T23",
+        "T31"
+      ],
+      "doneWhen": [
+        "The bridge's tests pass under `/bin/bash` against Lobby's own server: it lists exactly `connectorTools()`, relays a call, answers with a tool error while Lobby is down, and follows Lobby to a new port",
+        "The installer's tests pass against the stand-in program, and the live test passed once against the real program in a temp configuration folder",
+        "No secret and no port is in the script, in the entry or on any command line, and nothing from a message is run by the shell",
+        "The switch's tests pass: nothing listens while every switch is off, and Lobby's start runs no harness program",
+        "Nothing is wired into `index.ts`, the preload or settings, and no test touches a real harness file"
+      ]
+    },
+    {
+      "id": "T30b",
+      "task": "30b",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Split out of Task 30 on 2026-12-02: the numbers and the board's call, with no page.",
+      "blockedBy": [
+        "T24",
+        "T26b"
+      ],
+      "doneWhen": [
+        "`usage.test.ts` passes: a microapp's processes are summed, a process of no microapp is left out, and one named twice counts once",
+        "`usage()` answers the board and refuses a widget's frame, and nothing reads the numbers unless it is called",
+        "No warning, cap or closed microapp follows from any number"
       ]
     },
     {
@@ -764,7 +868,8 @@
       "runBy": "Executor",
       "note": "A planner's addition. It can be dropped without changing anything else.",
       "blockedBy": [
-        "T26"
+        "T26",
+        "T30b"
       ],
       "doneWhen": [
         "The microapps view shows memory and processor use for each running microapp",
@@ -881,6 +986,25 @@
         "Design section 6.2 says the same"
       ],
       "note": "Decided by the product owner on 2026-11-26: the glance stays in the shell."
+    },
+    {
+      "id": "T36",
+      "task": "36",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "The one task of the stage 3 draft that the product owner cleared on 2026-12-01 to be built before the plan is reviewed (#23). It is a service nothing calls yet.",
+      "blockedBy": [
+        "T23"
+      ],
+      "doneWhen": [
+        "`state.test.ts` passes: a value survives a new store over the same folder, and one microapp never sees the keys of another",
+        "A damaged state file is put aside under a new name and never overwritten, and the microapp starts again from nothing",
+        "A key or an id that would leave the microapp's own folder is refused before any file is made, and a write past the size limit leaves the file as it was",
+        "No Electron import, and nothing in the app calls the store yet"
+      ]
     },
     {
       "id": "P3",

@@ -19,9 +19,21 @@ export const BOARD_RUN = "board:run" as const;
 export const BOARD_CHANGED = "board:changed" as const;
 export const BOARD_MICROAPPS = "board:microapps" as const;
 export const BOARD_OPEN_SETTINGS = "board:open-settings" as const;
+export const BOARD_SURFACE = "board:surface" as const;
+export const BOARD_SURFACE_MENU = "board:surface-menu" as const;
+export const BOARD_USAGE = "board:usage" as const;
 
 // The library in a microapp's frame, registered for microapp callers only.
 export const LOBBY_SESSIONS_READ = "lobby:sessions-read" as const;
 export const LOBBY_SESSIONS_CHANGED = "lobby:sessions-changed" as const;
 export const LOBBY_COPY_RESUME = "lobby:copy-resume" as const;
 export const LOBBY_OPEN_SETTINGS = "lobby:open-settings" as const;
+
+// The settings view's calls (widget board plan Task 28b), registered for the settings caller only. The
+// harness and config channels above are its too.
+export const HARNESS_PLAN = "harness:plan" as const;
+export const HARNESS_STATUS_CHANGED = "harness:status-changed" as const;
+export const CONFIG_OPENED_DAYS = "config:opened-days" as const;
+export const SETTINGS_MICROAPPS = "settings:microapps" as const;
+export const SETTINGS_SET_PERMISSION = "settings:set-permission" as const;
+export const SETTINGS_CLOSE = "settings:close" as const;

@@ -6,7 +6,7 @@ Lobby is a desktop app that sits beside an AI coding harness, shows which agent 
 
 1. [README.md](README.md) for what Lobby is.
 2. [docs/architecture.md](docs/architecture.md) for the parts, where they run, who owns each piece of state, and what is not settled.
-3. The plan for the task you are doing. There are two: [stages 1 and 2](docs/superpowers/plans/2026-11-25-lobby-stage-1-2.md), and [the widget board](docs/superpowers/plans/2026-12-01-widget-board.md), which holds Task 11 and Tasks 19 to 30. The task's issue links to the right one. Read that plan's Global Constraints and its "Who runs what" table before any task.
+3. The plan for the task you are doing. There are two: [stages 1 and 2](docs/superpowers/plans/2026-11-25-lobby-stage-1-2.md), and [the widget board](docs/superpowers/plans/2026-12-01-widget-board.md), which holds Task 11 and Tasks 19 to 32. One task of stage 3 was cleared ahead of that stage's plan and has [a file of its own](docs/superpowers/plans/2026-12-02-stage-3-state-store.md). The task's issue links to the right one. Read that plan's Global Constraints and its "Who runs what" table before any task.
 4. `node scripts/tracking/track.mjs status` to see which task is ready. Take only a task it lists as ready.
 
 ## Commands
@@ -31,7 +31,7 @@ pnpm --filter lobby typecheck
 
 ## Rules that must hold
 
-- **Real harness settings files.** Never edit `~/.claude/settings.json`, `~/.cursor/hooks.json`, `~/.codex/hooks.json` or the file that holds a harness's MCP servers without the product owner's go-ahead in chat first, a backup, a restore, and an empty `diff` between the restored file and the backup. Tests never touch them: they use temp folders through `LOBBY_CLAUDE_SETTINGS`, `LOBBY_CLAUDE_MCP_CONFIG` and `LOBBY_USER_DATA`.
+- **Real harness settings files.** Never edit `~/.claude/settings.json`, `~/.cursor/hooks.json`, `~/.codex/hooks.json` or the file that holds a harness's MCP servers without the product owner's go-ahead in chat first, a backup, a restore, and an empty `diff` between the restored file and the backup. Tests never touch them: they use temp folders through `LOBBY_CLAUDE_SETTINGS` and `LOBBY_USER_DATA`. Lobby never opens the file that holds Claude Code's MCP servers: from Task 29b its entry is added and removed with the harness's own `claude mcp` command, tested against a stand-in program and, in one opt-in live test, against the real program with `CLAUDE_CONFIG_DIR` and `HOME` set to new temp folders.
 - **Nothing private, anywhere it is kept.** The repository is headed public. No person's name, email address, home-directory path, private repository name, prompt text or captured tool input in a commit, a fixture or an issue. Write "the product owner". Before every push, run this and expect no output:
 
   ```bash

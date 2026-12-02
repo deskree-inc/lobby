@@ -1,5 +1,6 @@
-// The lobby-app scheme. The board is lobby-app://board/ and each microapp is served from a site of its own,
-// lobby-app://m-<id>/, under a policy that lets it load its own files and nothing else.
+// The lobby-app scheme. The board is lobby-app://board/, the settings view is lobby-app://settings/, and each
+// microapp is served from a site of its own, lobby-app://m-<id>/, under a policy that lets it load its own files
+// and nothing else. Lobby's own pages are built to pagesDir/<site>/index.html, beside their shared assets/.
 import { readFile, realpath, stat } from "node:fs/promises";
 import { extname, join, posix, sep } from "node:path";
 import { protocol } from "electron";
@@ -8,6 +9,7 @@ import { idOfSite, siteOf, type MicroappRegistry } from "../microapps/registry";
 export const SCHEME = "lobby-app";
 
 const BOARD = "board";
+const SETTINGS = "settings";
 const BOARD_POLICY = "default-src 'none'; script-src lobby-app://board; style-src lobby-app://board; img-src lobby-app://board; font-src lobby-app://board; frame-src ";
 
 const TYPES: Record<string, string> = {
@@ -59,28 +61,42 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
       if (request.method !== "GET") return respond(405, boardPolicy);
       const path = decode(url.pathname);
       let file: string | undefined;
-      if (path === "/") file = await inside(pagesDir, "index.html");
+      if (path === "/") file = await inside(pagesDir, "board/index.html");
       else if (path === undefined || path.endsWith("/")) file = undefined;
       else if (path.startsWith("/_lobby/")) file = await designFile(path);
       else if (path.startsWith("/_icons/")) {
         const icon = registry.get(path.slice("/_icons/".length));
         file = icon?.icon === undefined ? undefined : await inside(icon.dir, icon.icon);
-      } else file = await inside(pagesDir, path);
+      } else if (path.startsWith("/assets/")) file = await inside(pagesDir, path);
       return serve(file, boardPolicy);
+    }
+
+    // The settings view: its page, the built assets and the design files, and nothing else.
+    if (url.host === SETTINGS) {
+      const policy = policyFor(SETTINGS);
+      if (request.method !== "GET") return respond(405, policy);
+      const path = decode(url.pathname);
+      let file: string | undefined;
+      if (path === "/") file = await inside(pagesDir, "settings/index.html");
+      else if (path === undefined || path.endsWith("/")) file = undefined;
+      else if (path.startsWith("/_lobby/")) file = await designFile(path);
+      else if (path.startsWith("/assets/")) file = await inside(pagesDir, path);
+      return serve(file, policy);
     }
 
     const id = idOfSite(url.host);
     const m = id === undefined ? undefined : registry.get(id);
     if (!m) return respond(404, "default-src 'none'");
-    const policy = policyFor(url.host);
+    // Every response of a microapp's site is sandboxed, whatever its type, so a full page is opaque however it
+    // is loaded.
+    const policy = policyFor(url.host) + "; sandbox allow-scripts";
     if (request.method !== "GET") return respond(405, policy);
     const path = decode(url.pathname);
     let file: string | undefined;
     if (path === undefined || path.endsWith("/")) file = undefined;
     else if (path.startsWith("/_lobby/")) file = await designFile(path);
     else file = await inside(m.dir, path, "_lobby");
-    // Every HTML file of a microapp is sandboxed however it is loaded.
-    return serve(file, policy, "; sandbox allow-scripts");
+    return serve(file, policy);
   };
 }
 
@@ -110,7 +126,7 @@ async function inside(root: string, relative: string, refused?: string): Promise
   }
 }
 
-async function serve(file: string | undefined, policy: string, htmlExtra = ""): Promise<Response> {
+async function serve(file: string | undefined, policy: string): Promise<Response> {
   if (file === undefined) return respond(404, policy);
   let body: Buffer;
   try {
@@ -119,8 +135,7 @@ async function serve(file: string | undefined, policy: string, htmlExtra = ""): 
     return respond(404, policy);
   }
   const type = TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
-  const csp = type.startsWith("text/html") ? policy + htmlExtra : policy;
-  return new Response(new Uint8Array(body), { status: 200, headers: { "content-type": type, "content-security-policy": csp } });
+  return new Response(new Uint8Array(body), { status: 200, headers: { "content-type": type, "content-security-policy": policy } });
 }
 
 function respond(status: number, policy: string): Response {

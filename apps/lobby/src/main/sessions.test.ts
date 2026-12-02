@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { HarnessId, SessionRecord } from "../shared/types";
 import { startSessions, type SessionsService } from "./sessions";
+import { ensureConnectorAddress, loadOrCreateConfig, updateConfig } from "./config";
 
 const FIXTURES = fileURLToPath(new URL("../../test/fixtures/claude-code/hooks/", import.meta.url));
 const SUFFIX = 'hook-forward.sh" claude-code';
@@ -387,5 +388,35 @@ describe("the sessions service", () => {
       records: [],
       harnesses: [{ id: "claude-code", installed: false, hooks: "not-installed" }],
     });
+  });
+
+  it("a task-model change after ensureConnectorAddress leaves the port, the token and agentOn as they were", async () => {
+    const service = await start();
+    const address = await ensureConnectorAddress(dir, await loadOrCreateConfig(dir));
+    await updateConfig(dir, (saved) => ({ ...saved, agentOn: ["claude-code"] }));
+    await service.setTaskModel("haiku");
+    expect(service.taskModel()).toBe("haiku");
+    const saved = JSON.parse(await readFile(join(dir, "config.json"), "utf8")) as Record<string, unknown>;
+    expect(saved.connectorPort).toBe(address.connectorPort);
+    expect(saved.connectorToken).toBe(address.connectorToken);
+    expect(saved.agentOn).toEqual(["claude-code"]);
+    expect(saved.taskModel).toBe("haiku");
+    expect((await stat(join(dir, "config.json"))).mode & 0o777).toBe(0o600);
+  });
+
+  it("a saved ingest port that is taken is replaced without dropping the connector's fields", async () => {
+    await (await start()).close();
+    const address = await ensureConnectorAddress(dir, await loadOrCreateConfig(dir));
+    await updateConfig(dir, (saved) => ({ ...saved, agentOn: ["claude-code"] }));
+    const holder = createServer();
+    await new Promise<void>((resolve) => holder.listen(address.ingestPort, "127.0.0.1", () => resolve()));
+    try {
+      await start();
+      const saved = await loadOrCreateConfig(dir);
+      expect(saved.ingestPort).not.toBe(address.ingestPort);
+      expect(saved).toEqual({ ...address, ingestPort: saved.ingestPort, agentOn: ["claude-code"] });
+    } finally {
+      await new Promise<void>((resolve) => holder.close(() => resolve()));
+    }
   });
 });

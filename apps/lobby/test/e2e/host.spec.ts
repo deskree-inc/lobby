@@ -311,7 +311,7 @@ test("the board page has no harness, config or settings call on any of its globa
   const { page } = await launch();
   await firstFeed(page);
   const keys = await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort());
-  expect(keys).toEqual(["microapps", "onBoard", "openSettings", "run"]);
+  expect(keys).toEqual(["microapps", "onBoard", "onSurface", "openSettings", "run", "surfaceMenu", "usage"]);
   const globals = await page.evaluate(() =>
     Object.getOwnPropertyNames(window).filter((name) => {
       if (name === "lobby" || name === "lobbySkeleton") return true;
@@ -332,6 +332,60 @@ test("window.lobbyBoard is undefined in a widget's frame, and window.lobby is un
   expect(await frame.evaluate(() => typeof (window as unknown as { lobby?: unknown }).lobby)).toBe("object");
   expect(await page.evaluate(() => typeof (window as unknown as { lobby?: unknown }).lobby)).toBe("undefined");
   expect(await page.evaluate(() => typeof (window as unknown as { lobbyBoard?: unknown }).lobbyBoard)).toBe("object");
+});
+
+const usage = (page: Page) =>
+  page.evaluate(() => (window as unknown as { lobbyBoard: { usage(): Promise<{ id: string; memoryMB: number; cpuPercent: number }[]> } })
+    .lobbyBoard.usage());
+
+test("usage from the board names a microapp whose widget is on the board, with a memory above zero", async () => {
+  const { page } = await launch();
+  await firstFeed(page);
+  const entries = await usage(page);
+  expect(entries.find((u) => u.id === "sessions-probe")?.memoryMB).toBeGreaterThan(0);
+  for (const entry of entries) {
+    expect(Object.keys(entry).sort()).toEqual(["cpuPercent", "id", "memoryMB"]);
+    expect(["intruder", "sessions-probe"]).toContain(entry.id);
+  }
+});
+
+test("usage from a widget's frame is refused", async () => {
+  const { page } = await launch();
+  await firstFeed(page);
+  const frame = await frameOf(page, "sessions-probe");
+  expect(await frame.evaluate(() => typeof (window as unknown as { lobbyBoard?: unknown }).lobbyBoard)).toBe("undefined");
+  // A widget's preload has no usage call, so the registered handler is called with the widget's own frame.
+  const outcome = await app!.evaluate(async ({ BrowserWindow, ipcMain }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (event: unknown) => unknown> })._invokeHandlers;
+    const handle = handlers.get("board:usage")!;
+    const mainFrame = BrowserWindow.getAllWindows()[0]!.webContents.mainFrame;
+    const widgetFrame = mainFrame.frames.find((f) => f.url.startsWith("lobby-app://m-sessions-probe/"))!;
+    const fromWidget = await Promise.resolve().then(() => handle({ senderFrame: widgetFrame })).then(() => "answered", (e: Error) => e.message);
+    const fromBoard = await handle({ senderFrame: mainFrame });
+    return { fromWidget, fromBoard: Array.isArray(fromBoard) };
+  });
+  expect(outcome).toEqual({ fromWidget: "This call is not allowed from this page.", fromBoard: true });
+});
+
+test("the main process starts no timer for usage", async () => {
+  test.setTimeout(60_000);
+  const { page } = await launch();
+  await firstFeed(page);
+  // Counted in the main process, by wrapping the call usage() makes.
+  await app!.evaluate(({ app: electronApp }) => {
+    const read = electronApp.getAppMetrics.bind(electronApp);
+    const counter = globalThis as unknown as { metricsCalls: number };
+    counter.metricsCalls = 0;
+    electronApp.getAppMetrics = () => {
+      counter.metricsCalls += 1;
+      return read();
+    };
+  });
+  const calls = () => app!.evaluate(() => (globalThis as unknown as { metricsCalls: number }).metricsCalls);
+  await new Promise((resolve) => setTimeout(resolve, 10_000));
+  expect(await calls()).toBe(0);
+  await usage(page);
+  expect(await calls()).toBe(1);
 });
 
 test("the sessions-probe copies claude --resume <id> for a Claude Code session, and refuses a session whose id holds a space, a semicolon or a dollar sign", async () => {
