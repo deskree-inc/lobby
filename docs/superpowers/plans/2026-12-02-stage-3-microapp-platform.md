@@ -346,6 +346,8 @@ export function checkFolder(dir: string, limits: { maxFiles: number; maxBytes: n
 
 ### Task 36: The state store
 
+**Cleared ahead of this plan.** The product owner cleared this task on 2026-12-01 to be built before the review. It is tracked as issue #66 and built from a one-task file, `docs/superpowers/plans/2026-12-02-stage-3-state-store.md`. When this plan is approved and enters tracking, this section becomes a pointer to that file, because a task number may appear in only one plan.
+
 Each microapp's own state, with no permission needed: it is the microapp's own (design 6.4). No Electron.
 
 **Files:**
