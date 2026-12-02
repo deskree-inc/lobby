@@ -840,6 +840,25 @@
       ]
     },
     {
+      "id": "T30b",
+      "task": "30b",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Split out of Task 30 on 2026-12-02: the numbers and the board's call, with no page.",
+      "blockedBy": [
+        "T24",
+        "T26b"
+      ],
+      "doneWhen": [
+        "`usage.test.ts` passes: a microapp's processes are summed, a process of no microapp is left out, and one named twice counts once",
+        "`usage()` answers the board and refuses a widget's frame, and nothing reads the numbers unless it is called",
+        "No warning, cap or closed microapp follows from any number"
+      ]
+    },
+    {
       "id": "T30",
       "task": "30",
       "milestone": "s2",
@@ -849,7 +868,8 @@
       "runBy": "Executor",
       "note": "A planner's addition. It can be dropped without changing anything else.",
       "blockedBy": [
-        "T26"
+        "T26",
+        "T30b"
       ],
       "doneWhen": [
         "The microapps view shows memory and processor use for each running microapp",

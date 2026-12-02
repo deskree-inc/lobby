@@ -973,12 +973,14 @@ Split out of Task 16 of the stage 1-2 plan on 2026-12-02. The limits bind the co
 
 This task can be dropped without changing anything else.
 
+**Split on 2026-12-02.** `usage.ts`, its unit tests and the `usage()` call on `window.lobbyBoard` are Task 30b, which has no page and is built first. This task keeps the microapps view's numbers, asking when the view opens and every 5 seconds while it stays open, and the end-to-end tests that need the view. Where the lists below name `usage.ts`, its tests or the preload, they are Task 30b's and are not built again.
+
 **Files:**
 - Create: `apps/lobby/src/main/host/usage.ts`, `usage.test.ts`
 - Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/preload/lobby.ts`, `apps/lobby/src/renderer/board/microapps-view.ts`, `apps/lobby/test/e2e/board.spec.ts`
 
 **Interfaces:**
-- Consumes: `FrameIdentity` from Task 24, the microapps view of Task 25 and `SurfaceHost` from Task 26.
+- Consumes: `usageByMicroapp`, `Usage` and `usage()` from Task 30b, the microapps view of Task 25 and `SurfaceHost` from Task 26.
 - Produces:
 
 ```ts
@@ -994,6 +996,36 @@ usage(): Promise<Usage[]>;
 - [ ] **Step 3:** Implement it from `app.getAppMetrics()`, with the process ids of `FrameIdentity.processes()` and `SurfaceHost.processes()`. The page asks when the view opens and every 5 seconds while it stays open, and stops when it closes.
 - [ ] **Step 4:** Run `pnpm --filter lobby test` and `e2e`. Expected: PASS.
 - [ ] **Step 5:** Commit with message `feat: what each microapp is using`.
+
+### Task 30b: What each microapp is using, from the main process
+
+Split out of Task 30 on 2026-12-02. This task can be dropped without changing anything else, and so can Task 30 after it.
+
+**Files:**
+- Create: `apps/lobby/src/main/host/usage.ts`, `usage.test.ts`
+- Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/shared/ipc.ts`, `apps/lobby/src/preload/lobby.ts`, `apps/lobby/test/e2e/host.spec.ts`
+
+**Interfaces:**
+- Consumes: `FrameIdentity` from Task 24, `SurfaceHost` from Task 26b and `handleFor` from Task 24.
+- Produces:
+
+```ts
+// host/usage.ts
+export interface Usage { id: string; memoryMB: number; cpuPercent: number }
+export function usageByMicroapp(metrics: Electron.ProcessMetric[], pids: Map<number, string>): Usage[];   // pure: sums a microapp's processes, sorted by id
+// shared/ipc.ts
+export const BOARD_USAGE = "board:usage" as const;
+// window.lobbyBoard gains
+usage(): Promise<Usage[]>;
+```
+
+`memoryMB` is the sum of each process's `memory.workingSetSize` (kilobytes) divided by 1024, rounded to one decimal. `cpuPercent` is the sum of `cpu.percentCPUUsage`, rounded to one decimal. The process ids are those of `FrameIdentity.processes()` and `SurfaceHost.processes()` together; a process that two maps both name counts once. `usage()` is registered with `handleFor("board", BOARD_USAGE, ...)`, reads `app.getAppMetrics()` only when called, keeps nothing between calls and starts no timer. Nothing in the main process acts on a number: no warning, no cap, no closed microapp.
+
+- [ ] **Step 1: Write the failing tests.** Unit: `a microapp with a widget and an open page reports the sum of both processes`, `a process that belongs to no microapp is left out`, `a microapp with nothing running is absent`, `a process named by both maps counts once`, `memory is in megabytes and both numbers are rounded to one decimal`. End to end, in `host.spec.ts`: `usage from the board names a microapp whose widget is on the board, with a memory above zero`, `usage from a widget's frame is refused`, and `the main process starts no timer for usage`, by counting `app.getAppMetrics` calls over 10 seconds with nobody calling `usage()`.
+- [ ] **Step 2:** Run the tests. Expected: FAIL.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
+- [ ] **Step 5:** Commit with message `feat: what each microapp is using, from the main process`.
 
 ### Task 31: The connector's tools
 
