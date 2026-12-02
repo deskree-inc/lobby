@@ -560,6 +560,8 @@ A widget wider than the window has columns is drawn at the window's width. `matc
 
 **Split on 2026-12-02.** Everything in the main process is Task 26b: `surfaces.ts`, the wiring, the `keeps-state` fixture and the tests that run commands. This task is what the person sees and clicks: the header the board page draws over an open microapp (its name, a way back, the button that opens the menu), opening a microapp by clicking it in the microapps view, and "Bring back into Lobby" there. Its tests are the ones below that click. Where the lists below name `surfaces.ts` or a test that Task 26b already has, they are Task 26b's and are not built again.
 
+**From the reviews of Task 26b (2026-12-02).** The `board:surface` message carries the microapp's name, which its author wrote: the strip shows it as text, never as markup. No end-to-end test yet shows a sessions push reaching a full page; this task adds one, with the glance's full page.
+
 **Files:**
 - Create: `apps/lobby/src/main/host/surfaces.ts`, `apps/lobby/test/e2e/surfaces.spec.ts`, `apps/lobby/test/fixtures/microapps/keeps-state/`
 - Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/host/library.ts`, `apps/lobby/src/preload/lobby.ts`, `apps/lobby/src/renderer/board/board.ts`, `microapps-view.ts`, `board.css`, `docs/security/threat-model.md`
@@ -717,7 +719,7 @@ A row is `{ key, title, status, label, detail, canCopy }`. `title` is the sessio
 **From the reviews of Task 28b (2026-12-02).** Two things the page must do:
 
 - Show a harness's status reason and the plan text as text, never as markup. Both can hold words that came from outside Lobby.
-- Any widget can open the settings view at any moment, over the whole window. So the confirm step of a harness row is never the first thing under the person's pointer when the view opens, and a click that landed while the view was opening confirms nothing. Pinned by a test.
+- Any widget, and since Task 26b any full page inside or outside, can open the settings view at any moment, over the whole window. So the confirm step of a harness row is never the first thing under the person's pointer when the view opens, and a click that landed while the view was opening confirms nothing. Pinned by a test.
 
 **Files:**
 - Create: `apps/lobby/src/main/settings/view.ts`, `apps/lobby/src/preload/settings.ts`, `apps/lobby/src/renderer/settings/index.html`, `settings.ts`, `settings.css`, `apps/lobby/test/e2e/settings.spec.ts`
