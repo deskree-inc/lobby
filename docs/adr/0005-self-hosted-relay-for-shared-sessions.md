@@ -1,6 +1,6 @@
 # 0005. Shared sessions go through a self-hosted TypeScript relay
 
-- **Status:** Accepted, amended by 0017
+- **Status:** Accepted, amended by 0017 and 0026
 - **Date:** 2026-11-25
 - **Decided by:** the product owner (a relay in v1, self-hosted on a VM or container host of the person's choice, so that a multiplayer microapp works from the start); writer's call on every relay detail below
 - **Design section:** 5.2, 6.8, 6.9
@@ -46,3 +46,5 @@ The project wants to run a relay for everyone (then reconsider the language and 
 ## Amended by 0017
 
 Two parts of the decision above are no longer current. Since 2026-11-26 the relay is written in Rust, not TypeScript, and the project runs a main relay that Lobby uses by default. People can still deploy their own, and a self-hosted relay keeps its access key. The rest stands: the host's machine runs `host.js`, the relay only connects people and stores nothing, and it cannot read a session.
+
+*Note, 2026-12-02:* record 0026 says how a session is sealed, joined and hosted, as the product owner decided at the review of the stage 4 plan. Among its decisions: `host.js` has the same permissions as the microapp's page, and a microapp in a session keeps its acting tasks and commands.

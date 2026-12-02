@@ -1,6 +1,6 @@
 # 0006. Direct peer-to-peer connections on top of the relay
 
-- **Status:** Proposed (experiment 5)
+- **Status:** Proposed (experiment 5), amended by 0026
 - **Date:** 2026-11-25
 - **Decided by:** the product owner (direct connections in v1 so a fast action game works, where each player sees the others move); writer's call on the details
 - **Design section:** 6.8, 7 (experiment 5), 11
@@ -37,3 +37,5 @@ The design did not weigh a mesh between all participants. The star shape follows
 ## Revisit when
 
 Experiment 5 passes (move to Accepted) or fails (apply the fallback above).
+
+*Note, 2026-12-02:* the product owner decided to build direct connections before experiment 5 has run across two networks (record 0026). This record stays Proposed until a session has run across two networks. The address-discovery service has a public default, which the person can change or empty.

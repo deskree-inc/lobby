@@ -1,6 +1,6 @@
 # 0017. The relay is written in Rust, and the project runs a main relay
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by 0027
 - **Date:** 2026-11-26
 - **Decided by:** the product owner (a relay language that holds many connections, and they chose Rust; the project runs the main relay; people can deploy their own in their own cloud; the main relay is open to anyone running Lobby, with limits). Writer's call on the rules marked below.
 - **Amends:** 0005 (the relay's language, and who runs it) and 0010 (TypeScript throughout)
@@ -43,3 +43,5 @@ Everything else in 0005 stands: the host's machine runs `host.js`, the relay onl
 ## Revisit when
 
 Stage 4 is planned (set the caps and the capacity target), the main relay is abused beyond what caps can stop (then reconsider sign-in), or its running cost becomes a problem.
+
+*Note, 2026-12-02:* record 0027 sets the caps and the capacity target, names the relay's crates, puts TLS inside the relay, and says that nobody runs a main relay yet, so Lobby ships with no default.

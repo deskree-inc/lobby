@@ -21,8 +21,8 @@ Each record says whether the product owner made the decision in conversation, or
 | [0002](0002-one-connector-per-harness.md) | One small connector per harness behind a common interface | Accepted, amended by 0013 |
 | [0003](0003-claude-code-by-launching-the-unmodified-program.md) | Reach Claude Code by launching the unmodified program | Accepted (experiment 4 passed) |
 | [0004](0004-tools-declared-the-webmcp-way.md) | Microapp tools are declared the WebMCP way, with a Lobby-supplied shim | Accepted (experiment 2 passed), amended by 0014 |
-| [0005](0005-self-hosted-relay-for-shared-sessions.md) | Shared sessions go through a self-hosted TypeScript relay | Accepted, amended by 0017 |
-| [0006](0006-direct-connections-on-top-of-the-relay.md) | Direct peer-to-peer connections on top of the relay | Proposed (experiment 5) |
+| [0005](0005-self-hosted-relay-for-shared-sessions.md) | Shared sessions go through a self-hosted TypeScript relay | Accepted, amended by 0017 and 0026 |
+| [0006](0006-direct-connections-on-top-of-the-relay.md) | Direct peer-to-peer connections on top of the relay | Proposed (experiment 5), amended by 0026 |
 | [0007](0007-imported-microapps-get-nothing-by-default.md) | Imported microapps get nothing by default | Accepted, amended by 0016 |
 | [0008](0008-other-peoples-words-are-data.md) | Other people's words are data, never instructions | Accepted, amended by 0022 |
 | [0009](0009-session-glance-built-from-harness-hooks.md) | The session glance is built from harness hooks and is view-only for outside sessions | Proposed; experiment 3 failed for the desktop idle event, amended by 0013 and 0019 |
@@ -33,7 +33,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0014](0014-the-manifest-owns-a-tools-definition.md) | The manifest owns a tool's definition | Accepted |
 | [0015](0015-the-session-glance-stays-in-the-shell.md) | The session glance stays in the shell | Superseded by 0019 |
 | [0016](0016-capabilities-are-toolkit-permissions-switchable-per-microapp.md) | Every capability is a toolkit permission, switchable per microapp at any time | Accepted, amended by 0024 |
-| [0017](0017-rust-relay-and-a-main-relay-run-by-the-project.md) | The relay is written in Rust, and the project runs a main relay | Accepted |
+| [0017](0017-rust-relay-and-a-main-relay-run-by-the-project.md) | The relay is written in Rust, and the project runs a main relay | Accepted, amended by 0027 |
 | [0018](0018-lobby-stays-as-light-as-its-shell-allows.md) | Lobby stays as light as its shell allows | Accepted, amended by 0020 |
 | [0019](0019-the-home-screen-is-a-board-and-the-glance-is-a-microapp.md) | The home screen is a board of widgets, and the session glance is a microapp | Accepted |
 | [0020](0020-the-limits-bind-the-core-and-the-core-ships-no-package.md) | The limits bind the core, and the core ships no runtime package | Accepted |
@@ -42,6 +42,8 @@ Each record says whether the product owner made the decision in conversation, or
 | [0023](0023-how-a-microapp-is-imported-and-where-it-lives.md) | How a microapp is imported, and where it lives | Accepted |
 | [0024](0024-how-a-direct-command-is-approved.md) | How a direct command is approved | Accepted |
 | [0025](0025-agent-tasks-a-microapp-starts.md) | Agent tasks a microapp starts | Accepted |
+| [0026](0026-how-a-shared-session-is-carried.md) | How a shared session is carried | Accepted |
+| [0027](0027-the-relay-its-limits-and-its-tls.md) | The relay: its limits, its crates and its TLS | Accepted |
 
 ## Template
 

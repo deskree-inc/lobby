@@ -50,6 +50,7 @@ flowchart LR
 | Harness settings files | Lobby adds its own hook entries once per harness, after the person agrees, and removes exactly those | 0009 |
 | Harness vendor's service | Nothing from Lobby. The harness talks to its vendor under the person's own login, which Lobby never sees | 0002, 0010 |
 | Relay | Session set-up messages and fallback traffic, encrypted so the relay cannot read them. Contacted only when a session is opened or joined | 0005, 0017 |
+| Address-discovery service | Contacted only while a direct connection is being made, and never with "stay on the relay" on. Its default is a public one; the person can change or empty it | 0006, 0026 |
 | Other people's Lobby | Session messages, directly when the network allows and through the relay when it does not | 0006 |
 | Public git repository | A microapp's folder, fetched at import. Lobby never runs a build | 0001 |
 
