@@ -1,6 +1,6 @@
 import type { WebFrameMain } from "electron";
 import { describe, expect, it } from "vitest";
-import { isLocalAddress, networkGuard } from "./network-guard";
+import { isGlobalUnicast, networkGuard } from "./network-guard";
 
 // Stand-in frames, told apart by object identity only: one a widget's, one a full page's, one nobody named.
 const widgetFrame = { name: "widget" } as unknown as WebFrameMain;
@@ -17,6 +17,9 @@ const cancels = networkGuard({
   domainsOf: (id) => held[id] ?? [],
   resolve: async (host) => { looked.push(host); return PUBLIC; },
 });
+
+// A request from a page: the window's own contents, whatever frame sent it.
+const PAGE = 1;
 
 // A guard for net-probe's widget whose granted name answers as given.
 const answering = (resolve: (host: string) => Promise<string[]>) =>
@@ -76,27 +79,59 @@ describe("networkGuard", () => {
     expect(looked).toEqual(["granted.example.com"]);
   });
 
-  it("a request whose frame it cannot name passes, as does any request of another scheme", async () => {
-    for (const frame of [strayFrame, goneFrame, null, undefined]) {
-      expect(await cancels({ url: "https://undeclared.example.com/", frame })).toBe(false);
+  it("an outside request from a frame that cannot be named is refused", async () => {
+    looked.length = 0;
+    for (const frame of [strayFrame, goneFrame]) {
+      for (const url of ["https://granted.example.com/", "wss://granted.example.com/", "http://203.0.113.7/", "ws://other.example.com/"]) {
+        expect(await cancels({ url, frame }), url).toBe(true);
+        expect(await cancels({ url, frame, webContentsId: PAGE }), url).toBe(true);
+      }
     }
-    expect(await cancels({ url: "lobby-app://m-net-probe/main.js", frame: widgetFrame })).toBe(false);
-    expect(await cancels({ url: "not a url", frame: widgetFrame })).toBe(false);
+    // A request with no frame, from a worker, the board or the settings view, still comes from a page.
+    for (const frame of [null, undefined]) expect(await cancels({ url: "https://granted.example.com/", frame, webContentsId: PAGE })).toBe(true);
+    expect(looked).toEqual([]);
+  });
+
+  it("a request whose host resolves to a local address is refused even when no frame is named", async () => {
+    const outside = (answer: string[]) =>
+      networkGuard({ microappOf: () => undefined, domainsOf: () => [], resolve: async () => answer })({ url: "https://service.example.com/" });
+    for (const answer of [["127.0.0.1"], ["10.0.0.2"], ["::1"], ["203.0.113.7", "192.168.0.9"], []]) {
+      expect(await outside(answer), answer.join()).toBe(true);
+    }
+    expect(await outside(["203.0.113.7"])).toBe(false);
+  });
+
+  it("any request of another scheme passes", async () => {
+    for (const frame of [widgetFrame, strayFrame, null]) {
+      expect(await cancels({ url: "lobby-app://m-net-probe/main.js", frame, webContentsId: PAGE })).toBe(false);
+      expect(await cancels({ url: "not a url", frame, webContentsId: PAGE })).toBe(false);
+    }
   });
 });
 
-describe("isLocalAddress", () => {
-  it("loopback, private, link-local, shared and unspecified addresses are local", () => {
-    for (const address of ["127.0.0.1", "127.255.0.9", "::1", "10.0.0.1", "172.16.0.1", "172.31.255.255", "192.168.0.1", "fc00::1",
-      "fd12:3456::1", "169.254.169.254", "fe80::1", "100.64.0.1", "100.127.255.255", "0.0.0.0", "::", "::ffff:127.0.0.1",
-      "::ffff:10.0.0.1", "not an address", ""]) {
-      expect(isLocalAddress(address), address).toBe(true);
+describe("isGlobalUnicast", () => {
+  it("every IPv4 range that is not global unicast is refused", () => {
+    for (const address of ["0.0.0.0", "0.1.2.3", "10.0.0.1", "100.64.0.1", "100.127.255.255", "127.0.0.1", "127.255.0.9",
+      "169.254.169.254", "172.16.0.1", "172.31.255.255", "192.168.0.1", "198.18.0.1", "198.19.255.255", "224.0.0.1",
+      "239.255.255.250", "240.0.0.1", "255.255.255.255"]) {
+      expect(isGlobalUnicast(address), address).toBe(false);
     }
   });
 
-  it("a public address is not", () => {
-    for (const address of ["203.0.113.7", "8.8.8.8", "172.32.0.1", "100.128.0.1", "2001:db8::1", "::ffff:203.0.113.7"]) {
-      expect(isLocalAddress(address), address).toBe(false);
+  it("every IPv6 range that is not global unicast is refused, and one that carries IPv4 is judged by it", () => {
+    for (const address of ["::", "::1", "::7f00:1", "::127.0.0.1", "::ffff:127.0.0.1", "::ffff:7f00:1", "::ffff:10.0.0.1",
+      "::ffff:203.0.113.0:1", "64:ff9b::127.0.0.1", "64:ff9b::a00:1", "64:ff9b:1::203.0.113.7", "64:ff9b:1:ab::1",
+      "2002:7f00:1::1", "2002:c0a8:1::", "fc00::1", "fd12:3456::1", "fe80::1", "fe80::1%en0", "febf::1", "fec0::1",
+      "feff::1", "ff02::1", "ff0e::1", "4000::1", "1fff::1", "not an address", "", "203.0.113.07"]) {
+      expect(isGlobalUnicast(address), address).toBe(false);
+    }
+  });
+
+  it("a global unicast address passes, in each family", () => {
+    for (const address of ["203.0.113.7", "8.8.8.8", "1.1.1.1", "172.32.0.1", "100.128.0.1", "198.20.0.1", "223.255.255.255",
+      "2001:db8::1", "2606:4700::1111", "3fff:ffff::1", "::ffff:203.0.113.7", "64:ff9b::203.0.113.7", "64:ff9b::808:808",
+      "2002:cb00:7107::1"]) {
+      expect(isGlobalUnicast(address), address).toBe(true);
     }
   });
 });

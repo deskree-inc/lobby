@@ -204,3 +204,29 @@ test("a granted domain whose name resolves to 127.0.0.1 is refused, and the loca
   expect(await sent()).toEqual([]);
   expect(seen).toEqual([]);
 });
+
+test("an outside request from a frame that cannot be named is refused", async () => {
+  const frame = await probe(await launch());
+  // A nested frame inside the widget holds the widget's own policy, so its policy lets the granted domain out.
+  await frame.evaluate(() => new Promise<void>((resolve) => {
+    const nested = document.createElement("iframe");
+    nested.srcdoc = "<p>nested</p>";
+    nested.addEventListener("load", () => resolve());
+    document.body.append(nested);
+  }));
+  const nested = frame.childFrames()[0];
+  if (!nested) throw new Error("no nested frame in the net-probe's widget");
+  await nested.evaluate(() => {
+    const w = window as unknown as { violations: string[] };
+    w.violations = [];
+    addEventListener("securitypolicyviolation", (e) => w.violations.push(`${e.effectiveDirective} ${e.blockedURI}`));
+  });
+
+  expect(await fetchIn(nested, "https://granted.example.com/nested")).toEqual({ rejected: expect.stringContaining("TypeError") });
+  expect(await violations(nested)).toEqual([]);
+  expect(await sent()).toEqual([]);
+  // The widget's own frame is still let through.
+  await fetchIn(frame, "https://granted.example.com/own");
+  expect(await sent()).toEqual(["https://granted.example.com/own"]);
+  expect(seen).toEqual([]);
+});

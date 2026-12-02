@@ -277,8 +277,8 @@ async function start(): Promise<void> {
   // A microapp's outside addresses: the domains it declared that are switched on now, and nothing else.
   const domainsOf = (id: string) => (registry.get(id)?.network ?? []).filter((host) => grants.has(id, `domain:${host}`));
   protocol.handle(SCHEME, handler({ registry, pagesDir: join(__dirname, "../renderer"), designDir: designDir(), domainsOf }));
-  // The second guard, asked on every request of the one session the window and its pages share. A granted name
-  // is looked up with the session's own resolver, the one its connection will use.
+  // The second guard, asked on every request of the one session the window and its pages share. Every outside
+  // name it lets through is looked up with the session's own resolver, the one its connection will use.
   const cancels = networkGuard({
     microappOf: (frame) => identity.microappOf(frame) ?? host?.microappOf(frame),
     domainsOf,

@@ -81,6 +81,6 @@ The callback fired once for each fetch, and the probe told "never fired" apart f
 - `session.resolveHost` answers from the same resolver as the connection: it gave the address each `host-resolver-rules` entry named.
 - Turning on Chromium's `LocalNetworkAccessChecks` (and the older private network access features) with `enable-features` did not stop a `lobby-app` page's fetch to a name that resolved to `127.0.0.1`, and asked no permission. Electron 45 has no session setting for it.
 
-So the guard looks a granted name up with `session.resolveHost` before the request is made and refuses a local answer. An answer that changes between that lookup and the connection (DNS rebinding) is not defended.
+So the guard looks every outside name it would let through up with `session.resolveHost` before the request is made, and refuses it unless every address in the answer is global unicast. An answer that changes between that lookup and the connection (DNS rebinding) is not defended.
 
-**What this does not show:** only a `fetch` from a widget frame and from a full page's main frame was probed. A request from a nested frame inside a widget, or from a worker, is not named by the guard and passes it; the page's policy, fixed when the page loaded, still holds such a request.
+**What this does not show:** only a `fetch` from a widget frame and from a full page's main frame was probed. A request from a nested frame inside a widget, or from a worker, is not named by the guard, so the guard refuses any outside request from it, as it does for the board and the settings view.
