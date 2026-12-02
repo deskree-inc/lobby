@@ -39,7 +39,7 @@ export const LOBBY_COMMANDS_RUN = "lobby:commands-run" as const;
 export const LOBBY_TOOL_REGISTER = "lobby:tool-register" as const;
 export const LOBBY_TOOL_UNREGISTER = "lobby:tool-unregister" as const;
 export const LOBBY_TOOL_CALL = "lobby:tool-call" as const;
-export const LOBBY_TOOL_RUN = "lobby:tool-run" as const;      // main to the widget's frame: run one tool
+export const LOBBY_TOOL_RUN = "lobby:tool-run" as const;      // main to the microapp's frame: run one tool
 export const LOBBY_TOOL_REPLY = "lobby:tool-reply" as const;
 
 // The settings view's calls (widget board plan Task 28b), registered for the settings caller only. The

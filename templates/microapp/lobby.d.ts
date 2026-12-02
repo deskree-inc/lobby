@@ -114,7 +114,7 @@ interface LobbyLibrary {
     };
     /** Other microapps' tools. Each call needs uses:<microapp> and the tool in this microapp's manifest's uses. */
     tools: {
-        /** Runs the tool in the microapp's widget; resolves with its value, or rejects with the reason it was refused or failed. */
+        /** Runs the tool in the microapp's open page, else its widget, else a page loaded for the call; resolves with its value, or rejects with the reason it was refused or failed. */
         call(microapp: string, tool: string, input: unknown): Promise<unknown>;
     };
 }

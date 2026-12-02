@@ -7,6 +7,7 @@ import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_S
 import { loadLayout } from "./board/layout";
 import { createCommands, type Commands, type Surfaces } from "./commands";
 import { claudeCodeConnector } from "./connectors/claude-code";
+import { createBackgroundPages } from "./host/background";
 import { callerCheck, handleFor } from "./host/callers";
 import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host/frames";
 import { startLibrary } from "./host/library";
@@ -23,7 +24,7 @@ import { loadGrants } from "./microapps/grants";
 import { loadInstalled, reloadBoardOnChange } from "./microapps/installed";
 import { siteOf, type MicroappRegistry } from "./microapps/registry";
 import { stateStore } from "./microapps/state";
-import { createToolRegistry, type ToolRegistry } from "./microapps/tools";
+import { createToolRegistry, type ToolRegistry, type ToolRunner } from "./microapps/tools";
 import { recordOpen } from "./opens";
 import { PermissionBroker } from "./permissions/broker";
 import { startPermissionEndpoint } from "./permissions/mcp-endpoint";
@@ -52,6 +53,8 @@ const QUIT_WAIT_MS = 5_000;
 // A tool's result is at most 100 KB of text, and a tool call at most 30 s (decision 27).
 const TOOL_RESULT_MAX_BYTES = 100 * 1024;
 const TOOL_CALL_TIMEOUT_MS = 30_000;
+// A closed microapp's page, loaded for a tool call, has 10 s to register a tool (decision 27).
+const TOOL_REGISTER_TIMEOUT_MS = 10_000;
 
 // Tests and measurements keep the profile in a temp folder of their own.
 if (process.env.LOBBY_USER_DATA) {
@@ -358,33 +361,61 @@ async function start(): Promise<void> {
   };
 
   const identity = createFrameIdentity(registry);
-  // A microapp's tools run in its widget: the board's direct child the widget identity names, by node and token.
+  // The pages loaded unseen for tool calls (decision 12), one set for the app, whatever window is open.
+  const background = createBackgroundPages({ registry, preload: join(__dirname, "../preload/lobby.js"), registerTimeoutMs: TOOL_REGISTER_TIMEOUT_MS });
+  // A frame's microapp: a widget's frame, an open full page's main frame or a background page's main frame.
+  const microappOf = (frame: WebFrameMain | null): string | undefined =>
+    identity.microappOf(frame) ?? host?.microappOf(frame) ?? background.microappOf(frame);
+  // A microapp's widget: the board's direct child the widget identity names, by node and token.
   const widgetOf = (id: string): WebFrameMain | undefined => (mainFrame()?.frames ?? []).find((f) => identity.microappOf(f) === id);
+  const pageOf = (id: string): WebFrameMain | undefined => pageFrames().find((f) => host?.microappOf(f) === id);
+  // Set by frameFor in the tick the runner calls it, which is the tick the call starts in: the call was given a
+  // background page.
+  let loaded = false;
   const runner = frameToolRunner({
     frames: {
-      // No widget, no tools: nothing fires when a widget's frame is removed, so its registrations go here too.
+      // A microapp's tools run in its open full page, else its widget, else a page loaded for the call. With no
+      // widget, nothing fires when a widget's frame is removed, so its registrations go here too.
       async frameFor(id) {
-        const frame = widgetOf(id);
-        if (frame === undefined) tools.unregisterAll(id);
-        return frame;
+        const page = pageOf(id);
+        if (page !== undefined) return page;
+        const widget = widgetOf(id);
+        if (widget !== undefined) return widget;
+        tools.unregisterAll(id);
+        loaded = true;
+        return background.frame(id);
       },
     },
-    identity,
+    identity: { microappOf },
     send: (frame, requestId, tool, input) => frame.send(LOBBY_TOOL_RUN, requestId, tool, input),
   });
+  // Each call given a background page ends its wait on it when the call settles, however it settles, before the
+  // caller has the answer. A page ended by that leaves no registration behind unless the microapp is open again.
+  const runTool: ToolRunner = {
+    run(id, tool, input, signal) {
+      loaded = false;
+      const answer = runner.run(id, tool, input, signal);
+      if (!loaded) return answer;
+      return answer.finally(() => {
+        background.done(id);
+        const running = [...background.processes().values()].includes(id);
+        if (!running && pageOf(id) === undefined && widgetOf(id) === undefined) tools.unregisterAll(id);
+      });
+    },
+  };
   // A microapp may use another's tool only with its uses:<id> switch on and the tool in its manifest's uses, both
   // read at the moment of each call.
   const tools = createToolRegistry({
     registry,
     mayUse: (callerId, id, tool) => grants.has(callerId, `uses:${id}`)
       && (registry.get(callerId)?.uses ?? []).some((u) => u.microapp === id && u.tools.includes(tool)),
-    runner,
+    runner: runTool,
     maxResultBytes: TOOL_RESULT_MAX_BYTES,
     timeoutMs: TOOL_CALL_TIMEOUT_MS,
   });
   const check = callerCheck({
     isBoard,
-    microappOf: (frame) => identity.microappOf(frame) ?? host?.microappOf(frame),
+    microappOf,
     isSettings: (frame) => settings?.isSettings(frame) ?? false,
     isTasks: () => false,
   });
@@ -405,7 +436,7 @@ async function start(): Promise<void> {
   });
   // What each microapp is using, read only when the board asks (Task 30b). Nothing here acts on a number.
   handleFor("board", BOARD_USAGE, check, () =>
-    usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map())));
+    usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes())));
   commands.onBoardChange((next) => {
     const main = mainFrame();
     if (main && isBoard(main)) main.send(BOARD_CHANGED, next);
@@ -413,7 +444,7 @@ async function start(): Promise<void> {
 
   startLibrary({
     check, grants, sessions,
-    identity: { microappOf: (frame) => identity.microappOf(frame) ?? host?.microappOf(frame) },
+    identity: { microappOf },
     widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames()],
     openSettings: () => settings?.open(),
     state,
@@ -421,10 +452,12 @@ async function start(): Promise<void> {
     commands: directCommands,
     tools: {
       registry: tools,
-      isWidget: (frame, id) => {
+      servesTools: (frame, id) => {
         const widget = widgetOf(id);
-        return widget !== undefined && widget.frameTreeNodeId === frame.frameTreeNodeId && widget.frameToken === frame.frameToken;
+        return (widget !== undefined && widget.frameTreeNodeId === frame.frameTreeNodeId && widget.frameToken === frame.frameToken)
+          || host?.microappOf(frame) === id || background.microappOf(frame) === id;
       },
+      registered: (frame) => background.registered(frame),
       reply: (from, requestId, outcome) => runner.reply(from, requestId, outcome),
     },
   });
@@ -435,7 +468,7 @@ async function start(): Promise<void> {
   // The second guard, asked on every request of the one session the window and its pages share. Every outside
   // name it lets through is looked up with the session's own resolver, the one its connection will use.
   const cancels = networkGuard({
-    microappOf: (frame) => identity.microappOf(frame) ?? host?.microappOf(frame),
+    microappOf,
     domainsOf,
     resolve: async (name) => (await session.defaultSession.resolveHost(name)).endpoints.map((e) => e.address),
   });

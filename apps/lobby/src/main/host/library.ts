@@ -1,8 +1,8 @@
 // The library behind window.lobby in a microapp's frame. Every call is a microapp caller's, and the sessions
 // permission is checked on every call and every push. State needs no permission: each call reads and writes
 // only the caller's own. An agent task is started and cancelled as the caller, and its events go to its frames only.
-// A direct command is run as the caller. A tool is registered by name only, from the caller's own widget frame,
-// and a call to another microapp's tool is the registry's to allow.
+// A direct command is run as the caller. A tool is registered by name only, from the caller's own widget, open full
+// page or background page, and a call to another microapp's tool is the registry's to allow.
 import { clipboard, type WebFrameMain } from "electron";
 import {
   LOBBY_AGENT_CANCEL, LOBBY_AGENT_EVENT, LOBBY_AGENT_RUN, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_OPEN_SETTINGS, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_READ,
@@ -24,7 +24,7 @@ const PLAIN_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 const BAD_KEY = "The key is not valid.";
 const NOT_JSON = "The value is not JSON.";
-const NOT_WIDGET = "Only the microapp's widget can serve a tool.";
+const NOT_SERVING = "Only the microapp's own widget or page can serve a tool.";
 const BAD_NAME = "The tool's name is not valid.";
 
 // JSON: null, a boolean, a finite number, a string, an array of JSON, or a plain object of JSON with no cycle.
@@ -72,7 +72,8 @@ export function startLibrary(deps: {
   commands?: DirectCommands;
   tools?: {
     registry: ToolRegistry;
-    isWidget(frame: WebFrameMain, id: string): boolean;     // the frame is this microapp's widget, by node and token
+    servesTools(frame: WebFrameMain, id: string): boolean;  // this microapp's widget, open full page or background page, by node and token
+    registered(frame: WebFrameMain, id: string): void;      // a name from that frame was accepted
     reply(from: WebFrameMain, requestId: string, outcome: { ok: true; value: unknown } | { ok: false }): void;
   };
 }): () => void {
@@ -149,15 +150,19 @@ export function startLibrary(deps: {
 
   if (deps.tools) {
     const tools = deps.tools;
-    // Only the name crosses: the definition listed is always the manifest's. A full page serves no tool (Task 48).
+    // Only the name crosses: the definition listed is always the manifest's. A tool is served only from the
+    // microapp's widget frame, its open full page's main frame or its background page's main frame, never from a
+    // frame nested in any of them.
     handleFrameFor("microapp", LOBBY_TOOL_REGISTER, check, (caller, frame, name) => {
-      if (!tools.isWidget(frame, caller.id)) return { ok: false, reason: NOT_WIDGET };
+      if (!tools.servesTools(frame, caller.id)) return { ok: false, reason: NOT_SERVING };
       if (typeof name !== "string") return { ok: false, reason: BAD_NAME };
       const result = tools.registry.register(caller.id, name);
-      return result.ok ? { ok: true } : result;
+      if (!result.ok) return result;
+      tools.registered(frame, caller.id);
+      return { ok: true };
     });
     handleFrameFor("microapp", LOBBY_TOOL_UNREGISTER, check, (caller, frame, name) => {
-      if (tools.isWidget(frame, caller.id) && typeof name === "string") tools.registry.unregister(caller.id, name);
+      if (tools.servesTools(frame, caller.id) && typeof name === "string") tools.registry.unregister(caller.id, name);
     });
     // The caller is always the sending frame's microapp; the registry checks the tool and the caller's use of it.
     handleFor("microapp", LOBBY_TOOL_CALL, check, (caller, microapp, tool, input) =>
