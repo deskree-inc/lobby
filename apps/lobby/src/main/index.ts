@@ -1,7 +1,7 @@
 import { X509Certificate } from "node:crypto";
 import { chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { app, BrowserWindow, protocol, session, webContents, webFrameMain, type WebFrameMain } from "electron";
 import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_USAGE } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
@@ -17,7 +17,8 @@ import { processIds, usageByMicroapp } from "./host/usage";
 import { cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
 import { loadAgentGate } from "./microapps/agent-gate";
 import { loadGrants } from "./microapps/grants";
-import { folderRegistry, siteOf, type MicroappRegistry } from "./microapps/registry";
+import { loadInstalled, reloadBoardOnChange } from "./microapps/installed";
+import { siteOf, type MicroappRegistry } from "./microapps/registry";
 import { stateStore } from "./microapps/state";
 import { recordOpen } from "./opens";
 import { PermissionBroker } from "./permissions/broker";
@@ -25,6 +26,7 @@ import { startPermissionEndpoint } from "./permissions/mcp-endpoint";
 import { startSessions } from "./sessions";
 import { createSettingsView, type SettingsHost } from "./settings/view";
 import { createTaskService } from "./tasks/service";
+import { testInstall } from "./test-install";
 import { testNetwork } from "./test-network";
 
 const BOARD_URL = "lobby-app://board/";
@@ -89,6 +91,16 @@ function isBoard(frame: WebFrameMain): boolean {
   const main = mainFrame();
   return main !== undefined && current?.boardToken !== undefined
     && frame.frameTreeNodeId === main.frameTreeNodeId && frame.frameToken === current.boardToken;
+}
+
+// Lobby's own reload of the board, never a page's (decision 22), and only while the main frame is the board. The
+// token is cleared first, so the document that commits from lobby-app://board/ is recorded as the board and the old
+// one is answered no more.
+function reloadBoard(): void {
+  const main = mainFrame();
+  if (!current || !main || !isBoard(main)) return;
+  current.boardToken = undefined;
+  current.window.webContents.reload();
 }
 
 // The full pages of the window open now, if any. One host per window: closing the window closes its pages.
@@ -244,11 +256,13 @@ async function start(): Promise<void> {
 
   // Resolved, so each microapp's folder, joined onto it by the registry, sits directly inside it.
   const shippedDir = resolve(microappsDir());
-  const registry = await folderRegistry(shippedDir);
+  // Imported microapps sit in a folder only the person's account can open, whatever mode it had before.
+  const importedDir = join(userData, "microapps");
+  await mkdir(importedDir, { recursive: true, mode: 0o700 });
+  await chmod(importedDir, 0o700);
+  const registry = await loadInstalled({ shippedDir, importedDir, recordsFile: join(userData, "installed.json") });
   // Decision 6: the first-sight grant is keyed on the folder a microapp was loaded from, never on its id.
-  const grants = await loadGrants(userData, registry, {
-    firstSightGrant: (id) => { const m = registry.get(id); return m !== undefined && dirname(m.dir) === shippedDir; },
-  });
+  const grants = await loadGrants(userData, registry, { firstSightGrant: (id) => registry.sourceOf(id)?.kind === "shipped" });
   const layout = await loadLayout(userData, registry, ["glance"]);
   const commands = createCommands({ registry, dir: userData, layout, surfaces });
   await recordOpen(userData, today());
@@ -330,6 +344,10 @@ async function start(): Promise<void> {
   const settingsFor = (window: BrowserWindow) =>
     createSettingsView({ window, sessions, registry, grants, dir: userData, today });
   createWindow(identity, registry, commands, settingsFor);
+  // Decision 22: the board loads again when a microapp is installed or removed, so its policy lists the sites of now.
+  reloadBoardOnChange(registry, { reload: reloadBoard });
+  const hook = testInstall(app.isPackaged, process.env, registry);
+  if (hook) (globalThis as { lobbyE2eInstalled?: typeof hook }).lobbyE2eInstalled = hook;
 
   app.on("activate", () => {
     // On macOS the app stays open with no window of Lobby's own; clicking the dock icon opens one again.
