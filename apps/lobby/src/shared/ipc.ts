@@ -50,3 +50,21 @@ export const CONFIG_OPENED_DAYS = "config:opened-days" as const;
 export const SETTINGS_MICROAPPS = "settings:microapps" as const;
 export const SETTINGS_SET_PERMISSION = "settings:set-permission" as const;
 export const SETTINGS_CLOSE = "settings:close" as const;
+// The settings view's calls for microapps, importing, drafts and the lobby command (stage 3 Task 63), registered for
+// the settings caller only, beside the two above.
+export const SETTINGS_SET_CAP = "settings:set-cap" as const;
+export const SETTINGS_CHOOSE_FOLDER_FOR = "settings:choose-folder-for" as const;
+export const SETTINGS_FORGET_ALWAYS_RUN = "settings:forget-always-run" as const;
+export const SETTINGS_CHOOSE_FOLDER_TO_IMPORT = "settings:choose-folder-to-import" as const;
+export const SETTINGS_IMPORT_DROPPED_FOLDER = "settings:import-dropped-folder" as const;
+export const SETTINGS_IMPORT_GIT = "settings:import-git" as const;
+export const SETTINGS_APPROVE_IMPORT = "settings:approve-import" as const;
+export const SETTINGS_DISCARD_IMPORT = "settings:discard-import" as const;
+export const SETTINGS_CHECK_FOR_UPDATE = "settings:check-for-update" as const;
+export const SETTINGS_REMOVE_MICROAPP = "settings:remove-microapp" as const;
+export const SETTINGS_START_DRAFT = "settings:start-draft" as const;
+export const SETTINGS_STAGE_DRAFT = "settings:stage-draft" as const;
+export const SETTINGS_LAUNCHER_STATUS = "settings:launcher-status" as const;
+export const SETTINGS_INSTALL_LAUNCHER = "settings:install-launcher" as const;
+export const SETTINGS_REMOVE_LAUNCHER = "settings:remove-launcher" as const;
+export const SETTINGS_MICROAPPS_CHANGED = "settings:microapps-changed" as const;   // main to the settings view: a push, never registered

@@ -6,15 +6,16 @@ import { join } from "node:path";
 import { ipcMain, WebContentsView, type BrowserWindow, type Event, type WebFrameMain } from "electron";
 import {
   CONFIG_OPENED_DAYS, CONFIG_SET_TASK_MODEL, CONFIG_TASK_MODEL, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
-  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CLOSE, SETTINGS_MICROAPPS, SETTINGS_SET_PERMISSION,
+  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CLOSE, SETTINGS_MICROAPPS_CHANGED,
 } from "../../shared/ipc";
 import type { HarnessId } from "../../shared/types";
 import { callerCheck, handleFor } from "../host/callers";
-import type { Grants } from "../microapps/grants";
-import type { PermissionName } from "../microapps/manifest";
-import type { MicroappRegistry } from "../microapps/registry";
+import type { Launcher } from "../launcher";
+import type { Drafts } from "../microapps/drafts";
+import type { MicroappSettings } from "../microapps/settings";
 import { openedDays } from "../opens";
 import type { SessionsService } from "../sessions";
+import { registerMicroappChannels } from "./microapps";
 
 export interface SettingsView { open(): void; close(): void; isOpen(): boolean }
 export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean }
@@ -28,9 +29,10 @@ function harnessId(id: unknown): HarnessId {
 }
 
 export function createSettingsView(deps: {
-  window: BrowserWindow; sessions: SessionsService; registry: MicroappRegistry; grants: Grants; dir: string; today(): string;
+  window: BrowserWindow; sessions: SessionsService; microapps: MicroappSettings; drafts: Pick<Drafts, "start" | "stage">;
+  launcher: Launcher; chooseFolder: () => Promise<string | null>; dir: string; today(): string;
 }): SettingsHost {
-  const { window, sessions, registry, grants } = deps;
+  const { window, sessions, microapps } = deps;
 
   // The view while it is open, and the token of its first settings document once that has committed.
   let open: { view: WebContentsView; token: string | undefined; stop(): void } | undefined;
@@ -98,8 +100,15 @@ export function createSettingsView(deps: {
         if (isSettings(main)) main.send(HARNESS_STATUS_CHANGED, harnesses);
       }).catch(() => undefined);
     });
+    // A change to the microapps' settings, pushed to the same frame with nothing in it: the page asks again.
+    const unsubscribeMicroapps = microapps.onChange(() => {
+      if (contents.isDestroyed()) return;
+      const main = contents.mainFrame;
+      if (isSettings(main)) main.send(SETTINGS_MICROAPPS_CHANGED);
+    });
     state.stop = () => {
       unsubscribe();
+      unsubscribeMicroapps();
       window.off("resize", fit);
     };
 
@@ -127,15 +136,9 @@ export function createSettingsView(deps: {
     await sessions.setTaskModel(model);
   });
   handle(CONFIG_OPENED_DAYS, () => openedDays(deps.dir, deps.today()));
-  handle(SETTINGS_MICROAPPS, () => registry.list().map((m) => ({
-    id: m.id,
-    name: m.name,
-    permissions: m.permissions.map((name) => ({ name, on: grants.has(m.id, name) })),
-  })));
-  handle(SETTINGS_SET_PERMISSION, async (id, name, on) => {
-    if (typeof id !== "string" || typeof name !== "string" || typeof on !== "boolean") throw new Error("Not a permission change");
-    await grants.set(id, name as PermissionName, on);
-  });
+  channels.push(...registerMicroappChannels({
+    check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder,
+  }));
   // Closed after the reply has gone, so the call that asks for it still resolves.
   handle(SETTINGS_CLOSE, () => {
     setImmediate(close);

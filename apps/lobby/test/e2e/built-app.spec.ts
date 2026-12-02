@@ -29,7 +29,7 @@ test("no built preload requires anything but electron", () => {
     const specifiers = [
       ...text.matchAll(/\brequire\(\s*["'`]([^"'`]+)["'`]\s*\)/g),
       ...text.matchAll(/\bimport\b[^"'`;]*?\bfrom\s*["'`]([^"'`]+)["'`]/g),
-      ...text.matchAll(/\bimport\s*["'`]([^"'`]+)["'`]/g),
+      ...text.matchAll(/(?<!-)\bimport\s*["'`]([^"'`]+)["'`]/g),
       ...text.matchAll(/\bimport\(\s*["'`]([^"'`]+)["'`]\s*\)/g),
     ].map((m) => m[1]);
     expect(specifiers.filter((s) => s !== "electron"), path.relative(out, file)).toEqual([]);
@@ -43,7 +43,7 @@ test("the settings preload requires nothing but electron", () => {
   const specifiers = [
     ...text.matchAll(/\brequire\(\s*["'`]([^"'`]+)["'`]\s*\)/g),
     ...text.matchAll(/\bimport\b[^"'`;]*?\bfrom\s*["'`]([^"'`]+)["'`]/g),
-    ...text.matchAll(/\bimport\s*["'`]([^"'`]+)["'`]/g),
+    ...text.matchAll(/(?<!-)\bimport\s*["'`]([^"'`]+)["'`]/g),
     ...text.matchAll(/\bimport\(\s*["'`]([^"'`]+)["'`]\s*\)/g),
   ].map((m) => m[1]);
   expect(specifiers.filter((s) => s !== "electron")).toEqual([]);

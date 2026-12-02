@@ -9,8 +9,10 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const SETTINGS_URL = "lobby-app://settings/";
 const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s looking up the claude program
-const NAMES = ["close", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus", "microapps", "onHarnessStatus",
-  "openedDays", "setPermission", "setTaskModel", "taskModel"];
+const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "close", "discardImport",
+  "forgetAlwaysRun", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus", "importDroppedFolder", "importGit",
+  "installLauncher", "launcherStatus", "microapps", "onHarnessStatus", "onMicroappsChange", "openedDays", "removeLauncher",
+  "removeMicroapp", "setCap", "setPermission", "setTaskModel", "stageDraft", "startDraft", "taskModel"];
 const POLICY = "default-src 'none'; script-src lobby-app://settings; style-src lobby-app://settings; img-src lobby-app://settings; font-src lobby-app://settings; connect-src lobby-app://settings; frame-src 'none'; form-action 'none'; base-uri 'none'";
 
 let temps: string[] = [];
@@ -231,6 +233,42 @@ test("window.lobbySettings is undefined in the board's frame and in a widget's f
   expect(await inView(id, "Object.keys(window.lobbySettings).sort()")).toEqual(NAMES);
 });
 
+test("the board's globals and window.lobby hold none of the new calls", async () => {
+  // The calls Task 63 added to window.lobbySettings, which no other page may hold.
+  const newCalls = ["setCap", "chooseFolderFor", "forgetAlwaysRun", "chooseFolderToImport", "importDroppedFolder", "importGit",
+    "approveImport", "discardImport", "checkForUpdate", "removeMicroapp", "startDraft", "stageDraft", "launcherStatus",
+    "installLauncher", "removeLauncher", "onMicroappsChange"];
+  // window.lobbyBoard's keys, as host.spec.ts pins them.
+  const boardKeys = ["microapps", "onBoard", "onSurface", "openSettings", "run", "surfaceMenu", "usage"];
+  const page = await launch();
+  await firstFeed(page);
+  expect(await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort())).toEqual(boardKeys);
+  const onBoard = await page.evaluate((names) => names.filter((name) =>
+    name in (window as unknown as { lobbyBoard: object }).lobbyBoard || name in window), newCalls);
+  expect(onBoard).toEqual([]);
+  expect(await page.evaluate(() => typeof (window as unknown as { lobbySettings?: unknown }).lobbySettings)).toBe("undefined");
+
+  // Every key of window.lobby, at any depth, in a widget's frame.
+  const frame = await probeFrame(page);
+  const keys = await frame.evaluate(() => {
+    const found: string[] = [];
+    const seen = new Set<unknown>();
+    const walk = (value: unknown) => {
+      if ((typeof value !== "object" && typeof value !== "function") || value === null || seen.has(value)) return;
+      seen.add(value);
+      for (const key of Object.keys(value)) {
+        found.push(key);
+        walk((value as Record<string, unknown>)[key]);
+      }
+    };
+    walk((window as unknown as { lobby: unknown }).lobby);
+    return found;
+  });
+  expect(keys.length).toBeGreaterThan(0);
+  expect(keys.filter((key) => newCalls.includes(key))).toEqual([]);
+  expect(await frame.evaluate(() => typeof (window as unknown as { lobbySettings?: unknown }).lobbySettings)).toBe("undefined");
+});
+
 test("harnessConnect changes the temp settings file only as harnessPlan said, and harnessDisconnect removes the entries", async () => {
   const original = {
     model: "unrelated",
@@ -299,23 +337,33 @@ test("openedDays gives the count from opens.log", async () => {
 test("microapps lists each installed microapp with the permissions it declares and whether each is on", async () => {
   fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify({ both: { sessions: false } }));
   const id = await openFromBoard(await launch());
-  const listed = await value<{ id: string }[]>(id, "microapps()");
-  expect([...listed].sort((a, b) => a.id.localeCompare(b.id))).toEqual([
-    { id: "agent-probe", name: "Agent probe", permissions: [] },
-    { id: "both", name: "Both", permissions: [{ name: "sessions", on: false }] },
+  const listed = await value<{ id: string; name: string; permissions: { key: string; on: boolean }[] }[]>(id, "microapps()");
+  const shown = listed.map((m) => ({ id: m.id, name: m.name, permissions: m.permissions.map(({ key, on }) => ({ key, on })) }));
+  // Every key each fixture declares. At first sight a shipped microapp holds each one but commands, agent-act,
+  // outside-tools and every folder (decision 6); both's sessions is off from the grants.json written above.
+  expect(shown.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+    { id: "agent-probe", name: "Agent probe", permissions: [{ key: "agent-read", on: true }] },
+    { id: "both", name: "Both", permissions: [{ key: "sessions", on: false }] },
     { id: "builds-at-import", name: "Builds at import", permissions: [] },
-    { id: "command-probe", name: "Command probe", permissions: [] },
-    { id: "full-manifest", name: "Full manifest", permissions: [{ name: "sessions", on: true }] },
+    { id: "command-probe", name: "Command probe", permissions: [{ key: "commands", on: false }] },
+    { id: "full-manifest", name: "Full manifest", permissions: [
+      { key: "sessions", on: true }, { key: "agent-read", on: true }, { key: "camera", on: true },
+      { key: "domain:api.example.com", on: true }, { key: "uses:other-app", on: true }, { key: "folder:0", on: false },
+    ] },
     { id: "glance", name: "Collides with glance", permissions: [] },
     { id: "intruder", name: "Intruder", permissions: [] },
     { id: "keeps-state", name: "Keeps state", permissions: [] },
-    { id: "media-probe", name: "Media probe", permissions: [] },
-    { id: "net-probe", name: "Net probe", permissions: [] },
-    { id: "page-only", name: "Page only", permissions: [{ name: "sessions", on: true }] },
-    { id: "sessions-probe", name: "Sessions probe", permissions: [{ name: "sessions", on: true }] },
+    { id: "media-probe", name: "Media probe", permissions: [
+      { key: "camera", on: true }, { key: "microphone", on: true }, { key: "domain:granted.example.com", on: true },
+    ] },
+    { id: "net-probe", name: "Net probe", permissions: [
+      { key: "domain:granted.example.com", on: true }, { key: "domain:off.example.com", on: true },
+    ] },
+    { id: "page-only", name: "Page only", permissions: [{ key: "sessions", on: true }] },
+    { id: "sessions-probe", name: "Sessions probe", permissions: [{ key: "sessions", on: true }] },
     { id: "state-probe", name: "State probe", permissions: [] },
     { id: "tool-probe", name: "Tool probe", permissions: [] },
-    { id: "tool-user", name: "Tool user", permissions: [] },
+    { id: "tool-user", name: "Tool user", permissions: [{ key: "uses:tool-probe", on: true }] },
     { id: "widget-only", name: "Widget only", permissions: [] },
   ]);
 });
@@ -332,8 +380,9 @@ test("setPermission switches the probe's sessions permission off, its widget get
   page = await restart();
   await firstFeed(page, false);
   id = await openFromBoard(page);
-  const listed = await value<{ id: string; permissions: unknown }[]>(id, "microapps()");
-  expect(listed.find((m) => m.id === "sessions-probe")?.permissions).toEqual([{ name: "sessions", on: false }]);
+  const listed = await value<{ id: string; permissions: { key: string; on: boolean }[] }[]>(id, "microapps()");
+  expect(listed.find((m) => m.id === "sessions-probe")?.permissions.map(({ key, on }) => ({ key, on })))
+    .toEqual([{ key: "sessions", on: false }]);
 });
 
 test("setPermission for a permission the microapp does not declare is refused and nothing is saved", async () => {
@@ -361,6 +410,16 @@ test("setPermission for a permission the microapp does not declare is refused an
   }
   expect(bytes(configFile)).toEqual(config);
   expect(bytes(claudeSettings)).toBeNull();
+});
+
+test("an existing drafts folder is set to mode 0700 at start", async () => {
+  const drafts = path.join(userData, "drafts");
+  fs.mkdirSync(drafts);
+  // Set after it is made, so a strict umask cannot make this pass on its own.
+  fs.chmodSync(drafts, 0o755);
+  expect(fs.statSync(drafts).mode & 0o777).toBe(0o755);
+  await openFromBoard(await launch());
+  expect(fs.statSync(drafts).mode & 0o777).toBe(0o700);
 });
 
 test("the settings page cannot leave lobby-app://settings/", async () => {

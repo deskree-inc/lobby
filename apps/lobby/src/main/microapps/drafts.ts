@@ -21,6 +21,7 @@ export interface Drafts {
 // Every sentence is fixed words: none holds a path, the description or a Node error.
 const NO_DESCRIPTION = "Say what the microapp should do.";
 const NOT_STARTED = "The drafting task could not start.";
+const NOT_MADE = "The draft folder could not be made.";
 const NOT_A_DRAFT = "There is no draft with that name.";
 const RUNNING = "The drafting task is still running. Stage the draft once it has finished.";
 const PROMPT = "Read guide.md in this folder: it says how a Lobby microapp is made. Then turn this folder into a microapp "
@@ -46,6 +47,9 @@ export function createDrafts(deps: { dir: string; tasks: TaskService; importer: 
   // Done events of a turn whose prompt has not resolved yet, held only while a start waits for its task's id.
   let prompting = 0;
   const early = new Set<string>();
+  // The highest number this service has made a folder for, so a discarded draft's number is never given again while
+  // Lobby runs.
+  let made = 0;
 
   // Each session is closed once, whichever of done or discard comes first; a second caller waits for the same close.
   // The draft is finished from the moment this is called.
@@ -98,16 +102,17 @@ export function createDrafts(deps: { dir: string; tasks: TaskService; importer: 
       source: { kind: "draft", draft }, heading: "", asks: [], findings: [], refusal };
   }
 
-  async function newFolder(): Promise<{ draft: string; path: string; guide: string }> {
+  async function makeFolder(): Promise<{ draft: string; path: string; guide: string }> {
     await mkdir(draftsDir, { recursive: true, mode: 0o700 });
     // The next number, or the one after it when another folder took that name in the meantime.
-    let n = (await highest()) + 1;
+    let n = Math.max(await highest(), made) + 1;
     let path: string;
     for (;;) {
       if (n > MAX_DRAFT) throw new Error(NOT_STARTED);
       path = join(draftsDir, String(n));
       try {
         await mkdir(path, { mode: 0o700 });
+        made = Math.max(made, n);
         break;
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
@@ -122,6 +127,15 @@ export function createDrafts(deps: { dir: string; tasks: TaskService; importer: 
     } catch (e) {
       await rm(path, { recursive: true, force: true }).catch(() => undefined);
       throw e;
+    }
+  }
+
+  // Every failure is one sentence of Lobby's own: never a Node error, its code or a path.
+  async function newFolder(): Promise<{ draft: string; path: string; guide: string }> {
+    try {
+      return await makeFolder();
+    } catch {
+      throw new Error(NOT_MADE);
     }
   }
 

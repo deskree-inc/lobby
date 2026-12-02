@@ -1,7 +1,9 @@
 // The settings view's preload, run in that view's page only. It gives window.lobbySettings and nothing else;
 // the main process checks that every call comes from the settings view's own frame. A sandboxed preload
 // cannot import src/shared/ipc.ts, so the channel names are repeated here as literals.
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
+
+const NOT_A_FOLDER = "Lobby could not tell where that folder is. Choose it instead.";
 
 contextBridge.exposeInMainWorld("lobbySettings", {
   harnessStatus: () => ipcRenderer.invoke("harness:status"),
@@ -19,7 +21,39 @@ contextBridge.exposeInMainWorld("lobbySettings", {
   setTaskModel: (model: unknown) => ipcRenderer.invoke("config:set-task-model", model),
   openedDays: () => ipcRenderer.invoke("config:opened-days"),
   microapps: () => ipcRenderer.invoke("settings:microapps"),
-  setPermission: (id: unknown, name: unknown, on: unknown) => ipcRenderer.invoke("settings:set-permission", id, name, on),
+  setPermission: (id: unknown, key: unknown, on: unknown) => ipcRenderer.invoke("settings:set-permission", id, key, on),
+  setCap: (id: unknown, cap: unknown) => ipcRenderer.invoke("settings:set-cap", id, cap),
+  chooseFolderFor: (id: unknown, index: unknown) => ipcRenderer.invoke("settings:choose-folder-for", id, index),
+  forgetAlwaysRun: (id: unknown, argv: unknown) => ipcRenderer.invoke("settings:forget-always-run", id, argv),
+  chooseFolderToImport: () => ipcRenderer.invoke("settings:choose-folder-to-import"),
+  // The dropped file's path is taken here, the only place that can: the main process gets the path, never the file.
+  importDroppedFolder(file: File): Promise<unknown> {
+    let path: string;
+    try {
+      path = webUtils.getPathForFile(file);
+    } catch {
+      path = "";
+    }
+    if (path === "") return Promise.reject(new Error(NOT_A_FOLDER));
+    return ipcRenderer.invoke("settings:import-dropped-folder", path);
+  },
+  importGit: (url: unknown, subfolder?: unknown) => ipcRenderer.invoke("settings:import-git", url, subfolder),
+  approveImport: (token: unknown, on: unknown) => ipcRenderer.invoke("settings:approve-import", token, on),
+  discardImport: (token: unknown) => ipcRenderer.invoke("settings:discard-import", token),
+  checkForUpdate: (id: unknown) => ipcRenderer.invoke("settings:check-for-update", id),
+  removeMicroapp: (id: unknown) => ipcRenderer.invoke("settings:remove-microapp", id),
+  startDraft: (description: unknown) => ipcRenderer.invoke("settings:start-draft", description),
+  stageDraft: (draft: unknown) => ipcRenderer.invoke("settings:stage-draft", draft),
+  launcherStatus: () => ipcRenderer.invoke("settings:launcher-status"),
+  installLauncher: () => ipcRenderer.invoke("settings:install-launcher"),
+  removeLauncher: () => ipcRenderer.invoke("settings:remove-launcher"),
+  onMicroappsChange(cb: () => void): () => void {
+    const listener = () => cb();
+    ipcRenderer.on("settings:microapps-changed", listener);
+    return () => {
+      ipcRenderer.removeListener("settings:microapps-changed", listener);
+    };
+  },
   close(): void {
     ipcRenderer.invoke("settings:close").catch(() => undefined);
   },
