@@ -1,18 +1,21 @@
 // The library behind window.lobby in a microapp's frame. Every call is a microapp caller's, and the sessions
 // permission is checked on every call and every push. State needs no permission: each call reads and writes
 // only the caller's own. An agent task is started and cancelled as the caller, and its events go to its frames only.
+// A tool is registered by name only, from the caller's own widget frame, and a call to another microapp's tool is
+// the registry's to allow.
 import { clipboard, type WebFrameMain } from "electron";
 import {
   LOBBY_AGENT_CANCEL, LOBBY_AGENT_EVENT, LOBBY_AGENT_RUN, LOBBY_COPY_RESUME, LOBBY_OPEN_SETTINGS, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_READ, LOBBY_STATE_GET, LOBBY_STATE_KEYS,
-  LOBBY_STATE_REMOVE, LOBBY_STATE_SET,
+  LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL, LOBBY_TOOL_REGISTER, LOBBY_TOOL_REPLY, LOBBY_TOOL_UNREGISTER,
 } from "../../shared/ipc";
 import type { JsonValue, MicroappTaskEvent, SessionsFeed } from "../../shared/library";
 import type { SessionRecord } from "../../shared/types";
 import type { MicroappTasks } from "../microapps/agent";
 import type { Grants } from "../microapps/grants";
 import type { MicroappState, StateResult } from "../microapps/state";
+import type { ToolRegistry } from "../microapps/tools";
 import type { SessionsService, SessionsState } from "../sessions";
-import { handleFor, type CallerCheck } from "./callers";
+import { handleFor, handleFrameFor, type CallerCheck } from "./callers";
 import type { FrameIdentity } from "./frames";
 
 // The resume command's one argument is a plain id, so pasting it into a terminal runs nothing else.
@@ -20,6 +23,8 @@ const PLAIN_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 const BAD_KEY = "The key is not valid.";
 const NOT_JSON = "The value is not JSON.";
+const NOT_WIDGET = "Only the microapp's widget can serve a tool.";
+const BAD_NAME = "The tool's name is not valid.";
 
 // JSON: null, a boolean, a finite number, a string, an array of JSON, or a plain object of JSON with no cycle.
 // The same rule is written out again in the preload, which may require nothing but electron.
@@ -63,6 +68,11 @@ export function startLibrary(deps: {
   openSettings(): void;
   state: MicroappState;
   agent?: MicroappTasks;
+  tools?: {
+    registry: ToolRegistry;
+    isWidget(frame: WebFrameMain, id: string): boolean;     // the frame is this microapp's widget, by node and token
+    reply(from: WebFrameMain, requestId: string, outcome: { ok: true; value: unknown } | { ok: false }): void;
+  };
 }): () => void {
   const { check, grants, sessions, identity } = deps;
 
@@ -125,6 +135,31 @@ export function startLibrary(deps: {
     });
     handleFor("microapp", LOBBY_AGENT_CANCEL, check, async (caller, taskId) => {
       if (typeof taskId === "string") await agent.cancel(caller.id, taskId);
+    });
+  }
+
+  if (deps.tools) {
+    const tools = deps.tools;
+    // Only the name crosses: the definition listed is always the manifest's. A full page serves no tool (Task 48).
+    handleFrameFor("microapp", LOBBY_TOOL_REGISTER, check, (caller, frame, name) => {
+      if (!tools.isWidget(frame, caller.id)) return { ok: false, reason: NOT_WIDGET };
+      if (typeof name !== "string") return { ok: false, reason: BAD_NAME };
+      const result = tools.registry.register(caller.id, name);
+      return result.ok ? { ok: true } : result;
+    });
+    handleFrameFor("microapp", LOBBY_TOOL_UNREGISTER, check, (caller, frame, name) => {
+      if (tools.isWidget(frame, caller.id) && typeof name === "string") tools.registry.unregister(caller.id, name);
+    });
+    // The caller is always the sending frame's microapp; the registry checks the tool and the caller's use of it.
+    handleFor("microapp", LOBBY_TOOL_CALL, check, (caller, microapp, tool, input) =>
+      typeof microapp === "string" && typeof tool === "string"
+        ? tools.registry.call({ kind: "microapp", id: caller.id }, microapp, tool, input)
+        : { ok: false, reason: BAD_NAME });
+    // The runner settles a call only from the frame it sent the call to. Anything but a plain success is a failure.
+    handleFrameFor("microapp", LOBBY_TOOL_REPLY, check, (_caller, frame, requestId, outcome) => {
+      if (typeof requestId !== "string") return;
+      const ok = typeof outcome === "object" && outcome !== null && (outcome as { ok?: unknown }).ok === true;
+      tools.reply(frame, requestId, ok ? { ok: true, value: (outcome as { value?: unknown }).value } : { ok: false });
     });
   }
 

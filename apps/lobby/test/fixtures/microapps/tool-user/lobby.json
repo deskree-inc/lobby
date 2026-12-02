@@ -1,0 +1,9 @@
+{
+  "id": "tool-user",
+  "name": "Tool user",
+  "version": "1.0.0",
+  "description": "A fixture that declares the use of the tool-probe's echo; the test makes its calls.",
+  "widget": { "file": "widget.html", "sizes": ["small"] },
+  "permissions": [],
+  "uses": [{ "microapp": "tool-probe", "tools": ["echo"] }]
+}

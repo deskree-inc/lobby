@@ -1,0 +1,13 @@
+{
+  "id": "tool-probe",
+  "name": "Tool probe",
+  "version": "1.0.0",
+  "description": "A fixture that serves one tool, echo, and tries to serve one it does not list.",
+  "widget": { "file": "widget.html", "sizes": ["small"] },
+  "permissions": [],
+  "tools": [{
+    "name": "echo",
+    "description": "Gives back the text it is given.",
+    "inputSchema": { "type": "object", "properties": { "text": { "type": "string", "maxLength": 200 }, "fail": { "type": "boolean" } }, "required": ["text"], "additionalProperties": false }
+  }]
+}
