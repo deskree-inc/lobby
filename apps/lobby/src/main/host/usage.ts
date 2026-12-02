@@ -1,5 +1,6 @@
-// What each microapp is using: the memory and processor of its processes, a widget's and an open page's
-// together. Pure: it reads the numbers it is given, and nothing is done with the result but to show it.
+// What each microapp is using: the memory and processor of its processes, a widget's, an open page's and a
+// background page's loaded for a tool call together. Pure: it reads the numbers it is given, and nothing is done
+// with the result but to show it.
 
 export interface Usage { id: string; memoryMB: number; cpuPercent: number }
 

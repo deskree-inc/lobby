@@ -132,10 +132,11 @@ test("after the widget is reloaded its tool answers again", async () => {
   const page = await launch();
   await ready(page);
 
-  // The board makes a new frame for the widget. While it has none, the call fails and its registrations are gone.
+  // The board makes a new frame for the widget. While it has none, a page loaded for the call answers it
+  // (decision 12), and once the call has settled no registration is left.
   expect(await run(page, "remove_widget", { id: "tool-probe" })).toMatchObject({ ok: true });
   await expect(page.locator('iframe[data-microapp="tool-probe"]')).toHaveCount(0);
-  expect(await call(await frameOf(page, "tool-user"), "tool-probe", "echo", { text: "gone" })).toEqual({ rejected: FAILED });
+  expect(await call(await frameOf(page, "tool-user"), "tool-probe", "echo", { text: "gone" })).toEqual({ resolved: { echo: "gone" } });
   expect(await registered("tool-probe")).toEqual([]);
 
   expect(await run(page, "add_widget", { id: "tool-probe" })).toMatchObject({ ok: true });
