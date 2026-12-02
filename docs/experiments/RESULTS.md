@@ -65,16 +65,16 @@ Result: PASS
 
 **What was seen**, on Electron 45.5.0, run on 2026-12-02 with `apps/lobby/node_modules/.bin/electron experiments/task-50-request-guard/probe.cjs` from the repository root:
 
-| Page | What `details.frame` held for its `fetch` | Named? |
+| Page | What `details.frame` held for each request | Named? |
 |---|---|---|
-| A widget: a `sandbox="allow-scripts"` frame on its own `lobby-app` site, in a board page | A `WebFrameMain` whose `frameTreeNodeId` and `frameToken` equal those recorded from `did-frame-navigate` at the frame's first commit. `resourceType` was `xhr` | Yes |
-| A full page: the main frame of a `WebContentsView`, its policy ending in `sandbox allow-scripts`, as `surfaces.ts` makes it | A `WebFrameMain` whose `frameTreeNodeId` and `frameToken` equal those recorded at its first commit | Yes |
+| A widget: a `sandbox="allow-scripts"` frame on its own `lobby-app` site, in a board page | For each of a `fetch` (`resourceType` `xhr`), a `WebSocket` (`webSocket`), an image (`image`), a `FontFace` load (`font`) and an `audio` element (`media`): a `WebFrameMain` whose `frameTreeNodeId` and `frameToken` equal those recorded from `did-frame-navigate` at the frame's first commit | Yes, all five |
+| A full page: the main frame of a `WebContentsView`, its policy ending in `sandbox allow-scripts`, as `surfaces.ts` makes it | For the same five kinds: a `WebFrameMain` whose `frameTreeNodeId` and `frameToken` equal those recorded at its first commit | Yes, all five |
 
-The callback fired once for each fetch, and the probe told "never fired" apart from "frame missing or null"; neither happened. The probe's own policy listed the made-up target `probe.example.com` under `connect-src`, since a request the policy refuses never reaches `onBeforeRequest`, and the probe cancelled every request to it inside the callback, so nothing left the machine.
+The callback fired for every request, and the probe told "never fired" apart from "frame missing or null"; neither happened. The probe's own policy is the one Task 50 builds for one granted domain, the made-up target `probe.example.com`, since a request the policy refuses never reaches `onBeforeRequest`, and the probe cancelled every request to it inside the callback, so nothing left the machine.
 
 **Which branch applies:** the guard. `apps/lobby/src/main/host/network-guard.ts`, registered once on the default session, cancels a request from a named microapp to an `http`, `https`, `ws` or `wss` address unless it is `https` or `wss` to a domain the microapp holds at that moment. A domain switched off is refused at the next request, without a reload.
 
-**A granted name that points at this machine.** A follow-up check the same day, with the same kind of throwaway script (kept outside the repository), asked where a request's connected address can be seen and whether it can still be stopped there:
+**A granted name that points at this machine.** A follow-up check the same day, with a throwaway script that was not kept, asked where a request's connected address can be seen and whether it can still be stopped there:
 
 - `details.ip` is empty in `onBeforeRequest`, `onBeforeSendHeaders` and `onSendHeaders`. It first appears in `onHeadersReceived` (`127.0.0.1` for a name the resolver rule mapped there), which can still cancel the response, but by then the local server had already received the request. Behind a local proxy, `details.ip` is the proxy's own address and the proxy resolves the name itself.
 - A request cancelled in `onBeforeSendHeaders` opened no socket to the server.
@@ -83,4 +83,4 @@ The callback fired once for each fetch, and the probe told "never fired" apart f
 
 So the guard looks every outside name it would let through up with `session.resolveHost` before the request is made, and refuses it unless every address in the answer is global unicast. An answer that changes between that lookup and the connection (DNS rebinding) is not defended.
 
-**What this does not show:** only a `fetch` from a widget frame and from a full page's main frame was probed. A request from a nested frame inside a widget, or from a worker, is not named by the guard, so the guard refuses any outside request from it, as it does for the board and the settings view.
+**What this does not show:** only a `fetch` from a widget frame and from a full page's main frame was probed. A request from a nested frame inside a widget is not named, so the guard refuses any outside request from it, as it does for the board and the settings view (an end-to-end test shows the nested frame). A request from a worker was not probed: the guard refuses it if it carries a frame or a contents id and cannot be named, and if it carries neither, only the address look-up applies to it.

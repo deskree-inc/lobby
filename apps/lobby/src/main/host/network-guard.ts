@@ -1,9 +1,10 @@
 // The second guard on outside addresses, behind each page's policy. The policy is fixed when the page loads; this
 // is asked on every request, so a domain switched off is refused at the next one. A request is named by its
 // frame's place and token, never by an address (the Task 50 probe showed onBeforeRequest gives the frame for a
-// fetch from a widget and from a full page). A named microapp reaches only its granted domains over https or wss.
-// Any other page or frame, a microapp's frame that cannot be named, a nested frame, a worker, the board and the
-// settings view, reaches no outside address at all: none of Lobby's own pages uses one.
+// fetch, a WebSocket, an image, a font and a media load, from a widget and from a full page). A named microapp
+// reaches only its granted domains over https or wss. Any other request that carries a frame or a contents id, from
+// a microapp's frame that cannot be named, a nested frame, the board or the settings view, reaches no outside
+// address at all: none of Lobby's own pages uses one. A request that carries neither gets only the look-up below.
 //
 // Every outside request it lets through is also looked up first, and refused unless each address the name gives
 // is global unicast, so a granted domain cannot be pointed at a service on this machine or its network. Electron

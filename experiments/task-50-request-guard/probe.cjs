@@ -1,6 +1,6 @@
-// Throwaway probe for Task 50: does session.webRequest.onBeforeRequest give a frame, for a fetch from a sandboxed
-// widget frame and from a sandboxed full page, that can be named by its place and token as recorded at its first
-// commit? The target is a made-up name and every request to it is cancelled in the callback, so nothing leaves
+// Throwaway probe for Task 50: does session.webRequest.onBeforeRequest give a frame, for each kind of request a
+// granted domain opens (fetch, WebSocket, image, font, media) from a sandboxed widget frame and from a sandboxed
+// full page, that can be named by its place and token as recorded at its first commit? The target is a made-up name and every request to it is cancelled in the callback, so nothing leaves
 // the machine. Run from the repo: apps/lobby/node_modules/.bin/electron experiments/task-50-request-guard/probe.cjs
 const { app, BrowserWindow, WebContentsView, protocol, session, webFrameMain } = require("electron");
 const path = require("node:path");
@@ -13,19 +13,28 @@ protocol.registerSchemesAsPrivileged([
   { scheme: "lobby-app", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 
-// The microapp's policy, as Task 24 has it, except that connect-src lists the target: a fetch the policy refuses
+// The microapp's policy as Task 50 builds it for one granted domain, the target: a request the policy refuses
 // never reaches onBeforeRequest.
 const policy = (host) =>
-  `default-src 'none'; script-src lobby-app://${host}; style-src lobby-app://${host}; img-src lobby-app://${host}; ` +
-  `font-src lobby-app://${host}; connect-src lobby-app://${host} https://${TARGET}; frame-src 'none'; form-action 'none'; ` +
-  `base-uri 'none'; sandbox allow-scripts`;
+  `default-src 'none'; script-src lobby-app://${host}; style-src lobby-app://${host}; img-src lobby-app://${host} https://${TARGET}; ` +
+  `font-src lobby-app://${host} https://${TARGET}; connect-src lobby-app://${host} https://${TARGET} wss://${TARGET}; ` +
+  `media-src https://${TARGET}; frame-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts`;
 
 const page = `<!doctype html><meta charset=utf-8><script src="main.js"></script>`;
-// Waits for the main process to have recorded the frame, then fetches the target once, named after its own site.
-const script = `setTimeout(() => { fetch("https://${TARGET}/from-" + location.host).catch(() => {}); }, 800);`;
+// Waits for the main process to have recorded the frame, then asks the target once for each kind, each path naming
+// the kind and its own site.
+const KINDS = ["fetch", "websocket", "image", "font", "media"];
+const script = `setTimeout(() => {
+  const at = (kind) => "${TARGET}/" + kind + "-from-" + location.host;
+  fetch("https://" + at("fetch")).catch(() => {});
+  try { new WebSocket("wss://" + at("websocket")).onerror = () => {}; } catch {}
+  new Image().src = "https://" + at("image");
+  new FontFace("probe", "url(https://" + at("font") + ")").load().catch(() => {});
+  const media = document.createElement("audio"); media.src = "https://" + at("media"); media.load();
+}, 800);`;
 
 const recorded = {};                  // "widget" or "page" to the place and token at first commit
-const seen = { widget: [], page: [] }; // what onBeforeRequest gave for each fetch
+const seen = { widget: {}, page: {} }; // what onBeforeRequest gave for each kind of request
 
 app.whenReady().then(() => {
   protocol.handle("lobby-app", (request) => {
@@ -49,7 +58,7 @@ app.whenReady().then(() => {
       host = "";
     }
     if (host !== TARGET) return callback({});
-    const who = details.url.endsWith("/from-m-widget") ? "widget" : details.url.endsWith("/from-m-page") ? "page" : undefined;
+    const match = /\/([a-z]+)-from-m-(widget|page)$/.exec(details.url);
     const frame = details.frame;
     const entry = { resourceType: details.resourceType, hasFrameKey: "frame" in details, frame: frame === undefined ? "undefined" : frame === null ? "null" : "WebFrameMain" };
     if (frame) {
@@ -60,7 +69,7 @@ app.whenReady().then(() => {
         entry.error = String(e);
       }
     }
-    if (who) seen[who].push(entry);
+    if (match && !seen[match[2]][match[1]]) seen[match[2]][match[1]] = entry;
     callback({ cancel: true });
   });
 
@@ -86,20 +95,19 @@ app.whenReady().then(() => {
   view.webContents.loadURL("lobby-app://m-page/");
 
   setTimeout(() => {
-    const verdict = (who) => {
+    const verdict = (who, kind) => {
       const r = recorded[who];
       if (!r) return "not recorded";
-      if (seen[who].length === 0) return "callback never fired";
-      const e = seen[who][0];
+      const e = seen[who][kind];
+      if (!e) return "callback never fired";
       if (e.frame !== "WebFrameMain") return `frame ${e.frame}`;
       return e.node === r.node && e.token === r.token ? "named" : "place or token differ";
     };
-    const result = {
-      electron: process.versions.electron,
-      widget: { recorded: recorded.widget, seen: seen.widget, verdict: verdict("widget") },
-      page: { recorded: recorded.page, seen: seen.page, verdict: verdict("page") },
-    };
-    result.result = result.widget.verdict === "named" && result.page.verdict === "named" ? "PASS" : "FAIL";
+    const result = { electron: process.versions.electron };
+    for (const who of ["widget", "page"]) {
+      result[who] = { recorded: recorded[who], seen: seen[who], verdict: Object.fromEntries(KINDS.map((k) => [k, verdict(who, k)])) };
+    }
+    result.result = ["widget", "page"].every((who) => KINDS.every((k) => result[who].verdict[k] === "named")) ? "PASS" : "FAIL";
     console.log("RESULT " + JSON.stringify(result));
     app.quit();
   }, 3000);
