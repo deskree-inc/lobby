@@ -1824,6 +1824,26 @@
       ]
     },
     {
+      "id": "T77",
+      "task": "77",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Added on 2026-12-02: three timing tests failed under load during parallel factory runs.",
+      "blockedBy": [
+        "T42",
+        "T48",
+        "T54"
+      ],
+      "doneWhen": [
+        "Each of the three tests runs 20 times under load without failing",
+        "Each still fails when the behaviour it pins is turned off",
+        "`factory/checks.sh` passes"
+      ]
+    },
+    {
       "id": "P3",
       "milestone": "s3",
       "labels": [

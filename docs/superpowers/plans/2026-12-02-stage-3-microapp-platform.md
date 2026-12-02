@@ -1402,6 +1402,26 @@ export function launcher(deps: { home: string; pathVar: string; target: string }
 
 ---
 
+### Task 77: Timing tests that hold under load
+
+Added on 2026-12-02. While up to four factory jobs ran at once, three timing tests failed on a loaded machine and passed when run again, costing gate reruns. No product code changes: each test keeps what it proves and stops depending on how quickly the machine schedules a process. No Electron change.
+
+**Files:**
+- Modify: `apps/lobby/src/main/microapps/git.test.ts`, `apps/lobby/src/main/host/run-command.test.ts`, `apps/lobby/test/e2e/background.spec.ts`, and the stand-in programs those tests start, if a test needs them to signal readiness
+
+**Interfaces:**
+- Consumes: the tests as merged. Produces: nothing new.
+
+The three tests:
+- `git.test.ts`, `a clone that takes longer than its timeout is stopped and leaves no temp folder`: the stand-in can be stopped at 500 ms before it writes its pid file. The test waits for the stand-in to say it has started (its pid file written) before the timeout is allowed to fire, or gives the clone a timeout long enough that a loaded machine still starts it, and still proves the clone is stopped and the temp folder is gone.
+- `run-command.test.ts`, `the time limit ends the command and a child it started in the background`: it hits Vitest's 5 s limit under load. Its own time limit and Vitest's are set so the test proves the same thing with room to spare.
+- `background.spec.ts`, `a closed microapp whose page never registers the tool is refused after the wait and its process is gone`: it measured 9,965 ms against a 10,000 ms floor, because the timer and the test's clock are not the same clock. The floor allows 100 ms of clock difference, and the test still proves the page was given its wait and no more.
+
+- [ ] **Step 1:** Change each test as above. Each still fails when the behaviour it pins is removed: show that once for each, by turning the behaviour off by hand, and record it in the PR.
+- [ ] **Step 2:** Run the three tests 20 times each while the machine is loaded (for example while `pnpm --filter lobby e2e` runs in another worktree). Expected: no failure.
+- [ ] **Step 3:** Run `factory/checks.sh`. Expected: PASS.
+- [ ] **Step 4:** Commit with message `test: timing tests that hold under load`.
+
 ## What this plan does not cover
 
 Shared sessions, `host.js`, the relay and invitations, and the guide's chapter on them (stage 4); running a microapp's local program; adding the connector's entry to a harness or installing the guide's skill into one; a "remove Lobby and everything it added" path (threat model open item 7); packaging, signing and updating the app, which is when `templates/`, `microapps/` and `design/` are copied into the bundle and the launcher runs the packaged tool.
