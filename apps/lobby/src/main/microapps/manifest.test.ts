@@ -342,6 +342,14 @@ describe("the full manifest", () => {
     }), { numRuns: 20_000 });
   });
 
+  it("a tool whose inputSchema is nested deeper than the stack allows is refused with ManifestError naming tools", () => {
+    let inputSchema: unknown = { type: "string" };
+    for (let i = 0; i < 20_000; i++) inputSchema = { type: "array", items: inputSchema };
+    inputSchema = { type: "object", properties: { a: inputSchema } };
+    expect(() => parseManifest(tools(tool({ inputSchema })), DIR)).toThrow(ManifestError);
+    expect(() => parseManifest(tools(tool({ inputSchema })), DIR)).toThrow(/tools/);
+  });
+
   it("a manifest declaring any of those is refused", () => {
     for (const host of REFUSED_DOMAINS) {
       expect(() => parseManifest(with_({ network: [host] }), DIR), JSON.stringify(host)).toThrow(ManifestError);

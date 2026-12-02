@@ -22,7 +22,13 @@ const KEYWORDS: Record<string, readonly string[]> = {
 // Its messages never repeat a keyword or a property name: both are the author's text.
 export function parseSchema(json: unknown): JsonSchema {
   if (!isPlainObject(json) || json.type !== "object") throw new ManifestError("The schema's top level must be an object node.");
-  return node(json) as JsonSchema;
+  try {
+    return node(json) as JsonSchema;
+  } catch (error) {
+    // A schema nested deeper than the stack allows is refused like any other, never passed on as a RangeError.
+    if (error instanceof RangeError) throw new ManifestError("The schema is nested too deeply.");
+    throw error;
+  }
 }
 
 function node(json: unknown): JsonSchemaValue {
@@ -94,9 +100,14 @@ function finite(value: unknown, keyword: string): number {
 // Every lookup keyed by the input is on own properties only. A reason names the field by the schema's own
 // names, never an input key the schema does not list, and never repeats a value.
 export function validateInput(schema: JsonSchema, input: unknown): { ok: true } | { ok: false; reason: string } {
-  if (!isPlainObject(input)) return { ok: false, reason: "The input must be an object." };
-  const reason = check(schema, input, "");
-  return reason === undefined ? { ok: true } : { ok: false, reason };
+  try {
+    if (!isPlainObject(input)) return { ok: false, reason: "The input must be an object." };
+    const reason = check(schema, input, "");
+    return reason === undefined ? { ok: true } : { ok: false, reason };
+  } catch {
+    // Only a stack overflow lands here: a check that runs out of stack refuses the input rather than throwing.
+    return { ok: false, reason: "The input is nested too deeply to check." };
+  }
 }
 
 function check(schema: JsonSchemaValue, value: unknown, path: string): string | undefined {

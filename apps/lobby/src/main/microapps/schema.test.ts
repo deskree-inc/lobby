@@ -170,4 +170,29 @@ describe("schema", () => {
       expect(typeof result.ok).toBe("boolean");
     }), { numRuns: 2000 });
   });
+
+  it("a schema nested deeper than the stack allows is refused with ManifestError, not a RangeError", () => {
+    const schema = object({ a: nested(20_000) });
+    expect(() => parseSchema(schema)).toThrow(ManifestError);
+  });
+
+  it("validateInput called from a nearly full stack refuses the input and does not throw", () => {
+    const schema = parseSchema(object({ a: nested(300) }));
+    let input: unknown = "x";
+    for (let i = 0; i < 300; i++) input = [input];
+    expect(validateInput(schema, { a: input })).toEqual({ ok: true });
+    // Each level takes one more frame and checks again, so the stack runs out inside a check, never in this helper.
+    const descend = (): string => {
+      const result = validateInput(schema, { a: input });
+      return result.ok ? descend() : result.reason;
+    };
+    expect(descend()).toMatch(/too deeply/);
+  });
 });
+
+// An array node whose items nest n levels down to a string.
+function nested(n: number): unknown {
+  let node: unknown = { type: "string" };
+  for (let i = 0; i < n; i++) node = { type: "array", items: node };
+  return node;
+}
