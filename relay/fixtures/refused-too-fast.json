@@ -1,0 +1,15 @@
+{
+  "name": "a frame over the rate is refused",
+  "relay": {"maxMessageBytes":1024,"bytesPerSecond":256},
+  "steps": [
+    {"from":"host","text":"{\"t\":\"open\",\"v\":1,\"session\":\"5e55101d000000000000000000000a01\",\"token\":\"70ce0000000000000000000000000001\"}"},
+    {"from":"relay","to":"host","text":"{\"t\":\"opened\",\"you\":0,\"limits\":{\"maxMessageBytes\":1024,\"bytesPerSecond\":256}}"},
+    {"from":"guest","text":"{\"t\":\"join\",\"v\":1,\"session\":\"5e55101d000000000000000000000a01\",\"token\":\"70ce0000000000000000000000001001\"}"},
+    {"from":"relay","to":"guest","text":"{\"t\":\"joined\",\"you\":1,\"limits\":{\"maxMessageBytes\":1024,\"bytesPerSecond\":256}}"},
+    {"from":"relay","to":"host","text":"{\"t\":\"arrived\",\"participant\":1}"},
+    {"from":"guest","hex":"0100000000cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"},
+    {"from":"relay","to":"guest","text":"{\"t\":\"refused\",\"code\":\"too-fast\"}"},
+    {"from":"relay","to":"guest","close":true},
+    {"from":"relay","to":"host","text":"{\"t\":\"left\",\"participant\":1}"}
+  ]
+}

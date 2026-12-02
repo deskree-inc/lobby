@@ -1,0 +1,8 @@
+{
+  "name": "an open at another wire version is refused",
+  "steps": [
+    {"from":"host","text":"{\"t\":\"open\",\"v\":2,\"session\":\"5e55101d000000000000000000000a01\",\"token\":\"70ce0000000000000000000000000001\"}"},
+    {"from":"relay","to":"host","text":"{\"t\":\"refused\",\"code\":\"version\"}"},
+    {"from":"relay","to":"host","close":true}
+  ]
+}
