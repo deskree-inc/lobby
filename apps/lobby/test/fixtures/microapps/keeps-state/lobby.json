@@ -1,0 +1,8 @@
+{
+  "id": "keeps-state",
+  "name": "Keeps state",
+  "version": "1.0.0",
+  "description": "A fixture whose page keeps typed text and a counter.",
+  "page": "page.html",
+  "permissions": []
+}

@@ -303,6 +303,7 @@ test("microapps lists each installed microapp with the permissions it declares a
   expect([...listed].sort((a, b) => a.id.localeCompare(b.id))).toEqual([
     { id: "both", name: "Both", permissions: [{ name: "sessions", on: false }] },
     { id: "intruder", name: "Intruder", permissions: [] },
+    { id: "keeps-state", name: "Keeps state", permissions: [] },
     { id: "page-only", name: "Page only", permissions: [{ name: "sessions", on: true }] },
     { id: "sessions-probe", name: "Sessions probe", permissions: [{ name: "sessions", on: true }] },
     { id: "widget-only", name: "Widget only", permissions: [] },

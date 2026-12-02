@@ -6,7 +6,7 @@ export type Caller = { kind: "board" } | { kind: "microapp"; id: string } | { ki
 export interface CallerCheck { of(frame: WebFrameMain | null): Caller | null }
 export interface CallerSources {
   isBoard(frame: WebFrameMain): boolean;
-  microappOf(frame: WebFrameMain): string | undefined;   // a widget's frame; from Task 26 also a full page
+  microappOf(frame: WebFrameMain): string | undefined;   // a widget's frame or a full page's main frame
   isSettings(frame: WebFrameMain): boolean;              // the settings view's main frame, by its recorded token
   isTasks(frame: WebFrameMain): boolean;                 // always false until Task 13 of the stage 1-2 plan
 }

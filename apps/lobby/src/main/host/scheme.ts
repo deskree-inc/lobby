@@ -87,15 +87,16 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
     const id = idOfSite(url.host);
     const m = id === undefined ? undefined : registry.get(id);
     if (!m) return respond(404, "default-src 'none'");
-    const policy = policyFor(url.host);
+    // Every response of a microapp's site is sandboxed, whatever its type, so a full page is opaque however it
+    // is loaded.
+    const policy = policyFor(url.host) + "; sandbox allow-scripts";
     if (request.method !== "GET") return respond(405, policy);
     const path = decode(url.pathname);
     let file: string | undefined;
     if (path === undefined || path.endsWith("/")) file = undefined;
     else if (path.startsWith("/_lobby/")) file = await designFile(path);
     else file = await inside(m.dir, path, "_lobby");
-    // Every HTML file of a microapp is sandboxed however it is loaded.
-    return serve(file, policy, "; sandbox allow-scripts");
+    return serve(file, policy);
   };
 }
 
@@ -125,7 +126,7 @@ async function inside(root: string, relative: string, refused?: string): Promise
   }
 }
 
-async function serve(file: string | undefined, policy: string, htmlExtra = ""): Promise<Response> {
+async function serve(file: string | undefined, policy: string): Promise<Response> {
   if (file === undefined) return respond(404, policy);
   let body: Buffer;
   try {
@@ -134,8 +135,7 @@ async function serve(file: string | undefined, policy: string, htmlExtra = ""): 
     return respond(404, policy);
   }
   const type = TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
-  const csp = type.startsWith("text/html") ? policy + htmlExtra : policy;
-  return new Response(new Uint8Array(body), { status: 200, headers: { "content-type": type, "content-security-policy": csp } });
+  return new Response(new Uint8Array(body), { status: 200, headers: { "content-type": type, "content-security-policy": policy } });
 }
 
 function respond(status: number, policy: string): Response {
