@@ -81,19 +81,21 @@ async function startServer(commands: Commands, token = newToken()): Promise<Conn
 }
 
 // Every line the bridge prints for the given input, once it has read to the end and exited.
-function runBridge(lines: string[]): Promise<{ out: string[]; code: number | null }> {
+function runBridge(lines: string[]): Promise<{ out: string[]; code: number | null; err: string }> {
   return new Promise((resolve, reject) => {
-    execFile("/bin/bash", [script], { env: {}, cwd: root }, (error, stdout) => {
+    execFile("/bin/bash", [script], { env: {}, cwd: root }, (error, stdout, stderr) => {
       if (error && typeof error.code !== "number") reject(error);
-      else resolve({ out: stdout.split("\n").filter((l) => l !== ""), code: error ? (error.code as unknown as number) : 0 });
+      else resolve({ out: stdout.split("\n").filter((l) => l !== ""), code: error ? (error.code as unknown as number) : 0, err: String(stderr) });
     }).stdin!.end(lines.join("\n"));
   });
 }
 
 // A bridge kept running, which is sent one line at a time and answers with its next output line.
-function openBridge(): { send(line: string): Promise<string> } {
+function openBridge(): { send(line: string): Promise<string>; err(): string } {
   const child = spawn("/bin/bash", [script], { env: {}, cwd: root });
   bridges.push(child);
+  let err = "";
+  child.stderr.on("data", (chunk: Buffer) => { err += chunk.toString("utf8"); });
   const waiting: ((line: string) => void)[] = [];
   createInterface({ input: child.stdout }).on("line", (line) => waiting.shift()?.(line));
   return {
@@ -103,6 +105,7 @@ function openBridge(): { send(line: string): Promise<string> } {
         child.stdin.write(`${line}\n`);
       });
     },
+    err: () => err,
   };
 }
 
@@ -250,6 +253,8 @@ describe("the bridge", () => {
     expect(JSON.parse(await bridge.send(call(1))).result.isError).toBeUndefined();
     await first.close();
     expect(JSON.parse(await bridge.send(call(2)))).toEqual(down(2));
+    // What curl says about the failure, which the harness may log, holds no secret.
+    expect(bridge.err()).not.toContain(token);
     let second = await startServer(commands, token);
     while (second.port === first.port) second = await startServer(commands, token);
     await writeBridgeAddress(support, second.url());
@@ -262,12 +267,15 @@ describe("the bridge", () => {
     const server = await startServer(await fixtureCommands());
     await writeBridgeAddress(support, server.url());
     const big = rpc(1, "tools/call", { name: "read_board", arguments: { pad: "x".repeat(1_100_000) } });
-    const { out } = await runBridge([big, rpc(2, "tools/call", { name: "read_board", arguments: {} })]);
+    const { out, err } = await runBridge([big, rpc(2, "tools/call", { name: "read_board", arguments: {} })]);
     expect(JSON.parse(out[0]!)).toEqual(down(1));
+    expect(err).not.toMatch(/[0-9a-f]{64}/);
     expect(JSON.parse(out[1]!).result.isError).toBeUndefined();
     // An address that answers, but not with the connector's JSON: the secret path is wrong, so it gets 404.
     await writeBridgeAddress(support, server.url().replace(/[0-9a-f]{64}$/, newToken()));
-    expect((await runBridge([rpc(3, "tools/call", { name: "read_board", arguments: {} })])).out.map((l) => JSON.parse(l))).toEqual([down(3)]);
+    const wrong = await runBridge([rpc(3, "tools/call", { name: "read_board", arguments: {} })]);
+    expect(wrong.out.map((l) => JSON.parse(l))).toEqual([down(3)]);
+    expect(wrong.err).not.toMatch(/[0-9a-f]{64}/);
   }, 20_000);
 
   it("arguments that hold $( ), backticks, quotes and a semicolon run nothing: the marker file they name is never made", async () => {

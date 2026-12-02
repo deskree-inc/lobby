@@ -83,8 +83,14 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
       }
       reason = undefined;
     }
+    const current = server!;
     await writeBridge(dir, connectorTools());
-    await writeBridgeAddress(dir, server!.url());
+    await writeBridgeAddress(dir, current.url());
+    // The server may have stopped on its own while the files were written: then no address is left behind.
+    if (server !== current || current.stopped()) {
+      await writeBridgeAddress(dir, null);
+      throw new Error(NOT_LISTENING);
+    }
   }
 
   async function stop(): Promise<void> {
