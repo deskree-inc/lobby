@@ -1,3 +1,4 @@
+import { chmod, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { app, BrowserWindow, protocol, webContents, webFrameMain, type WebFrameMain } from "electron";
@@ -12,11 +13,15 @@ import { createSurfaces, SURFACE_HEADER_HEIGHT, type SurfaceHost } from "./host/
 import { processIds, usageByMicroapp } from "./host/usage";
 import { loadGrants } from "./microapps/grants";
 import { folderRegistry, siteOf, type MicroappRegistry } from "./microapps/registry";
+import { stateStore } from "./microapps/state";
 import { recordOpen } from "./opens";
 import { startSessions } from "./sessions";
 import { createSettingsView, type SettingsHost } from "./settings/view";
 
 const BOARD_URL = "lobby-app://board/";
+
+// Each microapp's saved state is at most 5 MB (decision 27).
+const STATE_MAX_BYTES = 5 * 1024 * 1024;
 
 // Tests and measurements keep the profile in a temp folder of their own.
 if (process.env.LOBBY_USER_DATA) {
@@ -196,6 +201,12 @@ async function start(): Promise<void> {
   const commands = createCommands({ registry, dir: userData, layout, surfaces });
   await recordOpen(userData, today());
 
+  // Each microapp's state sits in a folder only the person's account can open, whatever mode it had before.
+  const stateDir = join(userData, "microapp-data");
+  await mkdir(stateDir, { recursive: true, mode: 0o700 });
+  await chmod(stateDir, 0o700);
+  const state = stateStore(stateDir, { maxBytes: STATE_MAX_BYTES });
+
   const identity = createFrameIdentity(registry);
   const check = callerCheck({
     isBoard,
@@ -231,6 +242,7 @@ async function start(): Promise<void> {
     identity: { microappOf: (frame) => identity.microappOf(frame) ?? host?.microappOf(frame) },
     widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames()],
     openSettings: () => settings?.open(),
+    state,
   });
 
   protocol.handle(SCHEME, handler({ registry, pagesDir: join(__dirname, "../renderer"), designDir: designDir() }));
