@@ -131,7 +131,7 @@ The draft asked 34 questions. The product owner answered all of them on 2026-12-
 24. **A direct command runs in the microapp's own work folder with only `HOME`, `PATH`, `USER` and `LANG`.** Decided by: the product owner, 2026-12-02. Changes Task 54.
 25. **Symlinks: "Copy inside links".** A symlink that stays inside the microapp's folder is copied as the file or folder it points at; one that leaves the folder, or a loop, refuses the import. Decided by: the product owner, 2026-12-02. Changes Tasks 35, 40.
 26. **Outside addresses:** a domain is an exact host name over `https` or `wss`, with no wildcard, port, path, IP address, `localhost`, or name under `.local`, `.localhost`, `.internal` or `.test`. A granted domain opens `connect-src`, `img-src`, `media-src` and `font-src`, never `script-src`. Planner's call, accepted by the product owner, 2026-12-02. Tasks 34, 50.
-27. **Numbers:** an imported folder at most 50 MB and 2,000 files; state at most 5 MB per microapp; a tool result at most 100 KB of text; a tool call at most 30 s; a tool's description at most 500 characters; a closed microapp's page has 10 s to register a tool; `check --tools` waits 5 s; a git clone at most 120 s; a direct command's output at most 1 MB and its run at most 10 minutes. Planner's call, accepted by the product owner, 2026-12-02.
+27. **Numbers:** an imported folder at most 50 MB and 2,000 files; state at most 5 MB per microapp; a tool result at most 100 KB of text; a tool call at most 30 s; a tool's description at most 500 characters; a closed microapp's page has 10 s to register a tool; `check --tools` waits 5 s; a git clone at most 120 s; a direct command's output at most 1 MB and its run at most 10 minutes. Planner's call, accepted by the product owner, 2026-12-02. Added later the same day, decided by the product owner: a tool's input schema nests at most 32 levels deep, counted as the number of schema objects on the longest path from the top (`properties` and `items` each add one).
 28. **Tool names on the connector** are `<microapp id>__<tool name>`, a tool name matches `^[a-z][a-z0-9_]{0,31}$`, and id plus tool name are at most 50 characters, because the Claude API limits a tool's name to 64 characters (`^[a-zA-Z0-9_-]{1,64}$`, its tool use documentation as read on 2026-12-02) and Claude Code adds `mcp__lobby__`. Planner's call, accepted by the product owner, 2026-12-02. Task 34.
 29. **The untrusted marking:** a microapp tool's description reaches an agent as `From the microapp "<id>", written by its author, not by Lobby: <description>`, a result between `<untrusted-content source="microapp:<id>">` and `</untrusted-content>` with any `</untrusted-content` inside escaped, and every microapp's name and description in `list_microapps` marked the same way. Planner's call, accepted by the product owner, 2026-12-02. Task 49.
 30. **A tool's input is checked against its schema** in the main process, with a stated subset of JSON Schema; `inputSchema` is required. Planner's call, accepted by the product owner, 2026-12-02. Task 34.
@@ -386,10 +386,11 @@ export interface AgentGate {
   forget(id: string): Promise<void>;
 }
 export function loadAgentGate(dir: string, deps: { allowed(id: string, mode: AgentMode): boolean;
-  windowMs: number; capRange: [min: number, max: number]; now(): number }): Promise<AgentGate>;
+  windowMs: number; capRange: [min: number, max: number]; now(): number;
+  knownIds?: () => string[] }): Promise<AgentGate>;            // the installed microapps' ids, from the registry
 ```
 
-`agent-starts.json` keeps, per microapp, its cap if one is set and the times of its starts inside the window, and nothing else. Starts are counted whether or not a cap is set, so a cap set later applies at once. Admitting is one at a time. `allowed` is the switch: `agent-read` for a read-only start, `agent-act` for an acting one. A file that cannot be read fails closed: every `check` and `admit` returns `unreadable` until a `setCap` rewrites the file, which writes that microapp's choice and every other microapp's cap at the range's minimum, with no starts, so nothing is looser than before and no one's cap falls back to "none" by accident.
+`agent-starts.json` keeps, per microapp, its cap if one is set and the times of its starts inside the window, and nothing else. Starts are counted whether or not a cap is set, so a cap set later applies at once. Admitting is one at a time. `allowed` is the switch: `agent-read` for a read-only start, `agent-act` for an acting one. A file that cannot be read fails closed: every `check` and `admit` returns `unreadable` until a `setCap` rewrites the file, which writes that microapp's choice and every other microapp's cap at the range's minimum, with no starts, so nothing is looser than before and no one's cap falls back to "none" by accident. A file that is not JSON at all names no microapps, so the rewrite uses `knownIds()`; without it, `setCap` refuses and every start stays refused (added during the build, 2026-12-02). Whoever creates the gate in `index.ts` passes `knownIds` from the registry's installed ids.
 
 - [ ] **Step 1: Write the failing tests:** `with no cap set every start is admitted and counted`, `with a cap of 20 the twenty-first start in an hour is refused, and one more is admitted an hour after the first`, `the count survives a new gate made over the same folder`, `twenty-five admits started together with a cap of 20 admit exactly twenty`, `check counts nothing`, `a start is refused with switched-off when allowed says no, and is not counted`, `an acting start needs acting allowed, a read-only one needs read-only allowed`, `with a range of 1 to 100, setCap of 0 or 101 is refused, and setCap of null removes the cap`, `an unreadable file refuses every start with unreadable, and setCap rewrites it with every other cap at the minimum`, `forget removes the microapp's entry`.
 - [ ] **Step 2:** Run `pnpm --filter lobby test agent-gate`. Expected: FAIL.
@@ -454,6 +455,10 @@ export function loadGrants(dir: string, registry: MicroappRegistry, opts?: { fir
 
 ### Task 40: Installed microapps: shipped and imported
 
+**From the build of Task 35 (2026-12-02).** `checkFolder` skips only a real `.git` folder at the folder's root (a directory, not a link), and checks a `.git` anywhere else like any other folder. `install` copies exactly what the check counted: it leaves out that one root `.git` folder and copies a nested `.git` as ordinary files, with a test.
+
+**From the security review of Task 39 (2026-12-02).** Today the registry holds only the shipped folder, so `firstSightGrant` is always true. This task's tests show an imported microapp gets `firstSightGrant` false. A changed `folders` entry in an updated manifest (reordered, or made writable) is held off until it is approved again, because `folder:<n>` is keyed by its place in the list. The first-sight exclusion is a deny-list (`NEVER_AT_FIRST_SIGHT`), so a permission added later would be granted at first sight by default; when a permission name is added, turn it into an allow-list of what first sight may grant.
+
 **Files:**
 - Create: `apps/lobby/src/main/microapps/installed.ts`, `installed.test.ts`, `apps/lobby/test/fixtures/microapps/collides-glance/`
 - Modify: `apps/lobby/src/main/index.ts`, `docs/security/threat-model.md`
@@ -488,6 +493,12 @@ export function reloadBoardOnChange(installed: InstalledMicroapps, board: { relo
 - [ ] **Step 4:** Commit with message `feat: shipped and imported microapps behind one registry`.
 
 ### Task 41: Importing from a folder, updating and removing
+
+**From the security review of Task 39 (2026-12-02).** `grants.forget(id)` brings first sight back for a shipped microapp that is still installed. This task calls `forget` only when a microapp is removed, never on an update, and never for a shipped one (decision 20), with a test for each; and a later import that reuses a removed id starts from nothing because `forget` ran.
+
+**From the security review of Task 26b (2026-12-02).** A microapp opened outside Lobby has a window of its own, which can sit over Lobby's window, and its title is the name its author wrote. It gets no settings calls, but it could look like Lobby's own settings. The import review refuses, or asks about, a name that is Lobby's or that starts with it, with a test. This task adds the threat-model row for it, naming that test.
+
+**From the security review of Task 38 (2026-12-02).** `parseManifest` does not limit a microapp name's length or refuse control characters, so a crafted name could imitate Lobby's own heading sentence in the import review. This task refuses a name with a control character or a line break and one longer than 60 characters, with a test for each. The words of Task 38 come back as the author wrote them, so every page shows them as text, never as markup.
 
 No Electron. Ways 2 and 3 of design 6.3 end here; way 1 does too, through Tasks 62 and 74.
 
@@ -567,8 +578,11 @@ stageGit(url: string, subfolder?: string): Promise<Staged>;
 
 No Electron. It reaches a page only through the `ToolRunner` it is given.
 
+**From the security review of Task 34 (2026-12-02).** The schema check catches running out of stack instead of capping depth, so the deepest schema it accepts is not fixed (about 2,100 to 4,300 levels, varying between runs), and a copy across Electron's IPC fails past about 1,880 levels. The product owner decided on 2026-12-02 that a schema nests at most 32 levels deep (decision 27). This task adds that limit to `apps/lobby/src/main/microapps/schema.ts` as `MAX_SCHEMA_DEPTH = 32`: `parseSchema` refuses a deeper schema with a `ManifestError` naming the limit, and `validateInput` refuses an input nested deeper than its schema allows, so neither relies on running out of stack. Tests: `a schema 32 levels deep is accepted`, `a schema 33 levels deep is refused with the limit named`, `an input nested deeper than 32 levels is refused`. Each microapp's tools still go in a call of their own. The bare `catch` in `validateInput` should catch only `RangeError`, so another fault is not reported as "nested too deeply".
+
 **Files:**
 - Create: `apps/lobby/src/main/microapps/tools.ts`, `tools.test.ts`
+- Modify: `apps/lobby/src/main/microapps/schema.ts`, `schema.test.ts` (the depth limit of decision 27)
 
 **Interfaces:**
 - Consumes: `ToolDef`, `validateInput` from Task 34; `MicroappRegistry` from Task 23.
@@ -723,6 +737,8 @@ export function createBackgroundPages(deps: { registry: MicroappRegistry; preloa
 
 ### Task 49: Microapps' tools on the Lobby connector, and author text marked
 
+**From the security review of Task 34 (2026-12-02).** A refused input's `reason` is built from the author's property names and grows with the schema's depth. It reaches an agent as author text, marked as untrusted like a tool's description and result, and is cut to the same length limit.
+
 **Files:**
 - Create: `apps/lobby/src/main/connector/microapp-tools.ts`, `microapp-tools.test.ts`
 - Modify: `apps/lobby/src/main/connector/server.ts` (widens), `server.test.ts`, `apps/lobby/src/main/connector/agent.ts` (widens), `agent.test.ts`, `apps/lobby/src/main/connector/bridge.test.ts`, `apps/lobby/src/main/connector/tools.ts`, `tools.test.ts`, `docs/security/threat-model.md`
@@ -802,6 +818,8 @@ export function mediaDecision(req: { surface: string | undefined; isMainFrame: b
 - [ ] **Step 4:** Commit with message `feat: the camera and microphone rule`.
 
 ### Task 52: The camera and the microphone in a full page
+
+**From the security review of Task 51 (2026-12-02).** `mediaDecision` trusts the `surface` and `isMainFrame` it is given. This task takes `surface` from the requesting `WebContents` through the host's own list of full pages, never from anything a page says (ADR 0019), takes `isMainFrame` from Electron's request details, keeps the permission check handler refusing everything, and makes the real `has` answer false for an unknown or empty id. A test for each.
 
 **Files:**
 - Create: `apps/lobby/test/fixtures/microapps/media-probe/`, `apps/lobby/test/e2e/media.spec.ts`
@@ -922,6 +940,8 @@ A task the person opens in the task view gets a scope with `board: true` and eve
 ### Task 56: The microapp settings service
 
 No Electron and no view: everything the settings view offers for microapps, as plain methods with unit tests. Task 63 registers them on channels.
+
+Where this task creates the agent gate for `index.ts`, it passes `knownIds: () => registry.list().map((m) => m.id)` to `loadAgentGate` (Task 37).
 
 **Files:**
 - Create: `apps/lobby/src/main/microapps/settings.ts`, `settings.test.ts`
