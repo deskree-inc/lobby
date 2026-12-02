@@ -19,6 +19,9 @@ const DEFAULT_PROTOCOL = "2025-11-25";
 // the line is not one JSON object. It checks the whole line and takes id and method from the top-level keys
 // only, and protocolVersion from the top-level params object only. The id is printed only when it is a JSON
 // string or number, exactly as written; the method is printed with an "s:" in front only when it is a string.
+// A top level that repeats the id or the method key, or has a key written with an escape, could be read
+// otherwise by Lobby's server, which keeps the last of each decoded key: a repeated id prints nothing, and
+// anything else of these prints the method as "invalid", so the line is answered -32600 and never relayed.
 // Every character is read through the array split() makes, once, so a long line costs one pass.
 const SCANNER = String.raw`
 BEGIN {
@@ -102,6 +105,10 @@ function arr(depth) {
     bad = 1
   }
 }
+function escaped(at, len,   k) {
+  for (k = at; k < at + len; k++) if (c[k] == "\\") return 1
+  return 0
+}
 function obj(depth, inparams,   ks, kl, vs) {
   p++
   skip()
@@ -120,8 +127,9 @@ function obj(depth, inparams,   ks, kl, vs) {
     vs = p
     value(depth, depth == 1 && word(ks, kl, "params"))
     if (bad) return
-    if (depth == 1 && word(ks, kl, "id")) { IDS = vs; IDE = p; IDK = c[vs] }
-    if (depth == 1 && word(ks, kl, "method")) { MS = vs; ME = p; MK = c[vs] }
+    if (depth == 1 && word(ks, kl, "id")) { IDS = vs; IDE = p; IDK = c[vs]; IDN++ }
+    if (depth == 1 && word(ks, kl, "method")) { MS = vs; ME = p; MK = c[vs]; MN++ }
+    if (depth == 1 && escaped(ks, kl)) ODD = 1
     if (depth == 2 && inparams && word(ks, kl, "protocolVersion")) { PS = vs; PE = p; PK = c[vs] }
     skip()
     if (c[p] == ",") { p++; continue }
@@ -138,9 +146,10 @@ function obj(depth, inparams,   ks, kl, vs) {
   value(0, 0)
   skip()
   if (bad || p <= n) exit
-  if (IDK == "\"" || IDK == "-" || digit(IDK)) id = substr($0, IDS, IDE - IDS)
+  if (IDN == 1 && (IDK == "\"" || IDK == "-" || digit(IDK))) id = substr($0, IDS, IDE - IDS)
   else exit
-  method = MK == "\"" ? "s:" substr($0, MS + 1, ME - MS - 2) : ""
+  if (MN > 1 || ODD) method = "invalid"
+  else method = MK == "\"" ? "s:" substr($0, MS + 1, ME - MS - 2) : ""
   pv = PK == "\"" ? substr($0, PS + 1, PE - PS - 2) : ""
   printf "%s\t%s\t%s", id, method, pv
 }
@@ -213,6 +222,7 @@ export function bridgeScript(tools: McpTool[]): string {
     "    s:ping) reply \"$id\" '\"result\":{}' ;;",
     "    s:tools/list) reply \"$id\" \"\\\"result\\\":$TOOLS\" ;;",
     "    s:tools/call) relay \"$id\" ;;",
+    "    invalid) reply \"$id\" '\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}' ;;",
     "    *) reply \"$id\" '\"error\":{\"code\":-32601,\"message\":\"Method not found\"}' ;;",
     "  esac",
     "done",

@@ -3,8 +3,10 @@
 // and asks the harness's installer to add or remove Lobby's entry. Which switches are on is read from
 // config.json each time and saved only through updateConfig. The address file exists only while the server
 // listens: it is removed at start, when a listen fails and whenever the server stops, however it stops, so the
-// bridge never sends the secret path to a program that took the port after Lobby. A taken port also gets a new
-// token, so a secret path that a program on that port may have seen is never used again.
+// bridge never sends the secret path to a program that took the port after Lobby. Every time the server starts
+// listening it gets a new token, saved before it listens, so a secret path that a program on that port may have
+// seen while Lobby was not listening is never accepted again. Nothing holds the token but config.json and the
+// address file: the harness's entry names only the bridge, which reads the address at each call.
 import { randomBytes } from "node:crypto";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -55,8 +57,8 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
 
   const listening = () => server !== undefined && !server.stopped();
 
-  // Listens on the saved address unless already listening, then writes the bridge and the address file. A
-  // failed listen keeps its reason, removes the address file and rejects with that reason.
+  // Listens on the saved port with a new token unless already listening, then writes the bridge and the address
+  // file. A failed listen keeps its reason, removes the address file and rejects with that reason.
   async function listen(): Promise<void> {
     const cfg = await ensureConnectorAddress(dir, await loadOrCreateConfig(dir));
     if (!listening()) {
@@ -68,17 +70,16 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
         server = undefined;
         rmSync(join(dir, BRIDGE_ADDRESS_FILE), { force: true });
       };
+      const token = randomBytes(32).toString("hex");
+      await updateConfig(dir, (saved) => ({ ...saved, connectorToken: token }));
       try {
-        made = await startConnectorServer({ commands: deps.commands, port: cfg.connectorPort, token: cfg.connectorToken, onStopped });
+        made = await startConnectorServer({ commands: deps.commands, port: cfg.connectorPort, token, onStopped });
         server = made;
       } catch (error) {
         await writeBridgeAddress(dir, null);
-        if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") {
-          reason = `Lobby could not listen on its connector port ${cfg.connectorPort}: another program is using it.`;
-          await updateConfig(dir, (saved) => ({ ...saved, connectorToken: randomBytes(32).toString("hex") }));
-        } else {
-          reason = NOT_LISTENING;
-        }
+        reason = (error as NodeJS.ErrnoException).code === "EADDRINUSE"
+          ? `Lobby could not listen on its connector port ${cfg.connectorPort}: another program is using it.`
+          : NOT_LISTENING;
         throw new Error(reason);
       }
       reason = undefined;

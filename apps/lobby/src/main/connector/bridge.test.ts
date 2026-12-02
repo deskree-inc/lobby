@@ -393,4 +393,36 @@ describe("the bridge", () => {
     expect(existsSync(path)).toBe(false);
     await expect(writeBridgeAddress(support, null)).resolves.toBeUndefined();
   });
+
+  it("a line with a repeated method key is never relayed", async () => {
+    let runs = 0;
+    const commands: Commands = {
+      run: async () => { runs++; return { ok: true, value: { widgets: [] } }; },
+      onBoardChange: () => () => {},
+    };
+    const server = await startServer(commands);
+    await writeBridgeAddress(support, server.url());
+    const params = '"params":{"name":"read_board","arguments":{}}';
+    const invalid = (id: unknown) => ({ jsonrpc: "2.0", id, error: { code: -32600, message: "Invalid Request" } });
+    const { out } = await runBridge([
+      `{"jsonrpc":"2.0","id":1,"method":"tools/call","method":"initialize",${params}}`,
+      `{"jsonrpc":"2.0","id":2,"method":"initialize","method":"tools/call",${params}}`,
+      `{"jsonrpc":"2.0","id":3,"method":"tools/call",${params},"method":"tools/call"}`,
+      // The same method key written with an escape, which a JSON parser reads as a second "method".
+      `{"jsonrpc":"2.0","id":4,"method":"tools/call","\\u006dethod":"initialize",${params}}`,
+      `{"jsonrpc":"2.0","id":"five","\\u006dethod":"tools/call",${params}}`,
+      // A repeated id: nothing to answer to, so no reply at all.
+      `{"jsonrpc":"2.0","id":6,"id":7,"method":"tools/call",${params}}`,
+      `{"jsonrpc":"2.0","method":"tools/call","method":"tools/call",${params}}`,
+      // Repeated keys inside params are the server's to read, and the call goes through.
+      `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"read_board","name":"read_board","arguments":{}}}`,
+      PING_LAST,
+    ]);
+    expect(out.map((l) => JSON.parse(l))).toEqual([
+      invalid(1), invalid(2), invalid(3), invalid(4), invalid("five"),
+      { jsonrpc: "2.0", id: 8, result: { content: [{ type: "text", text: JSON.stringify({ ok: true, value: { widgets: [] } }) }] } },
+      pong("last"),
+    ]);
+    expect(runs).toBe(1);
+  });
 });

@@ -56,6 +56,14 @@ const ABSENT = `No MCP server named "${NAME}".`;
 const USER_SCOPE = "Scope: User config";
 
 type Found = "absent" | "lobbys" | "other";
+
+// One argument as a POSIX shell reads it: left bare when it holds only plain characters, otherwise inside
+// single quotes, with each single quote written as '\''. The plan's command line can then be pasted as is.
+function shellQuote(arg: string): string {
+  if (/^[A-Za-z0-9_\/.,:@%+=-]+$/.test(arg)) return arg;
+  return `'${arg.replaceAll("'", "'\\''")}'`;
+}
+
 type Ran = { code: number; stdout: string; stderr: string };
 
 export function claudeCodeAgentInstaller(opts: { program(): Promise<string | null>; env: NodeJS.ProcessEnv; bridgePath: string }): AgentInstaller {
@@ -112,7 +120,7 @@ export function claudeCodeAgentInstaller(opts: { program(): Promise<string | nul
       return [
         "Lobby will run Claude Code's own command:",
         "",
-        `  ${[path, ...add].join(" ")}`,
+        `  ${[path, ...add].map(shellQuote).join(" ")}`,
         "",
         "which adds a server named lobby, for every project, with this entry:",
         "",

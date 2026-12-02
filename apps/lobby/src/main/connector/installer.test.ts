@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -116,15 +117,15 @@ describe("the Claude Code agent installer", () => {
     const lobby = installer();
     const plan = await lobby.plan();
     const entry = JSON.stringify({ type: "stdio", command: bridgePath });
-    const line = `${FAKE} mcp add-json -s user lobby ${entry}`;
-    expect(plan).toContain(line);
+    // The entry holds a space and quotes, so the plan shows it in single quotes.
+    const line = `${FAKE} mcp add-json -s user lobby '${entry}'`;
+    expect(plan).toContain(`\n  ${line}\n`);
     expect(plan).toContain(`with this entry:\n\n  ${entry}\n`);
     // plan runs nothing.
     expect(await runs()).toHaveLength(0);
     await lobby.install();
     const [add] = await adds();
-    expect([FAKE, ...add!.args].join(" ")).toBe(line);
-    expect(add!.args.at(-1)).toBe(entry);
+    expect(add!.args).toEqual(["mcp", "add-json", "-s", "user", "lobby", entry]);
     expect(add!.stdin).toBe("");
   });
 
@@ -178,4 +179,25 @@ describe("the Claude Code agent installer", () => {
     await expect(lobby.install()).rejects.toThrow(new Error("Claude Code's claude program did not answer within 10 seconds."));
     expect(await adds()).toHaveLength(0);
   }, 40_000);
+
+  it("plan's command line, split by a POSIX shell, gives exactly the arguments install runs", async () => {
+    // A folder like "Application Support", with a quote, double quotes and a dollar sign as well.
+    const odd = join(root, `it's "Application Support" $HOME`);
+    await mkdir(odd);
+    const lobby = claudeCodeAgentInstaller({ program: async () => FAKE, env: fakeEnv(), bridgePath: join(odd, BRIDGE_FILE) });
+    const plan = await lobby.plan();
+    const lines = plan.split("\n");
+    const line = lines[lines.indexOf("") + 1]!.trim();
+    // The shell only prints the words it reads, one per NUL, with an empty environment.
+    const words = await new Promise<string[]>((resolve, reject) => {
+      execFile("/bin/sh", ["-c", `printf '%s\\0' ${line}`], { env: {} }, (error, stdout) => {
+        if (error) reject(error);
+        else resolve(stdout.split("\0").slice(0, -1));
+      });
+    });
+    await lobby.install();
+    const [add] = await adds();
+    expect(words).toEqual([FAKE, ...add!.args]);
+    expect(words.at(-1)).toBe(JSON.stringify({ type: "stdio", command: join(odd, BRIDGE_FILE) }));
+  });
 });

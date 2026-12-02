@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { request } from "node:http";
 import { connect as tcpConnect, createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -213,7 +214,7 @@ describe("the agent connector", () => {
 
   it("start() with a saved switch listens without running the harness's program", async () => {
     await connector().connect("claude-code");
-    const { connectorPort, connectorToken } = await loadOrCreateConfig(dir);
+    const { connectorPort } = await loadOrCreateConfig(dir);
     await connectors.shift()!.close();
     // close() leaves the switch and the entry, and stops listening.
     expect(await canBind(connectorPort!)).toBe(true);
@@ -224,6 +225,7 @@ describe("the agent connector", () => {
     const agent = connector();
     await agent.start();
     expect(await accepts(connectorPort!)).toBe(true);
+    const { connectorToken } = await loadOrCreateConfig(dir);
     expect(await readFile(addressFile(), "utf8")).toBe(`http://127.0.0.1:${connectorPort}/mcp/${connectorToken}\n`);
     expect((await stat(bridgeFile())).ino).toBe(bridgeBefore.ino);
     expect(await agent.status("claude-code")).toEqual({ on: true, reachable: true, covers: "terminal" });
@@ -239,7 +241,7 @@ describe("the agent connector", () => {
     expect(existsSync(join(dir, "config.json"))).toBe(false);
     expect(existsSync(bridgeFile())).toBe(false);
     expect(await runs()).toEqual([]);
-    expect(await agent.plan("claude-code")).toContain(`${FAKE} mcp add-json -s user lobby {"type":"stdio"`);
+    expect(await agent.plan("claude-code")).toContain(`${FAKE} mcp add-json -s user lobby '{"type":"stdio"`);
   });
 
   it("two connects started together install once", async () => {
@@ -305,5 +307,50 @@ describe("the agent connector", () => {
     expect(afterConnect.connectorPort).toBe(port);
     expect(afterConnect.connectorToken).not.toBe(afterStart.connectorToken);
     expect(await runs()).toEqual([]);
+  });
+
+  it("every start that listens uses a new token", async () => {
+    await connector().connect("claude-code");
+    const seen = new Set<string>();
+    let port: number | undefined;
+    for (let run = 0; run < 3; run++) {
+      const saved = await loadOrCreateConfig(dir);
+      port ??= saved.connectorPort;
+      // The port rule is unchanged: the saved port is kept.
+      expect(saved.connectorPort).toBe(port);
+      expect(saved.connectorToken).toMatch(/^[0-9a-f]{64}$/);
+      expect(seen.has(saved.connectorToken!)).toBe(false);
+      seen.add(saved.connectorToken!);
+      expect(await readFile(addressFile(), "utf8")).toBe(`http://127.0.0.1:${port}/mcp/${saved.connectorToken}\n`);
+      await connectors.shift()!.close();
+      await connector().start();
+    }
+    // A second connect while listening keeps the token the server is using.
+    const listening = (await loadOrCreateConfig(dir)).connectorToken;
+    await connectors[0]!.connect("claude-code");
+    expect((await loadOrCreateConfig(dir)).connectorToken).toBe(listening);
+  });
+
+  it("a call with the previous run's token is refused", async () => {
+    await connector().connect("claude-code");
+    const previous = (await readFile(addressFile(), "utf8")).trim();
+    await connectors.shift()!.close();
+    await connector().start();
+    const current = (await readFile(addressFile(), "utf8")).trim();
+    expect(current).not.toBe(previous);
+    const call = (url: string) => new Promise<number>((resolve, reject) => {
+      const target = new URL(url);
+      const req = request({
+        host: "127.0.0.1", port: target.port, method: "POST", path: target.pathname, setHost: false,
+        headers: { host: target.host, "content-type": "application/json", accept: "application/json" },
+      }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      });
+      req.on("error", reject);
+      req.end(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read_board", arguments: {} } }));
+    });
+    expect(await call(previous)).toBe(404);
+    expect(await call(current)).toBe(200);
   });
 });
