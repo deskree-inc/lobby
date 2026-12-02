@@ -35,6 +35,7 @@ export const LOBBY_STATE_KEYS = "lobby:state-keys" as const;
 export const LOBBY_AGENT_RUN = "lobby:agent-run" as const;
 export const LOBBY_AGENT_CANCEL = "lobby:agent-cancel" as const;
 export const LOBBY_AGENT_EVENT = "lobby:agent-event" as const;
+export const LOBBY_COMMANDS_RUN = "lobby:commands-run" as const;
 
 // The settings view's calls (widget board plan Task 28b), registered for the settings caller only. The
 // harness and config channels above are its too.

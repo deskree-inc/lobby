@@ -126,5 +126,8 @@ if (onBoard) {
       run: agentRun,
       cancel: (taskId: unknown) => ipcRenderer.invoke("lobby:agent-cancel", taskId).then(() => undefined),
     },
+    commands: {
+      run: (argv: unknown, opts?: unknown) => ipcRenderer.invoke("lobby:commands-run", argv, opts),
+    },
   } satisfies LobbyLibrary);
 }

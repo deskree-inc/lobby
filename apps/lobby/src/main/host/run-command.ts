@@ -1,0 +1,316 @@
+// Direct commands (decisions 1, 24 and 27, ADR 0024). A command runs only while the microapp's `commands` switch
+// is on, and only after the person said Run once or Always, unless they chose to always run that exact program,
+// arguments and folder. It is started as a program with its arguments, never through a shell, in the microapp's
+// own work folder, with only the variables named in env, and its output and time are capped. Each command is the
+// leader of a process group of its own, so ending it ends what it started in the background too. Nothing of its
+// output, and none of its arguments, is written anywhere but always-run.json's remembered argv.
+import { spawn, type ChildProcess } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { writePrivate } from "../private-file";
+import type { Grants } from "../microapps/grants";
+import { isPlainObject } from "../microapps/manifest";
+import type { MicroappRegistry } from "../microapps/registry";
+
+export type CommandAnswer = "dont-run" | "run-once" | "always";
+export interface RememberedCommand { argv: string[]; cwd: string; since: number }
+export type CommandResult = { ok: true; code: number; stdout: string; stderr: string; truncated: boolean } | { ok: false; reason: string };
+export interface DirectCommands {
+  run(id: string, argv: string[], opts?: { timeoutMs?: number }): Promise<CommandResult>;
+  remembered(id: string): RememberedCommand[];
+  forget(id: string, argv: string[]): Promise<void>;
+  forgetAll(id: string): Promise<void>;
+  stopAll(id: string): void;
+}
+
+const FILE = "always-run.json";
+
+// No reason names the program, an argument, a path or any output.
+const NOT_VALID = "This command is not valid.";
+const OFF = "Direct commands are switched off for this microapp.";
+const DECLINED = "The person chose not to run this command.";
+const NOT_STARTED = "The command could not start.";
+const ENDED = "The command was ended before it finished.";
+
+type Store = Map<string, RememberedCommand[]>;
+
+// One running command, until its run resolves.
+type Running = { id: string; stop(): void };
+
+function isArgv(argv: unknown): argv is string[] {
+  if (!Array.isArray(argv) || argv.length === 0) return false;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg: unknown = argv[i];
+    if (typeof arg !== "string" || arg.includes("\0")) return false;
+  }
+  return true;
+}
+
+function isOpts(opts: unknown): opts is { timeoutMs?: number } | undefined {
+  if (opts === undefined) return true;
+  if (!isPlainObject(opts)) return false;
+  const { timeoutMs } = opts;
+  return timeoutMs === undefined || (typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0);
+}
+
+const sameArgv = (a: string[], b: string[]) => a.length === b.length && a.every((arg, i) => arg === b[i]);
+
+// The file's entries, ids not installed included. A file that is missing, cannot be read or is not that shape
+// remembers nothing, so every command asks.
+function read(dir: string): Store {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(join(dir, FILE), "utf8"));
+    if (!isPlainObject(raw)) return new Map();
+    const store: Store = new Map();
+    for (const [id, list] of Object.entries(raw)) {
+      if (!Array.isArray(list)) return new Map();
+      const entries: RememberedCommand[] = [];
+      for (const entry of list) {
+        if (!isPlainObject(entry) || !isArgv(entry.argv) || typeof entry.cwd !== "string"
+          || typeof entry.since !== "number" || !Number.isFinite(entry.since)) return new Map();
+        entries.push({ argv: [...entry.argv], cwd: entry.cwd, since: entry.since });
+      }
+      store.set(id, entries);
+    }
+    return store;
+  } catch {
+    return new Map();
+  }
+}
+
+// Only argv, cwd and since of each remembered command.
+function write(dir: string, store: Store): Promise<void> {
+  const json = Object.fromEntries([...store].map(([id, list]) => [id, list.map(({ argv, cwd, since }) => ({ argv, cwd, since }))]));
+  return writePrivate(dir, FILE, `${JSON.stringify(json, null, 2)}\n`);
+}
+
+// Ends the command and every process still in its group. A group that is already gone is not an error.
+function endGroup(child: ChildProcess): void {
+  const { pid } = child;
+  if (pid === undefined || pid <= 1) return;
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    // Nothing of the group is left.
+  }
+}
+
+// Cut to at most `bytes` bytes of UTF-8, never inside a character.
+function fit(text: string, bytes: number): string {
+  const buf = Buffer.from(text, "utf8");
+  if (buf.length <= bytes) return text;
+  let end = bytes;
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) end -= 1;
+  return buf.subarray(0, end).toString("utf8");
+}
+
+export function createDirectCommands(deps: { dir: string; grants: Grants; registry: MicroappRegistry; workDir(id: string): string; env: string[];
+  ask(name: string, argv: string[], cwd: string): Promise<CommandAnswer>; maxOutputBytes: number; maxTimeoutMs: number }): DirectCommands {
+  const { grants, registry } = deps;
+  let store = read(deps.dir);
+  const running = new Set<Running>();
+  let queue: Promise<unknown> = Promise.resolve();
+
+  // Writes run one at a time, in the order they were called. What is added is kept in memory only once its
+  // write succeeded.
+  function update(change: (next: Store) => void): Promise<void> {
+    const result = queue.then(async () => {
+      const next: Store = new Map([...store].map(([id, list]) => [id, [...list]]));
+      change(next);
+      await write(deps.dir, next);
+      store = next;
+    });
+    queue = result.catch(() => undefined);
+    return result;
+  }
+
+  const isRemembered = (id: string, argv: string[], cwd: string) =>
+    (store.get(id) ?? []).some((r) => r.cwd === cwd && sameArgv(r.argv, argv));
+
+  function envOf(): Record<string, string> {
+    const env: Record<string, string> = {};
+    for (const name of deps.env) {
+      const value = process.env[name];
+      if (value !== undefined) env[name] = value;
+    }
+    return env;
+  }
+
+  // Called with no await between the caller's last check of the switch and here, and the child is listed as
+  // running in the same tick it starts, so a switch-off from now on reaches it through stopAll.
+  function launch(id: string, argv: string[], cwd: string, timeoutMs: number): Promise<CommandResult> {
+    return new Promise((resolve) => {
+      let child: ChildProcess;
+      try {
+        // detached: the command leads a process group of its own, which endGroup ends as a whole.
+        child = spawn(argv[0], argv.slice(1), { cwd, env: envOf(), detached: true, stdio: ["ignore", "pipe", "pipe"] });
+      } catch {
+        resolve({ ok: false, reason: NOT_STARTED });
+        return;
+      }
+      const out: Buffer[] = [];
+      const err: Buffer[] = [];
+      let size = 0;
+      let truncated = false;
+      let ended = false;
+      let exited = false;
+      let settled = false;
+
+      // Once the command has exited its group is never signalled again, since its id could be reused.
+      const cut = () => {
+        if (!exited) endGroup(child);
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      };
+      const run: Running = {
+        id,
+        stop() {
+          ended = true;
+          cut();
+        },
+      };
+      running.add(run);
+      const timer = setTimeout(() => run.stop(), timeoutMs);
+
+      const settle = (result: CommandResult) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        running.delete(run);
+        resolve(result);
+      };
+
+      // stdout and stderr together keep at most maxOutputBytes; past that the command is ended.
+      const take = (into: Buffer[]) => (chunk: Buffer) => {
+        if (truncated) return;
+        const room = deps.maxOutputBytes - size;
+        if (chunk.length <= room) {
+          into.push(chunk);
+          size += chunk.length;
+          return;
+        }
+        into.push(chunk.subarray(0, room));
+        size += room;
+        truncated = true;
+        cut();
+      };
+      child.stdout?.on("data", take(out));
+      child.stderr?.on("data", take(err));
+
+      child.on("error", () => {
+        if (child.pid === undefined) settle({ ok: false, reason: NOT_STARTED });
+      });
+      // A process the command left running in its group is ended with it.
+      child.on("exit", () => {
+        endGroup(child);
+        exited = true;
+      });
+      child.on("close", (code, signal) => {
+        if (ended) {
+          settle({ ok: false, reason: ENDED });
+          return;
+        }
+        // Bytes that are not UTF-8 grow as text, so the cap is applied again to what is returned.
+        const fullOut = Buffer.concat(out).toString("utf8");
+        const fullErr = Buffer.concat(err).toString("utf8");
+        const stdout = fit(fullOut, deps.maxOutputBytes);
+        const stderr = fit(fullErr, deps.maxOutputBytes - Buffer.byteLength(stdout));
+        settle({
+          ok: true, code: signal !== null || code === null ? -1 : code, stdout, stderr,
+          truncated: truncated || stdout !== fullOut || stderr !== fullErr,
+        });
+      });
+    });
+  }
+
+  function stopAll(id: string): void {
+    for (const run of [...running]) {
+      if (run.id === id) run.stop();
+    }
+  }
+
+  // Forgotten in memory at once, then on disk in turn: a write still queued from before cannot bring it back.
+  function forgetAll(id: string): Promise<void> {
+    const drop = (from: Store) => {
+      from.delete(id);
+    };
+    drop(store);
+    return update(drop);
+  }
+
+  // Switching commands off forgets every remembered command of that microapp and ends every running one.
+  grants.onChange((id, p, on) => {
+    if (p !== "commands" || on) return;
+    stopAll(id);
+    forgetAll(id).catch(() => undefined);
+  });
+
+  return {
+    async run(id, argv, opts) {
+      const m = registry.get(id);
+      if (m === undefined || !isArgv(argv) || !isOpts(opts)) return { ok: false, reason: NOT_VALID };
+      if (!grants.has(id, "commands")) return { ok: false, reason: OFF };
+      const args = [...argv];
+      const cwd = deps.workDir(id);
+      const timeoutMs = Math.min(opts?.timeoutMs ?? deps.maxTimeoutMs, deps.maxTimeoutMs);
+
+      if (!isRemembered(id, args, cwd)) {
+        let answer: unknown;
+        try {
+          answer = await deps.ask(m.name, [...args], cwd);
+        } catch {
+          answer = "dont-run";
+        }
+        if (answer !== "run-once" && answer !== "always") return { ok: false, reason: DECLINED };
+        // Asked again after the dialog, so a switch-off while it was open remembers and starts nothing.
+        if (!grants.has(id, "commands")) return { ok: false, reason: OFF };
+        if (answer === "always") {
+          try {
+            await update((next) => {
+              const list = next.get(id) ?? [];
+              if (!list.some((r) => r.cwd === cwd && sameArgv(r.argv, args))) next.set(id, [...list, { argv: args, cwd, since: Date.now() }]);
+            });
+          } catch {
+            return { ok: false, reason: NOT_STARTED };
+          }
+        }
+      }
+
+      try {
+        await mkdir(cwd, { recursive: true, mode: 0o700 });
+      } catch {
+        return { ok: false, reason: NOT_STARTED };
+      }
+      // The last check, with no await between it and the start.
+      if (!grants.has(id, "commands")) return { ok: false, reason: OFF };
+      return launch(id, args, cwd, timeoutMs);
+    },
+
+    remembered(id) {
+      return (store.get(id) ?? []).map(({ argv, cwd, since }) => ({ argv: [...argv], cwd, since }));
+    },
+
+    forget(id, argv) {
+      const drop = (from: Store) => {
+        const kept = (from.get(id) ?? []).filter((r) => !sameArgv(r.argv, argv));
+        if (kept.length > 0) from.set(id, kept);
+        else from.delete(id);
+      };
+      drop(store);
+      return update(drop);
+    },
+
+    forgetAll,
+    stopAll,
+  };
+}
+
+// The end-to-end tests' stand-in for the dialog. A packaged app never has it, whatever its environment holds.
+export function testCommandAnswer(isPackaged: boolean, env: NodeJS.ProcessEnv): { answer: CommandAnswer; askedFile?: string } | undefined {
+  if (isPackaged) return undefined;
+  const answer = env.LOBBY_TEST_COMMAND_ANSWER;
+  if (answer !== "dont-run" && answer !== "run-once" && answer !== "always") return undefined;
+  const askedFile = env.LOBBY_TEST_COMMAND_ASKED;
+  return askedFile ? { answer, askedFile } : { answer };
+}

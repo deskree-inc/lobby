@@ -1,8 +1,8 @@
 import { X509Certificate } from "node:crypto";
-import { chmod, mkdir, readFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { app, BrowserWindow, protocol, session, webContents, webFrameMain, type WebFrameMain } from "electron";
+import { app, BrowserWindow, dialog, protocol, session, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
 import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_USAGE } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -13,6 +13,7 @@ import { startLibrary } from "./host/library";
 import { networkGuard } from "./host/network-guard";
 import { handler, registerScheme, SCHEME } from "./host/scheme";
 import { createSurfaces, SURFACE_HEADER_HEIGHT, type SurfaceHost } from "./host/surfaces";
+import { createDirectCommands, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { processIds, usageByMicroapp } from "./host/usage";
 import { cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
 import { loadAgentGate } from "./microapps/agent-gate";
@@ -32,6 +33,10 @@ const BOARD_URL = "lobby-app://board/";
 // Each microapp's saved state is at most 5 MB (decision 27).
 const STATE_MAX_BYTES = 5 * 1024 * 1024;
 
+// A direct command's output is at most 1 MB and its run at most 10 minutes (decision 27).
+const COMMAND_MAX_OUTPUT_BYTES = 1024 * 1024;
+const COMMAND_MAX_TIMEOUT_MS = 10 * 60 * 1000;
+
 // A microapp's agent starts are counted over an hour, and a cap the person sets is 1 to 100 (decision 2).
 const AGENT_WINDOW_MS = 60 * 60 * 1000;
 const AGENT_CAP_RANGE: [number, number] = [1, 100];
@@ -50,6 +55,9 @@ registerScheme();
 // before the app is ready as a Chromium switch must be, and its one certificate trusted once it is.
 const testNet = testNetwork(app.isPackaged, process.env);
 if (testNet) app.commandLine.appendSwitch("host-resolver-rules", testNet.hostRules);
+
+// The end-to-end tests' stand-in for the command dialog, never a packaged app's.
+const testAnswer = testCommandAnswer(app.isPackaged, process.env);
 
 // Claude Code's own settings file, read to report the hook state. Tests always name a temp one.
 function claudeSettingsPath(): string {
@@ -78,6 +86,28 @@ let current: { window: BrowserWindow; boardToken: string | undefined } | undefin
 
 // The settings view of the window open now, if any (Task 28b).
 let settings: SettingsHost | undefined;
+
+// Asks the person before a direct command runs. "Don't run" is the default, and Escape or closing the dialog is
+// "Don't run" too. Each argument is shown quoted, so one holding a newline cannot pass for another line.
+async function askToRun(name: string, argv: string[], cwd: string): Promise<CommandAnswer> {
+  if (testAnswer) {
+    // Nothing of the argv or the folder is written.
+    if (testAnswer.askedFile) await appendFile(testAnswer.askedFile, "asked\n");
+    return testAnswer.answer;
+  }
+  const options: MessageBoxOptions = {
+    type: "warning",
+    buttons: ["Don't run", "Run once", "Always run this command"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+    message: `${name} wants to run a command on this Mac.`,
+    detail: [`Program: ${JSON.stringify(argv[0])}`, ...argv.slice(1).map((arg) => `Argument: ${JSON.stringify(arg)}`), `Folder: ${cwd}`].join("\n"),
+  };
+  const parent = current && !current.window.isDestroyed() ? current.window : undefined;
+  const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
+  return response === 1 ? "run-once" : response === 2 ? "always" : "dont-run";
+}
 
 function mainFrame(): WebFrameMain | undefined {
   if (!current || current.window.isDestroyed()) return undefined;
@@ -231,8 +261,11 @@ async function start(): Promise<void> {
   const sessions = await startSessions({ dir: userData, claudeSettingsPath: claudeSettingsPath(), env: process.env, now: Date.now });
   // Set once the task service exists; it closes first, so no task's row is in the snapshot sessions.close saves.
   let closeTasks: () => Promise<unknown> = async () => undefined;
+  // Set once the direct commands exist; once Lobby is gone a command's time limit cannot end it.
+  let stopCommands: () => void = () => undefined;
   let quitting = false;
   app.on("will-quit", (event) => {
+    stopCommands();
     if (quitting) return;
     quitting = true;
     event.preventDefault();
@@ -274,6 +307,17 @@ async function start(): Promise<void> {
   const agent = createMicroappTasks({ tasks, gate, registry, workDir: (id) => join(userData, "microapp-data", id, "work") });
   cancelOnSwitchOff(grants, agent);
 
+  // The direct commands a microapp runs (Task 54): each asked unless the person always runs it, in the
+  // microapp's own work folder and under its switch.
+  const directCommands = createDirectCommands({
+    dir: userData, grants, registry, workDir: (id) => join(userData, "microapp-data", id, "work"),
+    env: ["HOME", "PATH", "USER", "LANG"], ask: askToRun,
+    maxOutputBytes: COMMAND_MAX_OUTPUT_BYTES, maxTimeoutMs: COMMAND_MAX_TIMEOUT_MS,
+  });
+  stopCommands = () => {
+    for (const m of registry.list()) directCommands.stopAll(m.id);
+  };
+
   const identity = createFrameIdentity(registry);
   const check = callerCheck({
     isBoard,
@@ -311,6 +355,7 @@ async function start(): Promise<void> {
     openSettings: () => settings?.open(),
     state,
     agent,
+    commands: directCommands,
   });
 
   // A microapp's outside addresses: the domains it declared that are switched on now, and nothing else.
