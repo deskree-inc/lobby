@@ -35,6 +35,7 @@ export const LOBBY_STATE_KEYS = "lobby:state-keys" as const;
 export const LOBBY_AGENT_RUN = "lobby:agent-run" as const;
 export const LOBBY_AGENT_CANCEL = "lobby:agent-cancel" as const;
 export const LOBBY_AGENT_EVENT = "lobby:agent-event" as const;
+export const LOBBY_COMMANDS_RUN = "lobby:commands-run" as const;
 export const LOBBY_TOOL_REGISTER = "lobby:tool-register" as const;
 export const LOBBY_TOOL_UNREGISTER = "lobby:tool-unregister" as const;
 export const LOBBY_TOOL_CALL = "lobby:tool-call" as const;

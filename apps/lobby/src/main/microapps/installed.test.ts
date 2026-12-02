@@ -375,6 +375,22 @@ describe("installed", () => {
     expect((await load()).get("imported")?.version).toBe("2.0.0");
   });
 
+  it("recordOf gives a listed imported microapp's record, read again at start, and nothing for a shipped one", async () => {
+    await app(join(shippedDir, "zz-shipped"), { id: "zz-shipped", name: "Zz shipped" });
+    const installed = await load();
+    const from = await app(join(tmp, "from"));
+    await installed.install(from, folder);
+    const record = installed.recordOf("imported");
+    expect(record).toMatchObject({ id: "imported", manifestDigest: sha256(await readFile(join(from, "lobby.json"))) });
+    expect((await load()).recordOf("imported")).toEqual(record);
+    expect(installed.recordOf("zz-shipped")).toBeUndefined();
+    expect(installed.recordOf("not-installed")).toBeUndefined();
+    // Installed again under the same id, it is another record.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await installed.install(await app(join(tmp, "again"), { name: "Again" }), folder);
+    expect(installed.recordOf("imported")).not.toEqual(record);
+  });
+
   it("an install whose record cannot be saved puts back the folder it replaced and leaves nothing new", async () => {
     const installed = await load();
     const first = await app(join(tmp, "first"), { name: "First" });

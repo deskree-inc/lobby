@@ -9,8 +9,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { COMMAND_NAMES, createCommands, type Commands, type Surfaces, type Where } from "../commands";
-import { folderRegistry } from "../microapps/registry";
+import type { Microapp, ToolDef } from "../microapps/manifest";
+import { folderRegistry, type MicroappRegistry } from "../microapps/registry";
+import { createToolRegistry, type ToolRegistry } from "../microapps/tools";
 import { startConnectorServer, type ConnectorServer } from "./server";
+import { connectorTools } from "./tools";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/microapps");
 
@@ -67,13 +70,13 @@ function occupyPort(): Promise<number> {
 
 const newToken = () => randomBytes(32).toString("hex");
 
-async function start(): Promise<{ server: ConnectorServer; commands: Commands; token: string }> {
+async function start(microapps?: { registry: MicroappRegistry; tools: ToolRegistry; outside(id: string): boolean }): Promise<{ server: ConnectorServer; commands: Commands; token: string }> {
   const commands = createCommands({ registry: await folderRegistry(fixtures), dir, layout: { widgets: [] }, surfaces: standInSurfaces() });
   const token = newToken();
   // The free port can be taken by another process before the server listens, so a clash picks another.
   for (let tries = 1; ; tries++) {
     try {
-      const server = await startConnectorServer({ commands, port: await freePort(), token });
+      const server = await startConnectorServer({ commands, port: await freePort(), token, ...(microapps ? { microapps } : {}) });
       servers.push(server);
       return { server, commands, token };
     } catch (error) {
@@ -116,11 +119,18 @@ function refusesConnections(port: number): Promise<boolean> {
 type ToolReply = { content: { type: string; text: string }[]; isError?: boolean };
 
 describe("connector server", () => {
-  it("the client lists eight tools", async () => {
-    const { server, token } = await start();
+  it("the client lists eight tools when no microapp has outside-tools on", async () => {
+    // A microapp that lists a tool, with its outside-tools switch off.
+    const show: ToolDef = { name: "show", description: "Shows the weather.", inputSchema: { type: "object", properties: {} } };
+    const weather: Microapp = { id: "weather", name: "Weather", version: "1.0.0", description: "", page: "index.html", permissions: [], tools: [show], dir: "microapps/weather" };
+    const registry: MicroappRegistry = { list: () => [weather], get: (id) => (id === "weather" ? weather : undefined) };
+    const tools = createToolRegistry({ registry, mayUse: () => true, runner: { run: async () => "done" }, maxResultBytes: 1024, timeoutMs: 1000 });
+    const { server, token } = await start({ registry, tools, outside: () => false });
     expect(server.url()).toBe(`http://127.0.0.1:${server.port}/mcp/${token}`);
     const client = await connect(server.url());
-    expect((await client.listTools()).tools.map((t) => t.name)).toEqual([...COMMAND_NAMES]);
+    const listed = (await client.listTools()).tools;
+    expect(listed.map((t) => t.name)).toEqual([...COMMAND_NAMES]);
+    expect(listed.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }))).toEqual(connectorTools());
   });
 
   it("add_widget through the client is in the layout the commands hold and in board.json", async () => {

@@ -1,7 +1,8 @@
 // The board's eight commands as the tools of the Lobby connector. A tool only describes its command's input:
 // the command itself checks everything, and its Result goes back to the agent as JSON text.
-import { COMMAND_NAMES, type CommandName, type Commands } from "../commands";
+import { COMMAND_NAMES, type CommandName, type Commands, type MicroappInfo } from "../commands";
 import type { McpTool, McpToolResult } from "../mcp/server";
+import { markUntrusted } from "./microapp-tools";
 
 const ID = { type: "string" };
 const SIZE = { type: "string", enum: ["small", "medium", "large"] };
@@ -31,6 +32,11 @@ export function connectorTools(): McpTool[] {
 export function callConnectorTool(commands: Commands, name: string, args: Record<string, unknown>): Promise<McpToolResult> {
   if (!(COMMAND_NAMES as readonly string[]).includes(name)) return Promise.resolve(NO_TOOL);
   return commands.run(name, args).then((result) => {
+    // Every microapp's name and description are its author's words, and reach the agent marked (decision 29).
+    if (name === "list_microapps" && result.ok) {
+      const infos = result.value as MicroappInfo[];
+      result = { ok: true, value: infos.map((m) => ({ ...m, name: markUntrusted(m.id, m.name), description: markUntrusted(m.id, m.description) })) };
+    }
     const reply: McpToolResult = { content: [{ type: "text", text: JSON.stringify(result) }] };
     if (!result.ok) reply.isError = true;
     return reply;
