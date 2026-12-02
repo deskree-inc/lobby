@@ -806,13 +806,37 @@
         "T23",
         "T26b",
         "T28",
-        "T31"
+        "T31",
+        "T29b"
       ],
       "doneWhen": [
         "`connector.spec.ts` passes: with the switch on, an MCP client lists the eight commands as tools and operates the board the person is looking at",
         "With the switch off nothing listens",
         "The installer tests pass against the fixture: install is idempotent, remove restores the file, an invalid file is left untouched",
         "No tool reaches a harness, a setting or a permission"
+      ]
+    },
+    {
+      "id": "T29b",
+      "task": "29b",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Split out of Task 29 on 2026-12-02, after experiment 8's second terminal run: everything of the Lobby connector that needs no page and no harness file.",
+      "blockedBy": [
+        "T12",
+        "T20",
+        "T23",
+        "T31"
+      ],
+      "doneWhen": [
+        "The bridge's tests pass under `/bin/bash` against Lobby's own server: it lists exactly `connectorTools()`, relays a call, answers with a tool error while Lobby is down, and follows Lobby to a new port",
+        "The installer's tests pass against the stand-in program, and the live test passed once against the real program in a temp configuration folder",
+        "No secret and no port is in the script, in the entry or on any command line, and nothing from a message is run by the shell",
+        "The switch's tests pass: nothing listens while every switch is off, and Lobby's start runs no harness program",
+        "Nothing is wired into `index.ts`, the preload or settings, and no test touches a real harness file"
       ]
     },
     {

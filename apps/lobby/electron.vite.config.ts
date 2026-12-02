@@ -6,15 +6,21 @@ export default defineConfig({
   preload: {
     build: {
       rolldownOptions: {
-        input: { lobby: resolve(__dirname, "src/preload/lobby.ts") },
+        input: {
+          lobby: resolve(__dirname, "src/preload/lobby.ts"),
+          settings: resolve(__dirname, "src/preload/settings.ts"),
+        },
       },
     },
   },
   renderer: {
-    root: "src/renderer/board",
+    root: "src/renderer",
     build: {
       rolldownOptions: {
-        input: resolve(__dirname, "src/renderer/board/index.html"),
+        input: {
+          board: resolve(__dirname, "src/renderer/board/index.html"),
+          settings: resolve(__dirname, "src/renderer/settings/index.html"),
+        },
       },
     },
   },
