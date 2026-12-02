@@ -134,7 +134,8 @@ describe("git", () => {
       "-uhttps://example.com/app.git", "--upload-pack=touch /tmp/marker", withUser, withPassword,
       "https://example.com:8443/app.git", "https://127.0.0.1/app.git", "http://example.com/app.git", "git://example.com/app.git",
       "https://example.com", "https://example.com/", " https://example.com/app.git", "https://example.com/a\tpp.git",
-      "https://example.com/app.git\n", "https://example.com/a\u0000pp.git", "not an address", ""];
+      "https://example.com/app.git\n", "https://example.com/a\u0000pp.git", "https://example.com/app.git?x=1",
+      "https://example.com/app.git#top", "not an address", ""];
     for (const address of refused) {
       const result = checkGitUrl(address);
       expect(result.ok, address).toBe(false);
@@ -355,6 +356,40 @@ describe("git", () => {
       expect(settings[settings.indexOf(`http.curloptResolve=${pin}`) - 1]).toBe("-c");
     }
     expect(looked).toEqual(["example.com", "example.com"]);
+  });
+
+  it("systemGit hands git the address rebuilt from its checked host and path, never the text it was given", async () => {
+    const { standIn, runs } = await recordingGit();
+    const git = systemGit({ program: standIn, timeoutMs: 30_000, env: cleanEnv(home), lookup: async () => [PUBLIC_V4] });
+    for (const [given, rebuilt] of [["https://example.com/someone/app.git", "https://example.com/someone/app.git"],
+      ["https://example.com:443/someone/app.git", "https://example.com/someone/app.git"],
+      ["https://example.com/someone/../app.git", "https://example.com/app.git"],
+      ["https://example.com/some one/app.git", "https://example.com/some%20one/app.git"]] as const) {
+      await expect(git.clone(given, join(work, "target"))).rejects.toThrow("The cloned commit could not be read.");
+      const clone = (await runs()).at(-2)!.argv;
+      expect(clone.slice(clone.indexOf("--") + 1), given).toEqual([rebuilt, join(work, "target")]);
+      expect(clone).toContain(`http.curloptResolve=example.com:443:${PUBLIC_V4}`);
+    }
+  });
+
+  it("systemGit refuses an address whose host could read otherwise in git, or with user info, a port, a query or a fragment, and never starts git", async () => {
+    const { standIn, runs } = await recordingGit();
+    const looked: string[] = [];
+    const git = systemGit({ program: standIn, timeoutMs: 30_000, env: cleanEnv(home), lookup: async (host) => { looked.push(host); return [PUBLIC_V4]; } });
+    // Addresses with user info are joined from parts here, so none sits in this file as one.
+    const shapes = ["https://exa%6Dple.com/app.git", "https://example.com%2Fother/app.git", "https://ex\u00e4mple.com/app.git",
+      "https://EXAMPLE.com/app.git", "https://Example.com/app.git", "HTTPS://example.com/app.git", "https:example.com/app.git",
+      "https:\\\\example.com/app.git", "https:/example.com/app.git", " https://example.com/app.git",
+      ["https://", "someone", "@", "example.com/app.git"].join(""), ["https://", "someone", ":", "secret", "@", "example.com/app.git"].join(""),
+      ["https://", "@", "example.com/app.git"].join(""),
+      "https://example.com:8443/app.git", "https://example.com:0443/app.git", "https://example.com:/app.git",
+      "https://example.com/app.git?x=1", "https://example.com/app.git?", "https://example.com/app.git#top", "https://example.com/app.git#",
+      "https://exa mple.com/app.git"];
+    for (const shape of shapes) {
+      await expect(git.clone(shape, join(work, "target")), shape).rejects.toThrow("A git address must start with https:// and name a repository.");
+    }
+    expect(looked).toEqual([]);
+    expect(await runs()).toEqual([]);
   });
 
   it("fetchFromGit refuses a subfolder with a .. segment, an absolute path or no lobby.json, and leaves nothing in tempDir", async () => {

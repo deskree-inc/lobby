@@ -34,6 +34,10 @@
 //                           brackets, pins git to the address checked, so a second lookup cannot answer otherwise;
 //                           and -c http.followRedirects=false (git help config: "treat all redirects as errors"), so
 //                           no redirect reaches a host nobody checked. Behind a proxy the proxy's own answer is not seen.
+//                           git is handed `https://<host><path>` rebuilt from the parsed address, never the text it
+//                           was given, and the clone is refused before git starts when that text names its host
+//                           otherwise (a percent-escape, a non-ASCII letter, a capital) or holds user info, a port
+//                           other than 443, a query or a fragment, so git and the URL parser cannot read two hosts.
 // Every GIT_ variable of the environment handed in is dropped first, so none (a template folder, settings passed in
 // the environment, an ssh command, an askpass program) loosens a rule; and a -c setting outranks a setting passed in
 // the environment (git help config, GIT_CONFIG_COUNT: "overridden by any explicit options passed via git -c").
@@ -83,6 +87,8 @@ export function checkGitUrl(url: string): { ok: true; url: URL } | { ok: false; 
     return { ok: false, reason: NOT_ADDRESS };
   }
   if (parsed.protocol !== "https:" || parsed.pathname === "/" || parsed.pathname === "") return { ok: false, reason: NOT_ADDRESS };
+  // systemGit hands git only the host and the path, so an address with more is refused here rather than cut short.
+  if (url.includes("?") || url.includes("#")) return { ok: false, reason: NOT_ADDRESS };
   if (parsed.username !== "" || parsed.password !== "") return { ok: false, reason: SIGNED_IN };
   // The parser leaves the port empty for 443, the https default.
   if (parsed.port !== "") return { ok: false, reason: PORT };
@@ -116,16 +122,24 @@ export function systemGit(opts: { program: string; timeoutMs: number; env: NodeJ
     });
   }
 
-  // For an https address, -c http.curloptResolve pinning its host to an address checked to be global unicast; any
-  // other address is refused by git's transport rule, so it is handed on as it is.
-  async function pinned(url: string): Promise<string[]> {
+  // For an https address, the address rebuilt from its checked parts and -c http.curloptResolve pinning its host to
+  // an address checked to be global unicast. Any other address is refused by git's transport rule, so it is handed on
+  // as it is; text the URL parser cannot read is refused here.
+  async function prepare(url: string): Promise<{ url: string; pin: string[] }> {
     let parsed: URL;
     try {
       parsed = new URL(url);
     } catch {
-      return [];
+      throw new GitError(NOT_ADDRESS);
     }
-    if (parsed.protocol !== "https:") return [];
+    if (parsed.protocol !== "https:") return { url, pin: [] };
+    // The host as written, up to the path, with a :443 the parser leaves out allowed.
+    const written = /^https:\/\/([^/?#\\]*)/.exec(url)?.[1];
+    const host = written?.endsWith(":443") ? written.slice(0, -":443".length) : written;
+    if (host !== parsed.hostname || parsed.username !== "" || parsed.password !== "" || parsed.port !== ""
+      || parsed.search !== "" || parsed.hash !== "" || url.includes("?") || url.includes("#")) {
+      throw new GitError(NOT_ADDRESS);
+    }
     let addresses: string[];
     try {
       addresses = await addressesOf(parsed.hostname);
@@ -134,13 +148,13 @@ export function systemGit(opts: { program: string; timeoutMs: number; env: NodeJ
     }
     if (addresses.length === 0 || !addresses.every(isGlobalUnicast)) throw new GitError(HOST);
     const address = isIP(addresses[0]!) === 6 ? `[${addresses[0]}]` : addresses[0]!;
-    return ["-c", `http.curloptResolve=${parsed.hostname}:${parsed.port || "443"}:${address}`];
+    return { url: `https://${parsed.hostname}${parsed.pathname}`, pin: ["-c", `http.curloptResolve=${parsed.hostname}:443:${address}`] };
   }
 
   return {
     async clone(url, dir) {
-      const pin = await pinned(url);
-      await run([...SETTINGS, ...pin, "clone", "--depth", "1", "--no-tags", "--", url, dir], NOT_CLONED);
+      const checked = await prepare(url);
+      await run([...SETTINGS, ...checked.pin, "clone", "--depth", "1", "--no-tags", "--", checked.url, dir], NOT_CLONED);
       const out = await run([...SETTINGS, `--git-dir=${join(dir, ".git")}`, "rev-parse", "--verify", "HEAD"], NO_COMMIT);
       const commit = out.endsWith("\n") ? out.slice(0, -1) : out;
       if (!COMMIT.test(commit)) throw new GitError(NO_COMMIT);
