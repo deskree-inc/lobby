@@ -206,6 +206,36 @@ describe("schema", () => {
     expect(() => validateInput(schema, faulty)).toThrow("boom");
   });
 
+  it("an input that repeats one object at every level is refused quickly", () => {
+    // 30 levels, each holding the level below under two fields: 2^30 paths through a few dozen objects.
+    let shared: unknown = { hidden: "x" };
+    for (let i = 0; i < 30; i++) shared = { left: shared, right: shared };
+    const schema = parseSchema(object({}));
+    const start = performance.now();
+    expect(validateInput(schema, { hidden: shared })).toEqual({ ok: false, reason: "The input is too large." });
+    expect(performance.now() - start).toBeLessThan(1000);
+    // An object met again on its own path is a cycle, refused as nested too deeply.
+    const loop: Record<string, unknown> = { hidden: "x" };
+    loop.self = loop;
+    expect(validateInput(schema, { hidden: loop })).toEqual({ ok: false, reason: expect.stringContaining("32") });
+    // Shared but not on its own path is no cycle: a small input that repeats an object passes.
+    const leaf = { hidden: "x" };
+    expect(validateInput(schema, { a: leaf, b: [leaf, leaf] })).toEqual({ ok: true });
+  });
+
+  it("an input with more than 10,000 nodes is refused", () => {
+    // The top object, the list and its items: every value counts, the top one included.
+    const schema = parseSchema(object({}));
+    expect(validateInput(schema, { hidden: new Array(9_998).fill(0) })).toEqual({ ok: true });
+    expect(validateInput(schema, { hidden: new Array(9_999).fill(0) })).toEqual({ ok: false, reason: "The input is too large." });
+    // Refused before a field the schema lists is checked, so the reason holds no field name.
+    const listed = parseSchema(object({ list: { type: "array", items: { type: "number" } } }));
+    expect(validateInput(listed, { list: new Array(10_000).fill(0) })).toEqual({ ok: false, reason: "The input is too large." });
+    const sparse: unknown[] = [];
+    sparse.length = 4_000_000_000;
+    expect(validateInput(schema, { hidden: sparse })).toEqual({ ok: false, reason: "The input is too large." });
+  });
+
   it("validateInput called from a nearly full stack refuses the input and does not throw", () => {
     const schema = parseSchema(object({ a: nested(30) }));
     let input: unknown = "x";

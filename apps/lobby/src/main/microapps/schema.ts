@@ -13,6 +13,8 @@ export type JsonSchemaValue =
 // Decision 27: the schema objects on the longest path from the top, each step through properties or items one more.
 // An input may nest no deeper: its top object is level 1, and each object or list inside it one more.
 export const MAX_SCHEMA_DEPTH = 32;
+// The values an input may hold, counted at every visit: a value copied over IPC may hold one object many times.
+const MAX_INPUT_NODES = 10_000;
 
 const KEYWORDS: Record<string, readonly string[]> = {
   object: ["type", "properties", "required", "additionalProperties", "description"],
@@ -107,7 +109,9 @@ function finite(value: unknown, keyword: string): number {
 export function validateInput(schema: JsonSchema, input: unknown): { ok: true } | { ok: false; reason: string } {
   try {
     if (!isPlainObject(input)) return { ok: false, reason: "The input must be an object." };
-    if (deeper(input, 1)) return { ok: false, reason: `The input nests deeper than ${MAX_SCHEMA_DEPTH} levels.` };
+    const shape = measure(input);
+    if (shape === "deep") return { ok: false, reason: `The input nests deeper than ${MAX_SCHEMA_DEPTH} levels.` };
+    if (shape === "large") return { ok: false, reason: "The input is too large." };
     const reason = check(schema, input, "");
     return reason === undefined ? { ok: true } : { ok: false, reason };
   } catch (error) {
@@ -117,14 +121,33 @@ export function validateInput(schema: JsonSchema, input: unknown): { ok: true } 
   }
 }
 
-// Whether a value nests past the limit anywhere, under fields the schema does not list too. It stops one level
-// past the limit, so it never runs the stack out on its own.
-function deeper(value: object, depth: number): boolean {
-  if (depth > MAX_SCHEMA_DEPTH) return true;
-  for (const item of Object.values(value)) {
-    if (typeof item === "object" && item !== null && deeper(item, depth + 1)) return true;
-  }
-  return false;
+// Whether an input nests past the depth limit or holds more values than MAX_INPUT_NODES, anywhere, under fields
+// the schema does not list too. An object shared under many fields counts at each visit, and one met again on its
+// own path is a cycle. The walk stops at the first limit it passes, so its work and its stack are both bounded,
+// and so is the check that follows it, which visits no more than this walk did.
+function measure(input: object): "deep" | "large" | undefined {
+  let visits = 0;
+  const path = new Set<object>();
+  const walk = (value: unknown, depth: number): "deep" | "large" | undefined => {
+    if (++visits > MAX_INPUT_NODES) return "large";
+    if (typeof value !== "object" || value === null) return undefined;
+    if (depth > MAX_SCHEMA_DEPTH || path.has(value)) return "deep";
+    path.add(value);
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++) {
+        const found = walk(value[i], depth + 1);
+        if (found !== undefined) return found;
+      }
+    } else {
+      for (const key of Object.keys(value)) {
+        const found = walk((value as Record<string, unknown>)[key], depth + 1);
+        if (found !== undefined) return found;
+      }
+    }
+    path.delete(value);
+    return undefined;
+  };
+  return walk(input, 1);
 }
 
 function check(schema: JsonSchemaValue, value: unknown, path: string): string | undefined {
