@@ -299,6 +299,18 @@ export function relayAddressProblem(address: string): string | undefined;   // u
 
 ### Task 82: The relay: sessions in memory
 
+**From the security review of Task 79 (2026-12-02).** Planner's calls on what the specification left open; each goes into `docs/relay/protocol.md` and gets a fixture or a test here:
+- **A place after a close.** A connection the relay closes itself, for anything not in the specification, loses its place at once: the host is sent `left`, or every guest `ended` with `host-left`. Only a connection that drops by itself keeps its place for the 30 seconds.
+- **The resume token is a secret.** The specification says so: 128 bits from a cryptographic source, chosen by the client, one per place, never in an invitation and never logged. The relay compares it in constant time.
+- **A `join` or `open` with a token already held in that session** is closed as not valid.
+- **A `resume`** that is not well formed is closed; a well-formed one for a session or token the relay does not know gets `no-session`.
+- **The `v` check comes first:** an `open`, `join` or `resume` whose `v` is not 1 gets `version`, whatever else it holds.
+- **A `drop`** naming nobody is ignored.
+- **A session that has handed out every participant number** refuses the next `join` with `session-full`. A connection replaced by a resume is closed with no frame.
+- **A receiver that does not read.** The relay holds at most 256 frames or 4 MB for one connection. Past that, fast frames for it are dropped, and a reliable one closes it and frees its place.
+
+**From the spec of Task 79 (2026-12-02).** That spec settled what the plan left open, and this task and Task 83 build it as written there: every refusal is the last frame on its connection and frees that participant's place at once; a wrong resume token gets `no-session`; a resume replaces an old connection that still looks open; `arrived` and `left` go to the host only, `ended` to guests, and an idle connection is itself sent `idle`; size and rate count whole frames, headers included.
+
 The first Rust in the repository.
 
 **Files:**
@@ -312,12 +324,21 @@ The first Rust in the repository.
 
 A session exists from the host's `open` until the host leaves or is silent too long. The relay keeps, per session, the host's connection and each guest's connection and number, and nothing else. A guest's data frame goes to the host with the guest's number written in. The host's data frame goes to the one participant it names. A frame for a participant whose connection is away is dropped, not kept. `resume` with the token that connection chose puts it back in its place if it comes within 30 seconds; after that the place is gone, and a host's place being gone ends the session. Nothing is written to disk. The log holds one line per session opened and ended, with the time and the count of participants, and never a payload.
 
-- [ ] **Step 1: Write the failing tests** in `tests/fixtures.rs`: one test that plays every file in `relay/fixtures/` against a relay on loopback and compares each frame the relay sends, named `every recorded exchange plays back exactly`; and `a guest's frame reaches the host with the guest's number, whatever number the guest wrote`, `a frame for a participant who is away is dropped and nothing is kept`, `the host leaving ends the session for every guest`, `resume within 30 seconds keeps the participant's number, and after it is refused with no-session`, `an unknown control message closes the connection`.
+- [ ] **Step 1: Write the failing tests** in `tests/fixtures.rs`: one test that plays every file in `relay/fixtures/` that needs no limit and no access key (a file says what it needs in its `relay` settings, as Task 79's spec defines) against a relay on loopback and compares each frame the relay sends, named `every recorded exchange plays back exactly`; and `a guest's frame reaches the host with the guest's number, whatever number the guest wrote`, `a frame for a participant who is away is dropped and nothing is kept`, `the host leaving ends the session for every guest`, `resume within 30 seconds keeps the participant's number, and after it is refused with no-session`, `an unknown control message closes the connection`.
 - [ ] **Step 2:** Run `cargo test` in `relay/`. Expected: FAIL.
 - [ ] **Step 3:** Implement. Run `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test`. Expected: PASS, no warnings.
 - [ ] **Step 4:** Commit with message `feat: the relay`.
 
 ### Task 83: The relay's limits and the access key
+
+**From the security review of Task 79 (2026-12-02).** Planner's calls, each pinned by a test here:
+- **The rate** is a bucket that refills continuously and holds one second's allowance.
+- **When several refusals apply,** the first of these is sent: `version`, `access-key`, `no-session`, `address-limit`, `session-full`, `too-large`, `too-fast`.
+- **A place that is away** still counts toward the caps for its 30 seconds.
+- **A connection with no place** counts toward its address's connections from the moment it is accepted, and is closed if it sends no valid first message within 10 seconds.
+- **An access key sent to a relay that has none** is ignored. An empty one is a wrong one.
+- **`max_message_bytes` below 1,024** stops the relay at start with words that say so.
+- **Joining and leaving over and over:** one address may join at most 10 times in 10 seconds, then gets `address-limit`.
 
 **Files:**
 - Create: `relay/src/limits.rs`, `relay/tests/limits.rs`
@@ -329,7 +350,7 @@ A session exists from the host's `open` until the host leaves or is silent too l
 
 The access key is compared in constant time and checked on `open` only: a guest needs no key (design 6.8). A connection over its rate, or sending a message over the size, is closed with the refusal named in the specification. Limits are counted per network address, with an IPv6 address counted by its first 64 bits.
 
-- [ ] **Step 1: Write the failing tests:** `the sixth session from one address is refused`, `the seventeenth participant is refused with session-full`, `open without the access key is refused when one is set`, `a wrong access key and a missing one give the same refusal`, `join needs no access key`, `a message over the size limit closes the connection with too-large`, `a connection over its rate is closed`, `opened and joined carry the relay's message size and rate`, `a connection silent for idle_seconds is closed, and one that pings is kept`, `two IPv6 addresses in one /64 share their limits`, `with TRUST_FORWARDED unset the header is ignored`.
+- [ ] **Step 1: Write the failing tests:** `every recorded exchange that needs a limit or the access key plays back exactly` (the files Task 82's test left out, each started with the `relay` settings it names), `the sixth session from one address is refused`, `the seventeenth participant is refused with session-full`, `open without the access key is refused when one is set`, `a wrong access key and a missing one give the same refusal`, `join needs no access key`, `a message over the size limit closes the connection with too-large`, `a connection over its rate is closed`, `opened and joined carry the relay's message size and rate`, `a connection silent for idle_seconds is closed, and one that pings is kept`, `two IPv6 addresses in one /64 share their limits`, `with TRUST_FORWARDED unset the header is ignored`.
 - [ ] **Step 2:** Run `cargo test`. Expected: FAIL.
 - [ ] **Step 3:** Implement. Run fmt, clippy and the tests. Expected: PASS.
 - [ ] **Step 4:** Commit with message `feat: the relay's limits and its access key`.
@@ -367,6 +388,13 @@ The access key is compared in constant time and checked on `open` only: a guest 
 ## Part C: Lobby's side, over the relay
 
 ### Task 86: Lobby's relay client
+
+**From the security review of Task 79 (2026-12-02).** The relay is not trusted, so the client checks what the decoder cannot:
+- `decodeControl` is tightened in `wire.ts` (add it to this task's Files): it gives `undefined` unless encoding its result again gives the text it was handed, so duplicate keys, extra whitespace and odd number forms are refused.
+- A data frame that reaches a guest with a sender other than 0, or a `resumed` naming another participant than before, ends the link.
+- Limits from the relay below 1,024 bytes a message or 1,024 bytes a second end the link with "This relay's limits are too small to use."; limits above Lobby's own caps are treated as Lobby's caps.
+- A text frame over 4 KB, or a binary frame larger than the relay's own stated size, ends the link before it is parsed.
+Each has a test on the scripted socket.
 
 No Electron. Node's own `WebSocket`, behind a seam so tests need no network.
 
