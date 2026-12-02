@@ -816,6 +816,8 @@ export function mediaDecision(req: { surface: string | undefined; isMainFrame: b
 
 ### Task 52: The camera and the microphone in a full page
 
+**From the security review of Task 51 (2026-12-02).** `mediaDecision` trusts the `surface` and `isMainFrame` it is given. This task takes `surface` from the requesting `WebContents` through the host's own list of full pages, never from anything a page says (ADR 0019), takes `isMainFrame` from Electron's request details, keeps the permission check handler refusing everything, and makes the real `has` answer false for an unknown or empty id. A test for each.
+
 **Files:**
 - Create: `apps/lobby/test/fixtures/microapps/media-probe/`, `apps/lobby/test/e2e/media.spec.ts`
 - Modify: `apps/lobby/src/main/host/media.ts`, `apps/lobby/src/main/index.ts`, `docs/security/threat-model.md`
