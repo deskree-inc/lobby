@@ -313,6 +313,8 @@ test("microapps lists each installed microapp with the permissions it declares a
     { id: "page-only", name: "Page only", permissions: [{ name: "sessions", on: true }] },
     { id: "sessions-probe", name: "Sessions probe", permissions: [{ name: "sessions", on: true }] },
     { id: "state-probe", name: "State probe", permissions: [] },
+    { id: "tool-probe", name: "Tool probe", permissions: [] },
+    { id: "tool-user", name: "Tool user", permissions: [] },
     { id: "widget-only", name: "Widget only", permissions: [] },
   ]);
 });

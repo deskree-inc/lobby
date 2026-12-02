@@ -83,6 +83,8 @@ describe("commands", () => {
       { id: "page-only", name: "Page only", description: "A fixture with a page and no widget.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "outside" },
       { id: "sessions-probe", name: "Sessions probe", description: "A fixture that prints the sessions feed as text.", hasWidget: true, hasPage: false, sizes: ["medium"], onBoard: false, open: "no" },
       { id: "state-probe", name: "State probe", description: "A fixture that shows the note it keeps in its state.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: false, open: "no" },
+      { id: "tool-probe", name: "Tool probe", description: "A fixture that serves one tool, echo, and tries to serve one it does not list.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: false, open: "no" },
+      { id: "tool-user", name: "Tool user", description: "A fixture that declares the use of the tool-probe's echo; the test makes its calls.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: false, open: "no" },
       { id: "widget-only", name: "Widget only", description: "A fixture with a widget and no page.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: true, open: "no" },
     ]);
   });

@@ -42,6 +42,20 @@ type MicroappTaskEvent = {
     type: "done";
     outcome: "completed" | "failed" | "cancelled";
 };
+/** A tool the page serves. Only its name and execute are used: the manifest's description and inputSchema are the ones listed. */
+interface ModelContextTool {
+    name: string;
+    description?: string;
+    inputSchema?: object;
+    execute(input: unknown): unknown;
+}
+/** document.modelContext in a microapp's widget, at the WebMCP draft of 2026-11-24, supplied by Lobby. */
+interface ModelContext {
+    /** Serves a tool the manifest lists; any other name is refused and never runs. Registering a name again replaces its execute. */
+    registerTool(tool: ModelContextTool): void;
+    /** Stops serving the tool with this name. */
+    unregisterTool(name: string): void;
+}
 /** window.lobby in a microapp's frame. */
 interface LobbyLibrary {
     sessions: {
@@ -98,8 +112,17 @@ interface LobbyLibrary {
             reason: string;
         }>;
     };
+    /** Other microapps' tools. Each call needs uses:<microapp> and the tool in this microapp's manifest's uses. */
+    tools: {
+        /** Runs the tool in the microapp's widget; resolves with its value, or rejects with the reason it was refused or failed. */
+        call(microapp: string, tool: string, input: unknown): Promise<unknown>;
+    };
 }
 
 interface Window {
     lobby: LobbyLibrary;
+}
+
+interface Document {
+    modelContext: ModelContext;
 }

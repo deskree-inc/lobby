@@ -72,6 +72,57 @@ async function agentRun(req: unknown, onEvent: (e: MicroappTaskEvent) => void): 
   }
 }
 
+// document.modelContext is Lobby's own, at one pinned draft: the WebMCP draft community group report of 2026-11-24
+// (https://webmachinelearning.github.io/webmcp), entry point document.modelContext. The engine's own is never used.
+// Each execute stays here, in this world, and the main process hears the tool's name only: the manifest owns the
+// name, description and input schema. A name the main process refuses has its execute dropped, so it never runs.
+type Execute = (input: unknown) => unknown;
+type ToolOutcome = { ok: true; value: unknown } | { ok: false };
+const served = new Map<string, Execute>();
+
+function registerTool(name: unknown, execute: unknown): void {
+  if (typeof name !== "string" || typeof execute !== "function") return;
+  const fn = execute as Execute;
+  served.set(name, fn);
+  const drop = () => {
+    if (served.get(name) === fn) served.delete(name);
+  };
+  ipcRenderer.invoke("lobby:tool-register", name).then((result: { ok: boolean }) => {
+    if (result.ok !== true) drop();
+  }, drop);
+}
+
+function unregisterTool(name: unknown): void {
+  if (typeof name !== "string") return;
+  served.delete(name);
+  ipcRenderer.invoke("lobby:tool-unregister", name).catch(() => undefined);
+}
+
+// Runs one tool the main process asked for and answers with its value. Any failure, a value that cannot be sent
+// included, is answered { ok: false } and nothing else: no error's name, message, stack or path leaves the page.
+// It never rejects.
+async function runTool(_event: IpcRendererEvent, requestId: unknown, name: unknown, input: unknown): Promise<void> {
+  let outcome: ToolOutcome = { ok: false };
+  try {
+    const execute = typeof name === "string" ? served.get(name) : undefined;
+    if (execute !== undefined) outcome = { ok: true, value: await execute(input) };
+  } catch {
+    outcome = { ok: false };
+  }
+  try {
+    await ipcRenderer.invoke("lobby:tool-reply", requestId, outcome);
+  } catch {
+    if (outcome.ok) ipcRenderer.invoke("lobby:tool-reply", requestId, { ok: false }).catch(() => undefined);
+  }
+}
+
+// A tool call resolves to the tool's value, or rejects with exactly the main process's reason.
+async function toolCall(microapp: unknown, tool: unknown, input: unknown): Promise<unknown> {
+  const result = await ipcRenderer.invoke("lobby:tool-call", microapp, tool, input) as { ok: true; text: string } | { ok: false; reason: string };
+  if (!result.ok) throw new Error(result.reason);
+  return JSON.parse(result.text) as unknown;
+}
+
 const onBoard = window.top === window && location.href.startsWith("lobby-app://board/");
 
 if (onBoard) {
@@ -101,6 +152,27 @@ if (onBoard) {
     usage: () => ipcRenderer.invoke("board:usage"),
   });
 } else {
+  // Defined in the page's own world before its scripts run. The function runs from its source text there, so it
+  // uses only its arguments: only a tool's name and execute cross, never its description or input schema.
+  contextBridge.executeInMainWorld({
+    func: (register: (name: string, execute: (input: unknown) => unknown) => void, unregister: (name: string) => void) => {
+      const modelContext = Object.freeze({
+        registerTool(tool: { name: string; execute(input: unknown): unknown }): void {
+          const name = typeof tool === "object" && tool !== null ? tool.name : undefined;
+          const execute = typeof tool === "object" && tool !== null ? tool.execute : undefined;
+          if (typeof name !== "string" || typeof execute !== "function") throw new TypeError("A tool needs a name and an execute function.");
+          register(name, (input) => execute.call(tool, input));
+        },
+        unregisterTool(name: string): void {
+          unregister(String(name));
+        },
+      });
+      Object.defineProperty(document, "modelContext", { value: modelContext, enumerable: true });
+    },
+    args: [registerTool, unregisterTool],
+  });
+  ipcRenderer.on("lobby:tool-run", runTool);
+
   contextBridge.exposeInMainWorld("lobby", {
     sessions: {
       read: () => ipcRenderer.invoke("lobby:sessions-read"),
@@ -128,6 +200,9 @@ if (onBoard) {
     },
     commands: {
       run: (argv: unknown, opts?: unknown) => ipcRenderer.invoke("lobby:commands-run", argv, opts),
+    },
+    tools: {
+      call: toolCall,
     },
   } satisfies LobbyLibrary);
 }

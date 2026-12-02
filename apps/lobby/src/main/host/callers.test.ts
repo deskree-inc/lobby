@@ -10,7 +10,7 @@ vi.mock("electron", () => ({
   },
 }));
 
-const { callerCheck, handleFor } = await import("./callers");
+const { callerCheck, handleFor, handleFrameFor } = await import("./callers");
 
 // Stand-in frames, told apart by object identity only.
 const boardFrame = { name: "board" } as unknown as WebFrameMain;
@@ -67,5 +67,23 @@ describe("callers", () => {
     });
     await expect(call("test:microapp", widgetFrame, { id: "intruder" }, "intruder")).resolves.toBe("sessions-probe");
     expect(seen).toEqual([{ kind: "microapp", id: "sessions-probe" }, [{ id: "intruder" }, "intruder"]]);
+  });
+
+  it("a frame-passing call hands its function the frame that passed the check, and a refused caller never runs it", async () => {
+    const seen: unknown[] = [];
+    handleFrameFor("microapp", "test:frame", check, (caller, frame, ...args) => {
+      seen.push(caller, frame, args);
+      return "ran";
+    });
+    await expect(call("test:frame", widgetFrame, "a")).resolves.toBe("ran");
+    expect(seen).toEqual([{ kind: "microapp", id: "sessions-probe" }, widgetFrame, ["a"]]);
+    expect(seen[1]).toBe(widgetFrame);
+
+    const refused = vi.fn(() => "ran");
+    handleFrameFor("microapp", "test:frame-refused", check, refused);
+    await expect(call("test:frame-refused", boardFrame)).rejects.toThrow("This call is not allowed from this page.");
+    await expect(call("test:frame-refused", strayFrame)).rejects.toThrow("This call is not allowed from this page.");
+    await expect(call("test:frame-refused", null)).rejects.toThrow("This call is not allowed from this page.");
+    expect(refused).not.toHaveBeenCalled();
   });
 });
