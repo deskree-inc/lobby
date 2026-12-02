@@ -1,8 +1,9 @@
 // The folder the person picked for each folder a microapp declares, and whether it was granted for writing, in the
 // config folder's folder-grants.json. A folder reaches a task only while its folder:<n> key is on, so a file that
 // cannot be read grants no folder.
+import { realpathSync, statSync } from "node:fs";
 import { readFile, realpath, stat } from "node:fs/promises";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { writePrivate } from "../private-file";
 import type { Grants } from "./grants";
 import type { Microapp } from "./manifest";
@@ -66,9 +67,19 @@ export async function loadFolderGrants(dir: string, deps: { registry: MicroappRe
     const asks = registry.get(id)?.folders ?? [];
     return stored(id).flatMap(({ index, path, write }) => {
       const ask = asks[index];
-      if (!ask || !grants.has(id, `folder:${index}`) || (ask.write && !write)) return [];
+      if (!ask || !grants.has(id, `folder:${index}`) || (ask.write && !write) || !stillThere(path)) return [];
       return [{ index, path, write: write && ask.write }];
     });
+  }
+
+  // The folder is checked again on disk: one since removed, replaced by a link, or now around Lobby's own folder
+  // is left out.
+  function stillThere(path: string): boolean {
+    try {
+      return realpathSync.native(path) === path && statSync(path).isDirectory() && !touchesOwn(dir, path);
+    } catch {
+      return false;
+    }
   }
 
   // A rewrite of a file that could not be read starts from nothing.
@@ -86,8 +97,7 @@ export async function loadFolderGrants(dir: string, deps: { registry: MicroappRe
       return NOT_A_FOLDER;
     }
     // A microapp given Lobby's own folder, or one around it, could rewrite its own grants.
-    const own = await realpath(dir);
-    if (within(own, real) || within(real, own)) return LOBBYS_OWN;
+    if (touchesOwn(dir, real)) return LOBBYS_OWN;
     const next = base();
     const entry = next.get(id);
     const granted: Stored = { path: real, write: m.folders?.[index]?.write === true };
@@ -141,10 +151,40 @@ async function read(dir: string): Promise<Store> {
   }
 }
 
-// True when child is parent or lies inside it.
-function within(parent: string, child: string): boolean {
-  const rel = relative(parent, child);
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+// macOS gives every folder on the Data volume a second path under this one, and realpath leaves either as it is.
+const DATA_VOLUME = "/System/Volumes/Data";
+
+// True when folder, a real path, is Lobby's data folder, lies inside it or contains it. Folders are compared by
+// device and inode, never by path, so a second path to the same folder is caught; the folders around the data
+// folder are taken from both of its paths.
+function touchesOwn(dir: string, folder: string): boolean {
+  const own = realpathSync.native(dir);
+  const ownId = identity(own);
+  const around = new Set(upFrom(own).map(identity));
+  const second = own.startsWith(`${DATA_VOLUME}/`) ? own.slice(DATA_VOLUME.length) : join(DATA_VOLUME, own);
+  if (sameFolder(second, ownId)) for (const up of upFrom(second)) around.add(identity(up));
+  return around.has(identity(folder)) || upFrom(folder).some((up) => identity(up) === ownId);
+}
+
+// The path and every folder above it, up to the root.
+function upFrom(path: string): string[] {
+  const out = [path];
+  for (let up = dirname(path); up !== out[out.length - 1]; up = dirname(up)) out.push(up);
+  return out;
+}
+
+// As bigints: an inode can be larger than a number holds exactly.
+function identity(path: string): string {
+  const { dev, ino } = statSync(path, { bigint: true });
+  return `${dev}:${ino}`;
+}
+
+function sameFolder(path: string, id: string): boolean {
+  try {
+    return identity(path) === id;
+  } catch {
+    return false;
+  }
 }
 
 function write(dir: string, store: Map<string, unknown>): Promise<void> {

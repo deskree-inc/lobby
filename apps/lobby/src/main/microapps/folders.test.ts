@@ -41,6 +41,7 @@ async function picked(name: string): Promise<string> {
 const NOT_A_FOLDER = "That is not a folder that exists.";
 const NOT_DECLARED = "That microapp is not installed or does not declare that folder.";
 const LOBBYS_OWN = "Lobby's own folder cannot be given to a microapp";
+const DATA_VOLUME = "/System/Volumes/Data";
 
 describe("folders", () => {
   it("a chosen folder is given to the next task with the manifest's write", async () => {
@@ -299,5 +300,84 @@ describe("folders", () => {
     expect(folders.chosen("app")).toEqual([]);
     expect(grants.has("app", "folder:0")).toBe(false);
     expect(await exists(file())).toBe(false);
+  });
+
+  it("the data folder reached through /System/Volumes/Data is refused", async (ctx) => {
+    const own = await realpath(dir);
+    ctx.skip(!(await exists(join(DATA_VOLUME, own))), "this machine has no /System/Volumes/Data path to the temp folder");
+    const registry = memoryRegistry([{ id: "app", folders: [{ purpose: "notes", write: true }] }]);
+    const grants = await loadGrants(dir, registry);
+    const folders = await loadFolderGrants(dir, { registry, grants });
+    await mkdir(join(dir, "microapp-data"));
+    const toSecond = join(root, "to-second");
+    await symlink(join(DATA_VOLUME, own), toSecond);
+
+    // The data folder, a folder inside it and one around it, each by its second path, and the Data volume itself.
+    const second = [join(DATA_VOLUME, own), join(DATA_VOLUME, own, "microapp-data"), join(DATA_VOLUME, await realpath(root)), toSecond, DATA_VOLUME];
+    for (const path of second) {
+      expect(await folders.choose("app", 0, path), path).toEqual({ ok: false, reason: LOBBYS_OWN });
+    }
+    // Lobby handed its data folder by the second path still knows the usual one.
+    const bySecond = await loadFolderGrants(join(DATA_VOLUME, own), { registry, grants });
+    expect(await bySecond.choose("app", 0, own)).toEqual({ ok: false, reason: LOBBYS_OWN });
+
+    expect(folders.chosen("app")).toEqual([]);
+    expect(folders.forTask("app")).toEqual([]);
+    expect(grants.has("app", "folder:0")).toBe(false);
+    expect(await exists(file())).toBe(false);
+  });
+
+  it("a second path to the data folder is refused", async () => {
+    const registry = memoryRegistry([{ id: "app", folders: [{ purpose: "notes", write: true }] }]);
+    const grants = await loadGrants(dir, registry);
+    // Lobby is handed its data folder through a link, as LOBBY_USER_DATA may be, and the person picks the folder
+    // itself, a folder inside it, or a link to a link to the folder around it.
+    const dataLink = join(root, "data-link");
+    await symlink(dir, dataLink);
+    const folders = await loadFolderGrants(dataLink, { registry, grants });
+    const inside = join(dir, "microapp-data");
+    await mkdir(inside);
+    const hop = join(root, "hop");
+    const twoHops = join(root, "two-hops");
+    await symlink(root, hop);
+    await symlink(hop, twoHops);
+
+    for (const path of [dir, await realpath(dir), inside, join(dataLink, "microapp-data"), twoHops]) {
+      const answer = await folders.choose("app", 0, path);
+      expect(answer, path).toEqual({ ok: false, reason: LOBBYS_OWN });
+      if (!answer.ok) expect(answer.reason, path).not.toContain(path);
+    }
+    expect(folders.chosen("app")).toEqual([]);
+    expect(grants.has("app", "folder:0")).toBe(false);
+    expect(await exists(file())).toBe(false);
+  });
+
+  it("a chosen folder replaced by a link to the data folder is not given to a task", async () => {
+    const registry = memoryRegistry([{ id: "app", folders: [{ purpose: "project", write: true }, { purpose: "notes", write: false }] }]);
+    const grants = await loadGrants(dir, registry);
+    const folders = await loadFolderGrants(dir, { registry, grants });
+    const project = await picked("project");
+    const notes = join(project, "notes");
+    await mkdir(notes);
+    await folders.choose("app", 0, project);
+    await folders.choose("app", 1, notes);
+    const both = [
+      { index: 0, path: await realpath(project), write: true },
+      { index: 1, path: await realpath(notes), write: false },
+    ];
+    expect(folders.forTask("app")).toEqual(both);
+
+    // Anything that can write the project folder can swap the notes folder for a link.
+    await rm(notes, { recursive: true });
+    await symlink(dir, notes);
+    expect(folders.forTask("app")).toEqual([both[0]]);
+    expect(folders.chosen("app")).toEqual(both.map(({ index, path }) => ({ index, path })));
+
+    // A link to an ordinary folder is not the folder the person chose either, and a folder since removed is not given.
+    await rm(notes);
+    await symlink(await picked("elsewhere"), notes);
+    expect(folders.forTask("app")).toEqual([both[0]]);
+    await rm(project, { recursive: true });
+    expect(folders.forTask("app")).toEqual([]);
   });
 });
