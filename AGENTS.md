@@ -40,7 +40,7 @@ pnpm --filter lobby cli check <folder> [--json] [--tools]                # check
   git grep -nIE "$HOME|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}" -- . ':!pnpm-lock.yaml'
   ```
 
-- **Branches.** Build work goes on `stage-1-2`, pushed after each task. Nothing is pushed to or merged into `main` without the product owner's word.
+- **Branches.** Build work lands on `main` (the product owner, 2026-12-02): each task on a branch of its own, merged into `main` through a pull request. The repository stays private until the product owner makes it public, so everything on `main` still follows the rule above. The old `stage-1-2` branch was merged into `main` and is no longer used.
 - **The harness login is not Lobby's.** Lobby never sees, reads or stores a harness login, key or token. Claude Code is reached by starting the installed `claude` program, never through the Claude Agent SDK. A Lobby hook never returns a decision.
 - **The core ships no runtime package.** Lobby's own pages are plain TypeScript with no framework, and `apps/lobby/package.json` ends with an empty `dependencies`: the MCP library leaves in Task 20 and React in Task 24. Never add a runtime package without a decision record first (ADR 0020).
 - **The board page is unprivileged.** Only the settings view can connect a harness or change a setting. The main process checks which frame sent every call, and no check treats the built-in glance differently from any other microapp (ADR 0019).

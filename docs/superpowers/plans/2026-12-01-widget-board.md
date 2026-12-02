@@ -28,7 +28,7 @@
 - A Lobby hook never returns a decision. Lobby never sees, reads or stores a harness login, key or token.
 - Code under `experiments/` is never imported by `apps/lobby`, and tests assert no message shape that nobody has recorded.
 - Nothing committed may contain a person's name, an email address, a home-directory path, a private repository name, prompt text or captured tool input. Write "the product owner".
-- Commit on `stage-1-2` and push after each task. Nothing goes to `main` without the product owner's word. Before every push run `git grep -nIE "$HOME|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}" -- . ':!pnpm-lock.yaml'` and expect no output.
+- Commit on `stage-1-2` and push after each task. Nothing goes to `main` without the product owner's word. (Changed on 2026-12-02 by the product owner: build work now lands on `main`, which stays private until the product owner makes the repository public. `stage-1-2` was merged into `main` and is no longer used.) Before every push run `git grep -nIE "$HOME|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}" -- . ':!pnpm-lock.yaml'` and expect no output.
 
 ## Things the product owner should know before this runs
 
