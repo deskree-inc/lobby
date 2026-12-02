@@ -1,13 +1,14 @@
 // The library behind window.lobby in a microapp's frame. Every call is a microapp caller's, and the sessions
 // permission is checked on every call and every push. State needs no permission: each call reads and writes
-// only the caller's own.
+// only the caller's own. An agent task is started and cancelled as the caller, and its events go to its frames only.
 import { clipboard, type WebFrameMain } from "electron";
 import {
-  LOBBY_COPY_RESUME, LOBBY_OPEN_SETTINGS, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_READ, LOBBY_STATE_GET, LOBBY_STATE_KEYS,
+  LOBBY_AGENT_CANCEL, LOBBY_AGENT_EVENT, LOBBY_AGENT_RUN, LOBBY_COPY_RESUME, LOBBY_OPEN_SETTINGS, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_READ, LOBBY_STATE_GET, LOBBY_STATE_KEYS,
   LOBBY_STATE_REMOVE, LOBBY_STATE_SET,
 } from "../../shared/ipc";
-import type { JsonValue, SessionsFeed } from "../../shared/library";
+import type { JsonValue, MicroappTaskEvent, SessionsFeed } from "../../shared/library";
 import type { SessionRecord } from "../../shared/types";
+import type { MicroappTasks } from "../microapps/agent";
 import type { Grants } from "../microapps/grants";
 import type { MicroappState, StateResult } from "../microapps/state";
 import type { SessionsService, SessionsState } from "../sessions";
@@ -61,6 +62,7 @@ export function startLibrary(deps: {
   widgets(): WebFrameMain[];                               // the board's direct children and the open full pages' main frames
   openSettings(): void;
   state: MicroappState;
+  agent?: MicroappTasks;
 }): () => void {
   const { check, grants, sessions, identity } = deps;
 
@@ -93,6 +95,38 @@ export function startLibrary(deps: {
     isJson(value) ? deps.state.set(caller.id, k, value) : Promise.resolve({ ok: false, reason: NOT_JSON })));
   handleFor("microapp", LOBBY_STATE_REMOVE, check, (caller, key) => keyed(key, (k) => deps.state.remove(caller.id, k)));
   handleFor("microapp", LOBBY_STATE_KEYS, check, (caller) => deps.state.keys(caller.id));
+
+  if (deps.agent) {
+    const agent = deps.agent;
+    // A task's events go to each frame of the microapp that started it, checked again just before each send.
+    const sendEvent = (id: string, taskId: string, event: MicroappTaskEvent): void => {
+      for (const frame of deps.widgets()) {
+        try {
+          if (identity.microappOf(frame) === id) frame.send(LOBBY_AGENT_EVENT, { taskId, event });
+        } catch {
+          // A frame that went away never stops the send to the others.
+        }
+      }
+    };
+    // The task's id is known only once start resolves, so the events that come first wait for it. The request
+    // is checked by start, and nothing in it names who the caller is.
+    handleFor("microapp", LOBBY_AGENT_RUN, check, async (caller, req) => {
+      let taskId: string | undefined;
+      const early: MicroappTaskEvent[] = [];
+      const result = await agent.start(caller.id, req as Parameters<MicroappTasks["start"]>[1], (event) => {
+        if (taskId === undefined) early.push(event);
+        else sendEvent(caller.id, taskId, event);
+      });
+      if (result.ok) {
+        taskId = result.taskId;
+        for (const event of early) sendEvent(caller.id, taskId, event);
+      }
+      return result;
+    });
+    handleFor("microapp", LOBBY_AGENT_CANCEL, check, async (caller, taskId) => {
+      if (typeof taskId === "string") await agent.cancel(caller.id, taskId);
+    });
+  }
 
   // Pushed on each change, one push at a time, to each widget frame that is a known microapp.
   let queue: Promise<void> = Promise.resolve();
