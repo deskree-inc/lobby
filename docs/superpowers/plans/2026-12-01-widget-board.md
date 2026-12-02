@@ -975,6 +975,8 @@ This task can be dropped without changing anything else.
 
 **Split on 2026-12-02.** `usage.ts`, its unit tests and the `usage()` call on `window.lobbyBoard` are Task 30b, which has no page and is built first. This task keeps the microapps view's numbers, asking when the view opens and every 5 seconds while it stays open, and the end-to-end tests that need the view. Where the lists below name `usage.ts`, its tests or the preload, they are Task 30b's and are not built again.
 
+**From the security review of Task 30b (2026-12-02).** When the numbers are shown, threat-model row 47 names `board:usage` and its tests as where Lobby reads what each microapp uses.
+
 **Files:**
 - Create: `apps/lobby/src/main/host/usage.ts`, `usage.test.ts`
 - Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/preload/lobby.ts`, `apps/lobby/src/renderer/board/microapps-view.ts`, `apps/lobby/test/e2e/board.spec.ts`
