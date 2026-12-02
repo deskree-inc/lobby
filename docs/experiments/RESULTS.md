@@ -74,4 +74,13 @@ The callback fired once for each fetch, and the probe told "never fired" apart f
 
 **Which branch applies:** the guard. `apps/lobby/src/main/host/network-guard.ts`, registered once on the default session, cancels a request from a named microapp to an `http`, `https`, `ws` or `wss` address unless it is `https` or `wss` to a domain the microapp holds at that moment. A domain switched off is refused at the next request, without a reload.
 
+**A granted name that points at this machine.** A follow-up check the same day, with the same kind of throwaway script (kept outside the repository), asked where a request's connected address can be seen and whether it can still be stopped there:
+
+- `details.ip` is empty in `onBeforeRequest`, `onBeforeSendHeaders` and `onSendHeaders`. It first appears in `onHeadersReceived` (`127.0.0.1` for a name the resolver rule mapped there), which can still cancel the response, but by then the local server had already received the request. Behind a local proxy, `details.ip` is the proxy's own address and the proxy resolves the name itself.
+- A request cancelled in `onBeforeSendHeaders` opened no socket to the server.
+- `session.resolveHost` answers from the same resolver as the connection: it gave the address each `host-resolver-rules` entry named.
+- Turning on Chromium's `LocalNetworkAccessChecks` (and the older private network access features) with `enable-features` did not stop a `lobby-app` page's fetch to a name that resolved to `127.0.0.1`, and asked no permission. Electron 45 has no session setting for it.
+
+So the guard looks a granted name up with `session.resolveHost` before the request is made and refuses a local answer. An answer that changes between that lookup and the connection (DNS rebinding) is not defended.
+
 **What this does not show:** only a `fetch` from a widget frame and from a full page's main frame was probed. A request from a nested frame inside a widget, or from a worker, is not named by the guard and passes it; the page's policy, fixed when the page loaded, still holds such a request.

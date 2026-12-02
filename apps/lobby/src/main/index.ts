@@ -277,9 +277,17 @@ async function start(): Promise<void> {
   // A microapp's outside addresses: the domains it declared that are switched on now, and nothing else.
   const domainsOf = (id: string) => (registry.get(id)?.network ?? []).filter((host) => grants.has(id, `domain:${host}`));
   protocol.handle(SCHEME, handler({ registry, pagesDir: join(__dirname, "../renderer"), designDir: designDir(), domainsOf }));
-  // The second guard, asked on every request of the one session the window and its pages share.
-  const cancels = networkGuard({ microappOf: (frame) => identity.microappOf(frame) ?? host?.microappOf(frame), domainsOf });
-  session.defaultSession.webRequest.onBeforeRequest((details, callback) => callback({ cancel: cancels(details) }));
+  // The second guard, asked on every request of the one session the window and its pages share. A granted name
+  // is looked up with the session's own resolver, the one its connection will use.
+  const cancels = networkGuard({
+    microappOf: (frame) => identity.microappOf(frame) ?? host?.microappOf(frame),
+    domainsOf,
+    resolve: async (name) => (await session.defaultSession.resolveHost(name)).endpoints.map((e) => e.address),
+  });
+  session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+    // Answered on every path: a request left unanswered would hang, and one the guard failed on is cancelled.
+    void cancels(details).then((cancel) => callback({ cancel }), () => callback({ cancel: true }));
+  });
   const settingsFor = (window: BrowserWindow) =>
     createSettingsView({ window, sessions, registry, grants, dir: userData, today });
   createWindow(identity, registry, commands, settingsFor);

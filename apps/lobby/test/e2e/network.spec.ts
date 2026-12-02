@@ -7,13 +7,17 @@ import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
 
 // Every test gets temp folders of its own, as state.spec.ts does, and a certificate made for it with the system
-// openssl. Three made-up names are mapped to a local HTTPS server by a test-only resolver rule, and that one
-// certificate is trusted by a test-only check, both read only by an app that is not packaged. Nothing here
+// openssl. Made-up names are mapped by a test-only resolver rule, either to a local HTTPS server that the one
+// certificate is trusted for, or to a public documentation address (TEST-NET-3), both read only by an app that is
+// not packaged. Lobby refuses a granted name that resolves to this machine, so a request that Lobby lets through
+// to a public address is recorded and cancelled by the test before it is sent: no socket is opened. Nothing here
 // reaches a real outside host.
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const LOADED = { timeout: 15_000 };
 const HOSTS = ["granted.example.com", "off.example.com", "undeclared.example.com"];
 const SETTINGS_URL = "lobby-app://settings/";
+const LOOPBACK = "127.0.0.1";
+const PUBLIC = "203.0.113.7";
 
 let temps: string[] = [];
 let userData: string;
@@ -69,17 +73,40 @@ test.afterEach(async () => {
   temps = [];
 });
 
-async function launch(): Promise<Page> {
+// Unless a test says otherwise, the granted name is public and the other two are the local server, so a request
+// for either that got out would be recorded there.
+async function launch(granted = PUBLIC): Promise<Page> {
+  const address: Record<string, string> = { "granted.example.com": granted, "off.example.com": LOOPBACK, "undeclared.example.com": LOOPBACK };
   app = await electron.launch({
     args: ["."],
     env: {
       ...process.env, LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings,
-      LOBBY_TEST_HOST_RULES: HOSTS.map((h) => `MAP ${h} 127.0.0.1:${port}`).join(", "),
+      LOBBY_TEST_HOST_RULES: HOSTS.map((h) => `MAP ${h} ${address[h]}:${port}`).join(", "),
       LOBBY_TEST_CERT: certFile,
     },
   });
-  return app.firstWindow();
+  const page = await app.firstWindow();
+  // Every request to a made-up name that reaches the send stage, which comes after Lobby's own checks and before
+  // any socket. One to the public address is cancelled there; one to the local server is let through.
+  await app.evaluate(({ session }, [hosts, toPublic]) => {
+    const sent: string[] = [];
+    (globalThis as unknown as { sent: string[] }).sent = sent;
+    session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
+      let host = "";
+      try {
+        host = new URL(details.url).host;
+      } catch {
+        // Not an address: not one of ours.
+      }
+      if (!(hosts as string[]).includes(host)) return callback({});
+      sent.push(details.url);
+      callback({ cancel: (toPublic as string[]).includes(host) });
+    });
+  }, [HOSTS, HOSTS.filter((h) => address[h] === PUBLIC)] as const);
+  return page;
 }
+
+const sent = () => app!.evaluate(() => (globalThis as unknown as { sent: string[] }).sent);
 
 async function probe(page: Page): Promise<Frame> {
   await expect(page.frameLocator('iframe[data-microapp="net-probe"]').locator("body[data-done=yes]")).toBeAttached(LOADED);
@@ -101,11 +128,14 @@ const fetchIn = (frame: Frame, url: string): Promise<Outcome> => frame.evaluate(
 const violations = (frame: Frame) => frame.evaluate(() => (window as unknown as { violations: string[] }).violations);
 const hostsSeen = () => seen.map((r) => r.host);
 
+// The granted fetch is let through by the page's policy and Lobby's guard to the send stage, where the test
+// cancels it: a name that resolves to a public address cannot reach the local server (the orchestrator's
+// instruction for this round, which replaces "resolves with the server's body").
 test("a granted domain can be fetched, and a declared domain that is switched off, an undeclared one and 127.0.0.1 cannot", async () => {
   const frame = await probe(await launch());
 
-  expect(await fetchIn(frame, "https://granted.example.com/data")).toEqual({ body: "from the local server" });
-  expect(seen).toEqual([{ host: "granted.example.com", path: "/data" }]);
+  expect(await fetchIn(frame, "https://granted.example.com/data")).toEqual({ rejected: expect.stringContaining("TypeError") });
+  expect(await sent()).toEqual(["https://granted.example.com/data"]);
 
   for (const url of ["https://off.example.com/data", "https://undeclared.example.com/data", `https://127.0.0.1:${port}/data`]) {
     expect(await fetchIn(frame, url), url).toEqual({ rejected: expect.stringContaining("TypeError") });
@@ -119,7 +149,8 @@ test("a granted domain can be fetched, and a declared domain that is switched of
   expect(hostsSeen()).not.toContain("off.example.com");
   expect(hostsSeen()).not.toContain("undeclared.example.com");
   expect(hostsSeen().filter((h) => h.startsWith("127.0.0.1"))).toEqual([]);
-  expect(seen).toHaveLength(1);
+  expect(seen).toEqual([]);
+  expect(await sent()).toEqual(["https://granted.example.com/data"]);
 });
 
 test("a script from a granted domain does not run", async () => {
@@ -142,7 +173,8 @@ test("a script from a granted domain does not run", async () => {
 test("a domain switched off while the page runs is refused at its next fetch", async () => {
   const page = await launch();
   const frame = await probe(page);
-  expect(await fetchIn(frame, "https://granted.example.com/first")).toEqual({ body: "from the local server" });
+  await fetchIn(frame, "https://granted.example.com/first");
+  expect(await sent()).toEqual(["https://granted.example.com/first"]);
 
   // Switched off through the settings view's own call, as settings-view.spec.ts makes it. The widget is not reloaded.
   await page.evaluate(() => (window as unknown as { lobbyBoard: { openSettings(): void } }).lobbyBoard.openSettings());
@@ -159,5 +191,16 @@ test("a domain switched off while the page runs is refused at its next fetch", a
   expect(await fetchIn(frame, "https://granted.example.com/second")).toEqual({ rejected: expect.stringContaining("TypeError") });
   // The page's policy still lists the domain, so it was the main process's guard that refused the fetch.
   expect(await violations(frame)).toEqual([]);
-  expect(seen).toEqual([{ host: "granted.example.com", path: "/first" }]);
+  expect(await sent()).toEqual(["https://granted.example.com/first"]);
+  expect(seen).toEqual([]);
+});
+
+test("a granted domain whose name resolves to 127.0.0.1 is refused, and the local server records no request", async () => {
+  const frame = await probe(await launch(LOOPBACK));
+
+  expect(await fetchIn(frame, "https://granted.example.com/data")).toEqual({ rejected: expect.stringContaining("TypeError") });
+  // The page's policy allowed it, so it was the guard's look-up that refused it, before the send stage.
+  expect(await violations(frame)).toEqual([]);
+  expect(await sent()).toEqual([]);
+  expect(seen).toEqual([]);
 });
