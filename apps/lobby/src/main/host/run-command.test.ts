@@ -16,6 +16,7 @@ const DECLINED = { ok: false, reason: "The person chose not to run this command.
 const ENDED = { ok: false, reason: "The command was ended before it finished." };
 const NOT_VALID = { ok: false, reason: "This command is not valid." };
 const NOT_STARTED = { ok: false, reason: "The command could not start." };
+const REMOVING = { ok: false, reason: "This microapp is being removed." };
 // Why Always is not offered, as the dialog says it.
 const NOT_FULL_PATH = "the program is not given by its full path";
 const RUNS_OTHERS = "the program is a shell, an interpreter or a tool that runs what it is given or finds in its folder";
@@ -99,12 +100,13 @@ const exe = (script: string, ...args: string[]) => [join(scripts, script), ...ar
 
 // Always is off in the build; most tests turn it on through the option, so the code behind the switch stays pinned.
 // asBuilt leaves the option out, as index.ts does.
-function make(opts: { maxOutputBytes?: number; maxTimeoutMs?: number; asBuilt?: boolean } = {}): DirectCommands {
+function make(opts: { maxOutputBytes?: number; maxTimeoutMs?: number; asBuilt?: boolean; removing?(id: string): boolean } = {}): DirectCommands {
   commands = createDirectCommands({
     dir: config, grants: grants as unknown as Grants, registry, workDir, env: ["HOME", "PATH", "USER", "LANG"], ask: ask.fn,
     maxOutputBytes: opts.maxOutputBytes ?? 1024 * 1024, maxTimeoutMs: opts.maxTimeoutMs ?? 20_000,
     installOf: (id) => installs.get(id), writableFolders: () => writable,
     ...(opts.asBuilt ? {} : { offerAlways: true }),
+    ...(opts.removing ? { removing: opts.removing } : {}),
   });
   return commands;
 }
@@ -662,6 +664,30 @@ describe("direct commands", () => {
     commands.stopAll("probe");
     expect(await running).toEqual(ENDED);
     await until(() => !isAlive(child));
+  });
+
+  it("a microapp being removed runs no command and shows no dialog", async () => {
+    const removing = new Set(["probe"]);
+    make({ removing: (id) => removing.has(id) });
+    const marker = "marker";
+    expect(await commands.run("probe", exe("marker.js", marker))).toEqual(REMOVING);
+    expect(ask.calls).toEqual([]);
+    expect(made(marker)).toBe(false);
+    // Another microapp still runs.
+    expect(await commands.run("other", exe("marker.js", "other-marker"))).toMatchObject({ ok: true, code: 0 });
+
+    // Marked while the dialog is open: nothing starts once Run once is answered.
+    removing.clear();
+    let answer!: (a: CommandAnswer) => void;
+    ask.held = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const asked = commands.run("probe", exe("marker.js", marker));
+    await until(() => ask.calls.length === 2);
+    removing.add("probe");
+    answer("run-once");
+    expect(await asked).toEqual(REMOVING);
+    expect(made(marker)).toBe(false);
   });
 
   it("a child the command leaves running in the background is ended when the command exits", async () => {

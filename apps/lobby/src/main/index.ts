@@ -20,9 +20,12 @@ import { processIds, usageByMicroapp } from "./host/usage";
 import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
 import { loadAgentGate } from "./microapps/agent-gate";
 import { loadFolderGrants } from "./microapps/folders";
+import { fetchFromGit, systemGit } from "./microapps/git";
 import { loadGrants } from "./microapps/grants";
+import { createImporter, type Importer } from "./microapps/importer";
 import { loadInstalled, reloadBoardOnChange } from "./microapps/installed";
 import { siteOf, type MicroappRegistry } from "./microapps/registry";
+import { forgetOnRemove } from "./microapps/settings";
 import { stateStore } from "./microapps/state";
 import { createToolRegistry, type ToolRegistry, type ToolRunner } from "./microapps/tools";
 import { recordOpen } from "./opens";
@@ -55,6 +58,11 @@ const TOOL_RESULT_MAX_BYTES = 100 * 1024;
 const TOOL_CALL_TIMEOUT_MS = 30_000;
 // A closed microapp's page, loaded for a tool call, has 10 s to register a tool (decision 27).
 const TOOL_REGISTER_TIMEOUT_MS = 10_000;
+
+// An imported folder is at most 2,000 files and 50 MB, and a git clone at most 120 s (decision 27).
+const IMPORT_MAX_FILES = 2000;
+const IMPORT_MAX_BYTES = 50 * 1024 * 1024;
+const GIT_CLONE_TIMEOUT_MS = 120_000;
 
 // Tests and measurements keep the profile in a temp folder of their own.
 if (process.env.LOBBY_USER_DATA) {
@@ -290,6 +298,8 @@ async function start(): Promise<void> {
   let closeTasks: () => Promise<unknown> = async () => undefined;
   // Set once the direct commands exist; once Lobby is gone a command's time limit cannot end it.
   let stopCommands: () => void = () => undefined;
+  // Set once the importer exists: the open reviews' staged copies go at quit (decision 21).
+  let discardStaged: () => Promise<unknown> = async () => undefined;
   let quitting = false;
   app.on("will-quit", (event) => {
     stopCommands();
@@ -297,7 +307,8 @@ async function start(): Promise<void> {
     quitting = true;
     event.preventDefault();
     const waited = new Promise((resolve) => setTimeout(resolve, QUIT_WAIT_MS));
-    void Promise.race([closeTasks().catch(() => undefined), waited])
+    const closing = Promise.all([closeTasks().catch(() => undefined), discardStaged().catch(() => undefined)]);
+    void Promise.race([closing, waited])
       .then(() => sessions.close().catch(() => undefined))
       .finally(() => app.quit());
   });
@@ -312,7 +323,10 @@ async function start(): Promise<void> {
   // Decision 6: the first-sight grant is keyed on the folder a microapp was loaded from, never on its id.
   const grants = await loadGrants(userData, registry, { firstSightGrant: (id) => registry.sourceOf(id)?.kind === "shipped" });
   const layout = await loadLayout(userData, registry, ["glance"]);
-  const commands = createCommands({ registry, dir: userData, layout, surfaces });
+  // Made below, once the services it removes from exist. Until then nothing is being removed.
+  let importer: Importer | undefined;
+  const removing = (id: string) => importer?.removing(id) === true;
+  const commands = createCommands({ registry, dir: userData, layout, surfaces, removing });
   await recordOpen(userData, today());
 
   // Each microapp's state sits in a folder only the person's account can open, whatever mode it had before.
@@ -336,7 +350,7 @@ async function start(): Promise<void> {
   });
   // Every caller of choose and forget goes through this, so a folder taken away also ends the tasks that hold it.
   const folders = cancelOnFolderChange(await loadFolderGrants(userData, { registry, grants }), { cancelAll: (id) => agent.cancelAll(id) });
-  const agent = createMicroappTasks({ tasks, gate, registry, workDir: (id) => join(userData, "microapp-data", id, "work"), folders });
+  const agent = createMicroappTasks({ tasks, gate, registry, workDir: (id) => join(userData, "microapp-data", id, "work"), folders, removing });
   cancelOnSwitchOff(grants, agent);
 
   // The direct commands a microapp runs (Task 54): each asked in a dialog, in the microapp's own work folder and
@@ -355,10 +369,28 @@ async function start(): Promise<void> {
       return record === undefined ? undefined : `imported:${record.approvedAt}:${record.manifestDigest}`;
     },
     writableFolders: (id) => [join(userData, "microapp-data", id), ...folders.forTask(id).filter((f) => f.write).map((f) => f.path)],
+    removing,
   });
   stopCommands = () => {
     for (const m of registry.list()) directCommands.stopAll(m.id);
   };
+
+  // Importing, updating and removing a microapp (Tasks 41 and 42). Its staged copies and git clones sit in a folder
+  // only the person's account can open; a copy left by an earlier run goes at start (decision 21).
+  const stagingDir = join(userData, "staging");
+  await mkdir(stagingDir, { recursive: true, mode: 0o700 });
+  await chmod(stagingDir, 0o700);
+  const imports = createImporter({
+    installed: registry, grants, state, gate, commands, stagingDir,
+    importLimits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES },
+    fetchGit: (url, subfolder) =>
+      fetchFromGit(systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env }), url, subfolder, stagingDir),
+  });
+  importer = imports;
+  await imports.discardAll();
+  discardStaged = () => imports.discardAll();
+  // A removal cancels the microapp's tasks, ends and forgets its commands and forgets its folders.
+  forgetOnRemove(imports, { tasks: agent, commands: directCommands, folders });
 
   const identity = createFrameIdentity(registry);
   // The pages loaded unseen for tool calls (decision 12), one set for the app, whatever window is open.
