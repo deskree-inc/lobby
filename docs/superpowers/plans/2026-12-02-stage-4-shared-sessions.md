@@ -161,3 +161,195 @@ apps/lobby/test/fixtures/microapps/session-probe/   the fixture microapp with a 
 ```
 
 ---
+
+## Part A: Records and the wire
+
+### Task 78: Records for shared sessions
+
+No code. Runs once the product owner has reviewed this plan, and writes down what they decided.
+
+**Files:**
+- Create: `docs/adr/0026-how-a-shared-session-is-carried.md` (where `host.js` runs, what it may do, sealing with the engine's own encryption, the invitation as pasted text), `docs/adr/0027-the-relays-limits.md` (the caps, the capacity target, TLS in front, the crates)
+- Modify: `docs/adr/README.md`, `docs/adr/0005-*.md`, `docs/adr/0006-*.md` and `docs/adr/0017-*.md` (a dated note on each that names the new record), `docs/security/threat-model.md`, `docs/architecture.md`, the design's sections 6.8 and 6.11 (dated notes, nothing removed)
+
+**Interfaces:**
+- Produces: decision records 0026 and 0027; rows 31 to 35, 37 and 38 of the threat model as Planned, each naming its task and test from this plan's Security table; new rows 60 to 65; the "Not defended" lines this plan lists; open item 8 rewritten with the product owner's answer to question 1.
+
+- [ ] **Step 1:** Write the two records from the product owner's answers. Each says, line by line, whether the product owner decided it or it was the planner's call they accepted.
+- [ ] **Step 2:** Update the threat model, the architecture map and the design's notes. Run `node scripts/tracking/track.mjs check`. Expected: OK.
+- [ ] **Step 3:** Commit with message `docs: records for shared sessions`.
+
+### Task 79: The wire: its specification and recorded messages
+
+The contract between Lobby and the relay (ADR 0017). No Electron, no Rust yet.
+
+**Files:**
+- Create: `docs/relay/protocol.md`, `relay/fixtures/*.json`, `apps/lobby/src/main/sessions/wire.ts`, `wire.test.ts`
+
+**Interfaces:**
+- Consumes: the records from Task 78.
+- Produces:
+
+```ts
+// wire.ts
+export const WIRE_VERSION = 1;
+export type SessionId = string;                 // 32 lower-case hex characters, chosen by the host's Lobby
+export type Participant = number;               // 0 is the host; the relay gives each guest the next number
+export type Refusal = "no-session" | "session-full" | "address-limit" | "access-key" | "too-large" | "too-fast" | "version" | "not-host";
+export type ToRelay =
+  | { t: "open"; v: 1; session: SessionId; accessKey?: string }
+  | { t: "join"; v: 1; session: SessionId }
+  | { t: "resume"; v: 1; session: SessionId; token: string }
+  | { t: "drop"; participant: Participant }     // the host only
+  | { t: "leave" }
+  | { t: "ping" };
+export type FromRelay =
+  | { t: "opened"; you: 0; token: string }
+  | { t: "joined"; you: Participant; token: string }
+  | { t: "arrived"; participant: Participant }  // to the host
+  | { t: "left"; participant: Participant }     // to the host
+  | { t: "ended"; reason: "host-left" | "dropped" | "idle" }
+  | { t: "refused"; code: Refusal }
+  | { t: "pong" };
+export function encodeControl(m: ToRelay): string;
+export function decodeControl(text: string): FromRelay | undefined;         // undefined for anything not in the specification
+export type Kind = "reliable" | "fast";
+export function encodeData(to: Participant | "all", kind: Kind, sealed: Uint8Array): Uint8Array;
+export function decodeData(frame: Uint8Array): { from: Participant; kind: Kind; sealed: Uint8Array } | undefined;
+```
+
+A control message is one JSON text frame. A data message is one binary frame: one byte for the kind (1 reliable, 2 fast), four bytes for the participant (big-endian; `0xFFFFFFFF` means everyone, which only the host may send), then the sealed bytes. A guest's data always goes to the host: the relay ignores the participant a guest writes and puts the sender's own number there before forwarding. `protocol.md` says all of this in words, with every refusal and when the relay sends it. Each file in `relay/fixtures/` is one exchange: `{ "name": …, "steps": [{ "from": "host" | "guest" | "relay", "text": … } | { …, "hex": … }] }`, covering open, join, a second guest, data in both directions and to everyone, drop, leave, the host leaving, resume after a lost connection, and each refusal.
+
+- [ ] **Step 1: Write the failing tests:** `every control message in the fixtures decodes and encodes back to the same text`, `every data frame in the fixtures decodes and encodes back to the same bytes`, `decodeControl gives undefined for an unknown t, a missing field and text that is not JSON`, `decodeData gives undefined for a frame shorter than its header and for an unknown kind`, `decodeControl and decodeData never throw, for any input`, as fast-check properties.
+- [ ] **Step 2:** Run `pnpm --filter lobby test wire`. Expected: FAIL.
+- [ ] **Step 3:** Write `protocol.md` and the fixtures, then implement. Run the tests and `typecheck`. Expected: PASS.
+- [ ] **Step 4:** Commit with message `feat: the wire between Lobby and a relay`.
+
+### Task 80: Sealing a session's messages
+
+No Electron. Only `crypto.subtle`.
+
+**Files:**
+- Create: `apps/lobby/src/main/sessions/seal.ts`, `seal.test.ts`
+- Modify: `docs/security/threat-model.md` (rows 33 and 60)
+
+**Interfaces:**
+- Consumes: the records from Task 78.
+- Produces:
+
+```ts
+export type SessionKey = { readonly bytes: Uint8Array };       // 32 random bytes; never serialised by this file
+export function newSessionKey(): SessionKey;
+export interface Sealer { seal(kind: Kind, plain: Uint8Array): Promise<Uint8Array> }
+export interface Opener { open(kind: Kind, sealed: Uint8Array): Promise<Uint8Array | undefined> }   // undefined: wrong key, changed, replayed or out of order
+export function sealer(key: SessionKey, session: SessionId): Promise<Sealer>;
+export function opener(key: SessionKey, session: SessionId): Opener;
+export const SEAL_OVERHEAD = 40;                               // bytes added to each message
+```
+
+Each sealer picks 16 random bytes when it is made, its sender salt, and derives a key of its own with HKDF-SHA-256 from the session key, that salt and the text `lobby-session-v1`. A sealed message is the salt, an 8-byte counter that starts at 0 and goes up by one, then AES-256-GCM of the plain bytes under the sender's key with the counter as the nonce and the session id and the kind as additional data. Because the key depends on a salt the sender chose, two senders never share a nonce whatever numbers the relay hands out. An opener keeps, per salt, the highest counter it has accepted: a reliable message must carry exactly the next counter for its salt, and a fast one any higher counter. Anything else gives `undefined`.
+
+- [ ] **Step 1: Write the failing tests:** `a sealed message opens only with the invitation's key`, `a message sealed as reliable does not open as fast`, `a message for another session does not open`, `one changed byte anywhere gives undefined`, `a replayed message is refused`, `a reliable message that skips a counter is refused, and a fast one is accepted`, `two senders given the same number by the relay never share a nonce` (two sealers, 1,000 messages each, every salt-and-counter pair distinct), `seal then open gives the bytes back, for any bytes` as a fast-check property, `seal adds exactly SEAL_OVERHEAD bytes`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test seal`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Run the tests and `typecheck`. Expected: PASS.
+- [ ] **Step 4:** Commit with message `feat: sealing a session's messages`.
+
+### Task 81: The invitation
+
+No Electron.
+
+**Files:**
+- Create: `apps/lobby/src/main/sessions/invitation.ts`, `invitation.test.ts`
+- Modify: `docs/security/threat-model.md` (row 64)
+
+**Interfaces:**
+- Consumes: `SessionKey` and `SessionId` from Task 80; `WIRE_VERSION` from Task 79.
+- Produces:
+
+```ts
+export interface Invitation {
+  relay: string;                                  // wss://host[:port][/path]
+  session: SessionId;
+  key: SessionKey;
+  microapp: { id: string; name: string; digest: string; from?: { git: string; commit: string; subfolder?: string } };
+}
+export function writeInvitation(i: Invitation): string;          // "lobby:join#" + base64url of the JSON
+export function readInvitation(text: string): { ok: true; invitation: Invitation } | { ok: false; reason: string };
+export function relayAddressProblem(address: string): string | undefined;   // undefined when Lobby may connect to it
+```
+
+`readInvitation` trims the text, accepts only the `lobby:join#` form, and refuses anything over 4 KB, a session id that is not 32 hex characters, a key that is not 32 bytes, a microapp id that `MICROAPP_ID` refuses, a digest that is not 64 hex characters, a `from.git` that `checkGitUrl` refuses, and a relay address `relayAddressProblem` refuses. `relayAddressProblem` allows `wss://` with a host that is a name or a global address, and `ws://127.0.0.1` only when the caller passes the test flag. No reason repeats the invitation's text, and none holds the key. `microapp.name` is another person's words: it is shown as plain text and never used for anything else.
+
+- [ ] **Step 1: Write the failing tests:** `an invitation written then read is the same`, `text that is not an invitation is refused with Lobby's own words`, `a ws:// relay is refused, and wss:// to a private or loopback address is refused`, `a key of 31 bytes, a session id of 31 characters and a text of 5 KB are each refused`, `a git address checkGitUrl refuses is refused`, `no refusal holds any part of the text it was given`, `readInvitation never throws, for any text` as a fast-check property.
+- [ ] **Step 2:** Run `pnpm --filter lobby test invitation`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Run the tests and `typecheck`. Expected: PASS.
+- [ ] **Step 4:** Commit with message `feat: the invitation to a session`.
+
+## Part B: The relay
+
+### Task 82: The relay: sessions in memory
+
+The first Rust in the repository.
+
+**Files:**
+- Create: `relay/Cargo.toml`, `relay/Cargo.lock`, `relay/rust-toolchain.toml`, `relay/src/main.rs`, `lib.rs`, `wire.rs`, `session.rs`, `relay/tests/fixtures.rs`, `relay/README.md`
+- Modify: `.gitignore` (`relay/target`), `docs/architecture.md`
+- The orchestrator adds `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test` for `relay/` to `factory/checks.sh` when this task starts; the factory cannot edit that file.
+
+**Interfaces:**
+- Consumes: `docs/relay/protocol.md` and `relay/fixtures/` from Task 79.
+- Produces: a program `lobby-relay` that listens on `LOBBY_RELAY_LISTEN` (default `127.0.0.1:8787`), and a library whose `serve(listener, limits) -> impl Future` the tests and the load test start on a port the system picks.
+
+A session exists from the host's `open` until the host leaves or is silent too long. The relay keeps, per session, the host's connection and each guest's connection and number, and nothing else. A guest's data frame goes to the host with the guest's number written in. The host's data frame goes to the one participant it names, or to every guest. `resume` with the token the relay gave puts a returning connection back in its place if it comes within 30 seconds; after that the place is gone, and a host's place being gone ends the session. Nothing is written to disk. The log holds one line per session opened and ended, with the time and the count of participants, and never a payload.
+
+- [ ] **Step 1: Write the failing tests** in `tests/fixtures.rs`: one test that plays every file in `relay/fixtures/` against a relay on loopback and compares each frame the relay sends, named `every recorded exchange plays back exactly`; and `a guest's frame reaches the host with the guest's number, whatever number the guest wrote`, `a frame from a guest to everyone is refused with not-host`, `the host leaving ends the session for every guest`, `resume within 30 seconds keeps the participant's number, and after it is refused with no-session`, `an unknown control message closes the connection`.
+- [ ] **Step 2:** Run `cargo test` in `relay/`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Run `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test`. Expected: PASS, no warnings.
+- [ ] **Step 4:** Commit with message `feat: the relay`.
+
+### Task 83: The relay's limits and the access key
+
+**Files:**
+- Create: `relay/src/limits.rs`, `relay/tests/limits.rs`
+- Modify: `relay/src/session.rs`, `relay/src/main.rs`, `relay/README.md`, `docs/relay/protocol.md`, `docs/security/threat-model.md` (rows 34 and 37)
+
+**Interfaces:**
+- Consumes: the relay of Task 82.
+- Produces: `Limits { sessions_per_address, connections_per_address, participants_per_session, max_message_bytes, bytes_per_second, idle_seconds, access_key: Option<String> }`, read from `LOBBY_RELAY_*` variables with the defaults of question 2. `LOBBY_RELAY_ACCESS_KEY` unset means no key. `LOBBY_RELAY_TRUST_FORWARDED=1` reads the address from the `X-Forwarded-For` header's last entry, for a relay behind something that ends TLS; unset, the address is the connection's own.
+
+The access key is compared in constant time and checked on `open` only: a guest needs no key (design 6.8). A connection over its rate, or sending a message over the size, is closed with the refusal named in the specification. Limits are counted per network address, with an IPv6 address counted by its first 64 bits.
+
+- [ ] **Step 1: Write the failing tests:** `the sixth session from one address is refused`, `the seventeenth participant is refused with session-full`, `open without the access key is refused when one is set`, `a wrong access key and a missing one give the same refusal`, `join needs no access key`, `a message over the size limit closes the connection with too-large`, `a connection over its rate is closed`, `a connection silent for idle_seconds is closed, and one that pings is kept`, `two IPv6 addresses in one /64 share their limits`, `with TRUST_FORWARDED unset the header is ignored`.
+- [ ] **Step 2:** Run `cargo test`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Run fmt, clippy and the tests. Expected: PASS.
+- [ ] **Step 4:** Commit with message `feat: the relay's limits and its access key`.
+
+### Task 84: The relay's container and the guide to deploying it
+
+**Files:**
+- Create: `relay/Dockerfile`, `relay/.dockerignore`, `docs/relay/deploy.md`
+- Modify: `relay/README.md`. The root `README.md` is left to the orchestrator (a protected path)
+
+**Interfaces:**
+- Consumes: the relay of Task 83.
+- Produces: an image built by `docker build -t lobby-relay relay/` that holds one static program and nothing else, runs as a user that is not root, and listens on port 8787.
+
+`deploy.md` is for a person with their own cloud account: build or pull the image, run it on a machine or a host that keeps one container running, put something in front that ends TLS and passes WebSocket through (question 13), set `LOBBY_RELAY_TRUST_FORWARDED` when they do, set an access key, and type the `wss://` address and the key into Lobby's settings. It says which hosts do not fit and why (design 6.8: hosts that end a connection after a few minutes), and what the relay's operator can and cannot see.
+
+- [ ] **Step 1:** Write the Dockerfile and build the image. Run it with `docker run --rm -p 127.0.0.1:8787:8787 lobby-relay` and play one fixture against it with the test binary. Expected: it plays back exactly.
+- [ ] **Step 2:** Check the image: `docker image inspect` shows a user that is not root and a size under 20 MB.
+- [ ] **Step 3:** Write `deploy.md`. Commit with message `feat: the relay's container, and how to deploy it`.
+
+### Task 85: The relay's load test
+
+**Files:**
+- Create: `relay/src/bin/load.rs`, `docs/experiments/relay-load.md`
+- Modify: `docs/security/threat-model.md` (row 37), `docs/adr/0027-the-relays-limits.md` (the measured numbers)
+
+**Interfaces:**
+- Consumes: `serve` and `Limits` from Task 83.
+- Produces: `cargo run --release --bin load -- --connections N --sessions S --seconds T`, which starts a relay on loopback with the per-address limits lifted, opens `S` sessions with `N` connections between them, sends a small fast message from each guest ten times a second, and prints connections held, messages a second, the 50th and 99th percentile delay from guest to host, and the relay's peak memory.
+
+- [ ] **Step 1:** Write the load program. Run it with `--connections 1000 --sessions 125 --seconds 30`. Expected: every connection held, no message lost.
+- [ ] **Step 2:** Run it at the capacity target of question 2 on the build machine, raising the open-file limit for that shell only. Write the command, the machine, and each printed number into `relay-load.md`, first line `Result: PASS` if every connection was held and the 99th percentile stayed under 100 ms, else `Result: FAIL` with what gave way first.
+- [ ] **Step 3:** If it fails, report the largest count that passes; the product owner decides whether to change the target. Commit with message `docs: the relay's load test`.
