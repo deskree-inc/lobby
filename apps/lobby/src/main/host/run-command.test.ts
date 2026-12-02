@@ -688,6 +688,16 @@ describe("direct commands", () => {
     answer("run-once");
     expect(await asked).toEqual(REMOVING);
     expect(made(marker)).toBe(false);
+
+    // Marked between the dialog and the start: the last check, just before the start, refuses it.
+    let checks = 0;
+    make({ removing: (id) => id === "probe" && ++checks > 2 });
+    ask.held = undefined;
+    ask.answer = "run-once";
+    expect(await commands.run("probe", exe("marker.js", marker))).toEqual(REMOVING);
+    expect(checks).toBe(3);
+    expect(ask.calls).toHaveLength(3);
+    expect(made(marker)).toBe(false);
   });
 
   it("a child the command leaves running in the background is ended when the command exits", async () => {
