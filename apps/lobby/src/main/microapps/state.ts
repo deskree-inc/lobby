@@ -2,9 +2,10 @@
 import { randomUUID } from "node:crypto";
 import { link, mkdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { JsonValue } from "../../shared/library";
 import { MICROAPP_ID } from "./manifest";
 
-export type JsonValue = null | boolean | number | string | JsonValue[] | { [k: string]: JsonValue };
+export type { JsonValue };
 export type StateResult<T> = { ok: true; value: T } | { ok: false; reason: string };
 export interface MicroappState {
   get(id: string, key: string): Promise<StateResult<JsonValue | undefined>>;

@@ -3,7 +3,29 @@
 // checks the sending frame of every call. A sandboxed preload cannot import src/shared/ipc.ts, so the channel
 // names are repeated here as literals. The shared/library import is type-only, so the build erases it.
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { LobbyLibrary, SessionsFeed } from "../shared/library";
+import type { JsonValue, LobbyLibrary, SessionsFeed } from "../shared/library";
+
+const NOT_JSON = "The value is not JSON.";
+
+// The main process's JSON rule, written out again because this preload may require nothing but electron.
+function isJson(value: unknown, path: Set<object> = new Set()): value is JsonValue {
+  if (value === null || typeof value === "boolean" || typeof value === "string") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "object" || path.has(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  if (!Array.isArray(value) && proto !== Object.prototype && proto !== null) return false;
+  path.add(value);
+  const ok = Object.values(value).every((v) => isJson(v, path));
+  path.delete(value);
+  return ok;
+}
+
+// A state call resolves to the store's value, or rejects with exactly the store's reason.
+async function stateCall<T>(channel: string, ...args: unknown[]): Promise<T> {
+  const result = await ipcRenderer.invoke(channel, ...args) as { ok: true; value: T } | { ok: false; reason: string };
+  if (!result.ok) throw new Error(result.reason);
+  return result.value;
+}
 
 const onBoard = window.top === window && location.href.startsWith("lobby-app://board/");
 
@@ -47,5 +69,13 @@ if (onBoard) {
       copyResumeCommand: (key: unknown) => ipcRenderer.invoke("lobby:copy-resume", key),
     },
     openSettings: () => ipcRenderer.invoke("lobby:open-settings"),
+    state: {
+      get: (key: unknown) => stateCall<JsonValue | undefined>("lobby:state-get", key),
+      set: (key: unknown, value: unknown) => isJson(value)
+        ? stateCall<null>("lobby:state-set", key, value).then(() => undefined)
+        : Promise.reject(new Error(NOT_JSON)),
+      remove: (key: unknown) => stateCall<null>("lobby:state-remove", key).then(() => undefined),
+      keys: () => stateCall<string[]>("lobby:state-keys"),
+    },
   } satisfies LobbyLibrary);
 }
