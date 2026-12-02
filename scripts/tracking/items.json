@@ -1954,7 +1954,7 @@
       ],
       "runBy": "Executor",
       "blockedBy": [
-        "T83"
+        "T109"
       ],
       "doneWhen": [
         "`docker build` gives an image under 20 MB that runs as a user that is not root and plays a fixture back exactly",
@@ -2043,7 +2043,7 @@
       ],
       "doneWhen": [
         "`host.js` runs in a page nobody sees, with an opaque origin and the microapp's own policy",
-        "From it, every agent, command and tool call is absent and refused by the main process, and no outside address is reachable",
+        "It holds exactly what its microapp's switches allow, and gets no camera, microphone or tool of its own",
         "The page is gone when its session ends"
       ]
     },
@@ -2059,7 +2059,7 @@
         "T89"
       ],
       "doneWhen": [
-        "`shared.spec.ts` passes: `open` asks in a dialog, and declining opens no socket",
+        "`shared.spec.ts` passes: the first `open` asks in a dialog, declining opens no socket, and the yes is forgotten when the switch goes off, on update and on removal",
         "`shared` and `host` are each refused from the other's frame",
         "No page and no `host.js` can read the key, the invitation or anyone's address"
       ]
@@ -2076,8 +2076,9 @@
         "T90"
       ],
       "doneWhen": [
-        "An acting task and a direct command are refused while their microapp is in a session; a read-only task runs",
-        "Joining a session cancels running acting work before the session is live"
+        "A microapp asking for shared sessions together with acting tasks or commands gets the combined warning, in the strongest words",
+        "`check` reports `sessions-with-acting` as a warning",
+        "`data` still never reaches an acting task, in a session or out"
       ]
     },
     {
@@ -2126,8 +2127,8 @@
         "T78"
       ],
       "doneWhen": [
-        "`no-peer.spec.ts` passes: no microapp page can make a peer connection by any route tried",
-        "`docs/experiments/10-no-peer.md` records each route, with a `Result:` first line; a route that cannot be closed is reported"
+        "`docs/experiments/10-peer-connections.md` records, for each kind of page, what a peer connection and `WebTransport` can reach and whether the guard sees it",
+        "Row 63 and the camera rows say it plainly as not defended, and the camera's and microphone's words say a capture can leave the machine"
       ]
     },
     {
@@ -2159,9 +2160,7 @@
       ],
       "runBy": "Executor",
       "blockedBy": [
-        "T4",
-        "T88",
-        "T94"
+        "T88"
       ],
       "doneWhen": [
         "The transport page exists only while a session has a peer to connect to",
@@ -2383,12 +2382,49 @@
         "T103",
         "T104",
         "T105",
-        "T106"
+        "T106",
+        "T108",
+        "T109"
       ],
       "doneWhen": [
         "Every Planned row of this stage names a test that exists and asserts what the row claims",
         "`docs/experiments/stage-4-check.md` records each finding as fixed or accepted by the product owner",
         "The product owner said the stage is done"
+      ]
+    },
+    {
+      "id": "T108",
+      "task": "108",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Added at the review of 2026-12-02: the product owner chose clickable invitation links.",
+      "blockedBy": [
+        "T93"
+      ],
+      "doneWhen": [
+        "A `lobby:` link fills in the join step and joins, imports and connects nothing by itself",
+        "Lobby registers for `lobby:` links only as a packaged app, and no test registers anything with the system"
+      ]
+    },
+    {
+      "id": "T109",
+      "task": "109",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Added at the review of 2026-12-02: the product owner chose TLS inside the relay.",
+      "blockedBy": [
+        "T83"
+      ],
+      "doneWhen": [
+        "With a certificate and key set, the relay serves only `wss://`, and a client that does not trust the certificate cannot connect",
+        "`SIGHUP` swaps the certificate without dropping a session",
+        "`tokio-rustls` is the only crate added"
       ]
     },
     {
@@ -2430,7 +2466,7 @@
         "The plan turns this stage's Designed rows in the threat model into planned tests, and has a security review step of its own",
         "Its tasks are added to `scripts/tracking/items.json` and synced to this milestone"
       ],
-      "note": "Drafted in docs/superpowers/plans/2026-12-02-stage-4-shared-sessions.md on 2026-12-02, ahead of experiment 5, because the product owner asked for the tasks to be written. Not reviewed yet: the plan lists 17 questions for the product owner. Its Part D (Tasks 96 to 98) stays blocked by experiment 5 (T4). Task 78 is blocked by this item, so no stage 4 task is ready before the review."
+      "note": "Planned in docs/superpowers/plans/2026-12-02-stage-4-shared-sessions.md and reviewed by the product owner on 2026-12-02, who answered all of its questions; six answers differ from the planner's suggestions and the plan records each. Written ahead of experiment 5 at their request, and direct connections are built without waiting for it."
     },
     {
       "id": "P5",

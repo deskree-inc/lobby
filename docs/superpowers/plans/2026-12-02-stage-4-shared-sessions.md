@@ -450,7 +450,8 @@ export interface SessionSettings {
   discovery(): string | undefined;  name(): string;
   set(patch: { relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string }): Promise<{ ok: true } | { ok: false; reason: string }>;
 }
-export function loadSessionSettings(dir: string, opts: { defaultRelay?: string; allowLoopback: boolean }): Promise<SessionSettings>;
+export const DEFAULT_DISCOVERY = "stun:stun.l.google.com:19302";   // decision 9; the person can change or empty it
+export function loadSessionSettings(dir: string, opts: { defaultRelay?: string; defaultDiscovery?: string; allowLoopback: boolean }): Promise<SessionSettings>;
 // digest.ts
 export function folderDigest(dir: string): Promise<string>;     // SHA-256 over each file's relative path and bytes, in path order; 64 hex characters
 // service.ts
@@ -484,7 +485,7 @@ export function createSessions(deps: {
 
 A microapp is in at most one session. `open` and `join` refuse a microapp that is not installed, is being removed, does not hold `shared-sessions`, or is already in a session; `open` also refuses with "Set a relay in settings first." when no relay is set. The host is participant 0, and the host's own page is a participant like any other except that its messages reach `host.js` on the same machine and never touch the relay. A guest's first message is a sealed hello with its name and its copy's `folderDigest`: the host's service checks the digest against its own, trims the name to 32 characters, refuses it if someone in the session already has that name without regard to case (decision 14), and only then tells `host.js` the person joined. A hello with another digest, or a taken or empty name, is answered with a sealed refusal that says which, and the guest is dropped; the guest's Lobby turns a taken name into "Someone in this session already uses that name." so the person can pick another. A message is a JSON value of at most `MAX_MESSAGE_BYTES`, or less when the relay's own limit, less the frame's header and `SEAL_OVERHEAD`, is smaller. `fromHost` to `"all"` seals one copy for each guest and sends each its own. Reliable messages are made to arrive across a lost connection by the two Lobbys themselves, since the relay keeps nothing: the receiving side sends a small sealed acknowledgement of the last reliable counter it accepted, at most every 200 ms and after every 32 messages; the sending side keeps what is not yet acknowledged, up to 512 messages or 4 MB for each receiver, sends it again after a resume or when the receiver reports a gap, and refuses a new reliable message with "The session is waiting for the other side." when that store is full. A message that arrives twice is recognised by its counter and not handed on twice. Fast messages are never kept or sent again. One over the size, or sent faster than `MAX_MESSAGES_PER_SECOND`, is refused at the sender with a reason; a guest whose traffic breaks either limit as it arrives is dropped by the host's service before `host.js` sees anything. When the relay link ends, the session ends for that person: `host.js` is stopped, every surface is told, and nothing is left running. No error, event or log line holds the key or an invitation.
 
-- [ ] **Step 1: Write the failing tests**, with a scripted relay link and a fake host runner: `open is refused without the permission, without a relay, while removing, and when already in a session`, `open starts host.js and gives an invitation that reads back to this session`, `join sends a sealed hello and is live once the host accepts it`, `a guest whose digest differs is refused and dropped, and host.js never hears of it`, `a guest whose name is taken, whatever its case, is refused with words that say so and can join under another`, `a message from the host's own page reaches host.js without touching the relay`, `a message over the size is refused at the sender`, `with a relay that allows 16 KB, a 20 KB message is refused at the sender`, `a message to all is sealed once for each guest`, `reliable messages sent just before the connection drops arrive once, in order, after it resumes`, `a reliable message whose earlier one was lost is held until that one arrives`, `the store of unacknowledged messages is bounded and says so when full`, `fast messages are never sent again`, `a participant over the rate is dropped by the host's Lobby`, `no frame sent to the relay holds the key or any plain text`, `no error or log line holds the key`, `the relay ending ends the session, stops host.js and tells every surface`, `a host leaving ends it for the guests`, `remove drops that participant and tells host.js`, `closeAll leaves no link open`, `starting Lobby and opening a microapp opens no socket`. Settings: `an address relayAddressProblem refuses is not saved`, `the file has mode 0600`, `a loopback relay is refused unless allowLoopback`. Digest: `the same files give the same digest whatever order they were written in`, `one changed byte or one renamed file changes it`.
+- [ ] **Step 1: Write the failing tests**, with a scripted relay link and a fake host runner: `open is refused without the permission, without a relay, while removing, and when already in a session`, `open starts host.js and gives an invitation that reads back to this session`, `join sends a sealed hello and is live once the host accepts it`, `a guest whose digest differs is refused and dropped, and host.js never hears of it`, `a guest whose name is taken, whatever its case, is refused with words that say so and can join under another`, `a message from the host's own page reaches host.js without touching the relay`, `a message over the size is refused at the sender`, `with a relay that allows 16 KB, a 20 KB message is refused at the sender`, `a message to all is sealed once for each guest`, `reliable messages sent just before the connection drops arrive once, in order, after it resumes`, `a reliable message whose earlier one was lost is held until that one arrives`, `the store of unacknowledged messages is bounded and says so when full`, `fast messages are never sent again`, `a participant over the rate is dropped by the host's Lobby`, `no frame sent to the relay holds the key or any plain text`, `no error or log line holds the key`, `the relay ending ends the session, stops host.js and tells every surface`, `a host leaving ends it for the guests`, `remove drops that participant and tells host.js`, `closeAll leaves no link open`, `starting Lobby and opening a microapp opens no socket`. Settings: `with nothing saved the discovery address is the default, and an emptied one stays empty`, `an address relayAddressProblem refuses is not saved`, `the file has mode 0600`, `a loopback relay is refused unless allowLoopback`. Digest: `the same files give the same digest whatever order they were written in`, `one changed byte or one renamed file changes it`.
 - [ ] **Step 2:** Run `pnpm --filter lobby test sessions`. Expected: FAIL.
 - [ ] **Step 3:** Implement. Run the tests and `typecheck`. Expected: PASS.
 - [ ] **Step 4:** Commit with message `feat: the session service`.
@@ -658,29 +659,26 @@ The helper starts the relay named by `LOBBY_RELAY_BIN` on a loopback port, puts 
 - [ ] **Step 3:** Run it five times in a row. Expected: PASS each time.
 - [ ] **Step 4:** Commit with message `test: two Lobbys and a relay on one machine`.
 
-## Part D: Direct connections (waits for experiment 5)
+## Part D: Direct connections
 
-Nothing in this part starts until `docs/experiments/05-direct.md` has a result from two home networks.
+Built now, without waiting for experiment 5 (decision 15). The experiment's two-network run is still owed, and Task 105 is the first real one. What a real run can still change:
 
-| Experiment 5 says | Then |
+| A run across two networks says | Then |
 |---|---|
-| PASS: direct between two home networks, and a blocked network stays on the relay | Tasks 96 to 98 run as written |
-| Direct works, but the fast channel is no quicker than the relay | Tasks 96 to 98 still run; the guide's chapter (Task 103) says when fast messages are worth it |
-| FAIL: no direct connection between the two networks | v1 ships on the relay alone. Tasks 96 to 98 move to the design's later list, the product owner is told because the fast game depends on them, and Task 104's game is judged over the relay |
-| The product owner says "build it anyway" before the run (decision 15) | Tasks 96 to 98 run, and Task 98 is the first measurement |
+| Direct between two home networks, and a blocked network stays on the relay | Nothing changes |
+| Direct works, but the fast channel is no quicker than the relay | The guide's chapter (Task 103) says when fast messages are worth it |
+| No direct connection between the two networks | The relay alone carries the session, as built. The product owner decides whether direct connections stay in v1 or move to the design's later list, because the fast game depends on them |
 
 ### Task 96: The page that holds direct connections
 
 A peer connection exists only in a page (experiment 5's finding), so Lobby keeps one page of its own for them. Electron.
-
-**Prerequisite:** experiment 5 has a result, or decision 15 was made "build it anyway".
 
 **Files:**
 - Create: `apps/lobby/src/main/host/transport.ts`, `transport.test.ts`, `apps/lobby/src/renderer/transport/index.html`, `transport.ts`, `apps/lobby/src/preload/transport.ts`, `apps/lobby/test/e2e/transport.spec.ts`
 - Modify: `apps/lobby/src/main/host/callers.ts` (`Caller` gains `{ kind: "transport" }`), `apps/lobby/electron.vite.config.ts`, `docs/security/threat-model.md` (row 65), `docs/architecture.md`
 
 **Interfaces:**
-- Consumes: `Kind` and `Participant` from Task 79; `SessionSettings.discovery` from Task 88; the removal of peer connections from microapp pages in Task 94, which this page is the one exception to.
+- Consumes: `Kind` and `Participant` from Task 79; `SessionSettings.discovery` from Task 88.
 - Produces:
 
 ```ts
@@ -699,7 +697,7 @@ export interface Transport {
 export function createTransport(deps: { preload: string; discovery(): string | undefined }): Transport;
 ```
 
-The page is Lobby's own code, loaded from Lobby's own files in a view attached to no window. It exists only while some session has a peer to connect to, and is destroyed when the last one closes, so it costs nothing while no session is open (ADR 0020). Each peer gets one peer connection with two data channels: `reliable`, ordered, and `fast`, unordered with no retransmits. The address-discovery service is the setting, and with none set only the machines' own addresses are offered. The page has no `window.lobby`: its preload gives it the calls above and nothing else, registered with `handleFor("transport", ...)`. Everything it carries is already sealed, and it is never given the key, an invitation or a plain message.
+The page is Lobby's own code, loaded from Lobby's own files in a view attached to no window. It exists only while some session has a peer to connect to, and is destroyed when the last one closes, so it costs nothing while no session is open (ADR 0020). Each peer gets one peer connection with two data channels: `reliable`, ordered, and `fast`, unordered with no retransmits. The address-discovery service is the setting, whose default is the public one of decision 9, and with the setting empty only the machines' own addresses are offered. It is contacted only while a direct connection is being made, never at start and never with relay-only on. The page has no `window.lobby`: its preload gives it the calls above and nothing else, registered with `handleFor("transport", ...)`. Everything it carries is already sealed, and it is never given the key, an invitation or a plain message.
 
 - [ ] **Step 1: Write the failing tests:** `no page exists before the first connect, and none after the last close`, `the page is a transport caller and every other channel refuses it`, `a microapp's page calling a transport channel is refused`, `the transport page never receives the key or plain text` (every argument that crosses to it, recorded over a whole session, is a signal or sealed bytes). End to end, two transports on one machine with no discovery service: `two ends reach direct and bytes sent reliable arrive in order`, `bytes sent fast arrive on the fast channel`, `closing one end tells the other`.
 - [ ] **Step 2:** Run `pnpm --filter lobby test transport`. Expected: FAIL.
@@ -708,26 +706,22 @@ The page is Lobby's own code, loaded from Lobby's own files in a view attached t
 
 ### Task 97: Direct first, the relay as the fallback
 
-**Prerequisite:** as Task 96.
-
 **Files:**
 - Create: `apps/lobby/src/main/sessions/direct.ts`, `direct.test.ts`
 - Modify: `apps/lobby/src/main/sessions/service.ts`, `service.test.ts`, `apps/lobby/src/shared/library.ts` and the generated `lobby.d.ts` (`SharedNow` gains `path: "direct" | "relay"`), `apps/lobby/src/main/settings/sessions.ts`, `apps/lobby/src/main/microapps/words.ts`, `docs/security/threat-model.md` (row 35)
 
 **Interfaces:**
 - Consumes: `Transport` and `Signal` from Task 96; `Sessions`, `RelayLink` and `SessionSettings.relayOnly` from Task 88; the channels from Task 93.
-- Produces: `directWords(): string`, "If you connect directly, the other people in this session can see your network address. You can stay on the relay in settings."; `Sessions.join` gains a third argument, `{ sawAddressNotice: boolean }`.
+- Produces: `directWords(): string`, "If you connect directly, the other people in this session, and the service that helps machines find each other, can see your network address. You can stay on the relay in settings."; `Sessions.join` gains a third argument, `{ sawAddressNotice: boolean }`.
 
 The shape is a star: each guest connects to the host and to nobody else. A session is live on the relay first. Then, unless relay-only is on at either end, the two Lobbys exchange signals as sealed reliable messages the microapp never sees, and try for a direct connection for up to 10 seconds. Once both channels are open, that pair's messages go direct and the relay link stays up, pinged and idle. If the direct connection closes or fails, the pair is back on the relay with the next message. A reliable message is never lost or delivered twice across a switch: both paths carry the same sealed streams, so the acknowledgements and the counters of Task 88 cover a message whichever path it took. On the relay, a fast message is sent as it is, without the speed. `join` refuses with `directWords` unless relay-only is on or `sawAddressNotice` is true, so no person's address is shown to another before they were told (design 6.8).
 
-- [ ] **Step 1: Write the failing tests**, with a scripted transport: `a session is live on the relay before any direct attempt`, `when both channels open, messages go direct and none goes to the relay`, `with relay-only on, no peer connection is ever made`, `a direct connection that fails leaves the pair on the relay`, `a direct connection that closes mid-session falls back and no reliable message is lost or repeated`, `signals travel sealed and never reach host.js or a page`, `a guest connects to the host only`, `join without the address notice is refused, and with relay-only it is not needed`.
+- [ ] **Step 1: Write the failing tests**, with a scripted transport: `a session is live on the relay before any direct attempt`, `when both channels open, messages go direct and none goes to the relay`, `with relay-only on, no peer connection is ever made`, `with relay-only on, the discovery service is never contacted`, `a direct connection that fails leaves the pair on the relay`, `a direct connection that closes mid-session falls back and no reliable message is lost or repeated`, `signals travel sealed and never reach host.js or a page`, `a guest connects to the host only`, `join without the address notice is refused, and with relay-only it is not needed`.
 - [ ] **Step 2:** Run `pnpm --filter lobby test direct sessions`. Expected: FAIL.
 - [ ] **Step 3:** Implement. Run the unit suite and `typecheck`. Expected: PASS.
 - [ ] **Step 4:** Commit with message `feat: direct connections, with the relay as the fallback`.
 
 ### Task 98: Direct connections on one machine, and eight players
-
-**Prerequisite:** as Task 96.
 
 **Files:**
 - Modify: `apps/lobby/test/e2e/sessions.spec.ts`, `two-lobbys.ts`
@@ -778,10 +772,10 @@ The shape is a star: each guest connects to the host and to nobody else. A sessi
 - Modify: the settings view's page files, `apps/lobby/test/e2e/sessions.spec.ts`
 
 **Interfaces:**
-- Consumes: `readInvitation`, `join` and the review step from Task 93; the import review page of stage 3, from Task 64 of that plan; the mockup from Task 99.
+- Consumes: `readInvitation`, `join` and the review step from Task 93; a link's invitation from Task 108; the import review page of stage 3, from Task 64 of that plan; the mockup from Task 99.
 - If Part D is built, the address notice of that part is shown here too.
 
-- [ ] **Step 1: Write the failing end-to-end tests**, with two Lobbys: `pasting an invitation shows the microapp's name as plain text and the relay's host, and joins nothing yet`, `text that is not an invitation shows Lobby's own words`, `a guest who lacks the microapp sees the normal import review, and after approving joins`, `joining opens the microapp's page in the session`, `an invitation to a session that ended says so and imports nothing`, `the name field refuses an empty name and trims a long one`. With Part D built: `the address notice is shown before Join, and not with stay on the relay on`.
+- [ ] **Step 1: Write the failing end-to-end tests**, with two Lobbys: `pasting an invitation shows the microapp's name as plain text and the relay's host, and joins nothing yet`, `text that is not an invitation shows Lobby's own words`, `a guest who lacks the microapp sees the normal import review, and after approving joins`, `joining opens the microapp's page in the session`, `an invitation to a session that ended says so and imports nothing`, `the name field refuses an empty name and trims a long one`, `a name someone already uses shows Lobby's words and lets the person pick another`, `an invitation that arrived as a link is already filled in, and nothing has joined`. With Part D built: `the address notice is shown before Join, and not with stay on the relay on`.
 - [ ] **Step 2:** Build it to the mockup. Run the end-to-end tests. Expected: PASS.
 - [ ] **Step 3:** Commit with message `feat: joining a session with an invitation`.
 
@@ -807,10 +801,10 @@ Decision 34 of stage 3 left this chapter for now.
 - Modify: `docs/microapps/guide.md`, `docs/microapps/skill/SKILL.md`, `apps/lobby/test/guide.test.ts`
 
 **Interfaces:**
-- Consumes: the calls of Task 90 as they stand in `templates/microapp/lobby.d.ts`; the permission's words from Task 87; `sessionWords` from Task 91.
+- Consumes: the calls of Task 90 as they stand in `templates/microapp/lobby.d.ts`; the permission's words from Task 87; `mixWords` from Task 91.
 - If Part D is built first, the chapter also covers `SharedNow.path`; if it is built later, that task adds the paragraph.
 
-The chapter covers: declaring shared sessions and the `host.js` file; what `host.js` is (the session's one source of truth, on the host's machine, with only `window.lobby.host` and `window.lobby.state`); the page's side; a whole worked example small enough to read, a shared counter; reliable and fast messages and when each fits; the worked pattern design 6.11 asks for, sending positions fast and smoothing between updates so other players move without jumping; that names and messages are other people's words, put on the page as text and given to an agent only as `data`; that acting tasks and commands are refused in a session; what a guest sees when they lack the microapp; and the limits (message size and rate, and that a removed guest can come back).
+The chapter covers: declaring shared sessions and the `host.js` file; what `host.js` is (the session's one source of truth, on the host's machine, with `window.lobby.host` beside everything its page has); the page's side; a whole worked example small enough to read, a shared counter; reliable and fast messages and when each fits; the worked pattern design 6.11 asks for, sending positions fast and smoothing between updates so other players move without jumping; that names and messages are other people's words, put on the page as text and given to an agent only as `data`, and never built into a prompt, a command or a file path, because a microapp that holds acting tasks or commands keeps them in a session and Lobby cannot tell whose words reach them (decision 7); what `host.js` may do, which is what its microapp's switches allow; what a guest sees when they lack the microapp; and the limits (message size and rate, and that a removed guest can come back).
 
 - [ ] **Step 1: Write the failing tests:** the existing `every call in lobby.d.ts is named in the guide` now fails for the new calls; add `the guide's host.js and page example pass check as a microapp` (the test writes the example's files into a temp folder and runs `checkFolder`), and `SKILL.md is still the guide after its header`.
 - [ ] **Step 2:** Run `pnpm --filter lobby test guide`. Expected: FAIL.
@@ -871,14 +865,63 @@ Waits for the product owner's answer to decision 1.
 - Modify: `docs/security/threat-model.md`
 
 **Interfaces:**
-- Consumes: the records from Task 78; the wire from Task 79; sealing from Task 80; the invitation from Task 81; the relay from Task 82, Task 83, Task 84 and Task 85; the client from Task 86; the permission from Task 87; the service from Task 88; `host.js` from Task 89; the library from Task 90; the rule from Task 91; the transfer from Task 92; the channels from Task 93; the peer rule from Task 94; the proof on one machine from Task 95; direct connections from Task 96, Task 97 and Task 98, if built; the pages from Task 99, Task 100, Task 101 and Task 102; the guide from Task 103; the game from Task 104; the play from Task 105; the main relay from Task 106.
+- Consumes: the records from Task 78; the wire from Task 79; sealing from Task 80; the invitation from Task 81; the relay from Task 82, Task 83, Task 84 and Task 85; the client from Task 86; the permission from Task 87; the service from Task 88; `host.js` from Task 89; the library from Task 90; the rule from Task 91; the transfer from Task 92; the channels from Task 93; the peer rule from Task 94; the proof on one machine from Task 95; direct connections from Task 96, Task 97 and Task 98, if built; the pages from Task 99, Task 100, Task 101 and Task 102; the guide from Task 103; the game from Task 104; the play from Task 105; the main relay from Task 106; invitation links from Task 108; the relay's TLS from Task 109.
 
 - [ ] **Step 1:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`, and `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test` in `relay/`. Expected: all pass. Run the privacy check. Expected: no output.
 - [ ] **Step 2: Measure the core** as the stage 3 check does, with an empty board and no session, against ADR 0020's limits; then once more with one session open, reported as a number and not held to the limit.
-- [ ] **Step 3: Security review, by a reviewer who did not write the code.** Give the reviewer the threat model and this stage's diff, not a summary. The reviewer reads `seal.ts` line by line against Task 80's paragraph; checks that every row this stage made Planned names a test that exists and asserts what the row claims; and tries, at least: reading or changing a session from the relay's seat; replaying, reordering and re-addressing frames; a relay that lies about who sent what; opening a session past each cap, and from many addresses in one /64; a guest reaching another guest; a page or a `host.js` reading the key, an invitation or anyone's address; `host.js` starting an agent task, a command or a tool call; an acting task while in a session; a folder sent through a session that escapes staging, runs before approval or differs from its digest; an invitation that makes Lobby connect somewhere it should not; Lobby opening any socket with no session; a microapp's page making a peer connection; and the transport page learning anything but sealed bytes. A Planned row whose test is missing or weaker than the row, or a way around a rule, stops the stage: fix it and review again. Every other finding goes into `stage-4-check.md` as fixed, or as accepted by the product owner. Rows that passed become Tested.
+- [ ] **Step 3: Security review, by a reviewer who did not write the code.** Give the reviewer the threat model and this stage's diff, not a summary. The reviewer reads `seal.ts` line by line against Task 80's paragraph; checks that every row this stage made Planned names a test that exists and asserts what the row claims; and tries, at least: reading or changing a session from the relay's seat; replaying, reordering and re-addressing frames; a relay that lies about who sent what; opening a session past each cap, and from many addresses in one /64; a guest reaching another guest; a page or a `host.js` reading the key, an invitation or anyone's address; `host.js` doing anything its microapp's switches do not allow, or getting the camera, the microphone or a tool of its own; `data` reaching an acting task in a session; a `lobby:` link that joins, imports or connects by itself; a relay reached without its certificate being checked; a folder sent through a session that escapes staging, runs before approval or differs from its digest; an invitation that makes Lobby connect somewhere it should not; Lobby opening any socket with no session; and the transport page learning anything but sealed bytes. A Planned row whose test is missing or weaker than the row, or a way around a rule, stops the stage: fix it and review again. Every other finding goes into `stage-4-check.md` as fixed, or as accepted by the product owner. The reviewer also reads what decisions 5, 7, 9, 11 and 17 left open and checks that the threat model says each plainly, with what a person can do about it. Rows that passed become Tested.
 - [ ] **Step 4: Stop and ask the product owner** to read what the review accepted on their behalf, and to say whether the stage is done.
 - [ ] **Step 5:** The orchestrator updates the README's stage line. Commit with message `docs: stage 4 check`.
 
+## Part F: Added at the review
+
+### Task 108: Invitation links
+
+Decision 4: an invitation is also a link, and Lobby is the program macOS opens for it.
+
+**Files:**
+- Create: `apps/lobby/src/main/sessions/links.ts`, `links.test.ts`, `apps/lobby/test/e2e/links.spec.ts`
+- Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/settings/sessions.ts`, `apps/lobby/src/preload/settings.ts`, `docs/security/threat-model.md` (row 66), `docs/architecture.md`
+
+**Interfaces:**
+- Consumes: `readInvitation` from Task 81; the channels from Task 93.
+- Produces:
+
+```ts
+export interface Links {
+  take(url: string): { ok: true } | { ok: false; reason: string };       // from the system's open-url event, or the command line
+  pending(): string | undefined;                                          // the last invitation a link brought, until the join step takes it
+  clear(): void;
+}
+export function createLinks(deps: { openJoinStep(): void }): Links;
+```
+
+and `window.lobbySettings.sessions.pendingInvitation()`, for the settings view only, which gives the same summary `readInvitation` gives and never the key.
+
+A link is the invitation's own text, `lobby:join#…`. `take` accepts only that form, reads it with `readInvitation`, keeps it as the pending invitation and opens the join step with it filled in. It joins nothing, imports nothing and opens no socket: the person presses Join as if they had pasted it (Task 101 builds that step; until it exists the pending invitation is read through the channel). A second link replaces the first. Text that is not an invitation gives Lobby's own words and keeps nothing. Lobby asks the system for a single instance, so a link opened while Lobby runs reaches the running one, and one opened while Lobby is closed is taken after start. Lobby registers itself for `lobby:` links only when it is a packaged app, at start, and never in a test or an unpackaged run; the repository has no packaging yet, so the task that adds it declares the scheme in the app's own description as well. A link can come from any web page or program, which is why it can do nothing by itself (row 66).
+
+- [ ] **Step 1: Write the failing tests:** `a lobby link joins nothing by itself` (no socket, no import, no session after `take`), `take keeps the invitation and opens the join step`, `a link that is not an invitation shows Lobby's own words`, `a second link replaces the first`, `pendingInvitation never returns the key and is refused from every frame but the settings view`, `an unpackaged app registers nothing with the system`. End to end: `a link given on the command line is pending after start`, `a second start with a link hands it to the running Lobby and exits`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test links`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Run the unit suite, `typecheck` and the end-to-end tests. Expected: PASS.
+- [ ] **Step 4:** Commit with message `feat: invitation links`.
+
+### Task 109: TLS in the relay
+
+Decision 13: the relay serves `wss://` itself.
+
+**Files:**
+- Create: `relay/src/tls.rs`, `relay/tests/tls.rs`
+- Modify: `relay/Cargo.toml`, `relay/Cargo.lock`, `relay/src/main.rs`, `relay/README.md`, `docs/relay/protocol.md`, `docs/security/threat-model.md` (row 67)
+
+**Interfaces:**
+- Consumes: the relay and `Limits` of Task 83.
+- Produces: with `LOBBY_RELAY_CERT` and `LOBBY_RELAY_KEY` naming PEM files, the relay accepts only TLS connections on its port, using `tokio-rustls` 0.26.6 and no other new crate. With neither set it listens for plain WebSocket, as before. With one set and not the other, or a file it cannot read, it refuses to start and says which. It reads the two files again when it gets `SIGHUP`, so a renewed certificate needs no restart and drops no session.
+
+- [ ] **Step 1: Write the failing tests**, each making its own certificate in a temp folder with the system's `openssl`: `a client that trusts the certificate plays a recorded exchange over wss`, `a client that does not trust the certificate cannot connect`, `a plain ws client is refused when a certificate is set`, `one of the two settings without the other stops the relay with words that say which`, `SIGHUP swaps the certificate and an open session keeps running`.
+- [ ] **Step 2:** Run `cargo test`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Run fmt, clippy and the tests. Expected: PASS.
+- [ ] **Step 4:** Commit with message `feat: TLS in the relay`.
+
 ## What this plan does not cover
 
-The meeting microapp (stage 5); accounts or verified identity for participants; reconciling copies that two people edited while apart (design 6.9); a click-to-join link registered with the system (decision 4); more than one session for a microapp at once; guests connected to each other instead of through the host; running the address-discovery service (it is a setting here, and Task 106 only names a default if the project runs one); Windows and Linux.
+The meeting microapp (stage 5); accounts or verified identity for participants; reconciling copies that two people edited while apart (design 6.9); more than one session for a microapp at once; guests connected to each other instead of through the host; running the address-discovery service (it is a setting here, and Task 106 only names a default if the project runs one); Windows and Linux.
