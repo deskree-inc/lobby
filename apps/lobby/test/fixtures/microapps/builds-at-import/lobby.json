@@ -1,0 +1,8 @@
+{
+  "id": "builds-at-import",
+  "name": "Builds at import",
+  "version": "1.0.0",
+  "description": "A fixture whose package.json has an install script that would write a marker file.",
+  "page": "page.html",
+  "permissions": []
+}
