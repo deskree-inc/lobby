@@ -44,11 +44,15 @@ const REASONS = {
   surface: "The window could not do that.",
   save: "The board could not be saved.",
   failed: "The command could not be done.",
+  removing: "That microapp is being removed.",
 } as const;
 
 const copy = (layout: BoardLayout): BoardLayout => ({ widgets: layout.widgets.map(({ id, size }) => ({ id, size })) });
 
-export function createCommands(deps: { registry: MicroappRegistry; dir: string; layout: BoardLayout; surfaces: Surfaces }): Commands {
+// removing is the importer's (Task 41): while it says true, the microapp is being removed and is neither opened nor
+// added to the board.
+export function createCommands(deps: { registry: MicroappRegistry; dir: string; layout: BoardLayout; surfaces: Surfaces;
+  removing?(id: string): boolean }): Commands {
   const { registry, dir, surfaces } = deps;
   let board = copy(deps.layout);
   const listeners = new Set<(layout: BoardLayout) => void>();
@@ -116,6 +120,7 @@ export function createCommands(deps: { registry: MicroappRegistry; dir: string; 
     ["read_board", async () => copy(board)],
     ["add_widget", async (raw) => {
       const { m, input } = target(raw);
+      if (deps.removing?.(m.id) === true) throw new Refusal(REASONS.removing);
       if (!m.widget) throw new Refusal(REASONS.noWidget);
       if (board.widgets.some((w) => w.id === m.id)) throw new Refusal(REASONS.onBoard);
       const placed = { id: m.id, size: size(m, input.size) ?? m.widget.sizes[0]! };
@@ -140,6 +145,7 @@ export function createCommands(deps: { registry: MicroappRegistry; dir: string; 
     }],
     ["open_microapp", async (raw) => {
       const { m, input } = target(raw);
+      if (deps.removing?.(m.id) === true) throw new Refusal(REASONS.removing);
       if (m.page === undefined) throw new Refusal(REASONS.noPage);
       const where = input.where === undefined ? "inside" : input.where;
       if (where !== "inside" && where !== "outside") throw new Refusal(REASONS.badWhere);

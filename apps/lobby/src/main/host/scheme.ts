@@ -23,6 +23,7 @@ const TYPES: Record<string, string> = {
   ".png": "image/png",
   ".woff2": "font/woff2",
 };
+const ICON_TYPES: readonly string[] = [".png", ".svg"];
 
 // Module scripts and fetch of a microapp's own files need the last two privileges (experiment 7).
 export function registerScheme(): void {
@@ -78,6 +79,8 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
       else if (path.startsWith("/_icons/")) {
         const icon = registry.get(path.slice("/_icons/".length));
         file = icon?.icon === undefined ? undefined : await inside(icon.dir, icon.icon);
+        // An icon is served only as an image: the file it resolves to must be a .png or an .svg.
+        if (file !== undefined && !ICON_TYPES.includes(extname(file).toLowerCase())) file = undefined;
       } else if (path.startsWith("/assets/")) file = await inside(pagesDir, path);
       return serve(file, boardPolicy);
     }
