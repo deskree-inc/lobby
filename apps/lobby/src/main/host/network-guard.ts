@@ -5,9 +5,11 @@
 // reaches only its granted domains over https or wss. Any other outside request reaches nothing: one from a
 // microapp's frame that cannot be named, a nested frame, the board or the settings view (none of Lobby's own pages
 // uses an outside address), and one that carries neither a frame nor a contents id. A worker's request, which
-// carries no frame of a page, is refused for that reason (a sandboxed microapp page cannot start a worker today:
-// the probe got a SecurityError). A socket or a streaming response opened before a domain is switched off is not
-// cut: it stays open until it closes or the page reloads.
+// carries no frame of a page, is refused for that reason (a microapp page with an opaque origin cannot start a
+// worker: the probe got a SecurityError. Since Task 52 the full page of a microapp that declares the camera or the
+// microphone has an origin of its own and may be able to start one; that is not probed, and its worker's requests
+// get out only as any other does, named by a frame and to a granted domain). A socket or a streaming response
+// opened before a domain is switched off is not cut: it stays open until it closes or the page reloads.
 //
 // Every outside request it lets through is also looked up first, and refused unless each address the name gives
 // is global unicast, so a granted domain cannot be pointed at a service on this machine or its network. Electron

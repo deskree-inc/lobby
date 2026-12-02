@@ -86,6 +86,7 @@ vi.mock("electron", () => ({
 }));
 
 const { createSurfaces } = await import("./surfaces");
+const { FULL_PAGE_HEADER, FULL_PAGE_MARK } = await import("./scheme");
 
 const keepsState = { id: "keeps-state", name: "Keeps state", version: "1.0.0", description: "", page: "page.html", permissions: [], dir: "keeps-state" } as Microapp;
 const registry: MicroappRegistry = { list: () => [keepsState], get: (id) => (id === keepsState.id ? keepsState : undefined) };
@@ -188,7 +189,8 @@ describe("surfaces", () => {
     expect(String(prefs.preload)).toMatch(/preload\/lobby\.js$/);
     expect(prefs).not.toHaveProperty("nodeIntegrationInSubFrames");
     expect(prefs).not.toHaveProperty("partition");
-    expect(view.webContents.loadURL).toHaveBeenCalledWith("lobby-app://m-keeps-state/page.html");
+    // The load carries the run's full-page mark, which only the host's own load of a full page has (decision 16).
+    expect(view.webContents.loadURL).toHaveBeenCalledWith("lobby-app://m-keeps-state/page.html", { extraHeaders: `${FULL_PAGE_HEADER}: ${FULL_PAGE_MARK}` });
     expect(view.webContents.setWindowOpenHandler.mock.calls[0]![0]()).toEqual({ action: "deny" });
 
     await host.open("keeps-state", "outside");

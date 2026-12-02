@@ -1,11 +1,13 @@
 // A microapp's full page: a view of its own, inside Lobby's window below the board's strip, or moved, never
 // reloaded, into a window of its own. It gets what a widget gets: the one sandboxed preload, an opaque origin
 // from its site's policy, a guard that holds it to its site, and an identity recorded from its first document.
+// The one difference: its load carries the run's full-page mark, so the page of a microapp that declares the
+// camera or the microphone gets its own site as its origin (decision 16).
 import { join } from "node:path";
 import { BrowserWindow, Menu, WebContentsView, type MenuItemConstructorOptions, type WebContents, type WebFrameMain } from "electron";
 import type { CommandName, Result, Surfaces, Where } from "../commands";
 import { siteOf, type MicroappRegistry } from "../microapps/registry";
-import { SCHEME } from "./scheme";
+import { FULL_PAGE_HEADER, FULL_PAGE_MARK, SCHEME } from "./scheme";
 
 export const SURFACE_HEADER_HEIGHT = 44;                   // the strip the board page keeps for the header
 
@@ -188,7 +190,7 @@ export function createSurfaces(deps: {
     });
     pages.set(id, page);
     const path = file.split("/").map(encodeURIComponent).join("/");
-    contents.loadURL(`${SCHEME}://${siteOf(id)}/${path}`).catch(() => undefined);
+    contents.loadURL(`${SCHEME}://${siteOf(id)}/${path}`, { extraHeaders: `${FULL_PAGE_HEADER}: ${FULL_PAGE_MARK}` }).catch(() => undefined);
     return page;
   };
 

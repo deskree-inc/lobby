@@ -6,7 +6,7 @@ import { folderRegistry } from "../microapps/registry";
 
 vi.mock("electron", () => ({ protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() } }));
 
-const { handler, policyFor } = await import("./scheme");
+const { FULL_PAGE_HEADER, FULL_PAGE_MARK, handler, policyFor } = await import("./scheme");
 
 const fixtures = join(__dirname, "../../../test/fixtures/microapps");
 
@@ -106,6 +106,28 @@ describe("handler", () => {
     expect(await icon("as-upper")).toEqual({ status: 200, type: "image/png" });
     // The type is taken from the file the icon resolves to, so a .png link to a page is refused too.
     for (const id of ["as-html", "as-js", "as-none", "as-link"]) expect(await icon(id), id).toEqual({ status: 404, type: null });
+  });
+
+  it("only the host's marked load of the full page of a microapp that declares camera or microphone gets its own origin", async () => {
+    const registry = await folderRegistry(fixtures);
+    const serve = handler({ registry, pagesDir: empty, designDir: empty });
+    const policy = (url: string, mark?: string) => serve(new Request(url, mark === undefined ? {} : { headers: { [FULL_PAGE_HEADER]: mark } }))
+      .then((r) => r.headers.get("content-security-policy"));
+    const opaque = (site: string) => `${policyFor(site)}; sandbox allow-scripts`;
+    const own = (site: string) => `${policyFor(site)}; sandbox allow-scripts allow-same-origin`;
+
+    expect(await policy("lobby-app://m-media-probe/page.html", FULL_PAGE_MARK)).toBe(own("m-media-probe"));
+    expect(await policy("lobby-app://m-full-manifest/page.html", FULL_PAGE_MARK)).toBe(own("m-full-manifest"));
+    // Not the host's load: no mark, or a mark that is not this run's.
+    expect(await policy("lobby-app://m-media-probe/page.html")).toBe(opaque("m-media-probe"));
+    expect(await policy("lobby-app://m-media-probe/page.html", "")).toBe(opaque("m-media-probe"));
+    expect(await policy("lobby-app://m-media-probe/page.html", "0".repeat(64))).toBe(opaque("m-media-probe"));
+    // Not the full page: its widget and its other files, even with the mark.
+    expect(await policy("lobby-app://m-media-probe/widget.html", FULL_PAGE_MARK)).toBe(opaque("m-media-probe"));
+    expect(await policy("lobby-app://m-media-probe/page.js", FULL_PAGE_MARK)).toBe(opaque("m-media-probe"));
+    // A microapp that declares neither, even with the mark.
+    expect(await policy("lobby-app://m-keeps-state/page.html", FULL_PAGE_MARK)).toBe(opaque("m-keeps-state"));
+    expect(await policy("lobby-app://m-page-only/page.html", FULL_PAGE_MARK)).toBe(opaque("m-page-only"));
   });
 
   it("without domainsOf a microapp's site gets Task 24's policy, as before", async () => {

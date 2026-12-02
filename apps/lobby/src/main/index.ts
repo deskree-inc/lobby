@@ -11,6 +11,7 @@ import { createBackgroundPages } from "./host/background";
 import { callerCheck, handleFor } from "./host/callers";
 import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host/frames";
 import { startLibrary } from "./host/library";
+import { installMediaHandlers } from "./host/media";
 import { networkGuard } from "./host/network-guard";
 import { handler, registerScheme, SCHEME } from "./host/scheme";
 import { createSurfaces, SURFACE_HEADER_HEIGHT, type SurfaceHost } from "./host/surfaces";
@@ -20,7 +21,7 @@ import { processIds, usageByMicroapp } from "./host/usage";
 import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
 import { loadAgentGate } from "./microapps/agent-gate";
 import { loadFolderGrants } from "./microapps/folders";
-import { loadGrants } from "./microapps/grants";
+import { loadGrants, type Grants } from "./microapps/grants";
 import { loadInstalled, reloadBoardOnChange } from "./microapps/installed";
 import { siteOf, type MicroappRegistry } from "./microapps/registry";
 import { stateStore } from "./microapps/state";
@@ -167,7 +168,7 @@ function pageFrames(): WebFrameMain[] {
 }
 
 function createWindow(identity: FrameIdentity, registry: MicroappRegistry, commands: Commands,
-  settingsFor: (window: BrowserWindow) => SettingsHost, tools: ToolRegistry): void {
+  settingsFor: (window: BrowserWindow) => SettingsHost, tools: ToolRegistry, grants: Grants): void {
   const mainWindow = new BrowserWindow({
     width: 900,
     height: 670,
@@ -190,11 +191,6 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   mainWindow.on("closed", () => {
     if (settings === own) settings = undefined;
   });
-
-  // Electron grants every web permission by default; refuse them all before any page loads.
-  const { session } = mainWindow.webContents;
-  session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
-  session.setPermissionCheckHandler(() => false);
 
   // The footprint script times the start up to this line; it is the only standard output.
   mainWindow.on("ready-to-show", () => {
@@ -256,6 +252,9 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
 
   const pages = createSurfaces({ window: mainWindow, registry, headerHeight: SURFACE_HEADER_HEIGHT, run: (n, i) => commands.run(n, i) });
   host = pages;
+  // Electron grants every web permission by default; these handlers refuse them all but `media` to a full page's
+  // main frame, and are set before any page loads.
+  installMediaHandlers({ session: mainWindow.webContents.session, surfaces: pages, grants });
   pages.onChange(() => {
     const main = mainFrame();
     if (main && isBoard(main)) main.send(BOARD_SURFACE, pages.current());
@@ -478,7 +477,7 @@ async function start(): Promise<void> {
   });
   const settingsFor = (window: BrowserWindow) =>
     createSettingsView({ window, sessions, registry, grants, dir: userData, today });
-  createWindow(identity, registry, commands, settingsFor, tools);
+  createWindow(identity, registry, commands, settingsFor, tools, grants);
   // Decision 22: the board loads again when a microapp is installed or removed, so its policy lists the sites of now.
   reloadBoardOnChange(registry, { reload: reloadBoard });
   const hook = testInstall(app.isPackaged, process.env, registry);
@@ -488,7 +487,7 @@ async function start(): Promise<void> {
 
   app.on("activate", () => {
     // On macOS the app stays open with no window of Lobby's own; clicking the dock icon opens one again.
-    if (current === undefined) createWindow(identity, registry, commands, settingsFor, tools);
+    if (current === undefined) createWindow(identity, registry, commands, settingsFor, tools, grants);
   });
 }
 

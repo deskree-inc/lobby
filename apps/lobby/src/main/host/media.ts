@@ -1,5 +1,6 @@
-// Whether a page gets the camera or the microphone (decision 16). Pure: only `media` can be allowed, only for
-// a full page's main frame, and only for media types whose switches are on. The answer is for the whole request.
+// Whether a page gets the camera or the microphone (decision 16). The rule is pure: only `media` can be allowed,
+// only for a full page's main frame, and only for media types whose switches are on. The answer is for the whole
+// request.
 import type { Session } from "electron";
 import type { Grants } from "../microapps/grants";
 import type { SurfaceHost } from "./surfaces";

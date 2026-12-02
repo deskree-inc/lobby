@@ -5,8 +5,8 @@ import { _electron as electron, expect, test, type ElectronApplication, type Fra
 
 // Every test gets temp folders of its own, as surfaces.spec.ts does. Chromium's fake media device stands in for
 // the camera and the microphone, so nothing here touches a real one; its permission prompt is never skipped, so
-// every answer is Lobby's own handler's. Each test writes media-probe's switches itself: the fixtures are copied
-// in as the shipped folder, which would otherwise hold both at first sight.
+// every answer to a page with an origin of its own is Lobby's handler's. Each test writes media-probe's switches
+// itself: the fixtures are copied in as the shipped folder, which would otherwise hold both at first sight.
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const PAGE = "lobby-app://m-media-probe/page.html";
 const SETTINGS_URL = "lobby-app://settings/";
@@ -61,15 +61,16 @@ const run = (board: Page, name: string, input?: unknown) =>
 const openOf = async (board: Page, id: string) =>
   ((await run(board, "list_microapps")).value as { id: string; open: string }[]).find((m) => m.id === id)!.open;
 
-// The full page, opened by the board's command and found by the address it loaded.
-async function openPage(board: Page): Promise<Page> {
-  expect(await run(board, "open_microapp", { id: "media-probe" })).toEqual({ ok: true, value: { id: "media-probe", where: "inside" } });
+// A full page, opened by the board's command and found by the address it loaded.
+async function openPage(board: Page, id = "media-probe", where: "inside" | "outside" = "inside"): Promise<Page> {
+  expect(await run(board, "open_microapp", { id, where })).toEqual({ ok: true, value: { id, where } });
+  const url = `lobby-app://m-${id}/page.html`;
   let found: Page | undefined;
   await expect.poll(() => {
-    found = app!.windows().find((p) => !p.isClosed() && p.url() === PAGE);
+    found = app!.windows().find((p) => !p.isClosed() && p.url() === url);
     return found !== undefined;
   }, LOADED).toBe(true);
-  await expect(found!.locator("body[data-done=yes]")).toBeAttached(LOADED);
+  await found!.waitForLoadState("load");
   return found!;
 }
 
@@ -84,7 +85,13 @@ type Asked = { ok: true; tracks: { kind: string; readyState: string }[] } | { ok
 const ask = (where: Page | Frame, constraints: MediaStreamConstraints) =>
   where.evaluate((c) => (window as unknown as { ask(c: MediaStreamConstraints): Promise<Asked> }).ask(c), constraints);
 
+// Refused by Lobby's handler. A frame with an opaque origin is refused by Chromium before any handler is asked,
+// with a SecurityError.
 const refused = { ok: false, error: "NotAllowedError" };
+const opaqueRefused = { ok: false, error: "SecurityError" };
+const live = { ok: true, tracks: [{ kind: "video", readyState: "live" }] };
+
+const originOf = (where: Page | Frame) => where.evaluate(() => self.origin);
 
 // The contents id and process id of the open page at an address.
 const contentsOf = (url: string) => app!.evaluate(({ webContents }, u) => {
@@ -131,23 +138,27 @@ const settings = (id: number, call: string) => inView<{ ok: true; value: unknown
 const grantsFile = () => JSON.parse(fs.readFileSync(path.join(userData, "grants.json"), "utf8"));
 
 test("a full page with camera off is refused, and a widget is refused whatever its switches say", async () => {
-  // The full page, with the camera off.
-  let board = await launch({ camera: false, microphone: true });
-  expect(await ask(await openPage(board), { video: true })).toEqual(refused);
-  await app!.close();
-  app = undefined;
+  const board = await launch({ camera: false, microphone: true });
+  const page = await openPage(board);
+  expect(await ask(page, { video: true })).toEqual(refused);
 
-  // The widget, with both switches on: what a full page would be allowed.
-  board = await launch({ camera: true, microphone: true });
+  // The handler was asked, and asks the grant at each request: the same page, the camera switched on, gets a track.
+  const view = await openSettings(board);
+  expect(await settings(view, `setPermission("media-probe", "camera", true)`)).toEqual({ ok: true, value: undefined });
+  expect(await openOf(board, "media-probe")).toBe("inside");
+  expect(await ask(page, { video: true })).toEqual(live);
+
+  // The widget, with both switches on: what its full page is allowed. Its origin is opaque, so Chromium refuses it.
   const widget = await widgetFrame(board);
+  expect(await originOf(widget)).toBe("null");
   for (const constraints of [{ video: true }, { audio: true }, { video: true, audio: true }]) {
-    expect(await ask(widget, constraints)).toEqual(refused);
+    expect(await ask(widget, constraints)).toEqual(opaqueRefused);
   }
 });
 
 test("with camera on the full page gets a video track and no audio track", async () => {
   const page = await openPage(await launch({ camera: true, microphone: false }));
-  expect(await ask(page, { video: true })).toEqual({ ok: true, tracks: [{ kind: "video", readyState: "live" }] });
+  expect(await ask(page, { video: true })).toEqual(live);
   expect(await ask(page, { audio: true })).toEqual(refused);
   expect(await ask(page, { video: true, audio: true })).toEqual(refused);
 });
@@ -155,7 +166,7 @@ test("with camera on the full page gets a video track and no audio track", async
 test("switching camera off stops the track it had", async () => {
   const board = await launch({ camera: true, microphone: false });
   const page = await openPage(board);
-  expect(await ask(page, { video: true })).toEqual({ ok: true, tracks: [{ kind: "video", readyState: "live" }] });
+  expect(await ask(page, { video: true })).toEqual(live);
   const { id, pid } = (await contentsOf(PAGE))!;
   expect(alive(pid)).toBe(true);
 
@@ -166,4 +177,51 @@ test("switching camera off stops the track it had", async () => {
   await expect.poll(() => alive(pid)).toBe(false);
   expect(await openOf(board, "media-probe")).toBe("no");
   expect(grantsFile()["media-probe"]).toMatchObject({ camera: false });
+});
+
+test("a camera page's origin is its own site, and its widget's and the page of a microapp that declares neither are opaque", async () => {
+  const board = await launch({ camera: false, microphone: false });
+  expect(await originOf(await widgetFrame(board))).toBe("null");
+  expect(await originOf(await openPage(board))).toBe("lobby-app://m-media-probe");
+  expect(await originOf(await openPage(board, "keeps-state", "outside"))).toBe("null");
+  // Another microapp that declares the camera gets a site of its own, not media-probe's.
+  expect(await originOf(await openPage(board, "full-manifest", "outside"))).toBe("lobby-app://m-full-manifest");
+});
+
+test("another microapp's page cannot read a camera page's localStorage or IndexedDB", async () => {
+  const board = await launch({ camera: false, microphone: false });
+  const page = await openPage(board);
+  expect(await page.evaluate(() => new Promise<string>((resolve, reject) => {
+    localStorage.setItem("probe", "kept");
+    const open = indexedDB.open("probe-db", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("notes");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const put = open.result.transaction("notes", "readwrite").objectStore("notes").put("kept", "note");
+      put.onsuccess = () => resolve(localStorage.getItem("probe")!);
+      put.onerror = () => reject(put.error);
+    };
+  }))).toBe("kept");
+
+  // A page with an origin of its own sees its own, empty storage.
+  const other = await openPage(board, "full-manifest", "outside");
+  expect(await other.evaluate(async () => ({
+    item: localStorage.getItem("probe"),
+    length: localStorage.length,
+    databases: (await indexedDB.databases()).map((d) => d.name),
+  }))).toEqual({ item: null, length: 0, databases: [] });
+
+  // An opaque page has no storage at all.
+  const opaque = await openPage(board, "keeps-state", "outside");
+  expect(await opaque.evaluate(() => {
+    try {
+      return String(localStorage.length);
+    } catch (e) {
+      return (e as Error).name;
+    }
+  })).toBe("SecurityError");
+
+  // The camera page's own storage is still there.
+  expect(await page.evaluate(async () => ({ item: localStorage.getItem("probe"), databases: (await indexedDB.databases()).map((d) => d.name) })))
+    .toEqual({ item: "kept", databases: ["probe-db"] });
 });
