@@ -510,7 +510,7 @@ export function handleFor<K extends Caller["kind"]>(kind: K, channel: string, ch
 
 **Prerequisite:** Task 11's mockup is approved.
 
-**Built with Task 11 on 2026-12-02 (commit 66705ef).** The product owner approved Home in the running app, not in a static mockup, so the board was built there. Where it differs from this task as written, the product owner's choices stand:
+**Built with Task 11 on 2026-12-02 (commit d51bbc8).** The product owner approved Home in the running app, not in a static mockup, so the board was built there. Where it differs from this task as written, the product owner's choices stand:
 - The grid is a fixed 5 columns of 152 px square cells; a wider window adds space around it and never reflows. Small is 1 cell, medium 2 side by side, large 2 by 2. The window opens at 1220 x 748, also its minimum.
 - The microapps view is the "Available apps" list beside the grid, with search. It lists only microapps with a page.
 - Arranging is by dragging the whole widget in edit mode: over another widget the two swap, over an empty cell it moves there. `grid.ts` exports `cellsFor`, `place`, `emptyCells`, `swapped`, `movedToCell`, `orderIndexAt`, `cellAt`, `targetAt`, `arranged`, `spread` and `movesBetween`, all unit-tested, in place of `columnsFor` and `indexAt`. `matches` is in `microapps-view.ts` with the search tests.
@@ -529,9 +529,11 @@ export function handleFor<K extends Caller["kind"]>(kind: K, channel: string, ch
   - `the apps list shows only microapps with a page and filters as the person types; Esc in the search box clears it and does not leave edit mode`.
   - `an app opened from the list gets a tab beside Home, and the tab is still there after the board page reloads`.
   - `after a widget's process is killed, the other widget still updates, and Reload brings the first one back with its feed`.
-  - `every control is reachable and operable from the keyboard`. Moving a widget from the keyboard is not built yet: the product owner decides how it looks (for example Move earlier and Move later in the widget's menu) before it is built and tested.
+  - `every control is reachable and operable from the keyboard`. Moving a widget from the keyboard is not part of this task: it is Task 25b.
 
-Two things are known and open: tab order follows the order widgets were added, not the grid (fixing it means moving frames, which reloads them), and moving a widget from the keyboard (above).
+One thing is known and open: tab order follows the order widgets were added, not the grid (fixing it means moving frames, which reloads them).
+
+**Done on 2026-12-02 (commit 7014f4b):** `board.spec.ts` holds the tests above. Moving a widget from the keyboard was split out into Task 25b by the product owner.
 
 **Carried from Task 24's security review (2026-12-01).** Three things about the navigation guard in `apps/lobby/src/main/host/frames.ts` hold today and must still hold when this task is done:
 
@@ -576,6 +578,24 @@ A widget wider than the window has columns is drawn at the window's width. `matc
 - [ ] **Step 4:** Build the board to the approved mockup. Every button and every drop calls `run`, and the page redraws only from `onBoard`. Reload replaces the widget's frame element. The main process forgets a frame when it leaves the board's page, so the new frame is recorded afresh.
 - [ ] **Step 5:** Run `pnpm --filter lobby test` and `e2e`. Expected: PASS.
 - [ ] **Step 6:** Commit with message `feat: the board, add, remove, move and the microapps view`.
+
+### Task 25b: Moving a widget from the keyboard
+
+Split out of Task 25 on 2026-12-02 by the product owner. Arranging Home works only by dragging, so a person who cannot drag cannot reorder it.
+
+**Prerequisite:** the product owner decides how it looks, for example Move earlier and Move later in the widget's menu, or arrow keys on a picked-up widget.
+
+**Files:**
+- Modify: `apps/lobby/src/renderer/board/board.ts`, `board.css`, `apps/lobby/test/e2e/board.spec.ts`
+
+**Interfaces:**
+- Consumes: `move_widget` from Task 23; `spread` and `movesBetween` from `grid.ts`.
+
+- [ ] **Step 1:** Write the failing end-to-end test in `board.spec.ts`: `a widget can be moved from the keyboard, and the order is the same after a restart`.
+- [ ] **Step 2:** Run it. Expected: FAIL.
+- [ ] **Step 3:** Build the way the product owner chose. Each move calls `run` with `move_widget`, and the page redraws only from `onBoard`. Focus stays on the moved widget's control after the redraw.
+- [ ] **Step 4:** Run `pnpm --filter lobby test` and `e2e`. Expected: PASS.
+- [ ] **Step 5:** Commit with message `feat: moving a widget from the keyboard (Task 25b)`.
 
 ### Task 26: Opening a microapp, inside and outside
 

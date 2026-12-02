@@ -676,6 +676,23 @@
       ]
     },
     {
+      "id": "T25b",
+      "task": "25b",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Split out of Task 25 on 2026-12-02 by the product owner. Prerequisite: the product owner decides how a keyboard move looks.",
+      "blockedBy": [
+        "T25"
+      ],
+      "doneWhen": [
+        "`board.spec.ts` passes: a widget can be moved from the keyboard, and the order is the same after a restart",
+        "Each move goes through `move_widget`, and the page redraws only from the main process's layout"
+      ]
+    },
+    {
       "id": "T26",
       "task": "26",
       "milestone": "s2",
