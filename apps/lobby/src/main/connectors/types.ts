@@ -4,12 +4,13 @@ import type { HarnessId } from "../../shared/types";
 export interface SessionRequest {
   cwd: string;                 // absolute; the one folder the session's tasks may work in
   mode: "read-only" | "acting";
+  title?: string;              // the glance row's title, from Lobby
 }
 export type TaskEvent =
   | { type: "text"; text: string }
   | { type: "tool"; id: string; name: string; status: "started" | "completed" | "failed" }
   | { type: "done"; outcome: "completed" | "cancelled" | "failed"; error?: string };
-export interface PermissionAsk { id: string; taskId: string; toolName: string; summary: string }
+export interface PermissionAsk { id: string; taskId: string; toolName: string; summary: string; startedBy?: string } // a microapp's name; absent: the person
 export interface TaskHandlers {
   onEvent(e: TaskEvent): void;
   onPermission(ask: PermissionAsk): Promise<{ allow: boolean }>;

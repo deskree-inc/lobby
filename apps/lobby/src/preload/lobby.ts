@@ -3,7 +3,7 @@
 // checks the sending frame of every call. A sandboxed preload cannot import src/shared/ipc.ts, so the channel
 // names are repeated here as literals. The shared/library import is type-only, so the build erases it.
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { JsonValue, LobbyLibrary, SessionsFeed } from "../shared/library";
+import type { JsonValue, LobbyLibrary, MicroappTaskEvent, SessionsFeed } from "../shared/library";
 
 const NOT_JSON = "The value is not JSON.";
 
@@ -25,6 +25,51 @@ async function stateCall<T>(channel: string, ...args: unknown[]): Promise<T> {
   const result = await ipcRenderer.invoke(channel, ...args) as { ok: true; value: T } | { ok: false; reason: string };
   if (!result.ok) throw new Error(result.reason);
   return result.value;
+}
+
+type AgentResult = { ok: true; taskId: string } | { ok: false; reason: string };
+type AgentMessage = { taskId: string; event: MicroappTaskEvent };
+
+// Each task's events go to the onEvent of the run that started it, until its done. Every frame of the microapp
+// gets them, so an id not known yet is held only while a run of this frame waits for its own id.
+const agentRuns = new Map<string, (e: MicroappTaskEvent) => void>();
+let agentStarting = 0;
+let agentEarly: AgentMessage[] = [];
+let agentListening = false;
+
+function agentDeliver({ taskId, event }: AgentMessage): void {
+  const onEvent = agentRuns.get(taskId);
+  if (onEvent === undefined) return;
+  if (event.type === "done") agentRuns.delete(taskId);
+  try {
+    onEvent(event);
+  } catch {
+    // The page's own error never stops the events of its other tasks.
+  }
+}
+
+async function agentRun(req: unknown, onEvent: (e: MicroappTaskEvent) => void): Promise<AgentResult> {
+  if (!agentListening) {
+    agentListening = true;
+    ipcRenderer.on("lobby:agent-event", (_event: IpcRendererEvent, message: AgentMessage) => {
+      if (agentRuns.has(message.taskId)) agentDeliver(message);
+      else if (agentStarting > 0) agentEarly.push(message);
+    });
+  }
+  agentStarting += 1;
+  try {
+    const result = await ipcRenderer.invoke("lobby:agent-run", req) as AgentResult;
+    if (result.ok) {
+      agentRuns.set(result.taskId, onEvent);
+      const held = agentEarly.filter((m) => m.taskId === result.taskId);
+      agentEarly = agentEarly.filter((m) => m.taskId !== result.taskId);
+      for (const message of held) agentDeliver(message);
+    }
+    return result;
+  } finally {
+    agentStarting -= 1;
+    if (agentStarting === 0) agentEarly = [];
+  }
 }
 
 const onBoard = window.top === window && location.href.startsWith("lobby-app://board/");
@@ -76,6 +121,10 @@ if (onBoard) {
         : Promise.reject(new Error(NOT_JSON)),
       remove: (key: unknown) => stateCall<null>("lobby:state-remove", key).then(() => undefined),
       keys: () => stateCall<string[]>("lobby:state-keys"),
+    },
+    agent: {
+      run: agentRun,
+      cancel: (taskId: unknown) => ipcRenderer.invoke("lobby:agent-cancel", taskId).then(() => undefined),
     },
   } satisfies LobbyLibrary);
 }

@@ -34,6 +34,14 @@ interface SessionsFeed {
         state: HookState;
     }[];
 }
+/** What a microapp hears of an agent task it started: its text, then its end. Never a permission ask. */
+type MicroappTaskEvent = {
+    type: "text";
+    text: string;
+} | {
+    type: "done";
+    outcome: "completed" | "failed" | "cancelled";
+};
 /** window.lobby in a microapp's frame. */
 interface LobbyLibrary {
     sessions: {
@@ -57,6 +65,23 @@ interface LobbyLibrary {
     };
     /** Opens Lobby's settings view. */
     openSettings(): Promise<void>;
+    /** One-turn tasks on the person's agent, in this microapp's own folder. Each task uses the person's plan. */
+    agent: {
+        /** Starts a task: read-only unless mode is "acting", and data only in a read-only one. Resolves with the task's id, or with the reason it was refused; onEvent gets its text and then its end. */
+        run(req: {
+            prompt: string;
+            data?: string;
+            mode?: "read-only" | "acting";
+        }, onEvent: (e: MicroappTaskEvent) => void): Promise<{
+            ok: true;
+            taskId: string;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+        /** Cancels a running task this microapp started; any other id does nothing. */
+        cancel(taskId: string): Promise<void>;
+    };
 }
 
 interface Window {

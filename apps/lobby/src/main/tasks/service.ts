@@ -10,12 +10,12 @@ import type { PermissionBroker } from "../permissions/broker";
 
 export interface TaskService {
   harnesses(): Promise<{ id: HarnessId; installed: boolean; version?: string; reason?: string }[]>;
-  openSession(harness: HarnessId, req: SessionRequest): Promise<string>;      // the session's id
+  openSession(harness: HarnessId, req: SessionRequest, opts?: { startedBy?: string }): Promise<string>; // the session's id
   prompt(session: string, text: string): Promise<string>;                    // the task id of the new turn
   onTaskEvent(cb: (taskId: string, e: TaskEvent) => void): () => void;
   cancelTask(taskId: string): Promise<void>;
   closeSession(session: string): Promise<void>;
-  onPermissions(cb: (pending: PermissionAsk[]) => void): () => void;
+  onPermissions(cb: (pending: PermissionAsk[]) => void): () => void;       // each ask of a session opened with startedBy carries it
   answerPermission(id: string, allow: boolean): void;
   close(): Promise<void>;                                                     // closes every session, denies everything pending
 }
@@ -33,6 +33,8 @@ type Session = {
   conn: ConnectorSession;
   harness: HarnessId;
   cwd: string;
+  title?: string;                                 // written on every store event
+  startedBy?: string;                             // stamped on every ask reported
   key: string;                                    // the store row's session id: the harness's, once known
   task?: { id: string; handle: TaskHandle };      // the running turn
   busy: boolean;                                  // from prompt until that turn's done
@@ -48,7 +50,8 @@ export function createTaskService(deps: { connectors: HarnessConnector[]; broker
   const listeners = new Set<(taskId: string, e: TaskEvent) => void>();
 
   function apply(s: Session, key: string, change: Change): void {
-    store.applyFromLobby({ ...change, harness: s.harness, sessionId: key, cwd: s.cwd, at: now() });
+    const title = s.title === undefined ? {} : { title: s.title };
+    store.applyFromLobby({ ...change, harness: s.harness, sessionId: key, cwd: s.cwd, ...title, at: now() });
   }
 
   // Only the Claude Code connector's toolName is a tool's name; any other may be a title holding a command.
@@ -120,13 +123,15 @@ export function createTaskService(deps: { connectors: HarnessConnector[]; broker
       return Promise.all(connectors.map(async (c) => ({ id: c.id, ...(await c.available()) })));
     },
 
-    async openSession(harness, req) {
+    async openSession(harness, req, opts) {
       const connector = connectors.find((c) => c.id === harness);
       if (!connector) throw new Error(NO_CONNECTOR);
       const conn = connector.openSession(req);
       const s: Session = {
         conn, harness, cwd: req.cwd, key: conn.sessionId ?? conn.id, busy: false, asks: new Set(), closing: false, ended: false,
       };
+      if (req.title !== undefined) s.title = req.title;
+      if (opts?.startedBy !== undefined) s.startedBy = opts.startedBy;
       sessions.set(conn.id, s);
       write(s, { kind: "started" });
       return conn.id;
@@ -175,8 +180,12 @@ export function createTaskService(deps: { connectors: HarnessConnector[]; broker
 
     closeSession,
 
+    // The broker keeps only an ask's four fields, so startedBy is added here, from the session the ask is of.
     onPermissions(cb) {
-      return broker.onChange(cb);
+      return broker.onChange((pending) => cb(pending.map((ask) => {
+        const startedBy = [...sessions.values()].find((s) => s.asks.has(ask.id))?.startedBy;
+        return startedBy === undefined ? ask : { ...ask, startedBy };
+      })));
     },
 
     answerPermission(id, allow) {

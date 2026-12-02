@@ -1,0 +1,8 @@
+{
+  "id": "agent-probe",
+  "name": "Agent probe",
+  "version": "1.0.0",
+  "description": "A fixture that starts a read-only agent task and shows what comes back.",
+  "widget": { "file": "widget.html", "sizes": ["small"] },
+  "permissions": ["agent-read"]
+}
