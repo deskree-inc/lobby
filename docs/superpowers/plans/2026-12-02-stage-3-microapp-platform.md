@@ -455,6 +455,8 @@ export function loadGrants(dir: string, registry: MicroappRegistry, opts?: { fir
 
 ### Task 40: Installed microapps: shipped and imported
 
+**From the security review of Task 39 (2026-12-02).** Today the registry holds only the shipped folder, so `firstSightGrant` is always true. This task's tests show an imported microapp gets `firstSightGrant` false. A changed `folders` entry in an updated manifest (reordered, or made writable) is held off until it is approved again, because `folder:<n>` is keyed by its place in the list. The first-sight exclusion is a deny-list (`NEVER_AT_FIRST_SIGHT`), so a permission added later would be granted at first sight by default; when a permission name is added, turn it into an allow-list of what first sight may grant.
+
 **Files:**
 - Create: `apps/lobby/src/main/microapps/installed.ts`, `installed.test.ts`, `apps/lobby/test/fixtures/microapps/collides-glance/`
 - Modify: `apps/lobby/src/main/index.ts`, `docs/security/threat-model.md`
@@ -489,6 +491,8 @@ export function reloadBoardOnChange(installed: InstalledMicroapps, board: { relo
 - [ ] **Step 4:** Commit with message `feat: shipped and imported microapps behind one registry`.
 
 ### Task 41: Importing from a folder, updating and removing
+
+**From the security review of Task 39 (2026-12-02).** `grants.forget(id)` brings first sight back for a shipped microapp that is still installed. This task calls `forget` only when a microapp is removed, never on an update, and never for a shipped one (decision 20), with a test for each; and a later import that reuses a removed id starts from nothing because `forget` ran.
 
 **From the security review of Task 26b (2026-12-02).** A microapp opened outside Lobby has a window of its own, which can sit over Lobby's window, and its title is the name its author wrote. It gets no settings calls, but it could look like Lobby's own settings. The import review refuses, or asks about, a name that is Lobby's or that starts with it, with a test. This task adds the threat-model row for it, naming that test.
 
