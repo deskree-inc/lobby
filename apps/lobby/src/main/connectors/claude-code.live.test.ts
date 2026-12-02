@@ -4,11 +4,11 @@
 // writes each request and its reply to <folder>/NN.json, with the address's token replaced by <token>.
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer, request, type IncomingHttpHeaders } from "node:http";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Commands } from "../commands";
 import { startConnectorServer } from "../connector/server";
@@ -148,6 +148,35 @@ function freePort(): Promise<number> {
   });
 }
 
+// Sets CLAUDE_CONFIG_DIR and HOME to new, empty temp folders for one test, so the person's own configuration and
+// login are never used, and gives back what puts them as they were. It throws, before anything is started, unless
+// both are set to folders inside the system's temp folder that hold nothing.
+async function tempClaudeConfig(): Promise<() => Promise<void>> {
+  const root = await mkdtemp(join(tmpdir(), "lobby-live-config-"));
+  const config = join(root, "config");
+  const home = join(root, "home");
+  await mkdir(config);
+  await mkdir(home);
+  const saved = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, HOME: process.env.HOME };
+  const restore = async () => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(root, { recursive: true, force: true });
+  };
+  process.env.CLAUDE_CONFIG_DIR = config;
+  process.env.HOME = home;
+  const temp = (await realpath(tmpdir())) + sep;
+  for (const folder of [process.env.CLAUDE_CONFIG_DIR, process.env.HOME]) {
+    if (!(await realpath(folder)).startsWith(temp) || (await readdir(folder)).length > 0) {
+      await restore();
+      throw new Error("CLAUDE_CONFIG_DIR or HOME is not a new, empty folder inside the system's temp folder");
+    }
+  }
+  return restore;
+}
+
 describe.skipIf(!live || recordTo !== undefined)("Claude Code, live", () => {
   it("a read-only session in a temp folder answers two prompts, each ending done completed", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "lobby-live-"));
@@ -165,32 +194,38 @@ describe.skipIf(!live || recordTo !== undefined)("Claude Code, live", () => {
     }
   }, 300_000);
 
+  // Run in a temp configuration of its own, so the program is signed in only if the person signed it in there.
   it("the task lists Lobby's tools and add_widget runs after Allow", async () => {
-    const cwd = await mkdtemp(join(tmpdir(), "lobby-live-"));
-    const endpoint = await startPermissionEndpoint(new PermissionBroker());
-    const ran: string[] = [];
-    const commands: Commands = {
-      run: async (name) => { ran.push(name); return { ok: true, value: { widgets: [{ id: "weather", size: "medium" }] } }; },
-      onBoardChange: () => () => {},
-    };
-    const server = await startConnectorServer({ commands, port: await freePort(), token: randomBytes(32).toString("hex") });
-    const scope = server.scopeFor({ board: true, microapps: [] });
-    const asked: string[] = [];
-    const session = claudeCodeConnector({ endpoint, model: () => "sonnet" }).openSession({ cwd, mode: "read-only", lobbyTools: { url: scope.url } });
+    const restoreConfig = await tempClaudeConfig();
     try {
-      const events = await turn(session, 'Call the add_widget tool of the lobby MCP server once, with id "weather". Do nothing else.', async (ask) => {
-        asked.push(ask.toolName);
-        return { allow: ask.toolName === "mcp__lobby__add_widget" };
-      });
-      expect(events).toContainEqual(expect.objectContaining({ type: "tool", name: "mcp__lobby__add_widget", status: "completed" }));
-      expect(asked).toContain("mcp__lobby__add_widget");
-      expect(ran).toContain("add_widget");
+      const cwd = await mkdtemp(join(tmpdir(), "lobby-live-"));
+      const endpoint = await startPermissionEndpoint(new PermissionBroker());
+      const ran: string[] = [];
+      const commands: Commands = {
+        run: async (name) => { ran.push(name); return { ok: true, value: { widgets: [{ id: "weather", size: "medium" }] } }; },
+        onBoardChange: () => () => {},
+      };
+      const server = await startConnectorServer({ commands, port: await freePort(), token: randomBytes(32).toString("hex") });
+      const scope = server.scopeFor({ board: true, microapps: [] });
+      const asked: string[] = [];
+      const session = claudeCodeConnector({ endpoint, model: () => "sonnet" }).openSession({ cwd, mode: "read-only", lobbyTools: { url: scope.url } });
+      try {
+        const events = await turn(session, 'Call the add_widget tool of the lobby MCP server once, with id "weather". Do nothing else.', async (ask) => {
+          asked.push(ask.toolName);
+          return { allow: ask.toolName === "mcp__lobby__add_widget" };
+        });
+        expect(events).toContainEqual(expect.objectContaining({ type: "tool", name: "mcp__lobby__add_widget", status: "completed" }));
+        expect(asked).toContain("mcp__lobby__add_widget");
+        expect(ran).toContain("add_widget");
+      } finally {
+        await session.close();
+        scope.close();
+        await server.close();
+        await endpoint.close();
+        await rm(cwd, { recursive: true, force: true });
+      }
     } finally {
-      await session.close();
-      scope.close();
-      await server.close();
-      await endpoint.close();
-      await rm(cwd, { recursive: true, force: true });
+      await restoreConfig();
     }
   }, 300_000);
 
