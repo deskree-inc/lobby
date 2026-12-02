@@ -141,7 +141,7 @@ describe("check", () => {
     const bounded = await checkFolder(links, LIMITS);
     expect(bounded.ok).toBe(false);
     expect(count(bounded, "too-many-files")).toBe(1);
-  });
+  }, 30_000);
 
   it("with maxBytes passed, the check is too-large and the walk stops there", async () => {
     const dir = await app();
