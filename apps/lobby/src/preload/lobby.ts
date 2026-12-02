@@ -30,6 +30,7 @@ if (onBoard) {
     surfaceMenu(): void {
       ipcRenderer.invoke("board:surface-menu").catch(() => undefined);
     },
+    usage: () => ipcRenderer.invoke("board:usage"),
   });
 } else {
   contextBridge.exposeInMainWorld("lobby", {
