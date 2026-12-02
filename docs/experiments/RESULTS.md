@@ -56,3 +56,22 @@ Findings that are not in that table but change the build:
 2. **Commands in acting tasks:** keep `--restricted` and give the tools back with `--tools`. Checked the same day with `claude` 2.1.333: under `--restricted`, `--tools "Bash,Read,Edit,Write,Glob,Grep"` lists exactly those six tools, `Bash` included, and the person's allow rules stay ignored, so a command still goes through the permission check (with no approval tool, `echo hi > out.txt` was denied and nothing was written). Lobby's launch flags are therefore `--restricted --tools Bash,Read,Edit,Write,Glob,Grep`.
 3. **The model:** Lobby passes `--model` from its own setting, which defaults to a cheaper model and can be changed in Lobby's settings.
 4. **The approval wait:** asked to add `PreToolUse`, but a check the same day showed `PreToolUse` fires *before* `PermissionRequest` for the same tool, so it cannot mark the moment of approval. No hook does. For sessions started outside Lobby the gap stays: a session shows as waiting until the approved tool ends. Tasks Lobby launches do not have the gap, because Lobby answers the approval itself.
+
+## Task 50: a second guard for outside addresses
+
+Result: PASS
+
+**Question:** for a request from a microapp's page, does `session.webRequest.onBeforeRequest` give a `frame` that Lobby can name by its place and token, as recorded at its first commit, without reading any address? If so, a domain switched off can be refused at the next request instead of the page's next load (the stage 3 plan's contradiction 5).
+
+**What was seen**, on Electron 45.5.0, run on 2026-12-02 with `apps/lobby/node_modules/.bin/electron experiments/task-50-request-guard/probe.cjs` from the repository root:
+
+| Page | What `details.frame` held for its `fetch` | Named? |
+|---|---|---|
+| A widget: a `sandbox="allow-scripts"` frame on its own `lobby-app` site, in a board page | A `WebFrameMain` whose `frameTreeNodeId` and `frameToken` equal those recorded from `did-frame-navigate` at the frame's first commit. `resourceType` was `xhr` | Yes |
+| A full page: the main frame of a `WebContentsView`, its policy ending in `sandbox allow-scripts`, as `surfaces.ts` makes it | A `WebFrameMain` whose `frameTreeNodeId` and `frameToken` equal those recorded at its first commit | Yes |
+
+The callback fired once for each fetch, and the probe told "never fired" apart from "frame missing or null"; neither happened. The probe's own policy listed the made-up target `probe.example.com` under `connect-src`, since a request the policy refuses never reaches `onBeforeRequest`, and the probe cancelled every request to it inside the callback, so nothing left the machine.
+
+**Which branch applies:** the guard. `apps/lobby/src/main/host/network-guard.ts`, registered once on the default session, cancels a request from a named microapp to an `http`, `https`, `ws` or `wss` address unless it is `https` or `wss` to a domain the microapp holds at that moment. A domain switched off is refused at the next request, without a reload.
+
+**What this does not show:** only a `fetch` from a widget frame and from a full page's main frame was probed. A request from a nested frame inside a widget, or from a worker, is not named by the guard and passes it; the page's policy, fixed when the page loaded, still holds such a request.
