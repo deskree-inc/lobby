@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import type { Commands } from "../commands";
 import type { AgentGate } from "./agent-gate";
 import { checkFolder, type CheckFinding, type CheckReport } from "./check";
+import { checkGitUrl } from "./git";
 import type { Grants } from "./grants";
 import { copyIn, InstallError, type InstalledMicroapps, type Source } from "./installed";
 import { permissionsOf, type Microapp, type PermissionKey } from "./manifest";
@@ -26,6 +27,7 @@ export interface Staged {
 export interface Importer {
   stageFolder(path: string, source?: Source): Promise<Staged>;   // source defaults to { kind: "folder", path }
   stageUpdate(id: string): Promise<Staged>;                      // from the recorded source
+  stageGit(url: string, subfolder?: string): Promise<Staged>;    // fetched with deps.fetchGit once the address is checked
   approve(token: string, on: PermissionKey[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
   discard(token: string): Promise<void>;
   remove(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
@@ -44,6 +46,9 @@ const NAME_LOBBY = "A microapp's name cannot be Lobby or start with Lobby.";
 const ALREADY = "A microapp with this id is already installed";
 const NO_UPDATE = "There is no imported microapp with that id to update.";
 const NO_GIT = "This microapp came from a git address, which this version cannot fetch.";
+const NO_GIT_FETCH = "This version of Lobby cannot fetch a microapp from a git address.";
+const NOT_FETCHED = "The microapp could not be fetched from that git address.";
+const SUBFOLDER = "A subfolder must be a relative path of plain folder names inside the repository.";
 const DRAFT = "A draft is updated from its draft folder.";
 const OTHER_ID = "The folder now holds a microapp with another id.";
 const NO_REVIEW = "There is no open review with that token.";
@@ -261,6 +266,28 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
     return failed ? { ok: false, reason: NOT_FORGOTTEN } : { ok: true };
   }
 
+  function refusedReview(source: Source, refusal: string): Staged {
+    return open({ token: randomBytes(32).toString("hex"), id: "", name: "", version: "", description: "", source, heading: "",
+      asks: [], findings: [], refusal });
+  }
+
+  // Fetches and stages the fetched folder, then removes it, whether the review opened or was refused.
+  async function fetchAndStage(fetchGit: NonNullable<typeof deps.fetchGit>, url: string, subfolder: string | undefined,
+    failure: string, refused: (refusal: string) => Staged, updates?: string): Promise<Staged> {
+    let fetched: { dir: string; source: Source };
+    try {
+      fetched = await fetchGit(url, subfolder);
+    } catch {
+      return refused(failure);
+    }
+    try {
+      // The fetched folder is Lobby's own, so only the "holds it" half of the own-folder rule applies.
+      return await stage(fetched.dir, fetched.source, updates === undefined ? { inside: false } : { updates, inside: false });
+    } finally {
+      await rm(fetched.dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
   // approve and remove run one at a time, in the order they were called.
   function queued<T>(run: () => Promise<T>): Promise<T> {
     const result = queue.then(run);
@@ -276,20 +303,26 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
 
     async stageUpdate(id) {
       const source = installed.get(id) !== undefined && isImported(id) ? installed.sourceOf(id) : undefined;
-      const refused = (refusal: string): Staged => open({ token: randomBytes(32).toString("hex"), id: "", name: "", version: "",
-        description: "", source: source ?? { kind: "folder", path: "" }, heading: "", asks: [], findings: [], refusal });
+      const refused = (refusal: string): Staged => refusedReview(source ?? { kind: "folder", path: "" }, refusal);
       if (source === undefined || source.kind === "shipped") return refused(NO_UPDATE);
       if (source.kind === "draft") return refused(DRAFT);
       if (source.kind === "folder") return stage(source.path, source, { updates: id, inside: true });
       if (deps.fetchGit === undefined) return refused(NO_GIT);
-      let fetched: { dir: string; source: Source };
-      try {
-        fetched = await deps.fetchGit(source.url, source.subfolder);
-      } catch {
-        return refused(NOT_COPIED);
-      }
-      // The fetched folder is Lobby's own, so only the "holds it" half of the own-folder rule applies.
-      return stage(fetched.dir, fetched.source, { updates: id, inside: false });
+      // installed.json is a file on disk, so what it recorded is checked again before git starts.
+      const checked = checkGitUrl(source.url);
+      if (!checked.ok) return refused(checked.reason);
+      if (source.subfolder !== undefined && !plainSubfolder(source.subfolder)) return refused(SUBFOLDER);
+      return fetchAndStage(deps.fetchGit, checked.url.href, source.subfolder, NOT_COPIED, refused, id);
+    },
+
+    async stageGit(url, subfolder) {
+      // A refused review never holds the address it refused.
+      const refused = (refusal: string): Staged => refusedReview({ kind: "git", url: "", commit: "" }, refusal);
+      const checked = checkGitUrl(url);
+      if (!checked.ok) return refused(checked.reason);
+      if (subfolder !== undefined && !plainSubfolder(subfolder)) return refused(SUBFOLDER);
+      if (deps.fetchGit === undefined) return refused(NO_GIT_FETCH);
+      return fetchAndStage(deps.fetchGit, checked.url.href, subfolder, NOT_FETCHED, refused);
     },
 
     approve(token, on) {
@@ -341,6 +374,13 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       return removingIds.has(id);
     },
   };
+}
+
+// A relative POSIX path of plain folder names: not empty, no `.` or `..`, no leading `/`, no backslash, no NUL. The same
+// rule as fetchFromGit's in git.ts, checked here before git starts.
+function plainSubfolder(path: string): boolean {
+  return typeof path === "string" && path !== "" && !path.includes("\\") && !path.includes("\0")
+    && path.split("/").every((name) => name !== "" && name !== "." && name !== "..");
 }
 
 // The keys of the new manifest the old one did not declare, and each folder:<n> whose purpose or write differs

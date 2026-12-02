@@ -1,0 +1,230 @@
+// Importing a microapp from a public git address (Task 42). The address is checked by hand, and git is the
+// system's own program, started with execFile and never through a command interpreter.
+//
+// Every option below was read from the installed git's own help pages, printed with `MANPAGER=cat git help <page>`,
+// of `git version 2.50.1 (Apple Git-155)`, and tried against that git:
+//   one commit, no tags     `clone --depth 1 --no-tags` (git help clone: --depth "Implies --single-branch"; --no-tags).
+//   no submodules           no `--recurse-submodules` (git help clone: submodules are cloned only when it is given),
+//                           and `submodule.recurse` does not reach clone (git help config: "clone and ls-files are not
+//                           supported"); no settings file that could set either is read (below).
+//   https only              GIT_ALLOW_PROTOCOL=https (git help git: as if protocol.allow is never and each listed
+//                           protocol always, "overriding any existing configuration"). The other way, -c protocol.allow
+//                           and -c protocol.https.allow (git help config), is not used: the variable overrides both.
+//   no hook                 -c core.hooksPath=/dev/null (git help config: "disable all hooks entirely").
+//   links as plain files    -c core.symlinks=false (git help config: "checked out as small plain files that contain
+//                           the link text").
+//   no filter               --attr-source=<the empty tree> (git help git: "Read gitattributes from <tree-ish> instead
+//                           of the worktree"), so no file is given a filter, a large-file one included. The empty
+//                           tree's name is what `git hash-object -t tree /dev/null` prints. A SHA-256 repository's
+//                           empty tree has another name, and git then stops with "bad --attr-source" (tried), so such
+//                           a repository is not cloned. `attr.tree` (git help config) is not used: tried, a name that
+//                           does not resolve is ignored and the repository's .gitattributes is read. No settings file
+//                           that could define a filter is read either (below).
+//   no system or personal settings   GIT_CONFIG_NOSYSTEM=1 and GIT_CONFIG_GLOBAL=/dev/null (git help git).
+//                           GIT_CONFIG_SYSTEM=/dev/null is not used: tried, this git still read the settings file its
+//                           Xcode copy ships, which sets credential.helper; with GIT_CONFIG_NOSYSTEM=1 it did not.
+//   no prompt, no saved password   GIT_TERMINAL_PROMPT=0 (git help git: "will not prompt on the terminal") and
+//                           -c credential.interactive=false (git help config: "To avoid the possibility of user
+//                           interactivity"); no credential.helper is set, since no settings file is read.
+//   time limit              execFile's `timeout`, with `killSignal: "SIGKILL"`.
+//   a public host only      before git starts, the host is looked up (`dns.lookup(host, { all: true })` unless a
+//                           lookup is handed in) and the clone is refused unless every address it gives is global
+//                           unicast (`isGlobalUnicast`, the network guard's rule); then -c http.curloptResolve=
+//                           <host>:443:<address> (git help config: "used first by libcurl"), an IPv6 address in
+//                           brackets, pins git to the address checked, so a second lookup cannot answer otherwise;
+//                           and -c http.followRedirects=false (git help config: "treat all redirects as errors"), so
+//                           no redirect reaches a host nobody checked. Behind a proxy the proxy's own answer is not seen.
+//                           git is handed `https://<host><path>` rebuilt from the parsed address, never the text it
+//                           was given, and the clone is refused before git starts when that text names its host
+//                           otherwise (a percent-escape, a non-ASCII letter, a capital) or holds user info, a port
+//                           other than 443, a query or a fragment, so git and the URL parser cannot read two hosts.
+//   no file of the person's home   HOME and XDG_CONFIG_HOME are a new empty folder (mode 0700) made beside the clone
+//                           for each clone and removed after it, and NETRC is dropped: tried, git's https transport
+//                           otherwise reads ~/.netrc and sends its login to a host that answers 401. The personal
+//                           attributes file is not read either.
+// Every GIT_ variable of the environment handed in is dropped first, so none (a template folder, settings passed in
+// the environment, an ssh command, an askpass program) loosens a rule, and so are SSH_ASKPASS and SSH_ASKPASS_REQUIRE,
+// which name a password program git runs without credential.interactive=false (tried); and a -c setting outranks a
+// setting passed in the environment (git help config, GIT_CONFIG_COUNT: "overridden by any explicit options passed via
+// git -c").
+import { execFile } from "node:child_process";
+import { lookup } from "node:dns/promises";
+import { lstat, mkdtemp, rename, rm } from "node:fs/promises";
+import { isIP } from "node:net";
+import { dirname, join } from "node:path";
+import { isGlobalUnicast } from "../host/network-guard";
+import type { Source } from "./installed";
+import { isAllowedDomain } from "./manifest";
+
+export interface GitRunner { clone(url: string, dir: string): Promise<{ commit: string }> }
+
+// Every sentence is fixed words: none holds the address, a path or git's output.
+const NOT_ADDRESS = "A git address must start with https:// and name a repository.";
+const HYPHEN = "A git address cannot start with a hyphen.";
+const BLANK = "A git address cannot hold a space, a line break or a control character.";
+const SIGNED_IN = "A git address cannot hold a user name or a password.";
+const PORT = "A git address cannot name a port.";
+const HOST = "A git address must name a public host, not an IP address or a local name.";
+const NOT_CLONED = "The repository could not be cloned.";
+const TOO_LONG = "The repository took too long to clone.";
+const NO_COMMIT = "The cloned commit could not be read.";
+const SUBFOLDER = "A subfolder must be a relative path of plain folder names inside the repository.";
+const NO_MANIFEST = "There is no lobby.json in that folder of the repository.";
+
+// From `git hash-object -t tree /dev/null`: the empty tree of a SHA-1 repository.
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+const SETTINGS = [`--attr-source=${EMPTY_TREE}`, "-c", "core.hooksPath=/dev/null", "-c", "core.symlinks=false",
+  "-c", "credential.interactive=false", "-c", "http.followRedirects=false"];
+const ENV = { GIT_ALLOW_PROTOCOL: "https", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0" };
+const DROPPED = ["NETRC", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE"];
+const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+// Thrown with one of the sentences above, so a caller can tell them from any other error.
+class GitError extends Error {}
+
+export function checkGitUrl(url: string): { ok: true; url: URL } | { ok: false; reason: string } {
+  if (typeof url !== "string") return { ok: false, reason: NOT_ADDRESS };
+  if (url.startsWith("-")) return { ok: false, reason: HYPHEN };
+  // The URL parser drops these, so git would be handed other text than the text checked.
+  if (/[\s\p{Cc}]/u.test(url)) return { ok: false, reason: BLANK };
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { ok: false, reason: NOT_ADDRESS };
+  }
+  if (parsed.protocol !== "https:" || parsed.pathname === "/" || parsed.pathname === "") return { ok: false, reason: NOT_ADDRESS };
+  // systemGit hands git only the host and the path, so an address with more is refused here rather than cut short.
+  if (url.includes("?") || url.includes("#")) return { ok: false, reason: NOT_ADDRESS };
+  if (parsed.username !== "" || parsed.password !== "") return { ok: false, reason: SIGNED_IN };
+  // The parser leaves the port empty for 443, the https default.
+  if (parsed.port !== "") return { ok: false, reason: PORT };
+  if (!isAllowedDomain(parsed.hostname)) return { ok: false, reason: HOST };
+  return { ok: true, url: parsed };
+}
+
+export function systemGit(opts: { program: string; timeoutMs: number; env: NodeJS.ProcessEnv;
+  lookup?: (host: string) => Promise<string[]> }): GitRunner {
+  const addressesOf = opts.lookup ?? (async (host: string) => (await lookup(host, { all: true })).map((a) => a.address));
+  const env: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(opts.env)) {
+    if (!name.startsWith("GIT_") && !DROPPED.includes(name)) env[name] = value;
+  }
+  Object.assign(env, ENV);
+
+  // Resolves with git's output when it exits 0. At the time limit execFile kills git and closes its output, so a
+  // helper git started that holds the output open does not keep the run from settling.
+  function run(args: string[], home: string, failure: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+      let child: ReturnType<typeof execFile>;
+      try {
+        child = execFile(opts.program, args, { env: { ...env, HOME: home, XDG_CONFIG_HOME: home }, timeout: opts.timeoutMs, killSignal: "SIGKILL" }, (error, stdout) => {
+          if (error === null) resolve(String(stdout));
+          else reject(new GitError(child.killed ? TOO_LONG : failure));
+        });
+      } catch {
+        // Thrown at once for an argument holding a NUL, with the argument in its message.
+        reject(new GitError(failure));
+      }
+    });
+  }
+
+  // For an https address, the address rebuilt from its checked parts and -c http.curloptResolve pinning its host to
+  // an address checked to be global unicast. Any other address is refused by git's transport rule, so it is handed on
+  // as it is; text the URL parser cannot read is refused here.
+  async function prepare(url: string): Promise<{ url: string; pin: string[] }> {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw new GitError(NOT_ADDRESS);
+    }
+    if (parsed.protocol !== "https:") return { url, pin: [] };
+    // The host as written, up to the path, with a :443 the parser leaves out allowed.
+    const written = /^https:\/\/([^/?#\\]*)/.exec(url)?.[1];
+    const host = written?.endsWith(":443") ? written.slice(0, -":443".length) : written;
+    if (host !== parsed.hostname || parsed.username !== "" || parsed.password !== "" || parsed.port !== ""
+      || parsed.search !== "" || parsed.hash !== "" || url.includes("?") || url.includes("#")) {
+      throw new GitError(NOT_ADDRESS);
+    }
+    let addresses: string[];
+    try {
+      addresses = await addressesOf(parsed.hostname);
+    } catch {
+      throw new GitError(HOST);
+    }
+    if (addresses.length === 0 || !addresses.every(isGlobalUnicast)) throw new GitError(HOST);
+    const address = isIP(addresses[0]!) === 6 ? `[${addresses[0]}]` : addresses[0]!;
+    return { url: `https://${parsed.hostname}${parsed.pathname}`, pin: ["-c", `http.curloptResolve=${parsed.hostname}:443:${address}`] };
+  }
+
+  return {
+    async clone(url, dir) {
+      const checked = await prepare(url);
+      // Beside the clone, so a home a crash leaves behind is swept with the clone's folder.
+      let home: string;
+      try {
+        home = await mkdtemp(join(dirname(dir), "home-"));
+      } catch {
+        throw new GitError(NOT_CLONED);
+      }
+      try {
+        await run([...SETTINGS, ...checked.pin, "clone", "--depth", "1", "--no-tags", "--", checked.url, dir], home, NOT_CLONED);
+        const out = await run([...SETTINGS, `--git-dir=${join(dir, ".git")}`, "rev-parse", "--verify", "HEAD"], home, NO_COMMIT);
+        const commit = out.endsWith("\n") ? out.slice(0, -1) : out;
+        if (!COMMIT.test(commit)) throw new GitError(NO_COMMIT);
+        return { commit };
+      } finally {
+        await rm(home, { recursive: true, force: true }).catch(() => undefined);
+      }
+    },
+  };
+}
+
+// The clone is made in a folder of its own inside tempDir. What comes back is a folder directly inside tempDir
+// holding only the microapp: the clone itself, or the subfolder moved out of it with the rest removed. On any
+// failure nothing it made is left in tempDir. It does not check the address: its callers do.
+export async function fetchFromGit(git: GitRunner, url: string, subfolder: string | undefined, tempDir: string): Promise<{ dir: string; source: Source }> {
+  if (subfolder !== undefined && !plainSubfolder(subfolder)) throw new GitError(SUBFOLDER);
+  let clone: string | undefined;
+  let moved: string | undefined;
+  try {
+    clone = await mkdtemp(join(tempDir, "git-"));
+    const { commit } = await git.clone(url, clone);
+    let dir = clone;
+    if (subfolder !== undefined) {
+      // Each step a real folder, never a link.
+      for (const name of subfolder.split("/")) {
+        dir = join(dir, name);
+        if (!(await isKind(dir, "folder"))) throw new GitError(NO_MANIFEST);
+      }
+    }
+    if (!(await isKind(join(dir, "lobby.json"), "file"))) throw new GitError(NO_MANIFEST);
+    if (subfolder !== undefined) {
+      moved = await mkdtemp(join(tempDir, "git-"));
+      await rename(dir, moved);
+      await rm(clone, { recursive: true, force: true });
+      dir = moved;
+    }
+    return { dir, source: { kind: "git", url, commit, ...(subfolder === undefined ? {} : { subfolder }) } };
+  } catch (e) {
+    if (clone !== undefined) await rm(clone, { recursive: true, force: true }).catch(() => undefined);
+    if (moved !== undefined) await rm(moved, { recursive: true, force: true }).catch(() => undefined);
+    throw e instanceof GitError ? e : new GitError(NOT_CLONED);
+  }
+}
+
+// A relative POSIX path of plain folder names: not empty, no `.` or `..`, no leading `/`, no backslash, no NUL.
+function plainSubfolder(path: string): boolean {
+  return typeof path === "string" && path !== "" && !path.includes("\\") && !path.includes("\0")
+    && path.split("/").every((name) => name !== "" && name !== "." && name !== "..");
+}
+
+async function isKind(path: string, kind: "file" | "folder"): Promise<boolean> {
+  try {
+    const found = await lstat(path);
+    return kind === "file" ? found.isFile() : found.isDirectory();
+  } catch {
+    return false;
+  }
+}

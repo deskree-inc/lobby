@@ -114,6 +114,7 @@ async function world(opts: { importLimits?: { maxFiles: number; maxBytes: number
 type World = Awaited<ReturnType<typeof world>>;
 
 const entries = async (dir: string): Promise<string[]> => (await readdir(dir).catch(() => [] as string[])).sort();
+const exists = (path: string) => lstat(path).then(() => true, () => false);
 const readJson = async (file: string): Promise<Record<string, unknown>> => JSON.parse(await readFile(file, "utf8"));
 const grantsFile = () => readJson(join(userData, "grants.json"));
 const on = (w: World, id: string) => w.grants.keys(id).filter((k) => k.on).map((k) => k.key);
@@ -675,6 +676,83 @@ describe("importer", () => {
     expect(await w.importer.approve(staged.token, [])).toEqual({ ok: true, id: "cloned" });
     expect(w.installed.sourceOf("cloned")).toEqual(newer);
     expect(w.installed.get("cloned")?.version).toBe("2.0.0");
+  });
+
+  it("stageGit with an address checkGitUrl refuses never starts git", async () => {
+    const fetchGit = vi.fn(async () => ({ dir: await app(join(sources, "never")), source: { kind: "git", url: "", commit: "" } as Source }));
+    const w = await world({ fetchGit });
+    // Addresses with a user name are joined from parts here, so none sits in this file as one.
+    const withUser = ["https://", "someone", "@", "example.com/app.git"].join("");
+    for (const address of ["ssh://example.com/app.git", "file:///tmp/app.git", "ext::made-up-command", "-uhttps://example.com/app.git",
+      withUser, "https://example.com:8443/app.git", "https://127.0.0.1/app.git"]) {
+      const staged = await w.importer.stageGit(address, "app");
+      expect(staged.refusal, address).toBeTruthy();
+      expect(staged.source).toEqual({ kind: "git", url: "", commit: "" });
+      expect(await w.importer.approve(staged.token, [])).toEqual({ ok: false, reason: staged.refusal });
+    }
+    expect(fetchGit).not.toHaveBeenCalled();
+    expect(await entries(stagingDir)).toEqual([]);
+  });
+
+  it("stageGit stages the fetched folder with its git source and removes the fetched folder", async () => {
+    const git: Source = { kind: "git", url: "https://example.com/made-up.git", commit: "c".repeat(40), subfolder: "app" };
+    const calls: unknown[][] = [];
+    let fetchedDir = "";
+    const w = await world({ fetchGit: async (url, subfolder) => {
+      calls.push([url, subfolder]);
+      fetchedDir = await app(join(userData, "fetched", String(calls.length)), { id: calls.length === 1 ? "cloned" : "Not An Id" });
+      return { dir: fetchedDir, source: git };
+    } });
+    const staged = await w.importer.stageGit("https://example.com/made-up.git", "app");
+    expect(calls).toEqual([["https://example.com/made-up.git", "app"]]);
+    expect(staged.refusal).toBeUndefined();
+    expect(staged.id).toBe("cloned");
+    expect(staged.source).toEqual(git);
+    expect(await exists(fetchedDir)).toBe(false);
+    expect(await w.importer.approve(staged.token, [])).toEqual({ ok: true, id: "cloned" });
+    expect(w.installed.sourceOf("cloned")).toEqual(git);
+
+    // A refused review removes its fetched folder too.
+    const refused = await w.importer.stageGit("https://example.com/made-up.git", "app");
+    expect(refused.refusal).toBeTruthy();
+    expect(await exists(fetchedDir)).toBe(false);
+
+    // A fetchGit that throws is refused with fixed words.
+    const failing = await world({ fetchGit: async () => { throw new Error(`made-up failure in ${tmp}`); } });
+    expect((await failing.importer.stageGit("https://example.com/made-up.git")).refusal).toBe("The microapp could not be fetched from that git address.");
+  });
+
+  it("stageGit refuses a subfolder with a .. segment before starting git", async () => {
+    const fetchGit = vi.fn(async () => ({ dir: await app(join(sources, "never")), source: { kind: "git", url: "", commit: "" } as Source }));
+    const w = await world({ fetchGit });
+    for (const subfolder of ["..", "app/../..", "/app", "app\\..", "", "./app"]) {
+      const staged = await w.importer.stageGit("https://example.com/made-up.git", subfolder);
+      expect(staged.refusal, subfolder).toBe("A subfolder must be a relative path of plain folder names inside the repository.");
+      expect(staged.source).toEqual({ kind: "git", url: "", commit: "" });
+    }
+    expect(fetchGit).not.toHaveBeenCalled();
+  });
+
+  it("stageGit without fetchGit is refused", async () => {
+    const w = await world();
+    const staged = await w.importer.stageGit("https://example.com/made-up.git");
+    expect(staged.refusal).toBe("This version of Lobby cannot fetch a microapp from a git address.");
+    expect(staged.source).toEqual({ kind: "git", url: "", commit: "" });
+  });
+
+  it("stageUpdate of a git source whose recorded address checkGitUrl refuses never starts git", async () => {
+    const fetchGit = vi.fn(async () => ({ dir: await app(join(sources, "never")), source: { kind: "git", url: "", commit: "" } as Source }));
+    const w = await world({ fetchGit });
+    const recorded: Record<string, Source> = {
+      "file-address": { kind: "git", url: "file:///tmp/app.git", commit: "a".repeat(40) },
+      "ssh-address": { kind: "git", url: "ssh://example.com/app.git", commit: "a".repeat(40), subfolder: "app" },
+      "climbs-out": { kind: "git", url: "https://example.com/app.git", commit: "a".repeat(40), subfolder: "../app" },
+    };
+    for (const [id, source] of Object.entries(recorded)) {
+      await w.installed.install(await app(join(sources, id), { id }), source);
+      expect((await w.importer.stageUpdate(id)).refusal, id).toBeTruthy();
+    }
+    expect(fetchGit).not.toHaveBeenCalled();
   });
 
   it("stageUpdate refuses a shipped, unknown or draft id and a folder that now holds another id", async () => {
