@@ -62,7 +62,7 @@ summarise.addEventListener("click", async () => {
     // No mode, so the task is read-only and may be given the notes as data.
     const started = await window.lobby.agent.run({ prompt: PROMPT, data: notes.join("\n") }, (e) => {
       if (e.type === "text") {
-        summary.append(e.text);
+        summary.textContent += e.text;
         return;
       }
       if (e.outcome !== "completed") summary.textContent = "The summary did not finish.";
