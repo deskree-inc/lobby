@@ -302,6 +302,7 @@ test("microapps lists each installed microapp with the permissions it declares a
   const listed = await value<{ id: string }[]>(id, "microapps()");
   expect([...listed].sort((a, b) => a.id.localeCompare(b.id))).toEqual([
     { id: "both", name: "Both", permissions: [{ name: "sessions", on: false }] },
+    { id: "builds-at-import", name: "Builds at import", permissions: [] },
     { id: "full-manifest", name: "Full manifest", permissions: [{ name: "sessions", on: true }] },
     { id: "intruder", name: "Intruder", permissions: [] },
     { id: "keeps-state", name: "Keeps state", permissions: [] },
