@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { ManifestError } from "./manifest";
-import { parseSchema, validateInput, type JsonSchema } from "./schema";
+import { MAX_SCHEMA_DEPTH, parseSchema, validateInput, type JsonSchema } from "./schema";
 
 // Every node type of the subset, with every keyword it may hold.
 const every = {
@@ -176,10 +176,37 @@ describe("schema", () => {
     expect(() => parseSchema(schema)).toThrow(ManifestError);
   });
 
+  it("a schema 32 levels deep is accepted", () => {
+    // The top object, 30 arrays and the string leaf: 32 schema objects on the longest path.
+    expect(MAX_SCHEMA_DEPTH).toBe(32);
+    expect(parseSchema(object({ a: nested(30) }))).toEqual(object({ a: nested(30) }));
+    expect(parseSchema(object({ a: object({ b: nested(29) }) }))).toEqual(object({ a: object({ b: nested(29) }) }));
+  });
+
+  it("a schema 33 levels deep is refused with the limit named", () => {
+    for (const schema of [object({ a: nested(31) }), object({ a: object({ b: nested(30) }) })]) {
+      expect(() => parseSchema(schema)).toThrow(ManifestError);
+      expect(() => parseSchema(schema)).toThrow(/32/);
+    }
+  });
+
+  it("an input nested deeper than 32 levels is refused", () => {
+    // Under a field the schema does not list, so no type mismatch can be what refuses it.
+    const schema = parseSchema(object({}));
+    expect(validateInput(schema, deepInput(32))).toEqual({ ok: true });
+    const result = validateInput(schema, deepInput(33));
+    expect(result.ok).toBe(false);
+    expect((result as { reason: string }).reason).toContain("32");
+    expect((result as { reason: string }).reason).not.toContain("secret");
+    expect((result as { reason: string }).reason).not.toContain("hidden");
+    // Far deeper than the stack allows is refused the same way.
+    expect(validateInput(schema, deepInput(100_000))).toEqual(result);
+  });
+
   it("validateInput called from a nearly full stack refuses the input and does not throw", () => {
-    const schema = parseSchema(object({ a: nested(300) }));
+    const schema = parseSchema(object({ a: nested(30) }));
     let input: unknown = "x";
-    for (let i = 0; i < 300; i++) input = [input];
+    for (let i = 0; i < 30; i++) input = [input];
     expect(validateInput(schema, { a: input })).toEqual({ ok: true });
     // Each level takes one more frame and checks again, so the stack runs out inside a check, never in this helper.
     const descend = (): string => {
@@ -195,4 +222,11 @@ function nested(n: number): unknown {
   let node: unknown = { type: "string" };
   for (let i = 0; i < n; i++) node = { type: "array", items: node };
   return node;
+}
+
+// An input object n levels deep, with lists and objects in turn under an unlisted field, down to a string.
+function deepInput(n: number): Record<string, unknown> {
+  let value: unknown = { hidden: "secret" };
+  for (let i = 2; i < n; i++) value = i % 2 === 0 ? [value] : { hidden: value };
+  return n > 1 ? { hidden: value } : (value as Record<string, unknown>);
 }
