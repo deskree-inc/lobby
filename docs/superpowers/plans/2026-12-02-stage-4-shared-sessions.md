@@ -1,6 +1,6 @@
 # Stage 4, Shared Sessions and the Relay: Implementation Plan
 
-> **Draft, not reviewed.** The product owner asked on 2026-12-02 for this plan to be written ahead of experiment 5 (direct connections), which is still owed. Part D, the direct connections, stays blocked by that experiment. Everything under "Questions for the product owner" is a planner's suggestion until the product owner answers it; no task here starts before the review.
+> **Reviewed by the product owner on 2026-12-02.** They asked for this plan ahead of experiment 5 (direct connections), which is still owed, and answered every question the draft asked; the answers are below under "Decisions". Six of them differ from what the planner suggested, and the tasks were changed to match. Direct connections are built without waiting for the experiment (decision 15).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -8,7 +8,7 @@
 
 **Architecture:** Two programs and one written contract. The relay is a Rust server that forwards sealed bytes between the people in a session and keeps nothing. Lobby's side lives in the main process: a relay client on Node's own `WebSocket`, a sealing layer on the engine's own `crypto.subtle`, and a session service that owns each session's state. A microapp never touches the network for a session: its page and its `host.js` talk to the session service through the library, and the main process decides who each call comes from, as everywhere else. `host.js` runs in a page of its own that nobody sees, held to the same sandbox as the microapp's page. Direct connections need a peer connection, which only a page has, so Lobby keeps one page of its own for them that only ever sees sealed bytes. The wire between Lobby and the relay is a written specification with recorded messages, and both sides are tested against the same recordings.
 
-**Tech Stack:** As the stage 3 plan for Lobby: Electron 45.5.0 (its main process runs Node 24.22.3, which has `WebSocket` and `crypto.subtle` built in), electron-vite 6.0.0, Vite 8.3.8, TypeScript 7.0.2, Vitest 5.1.2, fast-check 4.11.0, Playwright 1.65.1, pnpm 10. **No runtime package in Lobby** (ADR 0020). For the relay: Rust 1.92.0 (the toolchain on the build machine, pinned in `relay/rust-toolchain.toml`) with `tokio` 1.54.1, `tokio-tungstenite` 0.30.0, `futures-util` 0.3.34, `serde` 1.0.229 and `serde_json` 1.0.154, as the registry listed them on 2026-12-02, and Docker for the container. Each crate is a new dependency the product owner approves with this plan (question 12).
+**Tech Stack:** As the stage 3 plan for Lobby: Electron 45.5.0 (its main process runs Node 24.22.3, which has `WebSocket` and `crypto.subtle` built in), electron-vite 6.0.0, Vite 8.3.8, TypeScript 7.0.2, Vitest 5.1.2, fast-check 4.11.0, Playwright 1.65.1, pnpm 10. **No runtime package in Lobby** (ADR 0020). For the relay: Rust 1.92.0 (the toolchain on the build machine, pinned in `relay/rust-toolchain.toml`) with `tokio` 1.54.1, `tokio-tungstenite` 0.30.0, `futures-util` 0.3.34, `serde` 1.0.229 and `serde_json` 1.0.154, as the registry listed them on 2026-12-02, and Docker for the container. TLS inside the relay (decision 13) adds `tokio-rustls` 0.26.6. The product owner approved these crates with this plan (decisions 12 and 13).
 
 **Spec:** `docs/superpowers/specs/2026-11-25-lobby-design.md` sections 6.8, 6.9, 6.11, 8 item 4, 9 and 11, and decision records 0005, 0006, 0008, 0017 and 0020. Builds on the stage 3 plan (`2026-12-02-stage-3-microapp-platform.md`), whose names it uses and never redefines. Checked on 2026-12-02 against `main` after Tasks 62, 63 and 74 merged: `microapps/importer.ts` (`Importer`, `Staged`, `stageFolder`, `stageGit`), `microapps/installed.ts` (`Source`, `InstalledRecord`, `manifestDigest`), `microapps/manifest.ts` (`later.sharedSessions`), `microapps/words.ts` (`laterWords`), `microapps/check.ts` (`shared-sessions-later`), `host/background.ts` (`createBackgroundPages`), `host/callers.ts` (`handleFor`, `Caller`), `host/network-guard.ts` (`networkGuard`, `isGlobalUnicast`), `host/scheme.ts` (`SCHEME`, `policyFor`) and `shared/library.ts` are real, with the names used below.
 
@@ -24,19 +24,19 @@
 | 81 | The invitation | No | Tasks 79 and 80 |
 | 82 | The relay: sessions in memory | No | Task 79 |
 | 83 | The relay's limits and the access key | No | Task 82 |
-| 84 | The relay's container and the guide to deploying it | No | Task 83 |
+| 84 | The relay's container and the guide to deploying it | No | Task 109 |
 | 85 | The relay's load test | No | Task 83 |
 | 86 | Lobby's relay client | No | Task 79 |
 | 87 | Shared sessions as a permission | No | Task 78 |
 | 88 | The session service | No | Tasks 80, 81, 86 and 87 |
 | 89 | Running `host.js` | No | Task 88 |
 | 90 | Session calls in the library | No | Task 89 |
-| 91 | Other people's words in a session | No | Task 90 |
+| 91 | Saying so when sessions meet acting work | No | Task 90 |
 | 92 | A guest without the microapp | No | Task 88 |
 | 93 | Channels for sessions | No | Tasks 89 and 92 |
-| 94 | No peer connection of a microapp's own | No | Task 78 |
+| 94 | What a microapp's own peer connection can reach | No | Task 78 |
 | 95 | Two Lobbys and a relay on one machine | No | Tasks 82, 90, 91, 92 and 93 |
-| 96 | The page that holds direct connections | No (a page of Lobby's that nobody sees) | Experiment 5, Task 88 and Task 94 |
+| 96 | The page that holds direct connections | No (a page of Lobby's that nobody sees) | Task 88 |
 | 97 | Direct first, the relay as the fallback | No | Task 96 |
 | 98 | Direct connections on one machine, and eight players | No | Tasks 95 and 97 |
 | 99 | The mockup of the stage 4 pages | The mockup itself | The colleague, and the product owner's approval |
@@ -48,8 +48,10 @@
 | 105 | A relay of the product owner's own, and a game across two networks | No | Tasks 84, 101, 102 and 104 |
 | 106 | The main relay | No | Tasks 84 and 85 |
 | 107 | Security review and the stage check | No | Every other task of this plan |
+| 108 | Invitation links | No | Task 93 |
+| 109 | TLS in the relay | No | Task 83 |
 
-Tasks 78 to 95 need no page and no experiment: they can run as soon as this plan is reviewed. Tasks 96 to 98 wait for experiment 5. Tasks 100 to 102 wait for the mockup.
+Tasks 78 to 98, 108 and 109 need no page: they can run now that this plan is reviewed. Tasks 100 to 102 wait for the mockup.
 
 ## Global Constraints
 
@@ -57,36 +59,36 @@ Everything in the stage 3 plan's Global Constraints holds. The ones this stage a
 
 - **No runtime package in Lobby** (ADR 0020). The relay client uses Node's own `WebSocket`, sealing uses `crypto.subtle`, and a peer connection is the engine's own `RTCPeerConnection`. A package for any of them needs a decision record first.
 - **Lobby contacts a relay only when the person opens or joins a session** (ADR 0017): never at start, never in the background, never to check that it is there.
-- **No test contacts an outside host.** Relay tests bind `127.0.0.1` on a port the system picks. Lobby's tests reach only a relay the test itself started on loopback, or a scripted socket. No test uses a public address-discovery service.
+- **No test contacts an outside host.** Relay tests bind `127.0.0.1` on a port the system picks. Lobby's tests reach only a relay the test itself started on loopback, or a scripted socket. No test uses a public address-discovery service: every test sets that setting empty, whatever its default.
 - **A session's key never leaves the invitation and the two ends.** It is never sent to a relay, never written to a log, never put in an error, and never handed to a microapp's page or its `host.js`.
 - **The relay never sees inside a message.** It reads the frame's header and forwards the rest. It writes no message to disk and logs no payload.
 - **The relay is `#![forbid(unsafe_code)]`**, builds with no warnings under `cargo clippy -- -D warnings`, and is formatted with `cargo fmt`.
-- **No check treats any microapp specially**, and a session gives a microapp nothing its switches do not.
+- **No check treats any microapp specially**, and a session gives a microapp, and its `host.js`, nothing its switches do not (decision 5).
 - **Other people's words are data.** Anything that arrives from another participant reaches an agent only as `data` in a read-only task (rule 9 of the threat model).
 - **Nothing private in anything committed**, as before. A recorded message is made by a test, never captured from a real session.
 - **Branch.** Each task on a branch of its own, merged into `main` through a pull request (the product owner, 2026-12-02).
 
-## Questions for the product owner
+## Decisions
 
-Each has a planner's suggestion, which the tasks below assume. They are listed with the ones that change the most first.
+The product owner answered each question of the draft on 2026-12-02. Where an answer is not what the planner suggested, the line says so.
 
-1. **Who runs the main relay, where, and on what terms?** Record 0017 left it open: who operates it, in which cloud, who can read its logs, how long network addresses are kept, and what a person agrees to by using it. *Suggestion:* until this is answered Lobby ships with **no** default relay address, so sessions work only with a relay address the person typed into settings. Task 106 sets the default once the product owner names it.
-2. **The main relay's caps and its capacity target.** *Suggestion, per network address:* 5 open sessions, 20 connections, 16 participants in one session, 64 KB for one message, and 1 MB a second for one connection, with a connection closed after 60 seconds of silence. The relay tells each Lobby its message size and rate when it connects, and Lobby keeps itself under them, so a well-behaved Lobby is never cut off. *Capacity target:* 10,000 connections at once on a machine with 2 processors and 2 GB of memory, shown by the load test of Task 85. All are numbers in the relay's settings, not in its code.
-3. **Is the engine's own encryption "an established library"?** Design 6.8 asks for one and record 0020 forbids a runtime package. *Suggestion:* yes. Sealing uses AES-256-GCM and HKDF from `crypto.subtle`, which Node and the browser engine ship. The way they are put together (Task 80) is this plan's own, so the security review of Task 107 reads it line by line.
-4. **How an invitation travels.** *Suggestion:* an invitation is one line of text that starts with `lobby:join#`, which the host copies and the guest pastes into Lobby. Lobby does **not** register itself with macOS as the program for `lobby:` links in this stage, because that changes the person's machine. A click-to-join link is a later task once the app is packaged.
-5. **Where `host.js` runs, and what it may do.** *Suggestion:* in a page of the microapp's own that nobody sees, loaded the way stage 3 loads a page for a tool call, with the same sandbox and an opaque origin. Design 6.8 gives it "the same approved permissions as the microapp's page". This plan gives it **less**: the session's calls and the microapp's own state, and no agent task, no direct command, no tools, no camera and no outside address. A `host.js` reads other people's words all day, so it is the last place to hold those.
-6. **Shared sessions become a permission with a switch.** Today `sharedSessions: true` only prints a notice. *Suggestion:* it becomes the permission `shared-sessions`, with the strong weight, so it starts off for an imported microapp and the person switches it on. Its words: "<name> can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address."
-7. **No acting task and no direct command while in a session.** Design 6.8 forbids other people's words from starting an acting task. Lobby cannot tell which words are whose. *Suggestion:* while a microapp is in a session, as host or guest, Lobby refuses its acting agent tasks and its direct commands outright, and its read-only tasks still run. This is stricter than the design's wording, and it is the only form of the rule Lobby can enforce.
-8. **A microapp that was never published travels through the session.** Design 6.8 made this a writer's call. *Suggestion:* keep it. The host's Lobby sends the folder sealed, the guest's Lobby stages it like a dropped folder, and nothing runs until the guest approves it in the normal review. The stricter choice is to refuse to invite anyone to an unpublished microapp.
-9. **The address-discovery service.** Direct connections need one. Experiment 5's kit used a public one run by a large company. *Suggestion:* Lobby has **no** default; the setting is empty and direct connections are off until the person fills it or the project runs one beside the main relay (Task 106). A third party should not learn every Lobby user's address by default.
-10. **Removing someone is not a ban.** With no accounts, a removed guest still holds the invitation and can join again under another name. *Suggestion:* accept that for v1, say so where the host removes someone, and let the host end the session and open a new one, which has a new key.
-11. **A microapp's page gets no peer connection of its own.** Stage 3 found that a page can open one and Lobby's guard never sees it, so a camera page can send its stream anywhere. *Suggestion:* Task 94 takes `RTCPeerConnection` and `WebTransport` away from every microapp page. A microapp that wants a video call uses a shared session. If the engine cannot be made to hold that, the task stops and reports.
-12. **The relay's crates.** `tokio`, `tokio-tungstenite`, `futures-util`, `serde` and `serde_json`, at the versions under Tech Stack. *Suggestion:* approve these five as the relay's only direct dependencies; what they pull in is pinned in `Cargo.lock` and listed in the decision record. The relay needs no random numbers and does no encryption of its own and speaks plain WebSocket, with TLS added by whatever sits in front of it (question 13).
-13. **TLS for a relay.** *Suggestion:* the relay listens for plain WebSocket and the deployment guide puts it behind something that ends TLS (the cloud's own load balancer, or a small proxy in the same container group). Lobby refuses a relay address that is not `wss://`, except `ws://127.0.0.1` in tests. Building TLS into the relay adds several crates.
-14. **Display names.** *Suggestion:* a name is 1 to 32 characters the guest types, shown as plain text and marked as other people's words wherever an agent could read it. Two guests may pick the same name; the list shows them apart by the order they joined.
-15. **Direct connections before experiment 5.** *Suggestion:* Part D waits for the experiment. If it fails, v1 ships on the relay alone and Tasks 96 to 98 move to the later list, as the design says. The product owner can also say "build it anyway", in which case Task 98 is where it is first measured.
+1. **The main relay has no operator yet, so Lobby ships with no default relay.** Sessions work only with a relay address the person typed into settings. Task 106 sets a default once the product owner names who runs it, where, and on what terms. Decided by: the product owner (the planner's suggestion).
+2. **The relay's limits, per network address:** 5 open sessions, 20 connections, 16 participants in one session, 64 KB for one message, 1 MB a second for one connection, and a connection closed after 60 seconds of silence. The relay tells each Lobby its message size and rate when it connects, and Lobby keeps itself under them. **Capacity target:** 10,000 connections at once on a machine with 2 processors and 2 GB of memory, shown by the load test of Task 85. All are settings on the relay. Decided by: the product owner (the planner's suggestion).
+3. **Sealing uses the engine's own encryption:** AES-256-GCM and HKDF from `crypto.subtle`, with no package. The way they are put together (Task 80) is this plan's own, so the security review of Task 107 reads it line by line. Decided by: the product owner (the planner's suggestion).
+4. **An invitation is pasted text and also a link.** It is one line that starts with `lobby:join#`. The host copies it and the guest pastes it into Lobby, **and** Lobby registers itself with macOS as the program for `lobby:` links, so clicking one opens Lobby at the join step (Task 108). Decided by: the product owner, **not** the planner's suggestion, which was pasted text only because registering changes a setting on the person's machine. A link never joins anything by itself: it only fills in the join step.
+5. **`host.js` has the same permissions as the microapp's page**, as design 6.8 says: whatever the person switched on for that microapp, an agent task, a direct command and its outside addresses included. It runs in a page of the microapp's own that nobody sees, with the same sandbox and an opaque origin. Decided by: the product owner, **not** the planner's suggestion, which gave it only the session's calls and the microapp's state. Two things stay as they are for every page that is not a full page: no camera or microphone (decision 16 of stage 3), and no registering of tools.
+6. **Shared sessions are a permission with a switch,** `shared-sessions`, with the strong weight, so it starts off for an imported microapp. Its words: "<name> can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address." Decided by: the product owner (the planner's suggestion).
+7. **A microapp in a session keeps its acting tasks and its direct commands.** Lobby does not refuse them while a session is open. The guards are the ones the design names: the person's own switches for acting tasks and commands, the harness's and Lobby's prompts, and content handed to an agent as data. Decided by: the product owner, **not** the planner's suggestion, which refused acting work during a session because Lobby cannot tell whose words reach it. Task 91 therefore builds a warning, not a refusal, and the threat model records what is left open.
+8. **A microapp that was never published travels through the session.** The guest's Lobby stages it like a dropped folder, and nothing runs until the guest approves the normal review. Decided by: the product owner (the planner's suggestion).
+9. **The address-discovery service has a public default:** `stun:stun.l.google.com:19302`, the one experiment 5's kit used, so direct connections work with nothing to set up. The setting can be changed or emptied. Decided by: the product owner, **not** the planner's suggestion, which was no default, because the company that runs that service sees the network address of each person who connects directly.
+10. **Removing someone is not a ban.** A removed guest still holds the invitation and can join again. Lobby says so where the host removes someone, and the host can end the session and open a new one. Decided by: the product owner (the planner's suggestion).
+11. **A microapp's page keeps its own peer connections.** Lobby does not take `RTCPeerConnection` or `WebTransport` away. Decided by: the product owner, **not** the planner's suggestion, which removed them because the network guard never sees such a connection, so a page with the camera can send its stream anywhere. Task 94 therefore records exactly what a page can reach that way, and the threat model keeps it as not defended.
+12. **The relay's crates:** `tokio`, `tokio-tungstenite`, `futures-util`, `serde` and `serde_json` at the versions under Tech Stack, with what they pull in pinned in `Cargo.lock`. Decided by: the product owner (the planner's suggestion). Decision 13 adds one more.
+13. **The relay does its own TLS.** It is given a certificate and a key and listens for `wss://` itself, so a person can run it on a bare machine with nothing in front. This adds `tokio-rustls` (Task 109). Decided by: the product owner, **not** the planner's suggestion, which put something that ends TLS in front. With no certificate set, the relay listens for plain WebSocket, for tests on loopback and for people who do put something in front.
+14. **Names are unique in a session.** A name is 1 to 32 characters the guest types, shown as plain text. The host's Lobby refuses a guest whose name is already taken in that session, compared without regard to case, and the guest is asked for another. Decided by: the product owner, **not** the planner's suggestion, which let two guests share a name.
+15. **Direct connections are built now,** without waiting for experiment 5. Task 98 is where they are first measured, on one machine, and Task 105 is the first run across two networks. If that run shows they do not work, the relay alone still carries a session. Decided by: the product owner, **not** the planner's suggestion, which waited for the experiment.
 16. **The proof game spends plan allowance twice:** once to generate it (Task 104) and once to play it across two networks (Task 105). Both are the product owner's to run.
-17. **Opening a session asks every time.** A page could call `open` by itself, and Lobby must contact a relay only when the person opens a session. *Suggestion:* each `open` shows a macOS dialog, "<name> wants to open a session that other people can join.", with "Not now" as the default, the way a direct command asks. The other choice is to ask only the first time for each microapp.
+17. **Opening a session asks the first time only.** The first time a microapp asks to open a session, Lobby shows a macOS dialog, "<name> wants to open sessions that other people can join.", with "Not now" as the default. After a yes, that microapp opens sessions without asking again until its `shared-sessions` switch goes off, it is updated, or it is removed. Decided by: the product owner, **not** the planner's suggestion, which asked every time. After that first yes a page can make Lobby contact the relay without the person doing anything, which the threat model's row 38 now says.
 
 ## Who runs what, and what touches the real machine
 
@@ -95,17 +97,19 @@ Each has a planner's suggestion, which the tasks below assume. They are listed w
 | 78 to 84 | Executor | No. The relay's tests bind loopback only |
 | 85 | Executor, on the build machine | No. The load test runs against a relay on loopback |
 | 86 to 95 | Executor | No. Every test uses temp folders, a scripted socket or a relay on loopback, and the fake `claude` program |
-| 96 to 98 | Executor, once experiment 5 has a result | No. Both ends run on one machine, with no address-discovery service |
+| 96 to 98 | Executor | No. Both ends run on one machine, with the address-discovery setting empty |
 | 99 | The colleague draws the mockup; the product owner approves it | No |
 | 100 to 103 | Executor | No |
 | 104 | The product owner, with their own agent and only the guide | Spends plan allowance: one session that writes the game |
 | 105 | The product owner and one other person, on two networks | Deploys a relay in the product owner's own cloud; spends plan allowance if the game uses an agent |
 | 106 | The product owner decides who runs it; whoever they name deploys it | Runs an internet-facing service |
 | 107 | A reviewer who did not write the code, then the executor, then the product owner for the last step | No harness file is touched |
+| 108 | Executor | No. No test registers anything with the system; the registration happens only in a packaged app |
+| 109 | Executor | No. Tests make their own certificate in a temp folder |
 
 ## Tracking
 
-Tasks 78 to 107 are in `scripts/tracking/items.json` under milestone `s4`. Task 78 is blocked by the planning item `P4`, which stays open until the product owner has reviewed this plan, so nothing here is listed as ready before then. Tasks 96 to 98 are also blocked by `T4`, experiment 5.
+Tasks 78 to 109 are in `scripts/tracking/items.json` under milestone `s4`. The planning item `P4` closed with the review of 2026-12-02. Experiment 5 (`T4`) no longer blocks anything here (decision 15); it stays open for the two-network run.
 
 ## Security
 
@@ -113,21 +117,23 @@ Every task that builds or changes a protection lists `docs/security/threat-model
 
 | Row | Threat | Protection this stage builds | Task | Test that pins it |
 |---|---|---|---|---|
-| 31 | Another participant's words make the person's agent act | In a session, a microapp's acting tasks and direct commands are refused; `host.js` has no agent, command or tool call at all | 89, 91 | `an acting task is refused while its microapp is in a session`, `host.js has no agent, commands or tools on window.lobby` |
+| 31 | Another participant's words make the person's agent act | What a microapp hands over as `data` reaches an agent only in a read-only task, as before. Beyond that Lobby does not stand in the way (decision 7): a microapp that holds acting tasks or commands keeps them in a session, and so does its `host.js`. The import review says so in its strongest words when a microapp asks for both | 91 | `a microapp asking for shared sessions with acting tasks or commands gets the combined warning`, `data still never reaches an acting task, in a session or out` |
 | 32 | A participant sends the person a microapp through a session | It is staged like a dropped folder, checked, and nothing runs until the normal review is approved | 92 | `a microapp that arrives through a session is staged and nothing of it runs before approval` |
 | 33 | The relay or the network reads a session | Every message is sealed with a key that travels only in the invitation | 80, 81, 88 | `a sealed message opens only with the invitation's key`, `no frame sent to the relay holds the key or any plain text` |
 | 34 | A stranger opens sessions on a relay someone hosts | An access key the relay checks before it opens a session | 83 | `open without the access key is refused when one is set` |
-| 35 | A direct connection shows a participant's network address | Lobby says so before a person joins, and a setting keeps them on the relay | 97 | `with relay-only on, no peer connection is ever made` |
+| 35 | A direct connection shows a participant's network address, to the other end and to the address-discovery service | Lobby says so before a person joins, and a setting keeps them on the relay and contacts no discovery service | 97 | `with relay-only on, no peer connection is ever made`, `with relay-only on, the discovery service is never contacted` |
 | 37 | Someone floods the main relay | Caps per network address on sessions, connections, participants, message size and rate | 83, 85 | `the sixth session from one address is refused`, `a connection over its rate is closed` |
-| 38 | Lobby contacts the relay without the person doing anything | The client connects only inside `open` or `join` | 86, 88 | `starting Lobby and opening a microapp opens no socket` |
+| 38 | Lobby contacts the relay without the person doing anything | Lobby itself connects only inside `open` or `join`. A microapp's first `open` asks the person; after their yes, that microapp can open a session by itself until its switch goes off (decision 17) | 86, 88, 90 | `starting Lobby and opening a microapp opens no socket`, `the first open asks, and Not now opens nothing and no socket` |
 | 60 (new) | The relay lies about who sent a message, or replays one | Each sender seals under a key of its own and a counter the receiver checks | 80 | `a replayed message is refused`, `two senders given the same number by the relay never share a nonce` |
 | 61 (new) | A participant floods the host | The session service caps message size and rate for each participant before `host.js` sees anything | 88 | `a participant over the rate is dropped by the host's Lobby` |
-| 62 (new) | `host.js` reaches more than the page could | It runs in the microapp's own sandboxed page, with a smaller library | 89 | `host.js has no agent, commands or tools on window.lobby` |
-| 63 (new) | A microapp's page opens a peer connection of its own and sends data past the guard | The page has no `RTCPeerConnection` and no `WebTransport` | 94 | `a microapp page cannot make a peer connection` |
+| 62 (new) | `host.js` reaches more than the page could | It runs in the microapp's own sandboxed page and is the same caller as that page: every call is checked against the same switches | 89 | `host.js holds exactly what its microapp's switches allow`, `the host page gets no camera or microphone and registers no tool` |
+| 63 (new) | A microapp's page opens a peer connection of its own and sends data past the guard | **Not defended** (decision 11). Task 94 records each route that is open and what can leave through it | 94 | none; `docs/experiments/10-peer-connections.md` holds what was seen |
 | 64 (new) | An invitation leaks through a log, an error or a microapp | The key is held only by the session service; no page, `host.js`, log line or error carries it | 81, 88, 90 | `no page and no host.js can read the session's key`, `no error or log line holds the key` |
 | 65 (new) | Lobby's own page for direct connections reads a session | It only ever handles sealed bytes | 96 | `the transport page never receives the key or plain text` |
+| 66 (new) | A web page or another program opens a `lobby:` link to make Lobby join something | A link only fills in the join step; nothing connects, imports or opens until the person presses Join | 108 | `a lobby link joins nothing by itself`, `a link that is not an invitation shows Lobby's own words` |
+| 67 (new) | Someone on the network reads or changes traffic to a relay | The relay serves `wss://` with its own certificate, and Lobby refuses a relay address that is not `wss://` | 109, 81 | `a client that does not trust the certificate cannot connect`, `a ws:// relay is refused` |
 
-Not defended, and written into the threat model by Task 78: anyone holding an invitation can join (no accounts); a removed guest can join again (question 10); the relay's operator sees addresses, times and sizes; a host's `host.js` and a guest's page see everything the session sends them, so a microapp with an outside address can pass it on; and with direct connections each end sees the other's address.
+Not defended, and written into the threat model by Task 78: other people's words reaching an acting task or a command through a microapp, or its `host.js`, that the person allowed both (decisions 5 and 7); a microapp's own peer connection (decision 11); the company behind the default address-discovery service seeing the address of each person who connects directly (decision 9); a microapp opening a session by itself after the person's first yes (decision 17); anyone holding an invitation can join (no accounts); a removed guest can join again (decision 10); the relay's operator sees addresses, times and sizes; a host's `host.js` and a guest's page see everything the session sends them, so a microapp with an outside address can pass it on; and with direct connections each end sees the other's address.
 
 ## Review Focus
 
@@ -170,13 +176,13 @@ apps/lobby/test/fixtures/microapps/session-probe/   the fixture microapp with a 
 No code. Runs once the product owner has reviewed this plan, and writes down what they decided.
 
 **Files:**
-- Create: `docs/adr/0026-how-a-shared-session-is-carried.md` (where `host.js` runs, what it may do, sealing with the engine's own encryption, the invitation as pasted text), `docs/adr/0027-the-relays-limits.md` (the caps, the capacity target, TLS in front, the crates)
+- Create: `docs/adr/0026-how-a-shared-session-is-carried.md` (decisions 3 to 11, 14, 15 and 17: sealing, the invitation and its links, `host.js` and what it may do, the permission, acting work in a session, the travelling microapp, the discovery service, removal, peer connections, names, direct connections, and when opening asks), `docs/adr/0027-the-relay-its-limits-and-its-tls.md` (decisions 1, 2, 12 and 13)
 - Modify: `docs/adr/README.md`, `docs/adr/0005-*.md`, `docs/adr/0006-*.md` and `docs/adr/0017-*.md` (a dated note on each that names the new record), `docs/security/threat-model.md`, `docs/architecture.md`, the design's sections 6.8 and 6.11 (dated notes, nothing removed)
 
 **Interfaces:**
-- Produces: decision records 0026 and 0027; rows 31 to 35, 37 and 38 of the threat model as Planned, each naming its task and test from this plan's Security table; new rows 60 to 65; the "Not defended" lines this plan lists; open item 8 rewritten with the product owner's answer to question 1.
+- Produces: decision records 0026 and 0027; rows 31 to 35, 37 and 38 of the threat model as Planned, each naming its task and test from this plan's Security table; new rows 60 to 67; the "Not defended" lines this plan lists; open item 8 rewritten with the product owner's answer to decision 1.
 
-- [ ] **Step 1:** Write the two records from the product owner's answers. Each says, line by line, whether the product owner decided it or it was the planner's call they accepted.
+- [ ] **Step 1:** Write the two records from this plan's Decisions. Each says, line by line, whether the product owner decided it against the planner's suggestion or accepted the suggestion, and what the planner's concern was where they differ.
 - [ ] **Step 2:** Update the threat model, the architecture map and the design's notes. Run `node scripts/tracking/track.mjs check`. Expected: OK.
 - [ ] **Step 3:** Commit with message `docs: records for shared sessions`.
 
@@ -319,7 +325,7 @@ A session exists from the host's `open` until the host leaves or is silent too l
 
 **Interfaces:**
 - Consumes: the relay of Task 82.
-- Produces: `Limits { sessions_per_address, connections_per_address, participants_per_session, max_message_bytes, bytes_per_second, idle_seconds, access_key: Option<String> }`, read from `LOBBY_RELAY_*` variables with the defaults of question 2. `opened`, `joined` and `resumed` carry `max_message_bytes` and `bytes_per_second`, so each Lobby can keep itself under them. `LOBBY_RELAY_ACCESS_KEY` unset means no key. `LOBBY_RELAY_TRUST_FORWARDED=1` reads the address from the `X-Forwarded-For` header's last entry, for a relay behind something that ends TLS; unset, the address is the connection's own.
+- Produces: `Limits { sessions_per_address, connections_per_address, participants_per_session, max_message_bytes, bytes_per_second, idle_seconds, access_key: Option<String> }`, read from `LOBBY_RELAY_*` variables with the defaults of decision 2. `opened`, `joined` and `resumed` carry `max_message_bytes` and `bytes_per_second`, so each Lobby can keep itself under them. `LOBBY_RELAY_ACCESS_KEY` unset means no key. `LOBBY_RELAY_TRUST_FORWARDED=1` reads the address from the `X-Forwarded-For` header's last entry, for a person who still puts something in front of the relay; unset, the address is the connection's own.
 
 The access key is compared in constant time and checked on `open` only: a guest needs no key (design 6.8). A connection over its rate, or sending a message over the size, is closed with the refusal named in the specification. Limits are counted per network address, with an IPv6 address counted by its first 64 bits.
 
@@ -335,10 +341,10 @@ The access key is compared in constant time and checked on `open` only: a guest 
 - Modify: `relay/README.md`. The root `README.md` is left to the orchestrator (a protected path)
 
 **Interfaces:**
-- Consumes: the relay of Task 83.
+- Consumes: the relay of Task 83; its TLS from Task 109.
 - Produces: an image built by `docker build -t lobby-relay relay/` that holds one static program and nothing else, runs as a user that is not root, and listens on port 8787.
 
-`deploy.md` is for a person with their own cloud account: build or pull the image, run it on a machine or a host that keeps one container running, put something in front that ends TLS and passes WebSocket through (question 13), set `LOBBY_RELAY_TRUST_FORWARDED` when they do, set an access key, and type the `wss://` address and the key into Lobby's settings. It says which hosts do not fit and why (design 6.8: hosts that end a connection after a few minutes), and what the relay's operator can and cannot see.
+`deploy.md` is for a person with their own cloud account: build or pull the image, run it on a machine or a host that keeps one container running, give it a certificate and a key for its name (decision 13; the guide shows getting one from a free certificate authority and renewing it), set an access key, and type the `wss://` address and the key into Lobby's settings. It also covers the other way, for a host that ends TLS itself: no certificate, and `LOBBY_RELAY_TRUST_FORWARDED` set. It says which hosts do not fit and why (design 6.8: hosts that end a connection after a few minutes), and what the relay's operator can and cannot see.
 
 - [ ] **Step 1:** Write the Dockerfile and build the image. Run it with `docker run --rm -p 127.0.0.1:8787:8787 lobby-relay` and play one fixture against it with the test binary. Expected: it plays back exactly.
 - [ ] **Step 2:** Check the image: `docker image inspect` shows a user that is not root and a size under 20 MB.
@@ -348,14 +354,14 @@ The access key is compared in constant time and checked on `open` only: a guest 
 
 **Files:**
 - Create: `relay/src/bin/load.rs`, `docs/experiments/relay-load.md`
-- Modify: `docs/security/threat-model.md` (row 37), `docs/adr/0027-the-relays-limits.md` (the measured numbers)
+- Modify: `docs/security/threat-model.md` (row 37), `docs/adr/0027-the-relay-its-limits-and-its-tls.md` (the measured numbers)
 
 **Interfaces:**
 - Consumes: `serve` and `Limits` from Task 83.
 - Produces: `cargo run --release --bin load -- --connections N --sessions S --seconds T`, which starts a relay on loopback with the per-address limits lifted, opens `S` sessions with `N` connections between them, sends a small fast message from each guest ten times a second, and prints connections held, messages a second, the 50th and 99th percentile delay from guest to host, and the relay's peak memory.
 
 - [ ] **Step 1:** Write the load program. Run it with `--connections 1000 --sessions 125 --seconds 30`. Expected: every connection held, no message lost.
-- [ ] **Step 2:** Run it at the capacity target of question 2 on the build machine, raising the open-file limit for that shell only. Write the command, the machine, and each printed number into `relay-load.md`, first line `Result: PASS` if every connection was held and the 99th percentile stayed under 100 ms, else `Result: FAIL` with what gave way first.
+- [ ] **Step 2:** Run it at the capacity target of decision 2 on the build machine, raising the open-file limit for that shell only. Write the command, the machine, and each printed number into `relay-load.md`, first line `Result: PASS` if every connection was held and the 99th percentile stayed under 100 ms, else `Result: FAIL` with what gave way first.
 - [ ] **Step 3:** If it fails, report the largest count that passes; the product owner decides whether to change the target. Commit with message `docs: the relay's load test`.
 
 ## Part C: Lobby's side, over the relay
@@ -409,7 +415,7 @@ Nothing connects until `openOnRelay` is called. The link pings every 20 seconds.
 
 ### Task 87: Shared sessions as a permission
 
-Turns the notice of stage 3 into a permission with a switch (question 6). No Electron.
+Turns the notice of stage 3 into a permission with a switch (decision 6). No Electron.
 
 **Files:**
 - Modify: `apps/lobby/src/main/microapps/manifest.ts`, `words.ts`, `check.ts`, `grants.ts` and their tests; `apps/lobby/test/fixtures/microapps/` (a new `session-probe` fixture with a `host.js`; a `host.js` added to `full-manifest`, which already sets `sharedSessions` and would otherwise fail the new check; and the tests that list every fixture or what it declares); `docs/microapps/guide.md` and `docs/microapps/skill/SKILL.md` (the `sharedSessions` row and the check's codes only; the chapter is Task 103); `docs/security/threat-model.md`
@@ -417,7 +423,7 @@ Turns the notice of stage 3 into a permission with a switch (question 6). No Ele
 **Interfaces:**
 - Consumes: the records from Task 78.
 - Builds on (merged): `PermissionName`, `permissionsOf`, `wordsFor`, `laterWords`, `CheckCode`, `firstSightGrant`.
-- Produces: `PermissionName` gains `"shared-sessions"`. A manifest with `"sharedSessions": true` now lists it under `declared`, and `permissionsOf` puts it after `microphone`. `later.sharedSessions` and `laterWords(...).sharedSessions` are gone. `wordsFor` gives it the strong weight and the sentence of question 6. `CheckCode` loses `"shared-sessions-later"` and gains `"host-js-missing"`: an error when the manifest declares shared sessions and the folder has no `host.js` at its top. Like every strong permission it is off at first sight, for a shipped microapp too.
+- Produces: `PermissionName` gains `"shared-sessions"`. A manifest with `"sharedSessions": true` now lists it under `declared`, and `permissionsOf` puts it after `microphone`. `later.sharedSessions` and `laterWords(...).sharedSessions` are gone. `wordsFor` gives it the strong weight and the sentence of decision 6. `CheckCode` loses `"shared-sessions-later"` and gains `"host-js-missing"`: an error when the manifest declares shared sessions and the folder has no `host.js` at its top. Like every strong permission it is off at first sight, for a shipped microapp too.
 
 - [ ] **Step 1: Write the failing tests:** `a manifest with sharedSessions true declares shared-sessions`, `permissionsOf lists shared-sessions after microphone`, `shared-sessions has the strong weight and names the relay and other people`, `a microapp declaring shared-sessions does not hold it at first sight, shipped or imported`, `a folder declaring shared sessions with no host.js is an error`, `a host.js in a folder that does not declare shared sessions is ignored`, `laterWords no longer mentions shared sessions`. Update the tests that expected the old notice.
 - [ ] **Step 2:** Run `pnpm --filter lobby test manifest words check grants guide`. Expected: FAIL.
@@ -476,38 +482,40 @@ export function createSessions(deps: {
 }): Sessions;
 ```
 
-A microapp is in at most one session. `open` and `join` refuse a microapp that is not installed, is being removed, does not hold `shared-sessions`, or is already in a session; `open` also refuses with "Set a relay in settings first." when no relay is set. The host is participant 0, and the host's own page is a participant like any other except that its messages reach `host.js` on the same machine and never touch the relay. A guest's first message is a sealed hello with its name and its copy's `folderDigest`: the host's service checks the digest against its own, trims the name to 32 characters, and only then tells `host.js` the person joined; a hello with another digest is answered with a sealed refusal and the guest is dropped. A message is a JSON value of at most `MAX_MESSAGE_BYTES`, or less when the relay's own limit, less the frame's header and `SEAL_OVERHEAD`, is smaller. `fromHost` to `"all"` seals one copy for each guest and sends each its own. Reliable messages are made to arrive across a lost connection by the two Lobbys themselves, since the relay keeps nothing: the receiving side sends a small sealed acknowledgement of the last reliable counter it accepted, at most every 200 ms and after every 32 messages; the sending side keeps what is not yet acknowledged, up to 512 messages or 4 MB for each receiver, sends it again after a resume or when the receiver reports a gap, and refuses a new reliable message with "The session is waiting for the other side." when that store is full. A message that arrives twice is recognised by its counter and not handed on twice. Fast messages are never kept or sent again. One over the size, or sent faster than `MAX_MESSAGES_PER_SECOND`, is refused at the sender with a reason; a guest whose traffic breaks either limit as it arrives is dropped by the host's service before `host.js` sees anything. When the relay link ends, the session ends for that person: `host.js` is stopped, every surface is told, and nothing is left running. No error, event or log line holds the key or an invitation.
+A microapp is in at most one session. `open` and `join` refuse a microapp that is not installed, is being removed, does not hold `shared-sessions`, or is already in a session; `open` also refuses with "Set a relay in settings first." when no relay is set. The host is participant 0, and the host's own page is a participant like any other except that its messages reach `host.js` on the same machine and never touch the relay. A guest's first message is a sealed hello with its name and its copy's `folderDigest`: the host's service checks the digest against its own, trims the name to 32 characters, refuses it if someone in the session already has that name without regard to case (decision 14), and only then tells `host.js` the person joined. A hello with another digest, or a taken or empty name, is answered with a sealed refusal that says which, and the guest is dropped; the guest's Lobby turns a taken name into "Someone in this session already uses that name." so the person can pick another. A message is a JSON value of at most `MAX_MESSAGE_BYTES`, or less when the relay's own limit, less the frame's header and `SEAL_OVERHEAD`, is smaller. `fromHost` to `"all"` seals one copy for each guest and sends each its own. Reliable messages are made to arrive across a lost connection by the two Lobbys themselves, since the relay keeps nothing: the receiving side sends a small sealed acknowledgement of the last reliable counter it accepted, at most every 200 ms and after every 32 messages; the sending side keeps what is not yet acknowledged, up to 512 messages or 4 MB for each receiver, sends it again after a resume or when the receiver reports a gap, and refuses a new reliable message with "The session is waiting for the other side." when that store is full. A message that arrives twice is recognised by its counter and not handed on twice. Fast messages are never kept or sent again. One over the size, or sent faster than `MAX_MESSAGES_PER_SECOND`, is refused at the sender with a reason; a guest whose traffic breaks either limit as it arrives is dropped by the host's service before `host.js` sees anything. When the relay link ends, the session ends for that person: `host.js` is stopped, every surface is told, and nothing is left running. No error, event or log line holds the key or an invitation.
 
-- [ ] **Step 1: Write the failing tests**, with a scripted relay link and a fake host runner: `open is refused without the permission, without a relay, while removing, and when already in a session`, `open starts host.js and gives an invitation that reads back to this session`, `join sends a sealed hello and is live once the host accepts it`, `a guest whose digest differs is refused and dropped, and host.js never hears of it`, `a message from the host's own page reaches host.js without touching the relay`, `a message over the size is refused at the sender`, `with a relay that allows 16 KB, a 20 KB message is refused at the sender`, `a message to all is sealed once for each guest`, `reliable messages sent just before the connection drops arrive once, in order, after it resumes`, `a reliable message whose earlier one was lost is held until that one arrives`, `the store of unacknowledged messages is bounded and says so when full`, `fast messages are never sent again`, `a participant over the rate is dropped by the host's Lobby`, `no frame sent to the relay holds the key or any plain text`, `no error or log line holds the key`, `the relay ending ends the session, stops host.js and tells every surface`, `a host leaving ends it for the guests`, `remove drops that participant and tells host.js`, `closeAll leaves no link open`, `starting Lobby and opening a microapp opens no socket`. Settings: `an address relayAddressProblem refuses is not saved`, `the file has mode 0600`, `a loopback relay is refused unless allowLoopback`. Digest: `the same files give the same digest whatever order they were written in`, `one changed byte or one renamed file changes it`.
+- [ ] **Step 1: Write the failing tests**, with a scripted relay link and a fake host runner: `open is refused without the permission, without a relay, while removing, and when already in a session`, `open starts host.js and gives an invitation that reads back to this session`, `join sends a sealed hello and is live once the host accepts it`, `a guest whose digest differs is refused and dropped, and host.js never hears of it`, `a guest whose name is taken, whatever its case, is refused with words that say so and can join under another`, `a message from the host's own page reaches host.js without touching the relay`, `a message over the size is refused at the sender`, `with a relay that allows 16 KB, a 20 KB message is refused at the sender`, `a message to all is sealed once for each guest`, `reliable messages sent just before the connection drops arrive once, in order, after it resumes`, `a reliable message whose earlier one was lost is held until that one arrives`, `the store of unacknowledged messages is bounded and says so when full`, `fast messages are never sent again`, `a participant over the rate is dropped by the host's Lobby`, `no frame sent to the relay holds the key or any plain text`, `no error or log line holds the key`, `the relay ending ends the session, stops host.js and tells every surface`, `a host leaving ends it for the guests`, `remove drops that participant and tells host.js`, `closeAll leaves no link open`, `starting Lobby and opening a microapp opens no socket`. Settings: `an address relayAddressProblem refuses is not saved`, `the file has mode 0600`, `a loopback relay is refused unless allowLoopback`. Digest: `the same files give the same digest whatever order they were written in`, `one changed byte or one renamed file changes it`.
 - [ ] **Step 2:** Run `pnpm --filter lobby test sessions`. Expected: FAIL.
 - [ ] **Step 3:** Implement. Run the tests and `typecheck`. Expected: PASS.
 - [ ] **Step 4:** Commit with message `feat: the session service`.
 
 ### Task 89: Running `host.js`
 
-The page nobody sees that runs a microapp's `host.js` on the host's machine (question 5). Electron.
+The page nobody sees that runs a microapp's `host.js` on the host's machine, with the same permissions as the microapp's page (decision 5). Electron.
 
 **Files:**
-- Create: `apps/lobby/src/main/host/host-page.ts`, `host-page.test.ts`
-- Modify: `apps/lobby/src/main/host/scheme.ts` (serves `/_lobby/host.html` for a microapp that declares shared sessions), `callers.ts` (`Caller` gains `{ kind: "host"; id: string }`), `network-guard.ts` (a host page reaches no outside address), `apps/lobby/src/preload/lobby.ts`, `docs/security/threat-model.md` (rows 31 and 62), `docs/architecture.md`
+- Create: `apps/lobby/src/main/host/host-page.ts`, `host-page.test.ts`, `apps/lobby/test/e2e/host-page.spec.ts`
+- Modify: `apps/lobby/src/main/host/scheme.ts` (serves `/_lobby/host.html` for a microapp that declares shared sessions), `callers.ts` (a host page's frame is a `microapp` caller), `apps/lobby/src/preload/lobby.ts`, `docs/security/threat-model.md` (rows 31 and 62), `docs/architecture.md`
 
 **Interfaces:**
 - Consumes: `HostRunner` and `Sessions` from Task 88.
-- Builds on (merged): `createBackgroundPages`, `guard`, `policyFor`, `siteOf`, `callerCheck`, `handleFor`.
+- Builds on (merged): `createBackgroundPages`, `guard`, `policyFor`, `siteOf`, `callerCheck`, `handleFor`, `networkGuard`.
 - Produces:
 
 ```ts
 export interface HostPages extends HostRunner {
   microappOf(frame: WebFrameMain | null): string | undefined;
-  sessionOf(frame: WebFrameMain | null): SessionId | undefined;
-  processes(): Map<number, string>;                       // for the usage numbers
+  sessionOf(frame: WebFrameMain | null): SessionId | undefined;      // only a host page's own main frame has one
+  processes(): Map<number, string>;                                  // for the usage numbers
 }
 export function createHostPages(deps: { registry: MicroappRegistry; preload: string; loadTimeoutMs: number }): HostPages;
 ```
 
-`start` makes a view attached to no window, with the web preferences of a background page plus one more argument, `--lobby-surface=host`, and loads `lobby-app://m-<id>/_lobby/host.html`. The scheme handler answers that address with one fixed document whose only content is a script tag for `/host.js`, under the microapp's usual policy, so the page has an opaque origin and is held to its own site. It resolves once the script has run without throwing, and refuses with "This microapp's host.js could not start." if it throws or `loadTimeoutMs` passes. The page lives exactly as long as its session: `stop`, the session ending, the microapp being removed or the page crashing each destroy it, and a crash ends the session with words that say so. With `--lobby-surface=host` the preload builds `window.lobby` with `host` and `state` and nothing else. The main process does not rely on that: every call registered for a `microapp` caller is refused from a `host` caller, the network guard gives a host page no outside address whatever its microapp was granted, and every media request from it is refused.
+`start` makes a view attached to no window, with the web preferences of a background page plus one more argument, `--lobby-surface=host`, and loads `lobby-app://m-<id>/_lobby/host.html`. The scheme handler answers that address with one fixed document whose only content is a script tag for `/host.js`, under the microapp's usual policy, so the page has an opaque origin and is held to its own site. It resolves once the script has run without throwing, and refuses with "This microapp's host.js could not start." if it throws or `loadTimeoutMs` passes. The page lives exactly as long as its session: `stop`, the session ending, the microapp being removed or the page crashing each destroy it, and a crash ends the session with words that say so.
 
-- [ ] **Step 1: Write the failing tests**, Electron mocked as `background.test.ts` does: `start loads the fixed host document for the microapp and resolves when host.js has run`, `a host.js that throws refuses the start and leaves no view`, `a host.js that never finishes loading is refused after loadTimeoutMs`, `stop destroys the view, and a second stop does nothing`, `a crash ends the session`, `the web preferences are a background page's, with the host argument`, `a frame of a host page is a host caller, never a microapp caller`. End to end, in `host-page.spec.ts` with `session-probe`: `host.js has no agent, commands or tools on window.lobby`, `a call to agent.run sent by hand from the host page is refused by the main process`, `host.js cannot fetch an address its microapp was granted`, `host.js reads and writes its microapp's state`.
+The host page is the same caller as its microapp's page: `callerCheck` names its frame `{ kind: "microapp", id }`, so every call on `window.lobby` is checked against the same switches, the network guard gives it the outside addresses its microapp holds and no others, and an agent task or a direct command it starts is the microapp's own, with the same prompts and the same cap. It gets nothing extra. With `--lobby-surface=host` the preload adds `window.lobby.host`, which the main process accepts only from a frame `sessionOf` knows. Two things a host page does not get, because no page but a full page gets them: the camera and the microphone (decision 16 of stage 3), and registering a tool.
+
+- [ ] **Step 1: Write the failing tests**, Electron mocked as `background.test.ts` does: `start loads the fixed host document for the microapp and resolves when host.js has run`, `a host.js that throws refuses the start and leaves no view`, `a host.js that never finishes loading is refused after loadTimeoutMs`, `stop destroys the view, and a second stop does nothing`, `a crash ends the session`, `the web preferences are a background page's, with the host argument`, `a host page's frame is its microapp's caller, and sessionOf knows only that frame`. End to end, in `host-page.spec.ts` with `session-probe`: `host.js holds exactly what its microapp's switches allow` (with `agent-read` on and `commands` off, an agent task starts and a command is refused, and switching them over swaps the two), `host.js reaches a granted address and no other`, `the host page gets no camera or microphone and registers no tool`, `host.js reads and writes its microapp's state`, `window.lobby.host is refused from the microapp's own page`.
 - [ ] **Step 2:** Run `pnpm --filter lobby test host-page`. Expected: FAIL.
 - [ ] **Step 3:** Implement. Run the tests, `typecheck` and `pnpm --filter lobby e2e`. Expected: PASS.
 - [ ] **Step 4:** Commit with message `feat: running host.js`.
@@ -515,7 +523,7 @@ export function createHostPages(deps: { registry: MicroappRegistry; preload: str
 ### Task 90: Session calls in the library
 
 **Files:**
-- Modify: `apps/lobby/src/shared/library.ts`, `shared/ipc.ts`, `apps/lobby/src/main/host/library.ts`, `apps/lobby/src/preload/lobby.ts`, `templates/microapp/lobby.d.ts` (generated), `apps/lobby/src/main/index.ts`, `apps/lobby/test/library-types.test.ts` and the e2e tests that list the library's names; `docs/security/threat-model.md` (rows 38 and 64)
+- Modify: `apps/lobby/src/shared/library.ts`, `shared/ipc.ts`, `apps/lobby/src/main/host/library.ts`, `apps/lobby/src/main/sessions/settings.ts` (the remembered yes), `apps/lobby/src/preload/lobby.ts`, `templates/microapp/lobby.d.ts` (generated), `apps/lobby/src/main/index.ts`, `apps/lobby/test/library-types.test.ts` and the e2e tests that list the library's names; `docs/security/threat-model.md` (rows 38 and 64)
 - Create: `apps/lobby/test/e2e/shared.spec.ts`
 
 **Interfaces:**
@@ -543,31 +551,29 @@ host: {                                                     // only in the page 
 export interface SharedNow { role: "host" | "guest"; you: number; state: "live" | "reconnecting"; people: { participant: number; name: string }[] }
 ```
 
-`shared` is registered with `handleFor("microapp", ...)` and `host` with `handleFor("host", ...)`, so each side is refused from the other's frame. `shared.open()` is a request, not an act: Lobby shows a macOS dialog, "<name> wants to open a session that other people can join.", with "Not now" (the default) and "Open session", every time, and nothing touches the relay unless the person chooses to open it. A page never joins a session by itself: joining starts from an invitation the person gives Lobby (Task 93). `open` is refused from a page loaded unseen for a tool call. A name in `people` and anything in a message are other people's words; the types say so in their comments, which reach `lobby.d.ts`. No call gives a page or `host.js` the key, the invitation, the relay's address or anyone's network address. The dialog's stand-in for tests, `LOBBY_TEST_SESSION_ANSWER`, is honoured only by an app that is not packaged.
+Both are registered with `handleFor("microapp", ...)`; `host` is also refused unless the frame is a host page's (`HostPages.sessionOf`), and `shared` is refused from a host page, so each side is refused from the other's frame. The first time a microapp calls `shared.open()`, Lobby shows a macOS dialog, "<name> wants to open sessions that other people can join.", with "Not now" (the default) and "Allow", and nothing touches the relay unless the person allows it (decision 17). Their yes is kept in `sessions.json` for that microapp, and is forgotten when its `shared-sessions` switch goes off, when it is updated, and when it is removed; until then `open` goes ahead without asking. A page never joins a session by itself: joining starts from an invitation the person gives Lobby (Task 93). `open` is refused from a page loaded unseen for a tool call. A name in `people` and anything in a message are other people's words; the types say so in their comments, which reach `lobby.d.ts`. No call gives a page or `host.js` the key, the invitation, the relay's address or anyone's network address. The dialog's stand-in for tests, `LOBBY_TEST_SESSION_ANSWER`, is honoured only by an app that is not packaged.
 
-- [ ] **Step 1: Write the failing end-to-end tests**, with `session-probe` and a relay on loopback: `open shows the dialog and Not now opens nothing and no socket`, `Open session starts host.js and current() says host`, `a message from the page reaches host.js and its answer reaches the page`, `shared is absent from the host page and host from the page, and each call sent by hand is refused`, `open from a page loaded for a tool call is refused`, `no page and no host.js can read the session's key`, `leave ends the session and current() is undefined`, `a packaged app never takes the test answer`.
+- [ ] **Step 1: Write the failing end-to-end tests**, with `session-probe` and a relay on loopback: `the first open asks, and Not now opens nothing and no socket`, `Allow starts host.js and current() says host`, `a second open does not ask again`, `switching shared-sessions off and on, an update, and a remove each make the next open ask again`, `a message from the page reaches host.js and its answer reaches the page`, `shared is refused from the host page and host from the page, each also when the call is sent by hand`, `open from a page loaded for a tool call is refused`, `no page and no host.js can read the session's key`, `leave ends the session and current() is undefined`, `a packaged app never takes the test answer`.
 - [ ] **Step 2:** Run `pnpm --filter lobby e2e`. Expected: FAIL.
 - [ ] **Step 3:** Implement, and regenerate `lobby.d.ts` with its script. Run the unit suite, `typecheck` and the end-to-end tests. Expected: PASS.
 - [ ] **Step 4:** Commit with message `feat: session calls in the library`.
 
-### Task 91: Other people's words in a session
+### Task 91: Saying so when sessions meet acting work
 
-The rule of question 7, enforced where the work starts.
+Decision 7 keeps a microapp's acting tasks and commands while it is in a session, and decision 5 gives `host.js` the same. Lobby cannot tell whose words reach that work, so it says so where the person decides. No Electron.
 
 **Files:**
-- Modify: `apps/lobby/src/main/microapps/agent.ts`, `agent.test.ts`, `apps/lobby/src/main/host/run-command.ts`, `run-command.test.ts`, `apps/lobby/src/main/sessions/service.ts`, `service.test.ts`, `apps/lobby/src/main/microapps/words.ts`, `apps/lobby/src/main/index.ts`, `docs/security/threat-model.md` (row 31), `docs/microapps/guide.md` and `skill/SKILL.md` (one sentence each)
+- Modify: `apps/lobby/src/main/microapps/words.ts`, `words.test.ts`, `check.ts`, `check.test.ts`, `apps/lobby/src/main/microapps/agent.test.ts`, `docs/microapps/guide.md` and `skill/SKILL.md` (the code's row and one sentence), `docs/security/threat-model.md` (row 31)
 
 **Interfaces:**
-- Consumes: `Sessions.inSession` from Task 88; the calls of Task 90.
-- Builds on (merged): `createMicroappTasks`, `createDirectCommands`, each of which gains one optional input, `inSession?(id: string): boolean`.
-- Produces: `sessionWords(m: Pick<Microapp, "name">): string`, "<name> is in a shared session, so it cannot run tasks that change files, or commands, until the session ends."
+- Consumes: the `shared-sessions` permission from Task 87; the calls of Task 90.
+- Builds on (merged): `wordsFor`, `Weight`, `CheckCode`, the rule that `data` is refused on an acting task.
+- Produces: `mixWords(m: Pick<Microapp, "name">, asks: PermissionKey[]): string | undefined`, which gives "<name> can be in a session with other people while it runs tasks that change files, or commands. What those people send it could steer that work." with the strongest weight when the asks hold `shared-sessions` together with `agent-act` or `commands`, and `undefined` otherwise. `CheckCode` gains `"sessions-with-acting"`, a warning with the same sentence. The import review and a microapp's settings show `mixWords` above the switches whenever it applies (the pages are stage 3's Tasks 64 and 65 and stage 4's Task 101; this task gives them the words).
 
-While `inSession(id)` is true, `MicroappTasks.start` refuses mode `acting` and `DirectCommands.run` refuses every command, both with `sessionWords`, before any dialog or gate. A read-only task still runs, and what a microapp passes as `data` is still handed to the agent as data. Opening or joining a session cancels that microapp's running acting tasks and ends its running commands first, the way switching the permission off does, and the session becomes live only after both are done.
-
-- [ ] **Step 1: Write the failing tests:** `an acting task is refused while its microapp is in a session`, `a read-only task still runs in a session`, `a direct command is refused in a session before any dialog`, `joining a session cancels a running acting task and ends a running command before the session is live`, `after the session ends an acting task starts again`.
-- [ ] **Step 2:** Run `pnpm --filter lobby test agent run-command sessions`. Expected: FAIL.
-- [ ] **Step 3:** Implement and wire `inSession` in `index.ts`. Run the unit suite, `typecheck` and the end-to-end tests. Expected: PASS.
-- [ ] **Step 4:** Commit with message `feat: no acting work while in a shared session`.
+- [ ] **Step 1: Write the failing tests:** `a microapp asking for shared sessions with acting tasks or commands gets the combined warning`, `shared sessions with agent-read alone gets none`, `check reports sessions-with-acting as a warning and still passes`, `data still never reaches an acting task, in a session or out` (the existing refusal, run once with the microapp in a session).
+- [ ] **Step 2:** Run `pnpm --filter lobby test words check agent guide`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Run the unit suite and `typecheck`. Expected: PASS.
+- [ ] **Step 4:** Commit with message `feat: a warning when sessions meet acting work`.
 
 ### Task 92: A guest without the microapp
 
@@ -617,24 +623,22 @@ The calls Lobby's own pages will use. No page is built here.
 - [ ] **Step 3:** Implement. Run the unit suite, `typecheck` and the end-to-end tests. Expected: PASS.
 - [ ] **Step 4:** Commit with message `feat: channels for shared sessions`.
 
-### Task 94: No peer connection of a microapp's own
+### Task 94: What a microapp's own peer connection can reach
 
-Closes the gap stage 3's reviews found (question 11). Part probe, part protection.
+Decision 11 leaves a microapp's page its own peer connections. This task finds out exactly what that leaves open, so the threat model says it and the person can be told. A probe: it changes no protection.
 
 **Files:**
-- Create: `apps/lobby/test/e2e/no-peer.spec.ts`, `docs/experiments/10-no-peer.md`
-- Modify: `apps/lobby/src/preload/lobby.ts`, `apps/lobby/src/main/host/scheme.ts` (the policy, if frames must be refused), `apps/lobby/test/fixtures/microapps/` (a `peer-probe` fixture, and the tests that list every fixture), `docs/security/threat-model.md` (row 63, and the camera rows that name the gap)
+- Create: `apps/lobby/test/e2e/peer-probe.spec.ts`, `docs/experiments/10-peer-connections.md`
+- Modify: `apps/lobby/test/fixtures/microapps/` (a `peer-probe` fixture, and the tests that list every fixture), `docs/security/threat-model.md` (row 63, the camera rows 18 and 29, and the network row 21), `apps/lobby/src/main/microapps/words.ts` and `words.test.ts` (the camera's and the microphone's words gain "and it can send what it captures to other machines")
 
 **Interfaces:**
 - Consumes: the records from Task 78.
-- Builds on (merged): the one sandboxed preload, `policyFor`, the network guard's notes on workers.
-- Produces: in every microapp frame (widget, full page, a page loaded unseen, and later the host page) `RTCPeerConnection`, `webkitRTCPeerConnection`, `RTCDataChannel` and `WebTransport` are gone before any of the page's script runs, and the page has no way to get them back.
+- Builds on (merged): the network guard's notes on what it does not see; Task 69 of stage 3, whose probe of `WebTransport` this task carries out.
 
-- [ ] **Step 1: Write the failing test** `a microapp page cannot make a peer connection`: `peer-probe` tries the plain constructor, the prefixed one, a constructor taken from a frame it makes, from a worker, and from a window it tries to open, in a widget, a full page and a camera page with its own origin; each attempt fails, and two probes on one machine never open a data channel between them. Add `WebTransport is gone too`.
-- [ ] **Step 2:** Run it. Expected: FAIL, and the output shows which routes are open today.
-- [ ] **Step 3:** Close each route: remove the names in the page's own world from the preload before the page's script runs, and refuse whatever would hand a fresh copy back (a frame, if the policy allows one). Run the test, the unit suite, `typecheck` and the end-to-end tests. Expected: PASS.
-- [ ] **Step 4:** Write `10-no-peer.md`: each route, what was seen before and after, first line `Result: PASS`. If a route cannot be closed, write `Result: FAIL` with that route, leave row 63 as Not defended, and stop and report it: the product owner decides whether the camera permission can ship with that gap.
-- [ ] **Step 5:** Commit with message `feat: no peer connection for a microapp's page`.
+- [ ] **Step 1: Write the probe** as tests that record and never fail on what they find: for a widget, a full page, a camera page with its own origin and a page loaded unseen, whether `RTCPeerConnection`, a data channel between two probes on one machine, a media track sent over one, and `WebTransport` to a loopback server each work, and whether any of them reaches `webRequest` or the network guard.
+- [ ] **Step 2:** Run it. Write `10-peer-connections.md`: one line per surface and route with what was seen, first line `Result: RECORDED`.
+- [ ] **Step 3:** Rewrite row 63 and the lines of rows 18, 21 and 29 that it touches from what was seen, as Not defended and accepted by the product owner on 2026-12-02 (decision 11). Change the camera's and microphone's words so the import review says a capture can leave the machine. Run the unit suite. Expected: PASS.
+- [ ] **Step 4:** Commit with message `docs: what a microapp's own peer connection can reach`.
 
 ### Task 95: Two Lobbys and a relay on one machine
 
@@ -663,13 +667,13 @@ Nothing in this part starts until `docs/experiments/05-direct.md` has a result f
 | PASS: direct between two home networks, and a blocked network stays on the relay | Tasks 96 to 98 run as written |
 | Direct works, but the fast channel is no quicker than the relay | Tasks 96 to 98 still run; the guide's chapter (Task 103) says when fast messages are worth it |
 | FAIL: no direct connection between the two networks | v1 ships on the relay alone. Tasks 96 to 98 move to the design's later list, the product owner is told because the fast game depends on them, and Task 104's game is judged over the relay |
-| The product owner says "build it anyway" before the run (question 15) | Tasks 96 to 98 run, and Task 98 is the first measurement |
+| The product owner says "build it anyway" before the run (decision 15) | Tasks 96 to 98 run, and Task 98 is the first measurement |
 
 ### Task 96: The page that holds direct connections
 
 A peer connection exists only in a page (experiment 5's finding), so Lobby keeps one page of its own for them. Electron.
 
-**Prerequisite:** experiment 5 has a result, or question 15 was answered "build it anyway".
+**Prerequisite:** experiment 5 has a result, or decision 15 was made "build it anyway".
 
 **Files:**
 - Create: `apps/lobby/src/main/host/transport.ts`, `transport.test.ts`, `apps/lobby/src/renderer/transport/index.html`, `transport.ts`, `apps/lobby/src/preload/transport.ts`, `apps/lobby/test/e2e/transport.spec.ts`
@@ -846,17 +850,17 @@ The v1 success condition of design section 9.
 
 ### Task 106: The main relay
 
-Waits for the product owner's answer to question 1.
+Waits for the product owner's answer to decision 1.
 
 **Files:**
 - Create: `docs/relay/main-relay.md` (who runs it, where, what is logged and for how long, and the terms a person accepts by using it)
-- Modify: `apps/lobby/src/main/index.ts` (the default relay's address, and the default discovery address if the project runs one), `apps/lobby/src/main/sessions/settings.test.ts`, `docs/security/threat-model.md` (open item 8 and rows 37 and 38), `docs/adr/0027-the-relays-limits.md`
+- Modify: `apps/lobby/src/main/index.ts` (the default relay's address, and the default discovery address if the project runs one), `apps/lobby/src/main/sessions/settings.test.ts`, `docs/security/threat-model.md` (open item 8 and rows 37 and 38), `docs/adr/0027-the-relay-its-limits-and-its-tls.md`
 
 **Interfaces:**
 - Consumes: the container from Task 84; the load test's numbers from Task 85.
 
-- [ ] **Step 1: Stop and ask the product owner** who operates the main relay and on what terms, if question 1 is still open. Write `main-relay.md` from the answer.
-- [ ] **Step 2:** Whoever they name deploys it from the same image and guide as anyone else, with the caps of question 2 and no access key.
+- [ ] **Step 1: Stop and ask the product owner** who operates the main relay and on what terms, if decision 1 has not been followed by an answer. Write `main-relay.md` from the answer.
+- [ ] **Step 2:** Whoever they name deploys it from the same image and guide as anyone else, with the caps of decision 2 and no access key.
 - [ ] **Step 3: Write the failing test** `with nothing set, the relay is the main relay, and Lobby still opens no socket until a session is opened or joined`. Set the default. Run the unit suite and the end-to-end tests. Expected: PASS.
 - [ ] **Step 4:** Commit with message `feat: the main relay is the default`.
 
@@ -877,4 +881,4 @@ Waits for the product owner's answer to question 1.
 
 ## What this plan does not cover
 
-The meeting microapp (stage 5); accounts or verified identity for participants; reconciling copies that two people edited while apart (design 6.9); a click-to-join link registered with the system (question 4); more than one session for a microapp at once; guests connected to each other instead of through the host; running the address-discovery service (it is a setting here, and Task 106 only names a default if the project runs one); Windows and Linux.
+The meeting microapp (stage 5); accounts or verified identity for participants; reconciling copies that two people edited while apart (design 6.9); a click-to-join link registered with the system (decision 4); more than one session for a microapp at once; guests connected to each other instead of through the host; running the address-discovery service (it is a setting here, and Task 106 only names a default if the project runs one); Windows and Linux.
