@@ -1,5 +1,6 @@
 // A microapp's page loaded unseen for a tool call, when neither its full page nor its widget is open (decision 12).
-// It gets what a full page gets: the one sandboxed preload, an opaque origin from its site's policy, the same guard
+// It gets what a full page gets: the one sandboxed preload, an opaque origin from its site's policy (its load carries
+// no full-page mark, so it is opaque even when its microapp declares the camera or the microphone), the same guard
 // that holds it to its site, and an identity recorded from its first document. Its view is attached to no window.
 // It waits at most registerTimeoutMs for a registration (decision 27), and lives only while a call waits on it.
 import { WebContentsView, type WebFrameMain } from "electron";

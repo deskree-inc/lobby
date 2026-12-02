@@ -362,7 +362,7 @@ describe("microapp settings", () => {
     expect(count).toBe(was);
   });
 
-  it("removing a microapp with a running task cancels it, ends and forgets its commands and forgets its folders, in that order", async () => {
+  it("removing a microapp with a running task cancels it, ends and forgets its commands, forgets its folders and clears its page's storage, in that order", async () => {
     const w = await world();
     await imported(w);
     const tasks = new FakeTasks();
@@ -376,6 +376,7 @@ describe("microapp settings", () => {
         forgetAll: (id) => { calls.push("forgetAll"); return w.direct.forgetAll(id); },
       },
       folders: { forget: (id) => { calls.push("forget"); return w.folders.forget(id); } },
+      storage: { clear: async (id) => { calls.push(`clear ${id}`); } },
     });
 
     expect(await w.settings.chooseFolder("notes", 0, await picked("chosen"))).toEqual({ ok: true });
@@ -402,8 +403,8 @@ describe("microapp settings", () => {
     // Gone from the files too, not only from what an id no longer installed reads.
     expect(readJson("always-run.json")).toEqual({});
     expect(readJson("folder-grants.json")).toEqual({});
-    expect(calls.slice(0, 4)).toEqual(["cancelAll", "stopAll", "forgetAll", "forget"]);
-    expect(calls).toEqual(["cancelAll", "stopAll", "forgetAll", "forget", "cancelAll", "stopAll", "forgetAll", "forget"]);
+    expect(calls.slice(0, 5)).toEqual(["cancelAll", "stopAll", "forgetAll", "forget", "clear notes"]);
+    expect(calls).toEqual(["cancelAll", "stopAll", "forgetAll", "forget", "clear notes", "cancelAll", "stopAll", "forgetAll", "forget", "clear notes"]);
   });
 });
 

@@ -1,0 +1,10 @@
+{
+  "id": "media-probe",
+  "name": "Media probe",
+  "version": "1.0.0",
+  "description": "A fixture whose page and widget ask for the camera and the microphone when the test calls ask.",
+  "page": "page.html",
+  "widget": { "file": "widget.html", "sizes": ["small"] },
+  "permissions": ["camera", "microphone"],
+  "network": ["granted.example.com"]
+}
