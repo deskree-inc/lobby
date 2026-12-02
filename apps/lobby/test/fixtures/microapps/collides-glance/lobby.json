@@ -1,0 +1,8 @@
+{
+  "id": "glance",
+  "name": "Collides with glance",
+  "version": "1.0.0",
+  "description": "A fixture whose id is glance, the id of a shipped microapp.",
+  "page": "page.html",
+  "permissions": []
+}
