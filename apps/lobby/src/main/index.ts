@@ -1,6 +1,6 @@
 import { chmod, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { app, BrowserWindow, protocol, webContents, webFrameMain, type WebFrameMain } from "electron";
 import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_USAGE } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
@@ -195,8 +195,13 @@ async function start(): Promise<void> {
   const sessions = await startSessions({ dir: userData, claudeSettingsPath: claudeSettingsPath(), env: process.env, now: Date.now });
   app.on("will-quit", () => void sessions.close());
 
-  const registry = await folderRegistry(microappsDir());
-  const grants = await loadGrants(userData, registry);
+  // Resolved, so each microapp's folder, joined onto it by the registry, sits directly inside it.
+  const shippedDir = resolve(microappsDir());
+  const registry = await folderRegistry(shippedDir);
+  // Decision 6: the first-sight grant is keyed on the folder a microapp was loaded from, never on its id.
+  const grants = await loadGrants(userData, registry, {
+    firstSightGrant: (id) => { const m = registry.get(id); return m !== undefined && dirname(m.dir) === shippedDir; },
+  });
   const layout = await loadLayout(userData, registry, ["glance"]);
   const commands = createCommands({ registry, dir: userData, layout, surfaces });
   await recordOpen(userData, today());
