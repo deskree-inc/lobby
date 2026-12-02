@@ -4,6 +4,7 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { extname, join, posix, sep } from "node:path";
 import { protocol } from "electron";
+import { isAllowedDomain } from "../microapps/manifest";
 import { idOfSite, siteOf, type MicroappRegistry } from "../microapps/registry";
 
 export const SCHEME = "lobby-app";
@@ -30,11 +31,21 @@ export function registerScheme(): void {
   ]);
 }
 
-export function policyFor(site: string): string {
-  return `default-src 'none'; script-src lobby-app://${site}; style-src lobby-app://${site}; img-src lobby-app://${site}; font-src lobby-app://${site}; connect-src lobby-app://${site}; frame-src 'none'; form-action 'none'; base-uri 'none'`;
+// A granted domain opens images, fonts, media and fetch over https and wss, never scripts (decision 26). Only a
+// name isAllowedDomain accepts is joined into the header, whoever passed it, each once, in the order given.
+export function policyFor(site: string, domains?: string[]): string {
+  const own = `lobby-app://${site}`;
+  const hosts = [...new Set((domains ?? []).filter((host) => isAllowedDomain(host)))];
+  if (hosts.length === 0) {
+    return `default-src 'none'; script-src ${own}; style-src ${own}; img-src ${own}; font-src ${own}; connect-src ${own}; frame-src 'none'; form-action 'none'; base-uri 'none'`;
+  }
+  const secure = hosts.map((host) => `https://${host}`).join(" ");
+  const sockets = hosts.map((host) => `wss://${host}`).join(" ");
+  return `default-src 'none'; script-src ${own}; style-src ${own}; img-src ${own} ${secure}; font-src ${own} ${secure}; connect-src ${own} ${secure} ${sockets}; media-src ${secure}; frame-src 'none'; form-action 'none'; base-uri 'none'`;
 }
 
-export function handler(deps: { registry: MicroappRegistry; pagesDir: string; designDir: string }): (request: Request) => Promise<Response> {
+export function handler(deps: { registry: MicroappRegistry; pagesDir: string; designDir: string;
+  domainsOf?(id: string): string[] }): (request: Request) => Promise<Response> {
   const { registry, pagesDir, designDir } = deps;
 
   // The board may frame the site of every installed microapp that has a widget, and no other.
@@ -88,8 +99,8 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
     const m = id === undefined ? undefined : registry.get(id);
     if (!m) return respond(404, "default-src 'none'");
     // Every response of a microapp's site is sandboxed, whatever its type, so a full page is opaque however it
-    // is loaded.
-    const policy = policyFor(url.host) + "; sandbox allow-scripts";
+    // is loaded. Its domains are asked for on every response, so a page loaded again gets the grants of now.
+    const policy = policyFor(url.host, deps.domainsOf?.(m.id)) + "; sandbox allow-scripts";
     if (request.method !== "GET") return respond(405, policy);
     const path = decode(url.pathname);
     let file: string | undefined;
