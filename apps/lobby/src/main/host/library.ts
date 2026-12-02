@@ -1,16 +1,38 @@
 // The library behind window.lobby in a microapp's frame. Every call is a microapp caller's, and the sessions
-// permission is checked on every call and every push.
+// permission is checked on every call and every push. State needs no permission: each call reads and writes
+// only the caller's own.
 import { clipboard, type WebFrameMain } from "electron";
-import { LOBBY_COPY_RESUME, LOBBY_OPEN_SETTINGS, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_READ } from "../../shared/ipc";
-import type { SessionsFeed } from "../../shared/library";
+import {
+  LOBBY_COPY_RESUME, LOBBY_OPEN_SETTINGS, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_READ, LOBBY_STATE_GET, LOBBY_STATE_KEYS,
+  LOBBY_STATE_REMOVE, LOBBY_STATE_SET,
+} from "../../shared/ipc";
+import type { JsonValue, SessionsFeed } from "../../shared/library";
 import type { SessionRecord } from "../../shared/types";
 import type { Grants } from "../microapps/grants";
+import type { MicroappState, StateResult } from "../microapps/state";
 import type { SessionsService, SessionsState } from "../sessions";
 import { handleFor, type CallerCheck } from "./callers";
 import type { FrameIdentity } from "./frames";
 
 // The resume command's one argument is a plain id, so pasting it into a terminal runs nothing else.
 const PLAIN_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+const BAD_KEY = "The key is not valid.";
+const NOT_JSON = "The value is not JSON.";
+
+// JSON: null, a boolean, a finite number, a string, an array of JSON, or a plain object of JSON with no cycle.
+// The same rule is written out again in the preload, which may require nothing but electron.
+function isJson(value: unknown, path: Set<object> = new Set()): value is JsonValue {
+  if (value === null || typeof value === "boolean" || typeof value === "string") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "object" || path.has(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  if (!Array.isArray(value) && proto !== Object.prototype && proto !== null) return false;
+  path.add(value);
+  const ok = Object.values(value).every((v) => isJson(v, path));
+  path.delete(value);
+  return ok;
+}
 
 const NOT_GRANTED = (): SessionsFeed => ({ granted: false, records: [], harnesses: [] });
 
@@ -38,6 +60,7 @@ export function startLibrary(deps: {
   identity: Pick<FrameIdentity, "microappOf">;
   widgets(): WebFrameMain[];                               // the board's direct children and the open full pages' main frames
   openSettings(): void;
+  state: MicroappState;
 }): () => void {
   const { check, grants, sessions, identity } = deps;
 
@@ -60,6 +83,16 @@ export function startLibrary(deps: {
   handleFor("microapp", LOBBY_OPEN_SETTINGS, check, () => {
     deps.openSettings();
   });
+
+  // Each state call is the caller's own: nothing in the arguments names whose state it is. The store's result
+  // goes back as it is, so the preload rejects with exactly its reason.
+  const keyed = <T>(key: unknown, work: (key: string) => Promise<StateResult<T>>): Promise<StateResult<T>> =>
+    typeof key === "string" ? work(key) : Promise.resolve({ ok: false, reason: BAD_KEY });
+  handleFor("microapp", LOBBY_STATE_GET, check, (caller, key) => keyed(key, (k) => deps.state.get(caller.id, k)));
+  handleFor("microapp", LOBBY_STATE_SET, check, (caller, key, value) => keyed(key, (k) =>
+    isJson(value) ? deps.state.set(caller.id, k, value) : Promise.resolve({ ok: false, reason: NOT_JSON })));
+  handleFor("microapp", LOBBY_STATE_REMOVE, check, (caller, key) => keyed(key, (k) => deps.state.remove(caller.id, k)));
+  handleFor("microapp", LOBBY_STATE_KEYS, check, (caller) => deps.state.keys(caller.id));
 
   // Pushed on each change, one push at a time, to each widget frame that is a known microapp.
   let queue: Promise<void> = Promise.resolve();
