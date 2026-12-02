@@ -12,6 +12,8 @@ const LOADED = { timeout: 15_000 };
 const FAILED = "The tool failed.";
 const SITE = "lobby-app://m-tool-probe/";
 const WAIT_MS = 10_000;
+// The wait's timer runs in the app's main process, but `took` is measured here in the test process.
+const CLOCK_SLACK_MS = 100;
 const CALL_MS = 30_000;
 
 let temps: string[] = [];
@@ -207,7 +209,7 @@ test("a closed microapp whose page never registers the tool is refused after the
   const from = Date.now();
   expect(await call(await frameOf(page, "tool-user"), "tool-probe", "echo", { text: "never" })).toEqual({ rejected: FAILED });
   const took = Date.now() - from;
-  expect(took).toBeGreaterThanOrEqual(WAIT_MS);
+  expect(took).toBeGreaterThanOrEqual(WAIT_MS - CLOCK_SLACK_MS);
   expect(took).toBeLessThan(CALL_MS);
   const made = await created();
   expect(made.map((c) => c.url)).toEqual([`${SITE}widget.html`]);

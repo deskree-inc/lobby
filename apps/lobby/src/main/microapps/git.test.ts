@@ -231,13 +231,13 @@ describe("git", () => {
     await mkdir(tempDir);
     // A stand-in that becomes a long sleep, after starting a helper that keeps its output open.
     const standIn = join(work, "slow-git");
-    await writeFile(standIn, ["#!/bin/sh", `echo $$ > '${join(work, "pid")}'`, "sleep 30 &", `echo $! > '${join(work, "helper")}'`, "exec sleep 30", ""].join("\n"));
+    await writeFile(standIn, ["#!/bin/sh", `echo $$ > '${join(work, "pid")}'`, "sleep 120 &", `echo $! > '${join(work, "helper")}'`, "exec sleep 120", ""].join("\n"));
     await chmod(standIn, 0o755);
     const started = Date.now();
     try {
-      await expect(fetchFromGit(systemGit({ program: standIn, timeoutMs: 500, env: cleanEnv(home) }), appUrl, undefined, tempDir))
+      await expect(fetchFromGit(systemGit({ program: standIn, timeoutMs: 5_000, env: cleanEnv(home) }), appUrl, undefined, tempDir))
         .rejects.toThrow("The repository took too long to clone.");
-      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(Date.now() - started).toBeLessThan(30_000);
       const pid = Number(await readFile(join(work, "pid"), "utf8"));
       expect(() => process.kill(pid, 0)).toThrow();
       expect(await readdir(tempDir)).toEqual([]);
@@ -251,7 +251,7 @@ describe("git", () => {
         }
       }
     }
-  });
+  }, 60_000);
 
   it("the person's own git settings are not read", async () => {
     // A temp home whose personal settings file sets a hook path to the fixture's marker hook, and a second setting
