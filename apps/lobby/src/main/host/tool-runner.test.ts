@@ -117,6 +117,9 @@ describe("frame tool runner", () => {
     expect(() => runner.reply(asked, requestId, { ok: true, value: "renamed" })).not.toThrow();
     delete recorded[5];
     expect(() => runner.reply(asked, requestId, { ok: true, value: "forgotten" })).not.toThrow();
+    Object.defineProperty(recorded, 5, { get: () => { throw new Error("identity text"); }, configurable: true });
+    expect(() => runner.reply(asked, requestId, { ok: true, value: "unreadable" })).not.toThrow();
+    delete recorded[5];
     await flush();
     expect(state.now).toBe("pending");
 
@@ -165,7 +168,8 @@ describe("frame tool runner", () => {
     await expect(none.runner.run("notes", "add", {}, signal())).rejects.toThrow("The microapp has no frame to run the tool.");
     expect(none.send).not.toHaveBeenCalled();
 
-    // A lookup that fails, a frame that names another microapp or none, and a frame that is gone are refused too.
+    // A lookup that fails, a frame that names another microapp or none, a frame that is gone and an identity that
+    // throws are refused too.
     const failing = make({ frameFor: async () => { throw new Error("lookup text"); } }, recorded);
     await expect(failing.runner.run("notes", "add", {}, signal())).rejects.toThrow("The microapp has no frame to run the tool.");
     expect(failing.send).not.toHaveBeenCalled();
@@ -178,6 +182,10 @@ describe("frame tool runner", () => {
     const vanished = make({ frameFor: async () => gone() }, recorded);
     await expect(vanished.runner.run("notes", "add", {}, signal())).rejects.toThrow("The microapp has no frame to run the tool.");
     expect(vanished.send).not.toHaveBeenCalled();
+    const unreadable = make({ frameFor: async () => asked },
+      Object.defineProperty({}, 5, { get: () => { throw new Error("identity text"); } }) as Record<number, { token: string; id: string }>);
+    await expect(unreadable.runner.run("notes", "add", {}, signal())).rejects.toThrow("The microapp has no frame to run the tool.");
+    expect(unreadable.send).not.toHaveBeenCalled();
 
     // A send that throws leaves nothing pending: a reply to its request id changes nothing.
     const broken = make({ frameFor: async () => asked }, recorded);
