@@ -490,7 +490,7 @@ export function reloadBoardOnChange(installed: InstalledMicroapps, board: { relo
 
 ### Task 41: Importing from a folder, updating and removing
 
-**From the security review of Task 26b (2026-12-02).** A microapp opened outside Lobby has a window of its own, which can sit over Lobby's window, and its title is the name its author wrote. It gets no settings calls, but it could look like Lobby's own settings. The import review refuses, or asks about, a name that is Lobby's or that starts with it, with a test.
+**From the security review of Task 26b (2026-12-02).** A microapp opened outside Lobby has a window of its own, which can sit over Lobby's window, and its title is the name its author wrote. It gets no settings calls, but it could look like Lobby's own settings. The import review refuses, or asks about, a name that is Lobby's or that starts with it, with a test. This task adds the threat-model row for it, naming that test.
 
 No Electron. Ways 2 and 3 of design 6.3 end here; way 1 does too, through Tasks 62 and 74.
 
