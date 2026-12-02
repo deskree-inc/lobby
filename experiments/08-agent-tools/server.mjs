@@ -2,15 +2,18 @@
 // for a Claude Code session that the person starts themselves.
 // Hand-written on Node's own http, no packages, nothing from apps/lobby.
 //
-//   node server.mjs setup <folder> address|command   make a test folder (see README)
-//   node server.mjs serve <folder> [--slow <ms>]      serve the address that setup wrote
+//   node server.mjs setup <folder> address|command|command2   make a test folder (see README)
+//   node server.mjs serve <folder> [--slow <ms>] [--port <n>]   serve the address that setup wrote;
+//                                                     --port rewrites the address file with a new port
 //
 // `setup` picks a free loopback port and a random secret, writes the address to
 // <folder>/address with mode 0600, copies bridge.sh beside it, and writes
 // <folder>/.mcp.json with one server, "lobby", in the form asked for:
 //   address  {"type":"http","url":"http://127.0.0.1:<port>/<secret>/mcp"}
 //   command  {"command":"<folder>/bridge.sh"}   (the secret is only in the 0600 file)
-// `serve` answers on that address only. Each request's method, the JSON-RPC
+//   command2 the same, with bridge2.sh copied in as bridge.sh's place (it answers initialize and tools/list itself)
+// `serve` answers on that address only (with --port, on a new port: the address
+// file is rewritten, same secret, mode 0600, as Lobby would after a restart). Each request's method, the JSON-RPC
 // method and the headers of interest are appended to captured/requests.jsonl
 // beside this file. The secret and the path are never logged: a request is
 // logged as path "secret" or "other". --slow holds each lobby_ping call for
@@ -24,7 +27,7 @@ import { fileURLToPath } from "node:url";
 const kit = dirname(fileURLToPath(import.meta.url));
 const [cmd, folderArg, ...rest] = process.argv.slice(2);
 if (!folderArg || !["setup", "serve"].includes(cmd)) {
-  console.error("usage: node server.mjs setup <folder> address|command | serve <folder> [--slow <ms>]");
+  console.error("usage: node server.mjs setup <folder> address|command|command2 | serve <folder> [--slow <ms>] [--port <n>]");
   process.exit(2);
 }
 const folder = resolve(folderArg);
@@ -42,14 +45,14 @@ function freePort() {
 
 if (cmd === "setup") {
   const form = rest[0];
-  if (!["address", "command"].includes(form)) throw new Error("form must be address or command");
+  if (!["address", "command", "command2"].includes(form)) throw new Error("form must be address, command or command2");
   mkdirSync(folder, { recursive: true });
   const url = `http://127.0.0.1:${await freePort()}/${randomBytes(24).toString("hex")}/mcp`;
   const addressFile = join(folder, "address");
   writeFileSync(addressFile, url + "\n", { mode: 0o600 });
   chmodSync(addressFile, 0o600);
   const bridge = join(folder, "bridge.sh");
-  copyFileSync(join(kit, "bridge.sh"), bridge);
+  copyFileSync(join(kit, form === "command2" ? "bridge2.sh" : "bridge.sh"), bridge);
   chmodSync(bridge, 0o700);
   const entry = form === "address" ? { type: "http", url } : { command: bridge };
   writeFileSync(join(folder, ".mcp.json"), JSON.stringify({ mcpServers: { lobby: entry } }, null, 2) + "\n");
@@ -61,6 +64,11 @@ if (cmd === "setup") {
 const slowAt = rest.indexOf("--slow");
 const slowMs = slowAt >= 0 ? Number(rest[slowAt + 1]) : 0;
 const url = new URL(readFileSync(join(folder, "address"), "utf8").trim());
+const portAt = rest.indexOf("--port");
+if (portAt >= 0) {
+  url.port = String(Number(rest[portAt + 1]));
+  writeFileSync(join(folder, "address"), url.href + "\n", { mode: 0o600 });
+}
 const port = Number(url.port);
 const secretPath = url.pathname;
 mkdirSync(join(kit, "captured"), { recursive: true });
