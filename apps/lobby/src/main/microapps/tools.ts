@@ -60,10 +60,8 @@ export function createToolRegistry(deps: { registry: MicroappRegistry; mayUse(ca
     if (!valid.ok) return refuse(valid.reason);
     const answer = await run(id, name, input);
     if (!answer.ok) return answer;
-    const text = json(answer.value);
-    if (text === undefined) return NOT_JSON;
-    if (Buffer.byteLength(text, "utf8") > deps.maxResultBytes) return TOO_LARGE;
-    return { ok: true, text };
+    const text = json(answer.value, deps.maxResultBytes);
+    return typeof text === "string" ? { ok: true, text } : text;
   }
 
   return {
@@ -83,16 +81,67 @@ export function createToolRegistry(deps: { registry: MicroappRegistry; mayUse(ca
   };
 }
 
-// The value's JSON text, or undefined when it is not JSON: a cycle or a BigInt, nothing to write at the top, or a
-// function or symbol anywhere inside, which JSON.stringify would otherwise drop without a word.
-function json(value: unknown): string | undefined {
+// The value's JSON text as JSON.stringify writes it, or the refusal: NOT_JSON for a cycle, a BigInt, nothing to
+// write at the top, or a function or symbol anywhere inside, which JSON.stringify would drop without a word; and
+// TOO_LARGE once the text passes maxBytes UTF-8 bytes. A value copied over IPC may hold one object many times, so
+// the text is written part by part with a running count and the walk stops as soon as the count passes the limit,
+// never building the whole text first. Every visit writes at least one byte, so the work is bounded by maxBytes.
+function json(value: unknown, maxBytes: number): string | typeof NOT_JSON | typeof TOO_LARGE {
+  const parts: string[] = [];
+  const path = new Set<object>();
+  let bytes = 0;
+  const write = (part: string) => {
+    bytes += Buffer.byteLength(part, "utf8");
+    if (bytes > maxBytes) throw TOO_LARGE;
+    parts.push(part);
+  };
+  // What JSON.stringify would write for v, before it is written: its toJSON's value, unwrapped, or undefined.
+  const resolve = (key: string, v: unknown): unknown => {
+    if (typeof v === "object" && v !== null && typeof (v as { toJSON?: unknown }).toJSON === "function") {
+      v = (v as { toJSON(key: string): unknown }).toJSON(key);
+    }
+    if (v instanceof Number || v instanceof String || v instanceof Boolean) v = v.valueOf();
+    if (typeof v === "function" || typeof v === "symbol" || typeof v === "bigint") throw NOT_JSON;
+    return v;
+  };
+  const emit = (v: unknown) => {
+    if (typeof v !== "object" || v === null) {
+      // A string's text is at least its length in bytes and its two quotes, so a long one is refused unescaped.
+      if (typeof v === "string" && bytes + v.length + 2 > maxBytes) throw TOO_LARGE;
+      write(JSON.stringify(v));
+      return;
+    }
+    if (path.has(v)) throw NOT_JSON;
+    path.add(v);
+    if (Array.isArray(v)) {
+      write("[");
+      for (let i = 0; i < v.length; i++) {
+        if (i > 0) write(",");
+        const item = resolve(String(i), v[i]);
+        if (item === undefined) write("null");
+        else emit(item);
+      }
+      write("]");
+    } else {
+      write("{");
+      let first = true;
+      for (const key of Object.keys(v)) {
+        const item = resolve(key, (v as Record<string, unknown>)[key]);
+        if (item === undefined) continue;
+        write(`${first ? "" : ","}${JSON.stringify(key)}:`);
+        first = false;
+        emit(item);
+      }
+      write("}");
+    }
+    path.delete(v);
+  };
   try {
-    const text = JSON.stringify(value, (_key, v: unknown) => {
-      if (typeof v === "function" || typeof v === "symbol") throw new TypeError("Not JSON.");
-      return v;
-    });
-    return typeof text === "string" ? text : undefined;
-  } catch {
-    return undefined;
+    const top = resolve("", value);
+    if (top === undefined) return NOT_JSON;
+    emit(top);
+    return parts.join("");
+  } catch (stop) {
+    return stop === TOO_LARGE ? TOO_LARGE : NOT_JSON;
   }
 }

@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import type { Microapp, ToolDef } from "./manifest";
 import type { MicroappRegistry } from "./registry";
@@ -195,10 +196,29 @@ describe("tool registry", () => {
       const reason = refused(await make({ runner: runnerOf(async () => value) }).call(agent, "notes", "clear", {}));
       expect(reason, String(typeof value)).not.toMatch(/\bself\b|1n/);
     }
-    // A JSON value passes, null included.
-    for (const value of [null, 0, "", [], { a: [1, "b", true, null] }]) {
+    // A JSON value passes, null included, written as JSON.stringify writes it.
+    for (const value of [null, 0, "", [], { a: [1, "b", true, null] }, { d: new Date(0), u: undefined, n: Number.NaN, h: [undefined] }]) {
       expect(await make({ runner: runnerOf(async () => value) }).call(agent, "notes", "clear", {})).toEqual({ ok: true, text: JSON.stringify(value) });
     }
+    await fc.assert(fc.asyncProperty(fc.jsonValue(), async (value) => {
+      expect(await make({ runner: runnerOf(async () => value) }).call(agent, "notes", "clear", {})).toEqual({ ok: true, text: JSON.stringify(value) });
+    }), { numRuns: 300 });
+  });
+
+  it("a result that repeats one large object many times is refused without being fully serialized", async () => {
+    // 40 levels, each holding the level below twice: 2^40 copies of one object of about 1 KB in the text.
+    let writes = 0;
+    const large = { toJSON: () => { writes++; return { s: "x".repeat(1000) }; } };
+    let shared: unknown = large;
+    for (let i = 0; i < 40; i++) shared = [shared, shared];
+    const tools = make({ runner: runnerOf(async () => shared) });
+    const start = performance.now();
+    const reason = refused(await tools.call(agent, "notes", "clear", {}));
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(writes).toBeLessThan(200);
+    // The same reason as any other result over the limit.
+    const over = make({ runner: runnerOf(async () => "x".repeat(100 * 1024 - 1)) });
+    expect(reason).toBe(refused(await over.call(agent, "notes", "clear", {})));
   });
 
   it("listed works for a microapp that is not running", () => {
