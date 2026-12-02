@@ -13,12 +13,6 @@ const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFold
   "forgetAlwaysRun", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus", "importDroppedFolder", "importGit",
   "installLauncher", "launcherStatus", "microapps", "onHarnessStatus", "onMicroappsChange", "openedDays", "removeLauncher",
   "removeMicroapp", "setCap", "setPermission", "setTaskModel", "stageDraft", "startDraft", "taskModel"];
-// The calls Task 63 added to window.lobbySettings, which no other page may hold.
-const NEW_CALLS = ["setCap", "chooseFolderFor", "forgetAlwaysRun", "chooseFolderToImport", "importDroppedFolder", "importGit",
-  "approveImport", "discardImport", "checkForUpdate", "removeMicroapp", "startDraft", "stageDraft", "launcherStatus",
-  "installLauncher", "removeLauncher", "onMicroappsChange"];
-// window.lobbyBoard's keys, as host.spec.ts pins them.
-const BOARD_KEYS = ["microapps", "onBoard", "onSurface", "openSettings", "run", "surfaceMenu", "usage"];
 const POLICY = "default-src 'none'; script-src lobby-app://settings; style-src lobby-app://settings; img-src lobby-app://settings; font-src lobby-app://settings; connect-src lobby-app://settings; frame-src 'none'; form-action 'none'; base-uri 'none'";
 
 let temps: string[] = [];
@@ -240,11 +234,17 @@ test("window.lobbySettings is undefined in the board's frame and in a widget's f
 });
 
 test("the board's globals and window.lobby hold none of the new calls", async () => {
+  // The calls Task 63 added to window.lobbySettings, which no other page may hold.
+  const newCalls = ["setCap", "chooseFolderFor", "forgetAlwaysRun", "chooseFolderToImport", "importDroppedFolder", "importGit",
+    "approveImport", "discardImport", "checkForUpdate", "removeMicroapp", "startDraft", "stageDraft", "launcherStatus",
+    "installLauncher", "removeLauncher", "onMicroappsChange"];
+  // window.lobbyBoard's keys, as host.spec.ts pins them.
+  const boardKeys = ["microapps", "onBoard", "onSurface", "openSettings", "run", "surfaceMenu", "usage"];
   const page = await launch();
   await firstFeed(page);
-  expect(await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort())).toEqual(BOARD_KEYS);
+  expect(await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort())).toEqual(boardKeys);
   const onBoard = await page.evaluate((names) => names.filter((name) =>
-    name in (window as unknown as { lobbyBoard: object }).lobbyBoard || name in window), NEW_CALLS);
+    name in (window as unknown as { lobbyBoard: object }).lobbyBoard || name in window), newCalls);
   expect(onBoard).toEqual([]);
   expect(await page.evaluate(() => typeof (window as unknown as { lobbySettings?: unknown }).lobbySettings)).toBe("undefined");
 
@@ -265,7 +265,7 @@ test("the board's globals and window.lobby hold none of the new calls", async ()
     return found;
   });
   expect(keys.length).toBeGreaterThan(0);
-  expect(keys.filter((key) => NEW_CALLS.includes(key))).toEqual([]);
+  expect(keys.filter((key) => newCalls.includes(key))).toEqual([]);
   expect(await frame.evaluate(() => typeof (window as unknown as { lobbySettings?: unknown }).lobbySettings)).toBe("undefined");
 });
 
