@@ -629,6 +629,13 @@ The template ships `lobby.d.ts` so that editors and agents know the library's sh
 
 ### Task 45: State through the library
 
+**From the security review of Task 36 (2026-12-02).** The store is built and merged. Four things this task does where it wires the store to a page:
+
+- Check that the id and the key are strings before calling the store. The store's own checks turn their argument into a string first, so `undefined` and `null` pass them, harmlessly but wrongly.
+- Check `value` before `set`: a value that cannot be turned into JSON, such as a BigInt or a circular object, becomes a refusal, not a failed call.
+- Put the data folder inside a folder only the person's account can open, because each microapp's folder is made with the default mode.
+- The store follows symlinks under the data folder. No microapp can make a file on disk today; look again if one ever can.
+
 **Files:**
 - Create: `apps/lobby/test/fixtures/microapps/state-probe/`, `apps/lobby/test/e2e/state.spec.ts`
 - Modify: `apps/lobby/src/main/host/library.ts`, `apps/lobby/src/preload/lobby.ts`, `apps/lobby/src/shared/ipc.ts`, `apps/lobby/src/shared/library.ts`, `templates/microapp/lobby.d.ts`, `apps/lobby/src/main/index.ts`, `docs/security/threat-model.md`
