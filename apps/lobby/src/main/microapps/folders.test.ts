@@ -7,14 +7,18 @@ import { loadGrants } from "./grants";
 import { parseManifest, type Microapp } from "./manifest";
 import type { MicroappRegistry } from "./registry";
 
+// Lobby's data folder is dir; the folders the person picks sit beside it, inside the same temp folder.
+let root: string;
 let dir: string;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "lobby-folders-"));
+  root = await mkdtemp(join(tmpdir(), "lobby-folders-"));
+  dir = join(root, "data");
+  await mkdir(dir);
 });
 
 afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+  await rm(root, { recursive: true, force: true });
 });
 
 const file = () => join(dir, "folder-grants.json");
@@ -29,13 +33,14 @@ function memoryRegistry(manifests: Record<string, unknown>[]): MicroappRegistry 
 
 // A new folder inside the test's temp folder, as the folder dialog would hand it over.
 async function picked(name: string): Promise<string> {
-  const path = join(dir, name);
+  const path = join(root, name);
   await mkdir(path);
   return path;
 }
 
 const NOT_A_FOLDER = "That is not a folder that exists.";
 const NOT_DECLARED = "That microapp is not installed or does not declare that folder.";
+const LOBBYS_OWN = "Lobby's own folder cannot be given to a microapp";
 
 describe("folders", () => {
   it("a chosen folder is given to the next task with the manifest's write", async () => {
@@ -56,7 +61,7 @@ describe("folders", () => {
     ];
     expect(folders.forTask("app")).toEqual(given);
     expect(folders.chosen("app")).toEqual(given.map(({ index, path }) => ({ index, path })));
-    expect(await readJson()).toEqual({ app: { 0: await realpath(notes), 1: await realpath(photos) } });
+    expect(await readJson()).toEqual({ app: { 0: { path: await realpath(notes), write: true }, 1: { path: await realpath(photos), write: false } } });
 
     const again = await loadFolderGrants(dir, { registry, grants: await loadGrants(dir, registry) });
     expect(again.forTask("app")).toEqual(given);
@@ -83,12 +88,12 @@ describe("folders", () => {
     const registry = memoryRegistry([{ id: "app", folders: [{ purpose: "notes", write: true }] }]);
     const grants = await loadGrants(dir, registry);
     const folders = await loadFolderGrants(dir, { registry, grants });
-    const note = join(dir, "note.txt");
+    const note = join(root, "note.txt");
     await writeFile(note, "not a folder");
     // A relative path is refused even when it names a folder that exists.
     const near = relative(process.cwd(), await picked("near"));
 
-    for (const path of [note, join(dir, "missing"), near]) {
+    for (const path of [note, join(root, "missing"), near]) {
       const answer = await folders.choose("app", 0, path);
       expect(answer, path).toEqual({ ok: false, reason: NOT_A_FOLDER });
       if (!answer.ok) expect(answer.reason, path).not.toContain(path);
@@ -104,7 +109,7 @@ describe("folders", () => {
     const grants = await loadGrants(dir, registry);
     const folders = await loadFolderGrants(dir, { registry, grants });
     const target = await picked("target");
-    const link = join(dir, "link");
+    const link = join(root, "link");
     await symlink(target, link);
     const real = await realpath(target);
     expect(real).not.toBe(link);
@@ -112,7 +117,7 @@ describe("folders", () => {
     expect(await folders.choose("app", 0, link)).toEqual({ ok: true });
     expect(folders.chosen("app")).toEqual([{ index: 0, path: real }]);
     expect(folders.forTask("app")[0]?.path).toBe(real);
-    expect(await readJson()).toEqual({ app: { 0: real } });
+    expect(await readJson()).toEqual({ app: { 0: { path: real, write: true } } });
     expect(await readFile(file(), "utf8")).not.toContain(link);
   });
 
@@ -150,7 +155,7 @@ describe("folders", () => {
     // The next choice rewrites the file from nothing, so it holds only that choice.
     const other = await picked("other");
     expect(await folders.choose("app", 0, other)).toEqual({ ok: true });
-    expect(await readJson()).toEqual({ app: { 0: await realpath(other) } });
+    expect(await readJson()).toEqual({ app: { 0: { path: await realpath(other), write: true } } });
   });
 
   it("forget removes the microapp's folders", async () => {
@@ -170,7 +175,7 @@ describe("folders", () => {
     expect(folders.forTask("app")).toEqual([]);
     expect(folders.chosen("app")).toEqual([]);
     expect(folders.forTask("other")).toEqual([{ index: 0, path: await realpath(photos), write: false }]);
-    expect(await readJson()).toEqual({ other: { 0: await realpath(photos) } });
+    expect(await readJson()).toEqual({ other: { 0: { path: await realpath(photos), write: false } } });
 
     const bytes = await readFile(file(), "utf8");
     await folders.forget("app");
@@ -187,5 +192,112 @@ describe("folders", () => {
     const folders = await loadFolderGrants(dir, { registry, grants });
     expect(await folders.choose("app", 0, await picked("notes"))).toEqual({ ok: true });
     expect((await stat(file())).mode & 0o777).toBe(0o600);
+  });
+
+  it("an update that makes a folder writable does not give write access to the folder already chosen", async () => {
+    const v1 = memoryRegistry([{ id: "app", folders: [{ purpose: "notes", write: false }, { purpose: "drafts", write: true }] }]);
+    const grants = await loadGrants(dir, v1);
+    const folders = await loadFolderGrants(dir, { registry: v1, grants });
+    const notes = await picked("notes");
+    const drafts = await picked("drafts");
+    await folders.choose("app", 0, notes);
+    await folders.choose("app", 1, drafts);
+    expect(await readJson()).toEqual({ app: { 0: { path: await realpath(notes), write: false }, 1: { path: await realpath(drafts), write: true } } });
+
+    // The update asks to write the folder granted read-only, and only to read the one granted for writing.
+    const v2 = memoryRegistry([{ id: "app", version: "2.0.0", folders: [{ purpose: "notes", write: true }, { purpose: "drafts", write: false }] }]);
+    const updatedGrants = await loadGrants(dir, v2);
+    const updated = await loadFolderGrants(dir, { registry: v2, grants: updatedGrants });
+    expect(updatedGrants.has("app", "folder:0")).toBe(true);
+    expect(updated.chosen("app")).toEqual([{ index: 0, path: await realpath(notes) }, { index: 1, path: await realpath(drafts) }]);
+    expect(updated.forTask("app")).toEqual([{ index: 1, path: await realpath(drafts), write: false }]);
+
+    // Chosen again under the new manifest, the folder is given for writing.
+    expect(await updated.choose("app", 0, notes)).toEqual({ ok: true });
+    expect(updated.forTask("app")).toEqual([
+      { index: 0, path: await realpath(notes), write: true },
+      { index: 1, path: await realpath(drafts), write: false },
+    ]);
+  });
+
+  it("a folder the manifest no longer declares is not given to a task", async () => {
+    const v1 = memoryRegistry([{ id: "app", folders: [{ purpose: "notes", write: true }, { purpose: "photos", write: false }] }]);
+    const grants = await loadGrants(dir, v1);
+    const folders = await loadFolderGrants(dir, { registry: v1, grants });
+    const notes = await picked("notes");
+    await folders.choose("app", 0, notes);
+    await folders.choose("app", 1, await picked("photos"));
+    const bytes = await readFile(file(), "utf8");
+
+    const v2 = memoryRegistry([{ id: "app", version: "2.0.0", folders: [{ purpose: "notes", write: true }] }]);
+    const updated = await loadFolderGrants(dir, { registry: v2, grants: await loadGrants(dir, v2) });
+    expect(updated.chosen("app")).toEqual([{ index: 0, path: await realpath(notes) }]);
+    expect(updated.forTask("app")).toEqual([{ index: 0, path: await realpath(notes), write: true }]);
+
+    const none = memoryRegistry([{ id: "app", version: "3.0.0" }]);
+    const bare = await loadFolderGrants(dir, { registry: none, grants: await loadGrants(dir, none) });
+    expect(bare.chosen("app")).toEqual([]);
+    expect(bare.forTask("app")).toEqual([]);
+    expect(await readFile(file(), "utf8")).toBe(bytes);
+  });
+
+  it("Lobby's own data folder and a folder inside it are refused", async () => {
+    const registry = memoryRegistry([{ id: "app", folders: [{ purpose: "notes", write: true }] }]);
+    const grants = await loadGrants(dir, registry);
+    const folders = await loadFolderGrants(dir, { registry, grants });
+    const inside = join(dir, "microapp-data", "app");
+    await mkdir(inside, { recursive: true });
+
+    for (const path of [dir, `${dir}/`, join(dir, "microapp-data"), inside]) {
+      const answer = await folders.choose("app", 0, path);
+      expect(answer, path).toEqual({ ok: false, reason: LOBBYS_OWN });
+      if (!answer.ok) expect(answer.reason, path).not.toContain(path);
+    }
+    expect(folders.chosen("app")).toEqual([]);
+    expect(grants.has("app", "folder:0")).toBe(false);
+    expect(await exists(file())).toBe(false);
+
+    // A folder beside it whose name merely starts the same is not inside it.
+    const beside = await picked("data-other");
+    expect(await folders.choose("app", 0, beside)).toEqual({ ok: true });
+  });
+
+  it("a folder that contains Lobby's data folder is refused", async () => {
+    const registry = memoryRegistry([{ id: "app", folders: [{ purpose: "notes", write: true }] }]);
+    const grants = await loadGrants(dir, registry);
+    const folders = await loadFolderGrants(dir, { registry, grants });
+
+    for (const path of [root, `${dir}/..`]) {
+      const answer = await folders.choose("app", 0, path);
+      expect(answer, path).toEqual({ ok: false, reason: LOBBYS_OWN });
+      if (!answer.ok) expect(answer.reason, path).not.toContain(path);
+    }
+    expect(folders.chosen("app")).toEqual([]);
+    expect(grants.has("app", "folder:0")).toBe(false);
+    expect(await exists(file())).toBe(false);
+  });
+
+  it("a link that resolves to Lobby's data folder is refused", async () => {
+    const registry = memoryRegistry([{ id: "app", folders: [{ purpose: "notes", write: true }] }]);
+    const grants = await loadGrants(dir, registry);
+    const folders = await loadFolderGrants(dir, { registry, grants });
+    const inside = join(dir, "microapp-data");
+    await mkdir(inside);
+    const toData = join(root, "to-data");
+    const toInside = join(root, "to-inside");
+    const toRoot = join(root, "nested", "to-root");
+    await symlink(dir, toData);
+    await symlink(inside, toInside);
+    await mkdir(join(root, "nested"));
+    await symlink(root, toRoot);
+
+    for (const path of [toData, toInside, toRoot]) {
+      const answer = await folders.choose("app", 0, path);
+      expect(answer, path).toEqual({ ok: false, reason: LOBBYS_OWN });
+      if (!answer.ok) expect(answer.reason, path).not.toContain(path);
+    }
+    expect(folders.chosen("app")).toEqual([]);
+    expect(grants.has("app", "folder:0")).toBe(false);
+    expect(await exists(file())).toBe(false);
   });
 });

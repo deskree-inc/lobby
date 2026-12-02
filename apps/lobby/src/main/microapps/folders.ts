@@ -1,7 +1,8 @@
-// The folder the person picked for each folder a microapp declares, in the config folder's folder-grants.json.
-// A folder reaches a task only while its folder:<n> key is on, so a file that cannot be read grants no folder.
+// The folder the person picked for each folder a microapp declares, and whether it was granted for writing, in the
+// config folder's folder-grants.json. A folder reaches a task only while its folder:<n> key is on, so a file that
+// cannot be read grants no folder.
 import { readFile, realpath, stat } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { writePrivate } from "../private-file";
 import type { Grants } from "./grants";
 import type { Microapp } from "./manifest";
@@ -23,9 +24,13 @@ type Store = Map<string, unknown> | undefined;
 
 type Answer = { ok: true } | { ok: false; reason: string };
 
-// Neither names the path, the id or the folder's purpose, which is the author's text.
+// None names the path, the id or the folder's purpose, which is the author's text.
 const NOT_DECLARED: Answer = { ok: false, reason: "That microapp is not installed or does not declare that folder." };
 const NOT_A_FOLDER: Answer = { ok: false, reason: "That is not a folder that exists." };
+const LOBBYS_OWN: Answer = { ok: false, reason: "Lobby's own folder cannot be given to a microapp" };
+
+// What choose stored for one declared folder: the real path, and whether the manifest asked to write then.
+interface Stored { path: string; write: boolean }
 
 export async function loadFolderGrants(dir: string, deps: { registry: MicroappRegistry; grants: Grants }): Promise<FolderGrants> {
   const { registry, grants } = deps;
@@ -35,24 +40,34 @@ export async function loadFolderGrants(dir: string, deps: { registry: MicroappRe
   const declares = (m: Microapp | undefined, index: number): m is Microapp =>
     m !== undefined && Number.isInteger(index) && index >= 0 && index < (m.folders?.length ?? 0);
 
-  function chosen(id: string): { index: number; path: string }[] {
+  // Only the indexes the manifest still declares, so a folder it no longer declares is never given.
+  function stored(id: string): (Stored & { index: number })[] {
     const m = registry.get(id);
     const entry = store?.get(id);
     if (!m || !isPlainObject(entry)) return [];
-    const out: { index: number; path: string }[] = [];
+    const out: (Stored & { index: number })[] = [];
     for (let index = 0; index < (m.folders?.length ?? 0); index++) {
-      const path = Object.hasOwn(entry, String(index)) ? entry[String(index)] : undefined;
-      if (typeof path === "string") out.push({ index, path });
+      const value = Object.hasOwn(entry, String(index)) ? entry[String(index)] : undefined;
+      if (isPlainObject(value) && typeof value.path === "string" && typeof value.write === "boolean") {
+        out.push({ index, path: value.path, write: value.write });
+      }
     }
     return out;
   }
 
-  // Read at each call: write from the manifest, the switch from grants, so a key switched off is left out next time.
+  function chosen(id: string): { index: number; path: string }[] {
+    return stored(id).map(({ index, path }) => ({ index, path }));
+  }
+
+  // Read at each call, the switch from grants, so a key switched off is left out next time. Write needs both the
+  // grant and the current manifest: a folder whose manifest now asks to write what was granted read-only is left
+  // out until the person chooses it again.
   function forTask(id: string): GrantedFolder[] {
     const asks = registry.get(id)?.folders ?? [];
-    return chosen(id).flatMap(({ index, path }) => {
+    return stored(id).flatMap(({ index, path, write }) => {
       const ask = asks[index];
-      return ask && grants.has(id, `folder:${index}`) ? [{ index, path, write: ask.write }] : [];
+      if (!ask || !grants.has(id, `folder:${index}`) || (ask.write && !write)) return [];
+      return [{ index, path, write: write && ask.write }];
     });
   }
 
@@ -60,7 +75,8 @@ export async function loadFolderGrants(dir: string, deps: { registry: MicroappRe
   const base = (): Map<string, unknown> => new Map(store ?? []);
 
   async function chooseNow(id: string, index: number, path: string): Promise<Answer> {
-    if (!declares(registry.get(id), index)) return NOT_DECLARED;
+    const m = registry.get(id);
+    if (!declares(m, index)) return NOT_DECLARED;
     if (!isAbsolute(path)) return NOT_A_FOLDER;
     let real: string;
     try {
@@ -69,9 +85,13 @@ export async function loadFolderGrants(dir: string, deps: { registry: MicroappRe
     } catch {
       return NOT_A_FOLDER;
     }
+    // A microapp given Lobby's own folder, or one around it, could rewrite its own grants.
+    const own = await realpath(dir);
+    if (within(own, real) || within(real, own)) return LOBBYS_OWN;
     const next = base();
     const entry = next.get(id);
-    next.set(id, { ...(isPlainObject(entry) ? entry : {}), [String(index)]: real });
+    const granted: Stored = { path: real, write: m.folders?.[index]?.write === true };
+    next.set(id, { ...(isPlainObject(entry) ? entry : {}), [String(index)]: granted });
     // The path is stored before the key goes on, so turning it on never re-grants an older path.
     await write(dir, next);
     store = next;
@@ -119,6 +139,12 @@ async function read(dir: string): Promise<Store> {
   } catch {
     return undefined;
   }
+}
+
+// True when child is parent or lies inside it.
+function within(parent: string, child: string): boolean {
+  const rel = relative(parent, child);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 function write(dir: string, store: Map<string, unknown>): Promise<void> {
