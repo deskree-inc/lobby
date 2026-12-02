@@ -88,6 +88,9 @@ describe("tool registry", () => {
     }
     // validateInput's own reason, naming the schema's field, is passed on.
     expect(await tools.call(agent, "notes", "add", { text: 7 })).toEqual({ ok: false, reason: expect.stringContaining("text") });
+    // An input whose check throws is refused too: the call resolves, and its reason holds none of the error.
+    const faulty = { text: "a", get other(): unknown { throw new Error("secret-error-text"); } };
+    expect(await tools.call(agent, "notes", "add", faulty)).toEqual({ ok: false, reason: expect.not.stringContaining("secret") });
     expect(runner.run).not.toHaveBeenCalled();
     expect(await tools.call(agent, "notes", "add", { text: "a" })).toEqual({ ok: true, text: '"done"' });
     expect(runner.run).toHaveBeenCalledTimes(1);
@@ -106,6 +109,12 @@ describe("tool registry", () => {
 
     expect(await tools.call({ kind: "microapp", id: "weather" }, "notes", "add", { text: "a" })).toEqual({ ok: true, text: '"done"' });
     expect(mayUse).toHaveBeenLastCalledWith("weather", "notes", "add");
+    expect(runner.run).toHaveBeenCalledTimes(1);
+
+    // A mayUse that throws refuses the call rather than rejecting it.
+    const throwing = make({ runner, mayUse: () => { throw new Error("secret-error-text"); } });
+    expect(await throwing.call({ kind: "microapp", id: "weather" }, "notes", "add", { text: "a" }))
+      .toEqual({ ok: false, reason: expect.not.stringContaining("secret") });
     expect(runner.run).toHaveBeenCalledTimes(1);
   });
 

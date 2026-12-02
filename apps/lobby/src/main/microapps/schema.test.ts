@@ -201,6 +201,9 @@ describe("schema", () => {
     expect((result as { reason: string }).reason).not.toContain("hidden");
     // Far deeper than the stack allows is refused the same way.
     expect(validateInput(schema, deepInput(100_000))).toEqual(result);
+    // A fault that is not the stack running out is thrown, never reported as nesting.
+    const faulty = { get hidden(): unknown { throw new Error("boom"); } };
+    expect(() => validateInput(schema, faulty)).toThrow("boom");
   });
 
   it("validateInput called from a nearly full stack refuses the input and does not throw", () => {
