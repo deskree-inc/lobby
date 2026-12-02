@@ -41,7 +41,9 @@ const MAX_ARGS = 64;
 const MAX_ARG_LENGTH = 1000;
 
 // The dialog's whole text, its message and its detail after escaping, is at most this many bytes and this many rows,
-// each line counted as the rows it takes wrapped at DIALOG_ROW_CHARS characters, a narrow guess at the alert's width.
+// each line counted as the rows it takes wrapped at DIALOG_ROW_CHARS columns, a narrow guess at the alert's width.
+// A character below U+0080 is one column and any other two, as wide characters (CJK, fullwidth forms, emoji) are:
+// that over-counts accented Latin, which only refuses earlier.
 // A longer command is refused before it is asked about. That the alert shows this much whole is not yet checked on
 // a real screen.
 export const DIALOG_MAX_BYTES = 4 * 1024;
@@ -258,10 +260,17 @@ export function commandDialog(name: string, argv: string[], cwd: string, noAlway
   };
 }
 
+// Counted by code point, never by UTF-16 unit.
+function columns(line: string): number {
+  let n = 0;
+  for (const ch of line) n += ch.codePointAt(0)! < 0x80 ? 1 : 2;
+  return n;
+}
+
 // True when the dialog's message and detail together hold at most DIALOG_MAX_BYTES bytes and DIALOG_MAX_ROWS rows.
 export function fitsDialog(dialog: { message: string; detail: string }): boolean {
   const text = `${dialog.message}\n${dialog.detail}`;
-  const rows = text.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / DIALOG_ROW_CHARS)), 0);
+  const rows = text.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(columns(line) / DIALOG_ROW_CHARS)), 0);
   return Buffer.byteLength(text) <= DIALOG_MAX_BYTES && rows <= DIALOG_MAX_ROWS;
 }
 

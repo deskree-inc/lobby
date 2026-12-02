@@ -556,12 +556,10 @@ describe("direct commands", () => {
     const text = (d: { message: string; detail: string }) => `${d.message}\n${d.detail}`;
     // A short name and folder, so the message, the program and the folder take a row each.
     const dialog = (argv: string[]) => commandDialog("P", argv, "/w", undefined);
-    // Bytes are counted after escaping. Characters that print as themselves and take three bytes each fill 4 KB in
-    // fewer than 40 rows, so the byte cap still binds on its own.
-    const base = Buffer.byteLength(text(dialog(["/usr/bin/true", ""])));
-    const fill = Math.floor((DIALOG_MAX_BYTES - base) / 3);
-    expect(fitsDialog(dialog(["/usr/bin/true", "\u4e2d".repeat(fill)]))).toBe(true);
-    expect(fitsDialog(dialog(["/usr/bin/true", "\u4e2d".repeat(fill + 1)]))).toBe(false);
+    // Bytes are counted after escaping. Every character past U+007F counts two columns, so 40 rows hold at most
+    // 800 of them, under 4 KB: the row count binds first, and the byte cap stays as a second bound.
+    expect(fitsDialog(dialog(["/usr/bin/true", "\u4e2d".repeat(1000)]))).toBe(false);
+    expect(Buffer.byteLength("\u{1f600}".repeat(800))).toBeLessThan(DIALOG_MAX_BYTES);
     // One hidden character shows as six, so 300 of them make 1,800 characters: 45 rows.
     expect(fitsDialog(dialog(["/usr/bin/true", "\u202e".repeat(300)]))).toBe(false);
     expect(fitsDialog(dialog(["/usr/bin/true", "x".repeat(1600)]))).toBe(false);
@@ -590,6 +588,28 @@ describe("direct commands", () => {
     expect(text(at(40)).split("\n").at(-2)).toHaveLength(40);
     expect(fitsDialog(at(40))).toBe(true);
     expect(fitsDialog(at(41))).toBe(false);
+  });
+
+  it("wide characters count two columns, so a command of 40 rows by code units but 80 by columns is refused", async () => {
+    const text = (d: { message: string; detail: string }) => `${d.message}\n${d.detail}`;
+    // 37 arguments of 28 CJK characters: each line is 40 code units, one row by units, but 68 columns, two rows.
+    const argv = ["/usr/bin/true", ...Array.from({ length: 37 }, () => "\u4e2d".repeat(28))];
+    const wide = commandDialog("P", argv, "/w", undefined);
+    const lines = text(wide).split("\n");
+    expect(lines.reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 40)), 0)).toBe(DIALOG_MAX_ROWS);
+    expect(Buffer.byteLength(text(wide))).toBeLessThanOrEqual(DIALOG_MAX_BYTES);
+    expect(fitsDialog(wide)).toBe(false);
+    // Emoji are one code point of two UTF-16 units: counted as two columns, not four.
+    expect(fitsDialog(commandDialog("P", ["/usr/bin/true", "\u{1f600}".repeat(14)], "/w", undefined))).toBe(true);
+    ask.answer = "run-once";
+    expect(await commands.run("probe", argv)).toEqual(NOT_VALID);
+    expect(ask.calls).toHaveLength(0);
+  });
+
+  it("39 short ASCII lines still pass", () => {
+    const dialog = commandDialog("P", ["/usr/bin/true", ...Array.from({ length: 36 }, (_, i) => `a${i}`)], "/w", undefined);
+    expect(`${dialog.message}\n${dialog.detail}`.split("\n")).toHaveLength(39);
+    expect(fitsDialog(dialog)).toBe(true);
   });
 
   it("a few arguments near 1,000 characters are refused before the dialog is shown", async () => {
