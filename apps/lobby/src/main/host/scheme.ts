@@ -48,10 +48,6 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
   domainsOf?(id: string): string[] }): (request: Request) => Promise<Response> {
   const { registry, pagesDir, designDir } = deps;
 
-  // The board may frame the site of every installed microapp that has a widget, and no other.
-  const framed = registry.list().filter((m) => m.widget !== undefined).map((m) => `${SCHEME}://${siteOf(m.id)}`);
-  const boardPolicy = BOARD_POLICY + (framed.length > 0 ? framed.join(" ") : "'none'");
-
   // /_lobby/ is Lobby's inside every site: the design files, never a microapp's own file of that name.
   const designFile = (path: string): Promise<string | undefined> => {
     const name = path.slice("/_lobby/".length);
@@ -69,6 +65,10 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
     }
 
     if (url.host === BOARD) {
+      // The board may frame the site of every microapp installed now that has a widget, and no other: worked out
+      // on every request, so the board loaded again after an install or a removal gets the list of now.
+      const framed = registry.list().filter((m) => m.widget !== undefined).map((m) => `${SCHEME}://${siteOf(m.id)}`);
+      const boardPolicy = BOARD_POLICY + (framed.length > 0 ? framed.join(" ") : "'none'");
       if (request.method !== "GET") return respond(405, boardPolicy);
       const path = decode(url.pathname);
       let file: string | undefined;
