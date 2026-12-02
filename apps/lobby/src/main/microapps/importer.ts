@@ -1,0 +1,436 @@
+// Importing a microapp from a folder, updating it and removing it (decisions 3, 4, 5, 19, 20, 21, 25 and 27).
+// A folder is copied into Lobby's staging folder first and only that copy is checked, so the bytes the person
+// reviews are the bytes installed. Nothing in a folder runs, and nothing is installed or granted before approve.
+import { randomBytes } from "node:crypto";
+import { mkdir, mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import type { Commands } from "../commands";
+import type { AgentGate } from "./agent-gate";
+import { checkFolder, type CheckFinding, type CheckReport } from "./check";
+import { checkGitUrl } from "./git";
+import type { Grants } from "./grants";
+import { copyIn, InstallError, type InstalledMicroapps, type Source } from "./installed";
+import { permissionsOf, type Microapp, type PermissionKey } from "./manifest";
+import type { MicroappState } from "./state";
+import { importHeading, laterWords, wordsFor, type PermissionWords } from "./words";
+
+export interface Staged {
+  token: string;                                       // names this review; unguessable
+  id: string; name: string; version: string; description: string;
+  source: Source;
+  heading: string;                                     // importHeading
+  asks: (PermissionWords & { startOn: boolean })[];    // decision 5
+  findings: CheckFinding[];
+  refusal?: string;                                    // set: it cannot be added, and why
+  update?: { fromVersion: string; added: PermissionKey[]; removed: PermissionKey[]; toolsChanged: string[]; needsApproval: boolean };
+}
+export interface Importer {
+  stageFolder(path: string, source?: Source): Promise<Staged>;   // source defaults to { kind: "folder", path }
+  stageUpdate(id: string): Promise<Staged>;                      // from the recorded source
+  stageGit(url: string, subfolder?: string): Promise<Staged>;    // fetched with deps.fetchGit once the address is checked
+  approve(token: string, on: PermissionKey[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
+  discard(token: string): Promise<void>;
+  remove(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
+  discardAll(): Promise<void>;                                   // at quit and at start
+  onRemove(cb: (id: string) => Promise<void>): () => void;       // Tasks 54 and 72 forget their own records here
+  removing(id: string): boolean;                                 // while remove(id) runs: every start path refuses new work for it
+}
+
+// Every sentence is fixed words: none holds a path, a link's target or a Node error.
+const LOBBYS_OWN = "This folder is Lobby's own folder, is inside it or holds it, so it cannot be added.";
+const NOT_COPIED = "The folder could not be copied.";
+const NOT_READ = "The lobby.json could not be read.";
+const NAME_CONTROL = "A microapp's name cannot hold a control character or a line break.";
+const NAME_LONG = "A microapp's name can be at most 60 characters.";
+const NAME_LOBBY = "A microapp's name cannot be Lobby or start with Lobby.";
+const ALREADY = "A microapp with this id is already installed";
+const NO_UPDATE = "There is no imported microapp with that id to update.";
+const NO_GIT = "This microapp came from a git address, which this version cannot fetch.";
+const NO_GIT_FETCH = "This version of Lobby cannot fetch a microapp from a git address.";
+const NOT_FETCHED = "The microapp could not be fetched from that git address.";
+const SUBFOLDER = "A subfolder must be a relative path of plain folder names inside the repository.";
+const DRAFT = "A draft is updated from its draft folder.";
+const OTHER_ID = "The folder now holds a microapp with another id.";
+const NO_REVIEW = "There is no open review with that token.";
+const NOT_ASKED = "One of those permissions is not one this microapp asks for.";
+const NOT_ADDED = "The microapp could not be added.";
+const UPDATE_UNSAVED = "The update is installed, but its permissions could not be saved. Everything it added is off.";
+const SHIPPED = "This microapp comes with Lobby. You can take its widget off the board and switch off what it may use.";
+const NOT_IMPORTED = "There is no imported microapp with that id.";
+const NOT_REMOVED = "The microapp could not be removed.";
+const NOT_FORGOTTEN = "The microapp is removed, but Lobby could not forget everything it kept for it.";
+
+// The "no control, format or line-break character" rule of check.ts's shown paths, and no character that is
+// ignored when shown (a variation selector, a Hangul filler), which could hide inside a name that reads as Lobby.
+const SHOWN_NAME = /^[^\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]+$/u;
+const MAX_NAME = 60;
+const IMPORTED_KINDS: readonly string[] = ["folder", "git", "draft"];
+
+// An open review: its staged copy, and for an update the id it updates. A refused review keeps no copy.
+interface Review { staged: Staged; copy?: string; microapp?: Microapp; updates?: string }
+
+export function createImporter(deps: { installed: InstalledMicroapps; grants: Grants; state: MicroappState; gate: AgentGate;
+  commands: Commands; stagingDir: string; importLimits: { maxFiles: number; maxBytes: number };
+  fetchGit?: (url: string, subfolder?: string) => Promise<{ dir: string; source: Source }> }): Importer {
+  const { installed, grants, state, gate, commands, stagingDir, importLimits } = deps;
+  // stagingDir is <user data>/staging, so its parent is Lobby's own folder.
+  const ownDir = dirname(stagingDir);
+  const reviews = new Map<string, Review>();
+  const listeners = new Set<(id: string) => Promise<void>>();
+  const removingIds = new Set<string>();
+  let queue: Promise<unknown> = Promise.resolve();
+
+  const isImported = (id: string) => IMPORTED_KINDS.includes(installed.sourceOf(id)?.kind ?? "");
+
+  // Every review is kept under its token, a refused one too, so approve answers it with its refusal.
+  function open(staged: Staged, review: Omit<Review, "staged"> = {}): Staged {
+    reviews.set(staged.token, { staged, ...review });
+    return staged;
+  }
+
+  // `updates` is the id an update review replaces; `inside` is false only for a folder that is Lobby's own.
+  async function stage(path: string, source: Source, opts: { updates?: string; inside: boolean }): Promise<Staged> {
+    const staged: Staged = { token: randomBytes(32).toString("hex"), id: "", name: "", version: "", description: "", source,
+      heading: "", asks: [], findings: [] };
+    const refuse = (refusal: string): Staged => open({ ...staged, refusal });
+
+    let copy: string;
+    try {
+      await mkdir(stagingDir, { recursive: true, mode: 0o700 });
+      if (await touchesOwn(ownDir, path, opts.inside)) return refuse(LOBBYS_OWN);
+      copy = await mkdtemp(join(stagingDir, "review-"));
+    } catch {
+      return refuse(NOT_COPIED);
+    }
+    const refuseAndClear = async (refusal: string): Promise<Staged> => {
+      await rm(copy, { recursive: true, force: true }).catch(() => undefined);
+      return refuse(refusal);
+    };
+
+    try {
+      await copyIn(path, copy, stagingDir, importLimits);
+    } catch (e) {
+      return refuseAndClear(e instanceof InstallError ? e.message : NOT_COPIED);
+    }
+    let report: CheckReport;
+    try {
+      report = await checkFolder(copy, importLimits);
+    } catch {
+      return refuseAndClear(NOT_READ);
+    }
+    staged.findings = report.findings;
+    const errors = report.findings.filter((f) => f.level === "error");
+    const m = report.microapp;
+    if (m === undefined) return refuseAndClear(errors[0]?.message ?? NOT_READ);
+    staged.id = m.id;
+    staged.version = m.version;
+    staged.description = m.description;
+
+    // The name is shown as Lobby's own text in the review and as a window's title, so it is held to these rules;
+    // a name that breaks one is never handed back.
+    if (!SHOWN_NAME.test(m.name)) return refuseAndClear(NAME_CONTROL);
+    if ([...m.name].length > MAX_NAME) return refuseAndClear(NAME_LONG);
+    // Compared from its first letter or digit, so a blank, a symbol or punctuation in front does not hide it.
+    if (m.name.normalize("NFKC").replace(/^[^\p{L}\p{N}]+/u, "").toLowerCase().startsWith("lobby")) return refuseAndClear(NAME_LOBBY);
+    staged.name = m.name;
+
+    const later = laterWords(m).localProgram;
+    if (later !== undefined) return refuseAndClear(later);
+    const other = errors.find((f) => f.code !== "local-program");
+    if (other !== undefined) return refuseAndClear(other.message);
+    if (opts.updates === undefined && installed.sourceOf(m.id) !== undefined) return refuseAndClear(ALREADY);
+    if (opts.updates !== undefined && m.id !== opts.updates) return refuseAndClear(OTHER_ID);
+
+    const keys = permissionsOf(m);
+    const before = opts.updates === undefined ? undefined : installed.get(opts.updates);
+    const added = before === undefined ? keys : addedKeys(before, m);
+    const current = opts.updates === undefined ? [] : grants.keys(opts.updates);
+    staged.heading = importHeading(m, keys);
+    staged.asks = keys.map((key) => {
+      const words = wordsFor(key, { microapp: m, lookup: (id) => installed.get(id), cap: gate.capOf(m.id) });
+      // A key declared before keeps its switch; a new one starts as decision 5 says, and a folder never on.
+      const startOn = added.includes(key)
+        ? words.weight === "normal" && !key.startsWith("folder:")
+        : current.some((c) => c.key === key && c.on);
+      return { ...words, startOn };
+    });
+    if (before !== undefined) {
+      const was = permissionsOf(before);
+      const toolsChanged = changedTools(before, m);
+      staged.update = { fromVersion: before.version, added, removed: was.filter((k) => !keys.includes(k)), toolsChanged,
+        needsApproval: added.length > 0 || toolsChanged.length > 0 };
+    }
+    return open(staged, opts.updates === undefined ? { copy, microapp: m } : { copy, microapp: m, updates: opts.updates });
+  }
+
+  async function approveNow(review: Review, on: PermissionKey[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
+    const { staged, copy, microapp: m, updates } = review;
+    if (staged.refusal !== undefined) return { ok: false, reason: staged.refusal };
+    if (copy === undefined || m === undefined) return { ok: false, reason: NO_REVIEW };
+    // A folder is granted only by picking it (Task 72), so a folder key in `on` is dropped.
+    const wanted = Array.isArray(on) ? on.filter((k) => typeof k !== "string" || !k.startsWith("folder:")) : [undefined];
+    const asked = permissionsOf(m);
+    if (!wanted.every((k): k is PermissionKey => typeof k === "string" && asked.includes(k as PermissionKey))) {
+      return { ok: false, reason: NOT_ASKED };
+    }
+
+    let keys: PermissionKey[];
+    let added: PermissionKey[] = [];
+    if (updates === undefined) {
+      if (installed.sourceOf(m.id) !== undefined) return { ok: false, reason: ALREADY };
+      keys = wanted;
+    } else {
+      // Read again now, not at stage time, so a key switched off while the review was open stays off. Read before
+      // install, which changes the keys grants reads from the registry.
+      const before = installed.get(updates);
+      if (before === undefined || !isImported(updates)) return { ok: false, reason: NO_UPDATE };
+      added = addedKeys(before, m);
+      const current = grants.keys(updates);
+      const isOn = (k: PermissionKey) => current.some((c) => c.key === k && c.on);
+      keys = asked.filter((k) => {
+        if (added.includes(k)) return wanted.includes(k);
+        if (k.startsWith("folder:")) return isOn(k);
+        return isOn(k) && wanted.includes(k);
+      });
+    }
+
+    try {
+      await installed.install(copy, staged.source);
+    } catch (e) {
+      return { ok: false, reason: e instanceof InstallError ? e.message : NOT_ADDED };
+    }
+    try {
+      await grants.approve(m.id, keys);
+    } catch {
+      if (updates === undefined) {
+        // Nothing stays installed holding anything.
+        await installed.uninstall(m.id).catch(() => undefined);
+        return { ok: false, reason: NOT_ADDED };
+      }
+      // A key added back, or a folder whose entry changed, may still hold an older entry: switched off one by one.
+      for (const k of added) {
+        if (grants.has(m.id, k)) await grants.set(m.id, k, false).catch(() => undefined);
+      }
+      return { ok: false, reason: UPDATE_UNSAVED };
+    }
+    return { ok: true, id: m.id };
+  }
+
+  async function removeNow(id: string): Promise<{ ok: true } | { ok: false; reason: string }> {
+    const source = installed.sourceOf(id);
+    if (source?.kind === "shipped") return { ok: false, reason: SHIPPED };
+    if (source === undefined || !IMPORTED_KINDS.includes(source.kind)) return { ok: false, reason: NOT_IMPORTED };
+
+    // Marked first, so no start path begins new work for it from here on (decision 19).
+    removingIds.add(id);
+    try {
+      return await removeMarked(id);
+    } finally {
+      removingIds.delete(id);
+    }
+  }
+
+  async function removeMarked(id: string): Promise<{ ok: true } | { ok: false; reason: string }> {
+    // Commands look the id up in the registry, so they run first; a refusal (not open, not on the board) is ignored.
+    for (const name of ["close_microapp", "remove_widget"]) await commands.run(name, { id }).catch(() => undefined);
+    let failed = false;
+    // One listener that fails stops neither the others nor the removal.
+    const tell = async () => {
+      for (const cb of [...listeners]) {
+        try {
+          await cb(id);
+        } catch {
+          failed = true;
+        }
+      }
+    };
+    // The listeners run before the files and grants go, so its running agent tasks are cancelled and their asks
+    // denied while it is still installed.
+    await tell();
+    try {
+      await installed.uninstall(id);
+    } catch {
+      if (installed.sourceOf(id) !== undefined) return { ok: false, reason: NOT_REMOVED };
+      failed = true;
+    }
+    // The record is gone: every later step runs, whichever failed before it. The listeners run again, so work
+    // that a start path not told of the removal began in between is cancelled once the registry refuses new work.
+    await tell();
+    for (const step of [() => grants.forget(id), () => state.drop(id), () => gate.forget(id)]) {
+      try {
+        await step();
+      } catch {
+        failed = true;
+      }
+    }
+    return failed ? { ok: false, reason: NOT_FORGOTTEN } : { ok: true };
+  }
+
+  function refusedReview(source: Source, refusal: string): Staged {
+    return open({ token: randomBytes(32).toString("hex"), id: "", name: "", version: "", description: "", source, heading: "",
+      asks: [], findings: [], refusal });
+  }
+
+  // Fetches and stages the fetched folder, then removes it, whether the review opened or was refused.
+  async function fetchAndStage(fetchGit: NonNullable<typeof deps.fetchGit>, url: string, subfolder: string | undefined,
+    failure: string, refused: (refusal: string) => Staged, updates?: string): Promise<Staged> {
+    let fetched: { dir: string; source: Source };
+    try {
+      fetched = await fetchGit(url, subfolder);
+    } catch {
+      return refused(failure);
+    }
+    try {
+      // The fetched folder is Lobby's own, so only the "holds it" half of the own-folder rule applies.
+      return await stage(fetched.dir, fetched.source, updates === undefined ? { inside: false } : { updates, inside: false });
+    } finally {
+      await rm(fetched.dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  // approve and remove run one at a time, in the order they were called.
+  function queued<T>(run: () => Promise<T>): Promise<T> {
+    const result = queue.then(run);
+    queue = result.catch(() => undefined);
+    return result;
+  }
+
+  return {
+    stageFolder(path, source) {
+      const from: Source = source ?? { kind: "folder", path };
+      return stage(path, from, { inside: from.kind === "folder" });
+    },
+
+    async stageUpdate(id) {
+      const source = installed.get(id) !== undefined && isImported(id) ? installed.sourceOf(id) : undefined;
+      const refused = (refusal: string): Staged => refusedReview(source ?? { kind: "folder", path: "" }, refusal);
+      if (source === undefined || source.kind === "shipped") return refused(NO_UPDATE);
+      if (source.kind === "draft") return refused(DRAFT);
+      if (source.kind === "folder") return stage(source.path, source, { updates: id, inside: true });
+      if (deps.fetchGit === undefined) return refused(NO_GIT);
+      // installed.json is a file on disk, so what it recorded is checked again before git starts.
+      const checked = checkGitUrl(source.url);
+      if (!checked.ok) return refused(checked.reason);
+      if (source.subfolder !== undefined && !plainSubfolder(source.subfolder)) return refused(SUBFOLDER);
+      return fetchAndStage(deps.fetchGit, checked.url.href, source.subfolder, NOT_COPIED, refused, id);
+    },
+
+    async stageGit(url, subfolder) {
+      // A refused review never holds the address it refused.
+      const refused = (refusal: string): Staged => refusedReview({ kind: "git", url: "", commit: "" }, refusal);
+      const checked = checkGitUrl(url);
+      if (!checked.ok) return refused(checked.reason);
+      if (subfolder !== undefined && !plainSubfolder(subfolder)) return refused(SUBFOLDER);
+      if (deps.fetchGit === undefined) return refused(NO_GIT_FETCH);
+      return fetchAndStage(deps.fetchGit, checked.url.href, subfolder, NOT_FETCHED, refused);
+    },
+
+    approve(token, on) {
+      const review = typeof token === "string" ? reviews.get(token) : undefined;
+      if (review === undefined) return Promise.resolve({ ok: false, reason: NO_REVIEW });
+      // Closed the moment approve starts, so a second approve of the token is refused.
+      reviews.delete(token);
+      return queued(async () => {
+        try {
+          return await approveNow(review, on);
+        } catch {
+          return { ok: false, reason: NOT_ADDED };
+        } finally {
+          if (review.copy !== undefined) await rm(review.copy, { recursive: true, force: true }).catch(() => undefined);
+        }
+      });
+    },
+
+    async discard(token) {
+      const review = reviews.get(token);
+      if (review === undefined) return;
+      reviews.delete(token);
+      if (review.copy !== undefined) await rm(review.copy, { recursive: true, force: true }).catch(() => undefined);
+    },
+
+    remove(id) {
+      return queued(() => removeNow(id));
+    },
+
+    async discardAll() {
+      reviews.clear();
+      let names: string[];
+      try {
+        names = await readdir(stagingDir);
+      } catch {
+        return;
+      }
+      // Entries left by an earlier run go too (decision 21).
+      await Promise.all(names.map((name) => rm(join(stagingDir, name), { recursive: true, force: true }).catch(() => undefined)));
+    },
+
+    onRemove(cb) {
+      const own = (id: string) => cb(id);
+      listeners.add(own);
+      return () => { listeners.delete(own); };
+    },
+
+    removing(id) {
+      return removingIds.has(id);
+    },
+  };
+}
+
+// A relative POSIX path of plain folder names: not empty, no `.` or `..`, no leading `/`, no backslash, no NUL. The same
+// rule as fetchFromGit's in git.ts, checked here before git starts.
+function plainSubfolder(path: string): boolean {
+  return typeof path === "string" && path !== "" && !path.includes("\\") && !path.includes("\0")
+    && path.split("/").every((name) => name !== "" && name !== "." && name !== "..");
+}
+
+// The keys of the new manifest the old one did not declare, and each folder:<n> whose purpose or write differs
+// from the old n-th entry, so a folder reordered or made writable is held off until it is approved again.
+function addedKeys(before: Microapp, after: Microapp): PermissionKey[] {
+  const was = permissionsOf(before);
+  return permissionsOf(after).filter((k) => {
+    if (!was.includes(k)) return true;
+    if (!k.startsWith("folder:")) return false;
+    const n = Number(k.slice("folder:".length));
+    const old = before.folders?.[n];
+    const now = after.folders?.[n];
+    return old?.purpose !== now?.purpose || old?.write !== now?.write;
+  });
+}
+
+// The new manifest's tools that are new, or whose description or input schema differs, in its order.
+function changedTools(before: Microapp, after: Microapp): string[] {
+  return (after.tools ?? []).filter((t) => {
+    const old = before.tools?.find((o) => o.name === t.name);
+    return old === undefined || old.description !== t.description || JSON.stringify(old.inputSchema) !== JSON.stringify(t.inputSchema);
+  }).map((t) => t.name);
+}
+
+// True when the folder at `path` is Lobby's own folder or holds it, or, with `inside`, lies inside it. Folders are
+// compared by device and inode, never by path, so a second path to the same folder is caught. A path that cannot
+// be read is left to the copy, which refuses it.
+async function touchesOwn(ownDir: string, path: string, inside: boolean): Promise<boolean> {
+  let folder: string;
+  try {
+    folder = await realpath(path);
+  } catch {
+    return false;
+  }
+  const own = await realpath(ownDir);
+  const folderId = await identity(folder);
+  const ownId = await identity(own);
+  if ((await Promise.all(upFrom(own).map(identity))).includes(folderId)) return true;
+  return inside && (await Promise.all(upFrom(folder).map(identity))).includes(ownId);
+}
+
+// The path and every folder above it, up to the root.
+function upFrom(path: string): string[] {
+  const out = [path];
+  for (let up = dirname(path); up !== out[out.length - 1]; up = dirname(up)) out.push(up);
+  return out;
+}
+
+// As bigints: an inode can be larger than a number holds exactly.
+async function identity(path: string): Promise<string> {
+  const { dev, ino } = await stat(path, { bigint: true });
+  return `${dev}:${ino}`;
+}

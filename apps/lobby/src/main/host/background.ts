@@ -1,0 +1,132 @@
+// A microapp's page loaded unseen for a tool call, when neither its full page nor its widget is open (decision 12).
+// It gets what a full page gets: the one sandboxed preload, an opaque origin from its site's policy, the same guard
+// that holds it to its site, and an identity recorded from its first document. Its view is attached to no window.
+// It waits at most registerTimeoutMs for a registration (decision 27), and lives only while a call waits on it.
+import { WebContentsView, type WebFrameMain } from "electron";
+import { siteOf, type MicroappRegistry } from "../microapps/registry";
+import { SCHEME } from "./scheme";
+import { guard } from "./surfaces";
+
+export interface BackgroundPages {
+  frame(id: string): Promise<WebFrameMain | undefined>;      // loads, waits for a registration, gives the frame
+  done(id: string): void;                                    // destroys it once no call is waiting
+  processes(): Map<number, string>;
+  microappOf(frame: WebFrameMain | null): string | undefined; // a background page's main frame, by its recorded node and token
+  registered(frame: WebFrameMain): void;                     // a registration from that frame was accepted: ends the wait
+}
+
+// A loaded page. Its main frame is recorded at its first document only, and it is given out once it registers.
+interface Background {
+  id: string;
+  view: WebContentsView;
+  recorded: { node: number; token: string } | undefined;
+  committed: boolean;
+  waiting: number;                                           // frame calls given this page and not yet done
+  ready: Promise<WebFrameMain | undefined>;
+  settle(frame: WebFrameMain | undefined): void;
+  timer: ReturnType<typeof setTimeout> | undefined;          // set only while the load waits for a registration
+}
+
+export function createBackgroundPages(deps: { registry: MicroappRegistry; preload: string; registerTimeoutMs: number }): BackgroundPages {
+  const { registry, preload, registerTimeoutMs } = deps;
+  const pages = new Map<string, Background>();
+
+  // Ends a page: its timer, its contents and so its process, and its record.
+  const destroy = (page: Background) => {
+    if (page.timer !== undefined) clearTimeout(page.timer);
+    page.timer = undefined;
+    if (pages.get(page.id) === page) pages.delete(page.id);
+    const contents = page.view.webContents;
+    if (!contents.isDestroyed()) contents.close();
+  };
+
+  const create = (id: string, file: string): Background => {
+    const view = new WebContentsView({
+      webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    let settle: (frame: WebFrameMain | undefined) => void = () => undefined;
+    const ready = new Promise<WebFrameMain | undefined>((resolve) => { settle = resolve; });
+    const page: Background = { id, view, recorded: undefined, committed: false, waiting: 0, ready, settle, timer: undefined };
+    const contents = view.webContents;
+    contents.setWindowOpenHandler(() => ({ action: "deny" }));
+    guard(contents, `${SCHEME}://${siteOf(id)}`);
+    // The first document to commit after the load below is the page loaded for this id; a later one is never
+    // recorded over it.
+    contents.on("did-frame-navigate", (_event, _url, _code, _status, isMainFrame) => {
+      if (!isMainFrame || page.committed) return;
+      page.committed = true;
+      try {
+        const frame = contents.mainFrame;
+        page.recorded = { node: frame.frameTreeNodeId, token: frame.frameToken };
+      } catch {
+        // A frame that is gone records nothing.
+      }
+    });
+    // Every call waiting on a page that never registers is refused at once, and the page ends with them.
+    page.timer = setTimeout(() => {
+      page.timer = undefined;
+      page.settle(undefined);
+      destroy(page);
+    }, registerTimeoutMs);
+    pages.set(id, page);
+    const path = file.split("/").map(encodeURIComponent).join("/");
+    contents.loadURL(`${SCHEME}://${siteOf(id)}/${path}`).catch(() => undefined);
+    return page;
+  };
+
+  const isRecorded = (page: Background, frame: WebFrameMain): boolean => {
+    const r = page.recorded;
+    return r !== undefined && r.node === frame.frameTreeNodeId && r.token === frame.frameToken;
+  };
+
+  return {
+    frame(id) {
+      const m = registry.get(id);
+      const file = m?.page ?? m?.widget?.file;
+      if (file === undefined) return Promise.resolve(undefined);
+      // A page that is loading or registered already is shared: one load and one process.
+      const page = pages.get(id) ?? create(id, file);
+      page.waiting += 1;
+      return page.ready;
+    },
+
+    done(id) {
+      const page = pages.get(id);
+      if (page === undefined || page.waiting === 0) return;
+      page.waiting -= 1;
+      if (page.waiting === 0) destroy(page);
+    },
+
+    processes() {
+      const map = new Map<number, string>();
+      for (const page of pages.values()) {
+        const contents = page.view.webContents;
+        if (!contents.isDestroyed()) map.set(contents.getOSProcessId(), page.id);
+      }
+      return map;
+    },
+
+    microappOf(frame) {
+      if (frame === null) return undefined;
+      try {
+        for (const page of pages.values()) if (isRecorded(page, frame)) return page.id;
+      } catch {
+        // A frame that is gone names none.
+      }
+      return undefined;
+    },
+
+    registered(frame) {
+      try {
+        for (const page of pages.values()) {
+          if (!isRecorded(page, frame)) continue;
+          if (page.timer !== undefined) clearTimeout(page.timer);
+          page.timer = undefined;
+          page.settle(frame);
+        }
+      } catch {
+        // A frame that is gone ends no wait.
+      }
+    },
+  };
+}
