@@ -713,6 +713,8 @@ The preload keeps each `execute` in its own world and sends the main process the
 
 ### Task 48: Full pages and closed microapps answer tool calls
 
+**From the security review of Task 47 (2026-12-02).** Add committed tests for what threat-model row 25 claims without one: a widget whose document is replaced loses its registrations and a call to it is refused; registering from anything but the declaring microapp's widget frame (and, here, its full page) is refused; a reply from a frame other than the one called is dropped. Keep the preload's own map as the gate on what a page can run: the registry never checks what was registered.
+
 Decision 12.
 
 **Files:**
