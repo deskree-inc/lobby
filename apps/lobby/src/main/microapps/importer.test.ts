@@ -736,6 +736,8 @@ describe("importer", () => {
     expect(result).toEqual({ ok: false, reason: "The microapp could not be removed." });
     // The listeners ran before the files were to go; nothing after the failed uninstall did.
     expect(heard).toEqual(["stays"]);
+    // No longer marked, so its starts are not refused for good.
+    expect(w.importer.removing("stays")).toBe(false);
     expect(w.installed.get("stays")?.id).toBe("stays");
     expect(await entries(importedDir)).toEqual(["stays"]);
     expect(on(w, "stays")).toEqual(["agent-read"]);
