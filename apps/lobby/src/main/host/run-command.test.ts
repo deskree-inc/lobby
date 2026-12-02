@@ -7,7 +7,7 @@ import type { Grants } from "../microapps/grants";
 import type { Microapp, PermissionKey } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
 import {
-  commandDialog, createDirectCommands, DIALOG_MAX_BYTES, DIALOG_MAX_LINES, fitsDialog, programIdentity, testCommandAnswer, type CommandAnswer,
+  commandDialog, createDirectCommands, DIALOG_MAX_BYTES, DIALOG_MAX_ROWS, fitsDialog, programIdentity, testCommandAnswer, type CommandAnswer,
   type DirectCommands,
 } from "./run-command";
 
@@ -552,30 +552,57 @@ describe("direct commands", () => {
     expect(dialog.detail).not.toContain("Always");
   });
 
-  it("the dialog's whole text is capped at 4 KB and 40 lines, and a larger command is refused before asking", async () => {
+  it("the dialog's whole text is capped at 4 KB and 40 rows, and a larger command is refused before asking", async () => {
     const text = (d: { message: string; detail: string }) => `${d.message}\n${d.detail}`;
-    const cwd = workDir("probe");
-    const lines = (n: number) => ["/usr/bin/true", ...Array.from({ length: n }, (_, i) => `a${i}`)];
-    // The message, the program and the folder take three lines, so 37 arguments make 40.
-    expect(text(commandDialog("Made-up probe", lines(37), cwd, undefined)).split("\n")).toHaveLength(DIALOG_MAX_LINES);
-    expect(fitsDialog(commandDialog("Made-up probe", lines(37), cwd, undefined))).toBe(true);
-    expect(fitsDialog(commandDialog("Made-up probe", lines(38), cwd, undefined))).toBe(false);
-    // Bytes are counted after escaping: one hidden character shows as six.
-    const base = Buffer.byteLength(text(commandDialog("Made-up probe", ["/usr/bin/true", ""], cwd, undefined)));
-    const room = DIALOG_MAX_BYTES - base;
-    const padded = (extra: number) => commandDialog("Made-up probe", ["/usr/bin/true", "x".repeat(room - extra)], cwd, undefined);
-    expect(Buffer.byteLength(text(padded(0)))).toBe(DIALOG_MAX_BYTES);
-    expect(fitsDialog(padded(0))).toBe(true);
-    expect(fitsDialog(commandDialog("Made-up probe", ["/usr/bin/true", "x".repeat(room + 1)], cwd, undefined))).toBe(false);
-    expect(fitsDialog(commandDialog("Made-up probe", ["/usr/bin/true", "\u202e".repeat(700)], cwd, undefined))).toBe(false);
+    // A short name and folder, so the message, the program and the folder take a row each.
+    const dialog = (argv: string[]) => commandDialog("P", argv, "/w", undefined);
+    // Bytes are counted after escaping. Characters that print as themselves and take three bytes each fill 4 KB in
+    // fewer than 40 rows, so the byte cap still binds on its own.
+    const base = Buffer.byteLength(text(dialog(["/usr/bin/true", ""])));
+    const fill = Math.floor((DIALOG_MAX_BYTES - base) / 3);
+    expect(fitsDialog(dialog(["/usr/bin/true", "\u4e2d".repeat(fill)]))).toBe(true);
+    expect(fitsDialog(dialog(["/usr/bin/true", "\u4e2d".repeat(fill + 1)]))).toBe(false);
+    // One hidden character shows as six, so 300 of them make 1,800 characters: 45 rows.
+    expect(fitsDialog(dialog(["/usr/bin/true", "\u202e".repeat(300)]))).toBe(false);
+    expect(fitsDialog(dialog(["/usr/bin/true", "x".repeat(1600)]))).toBe(false);
 
     ask.answer = "dont-run";
-    expect(await commands.run("probe", lines(38))).toEqual(NOT_VALID);
-    expect(await commands.run("probe", ["/usr/bin/true", ...Array.from({ length: 5 }, () => "x".repeat(1000))])).toEqual(NOT_VALID);
-    expect(await commands.run("probe", ["/usr/bin/true", "\u202e".repeat(700)])).toEqual(NOT_VALID);
+    expect(await commands.run("probe", ["/usr/bin/true", ...Array.from({ length: 38 }, (_, i) => `a${i}`)])).toEqual(NOT_VALID);
+    expect(await commands.run("probe", ["/usr/bin/true", "\u202e".repeat(300)])).toEqual(NOT_VALID);
+    expect(await commands.run("probe", ["/usr/bin/true", "\u4e2d".repeat(1000), "\u4e2d".repeat(400)])).toEqual(NOT_VALID);
     expect(ask.calls).toHaveLength(0);
-    expect(await commands.run("probe", lines(37))).toEqual(DECLINED);
+    expect(await commands.run("probe", ["/usr/bin/true", ...Array.from({ length: 20 }, (_, i) => `a${i}`)])).toEqual(DECLINED);
     expect(ask.calls).toHaveLength(1);
+  });
+
+  it("a command of 40 short lines still fits", () => {
+    const text = (d: { message: string; detail: string }) => `${d.message}\n${d.detail}`;
+    const dialog = (n: number) => commandDialog("P", ["/usr/bin/true", ...Array.from({ length: n }, (_, i) => `a${i}`)], "/w", undefined);
+    // The message, the program and the folder take three lines, so 37 arguments make 40, each one row.
+    const lines = text(dialog(37)).split("\n");
+    expect(lines).toHaveLength(DIALOG_MAX_ROWS);
+    expect(lines.every((line) => line.length <= 40)).toBe(true);
+    expect(fitsDialog(dialog(37))).toBe(true);
+    expect(fitsDialog(dialog(38))).toBe(false);
+    // A line of 40 characters is one row, and one of 41 is two.
+    const at = (chars: number) => commandDialog("P", ["/usr/bin/true", ...Array.from({ length: 36 }, (_, i) => `a${i}`),
+      "x".repeat(chars - 12)], "/w", undefined);
+    expect(text(at(40)).split("\n").at(-2)).toHaveLength(40);
+    expect(fitsDialog(at(40))).toBe(true);
+    expect(fitsDialog(at(41))).toBe(false);
+  });
+
+  it("a few arguments near 1,000 characters are refused before the dialog is shown", async () => {
+    const argv = ["/usr/bin/true", "x".repeat(990), "y".repeat(990), "z".repeat(990)];
+    // Within 4 KB and far fewer than 40 lines, but well over 40 rows once wrapped.
+    const { message, detail } = commandDialog("Made-up probe", argv, workDir("probe"), undefined);
+    expect(Buffer.byteLength(`${message}\n${detail}`)).toBeLessThan(DIALOG_MAX_BYTES);
+    expect(`${message}\n${detail}`.split("\n").length).toBeLessThan(DIALOG_MAX_ROWS);
+    expect(fitsDialog({ message, detail })).toBe(false);
+    ask.answer = "run-once";
+    expect(await commands.run("probe", argv)).toEqual(NOT_VALID);
+    expect(await commands.run("probe", ["/usr/bin/true", "x".repeat(990), "y".repeat(990)])).toEqual(NOT_VALID);
+    expect(ask.calls).toHaveLength(0);
   });
 
   it("a bidi override in an argument is shown escaped in the dialog", () => {

@@ -1,8 +1,7 @@
 // Direct commands (decisions 1, 24 and 27, ADR 0024). A command runs only while the microapp's `commands` switch
-// is on, and only after the person said Run once or Always, unless they chose to always run that exact program,
-// arguments and folder. It is started as a program with its arguments, never through a shell, in the microapp's
-// own work folder, with only the variables named in env, and its output and time are capped. Each command is the
-// leader of a process group of its own, so ending it ends what it started in the background too. Nothing of its
+// is on, and only after the person said Run once in the dialog: "Always" is off in this build (below). It is
+// started as a program with its arguments, never through a shell, in the microapp's own work folder, with only the
+// variables named in env, and its output and time are capped. Each command is the leader of a process group of its own, so ending it ends what it started in the background too. Nothing of its
 // output, and none of its arguments, is written anywhere but always-run.json's remembered argv. In this build
 // Always is off (OFFER_ALWAYS), so every run is asked about and nothing is remembered. The code behind the switch
 // keys a remembered command to one install of the microapp, and offers Always only for a command whose program
@@ -41,10 +40,13 @@ const ENDED = "The command was ended before it finished.";
 const MAX_ARGS = 64;
 const MAX_ARG_LENGTH = 1000;
 
-// The dialog's whole text, its message and its detail after escaping, is at most this many bytes and lines, so a
-// command that would not show whole on the screen is refused before it is asked about.
+// The dialog's whole text, its message and its detail after escaping, is at most this many bytes and this many rows,
+// each line counted as the rows it takes wrapped at DIALOG_ROW_CHARS characters, a narrow guess at the alert's width.
+// A longer command is refused before it is asked about. That the alert shows this much whole is not yet checked on
+// a real screen.
 export const DIALOG_MAX_BYTES = 4 * 1024;
-export const DIALOG_MAX_LINES = 40;
+export const DIALOG_MAX_ROWS = 40;
+export const DIALOG_ROW_CHARS = 40;
 
 // Each remembered command with the install of the microapp it was remembered for, and the device and inode of
 // the program it ran then: a program replaced on disk since is asked about again.
@@ -256,10 +258,11 @@ export function commandDialog(name: string, argv: string[], cwd: string, noAlway
   };
 }
 
-// True when the dialog's message and detail together hold at most DIALOG_MAX_BYTES bytes and DIALOG_MAX_LINES lines.
+// True when the dialog's message and detail together hold at most DIALOG_MAX_BYTES bytes and DIALOG_MAX_ROWS rows.
 export function fitsDialog(dialog: { message: string; detail: string }): boolean {
   const text = `${dialog.message}\n${dialog.detail}`;
-  return Buffer.byteLength(text) <= DIALOG_MAX_BYTES && text.split("\n").length <= DIALOG_MAX_LINES;
+  const rows = text.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / DIALOG_ROW_CHARS)), 0);
+  return Buffer.byteLength(text) <= DIALOG_MAX_BYTES && rows <= DIALOG_MAX_ROWS;
 }
 
 // Cut to at most `bytes` bytes of UTF-8, never inside a character.
