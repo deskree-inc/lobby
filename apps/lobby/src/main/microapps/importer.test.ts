@@ -683,7 +683,7 @@ describe("importer", () => {
     const w = await world({ fetchGit });
     // Addresses with a user name are joined from parts here, so none sits in this file as one.
     const withUser = ["https://", "someone", "@", "example.com/app.git"].join("");
-    for (const address of ["ssh://example.com/app.git", "file:///tmp/app.git", "ext::sh -c touch% /tmp/marker", "-uhttps://example.com/app.git",
+    for (const address of ["ssh://example.com/app.git", "file:///tmp/app.git", "ext::made-up-command", "-uhttps://example.com/app.git",
       withUser, "https://example.com:8443/app.git", "https://127.0.0.1/app.git"]) {
       const staged = await w.importer.stageGit(address, "app");
       expect(staged.refusal, address).toBeTruthy();

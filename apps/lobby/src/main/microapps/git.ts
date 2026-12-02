@@ -27,12 +27,22 @@
 //                           -c credential.interactive=false (git help config: "To avoid the possibility of user
 //                           interactivity"); no credential.helper is set, since no settings file is read.
 //   time limit              execFile's `timeout`, with `killSignal: "SIGKILL"`.
+//   a public host only      before git starts, the host is looked up (`dns.lookup(host, { all: true })` unless a
+//                           lookup is handed in) and the clone is refused unless every address it gives is global
+//                           unicast (`isGlobalUnicast`, the network guard's rule); then -c http.curloptResolve=
+//                           <host>:443:<address> (git help config: "used first by libcurl"), an IPv6 address in
+//                           brackets, pins git to the address checked, so a second lookup cannot answer otherwise;
+//                           and -c http.followRedirects=false (git help config: "treat all redirects as errors"), so
+//                           no redirect reaches a host nobody checked. Behind a proxy the proxy's own answer is not seen.
 // Every GIT_ variable of the environment handed in is dropped first, so none (a template folder, settings passed in
 // the environment, an ssh command, an askpass program) loosens a rule; and a -c setting outranks a setting passed in
 // the environment (git help config, GIT_CONFIG_COUNT: "overridden by any explicit options passed via git -c").
 import { execFile } from "node:child_process";
+import { lookup } from "node:dns/promises";
 import { lstat, mkdtemp, rename, rm } from "node:fs/promises";
+import { isIP } from "node:net";
 import { join } from "node:path";
+import { isGlobalUnicast } from "../host/network-guard";
 import type { Source } from "./installed";
 import { isAllowedDomain } from "./manifest";
 
@@ -54,7 +64,7 @@ const NO_MANIFEST = "There is no lobby.json in that folder of the repository.";
 // From `git hash-object -t tree /dev/null`: the empty tree of a SHA-1 repository.
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const SETTINGS = [`--attr-source=${EMPTY_TREE}`, "-c", "core.hooksPath=/dev/null", "-c", "core.symlinks=false",
-  "-c", "credential.interactive=false"];
+  "-c", "credential.interactive=false", "-c", "http.followRedirects=false"];
 const ENV = { GIT_ALLOW_PROTOCOL: "https", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0" };
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
@@ -80,32 +90,58 @@ export function checkGitUrl(url: string): { ok: true; url: URL } | { ok: false; 
   return { ok: true, url: parsed };
 }
 
-export function systemGit(opts: { program: string; timeoutMs: number; env: NodeJS.ProcessEnv }): GitRunner {
+export function systemGit(opts: { program: string; timeoutMs: number; env: NodeJS.ProcessEnv;
+  lookup?: (host: string) => Promise<string[]> }): GitRunner {
+  const addressesOf = opts.lookup ?? (async (host: string) => (await lookup(host, { all: true })).map((a) => a.address));
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(opts.env)) {
     if (!name.startsWith("GIT_")) env[name] = value;
   }
   Object.assign(env, ENV);
 
-  // Resolves with git's output when it exits 0. A run that fails or is stopped settles when git itself exits, not
-  // when its output closes, which a helper git started may hold open after git is gone.
+  // Resolves with git's output when it exits 0. At the time limit execFile kills git and closes its output, so a
+  // helper git started that holds the output open does not keep the run from settling.
   function run(args: string[], failure: string): Promise<string> {
     return new Promise((resolve, reject) => {
-      const child = execFile(opts.program, [...SETTINGS, ...args], { env, timeout: opts.timeoutMs, killSignal: "SIGKILL" },
-        (error, stdout) => {
+      let child: ReturnType<typeof execFile>;
+      try {
+        child = execFile(opts.program, args, { env, timeout: opts.timeoutMs, killSignal: "SIGKILL" }, (error, stdout) => {
           if (error === null) resolve(String(stdout));
           else reject(new GitError(child.killed ? TOO_LONG : failure));
         });
-      child.on("exit", (code) => {
-        if (code !== 0) reject(new GitError(child.killed ? TOO_LONG : failure));
-      });
+      } catch {
+        // Thrown at once for an argument holding a NUL, with the argument in its message.
+        reject(new GitError(failure));
+      }
     });
+  }
+
+  // For an https address, -c http.curloptResolve pinning its host to an address checked to be global unicast; any
+  // other address is refused by git's transport rule, so it is handed on as it is.
+  async function pinned(url: string): Promise<string[]> {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return [];
+    }
+    if (parsed.protocol !== "https:") return [];
+    let addresses: string[];
+    try {
+      addresses = await addressesOf(parsed.hostname);
+    } catch {
+      throw new GitError(HOST);
+    }
+    if (addresses.length === 0 || !addresses.every(isGlobalUnicast)) throw new GitError(HOST);
+    const address = isIP(addresses[0]!) === 6 ? `[${addresses[0]}]` : addresses[0]!;
+    return ["-c", `http.curloptResolve=${parsed.hostname}:${parsed.port || "443"}:${address}`];
   }
 
   return {
     async clone(url, dir) {
-      await run(["clone", "--depth", "1", "--no-tags", "--", url, dir], NOT_CLONED);
-      const out = await run([`--git-dir=${join(dir, ".git")}`, "rev-parse", "--verify", "HEAD"], NO_COMMIT);
+      const pin = await pinned(url);
+      await run([...SETTINGS, ...pin, "clone", "--depth", "1", "--no-tags", "--", url, dir], NOT_CLONED);
+      const out = await run([...SETTINGS, `--git-dir=${join(dir, ".git")}`, "rev-parse", "--verify", "HEAD"], NO_COMMIT);
       const commit = out.endsWith("\n") ? out.slice(0, -1) : out;
       if (!COMMIT.test(commit)) throw new GitError(NO_COMMIT);
       return { commit };
@@ -118,9 +154,10 @@ export function systemGit(opts: { program: string; timeoutMs: number; env: NodeJ
 // failure nothing it made is left in tempDir. It does not check the address: its callers do.
 export async function fetchFromGit(git: GitRunner, url: string, subfolder: string | undefined, tempDir: string): Promise<{ dir: string; source: Source }> {
   if (subfolder !== undefined && !plainSubfolder(subfolder)) throw new GitError(SUBFOLDER);
-  const clone = await mkdtemp(join(tempDir, "git-"));
+  let clone: string | undefined;
   let moved: string | undefined;
   try {
+    clone = await mkdtemp(join(tempDir, "git-"));
     const { commit } = await git.clone(url, clone);
     let dir = clone;
     if (subfolder !== undefined) {
@@ -139,7 +176,7 @@ export async function fetchFromGit(git: GitRunner, url: string, subfolder: strin
     }
     return { dir, source: { kind: "git", url, commit, ...(subfolder === undefined ? {} : { subfolder }) } };
   } catch (e) {
-    await rm(clone, { recursive: true, force: true }).catch(() => undefined);
+    if (clone !== undefined) await rm(clone, { recursive: true, force: true }).catch(() => undefined);
     if (moved !== undefined) await rm(moved, { recursive: true, force: true }).catch(() => undefined);
     throw e instanceof GitError ? e : new GitError(NOT_CLONED);
   }

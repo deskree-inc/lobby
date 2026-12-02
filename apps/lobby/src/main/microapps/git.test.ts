@@ -104,6 +104,22 @@ async function importerIn(dir: string) {
   return { stagingDir, importer: createImporter({ installed, grants, state, gate, commands, stagingDir, importLimits: LIMITS }) };
 }
 
+// Public addresses for a made-up lookup's answer; no test looks a name up for real.
+const PUBLIC_V4 = "93.184.215.14";
+const PUBLIC_V6 = "2606:2800:21f:cb07:6820:80da:af6b:8b2c";
+
+// A stand-in git that records each run's arguments and environment and prints nothing, so no commit is read.
+async function recordingGit() {
+  const record = join(work, "record");
+  const standIn = join(work, "recording-git");
+  await writeFile(standIn, ["#!/usr/bin/env node",
+    `require("node:fs").appendFileSync(${JSON.stringify(record)}, JSON.stringify({ argv: process.argv.slice(2), env: process.env }) + "\\n");`, ""].join("\n"));
+  await chmod(standIn, 0o755);
+  const runs = async () => (await readFile(record, "utf8").catch(() => "")).split("\n").filter((line) => line !== "")
+    .map((line) => JSON.parse(line) as { argv: string[]; env: Record<string, string> });
+  return { standIn, runs };
+}
+
 describe("git", () => {
   it("checkGitUrl accepts a plain https address and refuses an ssh address, a file address, an ext address, an address starting with a hyphen, an address with a user name, an address with a user name and a password, port 8443, and a host of 127.0.0.1", () => {
     const plain = checkGitUrl("https://example.com/someone/app.git");
@@ -114,12 +130,11 @@ describe("git", () => {
     // Addresses with a user name are joined from parts here, so none sits in this file as one.
     const withUser = ["https://", "someone", "@", "example.com/app.git"].join("");
     const withPassword = ["https://", "someone", ":", "secret", "@", "example.com/app.git"].join("");
-    const refused = ["ssh://example.com/app.git", "file:///tmp/app.git", "ext::sh -c touch% /tmp/marker",
+    const refused = ["ssh://example.com/app.git", "file:///tmp/app.git", "ext::made-up-command",
       "-uhttps://example.com/app.git", "--upload-pack=touch /tmp/marker", withUser, withPassword,
       "https://example.com:8443/app.git", "https://127.0.0.1/app.git", "http://example.com/app.git", "git://example.com/app.git",
-      "https://example.com", "https://example.com/", "https://192.168.1.10/app.git", "https://[::1]/app.git",
-      "https://example.invalid.local/app.git", " https://example.com/app.git", "https://example.com/a\tpp.git",
-      "https://example.com/app.git\n", "https://exa\u0000mple.com/app.git", "not an address", ""];
+      "https://example.com", "https://example.com/", " https://example.com/app.git", "https://example.com/a\tpp.git",
+      "https://example.com/app.git\n", "https://example.com/a\u0000pp.git", "not an address", ""];
     for (const address of refused) {
       const result = checkGitUrl(address);
       expect(result.ok, address).toBe(false);
@@ -291,26 +306,55 @@ describe("git", () => {
   });
 
   it("systemGit puts -- right before the address and hands git none of the GIT_ variables of the env it is given", async () => {
-    const record = join(work, "record");
-    const standIn = join(work, "recording-git");
-    await writeFile(standIn, ["#!/usr/bin/env node",
-      `require("node:fs").appendFileSync(${JSON.stringify(record)}, JSON.stringify({ argv: process.argv.slice(2), env: process.env }) + "\\n");`, ""].join("\n"));
-    await chmod(standIn, 0o755);
+    const { standIn, runs } = await recordingGit();
     const address = "https://example.com/someone/app.git";
     const given = { ...cleanEnv(home), GIT_TEMPLATE_DIR: "/made-up", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath",
       GIT_CONFIG_VALUE_0: "/made-up", GIT_SSH_COMMAND: "made-up", GIT_ALLOW_PROTOCOL: "file", GIT_CONFIG_GLOBAL: "/made-up", GIT_ASKPASS: "made-up" };
     // The stand-in prints no commit, so the clone is refused after both runs.
-    await expect(systemGit({ program: standIn, timeoutMs: 30_000, env: given }).clone(address, join(work, "target")))
+    await expect(systemGit({ program: standIn, timeoutMs: 30_000, env: given, lookup: async () => [PUBLIC_V4] }).clone(address, join(work, "target")))
       .rejects.toThrow("The cloned commit could not be read.");
 
-    const runs = (await readFile(record, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as { argv: string[]; env: Record<string, string> });
-    const clone = runs[0]!.argv;
+    const clone = (await runs())[0]!.argv;
     expect(clone.slice(clone.indexOf("clone"))).toEqual(["clone", "--depth", "1", "--no-tags", "--", address, join(work, "target")]);
-    for (const { env } of runs) {
+    for (const { env } of await runs()) {
       expect(Object.fromEntries(Object.entries(env).filter(([name]) => name.startsWith("GIT_")))).toEqual({
         GIT_ALLOW_PROTOCOL: "https", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0",
       });
     }
+    // An argument holding a NUL is refused before git starts, in fixed words that do not hold it.
+    const before = (await runs()).length;
+    await expect(systemGit({ program: standIn, timeoutMs: 30_000, env: given }).clone(`file://${work}/a\u0000b`, join(work, "nul")))
+      .rejects.toThrow(/^The repository could not be cloned\.$/);
+    expect((await runs()).length).toBe(before);
+  });
+
+  it("systemGit refuses a host that resolves to a loopback, private, link-local or ULA address, or to a mix with a public one, and never starts git", async () => {
+    const { standIn, runs } = await recordingGit();
+    const answers = [["127.0.0.1"], ["10.0.0.1"], ["169.254.169.254"], ["::1"], ["fd00::1"], [PUBLIC_V4, "10.0.0.1"], [PUBLIC_V6, "fd00::1"], []];
+    for (const answer of answers) {
+      const git = systemGit({ program: standIn, timeoutMs: 30_000, env: cleanEnv(home), lookup: async () => answer });
+      await expect(git.clone("https://example.com/someone/app.git", join(work, "target")), answer.join(" "))
+        .rejects.toThrow("A git address must name a public host, not an IP address or a local name.");
+    }
+    const failing = systemGit({ program: standIn, timeoutMs: 30_000, env: cleanEnv(home), lookup: async () => { throw new Error("made-up failure"); } });
+    await expect(failing.clone("https://example.com/someone/app.git", join(work, "target")))
+      .rejects.toThrow("A git address must name a public host, not an IP address or a local name.");
+    expect(await runs()).toEqual([]);
+  });
+
+  it("systemGit pins the clone to the address it checked and turns redirects off", async () => {
+    const { standIn, runs } = await recordingGit();
+    const looked: string[] = [];
+    for (const [answer, pin] of [[[PUBLIC_V4, "93.184.215.15"], `example.com:443:${PUBLIC_V4}`], [[PUBLIC_V6], `example.com:443:[${PUBLIC_V6}]`]] as const) {
+      const git = systemGit({ program: standIn, timeoutMs: 30_000, env: cleanEnv(home), lookup: async (host) => { looked.push(host); return [...answer]; } });
+      await expect(git.clone("https://example.com/someone/app.git", join(work, "target"))).rejects.toThrow("The cloned commit could not be read.");
+      const clone = (await runs()).at(-2)!.argv;
+      const settings = clone.slice(0, clone.indexOf("clone"));
+      expect(settings).toEqual(expect.arrayContaining(["-c", "http.followRedirects=false"]));
+      expect(settings.filter((arg) => arg.startsWith("http.curloptResolve="))).toEqual([`http.curloptResolve=${pin}`]);
+      expect(settings[settings.indexOf(`http.curloptResolve=${pin}`) - 1]).toBe("-c");
+    }
+    expect(looked).toEqual(["example.com", "example.com"]);
   });
 
   it("fetchFromGit refuses a subfolder with a .. segment, an absolute path or no lobby.json, and leaves nothing in tempDir", async () => {
