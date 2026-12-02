@@ -121,8 +121,13 @@ test("agent-probe runs a read-only task and shows its text", async () => {
 
   const [launched] = launches();
   expect(launches()).toHaveLength(1);
-  expect(launched.args).toEqual(expect.arrayContaining(["--allowedTools", "Read", "Glob", "Grep", "--permission-prompts", "none"]));
-  expect(launched.args).not.toContain("--mcp-config");
+  // Exactly as the connector builds them: the isolation flags, which keep the file tools to the work folder, and
+  // the read-only ones; no --add-dir.
+  expect(launched.args).toEqual([
+    "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--model", "sonnet",
+    "--restricted", "--tools", "Bash,Read,Edit,Write,Glob,Grep",
+    "--allowedTools", "Read", "Glob", "Grep", "--permission-prompts", "none", "--session-id", expect.any(String),
+  ]);
   const work = path.join(userData, "microapp-data", "agent-probe", "work");
   expect(fs.statSync(work).mode & 0o777).toBe(0o700);
 });

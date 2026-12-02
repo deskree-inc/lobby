@@ -1,11 +1,16 @@
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { HarnessId } from "../../shared/types";
+import { claudeCodeConnector } from "../connectors/claude-code";
 import type { PermissionAsk, SessionRequest, TaskEvent } from "../connectors/types";
+import { GlanceStore } from "../glance/store";
 import { PermissionBroker } from "../permissions/broker";
-import type { TaskService } from "../tasks/service";
+import { startPermissionEndpoint } from "../permissions/mcp-endpoint";
+import { createTaskService, type TaskService } from "../tasks/service";
 import { cancelOnSwitchOff, createMicroappTasks, type MicroappTaskEvent, type MicroappTasks } from "./agent";
 import { loadAgentGate, type AgentGate } from "./agent-gate";
 import type { Grants } from "./grants";
@@ -353,4 +358,79 @@ describe("agent tasks a microapp starts", () => {
     await started("probe", { prompt: PROMPT, data: DATA });
     expect(tasks.prompted).toEqual([{ session: "session-1", text: `${PROMPT}\n${DATA_LINE}\n${DATA}` }]);
   });
+});
+
+// The same starts through the real task service and Claude Code connector, over the fake `claude` program, which
+// records the arguments of each launch. Experiment 9 (runs C3 to C5 and C7) found that --restricted keeps Claude
+// Code's file tools to the working folder and the folders given with --add-dir, so a microapp's task gets the
+// isolation flags, its work folder as the working folder, and no --add-dir.
+describe("a microapp's task on the fake claude program", () => {
+  const FAKE_CLAUDE = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fakes/fake-claude.mjs");
+  const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT"] as const;
+  const BASE = ["-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--model", "test-model",
+    "--restricted", "--tools", "Bash,Read,Edit,Write,Glob,Grep"];
+  let saved: Partial<Record<(typeof FAKE_VARS)[number], string>>;
+  let real: TaskService;
+  let closeEndpoint: () => Promise<void>;
+
+  beforeEach(async () => {
+    saved = {};
+    for (const key of FAKE_VARS) saved[key] = process.env[key];
+    process.env.FAKE_SCENARIO = "allow-flow";
+    process.env.FAKE_ARGS_OUT = join(dir, "args.ndjson");
+    const broker = new PermissionBroker();
+    const endpoint = await startPermissionEndpoint(broker);
+    closeEndpoint = () => endpoint.close();
+    real = createTaskService({
+      connectors: [claudeCodeConnector({ program: FAKE_CLAUDE, endpoint, model: () => "test-model" })],
+      broker, store: new GlanceStore({ now: Date.now, onChange: () => {} }), now: Date.now,
+    });
+    agent = createMicroappTasks({ tasks: real, gate, registry, workDir });
+  });
+
+  afterEach(async () => {
+    await real.close();
+    await closeEndpoint();
+    for (const key of FAKE_VARS) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+
+  function launches(): string[][] {
+    const file = join(dir, "args.ndjson");
+    if (!existsSync(file)) return [];
+    return readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => (JSON.parse(line) as { args: string[] }).args);
+  }
+
+  it("a microapp's task starts claude with the isolation flags and no --add-dir, in either mode", async () => {
+    grants.set("probe", "agent-act", true);
+    const pending: PermissionAsk[][] = [];
+    real.onPermissions((p) => pending.push(p));
+
+    const { events, onEvent } = heard();
+    await started("probe", { prompt: PROMPT }, onEvent);
+    await until(() => events.some((e) => e.type === "done"), 15_000);
+    expect(launches()).toEqual([[
+      ...BASE, "--allowedTools", "Read", "Glob", "Grep", "--permission-prompts", "none", "--session-id", expect.any(String),
+    ]]);
+
+    const acting = heard();
+    await started("probe", { prompt: PROMPT, mode: "acting" }, acting.onEvent);
+    // The ask's summary is relative to the working folder, and Allow writes there: the work folder is claude's.
+    await until(() => (pending.at(-1) ?? []).length === 1, 15_000);
+    const [ask] = pending.at(-1)!;
+    expect(ask).toMatchObject({ toolName: "Write", summary: "hello.txt", startedBy: "Made-up probe" });
+    real.answerPermission(ask.id, true);
+    await until(() => acting.events.some((e) => e.type === "done"), 15_000);
+    expect(acting.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+    expect(existsSync(join(workDir("probe"), "hello.txt"))).toBe(true);
+    expect(launches()[1]).toEqual([
+      ...BASE, "--mcp-config", expect.any(String), "--permission-prompt-tool", "mcp__lobby_perm__approve", "--session-id", expect.any(String),
+    ]);
+    for (const args of launches()) {
+      expect(args).toContain("--restricted");
+      expect(args).not.toContain("--add-dir");
+    }
+  }, 30_000);
 });
