@@ -1,7 +1,8 @@
 {
   "plans": [
     "docs/superpowers/plans/2026-11-25-lobby-stage-1-2.md",
-    "docs/superpowers/plans/2026-12-01-widget-board.md"
+    "docs/superpowers/plans/2026-12-01-widget-board.md",
+    "docs/superpowers/plans/2026-12-02-stage-3-state-store.md"
   ],
   "spec": "docs/superpowers/specs/2026-11-25-lobby-design.md",
   "labels": [
@@ -805,13 +806,37 @@
         "T23",
         "T26b",
         "T28",
-        "T31"
+        "T31",
+        "T29b"
       ],
       "doneWhen": [
         "`connector.spec.ts` passes: with the switch on, an MCP client lists the eight commands as tools and operates the board the person is looking at",
         "With the switch off nothing listens",
         "The installer tests pass against the fixture: install is idempotent, remove restores the file, an invalid file is left untouched",
         "No tool reaches a harness, a setting or a permission"
+      ]
+    },
+    {
+      "id": "T29b",
+      "task": "29b",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Split out of Task 29 on 2026-12-02, after experiment 8's second terminal run: everything of the Lobby connector that needs no page and no harness file.",
+      "blockedBy": [
+        "T12",
+        "T20",
+        "T23",
+        "T31"
+      ],
+      "doneWhen": [
+        "The bridge's tests pass under `/bin/bash` against Lobby's own server: it lists exactly `connectorTools()`, relays a call, answers with a tool error while Lobby is down, and follows Lobby to a new port",
+        "The installer's tests pass against the stand-in program, and the live test passed once against the real program in a temp configuration folder",
+        "No secret and no port is in the script, in the entry or on any command line, and nothing from a message is run by the shell",
+        "The switch's tests pass: nothing listens while every switch is off, and Lobby's start runs no harness program",
+        "Nothing is wired into `index.ts`, the preload or settings, and no test touches a real harness file"
       ]
     },
     {
@@ -941,6 +966,25 @@
         "Design section 6.2 says the same"
       ],
       "note": "Decided by the product owner on 2026-11-26: the glance stays in the shell."
+    },
+    {
+      "id": "T36",
+      "task": "36",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "The one task of the stage 3 draft that the product owner cleared on 2026-12-01 to be built before the plan is reviewed (#23). It is a service nothing calls yet.",
+      "blockedBy": [
+        "T23"
+      ],
+      "doneWhen": [
+        "`state.test.ts` passes: a value survives a new store over the same folder, and one microapp never sees the keys of another",
+        "A damaged state file is put aside under a new name and never overwritten, and the microapp starts again from nothing",
+        "A key or an id that would leave the microapp's own folder is refused before any file is made, and a write past the size limit leaves the file as it was",
+        "No Electron import, and nothing in the app calls the store yet"
+      ]
     },
     {
       "id": "P3",
