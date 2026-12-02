@@ -1,4 +1,5 @@
 import type { HarnessId } from "../../shared/types";
+import type { TaskToolScope, ToolScopeSpec } from "../connector/server";
 import {
   SessionBusyError,
   type ConnectorSession, type HarnessConnector, type PermissionAsk, type SessionRequest, type TaskEvent,
@@ -10,7 +11,8 @@ import type { PermissionBroker } from "../permissions/broker";
 
 export interface TaskService {
   harnesses(): Promise<{ id: HarnessId; installed: boolean; version?: string; reason?: string }[]>;
-  openSession(harness: HarnessId, req: SessionRequest, opts?: { startedBy?: string }): Promise<string>; // the session's id
+  // tools: the spec of the session's own scope of Lobby's tools, given to the connector while the session is open
+  openSession(harness: HarnessId, req: SessionRequest, opts?: { startedBy?: string; tools?: ToolScopeSpec }): Promise<string>; // the session's id
   prompt(session: string, text: string): Promise<string>;                    // the task id of the new turn
   onTaskEvent(cb: (taskId: string, e: TaskEvent) => void): () => void;
   cancelTask(taskId: string): Promise<void>;
@@ -35,6 +37,7 @@ type Session = {
   cwd: string;
   title?: string;                                 // written on every store event
   startedBy?: string;                             // stamped on every ask reported
+  scope?: TaskToolScope;                          // the session's tools, closed when it closes
   key: string;                                    // the store row's session id: the harness's, once known
   task?: { id: string; handle: TaskHandle };      // the running turn
   busy: boolean;                                  // from prompt until that turn's done
@@ -43,7 +46,8 @@ type Session = {
   ended: boolean;                                 // ended was applied: nothing more is written
 };
 
-export function createTaskService(deps: { connectors: HarnessConnector[]; broker: PermissionBroker; store: GlanceStore; now(): number }): TaskService {
+export function createTaskService(deps: { connectors: HarnessConnector[]; broker: PermissionBroker; store: GlanceStore; now(): number;
+  scopeFor?(spec: ToolScopeSpec): TaskToolScope }): TaskService {
   const { connectors, broker, store, now } = deps;
   const sessions = new Map<string, Session>();   // by the connector session's id
   const tasks = new Map<string, Session>();      // running turns, by task id
@@ -111,7 +115,11 @@ export function createTaskService(deps: { connectors: HarnessConnector[]; broker
     if (!s) throw new Error(NO_SESSION);
     s.closing = true;
     if (s.task) broker.denyAllFor(s.task.id);
-    await s.conn.close();
+    try {
+      await s.conn.close();
+    } finally {
+      s.scope?.close();
+    }
     write(s, { kind: "ended" });
     s.ended = true;
     if (s.task) tasks.delete(s.task.id);
@@ -126,12 +134,20 @@ export function createTaskService(deps: { connectors: HarnessConnector[]; broker
     async openSession(harness, req, opts) {
       const connector = connectors.find((c) => c.id === harness);
       if (!connector) throw new Error(NO_CONNECTOR);
-      const conn = connector.openSession(req);
+      const scope = opts?.tools !== undefined && deps.scopeFor ? deps.scopeFor(opts.tools) : undefined;
+      let conn: ConnectorSession;
+      try {
+        conn = connector.openSession(scope ? { ...req, lobbyTools: { url: scope.url } } : req);
+      } catch (error) {
+        scope?.close();
+        throw error;
+      }
       const s: Session = {
         conn, harness, cwd: req.cwd, key: conn.sessionId ?? conn.id, busy: false, asks: new Set(), closing: false, ended: false,
       };
       if (req.title !== undefined) s.title = req.title;
       if (opts?.startedBy !== undefined) s.startedBy = opts.startedBy;
+      if (scope) s.scope = scope;
       sessions.set(conn.id, s);
       write(s, { kind: "started" });
       return conn.id;
