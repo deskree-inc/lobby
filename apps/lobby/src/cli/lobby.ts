@@ -1,10 +1,14 @@
 // The `lobby` command-line tool, on Node alone: `create` copies the template microapp, `check` runs the same check as an import.
 // It imports only Node built-ins and src/main/microapps, never Electron, so it is built on its own to out/cli/lobby.mjs.
-import { cp, lstat, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+// `check --tools` starts the built app as a separate program, in check mode, to see which tools the page registers.
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { cp, lstat, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { checkFolder } from "../main/microapps/check";
+import { checkFolder, toolFindings, type CheckModeResult, type PageTools } from "../main/microapps/check";
 import { MICROAPP_ID, ManifestError, parseManifest } from "../main/microapps/manifest";
 
 // Decision 27's import limits.
@@ -13,17 +17,22 @@ const MAX_BYTES = 50 * 1024 * 1024;
 
 // From out/cli/lobby.mjs, four levels up is the repository.
 const TEMPLATE = join(dirname(fileURLToPath(import.meta.url)), "../../../..", "templates", "microapp");
+// From out/cli/lobby.mjs, two levels up is the app folder, whose package.json names the built main.
+const APP = join(dirname(fileURLToPath(import.meta.url)), "../..");
+// The page check waits 5 s itself (decision 27); the app as a whole gets this long before it is ended.
+const CHECK_MODE_LIMIT_MS = 30_000;
+const BUILD = "pnpm --filter lobby exec electron-vite build";
 
 const USAGE = `Usage:
   lobby create <folder> --id <id> --name "<name>"     copies templates/microapp into a new folder, sets id and name
-  lobby check <folder> [--json]                       prints each finding; exits 0 when ok, 1 when not, 2 on a usage error
+  lobby check <folder> [--json] [--tools]             prints each finding; exits 0 when ok, 1 when not, 2 on a usage error
 `;
 
 class UsageError extends Error {}
 // A refusal of what was typed: the message is printed and nothing is written.
 class Refusal extends Error {}
 
-function parse(args: string[], options: { id?: { type: "string" }; name?: { type: "string" }; json?: { type: "boolean" } }) {
+function parse(args: string[], options: { id?: { type: "string" }; name?: { type: "string" }; json?: { type: "boolean" }; tools?: { type: "boolean" } }) {
   let parsed;
   try {
     parsed = parseArgs({ args, options, strict: true, allowPositionals: true });
@@ -32,7 +41,7 @@ function parse(args: string[], options: { id?: { type: "string" }; name?: { type
   }
   const [folder, ...extra] = parsed.positionals;
   if (folder === undefined || folder === "" || extra.length > 0) throw new UsageError();
-  return { folder, values: parsed.values as { id?: string; name?: string; json?: boolean } };
+  return { folder, values: parsed.values as { id?: string; name?: string; json?: boolean; tools?: boolean } };
 }
 
 async function create(args: string[]): Promise<number> {
@@ -72,8 +81,15 @@ async function create(args: string[]): Promise<number> {
 }
 
 async function check(args: string[]): Promise<number> {
-  const { folder, values: { json } } = parse(args, { json: { type: "boolean" } });
+  const { folder, values: { json, tools } } = parse(args, { json: { type: "boolean" }, tools: { type: "boolean" } });
   const report = await checkFolder(resolve(folder), { maxFiles: MAX_FILES, maxBytes: MAX_BYTES });
+  // A folder that is not ok is never loaded: its findings already decide the exit code.
+  if (tools && report.ok && report.microapp !== undefined) {
+    const seen = await runCheckMode(resolve(folder));
+    if (seen === undefined) return 1;
+    report.findings.push(...toolFindings(report.microapp, seen));
+    report.ok = !report.findings.some((f) => f.level === "error");
+  }
   if (json) {
     process.stdout.write(JSON.stringify(report) + "\n");
   } else {
@@ -81,6 +97,92 @@ async function check(args: string[]): Promise<number> {
     process.stdout.write([...lines, report.ok ? "ok" : "not ok"].join("\n") + "\n");
   }
   return report.ok ? 0 : 1;
+}
+
+// The Electron executable, found from the installed package's own path.txt, never by requiring the package.
+function electronPath(): string | undefined {
+  try {
+    const pkg = join(APP, "node_modules", "electron");
+    const path = join(pkg, "dist", readFileSync(join(pkg, "path.txt"), "utf8"));
+    return existsSync(path) ? path : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// Starts the built app with --lobby-check and reads the last line it prints, once it has exited. Its stderr is
+// never read. Undefined, with one line written to stderr, when it could not run, ran too long or gave no result.
+// Chromium's profile is a new temp folder made here and removed once the app has closed, however it ended: Chromium
+// writes it during its own shutdown, so only the caller can remove it for good.
+async function runCheckMode(dir: string): Promise<CheckModeResult | undefined> {
+  const electron = electronPath();
+  if (electron === undefined || !existsSync(join(APP, "out", "main", "index.js"))) {
+    process.stderr.write(`lobby: the app or Electron is missing. Build it with: ${BUILD}\n`);
+    return undefined;
+  }
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  let profile: string;
+  try {
+    profile = await mkdtemp(join(tmpdir(), "lobby-check-profile-"));
+  } catch {
+    process.stderr.write("lobby: a temp folder for the page check could not be made.\n");
+    return undefined;
+  }
+  let stdout = "";
+  let outcome: "done" | "failed" | "timeout";
+  try {
+    const child = spawn(electron, [APP, `--user-data-dir=${profile}`, "--lobby-check", dir], { env, stdio: ["ignore", "pipe", "ignore"] });
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => { stdout += chunk; });
+    // Settled only once the app has closed, the kill at the limit included, so nothing writes the profile after.
+    outcome = await new Promise<"done" | "failed" | "timeout">((resolve) => {
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        child.kill("SIGKILL");
+        child.stdout.destroy();
+      }, CHECK_MODE_LIMIT_MS);
+      child.on("error", () => {
+        clearTimeout(timer);
+        resolve("failed");
+      });
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        resolve(timedOut ? "timeout" : code === 0 ? "done" : "failed");
+      });
+    });
+  } finally {
+    await rm(profile, { recursive: true, force: true });
+  }
+  if (outcome === "timeout") {
+    process.stderr.write("lobby: the page check did not finish.\n");
+    return undefined;
+  }
+  const last = stdout.split("\n").filter((line) => line.trim() !== "").at(-1);
+  let result: unknown;
+  try {
+    result = outcome === "done" && last !== undefined ? JSON.parse(last) : undefined;
+  } catch {
+    result = undefined;
+  }
+  if (!isCheckModeResult(result)) {
+    process.stderr.write("lobby: the page check gave no result.\n");
+    return undefined;
+  }
+  return result;
+}
+
+function isCheckModeResult(value: unknown): value is CheckModeResult {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const { page, widget, ...rest } = value as { page?: unknown; widget?: unknown };
+  return Object.keys(rest).length === 0 && (page === undefined || isPageTools(page)) && (widget === undefined || isPageTools(widget));
+}
+
+function isPageTools(value: unknown): value is PageTools {
+  if (typeof value !== "object" || value === null) return false;
+  const { loaded, tools } = value as { loaded?: unknown; tools?: unknown };
+  return typeof loaded === "boolean" && Array.isArray(tools) && tools.every((t) => typeof t === "string");
 }
 
 async function exists(path: string): Promise<boolean> {
