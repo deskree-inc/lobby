@@ -37,7 +37,7 @@ describe("grants", () => {
     expect(grants.has("page-only", "sessions")).toBe(true);
     expect(grants.has("widget-only", "sessions")).toBe(false);
     expect(grants.has("escapes", "sessions")).toBe(false);
-    expect(await readJson()).toEqual({ "both": { sessions: true }, "intruder": {}, "keeps-state": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: true }, "state-probe": {}, "widget-only": {} });
+    expect(await readJson()).toEqual({ "both": { sessions: true }, "full-manifest": { sessions: true }, "intruder": {}, "keeps-state": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: true }, "state-probe": {}, "widget-only": {} });
     expect((await stat(file())).mode & 0o777).toBe(0o600);
   });
 
@@ -50,7 +50,7 @@ describe("grants", () => {
     const again = await loadGrants(dir, registry);
     expect(again.has("both", "sessions")).toBe(false);
     expect(again.has("page-only", "sessions")).toBe(true);
-    expect(await readFile(file(), "utf8")).toBe(`${JSON.stringify({ "both": { sessions: false }, "intruder": {}, "keeps-state": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: true }, "state-probe": {}, "widget-only": {} }, null, 2)}\n`);
+    expect(await readFile(file(), "utf8")).toBe(`${JSON.stringify({ "both": { sessions: false }, "full-manifest": { sessions: true }, "intruder": {}, "keeps-state": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: true }, "state-probe": {}, "widget-only": {} }, null, 2)}\n`);
   });
 
   it("a permission the manifest does not declare is not held although grants.json says true", async () => {
@@ -70,7 +70,7 @@ describe("grants", () => {
     await grants.set("both", "sessions", true);
     expect(grants.has("both", "sessions")).toBe(true);
     expect(grants.has("page-only", "sessions")).toBe(false);
-    expect(await readJson()).toEqual({ "both": { sessions: true }, "intruder": {}, "keeps-state": {}, "page-only": { sessions: false }, "sessions-probe": { sessions: false }, "state-probe": {}, "widget-only": {} });
+    expect(await readJson()).toEqual({ "both": { sessions: true }, "full-manifest": { sessions: false }, "intruder": {}, "keeps-state": {}, "page-only": { sessions: false }, "sessions-probe": { sessions: false }, "state-probe": {}, "widget-only": {} });
 
     const again = await loadGrants(dir, registry);
     expect(again.has("both", "sessions")).toBe(true);
@@ -107,7 +107,7 @@ describe("grants", () => {
       for (const m of registry.list()) expect(grants.has(m.id, "sessions"), text).toBe(false);
       expect(await readFile(file(), "utf8"), text).toBe(text);
       await grants.set("page-only", "sessions", true);
-      expect(await readJson(), text).toEqual({ "both": { sessions: false }, "intruder": {}, "keeps-state": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: false }, "state-probe": {}, "widget-only": {} });
+      expect(await readJson(), text).toEqual({ "both": { sessions: false }, "full-manifest": { sessions: false }, "intruder": {}, "keeps-state": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: false }, "state-probe": {}, "widget-only": {} });
       const again = await loadGrants(dir, registry);
       expect(again.has("both", "sessions"), text).toBe(false);
       expect(again.has("page-only", "sessions"), text).toBe(true);
@@ -191,5 +191,16 @@ describe("grants", () => {
     await expect(grants.set("both", "sessions", false)).rejects.toThrow();
     expect(grants.has("both", "sessions")).toBe(true);
     expect(fired).toBe(0);
+  });
+
+  it("loadGrants on a manifest declaring commands, agent-act, outside-tools, camera and microphone grants none of them and writes none of them to grants.json", async () => {
+    const names = ["commands", "agent-act", "outside-tools", "camera", "microphone"] as const;
+    const apps = memoryRegistry([{ id: "asks", permissions: ["sessions", ...names] }]);
+    const grants = await loadGrants(dir, apps);
+    for (const p of names) expect(grants.has("asks", p), p).toBe(false);
+    expect(grants.has("asks", "sessions")).toBe(true);
+    const entry = (await readJson() as Record<string, Record<string, unknown>>).asks;
+    expect(entry).toEqual({ sessions: true });
+    for (const p of names) expect(Object.hasOwn(entry!, p), p).toBe(false);
   });
 });
