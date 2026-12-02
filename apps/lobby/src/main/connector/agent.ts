@@ -1,0 +1,169 @@
+// The "Let my agent operate Lobby" switch, as a service of the main process. It is the only owner of the
+// connector's server: it listens only while a harness's switch is on, writes the bridge and its address file,
+// and asks the harness's installer to add or remove Lobby's entry. Which switches are on is read from
+// config.json each time and saved only through updateConfig. The address file exists only while the server
+// listens: it is removed at start, when a listen fails and whenever the server stops, however it stops, so the
+// bridge never sends the secret path to a program that took the port after Lobby. Every time the server starts
+// listening it gets a new token, saved before it listens, so a secret path that a program on that port may have
+// seen while Lobby was not listening is never accepted again. Nothing holds the token but config.json and the
+// address file: the harness's entry names only the bridge, which reads the address at each call.
+import { randomBytes } from "node:crypto";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import type { HarnessId } from "../../shared/types";
+import type { Commands } from "../commands";
+import { ensureConnectorAddress, loadOrCreateConfig, updateConfig } from "../config";
+import { BRIDGE_ADDRESS_FILE, writeBridge, writeBridgeAddress } from "./bridge";
+import type { AgentInstaller } from "./installer";
+import { startConnectorServer, type ConnectorServer } from "./server";
+import { connectorTools } from "./tools";
+
+export interface AgentStatus { on: boolean; reachable: boolean; reason?: string; covers: "terminal and desktop" | "terminal" }
+export interface AgentConnector {
+  status(id: HarnessId): Promise<AgentStatus>;
+  plan(id: HarnessId): Promise<string>;
+  connect(id: HarnessId): Promise<void>;
+  disconnect(id: HarnessId): Promise<void>;
+  start(): Promise<void>;                                   // at Lobby's start: listens only if a saved switch is on, and starts no program
+  close(): Promise<void>;
+}
+
+const NO_INSTALLER = "Lobby cannot connect an agent for this harness yet";
+const NOT_LISTENING = "Lobby could not start its connector.";
+const REMOVE_YOURSELF = "Lobby could not take its entry out of Claude Code. To take it out yourself, run: claude mcp remove -s user lobby";
+
+export function createAgentConnector(deps: { dir: string; commands: Commands; installers: Partial<Record<HarnessId, AgentInstaller>> }): AgentConnector {
+  const { dir } = deps;
+  let server: ConnectorServer | undefined;
+  let reason: string | undefined; // why the last listen failed, until one succeeds
+  let queue: Promise<unknown> = Promise.resolve();
+
+  // Every method runs after the ones called before it.
+  function serial<T>(work: () => Promise<T>): Promise<T> {
+    const run = queue.then(work);
+    queue = run.catch(() => {});
+    return run;
+  }
+
+  function installerFor(id: HarnessId): AgentInstaller {
+    const installer = deps.installers[id];
+    if (installer === undefined) throw new Error(NO_INSTALLER);
+    return installer;
+  }
+
+  async function switchedOn(): Promise<HarnessId[]> {
+    return (await loadOrCreateConfig(dir)).agentOn ?? [];
+  }
+
+  const listening = () => server !== undefined && !server.stopped();
+
+  // Listens on the saved port with a new token unless already listening, then writes the bridge and the address
+  // file. A failed listen keeps its reason, removes the address file and rejects with that reason.
+  async function listen(): Promise<void> {
+    const cfg = await ensureConnectorAddress(dir, await loadOrCreateConfig(dir));
+    if (!listening()) {
+      server = undefined;
+      let made: ConnectorServer | undefined;
+      // A server that stops on its own takes the address file with it, at once and before anything else runs.
+      const onStopped = () => {
+        if (made === undefined || server !== made) return;
+        server = undefined;
+        rmSync(join(dir, BRIDGE_ADDRESS_FILE), { force: true });
+      };
+      const token = randomBytes(32).toString("hex");
+      await updateConfig(dir, (saved) => ({ ...saved, connectorToken: token }));
+      try {
+        made = await startConnectorServer({ commands: deps.commands, port: cfg.connectorPort, token, onStopped });
+        server = made;
+      } catch (error) {
+        await writeBridgeAddress(dir, null);
+        reason = (error as NodeJS.ErrnoException).code === "EADDRINUSE"
+          ? `Lobby could not listen on its connector port ${cfg.connectorPort}: another program is using it.`
+          : NOT_LISTENING;
+        throw new Error(reason);
+      }
+      reason = undefined;
+    }
+    const current = server!;
+    await writeBridge(dir, connectorTools());
+    await writeBridgeAddress(dir, current.url());
+    // The server may have stopped on its own while the files were written: then no address is left behind.
+    if (server !== current || current.stopped()) {
+      await writeBridgeAddress(dir, null);
+      throw new Error(NOT_LISTENING);
+    }
+  }
+
+  async function stop(): Promise<void> {
+    const closing = server;
+    server = undefined;
+    await writeBridgeAddress(dir, null);
+    await closing?.close();
+  }
+
+  return {
+    status(id) {
+      return serial(async () => {
+        const on = (await switchedOn()).includes(id);
+        const status: AgentStatus = { on, reachable: on && listening(), covers: "terminal" };
+        if (!status.reachable && reason !== undefined) status.reason = reason;
+        return status;
+      });
+    },
+
+    plan(id) {
+      return serial(async () => installerFor(id).plan());
+    },
+
+    connect(id) {
+      return serial(async () => {
+        const installer = installerFor(id);
+        try {
+          await listen();
+          await installer.install();
+        } catch (error) {
+          // With no other switch on, nothing is left listening and no address is left behind.
+          if ((await switchedOn()).length === 0) await stop();
+          throw error;
+        }
+        await updateConfig(dir, (saved) => {
+          const agentOn = saved.agentOn ?? [];
+          return agentOn.includes(id) ? saved : { ...saved, agentOn: [...agentOn, id] };
+        });
+      });
+    },
+
+    disconnect(id) {
+      return serial(async () => {
+        const installer = installerFor(id);
+        let removed = true;
+        try {
+          await installer.remove();
+        } catch {
+          removed = false;
+        }
+        const saved = await updateConfig(dir, (current) => ({ ...current, agentOn: (current.agentOn ?? []).filter((on) => on !== id) }));
+        if (saved.agentOn!.length === 0) await stop();
+        if (!removed) throw new Error(REMOVE_YOURSELF);
+      });
+    },
+
+    start() {
+      return serial(async () => {
+        // An address file left by an earlier run, which may have crashed, never outlives it.
+        await writeBridgeAddress(dir, null);
+        if ((await switchedOn()).length === 0) return;
+        // A failed listen is kept for status: Lobby's start never fails because the port is taken.
+        try {
+          await listen();
+        } catch (error) {
+          if (reason === undefined) throw error;
+        }
+      });
+    },
+
+    close() {
+      return serial(stop);
+    },
+  };
+}

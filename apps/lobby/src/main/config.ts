@@ -10,11 +10,13 @@ export interface LobbyConfig {
   ingestPort: number; ingestToken: string; // token: 64 hex chars
   taskModel: string;                       // passed as --model to every claude Lobby launches (Task 12)
   connectorPort?: number; connectorToken?: string; // token: 64 hex chars; both absent until first asked for
+  agentOn?: HarnessId[];                                      // the harnesses whose "Let my agent operate Lobby" switch is on
 }
 
 export const DEFAULT_TASK_MODEL = "sonnet";
 
 const TOKEN = /^[0-9a-f]{64}$/;
+const HARNESS_IDS: readonly string[] = ["claude-code", "codex", "cursor"] satisfies HarnessId[];
 
 export async function loadOrCreateConfig(dir: string): Promise<LobbyConfig> {
   const file = join(dir, "config.json");
@@ -37,10 +39,14 @@ export async function loadOrCreateConfig(dir: string): Promise<LobbyConfig> {
     throw invalid();
   }
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw invalid();
-  const { ingestPort, ingestToken, taskModel, connectorPort, connectorToken } = raw as Record<string, unknown>;
+  const { ingestPort, ingestToken, taskModel, connectorPort, connectorToken, agentOn } = raw as Record<string, unknown>;
   if (typeof ingestToken !== "string" || !TOKEN.test(ingestToken)) throw invalid();
   if (!isPort(ingestPort)) throw invalid();
   const cfg: LobbyConfig = { ingestPort, ingestToken, taskModel: typeof taskModel === "string" ? taskModel : DEFAULT_TASK_MODEL };
+  if (agentOn !== undefined) {
+    if (!Array.isArray(agentOn) || !agentOn.every((id) => typeof id === "string" && HARNESS_IDS.includes(id))) throw invalid();
+    cfg.agentOn = agentOn as HarnessId[];
+  }
   // The connector's address is both fields or neither.
   if (connectorPort === undefined && connectorToken === undefined) return cfg;
   if (!isPort(connectorPort) || typeof connectorToken !== "string" || !TOKEN.test(connectorToken)) throw invalid();
@@ -48,39 +54,56 @@ export async function loadOrCreateConfig(dir: string): Promise<LobbyConfig> {
 }
 
 export async function saveConfig(dir: string, cfg: LobbyConfig): Promise<void> {
-  const { ingestPort, ingestToken, taskModel, connectorPort, connectorToken } = cfg;
-  const saved = connectorPort !== undefined && connectorToken !== undefined
+  const { ingestPort, ingestToken, taskModel, connectorPort, connectorToken, agentOn } = cfg;
+  const saved: Record<string, unknown> = connectorPort !== undefined && connectorToken !== undefined
     ? { ingestPort, ingestToken, taskModel, connectorPort, connectorToken }
     : { ingestPort, ingestToken, taskModel };
+  if (agentOn !== undefined) saved.agentOn = agentOn;
   await writePrivate(dir, "config.json", `${JSON.stringify(saved, null, 2)}\n`);
 }
 
 type WithConnector = LobbyConfig & { connectorPort: number; connectorToken: string };
 
-const connectorQueues = new Map<string, Promise<unknown>>(); // by config folder
+const configQueues = new Map<string, Promise<unknown>>(); // by config folder
+
+// Runs one change to a folder's config.json after every one started before it, so no two saves interleave.
+function queued<T>(dir: string, change: () => Promise<T>): Promise<T> {
+  const run = (configQueues.get(dir) ?? Promise.resolve()).then(change);
+  const settled = run.catch(() => {});
+  configQueues.set(dir, settled);
+  void settled.then(() => {
+    if (configQueues.get(dir) === settled) configQueues.delete(dir);
+  });
+  return run;
+}
+
+// The one way to save config.json: what is on disk is loaded on the queue, changed and saved, so a caller's
+// stale copy never writes back a field someone else saved.
+export function updateConfig(dir: string, change: (saved: LobbyConfig) => LobbyConfig): Promise<LobbyConfig> {
+  return queued(dir, async () => {
+    const next = change(await loadOrCreateConfig(dir));
+    await saveConfig(dir, next);
+    return next;
+  });
+}
 
 // The connector's port and token, made and saved the first time and the saved ones after that. Calls for one
 // folder run one after another, and a saved address always wins over the caller's copy, so the token is never
 // rotated by accident.
 export function ensureConnectorAddress(dir: string, cfg: LobbyConfig): Promise<LobbyConfig & { connectorPort: number; connectorToken: string }> {
-  const run = (connectorQueues.get(dir) ?? Promise.resolve()).then(() => makeConnectorAddress(dir, cfg));
-  const settled = run.catch(() => {});
-  connectorQueues.set(dir, settled);
-  void settled.then(() => {
-    if (connectorQueues.get(dir) === settled) connectorQueues.delete(dir);
-  });
-  return run;
+  return queued(dir, () => makeConnectorAddress(dir, cfg));
 }
 
+// Runs on the queue already. A new address is saved with what is on disk, never the caller's other fields.
 async function makeConnectorAddress(dir: string, cfg: LobbyConfig): Promise<WithConnector> {
   if (hasConnector(cfg)) return cfg;
   const saved = await loadOrCreateConfig(dir);
   if (hasConnector(saved)) return { ...cfg, connectorPort: saved.connectorPort, connectorToken: saved.connectorToken };
   let connectorPort = await freePort();
-  while (connectorPort === cfg.ingestPort) connectorPort = await freePort();
-  const next = { ...cfg, connectorPort, connectorToken: randomBytes(32).toString("hex") };
-  await saveConfig(dir, next);
-  return next;
+  while (connectorPort === cfg.ingestPort || connectorPort === saved.ingestPort) connectorPort = await freePort();
+  const address = { connectorPort, connectorToken: randomBytes(32).toString("hex") };
+  await saveConfig(dir, { ...saved, ...address });
+  return { ...cfg, ...address };
 }
 
 function hasConnector(cfg: LobbyConfig): cfg is WithConnector {
