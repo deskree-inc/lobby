@@ -340,7 +340,7 @@ sequenceDiagram
 | Lobby's own folder: `agent-starts.json` | Stage 3. Each microapp's hourly cap, if one is set, and the times of its starts in the last hour | Owner only, 0600 | Agent gate, Task 37 |
 | Lobby's own folder: `folder-grants.json` | Stage 3. The folder the person picked for each folder a microapp declared | Owner only, 0600 | Folder grants, Task 72 |
 | Lobby's own folder: `always-run.json` | Stage 3. The commands the person chose to always run, per microapp: the program, its arguments and the folder. Never their output | Owner only, 0600 | Direct commands, Task 54 |
-| Lobby's own folder: Chromium's web storage for `lobby-app://m-<id>` | Stage 3. The localStorage and IndexedDB of the full page of a microapp that declares the camera or the microphone, the only microapp page with an origin of its own (decision 16). Removing the microapp does not clear it yet (threat-model row 18) | Chromium's own | The page itself, through Chromium, from Task 52 |
+| Lobby's own folder: Chromium's web storage for `lobby-app://m-<id>` | Stage 3. The localStorage and IndexedDB of the full page of a microapp that declares the camera or the microphone, the only microapp page with an origin of its own (decision 16). `clearPageStorage` in `src/main/host/scheme.ts` clears it; until Task 56 registers that on removal, removing the microapp does not clear it (threat-model row 18) | Chromium's own | The page itself, through Chromium, from Task 52 |
 | `~/.local/bin/lobby` | Stage 3. The launcher that puts `lobby` on the person's path. Written only on the person's click in settings, and removed the same way | Executable, 0755 | The `lobby` launcher, Tasks 75 and 76 |
 
 Stage 3's files and folders in Lobby's own folder are written through a temp file and a rename.

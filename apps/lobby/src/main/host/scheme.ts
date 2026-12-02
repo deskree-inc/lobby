@@ -4,7 +4,7 @@
 import { randomBytes } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { extname, join, posix, sep } from "node:path";
-import { protocol } from "electron";
+import { protocol, type Session } from "electron";
 import { isAllowedDomain } from "../microapps/manifest";
 import { idOfSite, siteOf, type MicroappRegistry } from "../microapps/registry";
 
@@ -30,6 +30,15 @@ const ICON_TYPES: readonly string[] = [".png", ".svg"];
 // a navigation, so only that load carries it: never a widget's, a background page's or a page's own navigation.
 export const FULL_PAGE_HEADER = "x-lobby-full-page";
 export const FULL_PAGE_MARK = randomBytes(32).toString("hex");
+
+// Clears the web storage of one microapp's own site: what its full page could keep once it has an origin of its own
+// (decision 16), so a microapp removed leaves none of it (decision 19).
+export function clearPageStorage(session: Session, id: string): Promise<void> {
+  return session.clearStorageData({
+    origin: `${SCHEME}://${siteOf(id)}`,
+    storages: ["localstorage", "indexdb", "cachestorage", "serviceworkers", "cookies"],
+  });
+}
 
 // Module scripts and fetch of a microapp's own files need the last two privileges (experiment 7).
 export function registerScheme(): void {

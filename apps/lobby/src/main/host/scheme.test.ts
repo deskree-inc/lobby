@@ -1,12 +1,13 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Session } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { folderRegistry } from "../microapps/registry";
 
 vi.mock("electron", () => ({ protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() } }));
 
-const { FULL_PAGE_HEADER, FULL_PAGE_MARK, handler, policyFor } = await import("./scheme");
+const { clearPageStorage, FULL_PAGE_HEADER, FULL_PAGE_MARK, handler, policyFor } = await import("./scheme");
 
 const fixtures = join(__dirname, "../../../test/fixtures/microapps");
 
@@ -134,5 +135,16 @@ describe("handler", () => {
     const registry = await folderRegistry(fixtures);
     const serve = handler({ registry, pagesDir: empty, designDir: empty });
     expect(await get(serve, "lobby-app://m-net-probe/widget.html")).toEqual({ status: 200, policy: `${TASK_24}; sandbox allow-scripts` });
+  });
+});
+
+describe("clearPageStorage", () => {
+  it("clears every web storage of the microapp's own site, and only that site", async () => {
+    const clearStorageData = vi.fn(async () => undefined);
+    await clearPageStorage({ clearStorageData } as unknown as Session, "media-probe");
+    expect(clearStorageData.mock.calls).toEqual([[{
+      origin: "lobby-app://m-media-probe",
+      storages: ["localstorage", "indexdb", "cachestorage", "serviceworkers", "cookies"],
+    }]]);
   });
 });

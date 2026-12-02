@@ -2,6 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
+import type { Session } from "electron";
+import { clearPageStorage } from "../../src/main/host/scheme";
 
 // Every test gets temp folders of its own, as surfaces.spec.ts does. Chromium's fake media device stands in for
 // the camera and the microphone, so nothing here touches a real one; its permission prompt is never skipped, so
@@ -224,4 +226,38 @@ test("another microapp's page cannot read a camera page's localStorage or Indexe
   // The camera page's own storage is still there.
   expect(await page.evaluate(async () => ({ item: localStorage.getItem("probe"), databases: (await indexedDB.databases()).map((d) => d.name) })))
     .toEqual({ item: "kept", databases: ["probe-db"] });
+});
+
+// A page's storage: one localStorage item and one IndexedDB database, written or read.
+const writeStorage = (page: Page) => page.evaluate(() => new Promise<void>((resolve, reject) => {
+  localStorage.setItem("probe", "kept");
+  const open = indexedDB.open("probe-db", 1);
+  open.onupgradeneeded = () => open.result.createObjectStore("notes");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    open.result.close();
+    resolve();
+  };
+}));
+const readStorage = (page: Page) => page.evaluate(async () => ({
+  item: localStorage.getItem("probe"),
+  databases: (await indexedDB.databases()).map((d) => d.name),
+}));
+const kept = { item: "kept", databases: ["probe-db"] };
+
+test("clearPageStorage empties a camera page's storage and leaves another microapp's", async () => {
+  const board = await launch({ camera: false, microphone: false });
+  await writeStorage(await openPage(board));
+  await writeStorage(await openPage(board, "full-manifest", "outside"));
+  for (const id of ["media-probe", "full-manifest"]) expect(await run(board, "close_microapp", { id })).toMatchObject({ ok: true });
+
+  // The function runs here, in the test's process, with a session that records what it asks for; the same request
+  // is then made of the app's own session. It is not wired into removal yet, so no command reaches it.
+  const asked: unknown[] = [];
+  await clearPageStorage({ clearStorageData: async (options: unknown) => { asked.push(options); } } as unknown as Session, "media-probe");
+  expect(asked).toHaveLength(1);
+  await app!.evaluate(({ session }, options) => session.defaultSession.clearStorageData(options as Electron.ClearStorageDataOptions), asked[0]);
+
+  expect(await readStorage(await openPage(board))).toEqual({ item: null, databases: [] });
+  expect(await readStorage(await openPage(board, "full-manifest", "outside"))).toEqual(kept);
 });
