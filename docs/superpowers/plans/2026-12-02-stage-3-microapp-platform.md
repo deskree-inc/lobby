@@ -91,7 +91,7 @@ Everything in the widget board plan's Global Constraints still holds. These are 
 
 The draft asked 34 questions. The product owner answered all of them on 2026-12-02. Each item below says what was decided and which tasks it changes. Where the answer left a detail open, the planner's call is marked as such and is open to correction. The numbers stay the draft's, so "decision N" in a task means item N here.
 
-1. **Direct commands are in stage 3, and how each is approved.** A macOS dialog is shown before every run, with three buttons: "Don't run" (the default), "Run once", and "Always run this command", which is remembered for that microapp and that exact program, arguments and folder. Settings lists the remembered commands of each microapp and can forget each one. Switching the direct-command permission off forgets them all. In the product owner's words: "should be ask every time, allow for the rest or always, depends on the user, the ask once and saved or keep asking everytime". Decided by: the product owner, 2026-12-02. Changes Tasks 54, 56, 65.
+1. **Direct commands are in stage 3, and how each is approved.** A macOS dialog is shown before every run, with three buttons: "Don't run" (the default), "Run once", and "Always run this command", which is remembered for that microapp and that exact program, arguments and folder. Settings lists the remembered commands of each microapp and can forget each one. Switching the direct-command permission off forgets them all. In the product owner's words: "should be ask every time, allow for the rest or always, depends on the user, the ask once and saved or keep asking everytime". Decided by: the product owner, 2026-12-02. Changes Tasks 54, 56, 65. Amended later the same day, decided by the product owner after the security reviews of Task 54: "Always run this command" is off. The dialog has only "Don't run" and "Run once", nothing is remembered, and ADR 0024 records why.
 2. **No hourly cap by default.** The person can set one per microapp in settings: 1 to 100 in a rolling hour, and the count survives a restart. In the product owner's words: "no cap by default but there might be a setting". Decided by: the product owner, 2026-12-02. Changes Tasks 37, 38, 53, 56, 65.
 3. **Imported microapps are copied into Lobby's own folder and pinned there:** `microapps/<id>/` for the files, `installed.json` for where each came from and its manifest's digest, `microapp-data/<id>/` for its state and its agent tasks' folder, `drafts/` for microapps an agent is writing. A folder an author is still working on is re-imported with "Update". Decided by: the product owner, 2026-12-02. Changes Tasks 40, 41.
 4. **The import warning says what the draft proposed.** The words, with what decisions 2, 11 and 15 add:
@@ -900,6 +900,8 @@ Each `run` is one turn (decision 23): it opens one session on Claude Code, the o
 - [ ] **Step 4:** Commit with message `feat: agent tasks a microapp starts, under its switch`.
 
 ### Task 54: Direct commands
+
+**After the build of Task 54 (2026-12-02).** The product owner decided "Always" stays off (decision 1, ADR 0024). As built, the dialog offers "Don't run" and "Run once", nothing is remembered, and a command is started with `spawn` as the leader of its own process group, never through a shell. Where this task, Task 56 and Task 65 speak of remembered commands, `always-run.json` and `forgetAlwaysRun`, the list is empty in this build; Task 65 shows no remembered commands.
 
 Decisions 1 and 24.
 
