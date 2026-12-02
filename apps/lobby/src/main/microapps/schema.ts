@@ -110,6 +110,7 @@ export function validateInput(schema: JsonSchema, input: unknown): { ok: true } 
     const shape = measure(input);
     if (shape === "deep") return { ok: false, reason: `The input nests deeper than ${MAX_SCHEMA_DEPTH} levels.` };
     if (shape === "large") return { ok: false, reason: "The input is too large." };
+    if (shape === "not-json") return { ok: false, reason: "The input holds a value that is not JSON." };
     const reason = check(schema, input, "");
     return reason === undefined ? { ok: true } : { ok: false, reason };
   } catch (error) {
@@ -123,10 +124,13 @@ export function validateInput(schema: JsonSchema, input: unknown): { ok: true } 
 // too. A value copied over IPC may hold one object many times, so a walk that visits it at each place could do work
 // far beyond the input's size; an object met a second time anywhere, a cycle included, is refused instead. Each
 // object is then walked once, so the work is linear in the input's size, and the walk stops one level past the depth
-// limit, so it never runs the stack out. The check that follows visits no more than this walk did.
-function measure(input: object): "deep" | "large" | undefined {
+// limit, so it never runs the stack out. The check that follows visits no more than this walk did. Only lists and
+// plain objects are stepped into: any other object (a typed array, a Map, a Date, a String wrapper) is not JSON and
+// is refused before its keys are read, since listing a typed array's keys alone costs far more than its size.
+function measure(input: object): "deep" | "large" | "not-json" | undefined {
   const seen = new WeakSet<object>();
-  const walk = (value: object, depth: number): "deep" | "large" | undefined => {
+  const walk = (value: object, depth: number): "deep" | "large" | "not-json" | undefined => {
+    if (!Array.isArray(value) && !isPlainObject(value)) return "not-json";
     if (depth > MAX_SCHEMA_DEPTH) return "deep";
     if (seen.has(value)) return "large";
     seen.add(value);

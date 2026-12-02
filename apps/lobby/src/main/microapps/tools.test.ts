@@ -241,6 +241,32 @@ describe("tool registry", () => {
     expect(await make({ runner: runnerOf(async () => copies) }).call(agent, "notes", "clear", {})).toEqual({ ok: true, text: JSON.stringify(copies) });
   });
 
+  it("a 50 MB Uint8Array result is refused quickly", async () => {
+    const cycle: Record<string, unknown> = {};
+    cycle.self = cycle;
+    const notJson = refused(await make({ runner: runnerOf(async () => cycle) }).call(agent, "notes", "clear", {}));
+    const bytes = new Uint8Array(50 * 1024 * 1024);
+    const start = performance.now();
+    expect(await make({ runner: runnerOf(async () => bytes) }).call(agent, "notes", "clear", {})).toEqual({ ok: false, reason: notJson });
+    expect(await make({ runner: runnerOf(async () => ({ data: [bytes] })) }).call(agent, "notes", "clear", {})).toEqual({ ok: false, reason: notJson });
+    expect(performance.now() - start).toBeLessThan(1000);
+    // Every object that is neither a list nor a plain object is refused as not JSON, before its keys are read.
+    const others: unknown[] = [
+      new Map([["a", 1]]), new Set([1]), new ArrayBuffer(8), new DataView(new ArrayBuffer(8)),
+      new Number(1), new Boolean(true), new String("x".repeat(1e8)), /a/,
+    ];
+    for (const other of others) {
+      for (const value of [other, { a: other }, [other]]) {
+        expect(await make({ runner: runnerOf(async () => value) }).call(agent, "notes", "clear", {}), Object.prototype.toString.call(other))
+          .toEqual({ ok: false, reason: notJson });
+      }
+    }
+    expect(performance.now() - start).toBeLessThan(1000);
+    // A Date writes what its toJSON returns, as JSON.stringify does, and an object without a prototype passes.
+    const plain = { at: new Date(0), bare: Object.assign(Object.create(null), { a: 1 }) };
+    expect(await make({ runner: runnerOf(async () => plain) }).call(agent, "notes", "clear", {})).toEqual({ ok: true, text: JSON.stringify(plain) });
+  });
+
   it("listed works for a microapp that is not running", () => {
     const tools = make();
     expect(tools.listed("notes")).toEqual([add, clear]);

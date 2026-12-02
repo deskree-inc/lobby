@@ -1,7 +1,7 @@
 // The tools microapps serve, owned by their manifests: a page only says which of its listed tools it serves, and
 // a call reaches a page only through the runner it is given. Every reason written here is a fixed sentence that
 // repeats no input, no result and no error's text.
-import type { ToolDef } from "./manifest";
+import { isPlainObject, type ToolDef } from "./manifest";
 import type { MicroappRegistry } from "./registry";
 import { validateInput } from "./schema";
 
@@ -83,10 +83,10 @@ export function createToolRegistry(deps: { registry: MicroappRegistry; mayUse(ca
 
 // The value's JSON text as JSON.stringify writes it, or the refusal. NOT_JSON: a value that is not a tree (an object
 // met a second time anywhere, a cycle included; a value copied over IPC may hold one object many times, and its text
-// would be far larger than the value), a BigInt, nothing to write at the top, or a function or symbol anywhere
-// inside, which JSON.stringify would drop without a word. TOO_LARGE: text past maxBytes UTF-8 bytes. The text is
-// written part by part with a running count, and the walk stops as soon as the count passes the limit, never
-// building the whole text first.
+// would be far larger than the value), a BigInt, an object that is neither a list nor a plain object once its toJSON
+// has run, nothing to write at the top, or a function or symbol anywhere inside, which JSON.stringify would drop
+// without a word. TOO_LARGE: text past maxBytes UTF-8 bytes. The text is written part by part with a running
+// count, and the walk stops as soon as the count passes the limit, never building the whole text first.
 function json(value: unknown, maxBytes: number): string | typeof NOT_JSON | typeof TOO_LARGE {
   const parts: string[] = [];
   const seen = new WeakSet<object>();
@@ -109,7 +109,6 @@ function json(value: unknown, maxBytes: number): string | typeof NOT_JSON | type
       v = (v as { toJSON(key: string): unknown }).toJSON(key);
       if (v !== own) visit(v);
     }
-    if (v instanceof Number || v instanceof String || v instanceof Boolean) v = v.valueOf();
     if (typeof v === "function" || typeof v === "symbol" || typeof v === "bigint") throw NOT_JSON;
     return v;
   };
@@ -130,6 +129,9 @@ function json(value: unknown, maxBytes: number): string | typeof NOT_JSON | type
       }
       write("]");
     } else {
+      // Only a plain object is listed by its keys: any other (a typed array, a Map, a String wrapper) is not JSON,
+      // and listing a typed array's keys alone would cost far more than the limit before a byte is counted.
+      if (!isPlainObject(v)) throw NOT_JSON;
       write("{");
       let first = true;
       for (const key of Object.keys(v)) {

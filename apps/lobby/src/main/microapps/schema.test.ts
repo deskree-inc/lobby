@@ -245,6 +245,45 @@ describe("schema", () => {
     expect(validateInput(schema, { b: [], hidden: [list, list] })).toEqual({ ok: false, reason: "The input is too large." });
   });
 
+  it("a 120 MB Uint8Array input is refused quickly", () => {
+    const bytes = new Uint8Array(120 * 1024 * 1024);
+    const start = performance.now();
+    // Under a field the schema does not list, and under one it lists as a list.
+    expect(validateInput(parseSchema(object({})), { hidden: bytes })).toEqual({ ok: false, reason: "The input holds a value that is not JSON." });
+    const listed = parseSchema(object({ list: { type: "array", items: { type: "integer" } } }));
+    expect(validateInput(listed, { list: bytes })).toEqual({ ok: false, reason: "The input holds a value that is not JSON." });
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it("a String wrapper of 1e8 characters in an input is refused as not JSON", () => {
+    const wrapped = new String("x".repeat(1e8));
+    const start = performance.now();
+    expect(validateInput(parseSchema(object({})), { hidden: wrapped })).toEqual({ ok: false, reason: "The input holds a value that is not JSON." });
+    expect(validateInput(parseSchema(object({ text: { type: "string" } })), { text: wrapped }))
+      .toEqual({ ok: false, reason: "The input holds a value that is not JSON." });
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it("a Map input is refused", () => {
+    const schema = parseSchema(object({}));
+    const start = performance.now();
+    expect(validateInput(schema, new Map([["text", "a"]])).ok).toBe(false);
+    // Every object that is neither a list nor a plain object, wherever it sits, is refused before its keys are read.
+    const others: unknown[] = [
+      new Map([["a", 1]]), new Set([1]), new Date(0), new ArrayBuffer(8), new DataView(new ArrayBuffer(8)),
+      new Float64Array(4), new Number(1), new Boolean(true), new String("a"), /a/,
+    ];
+    for (const other of others) {
+      for (const input of [{ hidden: other }, { hidden: [other] }, { hidden: { deeper: other } }]) {
+        expect(validateInput(schema, input), Object.prototype.toString.call(other))
+          .toEqual({ ok: false, reason: "The input holds a value that is not JSON." });
+      }
+    }
+    // A plain object without a prototype is still a plain object.
+    expect(validateInput(schema, { hidden: Object.assign(Object.create(null), { a: [1] }) })).toEqual({ ok: true });
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it("validateInput called from a nearly full stack refuses the input and does not throw", () => {
     const schema = parseSchema(object({ a: nested(30) }));
     let input: unknown = "x";
