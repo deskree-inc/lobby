@@ -58,7 +58,7 @@ it("create makes a folder that check says is ok", async () => {
   const app = join(tmp, "app");
   const made = await lobby("create", app, "--id", "my-notes", "--name", "My notes");
   expect(made.code, made.stderr).toBe(0);
-  expect((await readdir(app)).sort()).toEqual(["lobby.d.ts", "lobby.json", "page.html", "page.js"]);
+  expect((await readdir(app)).sort()).toEqual(["README.md", "lobby.d.ts", "lobby.json", "page.html", "page.js", "widget.html", "widget.js"]);
   expect(JSON.parse(await readFile(join(app, "lobby.json"), "utf8"))).toMatchObject({ id: "my-notes", name: "My notes" });
 
   const checked = await lobby("check", app);
