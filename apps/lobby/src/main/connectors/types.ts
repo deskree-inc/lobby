@@ -5,6 +5,7 @@ export interface SessionRequest {
   cwd: string;                 // absolute; the one folder the session's tasks may work in
   mode: "read-only" | "acting";
   title?: string;              // the glance row's title, from Lobby
+  extraFolders?: { path: string; write: boolean }[]; // real paths given with --add-dir; only the Claude Code connector uses it
 }
 export type TaskEvent =
   | { type: "text"; text: string }

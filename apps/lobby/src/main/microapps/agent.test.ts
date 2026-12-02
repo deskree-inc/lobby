@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,10 +11,11 @@ import { GlanceStore } from "../glance/store";
 import { PermissionBroker } from "../permissions/broker";
 import { startPermissionEndpoint } from "../permissions/mcp-endpoint";
 import { createTaskService, type TaskService } from "../tasks/service";
-import { cancelOnSwitchOff, createMicroappTasks, type MicroappTaskEvent, type MicroappTasks } from "./agent";
+import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks, type MicroappTaskEvent, type MicroappTasks } from "./agent";
 import { loadAgentGate, type AgentGate } from "./agent-gate";
-import type { Grants } from "./grants";
-import type { Microapp, PermissionKey } from "./manifest";
+import { loadFolderGrants, type FolderGrants } from "./folders";
+import { loadGrants, type Grants } from "./grants";
+import { parseManifest, type FolderAsk, type Microapp, type PermissionKey } from "./manifest";
 import type { MicroappRegistry } from "./registry";
 import { gateWords } from "./words";
 
@@ -106,6 +107,8 @@ const apps = [
   { id: "other", name: "Made-up other" },
 ] as Microapp[];
 const registry: MicroappRegistry = { list: () => [...apps], get: (id) => apps.find((m) => m.id === id) };
+// Neither probe nor other declares a folder, so neither is given one.
+const noFolders: FolderGrants = { choose: async () => ({ ok: false, reason: "" }), chosen: () => [], forTask: () => [], forget: async () => {} };
 
 let dir: string;
 let tasks: FakeTasks;
@@ -122,12 +125,40 @@ beforeEach(async () => {
     allowed: (id, mode) => grants.has(id, mode === "acting" ? "agent-act" : "agent-read"),
     windowMs: 60 * 60 * 1000, capRange: [1, 100], now: Date.now,
   });
-  agent = createMicroappTasks({ tasks, gate, registry, workDir });
+  agent = createMicroappTasks({ tasks, gate, registry, workDir, folders: noFolders });
 });
 
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
+
+// The folders the person picked: each a real path in its own temp folder, beside dir and never inside it.
+const picked: string[] = [];
+afterEach(async () => {
+  for (const path of picked.splice(0)) await rm(path, { recursive: true, force: true });
+});
+
+async function pick(): Promise<string> {
+  const path = await realpath(await mkdtemp(join(tmpdir(), "lobby-granted-")));
+  picked.push(path);
+  return path;
+}
+
+// A made-up microapp that declares folders, over real grants and a real loadFolderGrants on dir, with agent-read on
+// and agent-act off. agent becomes its own, over the given task service.
+async function folderApp(asks: FolderAsk[], over: TaskService = tasks): Promise<{ grants: Grants; folders: FolderGrants }> {
+  const m = parseManifest({ id: "notes", name: "Made-up notes", version: "1.0.0", description: "", page: "page.html",
+    permissions: ["agent-read", "agent-act"], folders: asks }, "apps/notes");
+  const own: MicroappRegistry = { list: () => [m], get: (id) => (id === m.id ? m : undefined) };
+  const held = await loadGrants(dir, own, { firstSightGrant: () => true });
+  const folders = await loadFolderGrants(dir, { registry: own, grants: held });
+  const ownGate = await loadAgentGate(dir, {
+    allowed: (id, mode) => held.has(id, mode === "acting" ? "agent-act" : "agent-read"),
+    windowMs: 60 * 60 * 1000, capRange: [1, 100], now: Date.now,
+  });
+  agent = createMicroappTasks({ tasks: over, gate: ownGate, registry: own, workDir, folders });
+  return { grants: held, folders };
+}
 
 // Everything onEvent was called with, for one start.
 function heard(): { events: MicroappTaskEvent[]; onEvent(e: MicroappTaskEvent): void } {
@@ -358,12 +389,100 @@ describe("agent tasks a microapp starts", () => {
     await started("probe", { prompt: PROMPT, data: DATA });
     expect(tasks.prompted).toEqual([{ session: "session-1", text: `${PROMPT}\n${DATA_LINE}\n${DATA}` }]);
   });
+
+  it("only granted folders that are switched on are added", async () => {
+    const { grants: held, folders } = await folderApp([{ purpose: "notes", write: false }, { purpose: "photos", write: true }]);
+    const notes = await pick();
+    const photos = await pick();
+    expect(await folders.choose("notes", 0, notes)).toEqual({ ok: true });
+    expect(await folders.choose("notes", 1, photos)).toEqual({ ok: true });
+    await held.set("notes", "folder:0", false);
+    const given = folders.forTask("notes");
+    expect(given).toEqual([{ index: 1, path: photos, write: true }]);
+
+    await started("notes", { prompt: PROMPT });
+    expect(tasks.opened[0].req.extraFolders).toEqual([{ path: given[0].path, write: true }]);
+  });
+
+  it("a folder switched off is not given to the next task", async () => {
+    const { grants: held, folders } = await folderApp([{ purpose: "notes", write: false }]);
+    const notes = await pick();
+    expect(await folders.choose("notes", 0, notes)).toEqual({ ok: true });
+    await started("notes", { prompt: PROMPT });
+    await held.set("notes", "folder:0", false);
+    await started("notes", { prompt: PROMPT });
+
+    expect(tasks.opened.map((o) => o.req.extraFolders)).toEqual([[{ path: notes, write: false }], undefined]);
+    expect(tasks.opened[1].req).toEqual({ cwd: workDir("notes"), mode: "read-only", title: "Made-up notes" });
+    expect(tasks.opened[1].req).not.toHaveProperty("extraFolders");
+  });
+
+  it("a folder declared only to read is not given to an acting session", async () => {
+    const { grants: held, folders } = await folderApp([{ purpose: "notes", write: false }, { purpose: "drafts", write: true }]);
+    const notes = await pick();
+    const drafts = await pick();
+    expect(await folders.choose("notes", 0, notes)).toEqual({ ok: true });
+    expect(await folders.choose("notes", 1, drafts)).toEqual({ ok: true });
+    await held.set("notes", "agent-act", true);
+
+    await started("notes", { prompt: PROMPT });
+    await started("notes", { prompt: PROMPT, mode: "acting" });
+    expect(tasks.opened.map((o) => [o.req.mode, o.req.extraFolders])).toEqual([
+      ["read-only", [{ path: notes, write: false }, { path: drafts, write: true }]],
+      ["acting", [{ path: drafts, write: true }]],
+    ]);
+  });
+
+  it("switching a granted folder off cancels the microapp's running task", async () => {
+    const { grants: held, folders } = await folderApp([{ purpose: "notes", write: false }]);
+    const stop = cancelOnSwitchOff(held, agent);
+    expect(await folders.choose("notes", 0, await pick())).toEqual({ ok: true });
+    const { events, onEvent } = heard();
+    const taskId = await started("notes", { prompt: PROMPT }, onEvent);
+
+    await held.set("notes", "folder:0", false);
+    await settle();
+    expect(tasks.cancelled).toEqual([taskId]);
+    expect(events).toEqual([{ type: "done", outcome: "cancelled" }]);
+    expect(tasks.closed).toEqual(["session-1"]);
+    stop();
+  });
+
+  it("forgetting a microapp's folders cancels its running task", async () => {
+    const own = await folderApp([{ purpose: "notes", write: false }]);
+    const folders = cancelOnFolderChange(own.folders, agent);
+    expect(await folders.choose("notes", 0, await pick())).toEqual({ ok: true });
+    const taskId = await started("notes", { prompt: PROMPT });
+
+    await folders.forget("notes");
+    await settle();
+    expect(tasks.cancelled).toEqual([taskId]);
+    expect(folders.forTask("notes")).toEqual([]);
+  });
+
+  it("choosing another folder in place of a granted one cancels the microapp's running task", async () => {
+    const own = await folderApp([{ purpose: "notes", write: false }]);
+    const folders = cancelOnFolderChange(own.folders, agent);
+    const first = await pick();
+    const again = await pick();
+    expect(await folders.choose("notes", 0, first)).toEqual({ ok: true });
+    const taskId = await started("notes", { prompt: PROMPT });
+    // The same folder chosen again takes nothing away.
+    expect(await folders.choose("notes", 0, first)).toEqual({ ok: true });
+    await settle();
+    expect(tasks.cancelled).toEqual([]);
+
+    expect(await folders.choose("notes", 0, again)).toEqual({ ok: true });
+    await settle();
+    expect(tasks.cancelled).toEqual([taskId]);
+    expect(folders.forTask("notes")).toEqual([{ index: 0, path: again, write: false }]);
+  });
 });
 
 // The same starts through the real task service and Claude Code connector, over the fake `claude` program, which
 // records the arguments of each launch. Experiment 9 (runs C3 to C5 and C7) found that --restricted keeps Claude
 // Code's file tools to the working folder and the folders given with --add-dir, so a microapp's task gets the
-// isolation flags, its work folder as the working folder, and no --add-dir.
+// isolation flags, its work folder as the working folder, and an --add-dir only for each folder the person granted.
 describe("a microapp's task on the fake claude program", () => {
   const FAKE_CLAUDE = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fakes/fake-claude.mjs");
   const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT"] as const;
@@ -385,7 +504,7 @@ describe("a microapp's task on the fake claude program", () => {
       connectors: [claudeCodeConnector({ program: FAKE_CLAUDE, endpoint, model: () => "test-model" })],
       broker, store: new GlanceStore({ now: Date.now, onChange: () => {} }), now: Date.now,
     });
-    agent = createMicroappTasks({ tasks: real, gate, registry, workDir });
+    agent = createMicroappTasks({ tasks: real, gate, registry, workDir, folders: noFolders });
   });
 
   afterEach(async () => {
@@ -432,5 +551,25 @@ describe("a microapp's task on the fake claude program", () => {
       expect(args).toContain("--restricted");
       expect(args).not.toContain("--add-dir");
     }
+  }, 30_000);
+
+  it("each folder arrives as one --add-dir with --restricted still passed", async () => {
+    const { folders } = await folderApp([{ purpose: "notes", write: false }, { purpose: "drafts", write: true }], real);
+    const notes = await pick();
+    const drafts = await pick();
+    expect(await folders.choose("notes", 0, notes)).toEqual({ ok: true });
+    expect(await folders.choose("notes", 1, drafts)).toEqual({ ok: true });
+    const [first, second] = folders.forTask("notes");
+
+    const { events, onEvent } = heard();
+    await started("notes", { prompt: PROMPT }, onEvent);
+    await until(() => events.some((e) => e.type === "done"), 15_000);
+    expect(launches()).toEqual([[
+      ...BASE, "--add-dir", first.path, "--add-dir", second.path,
+      "--allowedTools", "Read", "Glob", "Grep", "--permission-prompts", "none", "--session-id", expect.any(String),
+    ]]);
+    const [args] = launches();
+    expect(args).toContain("--restricted");
+    for (const path of [notes, drafts]) expect(args.filter((a) => a === path)).toHaveLength(1);
   }, 30_000);
 });

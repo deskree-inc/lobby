@@ -1,5 +1,5 @@
 import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,6 +51,18 @@ afterEach(async () => {
   await rm(scratch, { recursive: true, force: true });
 });
 
+// Extra folders: each a real path in its own temp folder, as forTask hands it over.
+const picked: string[] = [];
+afterEach(async () => {
+  for (const path of picked.splice(0)) await rm(path, { recursive: true, force: true });
+});
+
+async function pick(): Promise<string> {
+  const path = await realpath(await mkdtemp(join(tmpdir(), "lobby-claude-extra-")));
+  picked.push(path);
+  return path;
+}
+
 function fake(scenario: string, extra: Partial<Record<(typeof FAKE_VARS)[number], string>> = {}) {
   process.env.FAKE_SCENARIO = scenario;
   process.env.FAKE_ARGS_OUT = join(scratch, "args.ndjson");
@@ -63,9 +75,9 @@ function launches(): string[][] {
   return readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line).args);
 }
 
-function open(mode: SessionRequest["mode"], opts: { endpoint?: PermissionEndpoint; model?: () => string } = {}) {
+function open(mode: SessionRequest["mode"], opts: { endpoint?: PermissionEndpoint; model?: () => string; extraFolders?: SessionRequest["extraFolders"] } = {}) {
   const connector = claudeCodeConnector({ program: FAKE, endpoint: opts.endpoint ?? endpoint, model: opts.model ?? (() => "test-model") });
-  const session = connector.openSession({ cwd, mode });
+  const session = connector.openSession(opts.extraFolders === undefined ? { cwd, mode } : { cwd, mode, extraFolders: opts.extraFolders });
   sessions.push(session);
   return session;
 }
@@ -220,7 +232,7 @@ describe("Connector", () => {
     expect(existsSync(join(cwd, "hello.txt"))).toBe(true);
   }, TIMEOUT);
 
-  it("no --add-dir is ever passed", async () => {
+  it("no --add-dir is passed unless the session has extra folders", async () => {
     fake("allow-flow");
     const acting = open("acting");
     await run(acting);
@@ -229,6 +241,44 @@ describe("Connector", () => {
     const all = launches();
     expect(all).toHaveLength(3);
     for (const args of all) expect(args.some((a) => a.startsWith("--add"))).toBe(false);
+
+    const folder = await pick();
+    await run(open("read-only", { extraFolders: [{ path: folder, write: false }] }));
+    const withFolder = launches()[3];
+    expect(withFolder.filter((a) => a.startsWith("--add"))).toEqual(["--add-dir"]);
+    expect(valueAfter(withFolder, "--add-dir")).toBe(folder);
+  }, TIMEOUT);
+
+  it("a session with no extra folders starts exactly as before", async () => {
+    fake("allow-flow");
+    for (const extraFolders of [undefined, []]) {
+      await run(open("read-only", { extraFolders }));
+      await run(open("acting", { extraFolders }));
+    }
+    const base = ["-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--model", "test-model",
+      "--restricted", "--tools", "Bash,Read,Edit,Write,Glob,Grep"];
+    const readOnly = [...base, "--allowedTools", "Read", "Glob", "Grep", "--permission-prompts", "none", "--session-id", expect.any(String)];
+    const acting = [
+      ...base, "--mcp-config", expect.any(String), "--permission-prompt-tool", "mcp__lobby_perm__approve", "--session-id", expect.any(String),
+    ];
+    expect(launches()).toEqual([readOnly, acting, readOnly, acting]);
+  }, TIMEOUT);
+
+  it("a granted folder swapped for a link before the launch is not added", async () => {
+    fake("allow-flow");
+    const swapped = await pick();
+    const kept = await pick();
+    const elsewhere = await pick();
+    const session = open("read-only", { extraFolders: [{ path: swapped, write: false }, { path: kept, write: false }] });
+    await rm(swapped, { recursive: true });
+    await symlink(elsewhere, swapped);
+    const result = await run(session);
+    expect(result.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+    const [args] = launches();
+    expect(args.filter((a) => a === "--add-dir")).toHaveLength(1);
+    expect(valueAfter(args, "--add-dir")).toBe(kept);
+    expect(args).not.toContain(swapped);
+    expect(args).not.toContain(elsewhere);
   }, TIMEOUT);
 
   it("the child's environment keeps HOME, PATH and USER", async () => {

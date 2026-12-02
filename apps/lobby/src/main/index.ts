@@ -15,7 +15,7 @@ import { handler, registerScheme, SCHEME } from "./host/scheme";
 import { createSurfaces, SURFACE_HEADER_HEIGHT, type SurfaceHost } from "./host/surfaces";
 import { commandDialog, createDirectCommands, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { processIds, usageByMicroapp } from "./host/usage";
-import { cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
+import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
 import { loadAgentGate } from "./microapps/agent-gate";
 import { loadFolderGrants } from "./microapps/folders";
 import { loadGrants } from "./microapps/grants";
@@ -302,7 +302,8 @@ async function start(): Promise<void> {
   const state = stateStore(stateDir, { maxBytes: STATE_MAX_BYTES });
 
   // The agent tasks a microapp starts (Task 53): on Claude Code only, each in the microapp's own work folder and
-  // under its switch. Their asks wait in the broker; nothing here answers one.
+  // under its switch, with the folders the person granted and left on (Task 73). Their asks wait in the broker;
+  // nothing here answers one.
   const broker = new PermissionBroker();
   const endpoint = await startPermissionEndpoint(broker);
   const tasks = createTaskService({
@@ -313,15 +314,15 @@ async function start(): Promise<void> {
     allowed: (id, mode) => grants.has(id, mode === "acting" ? "agent-act" : "agent-read"),
     windowMs: AGENT_WINDOW_MS, capRange: AGENT_CAP_RANGE, now: Date.now, knownIds: () => registry.list().map((m) => m.id),
   });
-  const agent = createMicroappTasks({ tasks, gate, registry, workDir: (id) => join(userData, "microapp-data", id, "work") });
+  // Every caller of choose and forget goes through this, so a folder taken away also ends the tasks that hold it.
+  const folders = cancelOnFolderChange(await loadFolderGrants(userData, { registry, grants }), { cancelAll: (id) => agent.cancelAll(id) });
+  const agent = createMicroappTasks({ tasks, gate, registry, workDir: (id) => join(userData, "microapp-data", id, "work"), folders });
   cancelOnSwitchOff(grants, agent);
 
-  // The direct commands a microapp runs (Task 54): each asked unless the person always runs it, in the
-  // microapp's own work folder and under its switch.
-  // A remembered command belongs to one install: a shipped microapp's folder, or an imported one's record, so a
-  // microapp installed again under the same id starts from nothing remembered. Always is not offered for a file in
-  // the microapp's own data folder or in a folder granted to it for writing.
-  const folderGrants = await loadFolderGrants(userData, { registry, grants });
+  // The direct commands a microapp runs (Task 54): each asked in a dialog, in the microapp's own work folder and
+  // under its switch. Always is not offered in this build (OFFER_ALWAYS). Were it on, a remembered command would
+  // belong to one install: a shipped microapp's folder, or an imported one's record, and Always would not be offered
+  // for a file in the microapp's own data folder or in a folder granted to it for writing.
   const directCommands = createDirectCommands({
     dir: userData, grants, registry, workDir: (id) => join(userData, "microapp-data", id, "work"),
     env: ["HOME", "PATH", "USER", "LANG"], ask: askToRun,
@@ -333,7 +334,7 @@ async function start(): Promise<void> {
       const record = registry.recordOf(id);
       return record === undefined ? undefined : `imported:${record.approvedAt}:${record.manifestDigest}`;
     },
-    writableFolders: (id) => [join(userData, "microapp-data", id), ...folderGrants.forTask(id).filter((f) => f.write).map((f) => f.path)],
+    writableFolders: (id) => [join(userData, "microapp-data", id), ...folders.forTask(id).filter((f) => f.write).map((f) => f.path)],
   });
   stopCommands = () => {
     for (const m of registry.list()) directCommands.stopAll(m.id);
