@@ -2247,7 +2247,8 @@
       "blockedBy": [
         "T93",
         "T99",
-        "T64"
+        "T64",
+        "T108"
       ],
       "doneWhen": [
         "Pasting an invitation shows what it is and joins nothing until the person says so",

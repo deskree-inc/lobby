@@ -41,7 +41,7 @@
 | 98 | Direct connections on one machine, and eight players | No | Tasks 95 and 97 |
 | 99 | The mockup of the stage 4 pages | The mockup itself | The colleague, and the product owner's approval |
 | 100 | Session settings | Yes | Tasks 93 and 99 |
-| 101 | Joining with an invitation | Yes | Tasks 93 and 99, and stage 3's import review page (its Task 64) |
+| 101 | Joining with an invitation | Yes | Tasks 93, 99 and 108, and stage 3's import review page (its Task 64) |
 | 102 | Inviting, and who is here | Yes | Tasks 93 and 99 |
 | 103 | The guide's chapter on shared sessions | No | Task 90 |
 | 104 | The proof game, generated from the guide alone | No, a microapp's own page | Tasks 95 and 103 |
