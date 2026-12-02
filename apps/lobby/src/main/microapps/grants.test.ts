@@ -240,7 +240,7 @@ describe("grants", () => {
       "glance": {},
       "command-probe": { "commands": false },
       "full-manifest": { "sessions": true, "agent-read": true, "camera": true, "domain:api.example.com": true, "uses:other-app": true, "folder:0": false },
-      "intruder": {}, "keeps-state": {}, "media-probe": { "camera": true, "microphone": true }, "net-probe": { "domain:granted.example.com": true, "domain:off.example.com": true }, "page-only": { sessions: true }, "sessions-probe": { sessions: true }, "state-probe": {}, "tool-probe": {}, "tool-user": { "uses:tool-probe": true }, "widget-only": {},
+      "intruder": {}, "keeps-state": {}, "media-probe": { "camera": true, "microphone": true, "domain:granted.example.com": true }, "net-probe": { "domain:granted.example.com": true, "domain:off.example.com": true }, "page-only": { sessions: true }, "sessions-probe": { sessions: true }, "state-probe": {}, "tool-probe": {}, "tool-user": { "uses:tool-probe": true }, "widget-only": {},
     });
     expect((await stat(file())).mode & 0o777).toBe(0o600);
   });

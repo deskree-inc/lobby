@@ -26,18 +26,24 @@ const TYPES: Record<string, string> = {
 };
 const ICON_TYPES: readonly string[] = [".png", ".svg"];
 
-// The header on the host's own load of a full page, with a value made for this run. A page cannot put a header on
-// a navigation, so only that load carries it: never a widget's, a background page's or a page's own navigation.
+// The header on the host's own load of a full page. Each value is made for one load and is taken back by the first
+// request that carries it. Chromium sends a navigation entry's header again when the page goes back or forward to
+// that entry and when its contents are reloaded; those requests find the value taken, so their document is opaque.
+// A page cannot put a header on a navigation, so a widget, a background page and a page's own navigation never
+// carry one.
 export const FULL_PAGE_HEADER = "x-lobby-full-page";
-export const FULL_PAGE_MARK = randomBytes(32).toString("hex");
+const marks = new Set<string>();
 
-// Clears the web storage of one microapp's own site: what its full page could keep once it has an origin of its own
-// (decision 16), so a microapp removed leaves none of it (decision 19).
+export function fullPageMark(): string {
+  const mark = randomBytes(32).toString("hex");
+  marks.add(mark);
+  return mark;
+}
+
+// Clears all the web storage of one microapp's own site, whatever its kind, so a microapp removed leaves none of
+// what its full page kept once it had an origin of its own (decisions 16 and 19).
 export function clearPageStorage(session: Session, id: string): Promise<void> {
-  return session.clearStorageData({
-    origin: `${SCHEME}://${siteOf(id)}`,
-    storages: ["localstorage", "indexdb", "cachestorage", "serviceworkers", "cookies"],
-  });
+  return session.clearStorageData({ origin: `${SCHEME}://${siteOf(id)}` });
 }
 
 // Module scripts and fetch of a microapp's own files need the last two privileges (experiment 7).
@@ -118,11 +124,13 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
     if (!m) return respond(404, "default-src 'none'");
     // Every response of a microapp's site is sandboxed, whatever its type. Only the host's own load of the full
     // page of a microapp that declares the camera or the microphone also gets its site as a real origin, which
-    // Chromium needs before it asks for media (decision 16); every other document of a microapp is opaque. Its
-    // domains are asked for on every response, so a page loaded again gets the grants of now.
+    // Chromium needs before it asks for media (decision 16); every other document of a microapp is opaque. A mark
+    // is taken back whatever the request, so it serves once. Its domains are asked for on every response, so a
+    // page loaded again gets the grants of now.
     const path = decode(url.pathname);
-    const ownOrigin = m.page !== undefined && path === posix.join("/", m.page)
-      && request.headers.get(FULL_PAGE_HEADER) === FULL_PAGE_MARK
+    const mark = request.headers.get(FULL_PAGE_HEADER);
+    const marked = mark !== null && marks.delete(mark);
+    const ownOrigin = marked && m.page !== undefined && path === posix.join("/", m.page)
       && (m.declared ?? []).some((p) => p === "camera" || p === "microphone");
     const sandbox = ownOrigin ? "; sandbox allow-scripts allow-same-origin" : "; sandbox allow-scripts";
     const policy = policyFor(url.host, deps.domainsOf?.(m.id)) + sandbox;

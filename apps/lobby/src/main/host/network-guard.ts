@@ -4,12 +4,13 @@
 // fetch, a WebSocket, an image, a font and a media load, from a widget and from a full page). A named microapp
 // reaches only its granted domains over https or wss. Any other outside request reaches nothing: one from a
 // microapp's frame that cannot be named, a nested frame, the board or the settings view (none of Lobby's own pages
-// uses an outside address), and one that carries neither a frame nor a contents id. A worker's request, which
-// carries no frame of a page, is refused for that reason (a microapp page with an opaque origin cannot start a
-// worker: the probe got a SecurityError. Since Task 52 the full page of a microapp that declares the camera or the
-// microphone has an origin of its own and may be able to start one; that is not probed, and its worker's requests
-// get out only as any other does, named by a frame and to a granted domain). A socket or a streaming response
-// opened before a domain is switched off is not cut: it stays open until it closes or the page reloads.
+// uses an outside address), and one that carries neither a frame nor a contents id. A microapp page with an opaque
+// origin cannot start a worker (the probe got a SecurityError). Since Task 52 the full page of a microapp that
+// declares the camera or the microphone has an origin of its own, and Task 52's security review probed it: its
+// dedicated worker's requests carry the page's own main frame, so they are named as that page and held to its
+// granted domains; a SharedWorker's carry no frame and are refused for that reason; and a service worker cannot
+// register, as the scheme does not allow them. A socket or a streaming response opened before a domain is switched
+// off is not cut: it stays open until it closes or the page reloads.
 //
 // Every outside request it lets through is also looked up first, and refused unless each address the name gives
 // is global unicast, so a granted domain cannot be pointed at a service on this machine or its network. Electron

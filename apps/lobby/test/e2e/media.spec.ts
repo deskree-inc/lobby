@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -40,7 +41,7 @@ test.afterEach(async () => {
   temps = [];
 });
 
-async function launch(switches: { camera: boolean; microphone: boolean }): Promise<Page> {
+async function launch(switches: Record<string, boolean>, env: Record<string, string> = {}): Promise<Page> {
   fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify({ "media-probe": switches }));
   app = await electron.launch({
     args: ["--use-fake-device-for-media-stream", "."],
@@ -49,6 +50,7 @@ async function launch(switches: { camera: boolean; microphone: boolean }): Promi
       LOBBY_USER_DATA: userData,
       LOBBY_MICROAPPS_DIR: microapps,
       LOBBY_CLAUDE_SETTINGS: path.join(temp("lobby-e2e-claude-"), "settings.json"),
+      ...env,
     },
   });
   const board = await app.firstWindow();
@@ -228,22 +230,31 @@ test("another microapp's page cannot read a camera page's localStorage or Indexe
     .toEqual({ item: "kept", databases: ["probe-db"] });
 });
 
-// A page's storage: one localStorage item and one IndexedDB database, written or read.
-const writeStorage = (page: Page) => page.evaluate(() => new Promise<void>((resolve, reject) => {
+// A page's storage: one localStorage item, one IndexedDB database and one file in its origin private file system,
+// written or read.
+const writeStorage = (page: Page) => page.evaluate(async () => {
   localStorage.setItem("probe", "kept");
-  const open = indexedDB.open("probe-db", 1);
-  open.onupgradeneeded = () => open.result.createObjectStore("notes");
-  open.onerror = () => reject(open.error);
-  open.onsuccess = () => {
-    open.result.close();
-    resolve();
-  };
-}));
-const readStorage = (page: Page) => page.evaluate(async () => ({
-  item: localStorage.getItem("probe"),
-  databases: (await indexedDB.databases()).map((d) => d.name),
-}));
-const kept = { item: "kept", databases: ["probe-db"] };
+  await new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open("probe-db", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("notes");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      open.result.close();
+      resolve();
+    };
+  });
+  const file = await (await navigator.storage.getDirectory()).getFileHandle("probe.txt", { create: true });
+  const writable = await file.createWritable();
+  await writable.write("kept");
+  await writable.close();
+});
+const readStorage = (page: Page) => page.evaluate(async () => {
+  const files: string[] = [];
+  const dir = await navigator.storage.getDirectory() as unknown as { keys(): AsyncIterable<string> };
+  for await (const name of dir.keys()) files.push(name);
+  return { item: localStorage.getItem("probe"), databases: (await indexedDB.databases()).map((d) => d.name), files };
+});
+const kept = { item: "kept", databases: ["probe-db"], files: ["probe.txt"] };
 
 test("clearPageStorage empties a camera page's storage and leaves another microapp's", async () => {
   const board = await launch({ camera: false, microphone: false });
@@ -252,12 +263,77 @@ test("clearPageStorage empties a camera page's storage and leaves another microa
   for (const id of ["media-probe", "full-manifest"]) expect(await run(board, "close_microapp", { id })).toMatchObject({ ok: true });
 
   // The function runs here, in the test's process, with a session that records what it asks for; the same request
-  // is then made of the app's own session. It is not wired into removal yet, so no command reaches it.
+  // is then made of the app's own session. A shipped microapp cannot be removed, so no command reaches it here;
+  // settings.test.ts shows removal calls it.
   const asked: unknown[] = [];
   await clearPageStorage({ clearStorageData: async (options: unknown) => { asked.push(options); } } as unknown as Session, "media-probe");
   expect(asked).toHaveLength(1);
   await app!.evaluate(({ session }, options) => session.defaultSession.clearStorageData(options as Electron.ClearStorageDataOptions), asked[0]);
 
-  expect(await readStorage(await openPage(board))).toEqual({ item: null, databases: [] });
+  expect(await readStorage(await openPage(board))).toEqual({ item: null, databases: [], files: [] });
   expect(await readStorage(await openPage(board, "full-manifest", "outside"))).toEqual(kept);
+});
+
+test("a camera page's own origin comes back opaque when it goes back to its first entry or is reloaded", async () => {
+  const board = await launch({ camera: false, microphone: false });
+  const page = await openPage(board);
+  expect(await originOf(page)).toBe("lobby-app://m-media-probe");
+  const { id } = (await contentsOf(PAGE))!;
+
+  // Away to another file of its site, then back: Chromium sends the first load's mark again, which has been used.
+  await page.evaluate(() => { location.href = "/page.js"; });
+  await expect.poll(() => page.url()).toBe("lobby-app://m-media-probe/page.js");
+  await page.evaluate(() => history.back());
+  await expect.poll(() => page.url()).toBe(PAGE);
+  await page.waitForLoadState("load");
+  expect(await originOf(page)).toBe("null");
+
+  // The host's own reload of the contents sends it again too.
+  const reloaded = page.waitForEvent("load");
+  await app!.evaluate(({ webContents }, wcId) => webContents.fromId(wcId)!.reload(), id);
+  await reloaded;
+  expect(await originOf(page)).toBe("null");
+});
+
+test("a camera page's worker reaches its granted domain as the page does, and is cancelled once the microapp does not hold it", async () => {
+  // As network.spec.ts does: a made-up name mapped to a public documentation address (TEST-NET-3), and every request
+  // that gets past Lobby's guard recorded and cancelled at the send stage, so no socket is opened. The certificate is
+  // only what the test network needs to be switched on; nothing reaches a server.
+  const certs = temp("lobby-e2e-cert-");
+  const certFile = path.join(certs, "cert.pem");
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(certs, "key.pem"), "-out", certFile,
+    "-days", "1", "-subj", "/CN=lobby-e2e"], { stdio: "ignore" });
+  const board = await launch({ camera: false, microphone: false, "domain:granted.example.com": true },
+    { LOBBY_TEST_HOST_RULES: "MAP granted.example.com 203.0.113.7:443", LOBBY_TEST_CERT: certFile });
+  await app!.evaluate(({ session }) => {
+    const sent: string[] = [];
+    (globalThis as unknown as { sent: string[] }).sent = sent;
+    session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
+      if (!details.url.startsWith("https://granted.example.com/")) return callback({});
+      sent.push(details.url);
+      callback({ cancel: true });
+    });
+  });
+  const sent = () => app!.evaluate(() => (globalThis as unknown as { sent: string[] }).sent);
+
+  const page = await openPage(board);
+  type Fetched = { ok: boolean; error?: string; violations: string[] };
+  const fromWorker = (url: string) => page.evaluate((u) => new Promise<Fetched>((resolve) => {
+    const w = window as unknown as { probeWorker?: Worker };
+    w.probeWorker ??= new Worker("worker.js");
+    w.probeWorker.onmessage = (e) => resolve(e.data as Fetched);
+    w.probeWorker.postMessage(u);
+  }), url);
+
+  // Granted: the guard names the worker's request as the page's and lets it through to the send stage.
+  expect(await fromWorker("https://granted.example.com/first")).toEqual({ ok: false, error: "TypeError", violations: [] });
+  expect(await sent()).toEqual(["https://granted.example.com/first"]);
+
+  // Switched off: the worker's own policy, fixed when it loaded, still allows the name, so it is the guard that
+  // cancels the request before it is sent. The page stays open: only camera and microphone close it.
+  const view = await openSettings(board);
+  expect(await settings(view, `setPermission("media-probe", "domain:granted.example.com", false)`)).toEqual({ ok: true, value: undefined });
+  expect(await openOf(board, "media-probe")).toBe("inside");
+  expect(await fromWorker("https://granted.example.com/second")).toEqual({ ok: false, error: "TypeError", violations: [] });
+  expect(await sent()).toEqual(["https://granted.example.com/first"]);
 });

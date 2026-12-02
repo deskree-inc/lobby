@@ -7,7 +7,7 @@ import { folderRegistry } from "../microapps/registry";
 
 vi.mock("electron", () => ({ protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() } }));
 
-const { clearPageStorage, FULL_PAGE_HEADER, FULL_PAGE_MARK, handler, policyFor } = await import("./scheme");
+const { clearPageStorage, FULL_PAGE_HEADER, fullPageMark, handler, policyFor } = await import("./scheme");
 
 const fixtures = join(__dirname, "../../../test/fixtures/microapps");
 
@@ -117,18 +117,26 @@ describe("handler", () => {
     const opaque = (site: string) => `${policyFor(site)}; sandbox allow-scripts`;
     const own = (site: string) => `${policyFor(site)}; sandbox allow-scripts allow-same-origin`;
 
-    expect(await policy("lobby-app://m-media-probe/page.html", FULL_PAGE_MARK)).toBe(own("m-media-probe"));
-    expect(await policy("lobby-app://m-full-manifest/page.html", FULL_PAGE_MARK)).toBe(own("m-full-manifest"));
-    // Not the host's load: no mark, or a mark that is not this run's.
+    expect(await policy("lobby-app://m-media-probe/page.html", fullPageMark())).toBe(own("m-media-probe"));
+    expect(await policy("lobby-app://m-full-manifest/page.html", fullPageMark())).toBe(own("m-full-manifest"));
+    // Not the host's load: no mark, or a value never made.
     expect(await policy("lobby-app://m-media-probe/page.html")).toBe(opaque("m-media-probe"));
     expect(await policy("lobby-app://m-media-probe/page.html", "")).toBe(opaque("m-media-probe"));
     expect(await policy("lobby-app://m-media-probe/page.html", "0".repeat(64))).toBe(opaque("m-media-probe"));
-    // Not the full page: its widget and its other files, even with the mark.
-    expect(await policy("lobby-app://m-media-probe/widget.html", FULL_PAGE_MARK)).toBe(opaque("m-media-probe"));
-    expect(await policy("lobby-app://m-media-probe/page.js", FULL_PAGE_MARK)).toBe(opaque("m-media-probe"));
-    // A microapp that declares neither, even with the mark.
-    expect(await policy("lobby-app://m-keeps-state/page.html", FULL_PAGE_MARK)).toBe(opaque("m-keeps-state"));
-    expect(await policy("lobby-app://m-page-only/page.html", FULL_PAGE_MARK)).toBe(opaque("m-page-only"));
+    // A mark serves once: the same header sent again, as Chromium does going back to the entry or reloading it,
+    // gets an opaque document.
+    const mark = fullPageMark();
+    expect(await policy("lobby-app://m-media-probe/page.html", mark)).toBe(own("m-media-probe"));
+    expect(await policy("lobby-app://m-media-probe/page.html", mark)).toBe(opaque("m-media-probe"));
+    // Not the full page: its widget and its other files, even with a mark, which is taken back all the same.
+    for (const file of ["widget.html", "page.js"]) {
+      const used = fullPageMark();
+      expect(await policy(`lobby-app://m-media-probe/${file}`, used), file).toBe(opaque("m-media-probe"));
+      expect(await policy("lobby-app://m-media-probe/page.html", used), file).toBe(opaque("m-media-probe"));
+    }
+    // A microapp that declares neither, even with a mark.
+    expect(await policy("lobby-app://m-keeps-state/page.html", fullPageMark())).toBe(opaque("m-keeps-state"));
+    expect(await policy("lobby-app://m-page-only/page.html", fullPageMark())).toBe(opaque("m-page-only"));
   });
 
   it("without domainsOf a microapp's site gets Task 24's policy, as before", async () => {
@@ -142,9 +150,7 @@ describe("clearPageStorage", () => {
   it("clears every web storage of the microapp's own site, and only that site", async () => {
     const clearStorageData = vi.fn(async () => undefined);
     await clearPageStorage({ clearStorageData } as unknown as Session, "media-probe");
-    expect(clearStorageData.mock.calls).toEqual([[{
-      origin: "lobby-app://m-media-probe",
-      storages: ["localstorage", "indexdb", "cachestorage", "serviceworkers", "cookies"],
-    }]]);
+    // No list of storages: every kind is cleared, the origin private file system included.
+    expect(clearStorageData.mock.calls).toEqual([[{ origin: "lobby-app://m-media-probe" }]]);
   });
 });

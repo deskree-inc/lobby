@@ -15,7 +15,7 @@ import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host
 import { startLibrary } from "./host/library";
 import { installMediaHandlers } from "./host/media";
 import { networkGuard } from "./host/network-guard";
-import { handler, registerScheme, SCHEME } from "./host/scheme";
+import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme";
 import { createSurfaces, SURFACE_HEADER_HEIGHT, type SurfaceHost } from "./host/surfaces";
 import { commandDialog, createDirectCommands, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { frameToolRunner } from "./host/tool-runner";
@@ -417,8 +417,10 @@ async function start(): Promise<void> {
   importer = imports;
   await imports.discardAll();
   discardStaged = () => imports.discardAll();
-  // A removal cancels the microapp's tasks, ends and forgets its commands and forgets its folders.
-  forgetOnRemove(imports, { tasks: agent, commands: directCommands, folders });
+  // A removal cancels the microapp's tasks, ends and forgets its commands, forgets its folders and clears its page's
+  // web storage.
+  forgetOnRemove(imports, { tasks: agent, commands: directCommands, folders,
+    storage: { clear: (id) => clearPageStorage(session.defaultSession, id) } });
 
   const identity = createFrameIdentity(registry);
   // The pages loaded unseen for tool calls (decision 12), one set for the app, whatever window is open.
