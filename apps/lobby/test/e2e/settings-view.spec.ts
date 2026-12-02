@@ -304,6 +304,7 @@ test("microapps lists each installed microapp with the permissions it declares a
     { id: "agent-probe", name: "Agent probe", permissions: [] },
     { id: "both", name: "Both", permissions: [{ name: "sessions", on: false }] },
     { id: "builds-at-import", name: "Builds at import", permissions: [] },
+    { id: "command-probe", name: "Command probe", permissions: [] },
     { id: "full-manifest", name: "Full manifest", permissions: [{ name: "sessions", on: true }] },
     { id: "glance", name: "Collides with glance", permissions: [] },
     { id: "intruder", name: "Intruder", permissions: [] },

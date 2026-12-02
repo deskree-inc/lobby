@@ -17,6 +17,7 @@ export type Source =
 export interface InstalledRecord { id: string; version: string; source: Source; approvedAt: number; manifestDigest: string }
 export interface InstalledMicroapps extends MicroappRegistry {
   sourceOf(id: string): Source | undefined;
+  recordOf(id: string): InstalledRecord | undefined;          // a listed imported microapp's record; undefined for a shipped one
   changedOnDisk(): { id: string; name: string }[];           // imported, manifest no longer matching its digest; not listed
   install(fromDir: string, source: Source): Promise<void>;     // copies a checked folder in
   uninstall(id: string): Promise<void>;                        // the files and the record
@@ -25,7 +26,7 @@ export interface InstalledMicroapps extends MicroappRegistry {
 
 // An imported microapp as its record and its folder left it: listed, changed on disk since approval, or neither
 // (its manifest matches but no longer parses as the same id).
-interface Imported { source: Source; microapp?: Microapp; changed?: string }
+interface Imported { source: Source; microapp?: Microapp; changed?: string; record?: InstalledRecord }
 
 // The records as they were read, those ignored included, so a rewrite keeps them. undefined when the file
 // exists but could not be read.
@@ -117,7 +118,7 @@ export async function loadInstalled(opts: { shippedDir: string; importedDir: str
         throw e;
       }
       records = next;
-      imported.set(m.id, { source, microapp: { ...m, dir: target } });
+      imported.set(m.id, { source, microapp: { ...m, dir: target }, record });
     } catch (e) {
       await rm(temp, { recursive: true, force: true }).catch(() => undefined);
       if (aside !== undefined) await rename(aside, target).catch(() => undefined);
@@ -158,6 +159,10 @@ export async function loadInstalled(opts: { shippedDir: string; importedDir: str
     sourceOf(id) {
       if (shipped.get(id) !== undefined) return { kind: "shipped" };
       return imported.get(id)?.source;
+    },
+    recordOf(id) {
+      if (shipped.get(id) !== undefined || listedImports().every((m) => m.id !== id)) return undefined;
+      return imported.get(id)?.record;
     },
     changedOnDisk: () => [...imported.entries()]
       .filter(([, entry]) => entry.changed !== undefined)
@@ -206,7 +211,7 @@ async function readImported(importedDir: string, record: InstalledRecord): Promi
     m = undefined;
   }
   if (digest(bytes) !== record.manifestDigest) return { source: record.source, changed: m?.name ?? record.id };
-  return m !== undefined && m.id === record.id ? { source: record.source, microapp: m } : { source: record.source };
+  return m !== undefined && m.id === record.id ? { source: record.source, microapp: m, record } : { source: record.source };
 }
 
 function digest(bytes: Buffer): string {

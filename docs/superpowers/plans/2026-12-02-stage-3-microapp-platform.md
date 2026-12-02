@@ -945,7 +945,7 @@ A task the person opens in the task view gets a scope with `board: true` and eve
 
 ### Task 56: The microapp settings service
 
-**From the build of Task 41 (2026-12-02).** Where this task creates the importer in `index.ts`, it registers on `onRemove`, in this order: the microapp task service's `cancelAll(id)` (Task 53), the direct-command store's `stopAll(id)` and `forgetAll(id)` (Task 54), and `FolderGrants.forget(id)` (Task 72). Without them, removal in the app does not cancel running work or forget folder grants. A test removes a microapp with a running task and checks each.
+**From the build of Task 41 (2026-12-02).** Where this task creates the importer in `index.ts`, it registers on `onRemove`, in this order: the microapp task service's `cancelAll(id)` (Task 53), the direct-command store's `stopAll(id)` and `forgetAll(id)` (Task 54), and `FolderGrants.forget(id)` (Task 72). Without them, removal in the app does not cancel running work or forget folder grants. A test removes a microapp with a running task and checks each. It also passes `importer.removing` to `createMicroappTasks` and `createCommands` (both take it as an optional input since Task 41), and Task 54's direct-command start path checks `importer.removing(id)` too, so nothing new starts while a microapp is being removed. The importer runs the listeners once before `uninstall` and again after the record is gone, so each listener must be safe to run twice; `cancelAll`, `stopAll`, `forgetAll` and `FolderGrants.forget` all are. A tool call already on its way to the microapp's page is not stopped by the mark; it ends when the page closes.
 
 No Electron and no view: everything the settings view offers for microapps, as plain methods with unit tests. Task 63 registers them on channels.
 
