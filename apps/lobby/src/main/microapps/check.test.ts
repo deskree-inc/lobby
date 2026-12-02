@@ -161,11 +161,41 @@ describe("check", () => {
     expect(report.microapp?.later?.localProgram).toBe("service/");
   });
 
-  it("a manifest asking for shared sessions is ok with a shared-sessions-later warning", async () => {
+  it("a folder declaring shared sessions with a host.js is ok with no findings", async () => {
+    const dir = await app({ sharedSessions: true });
+    await writeFile(join(dir, "host.js"), "// host");
+    expect(await checkFolder(dir, LIMITS)).toMatchObject({ ok: true, findings: [] });
+    expect(await checkFolder(join(fixtures, "session-probe"), LIMITS)).toMatchObject({ ok: true, findings: [] });
+    const full = await checkFolder(join(fixtures, "full-manifest"), LIMITS);
+    expect(full.ok).toBe(false);
+    expect(codes(full)).toContain("local-program");
+    expect(codes(full)).not.toContain("host-js-missing");
+  });
+
+  it("a folder declaring shared sessions with no host.js is an error", async () => {
     const dir = await app({ sharedSessions: true });
     const report = await checkFolder(dir, LIMITS);
-    expect(report.ok).toBe(true);
-    expect(report.findings).toEqual([{ level: "warning", code: "shared-sessions-later", message: expect.any(String) }]);
+    expect(report.ok).toBe(false);
+    expect(report.findings).toEqual([{
+      level: "error", code: "host-js-missing", message: "This microapp declares shared sessions, and its folder has no host.js at its top.",
+    }]);
+
+    // A host.js that is a folder, or only deeper down, is not one at the top.
+    await mkdir(join(dir, "host.js"));
+    expect(codes(await checkFolder(dir, LIMITS))).toEqual(["host-js-missing"]);
+    await rm(join(dir, "host.js"), { recursive: true });
+    await mkdir(join(dir, "lib"));
+    await writeFile(join(dir, "lib", "host.js"), "// host");
+    expect(codes(await checkFolder(dir, LIMITS))).toEqual(["host-js-missing"]);
+  });
+
+  it("a host.js in a folder that does not declare shared sessions is ignored", async () => {
+    const dir = await app();
+    const before = await checkFolder(dir, LIMITS);
+    await writeFile(join(dir, "host.js"), "// host");
+    const report = await checkFolder(dir, LIMITS);
+    expect(report).toMatchObject({ ok: true, findings: [] });
+    expect(report.findings).toEqual(before.findings);
   });
 
   it("an unknown top-level field is an unknown-field warning", async () => {
@@ -249,7 +279,7 @@ describe("check", () => {
     await writeFile(join(broken, "lobby.json"), "{not json");
 
     const first = await checkFolder(dir, LIMITS);
-    expect(new Set(codes(first))).toEqual(new Set<CheckCode>(["missing-file", "link-outside", "link-loop", "special-file", "local-program", "shared-sessions-later", "unknown-field", "build-files"]));
+    expect(new Set(codes(first))).toEqual(new Set<CheckCode>(["missing-file", "link-outside", "link-loop", "special-file", "local-program", "host-js-missing", "unknown-field", "build-files"]));
     expect(codes(await checkFolder(broken, LIMITS))).toEqual(["manifest"]);
 
     const forbidden = [dir, await realpath(dir), broken, await realpath(broken), outside, await realpath(outside)];
