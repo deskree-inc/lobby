@@ -455,6 +455,8 @@ export function loadGrants(dir: string, registry: MicroappRegistry, opts?: { fir
 
 ### Task 40: Installed microapps: shipped and imported
 
+**From the security review of Task 39 (2026-12-02).** Today the registry holds only the shipped folder, so `firstSightGrant` is always true. This task's tests show an imported microapp gets `firstSightGrant` false. A changed `folders` entry in an updated manifest (reordered, or made writable) is held off until it is approved again, because `folder:<n>` is keyed by its place in the list. The first-sight exclusion is a deny-list (`NEVER_AT_FIRST_SIGHT`), so a permission added later would be granted at first sight by default; when a permission name is added, turn it into an allow-list of what first sight may grant.
+
 **Files:**
 - Create: `apps/lobby/src/main/microapps/installed.ts`, `installed.test.ts`, `apps/lobby/test/fixtures/microapps/collides-glance/`
 - Modify: `apps/lobby/src/main/index.ts`, `docs/security/threat-model.md`
@@ -490,7 +492,11 @@ export function reloadBoardOnChange(installed: InstalledMicroapps, board: { relo
 
 ### Task 41: Importing from a folder, updating and removing
 
+**From the security review of Task 39 (2026-12-02).** `grants.forget(id)` brings first sight back for a shipped microapp that is still installed. This task calls `forget` only when a microapp is removed, never on an update, and never for a shipped one (decision 20), with a test for each; and a later import that reuses a removed id starts from nothing because `forget` ran.
+
 **From the security review of Task 26b (2026-12-02).** A microapp opened outside Lobby has a window of its own, which can sit over Lobby's window, and its title is the name its author wrote. It gets no settings calls, but it could look like Lobby's own settings. The import review refuses, or asks about, a name that is Lobby's or that starts with it, with a test. This task adds the threat-model row for it, naming that test.
+
+**From the security review of Task 38 (2026-12-02).** `parseManifest` does not limit a microapp name's length or refuse control characters, so a crafted name could imitate Lobby's own heading sentence in the import review. This task refuses a name with a control character or a line break and one longer than 60 characters, with a test for each. The words of Task 38 come back as the author wrote them, so every page shows them as text, never as markup.
 
 No Electron. Ways 2 and 3 of design 6.3 end here; way 1 does too, through Tasks 62 and 74.
 
@@ -809,6 +815,8 @@ export function mediaDecision(req: { surface: string | undefined; isMainFrame: b
 - [ ] **Step 4:** Commit with message `feat: the camera and microphone rule`.
 
 ### Task 52: The camera and the microphone in a full page
+
+**From the security review of Task 51 (2026-12-02).** `mediaDecision` trusts the `surface` and `isMainFrame` it is given. This task takes `surface` from the requesting `WebContents` through the host's own list of full pages, never from anything a page says (ADR 0019), takes `isMainFrame` from Electron's request details, keeps the permission check handler refusing everything, and makes the real `has` answer false for an unknown or empty id. A test for each.
 
 **Files:**
 - Create: `apps/lobby/test/fixtures/microapps/media-probe/`, `apps/lobby/test/e2e/media.spec.ts`
