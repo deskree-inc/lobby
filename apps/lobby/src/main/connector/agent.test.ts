@@ -353,4 +353,35 @@ describe("the agent connector", () => {
     expect(await call(previous)).toBe(404);
     expect(await call(current)).toBe(200);
   });
+
+  it("the drafts service given to the switch reaches the connector's server", async () => {
+    const path = join(root, "drafts", "1");
+    let calls = 0;
+    const drafts = { newFolder: async () => { calls += 1; return { draft: "1", path, guide: "the guide" }; } };
+    const agent = createAgentConnector({ dir, commands, installers: { "claude-code": installerFor() }, drafts });
+    connectors.push(agent);
+    await agent.connect("claude-code");
+    // The bridge lists it, and a call on the bridge's one-shot path reaches the stand-in.
+    expect(await readFile(bridgeFile(), "utf8")).toBe(bridgeScript(connectorTools()));
+    expect(connectorTools().map((t) => t.name)).toContain("start_microapp_draft");
+    const target = new URL((await readFile(addressFile(), "utf8")).trim());
+    const reply = await new Promise<string>((resolve, reject) => {
+      const req = request({
+        host: "127.0.0.1", port: target.port, method: "POST", path: target.pathname, setHost: false,
+        headers: { host: target.host, "content-type": "application/json", accept: "application/json" },
+      }, (res) => {
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk: string) => { body += chunk; });
+        res.on("end", () => resolve(body));
+      });
+      req.on("error", reject);
+      req.end(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "start_microapp_draft", arguments: {} } }));
+    });
+    expect(calls).toBe(1);
+    const { result } = JSON.parse(reply) as { result: { content: { type: string; text: string }[]; isError?: boolean } };
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0]!.text).toContain(`Lobby made a new draft folder for a microapp at ${path}\n`);
+    expect(result.content[0]!.text.endsWith("\n\nthe guide")).toBe(true);
+  });
 });

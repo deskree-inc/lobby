@@ -14,6 +14,7 @@ import type { HarnessId } from "../../shared/types";
 import type { Commands } from "../commands";
 import { ensureConnectorAddress, loadOrCreateConfig, updateConfig } from "../config";
 import type { McpTool } from "../mcp/server";
+import type { Drafts } from "../microapps/drafts";
 import type { MicroappRegistry } from "../microapps/registry";
 import type { ToolRegistry } from "../microapps/tools";
 import { BRIDGE_ADDRESS_FILE, writeBridge, writeBridgeAddress } from "./bridge";
@@ -38,7 +39,8 @@ const NOT_LISTENING = "Lobby could not start its connector.";
 const REMOVE_YOURSELF = "Lobby could not take its entry out of Claude Code. To take it out yourself, run: claude mcp remove -s user lobby";
 
 export function createAgentConnector(deps: { dir: string; commands: Commands; installers: Partial<Record<HarnessId, AgentInstaller>>;
-  microapps?: { registry: MicroappRegistry; tools: ToolRegistry; outside(id: string): boolean } }): AgentConnector {
+  microapps?: { registry: MicroappRegistry; tools: ToolRegistry; outside(id: string): boolean };
+  drafts?: Pick<Drafts, "newFolder"> }): AgentConnector {
   const { dir } = deps;
   let server: ConnectorServer | undefined;
   let reason: string | undefined; // why the last listen failed, until one succeeds
@@ -63,7 +65,7 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
 
   const listening = () => server !== undefined && !server.stopped();
 
-  // The board's commands, then the tools of each microapp whose outside-tools switch is on now. A harness session
+  // The board's commands and the draft tool, then the tools of each microapp whose outside-tools switch is on now. A harness session
   // reads the bridge's list when it starts, so a rewrite reaches only the sessions started after it.
   const tools = (): McpTool[] => [...connectorTools(), ...(deps.microapps ? microappConnectorTools(deps.microapps) : [])];
 
@@ -83,7 +85,8 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
       const token = randomBytes(32).toString("hex");
       await updateConfig(dir, (saved) => ({ ...saved, connectorToken: token }));
       try {
-        made = await startConnectorServer({ commands: deps.commands, port: cfg.connectorPort, token, onStopped, ...(deps.microapps ? { microapps: deps.microapps } : {}) });
+        made = await startConnectorServer({ commands: deps.commands, port: cfg.connectorPort, token, onStopped,
+          ...(deps.microapps ? { microapps: deps.microapps } : {}), ...(deps.drafts ? { drafts: deps.drafts } : {}) });
         server = made;
       } catch (error) {
         await writeBridgeAddress(dir, null);

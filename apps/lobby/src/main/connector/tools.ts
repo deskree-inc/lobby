@@ -1,7 +1,8 @@
-// The board's eight commands as the tools of the Lobby connector. A tool only describes its command's input:
-// the command itself checks everything, and its Result goes back to the agent as JSON text.
+// The board's eight commands as the tools of the Lobby connector, then the draft tool. A tool only describes its
+// command's input: the command itself checks everything, and its Result goes back to the agent as JSON text.
 import { COMMAND_NAMES, type CommandName, type Commands, type MicroappInfo } from "../commands";
 import type { McpTool, McpToolResult } from "../mcp/server";
+import { draftTool } from "./draft-tool";
 import { markUntrusted } from "./microapp-tools";
 
 const ID = { type: "string" };
@@ -26,7 +27,7 @@ const TOOLS: Record<CommandName, { description: string; inputSchema: Record<stri
 const NO_TOOL: McpToolResult = { content: [{ type: "text", text: "There is no tool of that name." }], isError: true };
 
 export function connectorTools(): McpTool[] {
-  return COMMAND_NAMES.map((name) => ({ name, ...TOOLS[name] }));
+  return [...COMMAND_NAMES.map((name) => ({ name, ...TOOLS[name] })), draftTool()];
 }
 
 export function callConnectorTool(commands: Commands, name: string, args: Record<string, unknown>): Promise<McpToolResult> {
