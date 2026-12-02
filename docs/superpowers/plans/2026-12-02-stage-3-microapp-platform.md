@@ -492,6 +492,8 @@ export function reloadBoardOnChange(installed: InstalledMicroapps, board: { relo
 
 **From the security review of Task 26b (2026-12-02).** A microapp opened outside Lobby has a window of its own, which can sit over Lobby's window, and its title is the name its author wrote. It gets no settings calls, but it could look like Lobby's own settings. The import review refuses, or asks about, a name that is Lobby's or that starts with it, with a test. This task adds the threat-model row for it, naming that test.
 
+**From the security review of Task 38 (2026-12-02).** `parseManifest` does not limit a microapp name's length or refuse control characters, so a crafted name could imitate Lobby's own heading sentence in the import review. This task refuses a name with a control character or a line break and one longer than 60 characters, with a test for each. The words of Task 38 come back as the author wrote them, so every page shows them as text, never as markup.
+
 No Electron. Ways 2 and 3 of design 6.3 end here; way 1 does too, through Tasks 62 and 74.
 
 **Files:**

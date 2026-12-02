@@ -28,6 +28,10 @@ export const LOBBY_SESSIONS_READ = "lobby:sessions-read" as const;
 export const LOBBY_SESSIONS_CHANGED = "lobby:sessions-changed" as const;
 export const LOBBY_COPY_RESUME = "lobby:copy-resume" as const;
 export const LOBBY_OPEN_SETTINGS = "lobby:open-settings" as const;
+export const LOBBY_STATE_GET = "lobby:state-get" as const;
+export const LOBBY_STATE_SET = "lobby:state-set" as const;
+export const LOBBY_STATE_REMOVE = "lobby:state-remove" as const;
+export const LOBBY_STATE_KEYS = "lobby:state-keys" as const;
 
 // The settings view's calls (widget board plan Task 28b), registered for the settings caller only. The
 // harness and config channels above are its too.
