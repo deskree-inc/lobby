@@ -3,13 +3,16 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writePrivate } from "../private-file";
-import type { PermissionName } from "./manifest";
+import { permissionsOf, type Microapp, type PermissionKey } from "./manifest";
 import type { MicroappRegistry } from "./registry";
 
 export interface Grants {
-  has(id: string, p: PermissionName): boolean;
-  set(id: string, p: PermissionName, on: boolean): Promise<void>;
-  onChange(cb: (id: string, p: PermissionName, on: boolean) => void): () => void;
+  has(id: string, p: PermissionKey): boolean;
+  set(id: string, p: PermissionKey, on: boolean): Promise<void>;
+  onChange(cb: (id: string, p: PermissionKey, on: boolean) => void): () => void;
+  approve(id: string, on: PermissionKey[]): Promise<void>;     // every declared key written: those in `on` on, the rest off
+  keys(id: string): { key: PermissionKey; on: boolean }[];     // every declared key, in permissionsOf's order
+  forget(id: string): Promise<void>;
 }
 
 const FILE = "grants.json";
@@ -18,58 +21,125 @@ const FILE = "grants.json";
 // rewrite keeps them. undefined when the file exists but could not be read.
 type Store = Map<string, unknown> | undefined;
 
-export async function loadGrants(dir: string, registry: MicroappRegistry): Promise<Grants> {
+type Change = [id: string, p: PermissionKey, on: boolean];
+
+// Never held at first sight, even from the shipped folder: these act for the person, and a folder needs them to
+// pick it (decisions 6 and 7).
+const NEVER_AT_FIRST_SIGHT: readonly PermissionKey[] = ["commands", "agent-act", "outside-tools"];
+const heldAtFirstSight = (key: PermissionKey) => !NEVER_AT_FIRST_SIGHT.includes(key) && !key.startsWith("folder:");
+
+export async function loadGrants(dir: string, registry: MicroappRegistry, opts?: { firstSightGrant(id: string): boolean }): Promise<Grants> {
   let store: Store = await read(dir);
 
+  // Without opts, only the names a grant could hold before Task 39 are written, exactly as then.
+  const written = (m: Microapp): PermissionKey[] => (opts ? permissionsOf(m) : m.permissions);
+
   if (store) {
-    // First sight: a microapp the file has never seen is granted what its manifest declares.
+    // First sight: a microapp the file has never seen. Without opts it is granted what its manifest declares;
+    // with opts, only when firstSightGrant says so, and never the keys that act for the person.
     const next = new Map(store);
     for (const m of registry.list()) {
-      if (!next.has(m.id)) next.set(m.id, Object.fromEntries(m.permissions.map((p) => [p, true])));
+      if (next.has(m.id)) continue;
+      const grant = opts ? opts.firstSightGrant(m.id) : true;
+      next.set(m.id, Object.fromEntries(written(m).map((p) => [p, grant && (!opts || heldAtFirstSight(p))])));
     }
     if (next.size !== store.size) await write(dir, next);
     store = next;
   }
 
-  const listeners = new Set<(id: string, p: PermissionName, on: boolean) => void>();
+  const listeners = new Set<(id: string, p: PermissionKey, on: boolean) => void>();
   let queue: Promise<unknown> = Promise.resolve();
 
-  const declared = (id: string, p: PermissionName) => registry.get(id)?.permissions.includes(p) === true;
+  const declaredKeys = (id: string): PermissionKey[] => {
+    const m = registry.get(id);
+    return m ? permissionsOf(m) : [];
+  };
+  const declared = (id: string, p: PermissionKey) => declaredKeys(id).includes(p);
 
-  async function apply(id: string, p: PermissionName, on: boolean): Promise<void> {
-    if (!declared(id, p)) throw new Error("That microapp is not installed or does not declare that permission.");
-    // A rewrite of a file that could not be read writes every other declared permission as off.
-    const next: Map<string, unknown> = store
+  function has(id: string, p: PermissionKey): boolean {
+    if (!store || !declared(id, p)) return false;
+    const entry = store.get(id);
+    return isPlainObject(entry) && Object.hasOwn(entry, p) && entry[p] === true;
+  }
+
+  // A rewrite of a file that could not be read starts from every listed microapp with everything off.
+  function base(): Map<string, unknown> {
+    return store
       ? new Map(store)
-      : new Map(registry.list().map((m) => [m.id, Object.fromEntries(m.permissions.map((q) => [q, false]))]));
+      : new Map(registry.list().map((m) => [m.id, Object.fromEntries(written(m).map((q) => [q, false]))]));
+  }
+
+  function merge(next: Map<string, unknown>, id: string, values: Record<string, boolean>): void {
     const entry = next.get(id);
-    next.set(id, { ...(isPlainObject(entry) ? entry : {}), [p]: on });
+    next.set(id, { ...(isPlainObject(entry) ? entry : {}), ...values });
+  }
+
+  // Memory changes only once the write succeeded, then every listener hears every change.
+  async function commit(next: Map<string, unknown>, changes: Change[]): Promise<void> {
     await write(dir, next);
     store = next;
-    for (const cb of [...listeners]) {
-      try {
-        cb(id, p, on);
-      } catch {
-        // One listener's failure never turns a saved change into a failure, nor stops the other listeners.
+    for (const [id, p, on] of changes) {
+      for (const cb of [...listeners]) {
+        try {
+          cb(id, p, on);
+        } catch {
+          // One listener's failure never turns a saved change into a failure, nor stops the other listeners.
+        }
       }
     }
   }
 
+  async function apply(id: string, p: PermissionKey, on: boolean): Promise<void> {
+    if (!declared(id, p)) throw new Error("That microapp is not installed or does not declare that permission.");
+    const next = base();
+    merge(next, id, { [p]: on });
+    await commit(next, [[id, p, on]]);
+  }
+
+  async function approveNow(id: string, on: PermissionKey[]): Promise<void> {
+    const keys = declaredKeys(id);
+    // The message names neither the key, which can be the author's text, nor a path.
+    if (!registry.get(id) || !on.every((p) => keys.includes(p))) {
+      throw new Error("That microapp is not installed or does not declare one of those permissions.");
+    }
+    const next = base();
+    merge(next, id, Object.fromEntries(keys.map((p) => [p, on.includes(p)])));
+    await commit(next, keys.map((p): Change => [id, p, on.includes(p)]));
+  }
+
+  async function forgetNow(id: string): Promise<void> {
+    if (store && !store.has(id)) return;
+    const held = declaredKeys(id).filter((p) => has(id, p));
+    const next = base();
+    next.delete(id);
+    await commit(next, held.map((p): Change => [id, p, false]));
+  }
+
+  // set, approve and forget run one at a time, in the order they were called.
+  function queued(run: () => Promise<void>): Promise<void> {
+    const result = queue.then(run);
+    queue = result.catch(() => undefined);
+    return result;
+  }
+
   return {
-    has(id, p) {
-      if (!store || !declared(id, p)) return false;
-      const entry = store.get(id);
-      return isPlainObject(entry) && Object.hasOwn(entry, p) && entry[p] === true;
-    },
+    has,
     set(id, p, on) {
-      const run = queue.then(() => apply(id, p, on));
-      queue = run.catch(() => undefined);
-      return run;
+      return queued(() => apply(id, p, on));
     },
     onChange(cb) {
-      const own = (id: string, p: PermissionName, on: boolean) => cb(id, p, on);
+      const own = (id: string, p: PermissionKey, on: boolean) => cb(id, p, on);
       listeners.add(own);
       return () => { listeners.delete(own); };
+    },
+    approve(id, on) {
+      return queued(() => approveNow(id, on));
+    },
+    keys(id) {
+      return declaredKeys(id).map((key) => ({ key, on: has(id, key) }));
+    },
+    forget(id) {
+      return queued(() => forgetNow(id));
     },
   };
 }
