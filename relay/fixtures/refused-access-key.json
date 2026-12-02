@@ -1,0 +1,9 @@
+{
+  "name": "an open without the relay's access key is refused",
+  "relay": {"accessKey":"made-up-access-key-for-a-fixture"},
+  "steps": [
+    {"from":"host","text":"{\"t\":\"open\",\"v\":1,\"session\":\"5e55101d000000000000000000000a01\",\"token\":\"70ce0000000000000000000000000001\"}"},
+    {"from":"relay","to":"host","text":"{\"t\":\"refused\",\"code\":\"access-key\"}"},
+    {"from":"relay","to":"host","close":true}
+  ]
+}

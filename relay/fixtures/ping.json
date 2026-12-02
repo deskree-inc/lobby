@@ -1,0 +1,11 @@
+{
+  "name": "ping and pong, before and after open",
+  "steps": [
+    {"from":"host","text":"{\"t\":\"ping\"}"},
+    {"from":"relay","to":"host","text":"{\"t\":\"pong\"}"},
+    {"from":"host","text":"{\"t\":\"open\",\"v\":1,\"session\":\"5e55101d000000000000000000000a01\",\"token\":\"70ce0000000000000000000000000001\"}"},
+    {"from":"relay","to":"host","text":"{\"t\":\"opened\",\"you\":0,\"limits\":{\"maxMessageBytes\":65536,\"bytesPerSecond\":1048576}}"},
+    {"from":"host","text":"{\"t\":\"ping\"}"},
+    {"from":"relay","to":"host","text":"{\"t\":\"pong\"}"}
+  ]
+}

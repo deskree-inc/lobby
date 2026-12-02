@@ -1,0 +1,11 @@
+{
+  "name": "an open beyond the address's sessions is refused",
+  "relay": {"sessionsPerAddress":1},
+  "steps": [
+    {"from":"host","text":"{\"t\":\"open\",\"v\":1,\"session\":\"5e55101d000000000000000000000a01\",\"token\":\"70ce0000000000000000000000000001\"}"},
+    {"from":"relay","to":"host","text":"{\"t\":\"opened\",\"you\":0,\"limits\":{\"maxMessageBytes\":65536,\"bytesPerSecond\":1048576}}"},
+    {"from":"host","n":2,"text":"{\"t\":\"open\",\"v\":1,\"session\":\"5e55101d000000000000000000000a02\",\"token\":\"70ce0000000000000000000000000002\"}"},
+    {"from":"relay","to":"host","n":2,"text":"{\"t\":\"refused\",\"code\":\"address-limit\"}"},
+    {"from":"relay","to":"host","n":2,"close":true}
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "name": "data both ways, in both kinds, with the participant field rewritten",
+  "steps": [
+    {"from":"host","text":"{\"t\":\"open\",\"v\":1,\"session\":\"5e55101d000000000000000000000a01\",\"token\":\"70ce0000000000000000000000000001\"}"},
+    {"from":"relay","to":"host","text":"{\"t\":\"opened\",\"you\":0,\"limits\":{\"maxMessageBytes\":65536,\"bytesPerSecond\":1048576}}"},
+    {"from":"guest","text":"{\"t\":\"join\",\"v\":1,\"session\":\"5e55101d000000000000000000000a01\",\"token\":\"70ce0000000000000000000000001001\"}"},
+    {"from":"relay","to":"guest","text":"{\"t\":\"joined\",\"you\":1,\"limits\":{\"maxMessageBytes\":65536,\"bytesPerSecond\":1048576}}"},
+    {"from":"relay","to":"host","text":"{\"t\":\"arrived\",\"participant\":1}"},
+    {"from":"host","hex":"0100000001c0ffee01"},
+    {"from":"relay","to":"guest","hex":"0100000000c0ffee01"},
+    {"from":"host","hex":"0200000001c0ffee02"},
+    {"from":"relay","to":"guest","hex":"0200000000c0ffee02"},
+    {"from":"guest","hex":"0100000000beef0001"},
+    {"from":"relay","to":"host","hex":"0100000001beef0001"},
+    {"from":"guest","hex":"0200000007beef0002"},
+    {"from":"relay","to":"host","hex":"0200000001beef0002"}
+  ]
+}

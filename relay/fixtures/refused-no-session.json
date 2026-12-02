@@ -1,0 +1,8 @@
+{
+  "name": "a join to a session that was never opened is refused",
+  "steps": [
+    {"from":"guest","text":"{\"t\":\"join\",\"v\":1,\"session\":\"5e55101d000000000000000000000a01\",\"token\":\"70ce0000000000000000000000001001\"}"},
+    {"from":"relay","to":"guest","text":"{\"t\":\"refused\",\"code\":\"no-session\"}"},
+    {"from":"relay","to":"guest","close":true}
+  ]
+}
