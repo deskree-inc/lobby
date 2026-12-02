@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { chmod, lstat, mkdir, readFile, unlink } from "node:fs/promises";
+import { lstat, mkdir, readFile, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { writePrivate } from "./private-file";
 
@@ -18,7 +18,8 @@ const NOT_ON_PATH = `The folder .local/bin is not on your PATH, so a terminal wi
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
 // `node` from the PATH when the script runs, never process.execPath: from the main process that is Electron's binary.
-const script = (target: string) => `#!/bin/sh\n${MARKER}\nexec node ${quote(target)} "$@"\n`;
+// `--` ends node's options, so a target that starts with - is always run as a file.
+const script = (target: string) => `#!/bin/sh\n${MARKER}\nexec node -- ${quote(target)} "$@"\n`;
 
 // Lobby's only when it is a regular file (never a symlink or a folder), it can be read, and one line is the marker.
 async function whatIsThere(path: string): Promise<"none" | "lobby" | "foreign"> {
@@ -40,7 +41,8 @@ async function whatIsThere(path: string): Promise<"none" | "lobby" | "foreign"> 
 }
 
 // Installs, reports and removes `<home>/.local/bin/lobby`. home, pathVar and target always come from the caller; it runs
-// no program, so never sudo, and writes nowhere but that folder.
+// no program, so never sudo, and writes nowhere but that folder. A linked .local or .local/bin is followed, as people
+// link their bin folder on purpose; the file itself is never written or removed through a link.
 export function launcher(deps: { home: string; pathVar: string; target: string }): Launcher {
   const bin = join(deps.home, ".local", "bin");
   const path = join(bin, "lobby");
@@ -59,9 +61,8 @@ export function launcher(deps: { home: string; pathVar: string; target: string }
     async install() {
       if (await whatIsThere(path) === "foreign") return result(false, true);
       await mkdir(bin, { recursive: true });
-      await writePrivate(bin, "lobby", script(deps.target), 0o755);
-      // The temp file was opened with 0755 under the umask; set it exactly.
-      await chmod(path, 0o755);
+      // 0755 exactly, set on the open temp file before the rename, never on the path after it.
+      await writePrivate(bin, "lobby", script(deps.target), 0o755, { exactMode: true });
       return result(true);
     },
     async remove() {

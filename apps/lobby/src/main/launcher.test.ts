@@ -88,7 +88,7 @@ it("install writes the launcher with mode 0755 and it runs check", async () => {
   const status = await launcher({ home, pathVar: "/usr/bin:/bin", target: tool }).install();
   expect(status).toMatchObject({ installed: true, path: launcherOf(home) });
   expect((await stat(launcherOf(home))).mode & 0o777).toBe(0o755);
-  expect(await readFile(launcherOf(home), "utf8")).toBe(`#!/bin/sh\n${MARKER}\nexec node '${tool.replaceAll("'", "'\\''")}' "$@"\n`);
+  expect(await readFile(launcherOf(home), "utf8")).toBe(`#!/bin/sh\n${MARKER}\nexec node -- '${tool.replaceAll("'", "'\\''")}' "$@"\n`);
 
   const spaced = await mkdtemp(join(tmpdir(), "lobby launcher app "));
   try {
@@ -99,6 +99,21 @@ it("install writes the launcher with mode 0755 and it runs check", async () => {
     expect(result.stdout.trimEnd().split("\n").at(-1)).toBe("ok");
   } finally {
     await rm(spaced, { recursive: true, force: true });
+  }
+});
+
+it("a target that starts with - is never read as a node option", async () => {
+  // Without the script's `--`, node would run this as --eval and write the file.
+  const target = '--eval=require("fs").writeFileSync("evaluated", "")';
+  const work = await mkdtemp(join(tmpdir(), "lobby-launcher-dash-"));
+  try {
+    await launcher({ home, pathVar: "", target }).install();
+    const result = await run(launcherOf(home), [], { cwd: work, env: { HOME: home, PATH: `${dirname(process.execPath)}:/usr/bin:/bin` } });
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain(`Cannot find module '${target}'`);
+    expect(await readdir(work)).toEqual([]);
+  } finally {
+    await rm(work, { recursive: true, force: true });
   }
 });
 
@@ -187,4 +202,35 @@ it("nothing is written outside .local/bin", async () => {
   await lobby.remove();
   const removed = await snapshot(home);
   expect(removed).toEqual({ ...before, ".local": after[".local"], ".local/bin": after[".local/bin"] });
+});
+
+it("a linked bin folder is followed and the script lands in the folder it points to", async () => {
+  // .local/bin linked to a folder elsewhere, as a dotfiles manager does.
+  const real = join(home, "dotfiles", "bin");
+  await mkdir(real, { recursive: true });
+  await mkdir(join(home, ".local"));
+  await symlink(real, binOf(home));
+  const lobby = launcher({ home, pathVar: `/usr/bin:${binOf(home)}`, target: TARGET });
+  expect(await lobby.install()).toEqual({ installed: true, onPath: true, path: launcherOf(home) });
+  expect((await lstat(binOf(home))).isSymbolicLink()).toBe(true);
+  expect(await readdir(real)).toEqual(["lobby"]);
+  expect((await lstat(join(real, "lobby"))).isFile()).toBe(true);
+  expect((await stat(join(real, "lobby"))).mode & 0o777).toBe(0o755);
+  expect((await lobby.status()).installed).toBe(true);
+  expect((await lobby.remove()).installed).toBe(false);
+  expect(await readdir(real)).toEqual([]);
+  expect(await readlink(binOf(home))).toBe(real);
+
+  // A linked .local is followed the same way.
+  const other = await mkdtemp(join(tmpdir(), "lobby-launcher-home-"));
+  try {
+    const realLocal = join(other, "dotfiles", "local");
+    await mkdir(realLocal, { recursive: true });
+    await symlink(realLocal, join(other, ".local"));
+    expect((await launcher({ home: other, pathVar: "", target: TARGET }).install()).installed).toBe(true);
+    expect(await readdir(join(realLocal, "bin"))).toEqual(["lobby"]);
+    expect((await lstat(join(other, ".local"))).isSymbolicLink()).toBe(true);
+  } finally {
+    await rm(other, { recursive: true, force: true });
+  }
 });
