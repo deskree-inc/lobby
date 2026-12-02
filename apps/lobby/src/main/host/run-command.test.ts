@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Grants } from "../microapps/grants";
 import type { Microapp, PermissionKey } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
-import { createDirectCommands, testCommandAnswer, type CommandAnswer, type DirectCommands } from "./run-command";
+import { commandDialog, createDirectCommands, testCommandAnswer, type CommandAnswer, type DirectCommands } from "./run-command";
 
 const OFF = { ok: false, reason: "Direct commands are switched off for this microapp." };
 const DECLINED = { ok: false, reason: "The person chose not to run this command." };
@@ -58,11 +58,11 @@ function fakeGrants(held: Record<string, PermissionKey[]>) {
 // A stand-in for the dialog: it records each call and gives the answer set, or waits for one when held.
 function fakeAsk() {
   const ask = {
-    calls: [] as { name: string; argv: string[]; cwd: string }[],
+    calls: [] as { name: string; argv: string[]; cwd: string; always: boolean }[],
     answer: "run-once" as CommandAnswer,
     held: undefined as Promise<CommandAnswer> | undefined,
-    fn: async (name: string, argv: string[], cwd: string): Promise<CommandAnswer> => {
-      ask.calls.push({ name, argv, cwd });
+    fn: async (name: string, argv: string[], cwd: string, always: boolean): Promise<CommandAnswer> => {
+      ask.calls.push({ name, argv, cwd, always });
       return ask.held ?? ask.answer;
     },
   };
@@ -82,6 +82,8 @@ let workRoot: string;
 let grants: ReturnType<typeof fakeGrants>;
 let ask: ReturnType<typeof fakeAsk>;
 let commands: DirectCommands;
+let installs: Map<string, string>;
+let writable: string[];
 const workDir = (id: string) => join(workRoot, id, "work");
 const node = (script: string, ...args: string[]) => [process.execPath, join(scripts, script), ...args];
 
@@ -89,6 +91,7 @@ function make(opts: { maxOutputBytes?: number; maxTimeoutMs?: number } = {}): Di
   commands = createDirectCommands({
     dir: config, grants: grants as unknown as Grants, registry, workDir, env: ["HOME", "PATH", "USER", "LANG"], ask: ask.fn,
     maxOutputBytes: opts.maxOutputBytes ?? 1024 * 1024, maxTimeoutMs: opts.maxTimeoutMs ?? 20_000,
+    installOf: (id) => installs.get(id), writableFolders: () => writable,
   });
   return commands;
 }
@@ -103,6 +106,8 @@ beforeEach(async () => {
   for (const [name, body] of Object.entries(SCRIPTS)) writeFileSync(join(scripts, name), body);
   grants = fakeGrants({ probe: ["commands"], other: ["commands"] });
   ask = fakeAsk();
+  installs = new Map([["probe", "install-1"], ["other", "install-1"]]);
+  writable = [];
   make();
 });
 
@@ -156,9 +161,9 @@ describe("direct commands", () => {
 
     // The dialog was given the microapp's name, the argv as it is and the work folder.
     expect(ask.calls).toEqual([
-      { name: "Made-up probe", argv: node("marker.js", markers.dont), cwd: workDir("probe") },
-      { name: "Made-up probe", argv: node("marker.js", markers.once), cwd: workDir("probe") },
-      { name: "Made-up probe", argv: node("marker.js", markers.always), cwd: workDir("probe") },
+      { name: "Made-up probe", argv: node("marker.js", markers.dont), cwd: workDir("probe"), always: true },
+      { name: "Made-up probe", argv: node("marker.js", markers.once), cwd: workDir("probe"), always: true },
+      { name: "Made-up probe", argv: node("marker.js", markers.always), cwd: workDir("probe"), always: true },
     ]);
   });
 
@@ -308,7 +313,7 @@ describe("direct commands", () => {
     expect(result).toMatchObject({ ok: true, stdout: `${OUTPUT_MARKER}\n` });
     const file = join(config, "always-run.json");
     expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(saved()).toEqual({ probe: [{ argv: node("say.js"), cwd: workDir("probe"), since: expect.any(Number) }] });
+    expect(saved()).toEqual({ probe: [{ argv: node("say.js"), cwd: workDir("probe"), since: expect.any(Number), install: "install-1" }] });
     const files = (readdirSync(config, { recursive: true }) as string[]).map((f) => join(config, f)).filter((f) => statSync(f).isFile());
     expect(files.length).toBeGreaterThan(0);
     for (const f of files) expect(readFileSync(f, "utf8")).not.toContain(OUTPUT_MARKER);
@@ -316,20 +321,23 @@ describe("direct commands", () => {
   });
 
   it("a file of remembered commands is read at start, and one that is not that shape remembers nothing", async () => {
-    const entry = { argv: node("args.js", "kept"), cwd: workDir("probe"), since: 1 };
-    writeFileSync(join(config, "always-run.json"), JSON.stringify({ probe: [entry], gone: [{ argv: ["/made/up"], cwd: "/made/up", since: 2 }] }));
+    const entry = { argv: node("args.js", "kept"), cwd: workDir("probe"), since: 1, install: "install-1" };
+    const gone = { argv: ["/made/up"], cwd: "/made/up", since: 2, install: "install-9" };
+    writeFileSync(join(config, "always-run.json"), JSON.stringify({ probe: [entry], gone: [gone] }));
     make();
-    expect(commands.remembered("probe")).toEqual([entry]);
+    expect(commands.remembered("probe")).toEqual([{ argv: entry.argv, cwd: entry.cwd, since: 1 }]);
     ask.answer = "dont-run";
     expect(await commands.run("probe", entry.argv)).toMatchObject({ ok: true, code: 0 });
     expect(ask.calls).toHaveLength(0);
     // An id not installed is kept as read when the file is rewritten.
     await commands.forget("probe", entry.argv);
-    expect(saved()).toEqual({ gone: [{ argv: ["/made/up"], cwd: "/made/up", since: 2 }] });
+    expect(saved()).toEqual({ gone: [gone] });
 
-    writeFileSync(join(config, "always-run.json"), JSON.stringify({ probe: [{ argv: "not a list", cwd: workDir("probe"), since: 1 }] }));
-    make();
-    expect(commands.remembered("probe")).toEqual([]);
+    for (const bad of [{ ...entry, argv: "not a list" }, { argv: entry.argv, cwd: entry.cwd, since: 1 }]) {
+      writeFileSync(join(config, "always-run.json"), JSON.stringify({ probe: [bad] }));
+      make();
+      expect(commands.remembered("probe")).toEqual([]);
+    }
   });
 
   it("forget removes that argv in every folder, and forgetAll removes them all", async () => {
@@ -356,6 +364,93 @@ describe("direct commands", () => {
     expect(await commands.run("not-installed", ["/usr/bin/env"])).toEqual(NOT_VALID);
     expect(ask.calls).toHaveLength(0);
     expect(await commands.run("probe", [join(dir, "no-such-program")])).toEqual(NOT_STARTED);
+  });
+
+  it("a command with too many or too long arguments is refused", async () => {
+    const many = Array.from({ length: 65 }, (_, i) => `a${i}`);
+    expect(await commands.run("probe", ["/usr/bin/env", ...many])).toEqual(NOT_VALID);
+    expect(await commands.run("probe", ["/usr/bin/env", "x".repeat(1001)])).toEqual(NOT_VALID);
+    expect(await commands.run("probe", [`/${"x".repeat(1000)}`])).toEqual(NOT_VALID);
+    expect(ask.calls).toHaveLength(0);
+    // At the limits it is asked, whole.
+    ask.answer = "dont-run";
+    expect(await commands.run("probe", ["/usr/bin/env", ...many.slice(0, 64)])).toEqual(DECLINED);
+    expect(await commands.run("probe", ["/usr/bin/env", "x".repeat(1000)])).toEqual(DECLINED);
+    expect(ask.calls.map((c) => c.argv)).toEqual([["/usr/bin/env", ...many.slice(0, 64)], ["/usr/bin/env", "x".repeat(1000)]]);
+  });
+
+  it("a remembered command does not match after the microapp is replaced", async () => {
+    ask.answer = "always";
+    await commands.run("probe", node("args.js", "kept"));
+    expect(commands.remembered("probe")).toHaveLength(1);
+    // Installed again under the same id: another install, so nothing is remembered for it and it asks again.
+    installs.set("probe", "install-2");
+    expect(commands.remembered("probe")).toEqual([]);
+    ask.answer = "dont-run";
+    expect(await commands.run("probe", node("args.js", "kept"))).toEqual(DECLINED);
+    expect(ask.calls).toHaveLength(2);
+    // Removal can forget it and end its commands.
+    await commands.forgetAll("probe");
+    installs.set("probe", "install-1");
+    expect(commands.remembered("probe")).toEqual([]);
+    installs.delete("probe");
+    expect(await commands.run("probe", node("args.js", "kept"))).toEqual(NOT_VALID);
+  });
+
+  it("Always is not offered for a program inside the work folder", async () => {
+    await mkdir(workDir("probe"), { recursive: true });
+    const program = join(workDir("probe"), "tool");
+    writeFileSync(program, "#!/bin/sh\n", { mode: 0o755 });
+    ask.answer = "always";
+    // Answered Always all the same, nothing runs and nothing is remembered.
+    expect(await commands.run("probe", [program])).toEqual(DECLINED);
+    expect(await commands.run("probe", ["tool"])).toEqual(DECLINED);
+    expect(await commands.run("probe", ["./tool"])).toEqual(DECLINED);
+    expect(ask.calls.map((c) => c.always)).toEqual([false, false, false]);
+    expect(commands.remembered("probe")).toEqual([]);
+    expect(commandDialog("Made-up probe", [program], workDir("probe"), false).buttons).toEqual(["Don't run", "Run once"]);
+    expect(commandDialog("Made-up probe", [program], workDir("probe"), false).detail).toContain("\"Always run this command\" is not offered");
+    expect(commandDialog("Made-up probe", ["/usr/bin/env"], workDir("probe"), true).buttons).toEqual(["Don't run", "Run once", "Always run this command"]);
+  });
+
+  it("Always is not offered when an argument names a file the microapp can write", async () => {
+    const granted = join(dir, "granted");
+    await mkdir(granted);
+    writeFileSync(join(granted, "notes.js"), "");
+    writable = [granted];
+    ask.answer = "always";
+    await commands.run("probe", node("args.js", join(granted, "notes.js")));
+    await commands.run("probe", node("args.js", `--file=${join(granted, "notes.js")}`));
+    // A link outside that points inside counts as inside.
+    symlinkSync(join(granted, "notes.js"), join(dir, "link.js"));
+    await commands.run("probe", node("args.js", join(dir, "link.js")));
+    expect(ask.calls.map((c) => c.always)).toEqual([false, false, false]);
+    expect(commands.remembered("probe")).toEqual([]);
+
+    // Remembered while the file did not exist; once the microapp makes it in its work folder, it asks again.
+    const later = join(workDir("probe"), "later.js");
+    expect(await commands.run("probe", node("args.js", later))).toMatchObject({ ok: true });
+    expect(ask.calls[3].always).toBe(true);
+    expect(commands.remembered("probe")).toHaveLength(1);
+    writeFileSync(later, "");
+    ask.answer = "run-once";
+    await commands.run("probe", node("args.js", later));
+    expect(ask.calls).toHaveLength(5);
+    expect(ask.calls[4].always).toBe(false);
+  });
+
+  it("a bidi override in an argument is shown escaped in the dialog", () => {
+    const { message, detail } = commandDialog("Made-up\u202eprobe", ["/usr/bin/env", "a\u202eb", "c\u200bd\u2028e\u00a0f", "line\nbreak", "\u{F0000}"], "/made/up\u2066folder", true);
+    expect(message).toBe("Made-up\\u202eprobe wants to run a command on this Mac.");
+    expect(detail.split("\n")).toEqual([
+      'Program: "/usr/bin/env"',
+      'Argument: "a\\u202eb"',
+      'Argument: "c\\u200bd\\u2028e\\u00a0f"',
+      'Argument: "line\\nbreak"',
+      'Argument: "\\udb80\\udc00"',
+      "Folder: /made/up\\u2066folder",
+    ]);
+    expect(detail).not.toMatch(/[\u200b\u2028\u202e\u2066\u00a0]/u);
   });
 
   it("the time limit ends the command and a child it started in the background", async () => {

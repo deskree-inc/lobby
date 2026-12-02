@@ -13,10 +13,11 @@ import { startLibrary } from "./host/library";
 import { networkGuard } from "./host/network-guard";
 import { handler, registerScheme, SCHEME } from "./host/scheme";
 import { createSurfaces, SURFACE_HEADER_HEIGHT, type SurfaceHost } from "./host/surfaces";
-import { createDirectCommands, testCommandAnswer, type CommandAnswer } from "./host/run-command";
+import { commandDialog, createDirectCommands, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { processIds, usageByMicroapp } from "./host/usage";
 import { cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
 import { loadAgentGate } from "./microapps/agent-gate";
+import { loadFolderGrants } from "./microapps/folders";
 import { loadGrants } from "./microapps/grants";
 import { loadInstalled, reloadBoardOnChange } from "./microapps/installed";
 import { siteOf, type MicroappRegistry } from "./microapps/registry";
@@ -90,25 +91,19 @@ let current: { window: BrowserWindow; boardToken: string | undefined } | undefin
 let settings: SettingsHost | undefined;
 
 // Asks the person before a direct command runs. "Don't run" is the default, and Escape or closing the dialog is
-// "Don't run" too. Each argument is shown quoted, so one holding a newline cannot pass for another line.
-async function askToRun(name: string, argv: string[], cwd: string): Promise<CommandAnswer> {
+// "Don't run" too. Each argument is shown quoted, with every character that does not print as itself escaped, so
+// one cannot pass for another line or hide what it holds. "Always" is offered only when `always` is true.
+async function askToRun(name: string, argv: string[], cwd: string, always: boolean): Promise<CommandAnswer> {
   if (testAnswer) {
     // Nothing of the argv or the folder is written.
     if (testAnswer.askedFile) await appendFile(testAnswer.askedFile, "asked\n");
     return testAnswer.answer;
   }
-  const options: MessageBoxOptions = {
-    type: "warning",
-    buttons: ["Don't run", "Run once", "Always run this command"],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-    message: `${name} wants to run a command on this Mac.`,
-    detail: [`Program: ${JSON.stringify(argv[0])}`, ...argv.slice(1).map((arg) => `Argument: ${JSON.stringify(arg)}`), `Folder: ${cwd}`].join("\n"),
-  };
+  const { message, detail, buttons } = commandDialog(name, argv, cwd, always);
+  const options: MessageBoxOptions = { type: "warning", buttons, defaultId: 0, cancelId: 0, noLink: true, message, detail };
   const parent = current && !current.window.isDestroyed() ? current.window : undefined;
   const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
-  return response === 1 ? "run-once" : response === 2 ? "always" : "dont-run";
+  return response === 1 ? "run-once" : response === 2 && always ? "always" : "dont-run";
 }
 
 function mainFrame(): WebFrameMain | undefined {
@@ -323,10 +318,22 @@ async function start(): Promise<void> {
 
   // The direct commands a microapp runs (Task 54): each asked unless the person always runs it, in the
   // microapp's own work folder and under its switch.
+  // A remembered command belongs to one install: a shipped microapp's folder, or an imported one's record, so a
+  // microapp installed again under the same id starts from nothing remembered. Always is not offered for a file in
+  // the microapp's own data folder or in a folder granted to it for writing.
+  const folderGrants = await loadFolderGrants(userData, { registry, grants });
   const directCommands = createDirectCommands({
     dir: userData, grants, registry, workDir: (id) => join(userData, "microapp-data", id, "work"),
     env: ["HOME", "PATH", "USER", "LANG"], ask: askToRun,
     maxOutputBytes: COMMAND_MAX_OUTPUT_BYTES, maxTimeoutMs: COMMAND_MAX_TIMEOUT_MS,
+    installOf: (id) => {
+      const m = registry.get(id);
+      if (m === undefined) return undefined;
+      if (registry.sourceOf(id)?.kind === "shipped") return `shipped:${m.dir}`;
+      const record = registry.recordOf(id);
+      return record === undefined ? undefined : `imported:${record.approvedAt}:${record.manifestDigest}`;
+    },
+    writableFolders: (id) => [join(userData, "microapp-data", id), ...folderGrants.forTask(id).filter((f) => f.write).map((f) => f.path)],
   });
   stopCommands = () => {
     for (const m of registry.list()) directCommands.stopAll(m.id);

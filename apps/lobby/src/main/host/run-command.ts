@@ -3,11 +3,13 @@
 // arguments and folder. It is started as a program with its arguments, never through a shell, in the microapp's
 // own work folder, with only the variables named in env, and its output and time are capped. Each command is the
 // leader of a process group of its own, so ending it ends what it started in the background too. Nothing of its
-// output, and none of its arguments, is written anywhere but always-run.json's remembered argv.
+// output, and none of its arguments, is written anywhere but always-run.json's remembered argv. A remembered
+// command belongs to one install of the microapp, and Always is not offered for a command whose program or files
+// the microapp can change.
 import { spawn, type ChildProcess } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join, resolve, sep } from "node:path";
 import { writePrivate } from "../private-file";
 import type { Grants } from "../microapps/grants";
 import { isPlainObject } from "../microapps/manifest";
@@ -33,16 +35,23 @@ const DECLINED = "The person chose not to run this command.";
 const NOT_STARTED = "The command could not start.";
 const ENDED = "The command was ended before it finished.";
 
-type Store = Map<string, RememberedCommand[]>;
+// At most this many arguments after the program, and this many characters in the program and in each argument,
+// so the dialog shows every one of them whole.
+const MAX_ARGS = 64;
+const MAX_ARG_LENGTH = 1000;
+
+// Each remembered command with the install of the microapp it was remembered for.
+type Stored = RememberedCommand & { install: string };
+type Store = Map<string, Stored[]>;
 
 // One running command, until its run resolves.
 type Running = { id: string; stop(): void };
 
 function isArgv(argv: unknown): argv is string[] {
-  if (!Array.isArray(argv) || argv.length === 0) return false;
+  if (!Array.isArray(argv) || argv.length === 0 || argv.length > MAX_ARGS + 1) return false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg: unknown = argv[i];
-    if (typeof arg !== "string" || arg.includes("\0")) return false;
+    if (typeof arg !== "string" || arg.includes("\0") || arg.length > MAX_ARG_LENGTH) return false;
   }
   return true;
 }
@@ -65,11 +74,11 @@ function read(dir: string): Store {
     const store: Store = new Map();
     for (const [id, list] of Object.entries(raw)) {
       if (!Array.isArray(list)) return new Map();
-      const entries: RememberedCommand[] = [];
+      const entries: Stored[] = [];
       for (const entry of list) {
-        if (!isPlainObject(entry) || !isArgv(entry.argv) || typeof entry.cwd !== "string"
+        if (!isPlainObject(entry) || !isArgv(entry.argv) || typeof entry.cwd !== "string" || typeof entry.install !== "string"
           || typeof entry.since !== "number" || !Number.isFinite(entry.since)) return new Map();
-        entries.push({ argv: [...entry.argv], cwd: entry.cwd, since: entry.since });
+        entries.push({ argv: [...entry.argv], cwd: entry.cwd, since: entry.since, install: entry.install });
       }
       store.set(id, entries);
     }
@@ -79,9 +88,9 @@ function read(dir: string): Store {
   }
 }
 
-// Only argv, cwd and since of each remembered command.
+// Only argv, cwd, since and install of each remembered command.
 function write(dir: string, store: Store): Promise<void> {
-  const json = Object.fromEntries([...store].map(([id, list]) => [id, list.map(({ argv, cwd, since }) => ({ argv, cwd, since }))]));
+  const json = Object.fromEntries([...store].map(([id, list]) => [id, list.map(({ argv, cwd, since, install }) => ({ argv, cwd, since, install }))]));
   return writePrivate(dir, FILE, `${JSON.stringify(json, null, 2)}\n`);
 }
 
@@ -96,6 +105,57 @@ function endGroup(child: ChildProcess): void {
   }
 }
 
+// The path itself when it does not exist, or what it really is: links followed, so one cannot hide where it points.
+function real(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+const inside = (path: string, root: string) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
+
+// True when the microapp could change what the command runs: the program is not an absolute path, or the program
+// or an argument (whole, or after its first "=") names a file or folder that exists inside a folder the microapp
+// can write. Asked at every run, so a file made there after Always was chosen is caught at the next run.
+function changeable(argv: string[], cwd: string, writable: string[]): boolean {
+  if (!isAbsolute(argv[0])) return true;
+  const roots = [cwd, ...writable].map((f) => real(resolve(f)));
+  const names = argv.flatMap((arg) => {
+    const eq = arg.indexOf("=");
+    return eq > 0 ? [arg, arg.slice(eq + 1)] : [arg];
+  });
+  for (const name of names) {
+    if (name === "") continue;
+    const path = resolve(cwd, name);
+    if (!existsSync(path)) continue;
+    const at = real(path);
+    if (roots.some((root) => inside(at, root) || inside(path, root))) return true;
+  }
+  return false;
+}
+
+// Every character that does not print as itself is shown as \uXXXX: controls, bidi and zero-width marks, line
+// and paragraph separators, spaces other than " ", surrogates, private and unassigned code points.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Zs}\p{Cs}\p{Co}\p{Cn}]/gu;
+export function shown(text: string): string {
+  return text.replace(HIDDEN, (ch) => (ch === " " ? ch
+    : Array.from({ length: ch.length }, (_, i) => `\\u${ch.charCodeAt(i).toString(16).padStart(4, "0")}`).join("")));
+}
+
+// What the dialog says. The program and each argument are quoted, on a line each, then the folder; Always is
+// offered only when the microapp cannot change what would run.
+export function commandDialog(name: string, argv: string[], cwd: string, always: boolean): { message: string; detail: string; buttons: string[] } {
+  const lines = [`Program: ${shown(JSON.stringify(argv[0]))}`, ...argv.slice(1).map((arg) => `Argument: ${shown(JSON.stringify(arg))}`), `Folder: ${shown(cwd)}`];
+  if (!always) lines.push("", "\"Always run this command\" is not offered: the microapp can change the program or a file this command uses.");
+  return {
+    message: `${shown(name)} wants to run a command on this Mac.`,
+    detail: lines.join("\n"),
+    buttons: always ? ["Don't run", "Run once", "Always run this command"] : ["Don't run", "Run once"],
+  };
+}
+
 // Cut to at most `bytes` bytes of UTF-8, never inside a character.
 function fit(text: string, bytes: number): string {
   const buf = Buffer.from(text, "utf8");
@@ -106,7 +166,9 @@ function fit(text: string, bytes: number): string {
 }
 
 export function createDirectCommands(deps: { dir: string; grants: Grants; registry: MicroappRegistry; workDir(id: string): string; env: string[];
-  ask(name: string, argv: string[], cwd: string): Promise<CommandAnswer>; maxOutputBytes: number; maxTimeoutMs: number }): DirectCommands {
+  ask(name: string, argv: string[], cwd: string, always: boolean): Promise<CommandAnswer>; maxOutputBytes: number; maxTimeoutMs: number;
+  installOf(id: string): string | undefined;               // which install of the microapp this is; another never matches
+  writableFolders(id: string): string[] }): DirectCommands {  // besides the work folder, every folder the microapp can write
   const { grants, registry } = deps;
   let store = read(deps.dir);
   const running = new Set<Running>();
@@ -125,8 +187,8 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
     return result;
   }
 
-  const isRemembered = (id: string, argv: string[], cwd: string) =>
-    (store.get(id) ?? []).some((r) => r.cwd === cwd && sameArgv(r.argv, argv));
+  const isRemembered = (id: string, install: string, argv: string[], cwd: string) =>
+    (store.get(id) ?? []).some((r) => r.install === install && r.cwd === cwd && sameArgv(r.argv, argv));
 
   function envOf(): Record<string, string> {
     const env: Record<string, string> = {};
@@ -249,27 +311,32 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
   return {
     async run(id, argv, opts) {
       const m = registry.get(id);
-      if (m === undefined || !isArgv(argv) || !isOpts(opts)) return { ok: false, reason: NOT_VALID };
+      const install = deps.installOf(id);
+      if (m === undefined || install === undefined || !isArgv(argv) || !isOpts(opts)) return { ok: false, reason: NOT_VALID };
       if (!grants.has(id, "commands")) return { ok: false, reason: OFF };
       const args = [...argv];
       const cwd = deps.workDir(id);
       const timeoutMs = Math.min(opts?.timeoutMs ?? deps.maxTimeoutMs, deps.maxTimeoutMs);
+      const always = !changeable(args, cwd, deps.writableFolders(id));
 
-      if (!isRemembered(id, args, cwd)) {
+      if (!(always && isRemembered(id, install, args, cwd))) {
         let answer: unknown;
         try {
-          answer = await deps.ask(m.name, [...args], cwd);
+          answer = await deps.ask(m.name, [...args], cwd, always);
         } catch {
           answer = "dont-run";
         }
-        if (answer !== "run-once" && answer !== "always") return { ok: false, reason: DECLINED };
+        // Always is an answer only when it was offered.
+        if (answer !== "run-once" && !(answer === "always" && always)) return { ok: false, reason: DECLINED };
         // Asked again after the dialog, so a switch-off while it was open remembers and starts nothing.
         if (!grants.has(id, "commands")) return { ok: false, reason: OFF };
         if (answer === "always") {
           try {
             await update((next) => {
               const list = next.get(id) ?? [];
-              if (!list.some((r) => r.cwd === cwd && sameArgv(r.argv, args))) next.set(id, [...list, { argv: args, cwd, since: Date.now() }]);
+              if (!list.some((r) => r.install === install && r.cwd === cwd && sameArgv(r.argv, args))) {
+                next.set(id, [...list, { argv: args, cwd, since: Date.now(), install }]);
+              }
             });
           } catch {
             return { ok: false, reason: NOT_STARTED };
@@ -287,8 +354,10 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
       return launch(id, args, cwd, timeoutMs);
     },
 
+    // Only those of the microapp's present install: one remembered for another never runs.
     remembered(id) {
-      return (store.get(id) ?? []).map(({ argv, cwd, since }) => ({ argv: [...argv], cwd, since }));
+      const install = deps.installOf(id);
+      return (store.get(id) ?? []).filter((r) => r.install === install).map(({ argv, cwd, since }) => ({ argv: [...argv], cwd, since }));
     },
 
     forget(id, argv) {
