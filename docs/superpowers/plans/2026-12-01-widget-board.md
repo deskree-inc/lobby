@@ -714,6 +714,11 @@ A row is `{ key, title, status, label, detail, canCopy }`. `title` is the sessio
 
 **Split on 2026-12-02.** The view, its preload, every call and their tests are Task 28b, which leaves a bare page. This task replaces that page with the real one, to the mockup: the harness rows with the plan text and the confirm step, the model field, the opens line and the permission switches. Its tests are the ones below that a person's clicks drive. Where the lists below name `view.ts`, the preload or a test that Task 28b already has, they are Task 28b's and are not built again.
 
+**From the reviews of Task 28b (2026-12-02).** Two things the page must do:
+
+- Show a harness's status reason and the plan text as text, never as markup. Both can hold words that came from outside Lobby.
+- Any widget can open the settings view at any moment, over the whole window. So the confirm step of a harness row is never the first thing under the person's pointer when the view opens, and a click that landed while the view was opening confirms nothing. Pinned by a test.
+
 **Files:**
 - Create: `apps/lobby/src/main/settings/view.ts`, `apps/lobby/src/preload/settings.ts`, `apps/lobby/src/renderer/settings/index.html`, `settings.ts`, `settings.css`, `apps/lobby/test/e2e/settings.spec.ts`
 - Modify: `apps/lobby/src/main/index.ts`, `apps/lobby/src/main/host/scheme.ts`, `apps/lobby/src/main/host/library.ts`, `apps/lobby/electron.vite.config.ts`, `apps/lobby/src/shared/ipc.ts`, `docs/security/threat-model.md`
