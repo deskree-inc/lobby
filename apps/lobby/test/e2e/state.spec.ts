@@ -8,7 +8,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Fra
 // writes a real one.
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const LOADED = { timeout: 15_000 };
-const NOTE = { list: [1, "two", true, null], depth: { n: 2.5 } };
+const NOTE = { list: [1, "two"], n: 2.5, s: "three", yes: true, none: null };
 
 let temps: string[] = [];
 let userData: string;
