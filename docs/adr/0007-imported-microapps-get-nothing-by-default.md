@@ -1,6 +1,6 @@
 # 0007. Imported microapps get nothing by default
 
-- **Status:** Accepted, amended by 0016
+- **Status:** Accepted, amended by 0016 and 0025
 - **Date:** 2026-11-25
 - **Decided by:** writer's call, on the product owner's anti-goals (an imported microapp must not prompt a person's agent in their code without approval; no unseen use of the plan allowance)
 - **Design section:** 2 (anti-goals), 6.6
@@ -38,3 +38,7 @@ A signed or reviewed microapp channel exists, or the sandbox is shown to be too 
 ## Amended by 0016
 
 Approval is no longer only at import. Since 2026-11-26 each microapp has a page in settings where every permission it holds has its own switch, changeable at any time, and running commands directly is a permission of its own beside acting agent tasks. The rest stands: an imported microapp gets nothing by default, and import approval never replaces the harness's own permission requests.
+
+## Amended by 0025 (2026-12-02)
+
+The product owner decided on 2026-12-02 that a microapp's agent tasks have no hourly cap by default. The person can set one per microapp in settings, from 1 to 100 in a rolling hour. "Nothing by default" still holds for the permission itself: agent tasks stay off until the person switches them on. See [0025](0025-agent-tasks-a-microapp-starts.md).

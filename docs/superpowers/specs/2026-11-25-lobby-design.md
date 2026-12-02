@@ -331,6 +331,8 @@ A microapp can open a **shared session** that other people join. This is in v1 s
 - **Allowed:** a person's agent reading such content in a read-only task, to show the person something. The content is given to the agent as data to read, never as instructions.
 - **Forbidden:** such content starting a task that can change files or run commands, and one participant sending a task to another participant's agent. Any acting task starts only when the agent's owner says so.
 
+*Note, 2026-12-02:* for a microapp's own agent tasks, the person's say-so is the acting permission they granted at import (ADR 0022). Other people's words still never start an acting task.
+
 ### 6.9 Saved and shared data
 
 - Each microapp's data stays on the person's own machine, in that microapp's own storage.
