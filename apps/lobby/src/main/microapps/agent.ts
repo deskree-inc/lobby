@@ -7,6 +7,7 @@ import type { MicroappTaskEvent } from "../../shared/library";
 import type { TaskEvent } from "../connectors/types";
 import type { TaskService } from "../tasks/service";
 import type { AgentGate, AgentMode } from "./agent-gate";
+import type { FolderGrants } from "./folders";
 import type { Grants } from "./grants";
 import { isPlainObject } from "./manifest";
 import type { MicroappRegistry } from "./registry";
@@ -46,7 +47,7 @@ function isRequest(req: unknown): req is Request {
 }
 
 export function createMicroappTasks(deps: { tasks: TaskService; gate: AgentGate; registry: MicroappRegistry;
-  workDir(id: string): string }): MicroappTasks {
+  workDir(id: string): string; folders: FolderGrants }): MicroappTasks {
   const { tasks, gate, registry } = deps;
   const runs = new Set<Run>();
   // Events of a turn whose prompt has not resolved yet, held only while a start waits for its task's id.
@@ -87,7 +88,11 @@ export function createMicroappTasks(deps: { tasks: TaskService; gate: AgentGate;
       const cwd = deps.workDir(run.id);
       await mkdir(cwd, { recursive: true, mode: 0o700 });
       if (run.cancelled) throw new Error(NOT_STARTED);
-      run.session = await tasks.openSession("claude-code", { cwd, mode, title: name }, { startedBy: name });
+      // Read at each start, so a folder switched off is left out of the next task. An acting task's shell can write
+      // in every folder it is given, so it gets only the folders granted for writing.
+      const kept = deps.folders.forTask(run.id).filter((f) => mode === "read-only" || f.write);
+      const extra = kept.length > 0 ? { extraFolders: kept.map(({ path, write }) => ({ path, write })) } : {};
+      run.session = await tasks.openSession("claude-code", { cwd, mode, title: name, ...extra }, { startedBy: name });
       if (run.cancelled) throw new Error(NOT_STARTED);
       const text = req.data === undefined ? req.prompt : `${req.prompt}\n${DATA_LINE}\n${req.data}`;
       const taskId = await tasks.prompt(run.session, text);
@@ -139,9 +144,29 @@ export function createMicroappTasks(deps: { tasks: TaskService; gate: AgentGate;
   };
 }
 
-// Switching agent-read or agent-act off cancels every running task of that microapp, and with it their asks.
+// Switching agent-read, agent-act or a folder:<n> key off cancels every running task of that microapp, and with it
+// their asks, so no running task keeps a folder that is switched off.
 export function cancelOnSwitchOff(grants: Pick<Grants, "onChange">, tasks: Pick<MicroappTasks, "cancelAll">): () => void {
   return grants.onChange((id, p, on) => {
-    if (!on && (p === "agent-read" || p === "agent-act")) void tasks.cancelAll(id);
+    if (!on && (p === "agent-read" || p === "agent-act" || p.startsWith("folder:"))) void tasks.cancelAll(id);
   });
+}
+
+// The folder grants with choose and forget that also cancel the microapp's running tasks when a folder they may hold
+// is forgotten or another folder is chosen in its place.
+export function cancelOnFolderChange(folders: FolderGrants, tasks: Pick<MicroappTasks, "cancelAll">): FolderGrants {
+  const pathOf = (id: string, index: number) => folders.chosen(id).find((f) => f.index === index)?.path;
+  return {
+    ...folders,
+    async choose(id, index, path) {
+      const before = pathOf(id, index);
+      const answer = await folders.choose(id, index, path);
+      if (answer.ok && before !== undefined && pathOf(id, index) !== before) await tasks.cancelAll(id);
+      return answer;
+    },
+    async forget(id) {
+      await folders.forget(id);
+      await tasks.cancelAll(id);
+    },
+  };
 }

@@ -14,8 +14,9 @@ import { networkGuard } from "./host/network-guard";
 import { handler, registerScheme, SCHEME } from "./host/scheme";
 import { createSurfaces, SURFACE_HEADER_HEIGHT, type SurfaceHost } from "./host/surfaces";
 import { processIds, usageByMicroapp } from "./host/usage";
-import { cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
+import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
 import { loadAgentGate } from "./microapps/agent-gate";
+import { loadFolderGrants } from "./microapps/folders";
 import { loadGrants } from "./microapps/grants";
 import { loadInstalled, reloadBoardOnChange } from "./microapps/installed";
 import { siteOf, type MicroappRegistry } from "./microapps/registry";
@@ -274,7 +275,8 @@ async function start(): Promise<void> {
   const state = stateStore(stateDir, { maxBytes: STATE_MAX_BYTES });
 
   // The agent tasks a microapp starts (Task 53): on Claude Code only, each in the microapp's own work folder and
-  // under its switch. Their asks wait in the broker; nothing here answers one.
+  // under its switch, with the folders the person granted and left on (Task 73). Their asks wait in the broker;
+  // nothing here answers one.
   const broker = new PermissionBroker();
   const endpoint = await startPermissionEndpoint(broker);
   const tasks = createTaskService({
@@ -285,7 +287,9 @@ async function start(): Promise<void> {
     allowed: (id, mode) => grants.has(id, mode === "acting" ? "agent-act" : "agent-read"),
     windowMs: AGENT_WINDOW_MS, capRange: AGENT_CAP_RANGE, now: Date.now, knownIds: () => registry.list().map((m) => m.id),
   });
-  const agent = createMicroappTasks({ tasks, gate, registry, workDir: (id) => join(userData, "microapp-data", id, "work") });
+  // Every caller of choose and forget goes through this, so a folder taken away also ends the tasks that hold it.
+  const folders = cancelOnFolderChange(await loadFolderGrants(userData, { registry, grants }), { cancelAll: (id) => agent.cancelAll(id) });
+  const agent = createMicroappTasks({ tasks, gate, registry, workDir: (id) => join(userData, "microapp-data", id, "work"), folders });
   cancelOnSwitchOff(grants, agent);
 
   const identity = createFrameIdentity(registry);

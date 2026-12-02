@@ -1,9 +1,10 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { realpathSync, statSync } from "node:fs";
 import { chmod, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PermissionEndpoint } from "../permissions/mcp-endpoint";
+import type { PermissionEndpoint, PermissionRoute } from "../permissions/mcp-endpoint";
 import { resolveProgram } from "./resolve-program";
 import {
   SessionBusyError, SessionClosedError,
@@ -84,6 +85,20 @@ function olderThan(version: number[], min: number[]): boolean {
     if (version[i] !== min[i]) return version[i] < min[i];
   }
   return false;
+}
+
+// The extra folders this launch is given, each path exactly as given. A folder since removed, or replaced by a
+// link, is left out.
+function givenFolders(folders: SessionRequest["extraFolders"]): string[] {
+  return (folders ?? []).flatMap(({ path }) => (stillTheFolder(path) ? [path] : []));
+}
+
+function stillTheFolder(path: string): boolean {
+  try {
+    return realpathSync.native(path) === path && statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 function refused(taskId: string, error: Error): TaskHandle {
@@ -227,9 +242,10 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     const path = await program();
     if (!path) return { type: "done", outcome: "failed", error: NOT_INSTALLED };
     const modeArgs = req.mode === "read-only" ? [...READ_ONLY_FLAGS] : [];
+    let route: PermissionRoute | undefined;
     if (req.mode === "acting") {
       setup.configDir = await mkdtemp(join(tmpdir(), "lobby-perm-"));
-      const route = { cwd: await realpath(req.cwd), onAsk: (ask: PermissionAsk, id: string) => onAsk(turn, ask, id) };
+      route = { cwd: await realpath(req.cwd), onAsk: (ask: PermissionAsk, id: string) => onAsk(turn, ask, id) };
       setup.url = opts.endpoint.urlFor(turn.taskId, route);
       // The address authorises an answer, so it goes in a file only the person can read, never on a command line.
       const file = join(setup.configDir, "mcp.json");
@@ -238,9 +254,14 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
       modeArgs.push("--mcp-config", file, "--permission-prompt-tool", PERMISSION_TOOL);
     }
     if (turn.stopRequested) return { type: "done", outcome: "cancelled" };
+    // From here to the spawn in runChild nothing is awaited, so the folders are checked as claude starts. The route
+    // learns the same folders, for the summaries of its asks.
+    const folders = givenFolders(req.extraFolders);
+    if (route) route.folders = folders;
     const args = [
       "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--model", opts.model(),
       ...CLAUDE_ISOLATION_FLAGS,
+      ...folders.flatMap((path) => ["--add-dir", path]),
       ...modeArgs,
       ...(lastReported === undefined ? ["--session-id", sessionId] : ["--resume", lastReported]),
     ];
