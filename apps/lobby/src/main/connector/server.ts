@@ -1,8 +1,10 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { COMMAND_NAMES, type Commands } from "../commands";
 import { startMcpServer, type McpTool, type McpToolResult } from "../mcp/server";
+import type { Drafts } from "../microapps/drafts";
 import type { MicroappRegistry } from "../microapps/registry";
 import type { ToolRegistry } from "../microapps/tools";
+import { callDraftTool, DRAFT_TOOL } from "./draft-tool";
 import {
   callListedTool, callMicroappConnectorTool, markedTool, microappConnectorTools, noSuchTool, splitToolName,
 } from "./microapp-tools";
@@ -27,12 +29,12 @@ export function personToolSpec(deps: { registry: MicroappRegistry; tools: ToolRe
   return { board: true, microapps: deps.registry.list().map((m) => ({ id: m.id, tools: deps.tools.listed(m.id).map((t) => t.name) })) };
 }
 
-// The Lobby connector: Lobby's own MCP server offering the board's commands, then the tools of each microapp whose
-// outside-tools switch is on, on a fixed loopback port and at one secret path. Each task Lobby starts may get a scope
-// of its own, at another secret path, until the scope is closed. The Origin and Host checks and the listen errors
+// The Lobby connector: Lobby's own MCP server offering the board's commands and the draft tool, then the tools of
+// each microapp whose outside-tools switch is on, on a fixed loopback port and at one secret path. Each task Lobby
+// starts may get a scope of its own, at another secret path, until the scope is closed, and no scope has the draft tool. The Origin and Host checks and the listen errors
 // are that server's.
 export function startConnectorServer(opts: { commands: Commands; port: number; token: string; onStopped?(): void;
-  microapps?: Microapps }): Promise<ConnectorServer> {
+  microapps?: Microapps; drafts?: Pick<Drafts, "newFolder"> }): Promise<ConnectorServer> {
   if (!TOKEN.test(opts.token)) return Promise.reject(new Error("The connector's token must be 64 hex characters."));
   if (!Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535) {
     return Promise.reject(new Error("The connector's port must be a whole number from 1 to 65535."));
@@ -41,7 +43,7 @@ export function startConnectorServer(opts: { commands: Commands; port: number; t
 }
 
 async function listen(opts: { commands: Commands; port: number; token: string; onStopped?(): void;
-  microapps?: Microapps }): Promise<ConnectorServer> {
+  microapps?: Microapps; drafts?: Pick<Drafts, "newFolder"> }): Promise<ConnectorServer> {
   const { microapps } = opts;
   const token = Buffer.from(opts.token, "utf8");
   const scopes = new Map<string, { token: Buffer; spec: ToolScopeSpec }>(); // open scopes, by scope name
@@ -60,13 +62,14 @@ async function listen(opts: { commands: Commands; port: number; token: string; o
     return found;
   }
 
-  // A scope's list, read at the moment of the list: the commands when it has the board, then each named tool the
-  // registry still lists, marked as the connector marks them.
+  // A scope's list, read at the moment of the list: the commands when it has the board, never the draft tool, then
+  // each named tool the registry still lists, marked as the connector marks them.
   function scopeTools(spec: ToolScopeSpec): McpTool[] {
     const listed = microapps
       ? spec.microapps.flatMap(({ id, tools }) => microapps.tools.listed(id).filter((t) => tools.includes(t.name)).map((t) => markedTool(id, t)))
       : [];
-    return [...(spec.board ? connectorTools() : []), ...listed];
+    const commands = connectorTools().filter((t) => (COMMAND_NAMES as readonly string[]).includes(t.name));
+    return [...(spec.board ? commands : []), ...listed];
   }
 
   // A call is checked against its scope at the moment of the call: anything outside it is refused with Lobby's own
@@ -90,9 +93,10 @@ async function listen(opts: { commands: Commands; port: number; token: string; o
       const open = scopes.get(scope);
       return open ? scopeTools(open.spec) : [];
     },
-    // A command's name never holds the __ of a microapp's tool, so the two never meet.
+    // Neither a command's name nor the draft tool's holds the __ of a microapp's tool, so they never meet.
     call: (scope, name, args) => {
       if (scope === CONNECTOR) {
+        if (name === DRAFT_TOOL) return callDraftTool(opts.drafts);
         return (COMMAND_NAMES as readonly string[]).includes(name) || microapps === undefined
           ? callConnectorTool(opts.commands, name, args)
           : callMicroappConnectorTool(microapps, name, args);

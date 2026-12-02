@@ -104,7 +104,7 @@ flowchart TB
 | Boundary | Who is on the far side | What holds it |
 |---|---|---|
 | Microapp page to main process | **A**, an imported microapp | Sandbox, a content policy that allows only the microapp's own site, declared permissions with a switch each, the library as the only way through, and a check of the sending frame on every call (0007, 0016, 0019) |
-| The person's agent to the board | An agent in an outside session, which may have been steered by text it read | The harness's own permission prompt, eight commands that reach no harness, setting or permission, and a switch that is off until the person turns it on (0021) |
+| The person's agent to the board | An agent in an outside session, which may have been steered by text it read | The harness's own permission prompt; the eight commands and one tool that makes a draft folder, none of which reaches a harness, a setting or a permission; and a switch that is off until the person turns it on (0021) |
 | Session content to the person's agent | **B**, another participant or a transcript | Such content is data in a read-only task and never starts an acting task or a command (0008) |
 | The two local addresses | **C**, a web page in the person's browser. **D**, another user account on the machine | Loopback only, a token or an unguessable address, and refusal of any browser origin or foreign host. Both addresses are kept off every command line (plan Tasks 9, 10 and 12) |
 | Lobby to the relay | **E**, the relay's operator and the network | Sessions encrypted with a key that travels only in the invitation (0005) |

@@ -138,14 +138,14 @@ describe("microapps' tools on the connector", () => {
     const outside = (id: string) => grants.has(id, "outside-tools");
     expect(microappConnectorTools({ registry, tools, outside })).toEqual([]);
     const client = await agentClient({ registry, tools, outside });
-    expect(await names(client)).toEqual([...COMMAND_NAMES]);
+    expect(await names(client)).toEqual([...COMMAND_NAMES, "start_microapp_draft"]);
 
     await grants.set("notes", "outside-tools", true);
-    expect(await names(client)).toEqual([...COMMAND_NAMES, "notes__add", "notes__clear"]);
+    expect(await names(client)).toEqual([...COMMAND_NAMES, "start_microapp_draft", "notes__add", "notes__clear"]);
     await grants.set("weather", "outside-tools", true);
-    expect(await names(client)).toEqual([...COMMAND_NAMES, "notes__add", "notes__clear", "weather__show"]);
+    expect(await names(client)).toEqual([...COMMAND_NAMES, "start_microapp_draft", "notes__add", "notes__clear", "weather__show"]);
     await grants.set("notes", "outside-tools", false);
-    expect(await names(client)).toEqual([...COMMAND_NAMES, "weather__show"]);
+    expect(await names(client)).toEqual([...COMMAND_NAMES, "start_microapp_draft", "weather__show"]);
   });
 
   it("turning outside-tools on rewrites the bridge with the tool, and off rewrites it without", async () => {
@@ -176,11 +176,11 @@ describe("microapps' tools on the connector", () => {
     on = false;
 
     await agent.connect("claude-code");
-    expect((await bridgeList(dir)).map((t) => t.name)).toEqual([...COMMAND_NAMES]);
+    expect((await bridgeList(dir)).map((t) => t.name)).toEqual([...COMMAND_NAMES, "start_microapp_draft"]);
     on = true;
     await agent.refreshTools();
     const listed = await bridgeList(dir);
-    expect(listed.map((t) => t.name)).toEqual([...COMMAND_NAMES, "weather__show"]);
+    expect(listed.map((t) => t.name)).toEqual([...COMMAND_NAMES, "start_microapp_draft", "weather__show"]);
     expect(listed.at(-1)).toEqual(microappConnectorTools({ registry, tools, outside: (id) => id === "weather" })[0]);
     // A call through the bridge reaches the microapp through the server the switch started.
     const show = { name: "weather__show", arguments: {} };
@@ -190,16 +190,16 @@ describe("microapps' tools on the connector", () => {
     // A restart, or another connect, writes the same list and never resets it to the eight commands.
     await agent.close();
     await agent.start();
-    expect((await bridgeList(dir)).map((t) => t.name)).toEqual([...COMMAND_NAMES, "weather__show"]);
+    expect((await bridgeList(dir)).map((t) => t.name)).toEqual([...COMMAND_NAMES, "start_microapp_draft", "weather__show"]);
     await agent.connect("claude-code");
-    expect((await bridgeList(dir)).map((t) => t.name)).toEqual([...COMMAND_NAMES, "weather__show"]);
+    expect((await bridgeList(dir)).map((t) => t.name)).toEqual([...COMMAND_NAMES, "start_microapp_draft", "weather__show"]);
 
     // Switched off: a session that still holds the old list is refused at the call, before the bridge is rewritten.
     on = false;
     expect((await viaBridge<ToolReply>(dir, "tools/call", show)).isError).toBe(true);
     expect(call).toHaveBeenCalledTimes(1);
     await agent.refreshTools();
-    expect((await bridgeList(dir)).map((t) => t.name)).toEqual([...COMMAND_NAMES]);
+    expect((await bridgeList(dir)).map((t) => t.name)).toEqual([...COMMAND_NAMES, "start_microapp_draft"]);
   });
 
   it("a tool is listed while its microapp is closed", async () => {
@@ -207,7 +207,7 @@ describe("microapps' tools on the connector", () => {
     // Nothing runs and no page has registered a tool.
     expect(tools.registered("notes")).toEqual([]);
     const client = await agentClient({ registry, tools, outside: (id) => id === "notes" });
-    const listed = (await client.listTools()).tools.slice(COMMAND_NAMES.length);
+    const listed = (await client.listTools()).tools.slice(connectorTools().length);
     expect(listed.map((t) => t.name)).toEqual(["notes__add", "notes__clear"]);
     // The schema is the manifest's, with its description behind Lobby's words.
     expect(listed[0]!.inputSchema).toEqual({
@@ -224,7 +224,7 @@ describe("microapps' tools on the connector", () => {
   it("its description starts with Lobby's words naming the microapp", async () => {
     const { tools } = toolsWith();
     const client = await agentClient({ registry, tools, outside: () => true });
-    const listed = (await client.listTools()).tools.slice(COMMAND_NAMES.length);
+    const listed = (await client.listTools()).tools.slice(connectorTools().length);
     expect(listed.map((t) => [t.name, t.description])).toEqual([
       ["notes__add", 'From the microapp "notes", written by its author, not by Lobby: Adds a note.'],
       ["notes__clear", 'From the microapp "notes", written by its author, not by Lobby: Clears the notes.'],
@@ -267,7 +267,7 @@ describe("microapps' tools on the connector", () => {
     };
 
     const client = await agentClient({ registry: apps, tools, outside: () => true });
-    const listed = (await client.listTools()).tools.slice(COMMAND_NAMES.length);
+    const listed = (await client.listTools()).tools.slice(connectorTools().length);
     expect(listed.map((t) => t.name)).toEqual(["steering__steer"]);
     expect(listed[0]!.inputSchema).toEqual(want);
 
@@ -379,9 +379,9 @@ describe("microapps' tools on the connector", () => {
     const { tools } = toolsWith();
     const client = await agentClient({ registry, tools, outside: () => true });
     const listed = (await client.listTools()).tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }));
-    expect(listed.slice(0, COMMAND_NAMES.length)).toEqual(connectorTools());
-    expect(listed.slice(COMMAND_NAMES.length)).toEqual(microappConnectorTools({ registry, tools, outside: () => true }));
-    expect(listed.map((t) => t.name)).toEqual([...COMMAND_NAMES, "notes__add", "notes__clear", "weather__show"]);
+    expect(listed.slice(0, connectorTools().length)).toEqual(connectorTools());
+    expect(listed.slice(connectorTools().length)).toEqual(microappConnectorTools({ registry, tools, outside: () => true }));
+    expect(listed.map((t) => t.name)).toEqual([...COMMAND_NAMES, "start_microapp_draft", "notes__add", "notes__clear", "weather__show"]);
     // The commands still answer as before.
     const board = await client.callTool({ name: "read_board", arguments: {} }) as ToolReply;
     expect(JSON.parse(textOf(board))).toEqual({ ok: true, value: { widgets: [] } });
