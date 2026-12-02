@@ -32,13 +32,16 @@ Each record says whether the product owner made the decision in conversation, or
 | [0013](0013-test-order-claude-code-cursor-codex.md) | The harness test order is Claude Code, then Cursor, then Codex | Accepted |
 | [0014](0014-the-manifest-owns-a-tools-definition.md) | The manifest owns a tool's definition | Accepted |
 | [0015](0015-the-session-glance-stays-in-the-shell.md) | The session glance stays in the shell | Superseded by 0019 |
-| [0016](0016-capabilities-are-toolkit-permissions-switchable-per-microapp.md) | Every capability is a toolkit permission, switchable per microapp at any time | Accepted |
+| [0016](0016-capabilities-are-toolkit-permissions-switchable-per-microapp.md) | Every capability is a toolkit permission, switchable per microapp at any time | Accepted, amended by 0024 |
 | [0017](0017-rust-relay-and-a-main-relay-run-by-the-project.md) | The relay is written in Rust, and the project runs a main relay | Accepted |
 | [0018](0018-lobby-stays-as-light-as-its-shell-allows.md) | Lobby stays as light as its shell allows | Accepted, amended by 0020 |
 | [0019](0019-the-home-screen-is-a-board-and-the-glance-is-a-microapp.md) | The home screen is a board of widgets, and the session glance is a microapp | Accepted |
 | [0020](0020-the-limits-bind-the-core-and-the-core-ships-no-package.md) | The limits bind the core, and the core ships no runtime package | Accepted |
 | [0021](0021-board-actions-are-commands-and-the-lobby-connector-ships-in-stage-2.md) | Every board action is a command, and the Lobby connector ships in stage 2 | Accepted (experiment 8 decides how far it reaches) |
 | [0022](0022-a-microapps-acting-tasks-start-on-the-grant-given-at-import.md) | A microapp's acting tasks start on the grant given at import | Accepted |
+| [0023](0023-how-a-microapp-is-imported-and-where-it-lives.md) | How a microapp is imported, and where it lives | Accepted |
+| [0024](0024-how-a-direct-command-is-approved.md) | How a direct command is approved | Accepted |
+| [0025](0025-agent-tasks-a-microapp-starts.md) | Agent tasks a microapp starts | Accepted |
 
 ## Template
 
