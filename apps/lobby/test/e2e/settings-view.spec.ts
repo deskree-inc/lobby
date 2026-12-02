@@ -199,7 +199,7 @@ test("the settings site serves its own page under its own policy, and neither si
   expect(fetched.settings.status).toBe(200);
   expect(fetched.settings.policy).toBe(POLICY);
   expect(fetched.settings.text).toContain("<h1>Settings</h1>");
-  expect(fetched.board.text).toContain('class="bar"');
+  expect(fetched.board.text).toContain('x-bar');
   expect(fetched.board.policy).not.toContain("lobby-app://settings");
   expect(fetched.tokens.status).toBe(200);
   expect(fetched.tokens.policy).toBe(POLICY);

@@ -36,7 +36,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0017](0017-rust-relay-and-a-main-relay-run-by-the-project.md) | The relay is written in Rust, and the project runs a main relay | Accepted, amended by 0027 |
 | [0018](0018-lobby-stays-as-light-as-its-shell-allows.md) | Lobby stays as light as its shell allows | Accepted, amended by 0020 |
 | [0019](0019-the-home-screen-is-a-board-and-the-glance-is-a-microapp.md) | The home screen is a board of widgets, and the session glance is a microapp | Accepted |
-| [0020](0020-the-limits-bind-the-core-and-the-core-ships-no-package.md) | The limits bind the core, and the core ships no runtime package | Accepted |
+| [0020](0020-the-limits-bind-the-core-and-the-core-ships-no-package.md) | The limits bind the core, and the core ships no runtime package | Accepted, amended by 0028 |
 | [0021](0021-board-actions-are-commands-and-the-lobby-connector-ships-in-stage-2.md) | Every board action is a command, and the Lobby connector ships in stage 2 | Accepted (experiment 8 decides how far it reaches) |
 | [0022](0022-a-microapps-acting-tasks-start-on-the-grant-given-at-import.md) | A microapp's acting tasks start on the grant given at import | Accepted |
 | [0023](0023-how-a-microapp-is-imported-and-where-it-lives.md) | How a microapp is imported, and where it lives | Accepted |
@@ -44,6 +44,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0025](0025-agent-tasks-a-microapp-starts.md) | Agent tasks a microapp starts | Accepted |
 | [0026](0026-how-a-shared-session-is-carried.md) | How a shared session is carried | Accepted |
 | [0027](0027-the-relay-its-limits-and-its-tls.md) | The relay: its limits, its crates and its TLS | Accepted |
+| [0028](0028-lobbys-window-is-built-like-the-ides.md) | Lobby's window is built like the IDE's | Accepted |
 
 ## Template
 

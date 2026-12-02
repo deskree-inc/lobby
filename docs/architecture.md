@@ -353,6 +353,7 @@ Stage 3's files and folders in Lobby's own folder are written through a temp fil
 | Part | Built with | Decided in |
 |---|---|---|
 | The app | Electron and TypeScript, with no runtime package and no framework. macOS only in v1 | 0010, 0020 |
+| The window | The IDE's window type, through one small add-on of Lobby's own, so macOS draws the corners and places the traffic lights. Lobby opens without it | 0028 |
 | Microapps and the toolkit | Ordinary web pages and JavaScript | 0001 |
 | Tools | The WebMCP way of declaring tools, with a call Lobby supplies itself | 0004 |
 | Reaching Claude Code | Starting the installed, unmodified program | 0003 |

@@ -9,8 +9,6 @@ import type { CommandName, Result, Surfaces, Where } from "../commands";
 import { siteOf, type MicroappRegistry } from "../microapps/registry";
 import { FULL_PAGE_HEADER, fullPageMark, SCHEME } from "./scheme";
 
-export const SURFACE_HEADER_HEIGHT = 44;                   // the strip the board page keeps for the header
-
 export interface SurfaceHost extends Surfaces {
   microappOf(frame: WebFrameMain | null): string | undefined;   // a full page's main frame, by its recorded token
   current(): { id: string; name: string } | null;               // the one open inside

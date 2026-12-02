@@ -617,14 +617,14 @@ Split out of Task 26 on 2026-12-02: everything about a microapp's full page that
 - Produces: `SurfaceHost`, `createSurfaces`, and `onSurface` and `surfaceMenu` on `window.lobbyBoard`, exactly as Task 26 writes them, and:
 
 ```ts
-export const SURFACE_HEADER_HEIGHT: number;   // the strip the board page keeps for the header; 44 until the mockup says otherwise
+// The strip an open page sits below is the board's bar: its height, from where macOS put the traffic lights, is passed in as headerHeight (Task 11, ADR 0026).
 ```
 
-Everything Task 26 says about a full page holds here: a `WebContentsView` with the preload of Task 24, `sandbox: true`, context isolation and no Node; inside, it covers the board below `SURFACE_HEADER_HEIGHT`; outside, the same view is moved, not reloaded, into a window of its own whose macOS title is the microapp's name; one inside at a time, any number outside; a closed page is destroyed; the library answers a full page only when its main frame's recorded token matches; and every response a full page loads from its microapp's site carries `sandbox allow-scripts`. `popUpMenu` shows a macOS menu with "Open in its own window" and "Close", and Lobby's application menu offers "Bring back into Lobby" while a microapp is outside. `index.ts` passes the real surfaces to `createCommands` in place of the refusing one.
+Everything Task 26 says about a full page holds here: a `WebContentsView` with the preload of Task 24, `sandbox: true`, context isolation and no Node; inside, it covers the board below the board's bar; outside, the same view is moved, not reloaded, into a window of its own whose macOS title is the microapp's name; one inside at a time, any number outside; a closed page is destroyed; the library answers a full page only when its main frame's recorded token matches; and every response a full page loads from its microapp's site carries `sandbox allow-scripts`. `popUpMenu` shows a macOS menu with "Open in its own window" and "Close", and Lobby's application menu offers "Bring back into Lobby" while a microapp is outside. `index.ts` passes the real surfaces to `createCommands` in place of the refusing one.
 
 - [ ] **Step 1: Write the fixture** `keeps-state`: a page with a text field and a counter that a button raises.
 - [ ] **Step 2: Write the failing tests.** In `surfaces.spec.ts`, with every open, move and close done by `window.lobbyBoard.run` from the board page:
-  - `open_microapp opens the page inside Lobby below a strip of SURFACE_HEADER_HEIGHT, and list_microapps says open inside`.
+  - `open_microapp opens the page inside Lobby below the board's bar, and list_microapps says open inside`.
   - `close_microapp destroys it: its process is gone, and the board is as it was`.
   - `opening a second microapp inside closes the first`.
   - `open_microapp with where outside, on a page that is inside, moves it out with its typed text and its counter kept, and where inside moves it back with both kept`.
