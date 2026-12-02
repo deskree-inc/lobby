@@ -20,15 +20,17 @@ import { createSurfaces, SURFACE_HEADER_HEIGHT, type SurfaceHost } from "./host/
 import { commandDialog, createDirectCommands, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { frameToolRunner } from "./host/tool-runner";
 import { processIds, usageByMicroapp } from "./host/usage";
+import { launcher } from "./launcher";
 import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
 import { loadAgentGate } from "./microapps/agent-gate";
+import { createDrafts } from "./microapps/drafts";
 import { loadFolderGrants } from "./microapps/folders";
 import { fetchFromGit, systemGit } from "./microapps/git";
 import { loadGrants, type Grants } from "./microapps/grants";
 import { createImporter, type Importer } from "./microapps/importer";
 import { loadInstalled, reloadBoardOnChange } from "./microapps/installed";
 import { siteOf, type MicroappRegistry } from "./microapps/registry";
-import { forgetOnRemove } from "./microapps/settings";
+import { createMicroappSettings, forgetOnRemove } from "./microapps/settings";
 import { stateStore } from "./microapps/state";
 import { createToolRegistry, type ToolRegistry, type ToolRunner } from "./microapps/tools";
 import { recordOpen } from "./opens";
@@ -125,6 +127,15 @@ function microappsDir(): string {
 
 function designDir(): string {
   return app.isPackaged ? join(process.resourcesPath, "design") : join(__dirname, "../../../../design");
+}
+
+// The template and the guide a new draft is made from (Task 62).
+function templateDir(): string {
+  return app.isPackaged ? join(process.resourcesPath, "templates", "microapp") : join(__dirname, "../../../../templates/microapp");
+}
+
+function guideFile(): string {
+  return app.isPackaged ? join(process.resourcesPath, "docs", "microapps", "guide.md") : join(__dirname, "../../../../docs/microapps/guide.md");
 }
 
 function today(): string {
@@ -422,6 +433,17 @@ async function start(): Promise<void> {
   forgetOnRemove(imports, { tasks: agent, commands: directCommands, folders,
     storage: { clear: (id) => clearPageStorage(session.defaultSession, id) } });
 
+  // What the settings view reaches for microapps, drafts and the lobby command (Task 63). Drafts sit in a folder only
+  // the person's account can open, whatever mode it had before. The launcher runs the repository's command-line build
+  // until the app is packaged (decision 18), and is given the home folder and PATH from here only.
+  const microappSettings = createMicroappSettings({ dir: userData, installed: registry, grants, gate, importer: imports,
+    commands: directCommands, folders });
+  const draftsDir = join(userData, "drafts");
+  await mkdir(draftsDir, { recursive: true, mode: 0o700 });
+  await chmod(draftsDir, 0o700);
+  const drafts = createDrafts({ dir: userData, tasks, importer: imports, templateDir: templateDir(), guideFile: guideFile() });
+  const lobbyCommand = launcher({ home: homedir(), pathVar: process.env.PATH ?? "", target: join(__dirname, "../cli/lobby.mjs") });
+
   const identity = createFrameIdentity(registry);
   // The pages loaded unseen for tool calls (decision 12), one set for the app, whatever window is open.
   const background = createBackgroundPages({ registry, preload: join(__dirname, "../preload/lobby.js"), registerTimeoutMs: TOOL_REGISTER_TIMEOUT_MS });
@@ -538,8 +560,14 @@ async function start(): Promise<void> {
     // Answered on every path: a request left unanswered would hang, and one the guard failed on is cancelled.
     void cancels(details).then((cancel) => callback({ cancel }), () => callback({ cancel: true }));
   });
-  const settingsFor = (window: BrowserWindow) =>
-    createSettingsView({ window, sessions, registry, grants, dir: userData, today });
+  const settingsFor = (window: BrowserWindow) => createSettingsView({
+    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today,
+    // The system's folder dialog, opened here: the page never names a folder it was not given by the person.
+    chooseFolder: async () => {
+      const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });
+      return canceled ? null : filePaths[0] ?? null;
+    },
+  });
   createWindow(identity, registry, commands, settingsFor, tools, grants);
   // Decision 22: the board loads again when a microapp is installed or removed, so its policy lists the sites of now.
   reloadBoardOnChange(registry, { reload: reloadBoard });

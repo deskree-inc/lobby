@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BrowserWindow, IpcMainInvokeEvent, WebFrameMain } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Grants } from "../microapps/grants";
-import type { MicroappRegistry } from "../microapps/registry";
+import type { Launcher } from "../launcher";
+import type { Drafts } from "../microapps/drafts";
+import type { MicroappSettings } from "../microapps/settings";
 import type { SessionsService } from "../sessions";
 
 type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
@@ -68,9 +69,25 @@ function standIns() {
     taskModel: vi.fn(() => "sonnet"),
     setTaskModel: vi.fn(async () => {}),
   };
-  const grants = { has: vi.fn(() => true), set: vi.fn(async () => {}), onChange: vi.fn(() => () => {}) };
-  const registry = { list: vi.fn(() => []), get: vi.fn(() => undefined) };
-  return { sessions, grants, registry };
+  const unsubscribeMicroapps = vi.fn();
+  const microapps = {
+    list: vi.fn(() => []),
+    setPermission: vi.fn(async () => ({ ok: true })),
+    setCap: vi.fn(async () => ({ ok: true })),
+    chooseFolder: vi.fn(async () => ({ ok: true })),
+    forgetAlwaysRun: vi.fn(async () => {}),
+    stageFolder: vi.fn(async () => ({})),
+    stageGit: vi.fn(async () => ({})),
+    approve: vi.fn(async () => ({ ok: true, id: "notes" })),
+    discard: vi.fn(async () => {}),
+    checkForUpdate: vi.fn(async () => ({})),
+    remove: vi.fn(async () => ({ ok: true })),
+    onChange: vi.fn((_cb: () => void) => unsubscribeMicroapps),
+  };
+  const drafts = { start: vi.fn(async () => ({ ok: true, draft: "1", sessionId: "s" })), stage: vi.fn(async () => ({})) };
+  const launcher = { status: vi.fn(async () => ({})), install: vi.fn(async () => ({})), remove: vi.fn(async () => ({})) };
+  const chooseFolder = vi.fn(async (): Promise<string | null> => "/made-up/chosen");
+  return { sessions, microapps, unsubscribeMicroapps, drafts, launcher, chooseFolder };
 }
 
 function make() {
@@ -79,8 +96,10 @@ function make() {
   const host = createSettingsView({
     window: window as unknown as BrowserWindow,
     sessions: s.sessions as unknown as SessionsService,
-    registry: s.registry as unknown as MicroappRegistry,
-    grants: s.grants as unknown as Grants,
+    microapps: s.microapps as unknown as MicroappSettings,
+    drafts: s.drafts as unknown as Pick<Drafts, "start" | "stage">,
+    launcher: s.launcher as unknown as Launcher,
+    chooseFolder: s.chooseFolder,
     dir: "/nonexistent",
     today: () => "2026-12-01",
   });
@@ -103,10 +122,11 @@ beforeEach(() => {
 
 describe("settings view", () => {
   it("every settings channel is registered for the settings caller only", async () => {
-    const { host, sessions, grants, registry } = make();
-    // Open, so a settings frame exists while the others call; opening adds its one listener, cleared here.
+    const { host, sessions, microapps, drafts, launcher, chooseFolder } = make();
+    // Open, so a settings frame exists while the others call; opening adds its two listeners, cleared here.
     host.open();
     sessions.onChange.mockClear();
+    microapps.onChange.mockClear();
     const channels = [...handlers.keys()];
     expect(channels.length).toBeGreaterThan(0);
 
@@ -116,14 +136,25 @@ describe("settings view", () => {
       }
     }
     const used = [sessions.state, sessions.onChange, sessions.harnessPlan, sessions.harnessConnect, sessions.harnessDisconnect,
-      sessions.taskModel, sessions.setTaskModel, grants.has, grants.set, registry.list, registry.get];
+      sessions.taskModel, sessions.setTaskModel, ...Object.values(microapps), ...Object.values(drafts), ...Object.values(launcher),
+      chooseFolder];
     for (const fn of used) expect(fn).not.toHaveBeenCalled();
 
-    // Every channel the preload invokes is among those registered here.
+    // Every channel the preload invokes is among those registered here, and the new ones are all there.
     const preload = readFileSync(join(__dirname, "../../preload/settings.ts"), "utf8");
     const invoked = [...preload.matchAll(/ipcRenderer\.invoke\("([^"]+)"/g)].map((m) => m[1]);
     expect(invoked.length).toBeGreaterThan(0);
     for (const channel of invoked) expect(channels).toContain(channel);
+    for (const channel of ["settings:microapps", "settings:set-permission", "settings:set-cap", "settings:choose-folder-for",
+      "settings:forget-always-run", "settings:choose-folder-to-import", "settings:import-dropped-folder", "settings:import-git",
+      "settings:approve-import", "settings:discard-import", "settings:check-for-update", "settings:remove-microapp",
+      "settings:start-draft", "settings:stage-draft", "settings:launcher-status", "settings:install-launcher",
+      "settings:remove-launcher"]) {
+      expect(invoked).toContain(channel);
+      expect(channels).toContain(channel);
+    }
+    // The push is never a registered channel.
+    expect(channels).not.toContain("settings:microapps-changed");
 
     // The push is sent, never registered.
     expect(electron.ipcMain.on).not.toHaveBeenCalled();
@@ -165,6 +196,29 @@ describe("settings view", () => {
     expect(window.contentView.removeChildView).toHaveBeenCalledWith(view);
     await expect(call("harness:status", main)).rejects.toThrow();
     expect(sessions.state).not.toHaveBeenCalled();
+  });
+
+  it("a microapps change is sent to the settings frame only while it is open", () => {
+    const { host, microapps, unsubscribeMicroapps } = make();
+    expect(microapps.onChange).not.toHaveBeenCalled();
+    host.open();
+    expect(microapps.onChange).toHaveBeenCalledTimes(1);
+    const main = views[0]!.webContents.mainFrame;
+    const changed = microapps.onChange.mock.calls[0]![0];
+    changed();
+    expect(main.send).toHaveBeenCalledTimes(1);
+    expect(main.send).toHaveBeenCalledWith("settings:microapps-changed");
+
+    // A frame that is no longer the recorded one is sent nothing.
+    main.frameToken = "token-2";
+    changed();
+    expect(main.send).toHaveBeenCalledTimes(1);
+    main.frameToken = "token-1";
+
+    expect(unsubscribeMicroapps).not.toHaveBeenCalled();
+    host.close();
+    expect(unsubscribeMicroapps).toHaveBeenCalledTimes(1);
+    expect(microapps.onChange).toHaveBeenCalledTimes(1);
   });
 
   it("nothing is created until open", () => {

@@ -287,6 +287,31 @@ describe("drafts", () => {
     }
   }, 30_000);
 
+  it("a draft number is not reused after a discard", async () => {
+    expect((await drafts.newFolder()).draft).toBe("1");
+    expect((await drafts.newFolder()).draft).toBe("2");
+    await drafts.discard("2");
+    expect(await entries(join(dir, "drafts"))).toEqual(["1"]);
+    expect((await drafts.newFolder()).draft).toBe("3");
+  });
+
+  it("the session is closed after its turn ends", async () => {
+    const { sessionId } = await finished();
+    expect(outcomes).toEqual(["completed"]);
+    await expect(real.prompt(sessionId, "x")).rejects.toThrow(NO_SESSION);
+  }, 30_000);
+
+  it("newFolder's errors are Lobby's words, with no path and no error code", async () => {
+    const missing = join(outside, "no-template");
+    const broken = createDrafts({ dir, tasks, importer, templateDir: missing, guideFile: GUIDE });
+    const error = await broken.newFolder().then(() => undefined, (e: Error) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error!.message).not.toBe("");
+    for (const text of [dir, outside, missing, "ENOENT"]) expect(error!.message).not.toContain(text);
+    // The half-made folder is gone.
+    expect(await entries(join(dir, "drafts"))).toEqual([]);
+  });
+
   it("a name that is not a draft folder reaches no path outside drafts", async () => {
     const real1 = await drafts.newFolder();
     const keep = join(dir, "keep");
