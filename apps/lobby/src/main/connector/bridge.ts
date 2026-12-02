@@ -1,0 +1,246 @@
+// The bridge: a bash script Lobby writes into its own folder, which the harness starts as its `lobby` MCP server
+// on standard input and output, one JSON object per line. It answers the opening exchange itself, so a session
+// that starts while Lobby is closed stays connected, and it passes each tools/call to Lobby at the address in
+// the 0600 file beside it, read at the moment of the call. The script holds the tool list and no secret.
+import { readFile, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
+import type { McpTool } from "../mcp/server";
+import { writePrivate } from "../private-file";
+
+export const BRIDGE_FILE = "lobby-bridge.sh";
+export const BRIDGE_ADDRESS_FILE = "connector-address";
+export const BRIDGE_DOWN = "Lobby is not running or not reachable";
+
+// The protocol version answered when the client asks for one that is missing or not a plain token. The same as
+// PROTOCOL_VERSION in mcp/server.ts.
+const DEFAULT_PROTOCOL = "2025-11-25";
+
+// Reads one JSON-RPC line on standard input and prints "<id>TAB<method>TAB<protocolVersion>", or nothing when
+// the line is not one JSON object. It checks the whole line and takes id and method from the top-level keys
+// only, and protocolVersion from the top-level params object only. The id is printed only when it is a JSON
+// string or number, exactly as written; the method is printed with an "s:" in front only when it is a string.
+// Every character is read through the array split() makes, once, so a long line costs one pass.
+const SCANNER = String.raw`
+BEGIN {
+  CTRL = ""
+  for (k = 1; k < 32; k++) CTRL = CTRL sprintf("%c", k)
+  HEX = "0123456789abcdefABCDEF"
+  DIGITS = "0123456789"
+}
+function digit(x) { return x != "" && index(DIGITS, x) > 0 }
+function skip() { while (p <= n && (c[p] == " " || c[p] == "\t" || c[p] == "\r")) p++ }
+function word(at, len, w,   k) {
+  if (len != length(w)) return 0
+  for (k = 1; k <= len; k++) if (c[at + k - 1] != substr(w, k, 1)) return 0
+  return 1
+}
+function str(   q, k) {
+  p++
+  while (p <= n) {
+    q = c[p]
+    if (q == "\"") { p++; return }
+    if (q == "\\") {
+      p++
+      q = c[p]
+      if (q == "u") {
+        for (k = 1; k <= 4; k++) if (c[p + k] == "" || index(HEX, c[p + k]) == 0) { bad = 1; return }
+        p += 5
+        continue
+      }
+      if (q == "" || index("\"\\/bfnrt", q) == 0) { bad = 1; return }
+      p++
+      continue
+    }
+    if (index(CTRL, q) > 0) { bad = 1; return }
+    p++
+  }
+  bad = 1
+}
+function num() {
+  if (c[p] == "-") p++
+  if (c[p] == "0") p++
+  else if (digit(c[p])) { while (digit(c[p])) p++ }
+  else { bad = 1; return }
+  if (c[p] == ".") {
+    p++
+    if (!digit(c[p])) { bad = 1; return }
+    while (digit(c[p])) p++
+  }
+  if (c[p] == "e" || c[p] == "E") {
+    p++
+    if (c[p] == "+" || c[p] == "-") p++
+    if (!digit(c[p])) { bad = 1; return }
+    while (digit(c[p])) p++
+  }
+}
+function lit(w) {
+  if (!word(p, length(w), w)) { bad = 1; return }
+  p += length(w)
+}
+function value(depth, inparams) {
+  skip()
+  if (p > n || depth > 256) { bad = 1; return }
+  if (c[p] == "{") obj(depth + 1, inparams)
+  else if (c[p] == "[") arr(depth + 1)
+  else if (c[p] == "\"") str()
+  else if (c[p] == "-" || digit(c[p])) num()
+  else if (c[p] == "t") lit("true")
+  else if (c[p] == "f") lit("false")
+  else if (c[p] == "n") lit("null")
+  else bad = 1
+}
+function arr(depth) {
+  p++
+  skip()
+  if (c[p] == "]") { p++; return }
+  while (!bad) {
+    value(depth, 0)
+    if (bad) return
+    skip()
+    if (c[p] == ",") { p++; continue }
+    if (c[p] == "]") { p++; return }
+    bad = 1
+  }
+}
+function obj(depth, inparams,   ks, kl, vs) {
+  p++
+  skip()
+  if (c[p] == "}") { p++; return }
+  while (!bad) {
+    skip()
+    if (c[p] != "\"") { bad = 1; return }
+    ks = p + 1
+    str()
+    if (bad) return
+    kl = p - 1 - ks
+    skip()
+    if (c[p] != ":") { bad = 1; return }
+    p++
+    skip()
+    vs = p
+    value(depth, depth == 1 && word(ks, kl, "params"))
+    if (bad) return
+    if (depth == 1 && word(ks, kl, "id")) { IDS = vs; IDE = p; IDK = c[vs] }
+    if (depth == 1 && word(ks, kl, "method")) { MS = vs; ME = p; MK = c[vs] }
+    if (depth == 2 && inparams && word(ks, kl, "protocolVersion")) { PS = vs; PE = p; PK = c[vs] }
+    skip()
+    if (c[p] == ",") { p++; continue }
+    if (c[p] == "}") { p++; return }
+    bad = 1
+  }
+}
+{
+  n = split($0, c, "")
+  p = 1
+  bad = 0
+  skip()
+  if (c[p] != "{") exit
+  value(0, 0)
+  skip()
+  if (bad || p <= n) exit
+  if (IDK == "\"" || IDK == "-" || digit(IDK)) id = substr($0, IDS, IDE - IDS)
+  else exit
+  method = MK == "\"" ? "s:" substr($0, MS + 1, ME - MS - 2) : ""
+  pv = PK == "\"" ? substr($0, PS + 1, PE - PS - 2) : ""
+  printf "%s\t%s\t%s", id, method, pv
+}
+`;
+
+// The tool list goes inside single quotes, so every apostrophe is written as its JSON escape.
+function quotedTools(tools: McpTool[]): string {
+  const json = JSON.stringify({ tools }).replaceAll("'", "\\u0027");
+  if (json.includes("'")) throw new Error("The bridge's tool list could not be quoted.");
+  return `'${json}'`;
+}
+
+export function bridgeScript(tools: McpTool[]): string {
+  if (SCANNER.includes("'")) throw new Error("The bridge's scanner could not be quoted.");
+  return [
+    "#!/bin/bash",
+    "PATH=/usr/bin:/bin",
+    "# The Lobby bridge, written by Lobby. The harness starts it as the lobby MCP server, one JSON object per line.",
+    "# It answers initialize, ping and tools/list itself, and passes tools/call to Lobby at the address in the",
+    "# connector-address file beside it, read at each call. A line reaches awk and curl on their standard input",
+    "# only: nothing from a message is ever run or expanded. Bash 3.2, cat, awk and curl only.",
+    "set -u",
+    `TOOLS=${quotedTools(tools)}`,
+    `SCAN='${SCANNER}'`,
+    `DOWN='{"isError":true,"content":[{"type":"text","text":"${BRIDGE_DOWN}"}]}'`,
+    `DEFAULT_PROTOCOL='${DEFAULT_PROTOCOL}'`,
+    "TAB=$'\\t'",
+    `ADDRESS_FILE="\${0%/*}/${BRIDGE_ADDRESS_FILE}"`,
+    "",
+    "# One reply line: the id as the request wrote it, then the rest of the message.",
+    "reply() {",
+    "  printf '{\"jsonrpc\":\"2.0\",\"id\":%s,%s}\\n' \"$1\" \"$2\"",
+    "}",
+    "",
+    "# Sends the line to Lobby. The address reaches curl through a -K file descriptor, never a command line.",
+    "relay() {",
+    "  local address='' out='' status=1",
+    "  if [ -r \"$ADDRESS_FILE\" ]; then address=$(cat \"$ADDRESS_FILE\"); fi",
+    "  if [ -n \"$address\" ]; then",
+    "    out=$(printf '%s' \"$line\" | /usr/bin/curl -q -sS --fail --noproxy '*' --connect-timeout 2 --max-time 120 \\",
+    "      -K <(printf 'url = \"%s\"\\n' \"$address\") \\",
+    "      -H 'Content-Type: application/json' -H 'Accept: application/json' --data-binary @-)",
+    "    status=$?",
+    "  fi",
+    "  case \"$out\" in",
+    "    *$'\\n'*) status=1 ;;",
+    "    '{'*) ;;",
+    "    *) status=1 ;;",
+    "  esac",
+    "  if [ \"$status\" -eq 0 ]; then",
+    "    printf '%s\\n' \"$out\"",
+    "  else",
+    "    reply \"$1\" \"\\\"result\\\":$DOWN\"",
+    "  fi",
+    "}",
+    "",
+    "while IFS= read -r line || [ -n \"$line\" ]; do",
+    "  [ -z \"$line\" ] && continue",
+    "  parsed=$(printf '%s' \"$line\" | awk \"$SCAN\")",
+    "  [ -z \"$parsed\" ] && continue",
+    "  id=${parsed%%\"$TAB\"*}",
+    "  rest=${parsed#*\"$TAB\"}",
+    "  method=${rest%%\"$TAB\"*}",
+    "  asked=${rest#*\"$TAB\"}",
+    "  case \"$method\" in",
+    "    s:initialize)",
+    "      if ! [[ $asked =~ ^[0-9A-Za-z._-]+$ ]]; then asked=$DEFAULT_PROTOCOL; fi",
+    "      reply \"$id\" \"\\\"result\\\":{\\\"protocolVersion\\\":\\\"$asked\\\",\\\"capabilities\\\":{\\\"tools\\\":{}},\\\"serverInfo\\\":{\\\"name\\\":\\\"lobby\\\",\\\"version\\\":\\\"0.0.0\\\"}}\"",
+    "      ;;",
+    "    s:ping) reply \"$id\" '\"result\":{}' ;;",
+    "    s:tools/list) reply \"$id\" \"\\\"result\\\":$TOOLS\" ;;",
+    "    s:tools/call) relay \"$id\" ;;",
+    "    *) reply \"$id\" '\"error\":{\"code\":-32601,\"message\":\"Method not found\"}' ;;",
+    "  esac",
+    "done",
+    "exit 0",
+    "",
+  ].join("\n");
+}
+
+// The script's path. It is written through a 0700 temp file and a rename, so it is never on disk without its
+// execute bit, and it is left alone when it already holds exactly this text with that mode.
+export async function writeBridge(supportDir: string, tools: McpTool[]): Promise<string> {
+  const path = join(supportDir, BRIDGE_FILE);
+  const text = bridgeScript(tools);
+  let current: { text: string; mode: number } | undefined;
+  try {
+    current = { text: await readFile(path, "utf8"), mode: (await stat(path)).mode & 0o777 };
+  } catch {
+    current = undefined;
+  }
+  if (current?.text !== text || current.mode !== 0o700) await writePrivate(supportDir, BRIDGE_FILE, text, 0o700);
+  return path;
+}
+
+// The connector's address, one line, mode 0600. null removes the file; a missing file is not an error.
+export async function writeBridgeAddress(supportDir: string, url: string | null): Promise<void> {
+  if (url === null) {
+    await rm(join(supportDir, BRIDGE_ADDRESS_FILE), { force: true });
+    return;
+  }
+  await writePrivate(supportDir, BRIDGE_ADDRESS_FILE, `${url}\n`);
+}

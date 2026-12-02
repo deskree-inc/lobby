@@ -1,4 +1,7 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { request, type IncomingMessage } from "node:http";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startMcpServer, type McpServer, type McpServerOptions, type McpTool, type McpToolResult } from "./server";
 
@@ -207,5 +210,175 @@ describe("startMcpServer", () => {
     expect(dataOf(raw)).toEqual([{ jsonrpc: "2.0", id: 5, error: { code: -32000, message: "The server closed." } }]);
     await server.close();
     expect(server.stopped()).toBe(true);
+  });
+});
+
+describe("startMcpServer, the one-shot path", () => {
+  const CALL = (id: unknown = 9, name = "echo") => JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: { text: "hi" } } });
+  const oneShot = (scope: string) => scope === "scope-a";
+
+  it("a tools/call with no session id on a one-shot scope gets one JSON reply and makes no session", async () => {
+    const call = vi.fn(async (_scope: string, _name: string, args: Record<string, unknown>): Promise<McpToolResult> => ({ content: [{ type: "text", text: String(args.text) }] }));
+    const server = await start({ oneShot, call });
+    for (const id of [9, "nine"]) {
+      const res = await send(server, { headers: { accept: "application/json" }, body: CALL(id) });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["content-type"]).toBe("application/json");
+      expect(res.headers["mcp-session-id"]).toBeUndefined();
+      expect(JSON.parse(await text(res))).toEqual({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "hi" }] } });
+    }
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(call).toHaveBeenCalledWith("scope-a", "echo", { text: "hi" });
+    // No session was made: a request that needs one is still refused, and a thrown call is FAILED.
+    const list = await send(server, { body: rpc("tools/list") });
+    expect(list.statusCode).toBe(400);
+    expect(JSON.parse(await text(list)).error.message).toBe("Bad Request: Mcp-Session-Id header is required");
+    const failing = await start({ oneShot, call: async () => { throw new Error("secret detail"); } });
+    const res = await send(failing, { body: CALL(1) });
+    const raw = await text(res);
+    expect(raw).not.toContain("secret detail");
+    expect(JSON.parse(raw)).toEqual({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "The tool failed." }], isError: true } });
+  });
+
+  it("the same request on a scope without oneShot is refused as before", async () => {
+    const call = vi.fn(async (): Promise<McpToolResult> => ({ content: [{ type: "text", text: "ran" }] }));
+    const refused = async (server: McpServer, path: string, body: string) => {
+      const res = await send(server, { path, body });
+      expect(res.statusCode).toBe(400);
+      expect(JSON.parse(await text(res))).toEqual({ jsonrpc: "2.0", error: { code: -32000, message: "Bad Request: Mcp-Session-Id header is required" }, id: null });
+    };
+    const without = await start({ call });
+    await refused(without, "/mcp/a", CALL());
+    const withOneShot = await start({ oneShot, call });
+    await refused(withOneShot, "/mcp/b", CALL());
+    // On the one-shot scope itself, a call with no id, or an id that is null or of another type, is refused too.
+    await refused(withOneShot, "/mcp/a", JSON.stringify({ jsonrpc: "2.0", method: "tools/call", params: { name: "echo", arguments: {} } }));
+    for (const id of [null, true, {}, [1]]) await refused(withOneShot, "/mcp/a", CALL(id));
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("a one-shot call with a wrong secret, an Origin header or a foreign Host gets no tool", async () => {
+    const call = vi.fn(async (): Promise<McpToolResult> => ({ content: [{ type: "text", text: "ran" }] }));
+    const server = await start({ oneShot: () => true, call });
+    const cases: [Sent, number][] = [
+      [{ path: "/mcp/zzz" }, 404],
+      [{ path: "/mcp" }, 404],
+      [{ headers: { origin: "http://example.test" } }, 403],
+      [{ headers: { origin: "null" } }, 403],
+      [{ headers: { host: `localhost:${server.port}` } }, 403],
+      [{ headers: { host: "127.0.0.1" } }, 403],
+      [{ headers: { "mcp-session-id": "00000000-0000-4000-8000-000000000001" } }, 404],
+      [{ method: "PUT" }, 405],
+      [{ body: Buffer.alloc(1_048_577, "x") }, 413],
+    ];
+    for (const [sent, status] of cases) {
+      const res = await send(server, { body: CALL(), ...sent });
+      res.resume();
+      expect(res.statusCode, JSON.stringify(sent.headers ?? sent.path ?? sent.method)).toBe(status);
+    }
+    const notJson = await send(server, { body: "{not json" });
+    await text(notJson);
+    expect(notJson.statusCode).toBe(400);
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("a one-shot call that ends after close or after the client left writes nothing and throws nothing", async () => {
+    let finish!: () => void;
+    const settled = new Promise<void>((resolve) => { finish = resolve; });
+    const releases: (() => void)[] = [];
+    const server = await start({
+      oneShot: () => true,
+      call: () => new Promise((resolve) => {
+        releases.push(() => resolve({ content: [{ type: "text", text: "late" }] }));
+        if (releases.length === 2) finish();
+      }),
+    });
+    const left = new Promise<void>((resolve, reject) => {
+      const req = request({
+        host: "127.0.0.1", port: server.port, method: "POST", path: "/mcp/a", setHost: false,
+        headers: { host: `127.0.0.1:${server.port}`, "content-type": "application/json" },
+      });
+      req.on("error", () => resolve());
+      req.on("response", () => reject(new Error("answered")));
+      req.end(CALL(1));
+      setTimeout(() => { req.destroy(); resolve(); }, 200);
+    });
+    const cut = send(server, { body: CALL(2) }).then(() => "answered", () => "cut");
+    await settled;
+    await left;
+    await server.close();
+    expect(await cut).toBe("cut");
+    for (const release of releases) release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(server.stopped()).toBe(true);
+  });
+
+  it("the recorded exchange replays unchanged", async () => {
+    // What the real `claude` program and the merged endpoint said to each other, one request per file, scrubbed.
+    const exchange = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/claude-code/mcp-exchange");
+    type Recorded = {
+      method: string; path: string;
+      headers: Record<"accept" | "content-type" | "mcp-method" | "mcp-protocol-version", string | null> & { "mcp-session-id": boolean };
+      body: unknown;
+      reply: { status: number; contentType: string | null; body: string; open: boolean };
+    };
+    const recorded: Recorded[] = readdirSync(exchange).filter((f) => /^\d+\.json$/.test(f)).sort()
+      .map((f) => JSON.parse(readFileSync(join(exchange, f), "utf8")));
+    // As in mcp-endpoint.replay.test.ts: the JSON-RPC messages a reply carries, with ids and session ids set aside.
+    const messages = (contentType: string | null, body: string): unknown[] => {
+      if (body === "") return [];
+      const texts = contentType === "text/event-stream"
+        ? body.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim())
+        : [body];
+      return texts.map((t) => {
+        const { id: _id, ...rest } = JSON.parse(t) as Record<string, unknown>;
+        return JSON.parse(JSON.stringify(rest).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<session>"));
+      });
+    };
+    const replyOf = (method: string) => {
+      const r = recorded.find((x) => (x.body as { method?: string } | null)?.method === method)!;
+      return messages(r.reply.contentType, r.reply.body)[0] as { result: Record<string, unknown> };
+    };
+    const serverInfo = replyOf("initialize").result.serverInfo as { name: string; version: string };
+    const tools = replyOf("tools/list").result.tools as McpTool[];
+    const callResult = replyOf("tools/call").result as unknown as McpToolResult;
+
+    const server = await start({
+      name: serverInfo.name, version: serverInfo.version, oneShot: () => true,
+      authorize: (path) => (path === "/mcp/replay" ? "replay" : undefined),
+      tools: () => tools,
+      call: async () => callResult,
+    });
+    const open: IncomingMessage[] = [];
+    let sessionId: string | undefined;
+    try {
+      for (const r of recorded) {
+        const headers: Record<string, string> = {};
+        for (const name of ["accept", "content-type", "mcp-method", "mcp-protocol-version"] as const) {
+          const value = r.headers[name];
+          if (value !== null) headers[name] = value;
+        }
+        if (r.headers["mcp-session-id"]) headers["mcp-session-id"] = sessionId ?? "";
+        const res = await new Promise<IncomingMessage>((resolve, reject) => {
+          const req = request({
+            host: "127.0.0.1", port: server.port, method: r.method, path: r.path.replace("<token>", "replay"), setHost: false,
+            headers: { host: `127.0.0.1:${server.port}`, ...headers },
+          }, resolve);
+          req.on("error", reject);
+          req.end(r.body === null ? undefined : JSON.stringify(r.body));
+        });
+        expect(res.statusCode, `${r.method} ${JSON.stringify(r.body)}`).toBe(r.reply.status);
+        expect(res.headers["content-type"] ?? null).toBe(r.reply.contentType);
+        const sid = res.headers["mcp-session-id"];
+        if (typeof sid === "string") sessionId ??= sid;
+        if (r.reply.open) {
+          open.push(res);
+          continue;
+        }
+        expect(messages(res.headers["content-type"] ?? null, await text(res))).toEqual(messages(r.reply.contentType, r.reply.body));
+      }
+    } finally {
+      for (const res of open) res.destroy();
+    }
   });
 });

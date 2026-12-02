@@ -31,6 +31,8 @@ async function listen(opts: { commands: Commands; port: number; token: string })
     name: "lobby", version: "0.0.0", port: opts.port, authorize,
     tools: () => connectorTools(),
     call: (_scope, name, args) => callConnectorTool(opts.commands, name, args),
+    // The bridge holds no session, so its tools/call is answered on the one-shot path.
+    oneShot: () => true,
   });
 
   return {

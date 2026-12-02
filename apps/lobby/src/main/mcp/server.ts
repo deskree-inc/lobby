@@ -10,6 +10,7 @@ export interface McpServerOptions {
   authorize(path: string): string | undefined;     // the caller's scope for this path, or undefined for a 404
   tools(scope: string): McpTool[];
   call(scope: string, name: string, args: Record<string, unknown>): Promise<McpToolResult>;
+  oneShot?(scope: string): boolean;   // true: a tools/call with no session id is answered at once, as one JSON reply, and makes no session
 }
 export interface McpServer { port: number; stopped(): boolean; close(): Promise<void> }
 
@@ -130,6 +131,19 @@ export async function startMcpServer(opts: McpServerOptions): Promise<McpServer>
       finish(res, { result, jsonrpc: "2.0", id });
       return;
     }
+    if (sid === undefined && method === "tools/call" && id !== null && opts.oneShot?.(scope)) {
+      // A caller that holds no session, such as the connector's bridge: one call, one JSON reply, nothing kept.
+      const { name, args } = toolCall(msg);
+      let result: McpToolResult;
+      try {
+        result = await opts.call(scope, name, args);
+      } catch {
+        result = FAILED;
+      }
+      // The connection may have been cut by close() or by the client while the call ran.
+      if (!res.writableEnded && !res.destroyed) json(res, 200, { result, jsonrpc: "2.0", id });
+      return;
+    }
     if (sid === undefined) {
       json(res, 400, { jsonrpc: "2.0", error: { code: -32000, message: "Bad Request: Mcp-Session-Id header is required" }, id: null });
       return;
@@ -145,10 +159,7 @@ export async function startMcpServer(opts: McpServerOptions): Promise<McpServer>
       return;
     }
     if (method === "tools/call") {
-      const params = (typeof msg.params === "object" && msg.params !== null ? msg.params : {}) as Record<string, unknown>;
-      const name = typeof params.name === "string" ? params.name : "";
-      const args = (typeof params.arguments === "object" && params.arguments !== null && !Array.isArray(params.arguments)
-        ? params.arguments : {}) as Record<string, unknown>;
+      const { name, args } = toolCall(msg);
       // Headers go out at once, and the stream keeps alive while the call waits.
       openStream(res, sid, id);
       let result: McpToolResult;
@@ -163,6 +174,15 @@ export async function startMcpServer(opts: McpServerOptions): Promise<McpServer>
     // Any other request, recorded only as a notification or not recorded at all, is a method not found.
     openStream(res, sid);
     finish(res, { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
+  }
+
+  // The tool's name and its arguments, as a tools/call gives them.
+  function toolCall(msg: Record<string, unknown>): { name: string; args: Record<string, unknown> } {
+    const params = (typeof msg.params === "object" && msg.params !== null ? msg.params : {}) as Record<string, unknown>;
+    const name = typeof params.name === "string" ? params.name : "";
+    const args = (typeof params.arguments === "object" && params.arguments !== null && !Array.isArray(params.arguments)
+      ? params.arguments : {}) as Record<string, unknown>;
+    return { name, args };
   }
 
   // Reads a body up to MAX_BODY. Past that, nothing more is kept, and the answer is 413 on a closing connection.
