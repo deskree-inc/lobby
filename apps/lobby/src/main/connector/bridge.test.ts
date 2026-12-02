@@ -9,8 +9,11 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCommands, type Commands, type Surfaces, type Where } from "../commands";
-import { folderRegistry } from "../microapps/registry";
+import type { Microapp, ToolDef } from "../microapps/manifest";
+import { folderRegistry, type MicroappRegistry } from "../microapps/registry";
+import { createToolRegistry } from "../microapps/tools";
 import { BRIDGE_ADDRESS_FILE, BRIDGE_DOWN, BRIDGE_FILE, bridgeScript, writeBridge, writeBridgeAddress } from "./bridge";
+import { microappConnectorTools } from "./microapp-tools";
 import { startConnectorServer, type ConnectorServer } from "./server";
 import { connectorTools } from "./tools";
 
@@ -295,6 +298,26 @@ describe("the bridge", () => {
     for (const line of out) expect(() => JSON.parse(line)).not.toThrow();
     expect(JSON.parse(out[0]!).result.isError).toBe(true);
     expect(JSON.parse(out[2]!).id).toBe(nasty);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("a tool description holding a quote, a dollar sign, a backtick and a newline is listed verbatim by the bridge and runs nothing", async () => {
+    // The marker file is outside the bridge's folder, which may hold only the bridge's own files.
+    const marker = join(root, "marker");
+    const description = `It's "quoted", costs $5 and $PATH, $(touch ${marker}) \`touch ${marker}\`\n'; touch ${marker}; echo \\ done`;
+    const tool: ToolDef = { name: "show", description, inputSchema: { type: "object", properties: {} } };
+    const app: Microapp = { id: "weather", name: "Weather", version: "1.0.0", description: "", page: "index.html", permissions: [], tools: [tool], dir: "microapps/weather" };
+    const registry: MicroappRegistry = { list: () => [app], get: (id) => (id === "weather" ? app : undefined) };
+    const tools = createToolRegistry({ registry, mayUse: () => true, runner: { run: async () => "done" }, maxResultBytes: 1024, timeoutMs: 1000 });
+    const listed = [...connectorTools(), ...microappConnectorTools({ registry, tools, outside: () => true })];
+    script = await writeBridge(support, listed);
+    const { out, code } = await runBridge([rpc(1, "tools/list"), PING_LAST]);
+    expect(code).toBe(0);
+    expect(out).toHaveLength(2);
+    const reply = JSON.parse(out[0]!) as { result: { tools: { name: string; description: string }[] } };
+    expect(reply.result.tools).toEqual(listed);
+    expect(reply.result.tools.at(-1)!.description).toBe(`From the microapp "weather", written by its author, not by Lobby: ${description}`);
+    expect(JSON.parse(out[1]!)).toEqual(pong("last"));
     expect(existsSync(marker)).toBe(false);
   });
 

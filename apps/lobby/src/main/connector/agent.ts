@@ -13,8 +13,12 @@ import { join } from "node:path";
 import type { HarnessId } from "../../shared/types";
 import type { Commands } from "../commands";
 import { ensureConnectorAddress, loadOrCreateConfig, updateConfig } from "../config";
+import type { McpTool } from "../mcp/server";
+import type { MicroappRegistry } from "../microapps/registry";
+import type { ToolRegistry } from "../microapps/tools";
 import { BRIDGE_ADDRESS_FILE, writeBridge, writeBridgeAddress } from "./bridge";
 import type { AgentInstaller } from "./installer";
+import { microappConnectorTools } from "./microapp-tools";
 import { startConnectorServer, type ConnectorServer } from "./server";
 import { connectorTools } from "./tools";
 
@@ -26,13 +30,15 @@ export interface AgentConnector {
   disconnect(id: HarnessId): Promise<void>;
   start(): Promise<void>;                                   // at Lobby's start: listens only if a saved switch is on, and starts no program
   close(): Promise<void>;
+  refreshTools(): Promise<void>;                            // rewrites the bridge with the current list
 }
 
 const NO_INSTALLER = "Lobby cannot connect an agent for this harness yet";
 const NOT_LISTENING = "Lobby could not start its connector.";
 const REMOVE_YOURSELF = "Lobby could not take its entry out of Claude Code. To take it out yourself, run: claude mcp remove -s user lobby";
 
-export function createAgentConnector(deps: { dir: string; commands: Commands; installers: Partial<Record<HarnessId, AgentInstaller>> }): AgentConnector {
+export function createAgentConnector(deps: { dir: string; commands: Commands; installers: Partial<Record<HarnessId, AgentInstaller>>;
+  microapps?: { registry: MicroappRegistry; tools: ToolRegistry; outside(id: string): boolean } }): AgentConnector {
   const { dir } = deps;
   let server: ConnectorServer | undefined;
   let reason: string | undefined; // why the last listen failed, until one succeeds
@@ -57,6 +63,10 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
 
   const listening = () => server !== undefined && !server.stopped();
 
+  // The board's commands, then the tools of each microapp whose outside-tools switch is on now. A harness session
+  // reads the bridge's list when it starts, so a rewrite reaches only the sessions started after it.
+  const tools = (): McpTool[] => [...connectorTools(), ...(deps.microapps ? microappConnectorTools(deps.microapps) : [])];
+
   // Listens on the saved port with a new token unless already listening, then writes the bridge and the address
   // file. A failed listen keeps its reason, removes the address file and rejects with that reason.
   async function listen(): Promise<void> {
@@ -73,7 +83,7 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
       const token = randomBytes(32).toString("hex");
       await updateConfig(dir, (saved) => ({ ...saved, connectorToken: token }));
       try {
-        made = await startConnectorServer({ commands: deps.commands, port: cfg.connectorPort, token, onStopped });
+        made = await startConnectorServer({ commands: deps.commands, port: cfg.connectorPort, token, onStopped, ...(deps.microapps ? { microapps: deps.microapps } : {}) });
         server = made;
       } catch (error) {
         await writeBridgeAddress(dir, null);
@@ -85,7 +95,7 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
       reason = undefined;
     }
     const current = server!;
-    await writeBridge(dir, connectorTools());
+    await writeBridge(dir, tools());
     await writeBridgeAddress(dir, current.url());
     // The server may have stopped on its own while the files were written: then no address is left behind.
     if (server !== current || current.stopped()) {
@@ -164,6 +174,15 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
 
     close() {
       return serial(stop);
+    },
+
+    // Called by the caller on every change to the list; nothing here watches the switches. With no harness switch
+    // on, no bridge is in use, and the next listen writes the list as it is then.
+    refreshTools() {
+      return serial(async () => {
+        if ((await switchedOn()).length === 0) return;
+        await writeBridge(dir, tools());
+      });
     },
   };
 }
