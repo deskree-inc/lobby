@@ -1,12 +1,13 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, expect, it } from "vitest";
-import { checkFolder } from "../src/main/microapps/check";
+import { checkFolder, toolFindings } from "../src/main/microapps/check";
+import { parseManifest } from "../src/main/microapps/manifest";
 
 const LOBBY = fileURLToPath(new URL("..", import.meta.url));
 const TOOL = join(LOBBY, "out", "cli", "lobby.mjs");
@@ -14,6 +15,7 @@ const SOURCE = join(LOBBY, "src", "cli", "lobby.ts");
 const TEMPLATE = join(LOBBY, "..", "..", "templates", "microapp");
 const BUILDS = join(LOBBY, "test", "fixtures", "microapps", "builds-at-import");
 const LIMITS = { maxFiles: 2000, maxBytes: 50 * 1024 * 1024 };
+const PROBE = join(LOBBY, "test", "fixtures", "microapps", "tool-probe");
 
 // The build:cli build, run with Vite's own bin from devDependencies.
 const require = createRequire(import.meta.url);
@@ -22,9 +24,9 @@ const VITE = join(dirname(VITE_PKG), (JSON.parse(readFileSync(VITE_PKG, "utf8"))
 
 interface Run { code: number | null; stdout: string; stderr: string }
 
-function run(args: string[], cwd = LOBBY): Promise<Run> {
+function run(args: string[], cwd = LOBBY, env: NodeJS.ProcessEnv = process.env): Promise<Run> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, args, { cwd });
+    const child = spawn(process.execPath, args, { cwd, env });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString("utf8"); });
@@ -179,3 +181,92 @@ async function firstFile(paths: string[]): Promise<string | undefined> {
   }
   return undefined;
 }
+
+// tool-probe lists echo only; a second listed tool, note, is added where a test needs two.
+function probe(extra: string[] = []) {
+  const json = JSON.parse(readFileSync(join(PROBE, "lobby.json"), "utf8")) as { tools: { name: string }[] };
+  const echo = json.tools[0]!;
+  return parseManifest({ ...json, tools: [echo, ...extra.map((name) => ({ ...echo, name }))] }, PROBE);
+}
+
+it("toolFindings gives a registered unlisted name as a tool-not-listed warning and a listed unregistered tool as a tool-not-registered error", () => {
+  const findings = toolFindings(probe(["note"]), { widget: { loaded: true, tools: ["echo", "sneak"] } });
+  expect(findings).toEqual([
+    { level: "warning", code: "tool-not-listed", message: expect.stringContaining("sneak") },
+    { level: "error", code: "tool-not-registered", message: expect.stringContaining("note") },
+  ]);
+  expect(findings[1]!.message).not.toMatch(/did not finish loading/);
+});
+
+it("toolFindings counts a tool registered by the page or the widget as registered", () => {
+  const microapp = probe(["note"]);
+  expect(toolFindings(microapp, { page: { loaded: true, tools: ["note"] }, widget: { loaded: true, tools: ["echo"] } })).toEqual([]);
+  expect(toolFindings(microapp, { page: { loaded: true, tools: ["echo", "note"] }, widget: { loaded: true, tools: [] } })).toEqual([]);
+});
+
+it("toolFindings never shows a registered name that is not a valid tool name", () => {
+  const names = ["fake\nok", "a".repeat(40)];
+  const findings = toolFindings(probe(), { widget: { loaded: true, tools: ["echo", ...names] } });
+  expect(findings).toHaveLength(2);
+  for (const f of findings) {
+    expect(f).toMatchObject({ level: "warning", code: "tool-not-listed" });
+    expect(f.message).toMatch(/whose name is not shown/);
+    for (const name of names) expect(f.message).not.toContain(name);
+    expect(f.message).not.toContain("\n");
+  }
+});
+
+it("toolFindings says which view did not finish loading, and gives nothing for a microapp with no tools", () => {
+  const [finding] = toolFindings(probe(), { page: { loaded: false, tools: [] }, widget: { loaded: false, tools: [] } });
+  expect(finding).toMatchObject({ level: "error", code: "tool-not-registered" });
+  expect(finding!.message).toMatch(/echo\. The page and the widget did not finish loading within the wait\.$/);
+  const none = parseManifest({ ...JSON.parse(readFileSync(join(PROBE, "lobby.json"), "utf8")), tools: [] }, PROBE);
+  expect(toolFindings(none, { widget: { loaded: false, tools: [] } })).toEqual([]);
+});
+
+// The built tool in an app folder of its own, where the Electron executable it finds is a stand-in shell script:
+// no app starts. The script writes the profile folder it was given to a file, then runs `body`.
+async function standIn(body: string): Promise<{ tool: string; record: string }> {
+  const app = join(tmp, "app");
+  await mkdir(join(app, "out", "cli"), { recursive: true });
+  await mkdir(join(app, "out", "main"), { recursive: true });
+  await mkdir(join(app, "node_modules", "electron", "dist"), { recursive: true });
+  await copyFile(TOOL, join(app, "out", "cli", "lobby.mjs"));
+  await writeFile(join(app, "out", "main", "index.js"), "");
+  await writeFile(join(app, "node_modules", "electron", "path.txt"), "stand-in");
+  const record = join(tmp, "profile.txt");
+  const script = join(app, "node_modules", "electron", "dist", "stand-in");
+  await writeFile(script, `#!/bin/sh
+for a in "$@"; do case "$a" in --user-data-dir=*) dir="\${a#--user-data-dir=}";; esac; done
+printf '%s' "$dir" > '${record}'
+echo written > "$dir/Local State"
+${body}
+`);
+  await chmod(script, 0o755);
+  return { tool: join(app, "out", "cli", "lobby.mjs"), record };
+}
+
+it("check --tools makes the profile folder in the temp folder and removes it once the app has closed", async () => {
+  const { tool, record } = await standIn(`echo '{"widget":{"loaded":true,"tools":["echo"]}}'`);
+  const temp = join(tmp, "temp");
+  await mkdir(temp);
+  const result = await run([tool, "check", PROBE, "--tools", "--json"], LOBBY, { ...process.env, TMPDIR: temp });
+  expect(result.code, result.stderr).toBe(0);
+  expect((JSON.parse(result.stdout) as { ok: boolean }).ok).toBe(true);
+  const profile = await readFile(record, "utf8");
+  expect(dirname(profile)).toBe(temp);
+  expect(profile.startsWith(join(temp, "lobby-check-profile-"))).toBe(true);
+  expect(await readdir(temp)).toEqual([]);
+});
+
+it("check --tools ends an app that runs past its limit and removes the profile folder", async () => {
+  const { tool, record } = await standIn("exec sleep 120");
+  const temp = join(tmp, "temp");
+  await mkdir(temp);
+  const result = await run([tool, "check", PROBE, "--tools"], LOBBY, { ...process.env, TMPDIR: temp });
+  expect(result.code).toBe(1);
+  expect(result.stderr).toBe("lobby: the page check did not finish.\n");
+  expect(result.stdout).toBe("");
+  expect(dirname(await readFile(record, "utf8"))).toBe(temp);
+  expect(await readdir(temp)).toEqual([]);
+}, 60_000);

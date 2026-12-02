@@ -3,12 +3,16 @@
 import type { Stats } from "node:fs";
 import { lstat, readFile, readdir, realpath, stat } from "node:fs/promises";
 import { join, sep } from "node:path";
-import { ManifestError, parseManifest, type Microapp } from "./manifest";
+import { ManifestError, parseManifest, TOOL_NAME, type Microapp } from "./manifest";
 
 export type CheckCode = "manifest" | "missing-file" | "link-outside" | "link-loop" | "special-file" | "too-large" | "too-many-files"
-  | "local-program" | "shared-sessions-later" | "unknown-field" | "build-files";
+  | "local-program" | "shared-sessions-later" | "unknown-field" | "build-files" | "tool-not-registered" | "tool-not-listed";
 export interface CheckFinding { level: "error" | "warning"; code: CheckCode; message: string }   // message names at most a path inside the folder
 export interface CheckReport { ok: boolean; microapp?: Microapp; findings: CheckFinding[]; files: number; bytes: number }
+// What check mode saw: one hidden view each for the page and the widget, whether it finished loading within the wait,
+// and the names it registered. Printed by the app as one line of JSON and read by `lobby check --tools`.
+export interface PageTools { loaded: boolean; tools: string[] }
+export interface CheckModeResult { page?: PageTools; widget?: PageTools }
 
 // The top-level fields parseManifest reads; any other is reported, never refused.
 const KNOWN = ["id", "name", "version", "description", "icon", "page", "widget", "permissions", "tools", "uses", "network", "folders", "sharedSessions", "service"];
@@ -157,6 +161,31 @@ export async function checkFolder(dir: string, limits: { maxFiles: number; maxBy
   if (microapp !== undefined) report.microapp = microapp;
   return report;
 }
+
+// The tools a running page and widget registered, compared with the manifest's. A tool counts as registered when
+// either view registered it. A registered name is the page's text: one that is not a valid tool name is never shown.
+export function toolFindings(microapp: Microapp, seen: CheckModeResult): CheckFinding[] {
+  const views = [seen.page, seen.widget].filter((v): v is PageTools => v !== undefined);
+  const registered = new Set(views.flatMap((v) => v.tools));
+  const listed = (microapp.tools ?? []).map((t) => t.name);
+  const findings: CheckFinding[] = [];
+  for (const name of [...registered].sort()) {
+    if (listed.includes(name)) continue;
+    findings.push(warning("tool-not-listed", TOOL_NAME.test(name)
+      ? `The microapp registers a tool its manifest does not list: ${name}.`
+      : "The microapp registers a tool its manifest does not list, whose name is not shown."));
+  }
+  const unloaded = [seen.page?.loaded === false ? "the page" : undefined, seen.widget?.loaded === false ? "the widget" : undefined]
+    .filter((v): v is string => v !== undefined);
+  const why = unloaded.length === 0 ? "" : ` ${capital(unloaded.join(" and "))} did not finish loading within the wait.`;
+  for (const name of listed) {
+    if (registered.has(name)) continue;
+    findings.push(error("tool-not-registered", `The manifest lists a tool that was never registered: ${name}.${why}`));
+  }
+  return findings;
+}
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // The text of the top lobby.json, read only when its real path is a plain file inside the folder within the byte limit.
 async function readManifest(root: string, isInside: (real: string) => boolean, maxBytes: number): Promise<string | undefined> {
