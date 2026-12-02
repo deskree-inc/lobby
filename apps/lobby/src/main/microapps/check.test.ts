@@ -270,4 +270,53 @@ describe("check", () => {
     const report = await checkFolder(dir, LIMITS);
     expect(report).toMatchObject({ ok: true, findings: [], files: without.files, bytes: without.bytes });
   });
+
+  it("a .git link pointing outside the folder is refused", async () => {
+    await mkdir(join(tmp, "elsewhere"));
+    await writeFile(join(tmp, "elsewhere", "HEAD"), "ref: refs/heads/main\n");
+    const dir = await app();
+    await symlink("../elsewhere", join(dir, ".git"));
+    const report = await checkFolder(dir, LIMITS);
+    expect(report.ok).toBe(false);
+    expect(report.findings).toEqual([{ level: "error", code: "link-outside", message: expect.stringContaining(".git") }]);
+  });
+
+  it("a nested .git folder is checked like any other folder", async () => {
+    const dir = await app();
+    const without = await checkFolder(dir, LIMITS);
+    await mkdir(join(dir, "sub", ".git"), { recursive: true });
+    await writeFile(join(dir, "sub", ".git", "package.json"), "{}");
+    mkfifo(join(dir, "sub", ".git", "pipe"));
+    const report = await checkFolder(dir, LIMITS);
+    expect(report.ok).toBe(false);
+    expect(report.files).toBe(without.files + 1);
+    expect(report.findings).toEqual([
+      { level: "error", code: "special-file", message: expect.stringContaining("sub/.git/pipe") },
+      { level: "warning", code: "build-files", message: expect.stringContaining(BUILD_WORDS) },
+    ]);
+
+    // A top-level .git that is a plain file is counted like any other file.
+    const file = await app({}, join(tmp, "git-file"));
+    await writeFile(join(file, ".git"), "gitdir: elsewhere\n");
+    expect(await checkFolder(file, LIMITS)).toMatchObject({ ok: true, findings: [], files: without.files + 1 });
+  });
+
+  it("a file name with a line break or a bidi override is not repeated in any message", async () => {
+    const outside = join(tmp, "secret.txt");
+    await writeFile(outside, "outside");
+    const dir = await app({ page: "pages/main\u202Ehtml.exe" });
+    mkfifo(join(dir, "pipe\nfake.txt"));
+    await symlink(outside, join(dir, "out\u202Etxt.exe"));
+    await mkdir(join(dir, "dir\u0007bell"));
+    await symlink("nowhere", join(dir, "dir\u0007bell", "gone"));
+    await symlink(".", join(dir, "loop\r\nsecond line"));
+    const report = await checkFolder(dir, LIMITS);
+    expect(new Set(codes(report))).toEqual(new Set<CheckCode>(["missing-file", "special-file", "link-outside", "link-loop"]));
+    expect(report.findings).toHaveLength(5);
+    for (const finding of report.findings) {
+      expect(finding.message).toContain("a file whose name is not shown");
+      expect(finding.message).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\u2028\u2029]/);
+      for (const part of ["fake.txt", "txt.exe", "html.exe", "bell", "second line"]) expect(finding.message).not.toContain(part);
+    }
+  });
 });

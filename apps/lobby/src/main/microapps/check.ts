@@ -14,6 +14,9 @@ export interface CheckReport { ok: boolean; microapp?: Microapp; findings: Check
 const KNOWN = ["id", "name", "version", "description", "icon", "page", "widget", "permissions", "tools", "uses", "network", "folders", "sharedSessions", "service"];
 const BUILD = ["package.json", "node_modules", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"];
 const SHOWN_KEY = /^[A-Za-z0-9_$-]{1,64}$/;
+// A name is the author's text: one with a control, format (bidi) or line-break character could fake another line.
+const SHOWN_PATH = /^[^\p{C}\p{Zl}\p{Zp}]+$/u;
+const shown = (path: string) => SHOWN_PATH.test(path) ? path : "a file whose name is not shown";
 
 // Every message is fixed words plus paths inside the folder or field names: never `dir`, a link's target or a Node error.
 const error = (code: CheckCode, message: string): CheckFinding => ({ level: "error", code, message });
@@ -64,12 +67,11 @@ export async function checkFolder(dir: string, limits: { maxFiles: number; maxBy
     try {
       names = (await readdir(real)).sort();
     } catch {
-      findings.push(error("special-file", `The folder ${rel} cannot be read.`));
+      findings.push(error("special-file", `A folder cannot be read: ${shown(rel)}.`));
       return;
     }
     for (const name of names) {
       if (walk.stopped) return;
-      if (name === ".git") continue;
       if (BUILD.includes(name)) walk.build = true;
       const path = join(real, name);
       const inner = rel === "" ? name : `${rel}/${name}`;
@@ -77,41 +79,43 @@ export async function checkFolder(dir: string, limits: { maxFiles: number; maxBy
       try {
         entry = await lstat(path);
       } catch {
-        findings.push(error("special-file", `${inner} could not be read.`));
+        findings.push(error("special-file", `An entry cannot be read: ${shown(inner)}.`));
         continue;
       }
+      // Only the top-level .git folder is skipped: it is never copied or served. A .git anywhere else, or one that is a link or a file, is checked.
+      if (name === ".git" && rel === "" && entry.isDirectory()) continue;
       if (entry.isSymbolicLink()) {
         let target: string;
         try {
           target = await realpath(path);
         } catch (e) {
-          if ((e as NodeJS.ErrnoException).code === "ELOOP") findings.push(error("link-loop", `The link ${inner} leads round in a loop.`));
-          else findings.push(error("special-file", `The link ${inner} leads nowhere.`));
+          if ((e as NodeJS.ErrnoException).code === "ELOOP") findings.push(error("link-loop", `A link leads round in a loop: ${shown(inner)}.`));
+          else findings.push(error("special-file", `A link leads nowhere: ${shown(inner)}.`));
           continue;
         }
         if (!isInside(target)) {
-          findings.push(error("link-outside", `The link ${inner} leads outside the folder.`));
+          findings.push(error("link-outside", `A link leads outside the folder: ${shown(inner)}.`));
           continue;
         }
         try {
           entry = await lstat(target);
         } catch {
-          findings.push(error("special-file", `The link ${inner} leads nowhere.`));
+          findings.push(error("special-file", `A link leads nowhere: ${shown(inner)}.`));
           continue;
         }
         if (entry.isDirectory() && descent.includes(target)) {
-          findings.push(error("link-loop", `The link ${inner} leads round in a loop.`));
+          findings.push(error("link-loop", `A link leads round in a loop: ${shown(inner)}.`));
           continue;
         }
         if (entry.isDirectory()) await enter(target, inner, descent);
         else if (entry.isFile()) countFile(entry.size);
-        else findings.push(error("special-file", `The link ${inner} leads to something that is not a plain file or a folder.`));
+        else findings.push(error("special-file", `A link leads to something that is not a plain file or a folder: ${shown(inner)}.`));
       } else if (entry.isDirectory()) {
         await enter(path, inner, descent);
       } else if (entry.isFile()) {
         countFile(entry.size);
       } else {
-        findings.push(error("special-file", `${inner} is not a plain file, a folder or a link inside the folder.`));
+        findings.push(error("special-file", `This is not a plain file, a folder or a link inside the folder: ${shown(inner)}.`));
       }
     }
   }
@@ -136,7 +140,7 @@ export async function checkFolder(dir: string, limits: { maxFiles: number; maxBy
     const named = [microapp.icon, microapp.page, microapp.widget?.file].filter((p): p is string => p !== undefined);
     for (const p of named) {
       if (!(await isPlainFileInside(join(root, ...p.split("/")), isInside))) {
-        findings.push(error("missing-file", `The file ${p} that the manifest names is not a plain file inside the folder.`));
+        findings.push(error("missing-file", `A file the manifest names is not a plain file inside the folder: ${shown(p)}.`));
       }
     }
     if (microapp.later?.localProgram !== undefined) findings.push(error("local-program", "This microapp has a local program, which Lobby cannot run yet."));
