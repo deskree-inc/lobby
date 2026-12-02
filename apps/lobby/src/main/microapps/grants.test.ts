@@ -38,7 +38,7 @@ describe("grants", () => {
     expect(grants.has("page-only", "sessions")).toBe(true);
     expect(grants.has("widget-only", "sessions")).toBe(false);
     expect(grants.has("escapes", "sessions")).toBe(false);
-    expect(await readJson()).toEqual({ "agent-probe": {}, "both": { sessions: true }, "builds-at-import": {}, "glance": {}, "command-probe": {}, "full-manifest": { sessions: true }, "intruder": {}, "keeps-state": {}, "media-probe": {}, "net-probe": {}, "page-only": { sessions: true }, "session-probe": {}, "sessions-probe": { sessions: true }, "state-probe": {}, "tool-probe": {}, "tool-user": {}, "widget-only": {} });
+    expect(await readJson()).toEqual({ "agent-probe": {}, "both": { sessions: true }, "builds-at-import": {}, "glance": {}, "command-probe": {}, "full-manifest": { sessions: true }, "intruder": {}, "keeps-state": {}, "media-probe": {}, "net-probe": {}, "page-only": { sessions: true }, "peer-probe": {}, "session-probe": {}, "sessions-probe": { sessions: true }, "state-probe": {}, "tool-probe": {}, "tool-user": {}, "widget-only": {} });
     expect((await stat(file())).mode & 0o777).toBe(0o600);
   });
 
@@ -51,7 +51,7 @@ describe("grants", () => {
     const again = await loadGrants(dir, registry);
     expect(again.has("both", "sessions")).toBe(false);
     expect(again.has("page-only", "sessions")).toBe(true);
-    expect(await readFile(file(), "utf8")).toBe(`${JSON.stringify({ "agent-probe": {}, "both": { sessions: false }, "builds-at-import": {}, "glance": {}, "command-probe": {}, "full-manifest": { sessions: true }, "intruder": {}, "keeps-state": {}, "media-probe": {}, "net-probe": {}, "page-only": { sessions: true }, "session-probe": {}, "sessions-probe": { sessions: true }, "state-probe": {}, "tool-probe": {}, "tool-user": {}, "widget-only": {} }, null, 2)}\n`);
+    expect(await readFile(file(), "utf8")).toBe(`${JSON.stringify({ "agent-probe": {}, "both": { sessions: false }, "builds-at-import": {}, "glance": {}, "command-probe": {}, "full-manifest": { sessions: true }, "intruder": {}, "keeps-state": {}, "media-probe": {}, "net-probe": {}, "page-only": { sessions: true }, "peer-probe": {}, "session-probe": {}, "sessions-probe": { sessions: true }, "state-probe": {}, "tool-probe": {}, "tool-user": {}, "widget-only": {} }, null, 2)}\n`);
   });
 
   it("a permission the manifest does not declare is not held although grants.json says true", async () => {
@@ -71,7 +71,7 @@ describe("grants", () => {
     await grants.set("both", "sessions", true);
     expect(grants.has("both", "sessions")).toBe(true);
     expect(grants.has("page-only", "sessions")).toBe(false);
-    expect(await readJson()).toEqual({ "agent-probe": {}, "both": { sessions: true }, "builds-at-import": {}, "glance": {}, "command-probe": {}, "full-manifest": { sessions: false }, "intruder": {}, "keeps-state": {}, "media-probe": {}, "net-probe": {}, "page-only": { sessions: false }, "session-probe": {}, "sessions-probe": { sessions: false }, "state-probe": {}, "tool-probe": {}, "tool-user": {}, "widget-only": {} });
+    expect(await readJson()).toEqual({ "agent-probe": {}, "both": { sessions: true }, "builds-at-import": {}, "glance": {}, "command-probe": {}, "full-manifest": { sessions: false }, "intruder": {}, "keeps-state": {}, "media-probe": {}, "net-probe": {}, "page-only": { sessions: false }, "peer-probe": {}, "session-probe": {}, "sessions-probe": { sessions: false }, "state-probe": {}, "tool-probe": {}, "tool-user": {}, "widget-only": {} });
 
     const again = await loadGrants(dir, registry);
     expect(again.has("both", "sessions")).toBe(true);
@@ -108,7 +108,7 @@ describe("grants", () => {
       for (const m of registry.list()) expect(grants.has(m.id, "sessions"), text).toBe(false);
       expect(await readFile(file(), "utf8"), text).toBe(text);
       await grants.set("page-only", "sessions", true);
-      expect(await readJson(), text).toEqual({ "agent-probe": {}, "both": { sessions: false }, "builds-at-import": {}, "glance": {}, "command-probe": {}, "full-manifest": { sessions: false }, "intruder": {}, "keeps-state": {}, "media-probe": {}, "net-probe": {}, "page-only": { sessions: true }, "session-probe": {}, "sessions-probe": { sessions: false }, "state-probe": {}, "tool-probe": {}, "tool-user": {}, "widget-only": {} });
+      expect(await readJson(), text).toEqual({ "agent-probe": {}, "both": { sessions: false }, "builds-at-import": {}, "glance": {}, "command-probe": {}, "full-manifest": { sessions: false }, "intruder": {}, "keeps-state": {}, "media-probe": {}, "net-probe": {}, "page-only": { sessions: true }, "peer-probe": {}, "session-probe": {}, "sessions-probe": { sessions: false }, "state-probe": {}, "tool-probe": {}, "tool-user": {}, "widget-only": {} });
       const again = await loadGrants(dir, registry);
       expect(again.has("both", "sessions"), text).toBe(false);
       expect(again.has("page-only", "sessions"), text).toBe(true);
@@ -240,7 +240,7 @@ describe("grants", () => {
       "glance": {},
       "command-probe": { "commands": false },
       "full-manifest": { "sessions": true, "agent-read": true, "camera": true, "shared-sessions": false, "domain:api.example.com": true, "uses:other-app": true, "folder:0": false },
-      "intruder": {}, "keeps-state": {}, "media-probe": { "camera": true, "microphone": true, "domain:granted.example.com": true }, "net-probe": { "domain:granted.example.com": true, "domain:off.example.com": true }, "page-only": { sessions: true }, "session-probe": { "shared-sessions": false }, "sessions-probe": { sessions: true }, "state-probe": {}, "tool-probe": {}, "tool-user": { "uses:tool-probe": true }, "widget-only": {},
+      "intruder": {}, "keeps-state": {}, "media-probe": { "camera": true, "microphone": true, "domain:granted.example.com": true }, "net-probe": { "domain:granted.example.com": true, "domain:off.example.com": true }, "page-only": { sessions: true }, "peer-probe": { "domain:granted.example.com": true }, "session-probe": { "shared-sessions": false }, "sessions-probe": { sessions: true }, "state-probe": {}, "tool-probe": {}, "tool-user": { "uses:tool-probe": true }, "widget-only": {},
     });
     expect((await stat(file())).mode & 0o777).toBe(0o600);
   });

@@ -23,8 +23,8 @@ describe("permission words", () => {
       "agent-act": ["Ask your agent to change files and run commands in this microapp's own folder. Your harness still asks you before each change.", "strong"],
       commands: ["Run programs on this Mac without your agent. A program can do anything your account can. Lobby asks you before each one, unless you choose to always run it.", "strongest"],
       "outside-tools": ["Offer its tools to agent sessions you run outside Lobby. What its tools say is written by its author.", "strong"],
-      camera: ["Use the camera.", "strong"],
-      microphone: ["Use the microphone.", "strong"],
+      camera: ["Use the camera, and it can send what it captures to other machines.", "strong"],
+      microphone: ["Use the microphone, and it can send what it captures to other machines.", "strong"],
     };
     for (const [key, [text, weight]] of Object.entries(expected)) {
       expect(wordsFor(key as PermissionName, ctx())).toEqual({ key, text, weight });
