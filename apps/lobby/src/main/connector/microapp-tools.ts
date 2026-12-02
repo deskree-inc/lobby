@@ -1,8 +1,9 @@
-// Microapps' tools as tools of the Lobby connector, and the marking of their authors' text (decision 29). A microapp's
-// tools are listed only while its outside-tools switch is on, and the switch is read again at every call, so a list an
-// older session holds never reaches a microapp switched off since. Every word an author wrote reaches an agent marked:
-// a description, and every description in its input schema, behind Lobby's words naming the microapp, a result or a
-// refusal inside an untrusted-content block.
+// Microapps' tools as tools of the Lobby connector, and the marking of their authors' text (decision 29). On the
+// connector's own path a microapp's tools are listed only while its outside-tools switch is on, and the switch is read
+// again at every call, so a list an older session holds never reaches a microapp switched off since. A task Lobby
+// starts reaches them through its own scope instead (server.ts), marked the same way. Every word an author wrote
+// reaches an agent marked: a description, and every description in its input schema, behind Lobby's words naming the
+// microapp, a result or a refusal inside an untrusted-content block.
 import type { McpTool, McpToolResult } from "../mcp/server";
 import { exposedToolName, type ToolDef } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
