@@ -655,6 +655,8 @@ Every call is registered with `handleFor("microapp", ...)` and uses the id the c
 
 ### Task 46: The frame tool runner
 
+**From the security reviews of Task 43 (2026-12-02).** The registry walks only arrays and plain objects and refuses anything else as not JSON. The runner passes on exactly what the page's frame sent; a runner in the main process never returns a `Buffer` or a typed array, which the size limit would read in full first. A `Map` or a `Set` sent by a page is refused, not converted.
+
 No page and no full page: the part of reaching a page that can be tested with stand-in frames.
 
 **Files:**
@@ -1218,6 +1220,8 @@ Design section 8 item 3: the platform is proven with the template `create` produ
 - [ ] **Step 3:** Commit with message `test: the microapp platform, end to end`.
 
 ### Task 69: Security review and the stage check
+
+**From the security reviews of Tasks 50 and 43 (2026-12-02).** Probe whether `WebTransport` requests from a microapp's page reach the request guard; `RTCPeerConnection` and DNS prefetch do not, and predate Task 50. Record each in the threat model with what was seen.
 
 **Files:**
 - Create: `docs/experiments/stage-3-check.md`
