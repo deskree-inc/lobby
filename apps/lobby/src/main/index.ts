@@ -1,7 +1,8 @@
-import { chmod, mkdir } from "node:fs/promises";
+import { X509Certificate } from "node:crypto";
+import { chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { app, BrowserWindow, protocol, webContents, webFrameMain, type WebFrameMain } from "electron";
+import { app, BrowserWindow, protocol, session, webContents, webFrameMain, type WebFrameMain } from "electron";
 import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_USAGE } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -9,6 +10,7 @@ import { claudeCodeConnector } from "./connectors/claude-code";
 import { callerCheck, handleFor } from "./host/callers";
 import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host/frames";
 import { startLibrary } from "./host/library";
+import { networkGuard } from "./host/network-guard";
 import { handler, registerScheme, SCHEME } from "./host/scheme";
 import { createSurfaces, SURFACE_HEADER_HEIGHT, type SurfaceHost } from "./host/surfaces";
 import { processIds, usageByMicroapp } from "./host/usage";
@@ -23,6 +25,7 @@ import { startPermissionEndpoint } from "./permissions/mcp-endpoint";
 import { startSessions } from "./sessions";
 import { createSettingsView, type SettingsHost } from "./settings/view";
 import { createTaskService } from "./tasks/service";
+import { testNetwork } from "./test-network";
 
 const BOARD_URL = "lobby-app://board/";
 
@@ -42,6 +45,11 @@ if (process.env.LOBBY_USER_DATA) {
 
 // The scheme's privileges can only be set before the app is ready.
 registerScheme();
+
+// The end-to-end tests' outside network, never a packaged app's: made-up names mapped to a local server, set
+// before the app is ready as a Chromium switch must be, and its one certificate trusted once it is.
+const testNet = testNetwork(app.isPackaged, process.env);
+if (testNet) app.commandLine.appendSwitch("host-resolver-rules", testNet.hostRules);
 
 // Claude Code's own settings file, read to report the hook state. Tests always name a temp one.
 function claudeSettingsPath(): string {
@@ -202,7 +210,23 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   mainWindow.loadURL(BOARD_URL);
 }
 
+// Trusts exactly the test's own certificate, by its SHA-256 fingerprint, and leaves every other certificate to
+// Chromium's own verification. Called only when testNetwork gave a value.
+async function trustTestCertificate(certFile: string): Promise<void> {
+  const trusted = new X509Certificate(await readFile(certFile)).fingerprint256;
+  session.defaultSession.setCertificateVerifyProc((request, callback) => {
+    let fingerprint: string | undefined;
+    try {
+      fingerprint = new X509Certificate(request.certificate.data).fingerprint256;
+    } catch {
+      fingerprint = undefined;
+    }
+    callback(fingerprint === trusted ? 0 : -3);
+  });
+}
+
 async function start(): Promise<void> {
+  if (testNet) await trustTestCertificate(testNet.certFile);
   const userData = app.getPath("userData");
   const sessions = await startSessions({ dir: userData, claudeSettingsPath: claudeSettingsPath(), env: process.env, now: Date.now });
   // Set once the task service exists; it closes first, so no task's row is in the snapshot sessions.close saves.
@@ -289,7 +313,20 @@ async function start(): Promise<void> {
     agent,
   });
 
-  protocol.handle(SCHEME, handler({ registry, pagesDir: join(__dirname, "../renderer"), designDir: designDir() }));
+  // A microapp's outside addresses: the domains it declared that are switched on now, and nothing else.
+  const domainsOf = (id: string) => (registry.get(id)?.network ?? []).filter((host) => grants.has(id, `domain:${host}`));
+  protocol.handle(SCHEME, handler({ registry, pagesDir: join(__dirname, "../renderer"), designDir: designDir(), domainsOf }));
+  // The second guard, asked on every request of the one session the window and its pages share. Every outside
+  // name it lets through is looked up with the session's own resolver, the one its connection will use.
+  const cancels = networkGuard({
+    microappOf: (frame) => identity.microappOf(frame) ?? host?.microappOf(frame),
+    domainsOf,
+    resolve: async (name) => (await session.defaultSession.resolveHost(name)).endpoints.map((e) => e.address),
+  });
+  session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+    // Answered on every path: a request left unanswered would hang, and one the guard failed on is cancelled.
+    void cancels(details).then((cancel) => callback({ cancel }), () => callback({ cancel: true }));
+  });
   const settingsFor = (window: BrowserWindow) =>
     createSettingsView({ window, sessions, registry, grants, dir: userData, today });
   createWindow(identity, registry, commands, settingsFor);
