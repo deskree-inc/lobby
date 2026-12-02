@@ -5,7 +5,7 @@ import type { Microapp, PermissionKey, PermissionName } from "./manifest";
 export type Weight = "normal" | "strong" | "strongest";
 export interface PermissionWords { key: PermissionKey; text: string; weight: Weight }
 
-const NAMED: Record<PermissionName, { text: string; weight: Weight }> = {
+const NAMED: Record<Exclude<PermissionName, "shared-sessions">, { text: string; weight: Weight }> = {
   sessions: {
     text: "See your agent sessions: their folders, titles and status, and the name of a tool that is waiting. Never what a tool was asked to do.",
     weight: "strong",
@@ -28,6 +28,10 @@ export function wordsFor(
   key: PermissionKey,
   ctx: { microapp: Microapp; lookup(id: string): { name: string } | undefined; cap?: number },
 ): PermissionWords {
+  if (key === "shared-sessions") {
+    const text = `${ctx.microapp.name} can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.`;
+    return { key, text, weight: "strong" };
+  }
   if (key.startsWith("domain:")) return { key, text: `Connect to ${key.slice("domain:".length)}.`, weight: "normal" };
   if (key.startsWith("uses:")) {
     const id = key.slice("uses:".length);
@@ -38,7 +42,7 @@ export function wordsFor(
     if (folder === undefined) throw new Error("The microapp declares no folder for this key.");
     return { key, text: `${folder.write ? "Read and change" : "Read"} a folder you choose: ${folder.purpose}.`, weight: "strong" };
   }
-  const { text, weight } = NAMED[key as PermissionName];
+  const { text, weight } = NAMED[key as keyof typeof NAMED];
   if (key === "agent-read" && ctx.cap !== undefined) return { key, text: `${text} Up to ${ctx.cap} an hour.`, weight };
   return { key, text, weight };
 }
@@ -62,9 +66,8 @@ export function gateWords(code: "switched-off" | "cap-reached" | "unreadable", c
 }
 
 // The sentences for what a manifest declares that this version does not run yet; each only when declared.
-export function laterWords(m: Microapp): { localProgram?: string; sharedSessions?: string } {
-  const words: { localProgram?: string; sharedSessions?: string } = {};
+export function laterWords(m: Microapp): { localProgram?: string } {
+  const words: { localProgram?: string } = {};
   if (m.later?.localProgram !== undefined) words.localProgram = `${m.name} has a local program, which Lobby cannot run yet.`;
-  if (m.later?.sharedSessions === true) words.sharedSessions = `${m.name} uses shared sessions, which arrive in a later version.`;
   return words;
 }

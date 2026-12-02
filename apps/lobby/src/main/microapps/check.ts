@@ -6,7 +6,7 @@ import { join, sep } from "node:path";
 import { ManifestError, parseManifest, TOOL_NAME, type Microapp } from "./manifest";
 
 export type CheckCode = "manifest" | "missing-file" | "link-outside" | "link-loop" | "special-file" | "too-large" | "too-many-files"
-  | "local-program" | "shared-sessions-later" | "unknown-field" | "build-files" | "tool-not-registered" | "tool-not-listed";
+  | "local-program" | "host-js-missing" | "unknown-field" | "build-files" | "tool-not-registered" | "tool-not-listed";
 export interface CheckFinding { level: "error" | "warning"; code: CheckCode; message: string }   // message names at most a path inside the folder
 export interface CheckReport { ok: boolean; microapp?: Microapp; findings: CheckFinding[]; files: number; bytes: number }
 // What check mode saw: one hidden view each for the page and the widget, whether it finished loading within the wait,
@@ -148,7 +148,9 @@ export async function checkFolder(dir: string, limits: { maxFiles: number; maxBy
       }
     }
     if (microapp.later?.localProgram !== undefined) findings.push(error("local-program", "This microapp has a local program, which Lobby cannot run yet."));
-    if (microapp.later?.sharedSessions) findings.push(warning("shared-sessions-later", "This microapp uses shared sessions, which arrive in a later version."));
+    if (microapp.declared?.includes("shared-sessions") && !(await isPlainFileInside(join(root, "host.js"), isInside))) {
+      findings.push(error("host-js-missing", "This microapp declares shared sessions, and its folder has no host.js at its top."));
+    }
     for (const key of Object.keys(json as object)) {
       if (KNOWN.includes(key)) continue;
       findings.push(warning("unknown-field", SHOWN_KEY.test(key)

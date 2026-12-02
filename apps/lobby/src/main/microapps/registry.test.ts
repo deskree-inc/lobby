@@ -28,7 +28,7 @@ async function folder(name: string, content: string | undefined): Promise<void> 
 describe("registry", () => {
   it("every folder with a valid lobby.json is listed", async () => {
     const registry = await folderRegistry(fixtures);
-    expect(registry.list().map((m) => m.id)).toEqual(["agent-probe", "both", "builds-at-import", "glance", "command-probe", "full-manifest", "intruder", "keeps-state", "media-probe", "net-probe", "page-only", "peer-probe", "sessions-probe", "state-probe", "tool-probe", "tool-user", "widget-only"]);
+    expect(registry.list().map((m) => m.id)).toEqual(["agent-probe", "both", "builds-at-import", "glance", "command-probe", "full-manifest", "intruder", "keeps-state", "media-probe", "net-probe", "page-only", "peer-probe", "session-probe", "sessions-probe", "state-probe", "tool-probe", "tool-user", "widget-only"]);
     expect(registry.get("both")?.dir).toBe(join(fixtures, "both"));
     expect(registry.get("both")?.widget?.sizes).toEqual(["medium", "large"]);
     expect(registry.get("escapes")).toBeUndefined();

@@ -340,14 +340,14 @@ test("microapps lists each installed microapp with the permissions it declares a
   const listed = await value<{ id: string; name: string; permissions: { key: string; on: boolean }[] }[]>(id, "microapps()");
   const shown = listed.map((m) => ({ id: m.id, name: m.name, permissions: m.permissions.map(({ key, on }) => ({ key, on })) }));
   // Every key each fixture declares. At first sight a shipped microapp holds each one but commands, agent-act,
-  // outside-tools and every folder (decision 6); both's sessions is off from the grants.json written above.
+  // outside-tools, shared-sessions and every folder (decision 6); both's sessions is off from the grants.json written above.
   expect(shown.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
     { id: "agent-probe", name: "Agent probe", permissions: [{ key: "agent-read", on: true }] },
     { id: "both", name: "Both", permissions: [{ key: "sessions", on: false }] },
     { id: "builds-at-import", name: "Builds at import", permissions: [] },
     { id: "command-probe", name: "Command probe", permissions: [{ key: "commands", on: false }] },
     { id: "full-manifest", name: "Full manifest", permissions: [
-      { key: "sessions", on: true }, { key: "agent-read", on: true }, { key: "camera", on: true },
+      { key: "sessions", on: true }, { key: "agent-read", on: true }, { key: "camera", on: true }, { key: "shared-sessions", on: false },
       { key: "domain:api.example.com", on: true }, { key: "uses:other-app", on: true }, { key: "folder:0", on: false },
     ] },
     { id: "glance", name: "Collides with glance", permissions: [] },
@@ -361,6 +361,7 @@ test("microapps lists each installed microapp with the permissions it declares a
     ] },
     { id: "page-only", name: "Page only", permissions: [{ key: "sessions", on: true }] },
     { id: "peer-probe", name: "Peer probe", permissions: [{ key: "domain:granted.example.com", on: true }] },
+    { id: "session-probe", name: "Session probe", permissions: [{ key: "shared-sessions", on: false }] },
     { id: "sessions-probe", name: "Sessions probe", permissions: [{ key: "sessions", on: true }] },
     { id: "state-probe", name: "State probe", permissions: [] },
     { id: "tool-probe", name: "Tool probe", permissions: [] },
