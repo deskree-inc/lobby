@@ -11,6 +11,7 @@ export interface ToolRunner { run(id: string, tool: string, input: unknown, sign
 export interface ToolRegistry {
   listed(id: string): ToolDef[];                             // from the manifest, whether the microapp runs or not
   register(id: string, name: string): { ok: true; def: ToolDef } | { ok: false; reason: string };
+  unregister(id: string, name: string): void;
   unregisterAll(id: string): void;
   registered(id: string): string[];
   call(caller: ToolCaller, id: string, name: string, input: unknown): Promise<ToolCallResult>;
@@ -73,6 +74,11 @@ export function createToolRegistry(deps: { registry: MicroappRegistry; mayUse(ca
       if (!list.includes(name)) list.push(name);
       names.set(id, list);
       return { ok: true, def };
+    },
+    unregister(id, name) {
+      const list = (names.get(id) ?? []).filter((n) => n !== name);
+      if (list.length > 0) names.set(id, list);
+      else names.delete(id);
     },
     unregisterAll: (id) => { names.delete(id); },
     registered: (id) => [...(names.get(id) ?? [])],

@@ -13,6 +13,22 @@ export interface SessionsFeed {
 /** What a microapp hears of an agent task it started: its text, then its end. Never a permission ask. */
 export type MicroappTaskEvent = { type: "text"; text: string } | { type: "done"; outcome: "completed" | "failed" | "cancelled" };
 
+/** A tool the page serves. Only its name and execute are used: the manifest's description and inputSchema are the ones listed. */
+export interface ModelContextTool {
+  name: string;
+  description?: string;
+  inputSchema?: object;
+  execute(input: unknown): unknown;
+}
+
+/** document.modelContext in a microapp's widget, at the WebMCP draft of 2026-11-24, supplied by Lobby. */
+export interface ModelContext {
+  /** Serves a tool the manifest lists; any other name is refused and never runs. Registering a name again replaces its execute. */
+  registerTool(tool: ModelContextTool): void;
+  /** Stops serving the tool with this name. */
+  unregisterTool(name: string): void;
+}
+
 /** window.lobby in a microapp's frame. */
 export interface LobbyLibrary {
   sessions: {
@@ -42,5 +58,10 @@ export interface LobbyLibrary {
     run(req: { prompt: string; data?: string; mode?: "read-only" | "acting" }, onEvent: (e: MicroappTaskEvent) => void): Promise<{ ok: true; taskId: string } | { ok: false; reason: string }>;
     /** Cancels a running task this microapp started; any other id does nothing. */
     cancel(taskId: string): Promise<void>;
+  };
+  /** Other microapps' tools. Each call needs uses:<microapp> and the tool in this microapp's manifest's uses. */
+  tools: {
+    /** Runs the tool in the microapp's widget; resolves with its value, or rejects with the reason it was refused or failed. */
+    call(microapp: string, tool: string, input: unknown): Promise<unknown>;
   };
 }
