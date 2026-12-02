@@ -1,0 +1,169 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { _electron as electron, expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
+
+// Every test gets temp folders of its own, as surfaces.spec.ts does. Chromium's fake media device stands in for
+// the camera and the microphone, so nothing here touches a real one; its permission prompt is never skipped, so
+// every answer is Lobby's own handler's. Each test writes media-probe's switches itself: the fixtures are copied
+// in as the shipped folder, which would otherwise hold both at first sight.
+const fixtures = path.join(__dirname, "../fixtures/microapps");
+const PAGE = "lobby-app://m-media-probe/page.html";
+const SETTINGS_URL = "lobby-app://settings/";
+const LOADED = { timeout: 15_000 };
+
+let temps: string[] = [];
+let userData: string;
+let microapps: string;
+let app: ElectronApplication | undefined;
+
+const temp = (prefix: string) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  temps.push(dir);
+  return dir;
+};
+
+test.beforeEach(() => {
+  userData = temp("lobby-e2e-");
+  microapps = path.join(temp("lobby-e2e-microapps-"), "microapps");
+  fs.cpSync(fixtures, microapps, { recursive: true });
+  fs.writeFileSync(path.join(userData, "board.json"), JSON.stringify({ widgets: [{ id: "media-probe", size: "small" }] }));
+});
+
+test.afterEach(async () => {
+  await app?.close();
+  app = undefined;
+  // Removed only after the app has exited: Chromium writes the profile during its own shutdown.
+  for (const dir of temps) fs.rmSync(dir, { recursive: true, force: true });
+  temps = [];
+});
+
+async function launch(switches: { camera: boolean; microphone: boolean }): Promise<Page> {
+  fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify({ "media-probe": switches }));
+  app = await electron.launch({
+    args: ["--use-fake-device-for-media-stream", "."],
+    env: {
+      ...process.env,
+      LOBBY_USER_DATA: userData,
+      LOBBY_MICROAPPS_DIR: microapps,
+      LOBBY_CLAUDE_SETTINGS: path.join(temp("lobby-e2e-claude-"), "settings.json"),
+    },
+  });
+  const board = await app.firstWindow();
+  await expect.poll(() => board.evaluate(() => typeof (window as unknown as { lobbyBoard?: unknown }).lobbyBoard)).toBe("object");
+  return board;
+}
+
+type Run = (name: string, input?: unknown) => Promise<{ ok: boolean; value?: unknown; reason?: string }>;
+const run = (board: Page, name: string, input?: unknown) =>
+  board.evaluate(([n, i]) => (window as unknown as { lobbyBoard: { run: Run } }).lobbyBoard.run(n as string, i), [name, input] as const);
+
+const openOf = async (board: Page, id: string) =>
+  ((await run(board, "list_microapps")).value as { id: string; open: string }[]).find((m) => m.id === id)!.open;
+
+// The full page, opened by the board's command and found by the address it loaded.
+async function openPage(board: Page): Promise<Page> {
+  expect(await run(board, "open_microapp", { id: "media-probe" })).toEqual({ ok: true, value: { id: "media-probe", where: "inside" } });
+  let found: Page | undefined;
+  await expect.poll(() => {
+    found = app!.windows().find((p) => !p.isClosed() && p.url() === PAGE);
+    return found !== undefined;
+  }, LOADED).toBe(true);
+  await expect(found!.locator("body[data-done=yes]")).toBeAttached(LOADED);
+  return found!;
+}
+
+async function widgetFrame(board: Page): Promise<Frame> {
+  await expect(board.frameLocator('iframe[data-microapp="media-probe"]').locator("body[data-done=yes]")).toBeAttached(LOADED);
+  const frame = await (await board.locator('iframe[data-microapp="media-probe"]').elementHandle())?.contentFrame();
+  if (!frame) throw new Error("no frame for media-probe");
+  return frame;
+}
+
+type Asked = { ok: true; tracks: { kind: string; readyState: string }[] } | { ok: false; error: string };
+const ask = (where: Page | Frame, constraints: MediaStreamConstraints) =>
+  where.evaluate((c) => (window as unknown as { ask(c: MediaStreamConstraints): Promise<Asked> }).ask(c), constraints);
+
+const refused = { ok: false, error: "NotAllowedError" };
+
+// The contents id and process id of the open page at an address.
+const contentsOf = (url: string) => app!.evaluate(({ webContents }, u) => {
+  const c = webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getURL().startsWith(u));
+  return c ? { id: c.id, pid: c.getOSProcessId() } : undefined;
+}, url);
+
+const contentsGone = (id: number) => app!.evaluate(({ webContents }, wcId) => {
+  const c = webContents.fromId(wcId);
+  return c === undefined || c.isDestroyed();
+}, id);
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// The settings view, opened from the board, and one window.lobbySettings call in it with its rejection kept as a
+// value, as settings-view.spec.ts does.
+async function openSettings(board: Page): Promise<number> {
+  await board.evaluate(() => (window as unknown as { lobbyBoard: { openSettings(): void } }).lobbyBoard.openSettings());
+  let id: number | undefined;
+  await expect.poll(async () => {
+    id = await app!.evaluate(({ webContents }, url) => webContents.getAllWebContents().find((w) => w.getURL().startsWith(url))?.id, SETTINGS_URL);
+    if (id === undefined) return "none";
+    return inView<string>(id, "typeof window.lobbySettings").catch(() => "loading");
+  }, LOADED).toBe("object");
+  return id!;
+}
+
+const inView = <T>(id: number, code: string): Promise<T> => app!.evaluate(({ webContents }, [wcId, js]) => {
+  const contents = webContents.fromId(wcId as number);
+  if (!contents) throw new Error("the settings view is gone");
+  return contents.executeJavaScript(js as string);
+}, [id, code] as const) as Promise<T>;
+
+const settings = (id: number, call: string) => inView<{ ok: true; value: unknown } | { ok: false; error: string }>(id,
+  `Promise.resolve().then(() => window.lobbySettings.${call}).then((value) => ({ ok: true, value }), (e) => ({ ok: false, error: String(e) }))`);
+
+const grantsFile = () => JSON.parse(fs.readFileSync(path.join(userData, "grants.json"), "utf8"));
+
+test("a full page with camera off is refused, and a widget is refused whatever its switches say", async () => {
+  // The full page, with the camera off.
+  let board = await launch({ camera: false, microphone: true });
+  expect(await ask(await openPage(board), { video: true })).toEqual(refused);
+  await app!.close();
+  app = undefined;
+
+  // The widget, with both switches on: what a full page would be allowed.
+  board = await launch({ camera: true, microphone: true });
+  const widget = await widgetFrame(board);
+  for (const constraints of [{ video: true }, { audio: true }, { video: true, audio: true }]) {
+    expect(await ask(widget, constraints)).toEqual(refused);
+  }
+});
+
+test("with camera on the full page gets a video track and no audio track", async () => {
+  const page = await openPage(await launch({ camera: true, microphone: false }));
+  expect(await ask(page, { video: true })).toEqual({ ok: true, tracks: [{ kind: "video", readyState: "live" }] });
+  expect(await ask(page, { audio: true })).toEqual(refused);
+  expect(await ask(page, { video: true, audio: true })).toEqual(refused);
+});
+
+test("switching camera off stops the track it had", async () => {
+  const board = await launch({ camera: true, microphone: false });
+  const page = await openPage(board);
+  expect(await ask(page, { video: true })).toEqual({ ok: true, tracks: [{ kind: "video", readyState: "live" }] });
+  const { id, pid } = (await contentsOf(PAGE))!;
+  expect(alive(pid)).toBe(true);
+
+  const view = await openSettings(board);
+  expect(await settings(view, `setPermission("media-probe", "camera", false)`)).toEqual({ ok: true, value: undefined });
+
+  await expect.poll(() => contentsGone(id)).toBe(true);
+  await expect.poll(() => alive(pid)).toBe(false);
+  expect(await openOf(board, "media-probe")).toBe("no");
+  expect(grantsFile()["media-probe"]).toMatchObject({ camera: false });
+});
