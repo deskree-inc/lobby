@@ -285,7 +285,7 @@ export function createSurfaces(deps: {
 
 // Any frame of a page may navigate only within its own site. The target's own address is read, never the
 // address a frame reports: after a blocked navigation it may report the address it tried to reach.
-function guard(contents: WebContents, site: string): void {
+export function guard(contents: WebContents, site: string): void {
   contents.on("will-frame-navigate", (event) => {
     try {
       if (event.frame === null) {
