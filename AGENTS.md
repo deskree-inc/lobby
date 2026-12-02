@@ -31,7 +31,7 @@ pnpm --filter lobby typecheck
 
 ## Rules that must hold
 
-- **Real harness settings files.** Never edit `~/.claude/settings.json`, `~/.cursor/hooks.json`, `~/.codex/hooks.json` or the file that holds a harness's MCP servers without the product owner's go-ahead in chat first, a backup, a restore, and an empty `diff` between the restored file and the backup. Tests never touch them: they use temp folders through `LOBBY_CLAUDE_SETTINGS`, `LOBBY_CLAUDE_MCP_CONFIG` and `LOBBY_USER_DATA`.
+- **Real harness settings files.** Never edit `~/.claude/settings.json`, `~/.cursor/hooks.json`, `~/.codex/hooks.json` or the file that holds a harness's MCP servers without the product owner's go-ahead in chat first, a backup, a restore, and an empty `diff` between the restored file and the backup. Tests never touch them: they use temp folders through `LOBBY_CLAUDE_SETTINGS` and `LOBBY_USER_DATA`. Lobby never opens the file that holds Claude Code's MCP servers: from Task 29b its entry is added and removed with the harness's own `claude mcp` command, tested against a stand-in program and, in one opt-in live test, against the real program with `CLAUDE_CONFIG_DIR` and `HOME` set to new temp folders.
 - **Nothing private, anywhere it is kept.** The repository is headed public. No person's name, email address, home-directory path, private repository name, prompt text or captured tool input in a commit, a fixture or an issue. Write "the product owner". Before every push, run this and expect no output:
 
   ```bash
