@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Grants } from "../microapps/grants";
 import type { Microapp, PermissionKey } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
-import { commandDialog, createDirectCommands, testCommandAnswer, type CommandAnswer, type DirectCommands } from "./run-command";
+import { commandDialog, createDirectCommands, programIdentity, testCommandAnswer, type CommandAnswer, type DirectCommands } from "./run-command";
 
 const OFF = { ok: false, reason: "Direct commands are switched off for this microapp." };
 const DECLINED = { ok: false, reason: "The person chose not to run this command." };
@@ -18,6 +18,7 @@ const NOT_FULL_PATH = "the program is not given by its full path";
 const RUNS_OTHERS = "the program is a shell, an interpreter or a tool that runs what it is given or finds in its folder";
 const CHANGEABLE = "the program is in a folder the microapp can change";
 const NAMES_FILES = "an argument holds a path or names a file";
+const SHELL_TEXT = "an argument holds a space or a character a shell would read";
 
 // Small programs written into the test's own folder, each started by its first line with this node; every one ends
 // itself within 20 s, so a failed test leaves nothing running for long. A file they are given is a plain name in
@@ -322,7 +323,7 @@ describe("direct commands", () => {
     expect(result).toMatchObject({ ok: true, stdout: `${OUTPUT_MARKER}\n` });
     const file = join(config, "always-run.json");
     expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(saved()).toEqual({ probe: [{ argv: exe("say.js"), cwd: workDir("probe"), since: expect.any(Number), install: "install-1" }] });
+    expect(saved()).toEqual({ probe: [{ argv: exe("say.js"), cwd: workDir("probe"), since: expect.any(Number), install: "install-1", program: programIdentity(join(scripts, "say.js")) }] });
     const files = (readdirSync(config, { recursive: true }) as string[]).map((f) => join(config, f)).filter((f) => statSync(f).isFile());
     expect(files.length).toBeGreaterThan(0);
     for (const f of files) expect(readFileSync(f, "utf8")).not.toContain(OUTPUT_MARKER);
@@ -330,8 +331,8 @@ describe("direct commands", () => {
   });
 
   it("a file of remembered commands is read at start, and one that is not that shape remembers nothing", async () => {
-    const entry = { argv: exe("args.js", "kept"), cwd: workDir("probe"), since: 1, install: "install-1" };
-    const gone = { argv: ["/made/up"], cwd: "/made/up", since: 2, install: "install-9" };
+    const entry = { argv: exe("args.js", "kept"), cwd: workDir("probe"), since: 1, install: "install-1", program: programIdentity(join(scripts, "args.js")) };
+    const gone = { argv: ["/made/up"], cwd: "/made/up", since: 2, install: "install-9", program: "1:2" };
     writeFileSync(join(config, "always-run.json"), JSON.stringify({ probe: [entry], gone: [gone] }));
     make();
     expect(commands.remembered("probe")).toEqual([{ argv: entry.argv, cwd: entry.cwd, since: 1 }]);
@@ -342,7 +343,7 @@ describe("direct commands", () => {
     await commands.forget("probe", entry.argv);
     expect(saved()).toEqual({ gone: [gone] });
 
-    for (const bad of [{ ...entry, argv: "not a list" }, { argv: entry.argv, cwd: entry.cwd, since: 1 }]) {
+    for (const bad of [{ ...entry, argv: "not a list" }, { argv: entry.argv, cwd: entry.cwd, since: 1 }, { ...entry, program: 1 }]) {
       writeFileSync(join(config, "always-run.json"), JSON.stringify({ probe: [bad] }));
       make();
       expect(commands.remembered("probe")).toEqual([]);
@@ -439,8 +440,11 @@ describe("direct commands", () => {
 
   it("Always is not offered for a shell or an interpreter", async () => {
     ask.answer = "always";
+    // A link with a plain name to a runner is a runner too: the file it really is counts.
+    symlinkSync("/usr/bin/env", join(dir, "plain-name"));
     const runners = [["/bin/sh", "-c", "true"], ["/bin/zsh"], ["/usr/bin/env"], [process.execPath, "-v"], ["/usr/bin/python3"],
-      ["/opt/made-up/bin/Python3.12"], ["/usr/bin/make"], ["/usr/local/bin/npx"], ["/usr/bin/osascript"], ["/usr/bin/git", "status"]];
+      ["/opt/made-up/bin/Python3.12"], ["/usr/bin/make"], ["/usr/local/bin/npx"], ["/usr/bin/osascript"], ["/usr/bin/git", "status"],
+      ["/usr/bin/find"], ["/usr/bin/sqlite3"], ["/usr/bin/caffeinate"], ["/usr/bin/sandbox-exec"], ["/usr/bin/xargs"], [join(dir, "plain-name")]];
     for (const argv of runners) expect(await commands.run("probe", argv)).toEqual(DECLINED);
     expect(ask.calls.map((c) => c.why)).toEqual(runners.map(() => RUNS_OTHERS));
     expect(commands.remembered("probe")).toEqual([]);
@@ -452,6 +456,45 @@ describe("direct commands", () => {
     for (const argv of argvs) expect(await commands.run("probe", argv)).toEqual(DECLINED);
     expect(ask.calls.map((c) => c.why)).toEqual(argvs.map(() => NAMES_FILES));
     expect(commands.remembered("probe")).toEqual([]);
+  });
+
+  it("Always is not offered when an argument holds whitespace or a shell metacharacter", async () => {
+    ask.answer = "always";
+    const args = ["a b", "tab\there", "$HOME", "`id`", "a;b", "a|b", "a&b", "<in", ">out", "(x)", "{x}", "*", "?", "[x]", "~", "!x", "#x", "'x'", "\"x\"", "a\\b"];
+    for (const arg of args) expect(await commands.run("probe", exe("args.js", arg))).toEqual(DECLINED);
+    expect(ask.calls.map((c) => c.why)).toEqual(args.map(() => SHELL_TEXT));
+    expect(commands.remembered("probe")).toEqual([]);
+  });
+
+  it("a program reached through a link inside the work folder is not offered Always", async () => {
+    await mkdir(workDir("probe"), { recursive: true });
+    // The link is the microapp's to change, though the file it leads to is outside every folder it can write.
+    symlinkSync(join(scripts, "args.js"), join(workDir("probe"), "tool"));
+    symlinkSync(scripts, join(workDir("probe"), "bin"));
+    ask.answer = "always";
+    expect(await commands.run("probe", [join(workDir("probe"), "tool")])).toEqual(DECLINED);
+    expect(await commands.run("probe", [join(workDir("probe"), "bin", "args.js")])).toEqual(DECLINED);
+    expect(ask.calls.map((c) => c.why)).toEqual([CHANGEABLE, CHANGEABLE]);
+    expect(commands.remembered("probe")).toEqual([]);
+  });
+
+  it("a remembered program replaced on disk is asked about again", async () => {
+    ask.answer = "always";
+    expect(await commands.run("probe", exe("args.js", "kept"))).toMatchObject({ ok: true });
+    expect(await commands.run("probe", exe("args.js", "kept"))).toMatchObject({ ok: true });
+    expect(ask.calls).toHaveLength(1);
+    // Another file put in its place: same path, another inode.
+    writeFileSync(join(scripts, "args.next"), readFileSync(join(scripts, "args.js")), { mode: 0o755 });
+    renameSync(join(scripts, "args.next"), join(scripts, "args.js"));
+    ask.answer = "dont-run";
+    expect(await commands.run("probe", exe("args.js", "kept"))).toEqual(DECLINED);
+    expect(ask.calls).toHaveLength(2);
+    // Chosen Always again, the new file is the one remembered.
+    ask.answer = "always";
+    expect(await commands.run("probe", exe("args.js", "kept"))).toMatchObject({ ok: true });
+    expect(await commands.run("probe", exe("args.js", "kept"))).toMatchObject({ ok: true });
+    expect(ask.calls).toHaveLength(3);
+    expect(commands.remembered("probe")).toHaveLength(1);
   });
 
   it("Always is not offered when an argument names a file the microapp can write", async () => {
@@ -476,7 +519,7 @@ describe("direct commands", () => {
 
   it("Always is offered for an absolute program outside the microapp's folders with plain arguments", async () => {
     ask.answer = "always";
-    const argv = exe("args.js", "status", "--verbose", "x=1", "a;b");
+    const argv = exe("args.js", "status", "--verbose", "x=1", "-n", "3");
     expect(await commands.run("probe", argv)).toMatchObject({ ok: true, code: 0 });
     expect(ask.calls).toEqual([{ name: "Made-up probe", argv, cwd: workDir("probe"), why: undefined }]);
     expect(commands.remembered("probe").map((r) => r.argv)).toEqual([argv]);

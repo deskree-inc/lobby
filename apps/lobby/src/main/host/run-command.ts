@@ -7,7 +7,7 @@
 // command belongs to one install of the microapp, and Always is not offered for a command whose program or files
 // the microapp can change.
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { writePrivate } from "../private-file";
@@ -40,8 +40,9 @@ const ENDED = "The command was ended before it finished.";
 const MAX_ARGS = 64;
 const MAX_ARG_LENGTH = 1000;
 
-// Each remembered command with the install of the microapp it was remembered for.
-type Stored = RememberedCommand & { install: string };
+// Each remembered command with the install of the microapp it was remembered for, and the device and inode of
+// the program it ran then: a program replaced on disk since is asked about again.
+type Stored = RememberedCommand & { install: string; program: string };
 type Store = Map<string, Stored[]>;
 
 // One running command, until its run resolves.
@@ -77,8 +78,8 @@ function read(dir: string): Store {
       const entries: Stored[] = [];
       for (const entry of list) {
         if (!isPlainObject(entry) || !isArgv(entry.argv) || typeof entry.cwd !== "string" || typeof entry.install !== "string"
-          || typeof entry.since !== "number" || !Number.isFinite(entry.since)) return new Map();
-        entries.push({ argv: [...entry.argv], cwd: entry.cwd, since: entry.since, install: entry.install });
+          || typeof entry.program !== "string" || typeof entry.since !== "number" || !Number.isFinite(entry.since)) return new Map();
+        entries.push({ argv: [...entry.argv], cwd: entry.cwd, since: entry.since, install: entry.install, program: entry.program });
       }
       store.set(id, entries);
     }
@@ -88,9 +89,9 @@ function read(dir: string): Store {
   }
 }
 
-// Only argv, cwd, since and install of each remembered command.
+// Only argv, cwd, since, install and program of each remembered command.
 function write(dir: string, store: Store): Promise<void> {
-  const json = Object.fromEntries([...store].map(([id, list]) => [id, list.map(({ argv, cwd, since, install }) => ({ argv, cwd, since, install }))]));
+  const json = Object.fromEntries([...store].map(([id, list]) => [id, list.map(({ argv, cwd, since, install, program }) => ({ argv, cwd, since, install, program }))]));
   return writePrivate(dir, FILE, `${JSON.stringify(json, null, 2)}\n`);
 }
 
@@ -106,38 +107,85 @@ function endGroup(child: ChildProcess): void {
 }
 
 // Why Always is not offered for a command, or undefined when it is. Always is offered only when what would run
-// cannot be changed by the microapp: an absolute program outside every folder it can write, that is not a shell,
-// an interpreter or a tool that runs what it finds in its folder, and arguments that hold no path, are not "." or
-// "..", and name no file in the work folder.
-// Asked at every run, so a file made after Always was chosen is caught at the next run.
+// cannot be changed by the microapp: an absolute program that is not a shell, an interpreter or a tool that runs
+// what it is given or finds in its folder, reached through no folder or link the microapp can write, and arguments
+// that hold no path, no whitespace and no shell metacharacter, are not "." or "..", and name no file in the work
+// folder. Asked at every run, so a file made after Always was chosen is caught at the next run.
+const NOT_OFFERED = "this version of Lobby does not offer it";
 const NOT_FULL_PATH = "the program is not given by its full path";
 const RUNS_OTHERS = "the program is a shell, an interpreter or a tool that runs what it is given or finds in its folder";
 const CHANGEABLE = "the program is in a folder the microapp can change";
 const NAMES_FILES = "an argument holds a path or names a file";
+const SHELL_TEXT = "an argument holds a space or a character a shell would read";
 
-// Matched by base name, lower-cased, with any version at its end left off: python3.12 is python.
+// The one switch for Always: false, and no command is ever remembered or offered Always.
+const OFFER_ALWAYS = true;
+
+// Matched by base name, lower-cased, as given and with any version at its end left off (python3.12 is python),
+// for the name the program was given and for the file it really is.
 const RUNNERS = new Set([
-  "sh", "bash", "zsh", "fish", "dash", "ksh", "mksh", "csh", "tcsh",
-  "env", "xargs", "nohup", "nice", "timeout", "time", "sudo", "doas", "open", "launchctl", "xcrun", "osascript",
-  "node", "nodejs", "deno", "bun", "python", "pypy", "ruby", "perl", "php", "java", "swift", "lua", "luajit", "tclsh", "wish",
-  "r", "rscript", "julia", "awk", "gawk", "nawk",
+  "sh", "bash", "zsh", "fish", "dash", "ksh", "mksh", "csh", "tcsh", "pwsh",
+  "env", "xargs", "nohup", "nice", "timeout", "time", "sudo", "doas", "open", "launchctl", "xcrun", "osascript", "exec", "command",
+  "arch", "caffeinate", "find", "script", "sandbox-exec", "ssh", "stdbuf", "xcodebuild", "expect", "sqlite3", "sqlite", "vi", "vim",
+  "node", "nodejs", "deno", "bun", "python", "pythonw", "pypy", "ruby", "irb", "perl", "php", "java", "jrunscript", "swift", "lua",
+  "luajit", "tclsh", "wish", "r", "rscript", "julia", "awk", "gawk", "nawk",
   "make", "gmake", "cmake", "ninja", "npm", "npx", "pnpm", "pnpx", "yarn", "cargo", "go", "mvn", "gradle", "rake", "bundle",
   "pip", "uv", "poetry", "git",
 ]);
+const isRunner = (path: string) => {
+  const name = basename(path).toLowerCase();
+  return RUNNERS.has(name) || RUNNERS.has(name.replace(/[-_.\d]+$/, ""));
+};
+
+// Whitespace and every character a shell reads specially, in case the program hands an argument to one.
+const SHELL_CHARS = /[\s$`;|&<>(){}*?[\]~!#'"\\]/u;
 
 export function whyNoAlways(argv: string[], cwd: string, writable: string[]): string | undefined {
+  if (!OFFER_ALWAYS) return NOT_OFFERED;
   const program = argv[0];
   if (!isAbsolute(program)) return NOT_FULL_PATH;
-  if (RUNNERS.has(basename(program).toLowerCase().replace(/[-_.\d]+$/, ""))) return RUNS_OTHERS;
+  if (isRunner(program) || isRunner(real(program))) return RUNS_OTHERS;
   const roots = new Set([cwd, ...writable].flatMap((folder) => identityOf(folder) ?? []));
-  if (above(program).some((id) => roots.has(id)) || links(program) > 1) return CHANGEABLE;
+  if (onTheWay(program).some((id) => roots.has(id)) || links(program) > 1) return CHANGEABLE;
   for (const arg of argv.slice(1)) {
+    if (SHELL_CHARS.test(arg)) return SHELL_TEXT;
     const eq = arg.indexOf("=");
     for (const name of eq > 0 ? [arg, arg.slice(eq + 1)] : [arg]) {
       if (name.includes(sep) || name === "." || name === ".." || (name !== "" && existsSync(resolve(cwd, name)))) return NAMES_FILES;
     }
   }
   return undefined;
+}
+
+// The device and inode of the file a program path reaches now, links followed, or "" when it reaches none.
+export function programIdentity(path: string): string {
+  return identityOf(path) ?? "";
+}
+
+function real(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
+}
+
+// Every folder and link on the path as it was given, by lstat, each with every folder above where it really leads:
+// so neither a folder on the way nor a link on the way can lie in a folder the microapp can write.
+function onTheWay(path: string): string[] {
+  const ids: string[] = [];
+  const parts = path.split(sep).filter((part) => part !== "");
+  for (let i = 1; i <= parts.length; i += 1) {
+    const at = sep + parts.slice(0, i).join(sep);
+    try {
+      const { dev, ino } = lstatSync(at, { bigint: true });
+      ids.push(`${dev}:${ino}`);
+    } catch {
+      break;
+    }
+    ids.push(...above(at));
+  }
+  return ids;
 }
 
 // Folders are compared by device and inode, never by path, so a path in another case on a volume that ignores case,
@@ -232,8 +280,10 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
     return result;
   }
 
-  const isRemembered = (id: string, install: string, argv: string[], cwd: string) =>
-    (store.get(id) ?? []).some((r) => r.install === install && r.cwd === cwd && sameArgv(r.argv, argv));
+  const isRemembered = (id: string, install: string, argv: string[], cwd: string) => {
+    const program = programIdentity(argv[0]);
+    return program !== "" && (store.get(id) ?? []).some((r) => r.install === install && r.cwd === cwd && sameArgv(r.argv, argv) && r.program === program);
+  };
 
   function envOf(): Record<string, string> {
     const env: Record<string, string> = {};
@@ -380,9 +430,9 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
           try {
             await update((next) => {
               const list = next.get(id) ?? [];
-              if (!list.some((r) => r.install === install && r.cwd === cwd && sameArgv(r.argv, args))) {
-                next.set(id, [...list, { argv: args, cwd, since: Date.now(), install }]);
-              }
+              // One that was remembered for a program since replaced gives way to this one.
+              const others = list.filter((r) => !(r.install === install && r.cwd === cwd && sameArgv(r.argv, args)));
+              next.set(id, [...others, { argv: args, cwd, since: Date.now(), install, program: programIdentity(args[0]) }]);
             });
           } catch {
             return { ok: false, reason: NOT_STARTED };
