@@ -4,7 +4,8 @@ import { newSessionKey, opener, SEAL_OVERHEAD, sealer, type Stream } from "./sea
 
 const SESSION = "0123456789abcdef0123456789abcdef";
 const OTHER_SESSION = "fedcba9876543210fedcba9876543210";
-const stream = (over: Partial<Stream> = {}): Stream => ({ session: SESSION, kind: "reliable", from: 0, to: 1, ...over });
+const FRESH = Uint8Array.from({ length: 16 }, (_, i) => i + 1);
+const stream = (over: Partial<Stream> = {}): Stream => ({ session: SESSION, kind: "reliable", from: 0, to: 1, fresh: FRESH, ...over });
 const bytes = (...b: number[]) => Uint8Array.from(b);
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 
@@ -26,10 +27,11 @@ describe("seal", () => {
     const iv = new Uint8Array(12);
     iv.set(sealed.slice(16, 24), 4);
     const id = new TextEncoder().encode(SESSION);
-    const additionalData = new Uint8Array(id.length + 8);
+    const additionalData = new Uint8Array(id.length + 8 + 16);
     additionalData.set(id);
     new DataView(additionalData.buffer).setUint32(id.length, 0);
     new DataView(additionalData.buffer).setUint32(id.length + 4, 1);
+    additionalData.set(FRESH, id.length + 8);
     const direct = await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData, tagLength: 128 }, aes, sealed.slice(24));
     expect(new Uint8Array(direct)).toEqual(plain);
   });
@@ -144,6 +146,25 @@ describe("seal", () => {
     const key = newSessionKey();
     const sealed = await (await sealer(key, stream({ from: 0, to: 1 }))).seal(bytes(1));
     expect(await opener(key, stream({ from: 1, to: 0 })).open(sealed)).toBeUndefined();
+  });
+
+  it("a whole stream replayed to a new opener for the same two participants does not open", async () => {
+    const key = newSessionKey();
+    const freshA = crypto.getRandomValues(new Uint8Array(16));
+    const freshB = crypto.getRandomValues(new Uint8Array(16));
+    const s = await sealer(key, stream({ fresh: freshA }));
+    const messages = [await s.seal(bytes(0)), await s.seal(bytes(1)), await s.seal(bytes(2))];
+
+    const later = opener(key, stream({ fresh: freshB }));
+    for (const m of messages) expect(await later.open(m)).toBeUndefined();
+
+    const first = opener(key, stream({ fresh: freshA }));
+    for (const [n, m] of messages.entries()) expect(await first.open(m)).toEqual({ counter: n, plain: bytes(n) });
+    for (const m of messages) expect(await first.open(m)).toBe("repeat");
+
+    // Fresh bytes that are not exactly 16 are refused, as a participant number that does not fit is.
+    await expect(sealer(key, stream({ fresh: new Uint8Array(15) }))).rejects.toThrow(RangeError);
+    expect(() => opener(key, stream({ fresh: new Uint8Array(17) }))).toThrow(RangeError);
   });
 
   it("two senders given the same number by the relay never share a nonce", async () => {
