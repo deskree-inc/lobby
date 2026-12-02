@@ -1040,6 +1040,25 @@
       ]
     },
     {
+      "id": "T34b",
+      "task": "34b",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Split out on 2026-12-02 after the security review of Task 49: the product owner capped the text inside a tool's input schema.",
+      "blockedBy": [
+        "T34",
+        "T49"
+      ],
+      "doneWhen": [
+        "`schema.test.ts` passes: a property name or enum value over 64 characters, or a description over 500 at any depth, is refused",
+        "The refusal repeats none of the author's text",
+        "Threat-model rows 26 and 55 say the limits hold"
+      ]
+    },
+    {
       "id": "T35",
       "task": "35",
       "milestone": "s3",

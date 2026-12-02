@@ -190,6 +190,79 @@ describe("schema", () => {
     }
   });
 
+  // An astral character is two UTF-16 units and one code point, so each limit is checked with both kinds.
+  it("a property name of 64 characters is read and one of 65 is refused", () => {
+    const places = (name: string) => [
+      object({ [name]: { type: "string" } }),
+      object({ outer: object({ [name]: { type: "string" } }) }),
+      object({ list: { type: "array", items: object({ [name]: { type: "string" } }) } }),
+    ];
+    for (const char of ["a", "\u{1F4D3}"]) {
+      for (const schema of places(char.repeat(64))) expect(parseSchema(schema), char).toEqual(schema);
+      for (const schema of places(char.repeat(65))) {
+        expect(() => parseSchema(schema), char).toThrow(ManifestError);
+        expect(() => parseSchema(schema), char).toThrow(/64/);
+      }
+    }
+  });
+
+  it("an enum value of 64 characters is read and one of 65 is refused", () => {
+    const places = (value: string) => [
+      object({ kind: { type: "string", enum: [value] } }),
+      object({ kind: { type: "string", enum: ["plain", "list", value] } }),
+      object({ outer: object({ list: { type: "array", items: { type: "string", enum: ["plain", value] } } }) }),
+    ];
+    for (const char of ["a", "\u{1F4D3}"]) {
+      for (const schema of places(char.repeat(64))) expect(parseSchema(schema), char).toEqual(schema);
+      for (const schema of places(char.repeat(65))) {
+        expect(() => parseSchema(schema), char).toThrow(ManifestError);
+        expect(() => parseSchema(schema), char).toThrow(/64/);
+      }
+    }
+  });
+
+  it("a description of 500 characters at any depth is read and one of 501 is refused", () => {
+    const places = (description: string) => [
+      object({}, { description }),
+      object({ text: { type: "string", description } }),
+      object({ list: { type: "array", items: { type: "string" }, description } }),
+      object({ list: { type: "array", items: { type: "string", description } } }),
+      object({ outer: object({ done: { type: "boolean", description } }) }),
+      object({ outer: object({ size: { type: "number", description }, count: { type: "integer", description } }) }),
+      object({ outer: object({}, { description }) }),
+    ];
+    for (const char of ["a", "\u{1F4D3}"]) {
+      for (const schema of places(char.repeat(500))) expect(parseSchema(schema), char).toEqual(schema);
+      for (const schema of places(char.repeat(501))) {
+        expect(() => parseSchema(schema), char).toThrow(ManifestError);
+        expect(() => parseSchema(schema), char).toThrow(/500/);
+      }
+    }
+  });
+
+  it("the refusal names the limit and holds none of the schema's text", () => {
+    const secret = (n: number) => "secret".repeat(Math.ceil(n / 6)).slice(0, n);
+    const sibling = { siblingField: { type: "string", description: "Sibling words." } };
+    const cases: [unknown, string][] = [
+      [object({ ...sibling, [secret(65)]: { type: "string" } }), "64"],
+      [object({ ...sibling, kindField: { type: "string", enum: ["plainValue", secret(65)] } }), "64"],
+      [object({ ...sibling, textField: { type: "string", description: secret(501) } }), "500"],
+    ];
+    for (const [schema, limit] of cases) {
+      try {
+        parseSchema(schema);
+        expect.unreachable(limit);
+      } catch (error) {
+        expect(error, limit).toBeInstanceOf(ManifestError);
+        const message = (error as Error).message;
+        expect(message, limit).toContain(limit);
+        for (const text of ["secret", "siblingField", "Sibling words", "kindField", "plainValue", "textField"]) {
+          expect(message, limit).not.toContain(text);
+        }
+      }
+    }
+  });
+
   it("an input nested deeper than 32 levels is refused", () => {
     // Under a field the schema does not list, so no type mismatch can be what refuses it.
     const schema = parseSchema(object({}));

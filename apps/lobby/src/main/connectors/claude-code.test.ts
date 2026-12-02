@@ -1,9 +1,15 @@
+import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { mkdtemp, realpath, rm, symlink } from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { startConnectorServer, type ConnectorServer } from "../connector/server";
+import type { Microapp } from "../microapps/manifest";
+import type { MicroappRegistry } from "../microapps/registry";
+import { createToolRegistry } from "../microapps/tools";
 import { PermissionBroker } from "../permissions/broker";
 import { startPermissionEndpoint, type PermissionEndpoint } from "../permissions/mcp-endpoint";
 import { CLAUDE_ISOLATION_FLAGS, claudeCodeConnector } from "./claude-code";
@@ -14,7 +20,7 @@ import type { ConnectorSession, PermissionAsk, SessionRequest, TaskEvent, TaskHa
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fakes/fake-claude.mjs");
 const FIXTURE_SESSION_ID = "00000000-0000-4000-8000-000000000001";
 const TIMEOUT = 20_000;
-const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_ENV_OUT", "FAKE_STDIN_OUT", "FAKE_TOOL", "FAKE_VERSION"] as const;
+const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_ENV_OUT", "FAKE_STDIN_OUT", "FAKE_TOOL", "FAKE_VERSION", "FAKE_LEAK", "FAKE_SPLIT"] as const;
 
 let endpoint: PermissionEndpoint;
 beforeAll(async () => {
@@ -75,9 +81,14 @@ function launches(): string[][] {
   return readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line).args);
 }
 
-function open(mode: SessionRequest["mode"], opts: { endpoint?: PermissionEndpoint; model?: () => string; extraFolders?: SessionRequest["extraFolders"] } = {}) {
+function open(mode: SessionRequest["mode"], opts: { endpoint?: PermissionEndpoint; model?: () => string; extraFolders?: SessionRequest["extraFolders"];
+  lobbyTools?: SessionRequest["lobbyTools"] } = {}) {
   const connector = claudeCodeConnector({ program: FAKE, endpoint: opts.endpoint ?? endpoint, model: opts.model ?? (() => "test-model") });
-  const session = connector.openSession(opts.extraFolders === undefined ? { cwd, mode } : { cwd, mode, extraFolders: opts.extraFolders });
+  const session = connector.openSession({
+    cwd, mode,
+    ...(opts.extraFolders === undefined ? {} : { extraFolders: opts.extraFolders }),
+    ...(opts.lobbyTools === undefined ? {} : { lobbyTools: opts.lobbyTools }),
+  });
   sessions.push(session);
   return session;
 }
@@ -393,6 +404,168 @@ describe("Connector", () => {
     expect(await connector.available()).toEqual({ installed: true, version: "2.1.333" });
   }, TIMEOUT);
 });
+
+// A scope address nothing answers at, for the tests that only check where it goes.
+const madeUpScope = () => ({ url: `http://127.0.0.1:9/mcp/${randomBytes(32).toString("hex")}` });
+
+describe("Lobby's tools in a task", () => {
+  it("a session the person opens gets a scope in its 0600 file and the address is on no command line", async () => {
+    fake("allow-flow");
+    const scope = madeUpScope();
+    let file = "";
+    let fileMode = 0;
+    let configured: unknown;
+    let approval = "";
+    const result = await run(open("acting", { lobbyTools: scope }), async (_ask, handle) => {
+      const [args] = launches();
+      file = valueAfter(args, "--mcp-config");
+      fileMode = statSync(file).mode & 0o777;
+      configured = JSON.parse(readFileSync(file, "utf8"));
+      approval = endpoint.urlFor(handle.id);
+      return { allow: true };
+    });
+    expect(fileMode).toBe(0o600);
+    expect(configured).toEqual({ mcpServers: { lobby_perm: { type: "http", url: approval }, lobby: { type: "http", url: scope.url } } });
+    expect(existsSync(file)).toBe(false);
+    expect(existsSync(dirname(file))).toBe(false);
+    const [args] = launches();
+    expect(valueAfter(args, "--permission-prompt-tool")).toBe("mcp__lobby_perm__approve");
+    for (const arg of args) {
+      expect(arg.includes("127.0.0.1")).toBe(false);
+      expect(arg.includes(scope.url.split("/").at(-1)!)).toBe(false);
+      expect(arg.includes("mcp__lobby__")).toBe(false);
+    }
+    expect(result.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+  }, TIMEOUT);
+
+  it("a call to a microapp tool from a task waits for the person's answer", async () => {
+    fake("allow-flow", { FAKE_TOOL: "mcp__lobby__weather__show" });
+    const runs: string[] = [];
+    const server = await toolServer(runs);
+    try {
+      const spec = { board: false, microapps: [{ id: "weather", tools: ["show"] }] };
+      let before = -1;
+      const allowed = await run(open("read-only", { lobbyTools: { url: server.scopeFor(spec).url } }), async () => {
+        await new Promise((r) => setTimeout(r, 300));
+        before = runs.length;
+        return { allow: true };
+      });
+      expect(allowed.asks.map((a) => a.toolName)).toEqual(["mcp__lobby__weather__show"]);
+      expect(before).toBe(0);
+      expect(runs).toEqual(["weather/show"]);
+      expect(allowed.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+
+      const denied = await run(open("read-only", { lobbyTools: { url: server.scopeFor(spec).url } }), async () => ({ allow: false }));
+      expect(denied.asks.map((a) => a.toolName)).toEqual(["mcp__lobby__weather__show"]);
+      expect(runs).toEqual(["weather/show"]);
+      expect(denied.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+    } finally {
+      await server.close();
+    }
+  }, TIMEOUT);
+
+  it("a read-only task with Lobby's tools still cannot run a command, and the person is not asked", async () => {
+    fake("allow-flow", { FAKE_TOOL: "Bash" });
+    let asked = 0;
+    const result = await run(open("read-only", { lobbyTools: madeUpScope() }), async () => {
+      asked++;
+      return { allow: true };
+    });
+    const [args] = launches();
+    expect(sliceOf(args, ["--allowedTools", "Read", "Glob", "Grep", "--mcp-config"])).toBe(true);
+    expect(valueAfter(args, "--permission-prompt-tool")).toBe("mcp__lobby_perm__approve");
+    expect(args).not.toContain("--permission-prompts");
+    expect(asked).toBe(0);
+    expect(existsSync(join(cwd, "command-ran"))).toBe(false);
+    expect(result.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+  }, TIMEOUT);
+});
+
+// Every piece of a token of the given size, none of which may be left in an error's text.
+const piecesOf = (token: string, size = 16) => Array.from({ length: token.length - size + 1 }, (_, i) => token.slice(i, i + size));
+
+describe("Addresses in an error's text", () => {
+  // The fake writes the address, then x characters, then its own 25-character line, and the error keeps the last
+  // 2,000 characters of that: with 1,942 x's the cut falls 32 characters before the address ends, inside its token.
+  it("an address whose token sits across the cut of a long stderr leaves no 16-character piece of it in the error", async () => {
+    const scope = madeUpScope();
+    fake("exit-nonzero", { FAKE_LEAK: "lobby:1942" });
+    const leaked = await run(open("read-only", { lobbyTools: scope }));
+    const scopeError = leaked.events.at(-1);
+    expect(scopeError).toMatchObject({ type: "done", outcome: "failed" });
+    const scopeText = (scopeError as { error: string }).error;
+    expect(scopeText).toContain("<tools address>");
+    for (const piece of piecesOf(scope.url.split("/").at(-1)!)) expect(scopeText).not.toContain(piece);
+
+    fake("exit-nonzero", { FAKE_LEAK: "lobby_perm:1942" });
+    const approval = await run(open("acting"));
+    const approvalText = (approval.events.at(-1) as { error: string }).error;
+    expect(approvalText).toContain("<approval address>");
+    for (const piece of piecesOf(endpoint.urlFor(approval.handle.id).split("/").at(-1)!)) expect(approvalText).not.toContain(piece);
+  }, TIMEOUT);
+
+  // The connector keeps the last 4,000 characters of stderr while it collects. The fake writes its own line, the
+  // address, then 3,968 line breaks or spaces: the collection cut falls 32 characters before the address ends, and
+  // the trailing blanks are trimmed away, so what is left of the token would lead the error.
+  it("a token across the cut made while stderr is collected leaves no 16-character piece of it in the error", async () => {
+    for (const pad of ["nl", "sp"]) {
+      const scope = madeUpScope();
+      fake("exit-nonzero", { FAKE_LEAK: `lobby:3968:${pad}` });
+      const leaked = await run(open("read-only", { lobbyTools: scope }));
+      expect(leaked.events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
+      const text = (leaked.events.at(-1) as { error: string }).error;
+      for (const piece of piecesOf(scope.url.split("/").at(-1)!)) expect(text).not.toContain(piece);
+    }
+  }, TIMEOUT);
+
+  it("a token split by a line break or a space, with or without a cut, leaves no 8-character piece of it in the error", async () => {
+    const cases: { leak: string; split?: string; gone?: [number, number] }[] = [
+      // No cut: a line break or a space splits the token, into 24 and 40 characters or into 60 and 4.
+      { leak: "0", split: "24:nl" }, { leak: "0", split: "24:sp" }, { leak: "0", split: "60:sp" },
+      // Cut while collected, 32 characters before the address ends: blanks after it, the token split before the cut.
+      { leak: "3968:nl", split: "24:nl" }, { leak: "3968:sp", split: "24:sp" },
+      // Cut 5 characters before the end of a whole token, and inside the first piece of a token split 8 from its end.
+      { leak: "3995:sp", gone: [59, 64] }, { leak: "3986:sp", split: "56:sp", gone: [51, 56] },
+    ];
+    for (const { leak, split, gone } of cases) {
+      const scope = madeUpScope();
+      const token = scope.url.split("/").at(-1)!;
+      fake("exit-nonzero", { FAKE_LEAK: `lobby:${leak}`, ...(split === undefined ? {} : { FAKE_SPLIT: split }) });
+      if (split === undefined) delete process.env.FAKE_SPLIT;
+      const leaked = await run(open("read-only", { lobbyTools: scope }));
+      expect(leaked.events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
+      const text = (leaked.events.at(-1) as { error: string }).error;
+      for (const piece of piecesOf(token, 8)) expect(text, `${leak} ${split}`).not.toContain(piece);
+      if (gone) expect(text, `${leak} ${split}`).not.toContain(token.slice(...gone));
+    }
+  }, TIMEOUT);
+});
+
+// A real connector server whose one made-up microapp, weather, lists the tool show, run by a stand-in runner that
+// records each call. A clash on the free port picks another.
+async function toolServer(runs: string[]): Promise<ConnectorServer> {
+  const weather: Microapp = { id: "weather", name: "Made-up weather", version: "1.0.0", description: "", page: "index.html", permissions: [],
+    tools: [{ name: "show", description: "Made-up show.", inputSchema: { type: "object", properties: {} } }], dir: "microapps/weather" };
+  const registry: MicroappRegistry = { list: () => [weather], get: (id) => (id === "weather" ? weather : undefined) };
+  const tools = createToolRegistry({ registry, mayUse: () => false, maxResultBytes: 1024, timeoutMs: 5000,
+    runner: { run: async (id, name) => { runs.push(`${id}/${name}`); return "done"; } } });
+  const commands = { run: async () => ({ ok: true as const, value: null }), onBoardChange: () => () => {} };
+  for (let tries = 1; ; tries++) {
+    const port = await new Promise<number>((resolve, reject) => {
+      const probe = createServer();
+      probe.once("error", reject);
+      probe.listen(0, "127.0.0.1", () => {
+        const { port: free } = probe.address() as { port: number };
+        probe.close(() => resolve(free));
+      });
+    });
+    try {
+      return await startConnectorServer({ commands, port, token: randomBytes(32).toString("hex"), microapps: { registry, tools, outside: () => false } });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE" || tries >= 5) throw error;
+    }
+  }
+}
 
 describe("Program lookup", () => {
   function script(dir: string, name: string, body: string): string {
