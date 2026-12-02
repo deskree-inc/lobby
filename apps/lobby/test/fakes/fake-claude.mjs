@@ -9,8 +9,9 @@
 //                  that tool of Lobby's, with no input, and on allow to call <name> on the lobby server the
 //                  --mcp-config file names
 //   FAKE_VERSION   what --version prints
-//   FAKE_LEAK      <server>:<n>, for exit-nonzero: first write to stderr the url of that server in the --mcp-config
-//                  file, then n x characters, so a test can place the cut of a long stderr inside its token
+//   FAKE_LEAK      <server>:<n>[:nl|sp], for exit-nonzero: first write to stderr the url of that server in the
+//                  --mcp-config file, then n x characters, so a test can place the cut of a long stderr inside its
+//                  token; with nl or sp, write the fake's own line first, then the url, then n line breaks or spaces
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -124,9 +125,15 @@ switch (process.env.FAKE_SCENARIO) {
   case "exit-nonzero":
     await print(allowed[4]);
     if (process.env.FAKE_LEAK) {
-      const [server, n] = process.env.FAKE_LEAK.split(":");
+      const [server, n, pad] = process.env.FAKE_LEAK.split(":");
       const config = JSON.parse(readFileSync(args[args.indexOf("--mcp-config") + 1], "utf8"));
-      await fail(config.mcpServers[server].url + "x".repeat(Number(n)));
+      const url = config.mcpServers[server].url;
+      if (pad === "nl" || pad === "sp") {
+        await fail("fake-claude: exit-nonzero");
+        await new Promise((r) => process.stderr.write(url + (pad === "nl" ? "\n" : " ").repeat(Number(n)), r));
+        process.exit(1);
+      }
+      await fail(url + "x".repeat(Number(n)));
     }
     await fail("fake-claude: exit-nonzero");
     process.exit(1);

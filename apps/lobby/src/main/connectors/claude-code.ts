@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { PermissionEndpoint, PermissionRoute } from "../permissions/mcp-endpoint";
 import { resolveProgram } from "./resolve-program";
 import {
-  hideAddress, SessionBusyError, SessionClosedError,
+  dropCutStart, hideAddress, SessionBusyError, SessionClosedError,
   type ConnectorSession, type HarnessConnector, type PermissionAsk, type SessionRequest, type TaskEvent,
   type TaskHandle, type TaskHandlers,
 } from "./types";
@@ -32,7 +32,7 @@ const TOOLS_PLACEHOLDER = "<tools address>";
 
 type Done = Extract<TaskEvent, { type: "done" }>;
 type Options = { program?: string; endpoint: PermissionEndpoint; model(): string };
-type Exit = { code: number | null; signal: NodeJS.Signals | null; spawnError?: Error; stderr: string };
+type Exit = { code: number | null; signal: NodeJS.Signals | null; spawnError?: Error; stderr: string; cut: boolean }; // cut: stderr's start was dropped
 
 // One task is one turn: one launch of `claude`, its events, and its done.
 type Turn = {
@@ -219,7 +219,7 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
         // No shell and no env option: the child inherits Lobby's environment unchanged.
         child = spawn(path, args, { cwd: req.cwd, stdio: ["pipe", "pipe", "pipe"] });
       } catch (e) {
-        resolve({ code: null, signal: null, spawnError: e as Error, stderr: "" });
+        resolve({ code: null, signal: null, spawnError: e as Error, stderr: "", cut: false });
         return;
       }
       turn.child = child;
@@ -229,6 +229,7 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
       child.stdin?.end(text);
       let spawnError: Error | undefined;
       let stderr = "";
+      let cut = false;
       let partial = "";
       child.stdout?.setEncoding("utf8");
       child.stdout?.on("data", (chunk: string) => {
@@ -238,7 +239,9 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
       });
       child.stderr?.setEncoding("utf8");
       child.stderr?.on("data", (chunk: string) => {
-        stderr = (stderr + chunk).slice(-2 * STDERR_LIMIT);
+        const joined = stderr + chunk;
+        if (joined.length > 2 * STDERR_LIMIT) cut = true;
+        stderr = joined.slice(-2 * STDERR_LIMIT);
       });
       child.on("error", (e) => {
         spawnError ??= e;
@@ -248,7 +251,7 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
         clearTimeout(turn.killTimer);
         turn.child = undefined; // the endpoint's route outlives the turn, so it keeps no process
         if (partial !== "") onLine(turn, partial);
-        resolve({ code, signal, spawnError, stderr });
+        resolve({ code, signal, spawnError, stderr, cut });
       });
     });
   }
@@ -295,7 +298,8 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     if (route && opts.endpoint.stopped()) return { type: "done", outcome: "failed", error: ENDPOINT_STOPPED };
     if (exit.spawnError) return { type: "done", outcome: "failed", error: exit.spawnError.message };
     if (exit.code !== 0) {
-      const stderr = hidden(exit.stderr, setup.url).trim().slice(-STDERR_LIMIT);
+      const kept = exit.cut ? dropCutStart(exit.stderr, [setup.url, req.lobbyTools?.url]) : exit.stderr;
+      const stderr = hidden(kept, setup.url).trim().slice(-STDERR_LIMIT);
       const fallback = exit.code === null ? `claude was ended by ${exit.signal}` : `claude exited with code ${exit.code}`;
       return { type: "done", outcome: "failed", error: stderr || fallback };
     }

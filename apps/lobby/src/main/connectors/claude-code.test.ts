@@ -503,6 +503,20 @@ describe("Addresses in an error's text", () => {
     expect(approvalText).toContain("<approval address>");
     for (const piece of piecesOf(endpoint.urlFor(approval.handle.id).split("/").at(-1)!)) expect(approvalText).not.toContain(piece);
   }, TIMEOUT);
+
+  // The connector keeps the last 4,000 characters of stderr while it collects. The fake writes its own line, the
+  // address, then 3,968 line breaks or spaces: the collection cut falls 32 characters before the address ends, and
+  // the trailing blanks are trimmed away, so what is left of the token would lead the error.
+  it("a token across the cut made while stderr is collected leaves no 16-character piece of it in the error", async () => {
+    for (const pad of ["nl", "sp"]) {
+      const scope = madeUpScope();
+      fake("exit-nonzero", { FAKE_LEAK: `lobby:3968:${pad}` });
+      const leaked = await run(open("read-only", { lobbyTools: scope }));
+      expect(leaked.events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
+      const text = (leaked.events.at(-1) as { error: string }).error;
+      for (const piece of piecesOf(scope.url.split("/").at(-1)!)) expect(text).not.toContain(piece);
+    }
+  }, TIMEOUT);
 });
 
 // A real connector server whose one made-up microapp, weather, lists the tool show, run by a stand-in runner that

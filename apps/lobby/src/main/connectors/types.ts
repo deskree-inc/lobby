@@ -54,3 +54,23 @@ export function hideAddress(text: string, url: string | undefined, placeholder: 
   const hidden = text.split(url).join(placeholder);
   return token === "" ? hidden : hidden.split(token).join(placeholder);
 }
+
+const MIN_FRAGMENT = 8;
+
+// The tail of a stream whose start was cut off while it was collected, without what is left of the line the cut fell
+// in, so no fragment of an address that line held is left for hideAddress to miss. With no line break, a leading
+// piece of 8 or more characters that ends one of the addresses, its token included, is taken off instead.
+export function dropCutStart(text: string, urls: (string | undefined)[]): string {
+  const at = text.indexOf("\n");
+  if (at >= 0) return text.slice(at + 1);
+  for (const url of urls) {
+    if (url === undefined) continue;
+    for (let n = url.length; n >= MIN_FRAGMENT; n--) {
+      if (text.startsWith(url.slice(-n))) {
+        text = text.slice(n);
+        break;
+      }
+    }
+  }
+  return text;
+}

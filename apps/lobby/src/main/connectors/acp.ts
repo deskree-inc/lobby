@@ -4,7 +4,7 @@ import type { HarnessId } from "../../shared/types";
 import type { AcpAgentSpec } from "./acp-agents";
 import { ACP_PROTOCOL_VERSION, WireError, wirePeer, type WirePeer } from "./acp-wire";
 import {
-  hideAddress, SessionBusyError, SessionClosedError, summarizeToolInput,
+  dropCutStart, hideAddress, SessionBusyError, SessionClosedError, summarizeToolInput,
   type ConnectorSession, type HarnessConnector, type PermissionAsk, type SessionRequest, type TaskEvent,
   type TaskHandle, type TaskHandlers,
 } from "./types";
@@ -32,11 +32,11 @@ const OTHER_STOP_REASON = "The agent stopped for a reason Lobby does not know";
 const CANCELLED = { outcome: { outcome: "cancelled" } };
 
 type Done = Extract<TaskEvent, { type: "done" }>;
-type Exit = { code: number | null; signal: NodeJS.Signals | null; spawnError?: Error; stderr: string; endedByLobby: boolean };
+type Exit = { code: number | null; signal: NodeJS.Signals | null; spawnError?: Error; stderr: string; cut: boolean; endedByLobby: boolean }; // cut: stderr's start was dropped
 type Fields = Record<string, unknown>;
 type Option = { optionId: string; name?: unknown; kind?: unknown };
 
-const NOT_STARTED: Exit = { code: null, signal: null, stderr: "", endedByLobby: false };
+const NOT_STARTED: Exit = { code: null, signal: null, stderr: "", cut: false, endedByLobby: false };
 
 // One task is one turn: one session/prompt on the session's one protocol session.
 type Turn = {
@@ -68,7 +68,8 @@ const selected = (o: Option) => ({ outcome: { outcome: "selected", optionId: o.o
 function exitText(exit: Exit, req: SessionRequest): string {
   if (exit.spawnError) return COULD_NOT_START;
   if (exit.endedByLobby) return WIRE_BROKE;
-  const stderr = hideAddress(exit.stderr, req.lobbyTools?.url, TOOLS_PLACEHOLDER).trim().slice(-STDERR_LIMIT);
+  const kept = exit.cut ? dropCutStart(exit.stderr, [req.lobbyTools?.url]) : exit.stderr;
+  const stderr = hideAddress(kept, req.lobbyTools?.url, TOOLS_PLACEHOLDER).trim().slice(-STDERR_LIMIT);
   if (stderr) return stderr;
   return exit.code === null ? `the agent was ended by ${exit.signal}` : `the agent exited with code ${exit.code}`;
 }
@@ -136,18 +137,21 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest): ConnectorSession 
     }
     child = c;
     let stderr = "";
+    let cut = false;
     let spawnError: Error | undefined;
     c.stdin?.on("error", () => {}); // an agent that ends first only breaks the pipe
     c.stderr?.setEncoding("utf8");
     c.stderr?.on("data", (chunk: string) => {
-      stderr = (stderr + chunk).slice(-2 * STDERR_LIMIT);
+      const joined = stderr + chunk;
+      if (joined.length > 2 * STDERR_LIMIT) cut = true;
+      stderr = joined.slice(-2 * STDERR_LIMIT);
     });
     exited = new Promise((resolve) => {
       const done = (code: number | null, signal: NodeJS.Signals | null) => {
         clearTimeout(graceTimer);
         clearTimeout(killTimer);
         p.close();
-        exit ??= { code, signal, spawnError, stderr, endedByLobby: termSent };
+        exit ??= { code, signal, spawnError, stderr, cut, endedByLobby: termSent };
         resolve(exit);
       };
       c.on("error", (e) => {

@@ -276,6 +276,20 @@ describe("Lobby's tools", () => {
     for (let i = 0; i + 16 <= token.length; i++) expect(text).not.toContain(token.slice(i, i + 16));
   }, TIMEOUT);
 
+  // The connector keeps the last 4,000 characters of stderr while it collects. The fake writes its own line, the
+  // address, then 3,968 line breaks or spaces: the collection cut falls 32 characters before the address ends, and
+  // the trailing blanks are trimmed away, so what is left of the token would lead the error.
+  it("a token across the cut made while stderr is collected leaves no 16-character piece of it in the error", async () => {
+    const token = scope.url.split("/").at(-1)!;
+    for (const pad of ["nl", "sp"]) {
+      fake("exit-nonzero", { FAKE_LEAK: `3968:${pad}` });
+      const r = await run(open("acting", fakeSpec(), scope), allow);
+      expect(r.events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
+      const text = (r.events.at(-1) as { error: string }).error;
+      for (let i = 0; i + 16 <= token.length; i++) expect(text).not.toContain(token.slice(i, i + 16));
+    }
+  }, TIMEOUT);
+
   it("a read-only session with Lobby's tools still denies every ask without asking", async () => {
     fake("allow-flow");
     const r = await run(open("read-only", fakeSpec(), scope), allow);
