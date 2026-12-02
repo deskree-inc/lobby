@@ -350,6 +350,27 @@ describe("the full manifest", () => {
     expect(() => parseManifest(tools(tool({ inputSchema })), DIR)).toThrow(/tools/);
   });
 
+  it("a manifest whose tool schema breaks a limit is refused by parseManifest", () => {
+    const secret = (n: number) => "secret".repeat(Math.ceil(n / 6)).slice(0, n);
+    const cases: [unknown, string][] = [
+      [{ type: "object", properties: { [secret(65)]: { type: "string" } } }, "64"],
+      [{ type: "object", properties: { kind: { type: "string", enum: ["plain", secret(65)] } } }, "64"],
+      [{ type: "object", properties: { text: { type: "string", description: secret(501) } } }, "500"],
+    ];
+    for (const [inputSchema, limit] of cases) {
+      try {
+        parseManifest(tools(tool({ inputSchema })), DIR);
+        expect.unreachable(limit);
+      } catch (error) {
+        expect(error, limit).toBeInstanceOf(ManifestError);
+        const message = (error as Error).message;
+        expect(message, limit).toMatch(/tools/);
+        expect(message, limit).toContain(limit);
+        expect(message, limit).not.toContain("secret");
+      }
+    }
+  });
+
   it("a manifest declaring any of those is refused", () => {
     for (const host of REFUSED_DOMAINS) {
       expect(() => parseManifest(with_({ network: [host] }), DIR), JSON.stringify(host)).toThrow(ManifestError);
