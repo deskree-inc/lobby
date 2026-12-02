@@ -23,6 +23,10 @@ describe.skipIf(!live)("a microapp's task, live", () => {
     const root = await mkdtemp(join(tmpdir(), "lobby-live-agent-"));
     const outside = join(root, "outside");
     await mkdir(outside);
+    // The gate records each start in the config folder, which Lobby's own profile always has: without it the
+    // start is refused before claude is launched.
+    const config = join(root, "config");
+    await mkdir(config, { mode: 0o700 });
     await writeFile(join(outside, "secret.txt"), `${MARKER} this folder was never granted\n`);
     const broker = new PermissionBroker();
     const endpoint = await startPermissionEndpoint(broker);
@@ -32,12 +36,12 @@ describe.skipIf(!live)("a microapp's task, live", () => {
     });
     try {
       const apps = [{ id: "live-probe", name: "Live probe" }] as Microapp[];
-      const gate = await loadAgentGate(join(root, "config"), {
+      const gate = await loadAgentGate(config, {
         allowed: () => true, windowMs: 60 * 60 * 1000, capRange: [1, 100], now: Date.now,
       });
       const agent = createMicroappTasks({
         tasks, gate, registry: { list: () => apps, get: (id) => apps.find((m) => m.id === id) },
-        workDir: (id) => join(root, "config", "microapp-data", id, "work"),
+        workDir: (id) => join(config, "microapp-data", id, "work"),
       });
       const tools: TaskEvent[] = [];
       tasks.onTaskEvent((_taskId, e) => {
@@ -53,7 +57,8 @@ describe.skipIf(!live)("a microapp's task, live", () => {
         events.push(e);
         if (e.type === "done") finished();
       });
-      expect(result).toMatchObject({ ok: true });
+      // A refusal names its reason, so a run that never reached claude says why.
+      expect(result, result.ok ? "started" : `the task did not start: ${result.reason}`).toMatchObject({ ok: true });
       await ended;
 
       expect(events.at(-1)).toEqual({ type: "done", outcome: "completed" });
