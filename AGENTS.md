@@ -1,12 +1,12 @@
 # Lobby: notes for coding agents
 
-Lobby is a desktop app that sits beside an AI coding harness, shows which agent sessions need the person, and hosts microapps. **Stage 2 is being built:** the Electron shell is in `apps/lobby`, and the experiments' results are in `docs/experiments/`. The repository also holds the design, the two plans, the decision records and the tracking script.
+Lobby is a desktop app that sits beside an AI coding harness, shows which agent sessions need the person, and hosts microapps. **Stage 2 is being built:** the Electron shell is in `apps/lobby`, and the experiments' results are in `docs/experiments/`. The repository also holds the design, the three plans, the decision records and the tracking script.
 
 ## Start here
 
 1. [README.md](README.md) for what Lobby is.
 2. [docs/architecture.md](docs/architecture.md) for the parts, where they run, who owns each piece of state, and what is not settled.
-3. The plan for the task you are doing. There are two: [stages 1 and 2](docs/superpowers/plans/2026-11-25-lobby-stage-1-2.md), and [the widget board](docs/superpowers/plans/2026-12-01-widget-board.md), which holds Task 11 and Tasks 19 to 32. One task of stage 3 was cleared ahead of that stage's plan and has [a file of its own](docs/superpowers/plans/2026-12-02-stage-3-state-store.md). The task's issue links to the right one. Read that plan's Global Constraints and its "Who runs what" table before any task.
+3. The plan for the task you are doing. There are three: [stages 1 and 2](docs/superpowers/plans/2026-11-25-lobby-stage-1-2.md); [the widget board](docs/superpowers/plans/2026-12-01-widget-board.md), which holds Task 11 and Tasks 19 to 32; and [stage 3, the microapp platform](docs/superpowers/plans/2026-12-02-stage-3-microapp-platform.md), which holds Tasks 33 to 76. Task 36 of stage 3 was cleared ahead of that plan and keeps [a file of its own](docs/superpowers/plans/2026-12-02-stage-3-state-store.md). The task's issue links to the right one. Read that plan's Global Constraints and its "Who runs what" table before any task.
 4. `node scripts/tracking/track.mjs status` to see which task is ready. Take only a task it lists as ready.
 
 ## Commands

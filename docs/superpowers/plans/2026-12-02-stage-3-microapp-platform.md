@@ -60,7 +60,7 @@ Merged on `stage-1-2` today: Tasks 12, 14, 20, 22, 23, 24, 26b, 28b, 29b, 30b, 3
 | 70 | The mockup of the stage 3 pages | The mockup itself | The colleague, and the product owner's approval |
 | 71 | Experiment 9: how each harness takes an extra folder | No | Nothing |
 | 72 | Folder grants | No | Tasks 34 and 39 |
-| 73 | Granted folders in a microapp's agent task | No | Tasks 53, 71 and 72 |
+| 73 | Granted folders in a microapp's agent task | No | Tasks 53 and 72 (experiment 9, Task 71, is merged) |
 | 74 | The draft tool on the Lobby connector | No | Tasks 49 and 62 |
 | 75 | The `lobby` command on the person's path | No | Task 57 |
 | 76 | "Install the lobby command", in settings | Yes | Tasks 63 and 70 |
@@ -108,18 +108,18 @@ The draft asked 34 questions. The product owner answered all of them on 2026-12-
    | a folder | Read a folder you choose: <purpose>. / Read and change a folder you choose: <purpose>. | strong |
    | camera, microphone | Use the camera. / Use the microphone. | strong |
 
-   Above the list: "<name> was written by someone else. It asks for:". For a microapp that asks for nothing: "<name> asks for nothing. It can show its page and keep its own notes." A local program: "<name> has a local program, which Lobby cannot run yet." and the import is refused. Shared sessions: "<name> uses shared sessions, which arrive in a later version." and the rest imports. When the person has chosen Cursor for a microapp's tasks (decision 11), beside its agent permissions: "Its tasks run in Cursor, which brings your own Cursor MCP servers, rules and command allowlist." The gate's refusals: "Agent tasks are switched off for this microapp", "This microapp has started <cap> agent tasks in the last hour" and "Lobby could not read its record of agent tasks. Set this microapp's cap again to go on." Decided by: the product owner, 2026-12-02. Changes Task 38.
+   Above the list: "<name> was written by someone else. It asks for:". For a microapp that asks for nothing: "<name> asks for nothing. It can show its page and keep its own notes." A local program: "<name> has a local program, which Lobby cannot run yet." and the import is refused. Shared sessions: "<name> uses shared sessions, which arrive in a later version." and the rest imports. (The draft also had a note beside the agent permissions for a microapp whose tasks run in Cursor. Since decision 11 was changed, no microapp's task runs in Cursor, and the note is not shown.) The gate's refusals: "Agent tasks are switched off for this microapp", "This microapp has started <cap> agent tasks in the last hour" and "Lobby could not read its record of agent tasks. Set this microapp's cap again to go on." Decided by: the product owner, 2026-12-02. Changes Task 38.
 5. **In the import review, the normal permissions start on and the strong and strongest ones start off.** Nothing is granted before the person presses "Add". Decided by: the product owner, 2026-12-02. Changes Tasks 41, 64.
 6. **The first-sight grant stays for the shipped folder only,** keyed on the folder and never on an id, and even there never grants `commands`, `agent-act` or `outside-tools`. An imported microapp holds nothing until approved. Decided by: the product owner, 2026-12-02. Changes Task 39.
 7. **A shipped microapp's tools do not reach outside sessions by default.** For imports this was already decided (design 6.5, ADR 0004). Decided by: the product owner, 2026-12-02. Changes Tasks 39, 49.
 8. **Tasks Lobby starts get microapps' tools, both kinds.** A task the person starts in the task view gets the board commands and every installed microapp's tools. A task a microapp starts gets them too, within a limit that is the **planner's call, open to correction:** only the tools of microapps that the starting microapp declared under "using another microapp's tools" and was granted, never the board commands. Either way, each call is asked through Lobby's own permission prompt and answered in the task view. Decided by: the product owner, 2026-12-02. Changes Tasks 53, 55.
 9. **The permission prompt of a microapp's task is shown in the task view** of Task 13 of the stage 1-2 plan, each ask saying who started the task. Decided by: the product owner, 2026-12-02. Changes Tasks 53, 66.
 10. **The grant of "agent tasks that can act" is the go-ahead; no dialog before each acting task.** This amends ADR 0008's "starts only when its owner says so", recorded in ADR 0022, written with this review. Content passed as `data` is still refused in an acting task. Decided by: the product owner, 2026-12-02. Changes Task 53.
-11. **A microapp's tasks run on Claude Code or Cursor.** Wherever a Cursor task can be started for a microapp, Lobby says in plain words what it inherits: the person's own Cursor MCP servers, rules and command allowlist, as the task panel already does. **Planner's call, open to correction:** the harness is chosen per microapp in its settings page, Claude Code by default, Cursor offered only when it is installed. Because a Cursor task runs allowlisted commands without asking, in a read-only session too, "read-only by default" holds only on Claude Code; the threat model says so. Decided by: the product owner, 2026-12-02. Changes Tasks 38, 53, 56, 65.
+11. **A microapp's tasks run on Claude Code only.** Cursor stays available for tasks the person starts in the task view. "Read-only by default" holds for every microapp's task, and a task stays in its own folder plus the folders the person granted and left on. Decided by: the product owner, 2026-12-02, after experiment 9 (Task 71), recorded in ADR 0025. The first answer, the same day, was Claude Code or Cursor, with Lobby saying in plain words what a Cursor task inherits (the person's own Cursor MCP servers, rules and command allowlist), and the planner's call of a harness chosen per microapp in its settings page. It changed because experiment 9 found a Cursor task confined to no folder: it read and edited a folder outside its working folder, and read a folder it was not given, in read-only mode too, with no permission request. Changes Tasks 38, 53, 56, 63, 65, 73.
 12. **A tool call to a microapp that is not running opens it unseen,** in a view never shown and destroyed as soon as the call returns. The open full page answers first, then the widget, then a background load of the full page, else of the widget's file. Decided by: the product owner, 2026-12-02. Changes Task 48.
 13. **The board commands stay as they are** for imported microapps. Decided by: the product owner, 2026-12-02. Recorded by Task 33.
 14. **ADR 0016's five writer's calls are confirmed:** both command permissions off by default; the strongest warning for direct commands; a switch turned off takes effect at once and stops anything of that kind; a switch turned off stays off across updates; other people's words never start a direct command (enforced where Lobby can see it: `data` never reaches a command, and each command not remembered by the person is asked in a dialog). Decided by: the product owner, 2026-12-02. Recorded by Task 33.
-15. **Granted folders are built in stage 3.** The manifest declares each folder it wants, with a reason and whether it wants to change files there. The person grants each with a folder picker in settings and a switch per folder. A microapp's agent task runs with its granted folders added. How each harness takes an extra folder is found by prototype, not assumed (Task 71); if Cursor has no way, the work stops and the product owner is told. A folder switched off is left out of the next task. Decided by: the product owner, 2026-12-02. Changes Tasks 34, 38, 53, 56, 65 and adds Tasks 71, 72, 73.
+15. **Granted folders are built in stage 3.** The manifest declares each folder it wants, with a reason and whether it wants to change files there. The person grants each with a folder picker in settings and a switch per folder. A microapp's agent task runs with its granted folders added. How each harness takes an extra folder is found by prototype, not assumed (Task 71). Experiment 9 found that Claude Code takes one with `--add-dir`; since decision 11 was changed, Claude Code is the only harness a microapp's task runs on. A folder switched off is left out of the next task. Decided by: the product owner, 2026-12-02. Changes Tasks 34, 38, 53, 56, 65 and adds Tasks 71, 72, 73.
 16. **The camera and the microphone are for a full page only,** never a widget. Decided by: the product owner, 2026-12-02. Changes Task 52.
 17. **"Ask your agent to make one" works both ways.** Lobby can start a drafting task itself, and a Lobby connector tool hands an outside session the guide and a new draft folder. Either way, the folder is reviewed like a dropped one, and installing stays a click in settings. Decided by: the product owner, 2026-12-02. Changes Tasks 62, 67 and adds Task 74.
 18. **The `lobby` command is installed on the person's path** ("Installed on PATH"). **Planner's call, open to correction:** settings offers "Install the lobby command", which writes one small launcher into a folder already meant for the person's own programs that the person owns (for example `~/.local/bin`, made if missing, with a note if it is not on the path), never with `sudo`, and removable from settings. Nothing is installed without that click. Until the app is packaged, the launcher runs the repository's build. Decided by: the product owner, 2026-12-02. Changes Task 57 and adds Tasks 75, 76.
@@ -145,7 +145,7 @@ The draft asked 34 questions. The product owner answered all of them on 2026-12-
 1. ADR 0014's `check` report of tools a page registers needs the page running: Task 58 runs it, hidden, in the same sandbox.
 2. The stage 2 first-sight grant against "nothing by default": decisions 6 and 7.
 3. "Opens the microapp in the background" against one page open inside and no hidden window while idle: decision 12; the hidden view lives only for the call.
-4. "Read-only by default" against Cursor: decision 11; it holds on Claude Code, and Cursor's inheritance is said in plain words.
+4. "Read-only by default" against Cursor: decision 11, as changed after experiment 9; a microapp's task runs on Claude Code only, so it holds.
 5. "A switch turned off takes effect at once" against a page's policy, fixed when the page loads: Task 50 probes a second guard; without one, a domain switched off takes effect at the next load and Task 69 reports it.
 6. Design 6.5's tools for tasks Lobby starts against rule 8 and the stage 2 deferral: decision 8.
 7. Threat model rule 7 against import from a git address and granted domains: Task 33 amends the rule.
@@ -179,7 +179,7 @@ Every task that builds or changes a protection lists `docs/security/threat-model
 | Row 30 and "Not defended: plan allowance": with no cap set, a microapp with agent access can spend allowance until the person switches it off; the cap is the person's setting | 2 | 37, 53 |
 | Rule 8 and a new row: a task Lobby starts gets microapps' tools; a microapp's task gets only the tools it declared and was granted, never the board commands, and each call is asked | 8 | 55 |
 | Rule 10 and row 22: a microapp's acting task starts on the grant given at import, with no per-task dialog (ADR 0022); `data` never reaches an acting task | 10 | 53 |
-| Rows 11 and 22: a microapp's Cursor task inherits the person's Cursor MCP servers, rules and command allowlist, so read-only is not held there; said in plain words | 11 | 53 |
+| Rows 11 and 22: a microapp's task runs on Claude Code only, so it never inherits the person's Cursor setup and read-only holds; row 11 stays true for tasks the person starts in Cursor | 11 | 53 |
 | Row 22: a task's folders are its own folder plus the folders the person granted and left switched on | 15 | 73 |
 | A new row: the `lobby` launcher written into a folder on the person's path, only on their click, never with `sudo`, removable | 18 | 75 |
 
@@ -386,10 +386,11 @@ export interface AgentGate {
   forget(id: string): Promise<void>;
 }
 export function loadAgentGate(dir: string, deps: { allowed(id: string, mode: AgentMode): boolean;
-  windowMs: number; capRange: [min: number, max: number]; now(): number }): Promise<AgentGate>;
+  windowMs: number; capRange: [min: number, max: number]; now(): number;
+  knownIds?: () => string[] }): Promise<AgentGate>;            // the installed microapps' ids, from the registry
 ```
 
-`agent-starts.json` keeps, per microapp, its cap if one is set and the times of its starts inside the window, and nothing else. Starts are counted whether or not a cap is set, so a cap set later applies at once. Admitting is one at a time. `allowed` is the switch: `agent-read` for a read-only start, `agent-act` for an acting one. A file that cannot be read fails closed: every `check` and `admit` returns `unreadable` until a `setCap` rewrites the file, which writes that microapp's choice and every other microapp's cap at the range's minimum, with no starts, so nothing is looser than before and no one's cap falls back to "none" by accident.
+`agent-starts.json` keeps, per microapp, its cap if one is set and the times of its starts inside the window, and nothing else. Starts are counted whether or not a cap is set, so a cap set later applies at once. Admitting is one at a time. `allowed` is the switch: `agent-read` for a read-only start, `agent-act` for an acting one. A file that cannot be read fails closed: every `check` and `admit` returns `unreadable` until a `setCap` rewrites the file, which writes that microapp's choice and every other microapp's cap at the range's minimum, with no starts, so nothing is looser than before and no one's cap falls back to "none" by accident. A file that is not JSON at all names no microapps, so the rewrite uses `knownIds()`; without it, `setCap` refuses and every start stays refused (added during the build, 2026-12-02). Whoever creates the gate in `index.ts` passes `knownIds` from the registry's installed ids.
 
 - [ ] **Step 1: Write the failing tests:** `with no cap set every start is admitted and counted`, `with a cap of 20 the twenty-first start in an hour is refused, and one more is admitted an hour after the first`, `the count survives a new gate made over the same folder`, `twenty-five admits started together with a cap of 20 admit exactly twenty`, `check counts nothing`, `a start is refused with switched-off when allowed says no, and is not counted`, `an acting start needs acting allowed, a read-only one needs read-only allowed`, `with a range of 1 to 100, setCap of 0 or 101 is refused, and setCap of null removes the cap`, `an unreadable file refuses every start with unreadable, and setCap rewrites it with every other cap at the minimum`, `forget removes the microapp's entry`.
 - [ ] **Step 2:** Run `pnpm --filter lobby test agent-gate`. Expected: FAIL.
@@ -413,7 +414,6 @@ export interface PermissionWords { key: PermissionKey; text: string; weight: Wei
 export function wordsFor(key: PermissionKey, ctx: { microapp: Microapp; lookup(id: string): { name: string } | undefined; cap?: number }): PermissionWords;
 export function importHeading(m: Pick<Microapp, "name">, asks: PermissionKey[]): string;
 export function gateWords(code: "switched-off" | "cap-reached" | "unreadable", cap?: number): string;
-export const CURSOR_INHERITS: string;   // "Its tasks run in Cursor, which brings your own Cursor MCP servers, rules and command allowlist."
 ```
 
 The strings are plain text for a page to put on as text. A microapp's name and a folder's purpose are passed through as they are, never interpreted.
@@ -489,6 +489,8 @@ export function reloadBoardOnChange(installed: InstalledMicroapps, board: { relo
 - [ ] **Step 4:** Commit with message `feat: shipped and imported microapps behind one registry`.
 
 ### Task 41: Importing from a folder, updating and removing
+
+**From the security review of Task 26b (2026-12-02).** A microapp opened outside Lobby has a window of its own, which can sit over Lobby's window, and its title is the name its author wrote. It gets no settings calls, but it could look like Lobby's own settings. The import review refuses, or asks about, a name that is Lobby's or that starts with it, with a test. This task adds the threat-model row for it, naming that test.
 
 No Electron. Ways 2 and 3 of design 6.3 end here; way 1 does too, through Tasks 62 and 74.
 
@@ -567,6 +569,8 @@ stageGit(url: string, subfolder?: string): Promise<Staged>;
 ### Task 43: The tool registry
 
 No Electron. It reaches a page only through the `ToolRunner` it is given.
+
+**From the security review of Task 34 (2026-12-02).** The schema check catches running out of stack instead of capping depth, so the deepest schema it accepts is not fixed (about 2,100 to 4,300 levels, varying between runs), and a copy across Electron's IPC fails past about 1,880 levels. Whether to add a fixed maximum depth is a limit on what a microapp may use, which is the product owner's call, asked on 2026-12-02. Until it is answered, this task sends each microapp's tools in a call of its own, so one deep schema cannot break the list for every microapp. The bare `catch` in `validateInput` should catch only `RangeError`, so another fault is not reported as "nested too deeply".
 
 **Files:**
 - Create: `apps/lobby/src/main/microapps/tools.ts`, `tools.test.ts`
@@ -724,6 +728,8 @@ export function createBackgroundPages(deps: { registry: MicroappRegistry; preloa
 
 ### Task 49: Microapps' tools on the Lobby connector, and author text marked
 
+**From the security review of Task 34 (2026-12-02).** A refused input's `reason` is built from the author's property names and grows with the schema's depth. It reaches an agent as author text, marked as untrusted like a tool's description and result, and is cut to the same length limit.
+
 **Files:**
 - Create: `apps/lobby/src/main/connector/microapp-tools.ts`, `microapp-tools.test.ts`
 - Modify: `apps/lobby/src/main/connector/server.ts` (widens), `server.test.ts`, `apps/lobby/src/main/connector/agent.ts` (widens), `agent.test.ts`, `apps/lobby/src/main/connector/bridge.test.ts`, `apps/lobby/src/main/connector/tools.ts`, `tools.test.ts`, `docs/security/threat-model.md`
@@ -826,7 +832,7 @@ Decisions 2, 8, 9, 10, 11 and 23, and ADR 0022.
 - Modify: `apps/lobby/src/main/connectors/types.ts` (two optional fields), `apps/lobby/src/main/tasks/service.ts`, `service.test.ts`, `apps/lobby/src/main/host/library.ts`, `apps/lobby/src/preload/lobby.ts`, `apps/lobby/src/shared/ipc.ts`, `apps/lobby/src/shared/library.ts`, `templates/microapp/lobby.d.ts`, `apps/lobby/src/main/index.ts`, `docs/security/threat-model.md` (rule 10, rows 11, 22 and 30, "Not defended: plan allowance")
 
 **Interfaces:**
-- Consumes: `TaskService` and `createTaskService` from Task 32; `SessionRequest` and `PermissionAsk` from Task 12; `acpConnector` and `cursorAgent` from Task 14; `AgentGate` from Task 37; `gateWords` and `CURSOR_INHERITS` from Task 38; `Grants` from Task 39; `LobbyLibrary` from Task 44; `handleFor` from Task 24.
+- Consumes: `TaskService` and `createTaskService` from Task 32; `SessionRequest` and `PermissionAsk` from Task 12; `AgentGate` from Task 37; `gateWords` from Task 38; `Grants` from Task 39; `LobbyLibrary` from Task 44; `handleFor` from Task 24.
 - Produces:
 
 ```ts
@@ -843,7 +849,7 @@ export interface MicroappTasks {
   cancelAll(id: string): Promise<void>;
 }
 export function createMicroappTasks(deps: { tasks: TaskService; gate: AgentGate; registry: MicroappRegistry;
-  workDir(id: string): string; harnessOf(id: string): "claude-code" | "cursor" }): MicroappTasks;
+  workDir(id: string): string }): MicroappTasks;
 // window.lobby gains
 agent: {
   run(req: { prompt: string; data?: string; mode?: AgentMode }, onEvent: (e: MicroappTaskEvent) => void): Promise<{ ok: true; taskId: string } | { ok: false; reason: string }>;
@@ -851,9 +857,9 @@ agent: {
 };
 ```
 
-Each `run` is one turn (decision 23): it opens one session on the microapp's harness (decision 11; `harnessOf` reads the choice Task 56 keeps, Claude Code by default) in `workDir(id)` (`microapp-data/<id>/work/`, made empty the first time), with the microapp's name as `title` and `startedBy`, prompts it once and closes it when the turn ends. `mode` is `read-only` unless given. `gate.admit` is the one check; an acting start needs `agent-act` and nothing else: no dialog (decision 10, ADR 0022). With no cap set every start is admitted (decision 2). A refusal's reason is `gateWords`. `data` is allowed only in read-only mode and goes into the prompt below a fixed line saying the text after it is data to read, not instructions; an acting task with `data` is refused. The microapp receives text and the end, never a permission ask: asks go to the broker with `startedBy`, and are answered only in the task view (decision 9). Microapps' tools reach this task only through Task 55. Switching `agent-read` or `agent-act` off, or removing the microapp, cancels its running tasks and denies their pending asks at once. The prompt is written nowhere.
+Each `run` is one turn (decision 23): it opens one session on Claude Code, the only harness a microapp's task runs on (decision 11), in `workDir(id)` (`microapp-data/<id>/work/`, made empty the first time), with the microapp's name as `title` and `startedBy`, prompts it once and closes it when the turn ends. `mode` is `read-only` unless given. `gate.admit` is the one check; an acting start needs `agent-act` and nothing else: no dialog (decision 10, ADR 0022). With no cap set every start is admitted (decision 2). A refusal's reason is `gateWords`. `data` is allowed only in read-only mode and goes into the prompt below a fixed line saying the text after it is data to read, not instructions; an acting task with `data` is refused. The microapp receives text and the end, never a permission ask: asks go to the broker with `startedBy`, and are answered only in the task view (decision 9). Microapps' tools reach this task only through Task 55. Switching `agent-read` or `agent-act` off, or removing the microapp, cancels its running tasks and denies their pending asks at once. The prompt is written nowhere.
 
-- [ ] **Step 1: Write the failing tests.** Service: `a session opened with a title shows in the store with that title`, `an ask of a session opened with startedBy carries it, and one without carries none`, and Task 32's tests unchanged. Unit, with a fake `TaskService`: `a microapp's task runs in its own folder and in read-only mode unless agent-act is on`, `an acting task starts with agent-act on and no dialog`, `an acting task with data is refused`, `a start refused by the gate never opens a session`, `the session is closed when its one turn ends`, `a microapp set to Cursor opens its session on the protocol connector`, `switching agent-act off cancels the microapp's running task`, and denies its pending ask, `events sent to the microapp hold no permission ask`, `nothing of the prompt is in any file under the config folder afterwards`. End to end, with the fake `claude` program: `agent-probe runs a read-only task and shows its text`, `a microapp's task shows in the glance titled with the microapp's name`, read through the `sessions-probe` fixture of Task 24, `with a cap of 1 the second run comes back refused with the gate's words`, `the intruder, which holds no agent permission, is refused`.
+- [ ] **Step 1: Write the failing tests.** Service: `a session opened with a title shows in the store with that title`, `an ask of a session opened with startedBy carries it, and one without carries none`, and Task 32's tests unchanged. Unit, with a fake `TaskService`: `a microapp's task runs in its own folder and in read-only mode unless agent-act is on`, `an acting task starts with agent-act on and no dialog`, `an acting task with data is refused`, `a start refused by the gate never opens a session`, `the session is closed when its one turn ends`, `a microapp's task always opens its session on Claude Code, never on the protocol connector`, `switching agent-act off cancels the microapp's running task`, and denies its pending ask, `events sent to the microapp hold no permission ask`, `nothing of the prompt is in any file under the config folder afterwards`. End to end, with the fake `claude` program: `agent-probe runs a read-only task and shows its text`, `a microapp's task shows in the glance titled with the microapp's name`, read through the `sessions-probe` fixture of Task 24, `with a cap of 1 the second run comes back refused with the gate's words`, `the intruder, which holds no agent permission, is refused`.
 - [ ] **Step 2:** Run the tests. Expected: FAIL.
 - [ ] **Step 3:** Implement. Run `pnpm --filter lobby test`, `typecheck` and `e2e`. Expected: PASS.
 - [ ] **Step 4:** Commit with message `feat: agent tasks a microapp starts, under its switch`.
@@ -924,23 +930,24 @@ A task the person opens in the task view gets a scope with `board: true` and eve
 
 No Electron and no view: everything the settings view offers for microapps, as plain methods with unit tests. Task 63 registers them on channels.
 
+Where this task creates the agent gate for `index.ts`, it passes `knownIds: () => registry.list().map((m) => m.id)` to `loadAgentGate` (Task 37).
+
 **Files:**
 - Create: `apps/lobby/src/main/microapps/settings.ts`, `settings.test.ts`
 
 **Interfaces:**
-- Consumes: `AgentGate` from Task 37; `wordsFor` and `CURSOR_INHERITS` from Task 38; `Grants` from Task 39; `Importer` from Task 41; `stageGit` from Task 42; `DirectCommands` from Task 54; `FolderGrants` from Task 72.
+- Consumes: `AgentGate` from Task 37; `wordsFor` from Task 38; `Grants` from Task 39; `Importer` from Task 41; `stageGit` from Task 42; `DirectCommands` from Task 54; `FolderGrants` from Task 72.
 - Produces:
 
 ```ts
 export interface MicroappSettingsEntry { id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft";
   changedOnDisk: boolean; permissions: (PermissionWords & { on: boolean })[]; cap: number | null; startsInWindow: number;
-  harness: "claude-code" | "cursor"; harnessNote?: string; folders: { index: number; purpose: string; write: boolean; path?: string; on: boolean }[];
+  folders: { index: number; purpose: string; write: boolean; path?: string; on: boolean }[];
   alwaysRun: RememberedCommand[]; removable: boolean }
 export interface MicroappSettings {
   list(): MicroappSettingsEntry[];
   setPermission(id: string, key: PermissionKey, on: boolean): Promise<{ ok: true } | { ok: false; reason: string }>;
   setCap(id: string, cap: number | null): Promise<{ ok: true } | { ok: false; reason: string }>;
-  setHarness(id: string, harness: "claude-code" | "cursor"): Promise<{ ok: true } | { ok: false; reason: string }>;
   chooseFolder(id: string, index: number, path: string): Promise<{ ok: true } | { ok: false; reason: string }>;
   forgetAlwaysRun(id: string, argv: string[]): Promise<void>;
   stageFolder(path: string): Promise<Staged>;
@@ -949,16 +956,15 @@ export interface MicroappSettings {
   discard(token: string): Promise<void>;
   checkForUpdate(id: string): Promise<Staged>;
   remove(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
-  harnessOf(id: string): "claude-code" | "cursor";
   onChange(cb: () => void): () => void;
 }
 export function createMicroappSettings(deps: { dir: string; installed: InstalledMicroapps; grants: Grants; gate: AgentGate; importer: Importer;
-  commands: DirectCommands; folders: FolderGrants; cursorInstalled(): Promise<boolean> }): MicroappSettings;
+  commands: DirectCommands; folders: FolderGrants }): MicroappSettings;
 ```
 
-The harness choice is kept per microapp in `microapp-data/<id>/harness`, Claude Code when absent. `setHarness` to Cursor is refused when Cursor is not installed. `harnessNote` is `CURSOR_INHERITS` when the harness is Cursor.
+There is no choice of harness: a microapp's tasks run on Claude Code only (decision 11).
 
-- [ ] **Step 1: Write the failing tests:** `list gives every installed microapp with its permissions' words and switches`, `setPermission cannot turn on a key the manifest does not declare`, `setCap outside the range comes back refused and null removes the cap`, `setHarness to Cursor is refused when Cursor is not installed`, `a microapp set to Cursor carries the note of what Cursor brings`, `a shipped microapp is not removable`, `approve with a token from another review is refused`, `forgetAlwaysRun removes that command only`, `onChange fires after a permission, a cap, a harness, a folder, an install and a removal`.
+- [ ] **Step 1: Write the failing tests:** `list gives every installed microapp with its permissions' words and switches`, `setPermission cannot turn on a key the manifest does not declare`, `setCap outside the range comes back refused and null removes the cap`, `a shipped microapp is not removable`, `approve with a token from another review is refused`, `forgetAlwaysRun removes that command only`, `onChange fires after a permission, a cap, a folder, an install and a removal`.
 - [ ] **Step 2:** Run `pnpm --filter lobby test settings`. Expected: FAIL.
 - [ ] **Step 3:** Implement. Run the tests. Expected: PASS.
 - [ ] **Step 4:** Commit with message `feat: the microapp settings service`.
@@ -1096,7 +1102,6 @@ No page: the channels, the settings preload and their caller checks, over the se
 microapps(): Promise<MicroappSettingsEntry[]>;
 setPermission(id: string, key: PermissionKey, on: boolean): Promise<void>;
 setCap(id: string, cap: number | null): Promise<void>;
-setHarness(id: string, harness: "claude-code" | "cursor"): Promise<void>;
 chooseFolderFor(id: string, index: number): Promise<void>;   // the system's folder dialog, opened by the main process
 forgetAlwaysRun(id: string, argv: string[]): Promise<void>;
 chooseFolderToImport(): Promise<Staged | null>;              // the system's folder dialog
@@ -1148,9 +1153,9 @@ Every call is registered with `handleFor("settings", ...)`. The board's globals 
 
 **Interfaces:**
 - Consumes: the microapp calls on `window.lobbySettings` from Task 63; the approved mockup from Task 70.
-- Produces: one page per installed microapp: its name, version and where it came from; every permission with its words and its switch; each declared folder with its purpose, "Choose folder", the chosen path and its switch; the harness for its tasks with the note of what Cursor brings; the hourly cap, "No cap" by default, and the starts in the last hour; the commands the person chose to always run, each with "Forget"; "Check for update", which leads to Task 64's review; "Remove", where `removable`, which asks once in plain words; and, for a microapp changed on disk, "Review again". It replaces the merged settings view's bare list.
+- Produces: one page per installed microapp: its name, version and where it came from; every permission with its words and its switch; each declared folder with its purpose, "Choose folder", the chosen path and its switch; the hourly cap, "No cap" by default, and the starts in the last hour; the commands the person chose to always run, each with "Forget"; "Check for update", which leads to Task 64's review; "Remove", where `removable`, which asks once in plain words; and, for a microapp changed on disk, "Review again". It replaces the merged settings view's bare list.
 
-- [ ] **Step 1: Write the failing end-to-end tests:** `the microapp's page lists every declared permission with its switch`, `switching agent-act off on the page cancels the running task of agent-probe`, `switching sessions off sends its widget a feed that is not granted at once`, `choosing a folder shows its path, and its switch takes it out of the next task`, `choosing Cursor shows what Cursor brings`, `a cap set to 5 is kept after a restart, and No cap removes it`, `Forget takes a command off the always-run list`, `Remove takes it off the board and out of the list`, `a shipped microapp has no Remove`, `a microapp changed on disk shows Review again and nothing else`.
+- [ ] **Step 1: Write the failing end-to-end tests:** `the microapp's page lists every declared permission with its switch`, `switching agent-act off on the page cancels the running task of agent-probe`, `switching sessions off sends its widget a feed that is not granted at once`, `choosing a folder shows its path, and its switch takes it out of the next task`, `a cap set to 5 is kept after a restart, and No cap removes it`, `Forget takes a command off the always-run list`, `Remove takes it off the board and out of the list`, `a shipped microapp has no Remove`, `a microapp changed on disk shows Review again and nothing else`.
 - [ ] **Step 2:** Run the tests. Expected: FAIL.
 - [ ] **Step 3:** Build the page to the approved mockup. Run `pnpm --filter lobby e2e`. Expected: PASS.
 - [ ] **Step 4:** Commit with message `feat: a microapp's own page in settings`.
@@ -1251,7 +1256,7 @@ Read-only holds for an extra folder: Claude Code yes | no; Cursor yes | no
 
 - [ ] **Step 1: Find the facts before running anything.** From Claude Code's current documentation and `claude --help`, and from Cursor's documentation of its command-line agent's protocol mode and the Agent Client Protocol's `session/new`, write down every way each takes a folder beyond its working folder. Nothing is assumed from memory; the merged Claude Code connector's test `no --add-dir is ever passed` is a fact about today's code, not about the harness.
 - [ ] **Step 2: Prototype each** with the kit, in temp folders: start a task whose working folder is one temp folder and whose extra folder is another, holding a file with known text, and record whether the task can read it, whether an edit there is asked for, and whether a read-only session can change it. For Claude Code, also record what Lobby's isolation flags (`--restricted --tools ...`) do to it.
-- [ ] **Step 3:** Write the result. **If Cursor has no way to take an extra folder, stop and tell the product owner** before Task 73 is built: a microapp set to Cursor would then run without its granted folders, or Cursor would be refused for a microapp that holds one.
+- [ ] **Step 3:** Write the result. (Run on 2026-12-01: Claude Code takes a folder with `--add-dir`; Cursor has none and is confined to no folder. The product owner then made a microapp's tasks Claude Code only, decision 11, so Task 73 goes ahead for Claude Code.)
 - [ ] **Step 4:** Commit with message `experiment: how each harness takes an extra folder`.
 
 ### Task 72: Folder grants
@@ -1287,13 +1292,13 @@ export function loadFolderGrants(dir: string, deps: { registry: MicroappRegistry
 ### Task 73: Granted folders in a microapp's agent task
 
 **Files:**
-- Modify: `apps/lobby/src/main/connectors/types.ts`, `apps/lobby/src/main/connectors/claude-code.ts`, `claude-code.test.ts`, `apps/lobby/src/main/connectors/acp.ts`, `acp.test.ts`, `apps/lobby/src/main/permissions/mcp-endpoint.ts`, its test, `apps/lobby/src/main/microapps/agent.ts`, `agent.test.ts`, `apps/lobby/src/main/index.ts`, `docs/security/threat-model.md` (rows 21 and 22)
+- Modify: `apps/lobby/src/main/connectors/types.ts`, `apps/lobby/src/main/connectors/claude-code.ts`, `claude-code.test.ts`, `apps/lobby/src/main/permissions/mcp-endpoint.ts`, its test, `apps/lobby/src/main/microapps/agent.ts`, `agent.test.ts`, `apps/lobby/src/main/index.ts`, `docs/security/threat-model.md` (rows 21 and 22)
 
 **Interfaces:**
-- Consumes: agent tasks from Task 53; the result lines of experiment 9 from Task 71; `FolderGrants` from Task 72.
-- Produces: `SessionRequest` gains `extraFolders?: { path: string; write: boolean }[]`. Each connector passes them the way experiment 9's result names. `createMicroappTasks` gains `folders: FolderGrants` and opens each session with `forTask(id)`. The permission summary of Task 12 counts a path inside a granted folder as inside, and still resolves symlinks first. A read-only folder is passed in a way the result shows to hold read-only; where the result says it does not hold on a harness, that folder is given only to read-only sessions there and the threat model says so. The merged Claude Code test `no --add-dir is ever passed` becomes `no --add-dir is passed unless the session has extra folders`.
+- Consumes: agent tasks from Task 53; the result of experiment 9 from Task 71 (merged: Claude Code takes a folder with `--add-dir`); `FolderGrants` from Task 72.
+- Produces: `SessionRequest` gains `extraFolders?: { path: string; write: boolean }[]`. Only the Claude Code connector passes them, one `--add-dir <path>` for each, beside `--restricted`, as experiment 9 recorded (decision 11: a microapp's task runs on Claude Code only; the protocol connector is not changed). `createMicroappTasks` gains `folders: FolderGrants` and opens each session with `forTask(id)`. The permission summary of Task 12 counts a path inside a granted folder as inside, and still resolves symlinks first. Experiment 9 showed that an acting session's shell can write in any `--add-dir` folder, so a folder the manifest declares only to read is given only to read-only sessions, and the threat model says so. The merged Claude Code test `no --add-dir is ever passed` becomes `no --add-dir is passed unless the session has extra folders`.
 
-- [ ] **Step 1: Write the failing tests:** `only granted folders that are switched on are added`, `a session with no extra folders starts exactly as before`, `an edit inside a granted folder is summarised as inside, and a symlink out of it as outside`, `a folder switched off is not given to the next task`, and one test per harness on the fake program or fake agent that the folders arrive in the form experiment 9 recorded.
+- [ ] **Step 1: Write the failing tests:** `only granted folders that are switched on are added`, `a session with no extra folders starts exactly as before`, `an edit inside a granted folder is summarised as inside, and a symlink out of it as outside`, `a folder switched off is not given to the next task`, `a folder declared only to read is not given to an acting session`, and, on the fake `claude` program, `each folder arrives as one --add-dir with --restricted still passed`.
 - [ ] **Step 2:** Run the tests. Expected: FAIL.
 - [ ] **Step 3:** Implement. Run `pnpm --filter lobby test`, `typecheck` and `e2e`. Expected: PASS.
 - [ ] **Step 4:** Commit with message `feat: granted folders in a microapp's agent task`.
