@@ -1,0 +1,8 @@
+{
+  "id": "my-microapp",
+  "name": "My microapp",
+  "version": "0.1.0",
+  "description": "A starting point for a microapp.",
+  "page": "page.html",
+  "permissions": []
+}
