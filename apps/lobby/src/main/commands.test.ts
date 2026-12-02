@@ -72,6 +72,7 @@ describe("commands", () => {
     const { commands } = setup({ widgets: [{ id: "widget-only", size: "small" }] }, surfaces);
     expect(value(await commands.run("list_microapps", undefined))).toEqual([
       { id: "both", name: "Both", description: "A fixture with a page and a widget.", hasWidget: true, hasPage: true, sizes: ["medium", "large"], onBoard: false, open: "no" },
+      { id: "full-manifest", name: "Full manifest", description: "A fixture that uses every field of the manifest.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "no" },
       { id: "intruder", name: "Intruder", description: "A fixture that asks for nothing and tries what a microapp may not do.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: false, open: "no" },
       { id: "keeps-state", name: "Keeps state", description: "A fixture whose page keeps typed text and a counter.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "no" },
       { id: "page-only", name: "Page only", description: "A fixture with a page and no widget.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "outside" },
