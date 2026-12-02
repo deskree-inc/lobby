@@ -56,3 +56,33 @@ Findings that are not in that table but change the build:
 2. **Commands in acting tasks:** keep `--restricted` and give the tools back with `--tools`. Checked the same day with `claude` 2.1.333: under `--restricted`, `--tools "Bash,Read,Edit,Write,Glob,Grep"` lists exactly those six tools, `Bash` included, and the person's allow rules stay ignored, so a command still goes through the permission check (with no approval tool, `echo hi > out.txt` was denied and nothing was written). Lobby's launch flags are therefore `--restricted --tools Bash,Read,Edit,Write,Glob,Grep`.
 3. **The model:** Lobby passes `--model` from its own setting, which defaults to a cheaper model and can be changed in Lobby's settings.
 4. **The approval wait:** asked to add `PreToolUse`, but a check the same day showed `PreToolUse` fires *before* `PermissionRequest` for the same tool, so it cannot mark the moment of approval. No hook does. For sessions started outside Lobby the gap stays: a session shows as waiting until the approved tool ends. Tasks Lobby launches do not have the gap, because Lobby answers the approval itself.
+
+## Task 50: a second guard for outside addresses
+
+Result: PASS
+
+**Question:** for a request from a microapp's page, does `session.webRequest.onBeforeRequest` give a `frame` that Lobby can name by its place and token, as recorded at its first commit, without reading any address? If so, a domain switched off can be refused at the next request instead of the page's next load (the stage 3 plan's contradiction 5).
+
+**What was seen**, on Electron 45.5.0, run on 2026-12-02 with `apps/lobby/node_modules/.bin/electron experiments/task-50-request-guard/probe.cjs` from the repository root:
+
+| Page | What `details.frame` held for each request | Named? |
+|---|---|---|
+| A widget: a `sandbox="allow-scripts"` frame on its own `lobby-app` site, in a board page | For each of a `fetch` (`resourceType` `xhr`), a `WebSocket` (`webSocket`), an image (`image`), a `FontFace` load (`font`) and an `audio` element (`media`): a `WebFrameMain` whose `frameTreeNodeId` and `frameToken` equal those recorded from `did-frame-navigate` at the frame's first commit | Yes, all five |
+| A full page: the main frame of a `WebContentsView`, its policy ending in `sandbox allow-scripts`, as `surfaces.ts` makes it | For the same five kinds: a `WebFrameMain` whose `frameTreeNodeId` and `frameToken` equal those recorded at its first commit | Yes, all five |
+
+The callback fired for every request, and the probe told "never fired" apart from "frame missing or null"; neither happened. The probe's own policy is the one Task 50 builds for one granted domain, the made-up target `probe.example.com`, since a request the policy refuses never reaches `onBeforeRequest`, and the probe cancelled every request to it inside the callback, so nothing left the machine.
+
+**Which branch applies:** the guard. `apps/lobby/src/main/host/network-guard.ts`, registered once on the default session, cancels a request from a named microapp to an `http`, `https`, `ws` or `wss` address unless it is `https` or `wss` to a domain the microapp holds at that moment. A domain switched off is refused at the next request, without a reload.
+
+**A granted name that points at this machine.** A follow-up check the same day, with a throwaway script that was not kept, asked where a request's connected address can be seen and whether it can still be stopped there:
+
+- `details.ip` is empty in `onBeforeRequest`, `onBeforeSendHeaders` and `onSendHeaders`. It first appears in `onHeadersReceived` (`127.0.0.1` for a name the resolver rule mapped there), which can still cancel the response, but by then the local server had already received the request. Behind a local proxy, `details.ip` is the proxy's own address and the proxy resolves the name itself.
+- A request cancelled in `onBeforeSendHeaders` opened no socket to the server.
+- `session.resolveHost` answers from the same resolver as the connection: it gave the address each `host-resolver-rules` entry named.
+- Turning on Chromium's `LocalNetworkAccessChecks` (and the older private network access features) with `enable-features` did not stop a `lobby-app` page's fetch to a name that resolved to `127.0.0.1`, and asked no permission. Electron 45 has no session setting for it.
+
+So the guard looks every outside name it would let through up with `session.resolveHost` before the request is made, and refuses it unless every address in the answer is global unicast. An answer that changes between that lookup and the connection (DNS rebinding) is not defended.
+
+**Workers.** The probe also tried `new Worker("worker.js")`, a file on the page's own site, from the widget and from the full page, with `worker-src` allowing it. Both times the constructor threw a `SecurityError`, since an opaque-origin page cannot start a worker, so no request from a worker was seen. The guard refuses any outside request that carries neither a frame nor a contents id, as a worker's would.
+
+**What this does not show:** the five kinds above were probed from a widget's own frame and from a full page's main frame, and nothing else. A request from a nested frame inside a widget is not named, so the guard refuses any outside request from it, as it does for the board and the settings view (an end-to-end test shows the nested frame). A request the probe never made, from a worker that some later Electron lets a page start for example, is refused unless it carries the named frame of its microapp.

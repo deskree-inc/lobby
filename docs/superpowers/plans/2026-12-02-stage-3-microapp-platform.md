@@ -120,7 +120,7 @@ The draft asked 34 questions. The product owner answered all of them on 2026-12-
 13. **The board commands stay as they are** for imported microapps. Decided by: the product owner, 2026-12-02. Recorded by Task 33.
 14. **ADR 0016's five writer's calls are confirmed:** both command permissions off by default; the strongest warning for direct commands; a switch turned off takes effect at once and stops anything of that kind; a switch turned off stays off across updates; other people's words never start a direct command (enforced where Lobby can see it: `data` never reaches a command, and each command not remembered by the person is asked in a dialog). Decided by: the product owner, 2026-12-02. Recorded by Task 33.
 15. **Granted folders are built in stage 3.** The manifest declares each folder it wants, with a reason and whether it wants to change files there. The person grants each with a folder picker in settings and a switch per folder. A microapp's agent task runs with its granted folders added. How each harness takes an extra folder is found by prototype, not assumed (Task 71). Experiment 9 found that Claude Code takes one with `--add-dir`; since decision 11 was changed, Claude Code is the only harness a microapp's task runs on. A folder switched off is left out of the next task. Decided by: the product owner, 2026-12-02. Changes Tasks 34, 38, 53, 56, 65 and adds Tasks 71, 72, 73.
-16. **The camera and the microphone are for a full page only,** never a widget. Decided by: the product owner, 2026-12-02. Changes Task 52.
+16. **The camera and the microphone are for a full page only,** never a widget. Decided by: the product owner, 2026-12-02. Changes Task 52. Added later the same day, decided by the product owner after the build of Task 52 found that Chromium refuses media to a page with an opaque origin before Lobby's handlers are asked: the full page of a microapp that declares `camera` or `microphone` gets a real origin of its own, its own `lobby-app` site, never one of Lobby's own pages and never another microapp's. Its widget, and every page of a microapp that declares neither, keep the opaque origin.
 17. **"Ask your agent to make one" works both ways.** Lobby can start a drafting task itself, and a Lobby connector tool hands an outside session the guide and a new draft folder. Either way, the folder is reviewed like a dropped one, and installing stays a click in settings. Decided by: the product owner, 2026-12-02. Changes Tasks 62, 67 and adds Task 74.
 18. **The `lobby` command is installed on the person's path** ("Installed on PATH"). **Planner's call, open to correction:** settings offers "Install the lobby command", which writes one small launcher into a folder already meant for the person's own programs that the person owns (for example `~/.local/bin`, made if missing, with a note if it is not on the path), never with `sudo`, and removable from settings. Nothing is installed without that click. Until the app is packaged, the launcher runs the repository's build. Decided by: the product owner, 2026-12-02. Changes Task 57 and adds Tasks 75, 76.
 19. **Removing an imported microapp takes everything:** its files, state, grants, folder grants, remembered commands, cap and count, widget and open page. A later import of the same id starts from nothing. Decided by: the product owner, 2026-12-02. Changes Task 41.
@@ -131,7 +131,7 @@ The draft asked 34 questions. The product owner answered all of them on 2026-12-
 24. **A direct command runs in the microapp's own work folder with only `HOME`, `PATH`, `USER` and `LANG`.** Decided by: the product owner, 2026-12-02. Changes Task 54.
 25. **Symlinks: "Copy inside links".** A symlink that stays inside the microapp's folder is copied as the file or folder it points at; one that leaves the folder, or a loop, refuses the import. Decided by: the product owner, 2026-12-02. Changes Tasks 35, 40.
 26. **Outside addresses:** a domain is an exact host name over `https` or `wss`, with no wildcard, port, path, IP address, `localhost`, or name under `.local`, `.localhost`, `.internal` or `.test`. A granted domain opens `connect-src`, `img-src`, `media-src` and `font-src`, never `script-src`. Planner's call, accepted by the product owner, 2026-12-02. Tasks 34, 50.
-27. **Numbers:** an imported folder at most 50 MB and 2,000 files; state at most 5 MB per microapp; a tool result at most 100 KB of text; a tool call at most 30 s; a tool's description at most 500 characters; a closed microapp's page has 10 s to register a tool; `check --tools` waits 5 s; a git clone at most 120 s; a direct command's output at most 1 MB and its run at most 10 minutes. Planner's call, accepted by the product owner, 2026-12-02. Added later the same day, decided by the product owner: a tool's input schema nests at most 32 levels deep, counted as the number of schema objects on the longest path from the top (`properties` and `items` each add one).
+27. **Numbers:** an imported folder at most 50 MB and 2,000 files; state at most 5 MB per microapp; a tool result at most 100 KB of text; a tool call at most 30 s; a tool's description at most 500 characters; a closed microapp's page has 10 s to register a tool; `check --tools` waits 5 s; a git clone at most 120 s; a direct command's output at most 1 MB and its run at most 10 minutes. Planner's call, accepted by the product owner, 2026-12-02. Added later the same day, decided by the product owner: a tool's input schema nests at most 32 levels deep, counted as the number of schema objects on the longest path from the top (`properties` and `items` each add one). Added later the same day, decided by the product owner after the security review of Task 49: inside a tool's input schema, a property name and an enum value are at most 64 characters each, and a `description` is at most 500 characters, the same as a tool's own description (Task 34b).
 28. **Tool names on the connector** are `<microapp id>__<tool name>`, a tool name matches `^[a-z][a-z0-9_]{0,31}$`, and id plus tool name are at most 50 characters, because the Claude API limits a tool's name to 64 characters (`^[a-zA-Z0-9_-]{1,64}$`, its tool use documentation as read on 2026-12-02) and Claude Code adds `mcp__lobby__`. Planner's call, accepted by the product owner, 2026-12-02. Task 34.
 29. **The untrusted marking:** a microapp tool's description reaches an agent as `From the microapp "<id>", written by its author, not by Lobby: <description>`, a result between `<untrusted-content source="microapp:<id>">` and `</untrusted-content>` with any `</untrusted-content` inside escaped, and every microapp's name and description in `list_microapps` marked the same way. Planner's call, accepted by the product owner, 2026-12-02. Task 49.
 30. **A tool's input is checked against its schema** in the main process, with a stated subset of JSON Schema; `inputSchema` is required. Planner's call, accepted by the product owner, 2026-12-02. Task 34.
@@ -333,6 +333,22 @@ One Task 23 test changes: `unknown fields and unknown permissions are ignored` u
 - [ ] **Step 3:** Implement. Run the tests and `typecheck`. Expected: PASS.
 - [ ] **Step 4:** Commit with message `feat: the full microapp manifest`.
 
+### Task 34b: Limits on the text inside a tool's input schema
+
+Split out on 2026-12-02, after the security review of Task 49 found that a tool's input schema reaches outside sessions with author text that has no length limit: the descriptions inside it, its property names and its enum values. Task 49 marks the descriptions; the product owner decided the limits (decision 27). No Electron.
+
+**Files:**
+- Modify: `apps/lobby/src/main/microapps/schema.ts`, `schema.test.ts`, `docs/security/threat-model.md` (rows 26 and 55)
+
+**Interfaces:**
+- Consumes: `parseSchema`, `JsonSchema` and `ManifestError` from Task 34, as merged.
+- Produces: no new name. `parseSchema` refuses a schema with a property name over 64 characters, an enum value over 64 characters, or a `description` anywhere in it over 500 characters, with a `ManifestError` that names the limit and repeats none of the author's text. Characters are counted as code points.
+
+- [ ] **Step 1: Write the failing tests:** `a property name of 64 characters is read and one of 65 is refused`, `an enum value of 64 characters is read and one of 65 is refused`, `a description of 500 characters at any depth is read and one of 501 is refused`, `the refusal names the limit and holds none of the schema's text`, `a manifest whose tool schema breaks a limit is refused by parseManifest`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test schema manifest`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Run the tests, then `pnpm --filter lobby test` and `typecheck`. Expected: PASS. Rows 26 and 55 say the limits hold, in place of "unbounded, waiting on the product owner's call".
+- [ ] **Step 4:** Commit with message `feat: limits on the text inside a tool's input schema`.
+
 ### Task 35: Checking a microapp folder
 
 The one check, used by import and by `check`. No Electron.
@@ -493,6 +509,8 @@ export function reloadBoardOnChange(installed: InstalledMicroapps, board: { relo
 - [ ] **Step 4:** Commit with message `feat: shipped and imported microapps behind one registry`.
 
 ### Task 41: Importing from a folder, updating and removing
+
+**From the security review of Task 40 (2026-12-02).** Before the import page exists, this task closes these: `uninstall` calls `grants.forget`, the direct-command store's `forgetAll` and `stopAll`, and folder grants' `forget` for the id; an id that is shipped is never installed over; the importer refuses any source folder that is inside Lobby's user-data folder or contains it, with a test; the check runs on the staged copy Lobby owns, never on the author's folder, so a folder swapped during the copy is caught by the check of what was copied; `uninstall` wraps its error so no path reaches a page; and the board token is recorded only when the reloaded URL equals the board's address exactly, while `/_icons/` is served only as `image/png` or `image/svg+xml`.
 
 **From the security review of Task 39 (2026-12-02).** `grants.forget(id)` brings first sight back for a shipped microapp that is still installed. This task calls `forget` only when a microapp is removed, never on an update, and never for a shipped one (decision 20), with a test for each; and a later import that reuses a removed id starts from nothing because `forget` ran.
 
@@ -655,6 +673,8 @@ Every call is registered with `handleFor("microapp", ...)` and uses the id the c
 
 ### Task 46: The frame tool runner
 
+**From the security reviews of Task 43 (2026-12-02).** The registry walks only arrays and plain objects and refuses anything else as not JSON. The runner passes on exactly what the page's frame sent; a runner in the main process never returns a `Buffer` or a typed array, which the size limit would read in full first. A `Map` or a `Set` sent by a page is refused, not converted.
+
 No page and no full page: the part of reaching a page that can be tested with stand-in frames.
 
 **Files:**
@@ -708,6 +728,8 @@ The preload keeps each `execute` in its own world and sends the main process the
 - [ ] **Step 5:** Commit with message `feat: microapp tools declared the webmcp way`.
 
 ### Task 48: Full pages and closed microapps answer tool calls
+
+**From the security review of Task 47 (2026-12-02).** Add committed tests for what threat-model row 25 claims without one: a widget whose document is replaced loses its registrations and a call to it is refused; registering from anything but the declaring microapp's widget frame (and, here, its full page) is refused; a reply from a frame other than the one called is dropped. Keep the preload's own map as the gate on what a page can run: the registry never checks what was registered.
 
 Decision 12.
 
@@ -818,6 +840,8 @@ export function mediaDecision(req: { surface: string | undefined; isMainFrame: b
 - [ ] **Step 4:** Commit with message `feat: the camera and microphone rule`.
 
 ### Task 52: The camera and the microphone in a full page
+
+**From the build of Task 52 (2026-12-02).** A page served with `sandbox allow-scripts` has an opaque origin, and Chromium refuses its `getUserMedia` with `SecurityError` before the session's permission handler is asked. Decision 16, as amended, gives the full page of a microapp that declares `camera` or `microphone` its own real origin (`allow-same-origin` added to its sandbox for that page only), so the request reaches Lobby's handlers. The storage that origin has is the microapp's own, and the state store stays the way Lobby keeps a microapp's state. Tests: that page's `self.origin` is its own `lobby-app` site; its widget's and a non-declaring microapp's page's are `null`; another microapp's page cannot read its storage; a granted request gets a fake video track and a refused one gets `NotAllowedError`.
 
 **From the security review of Task 51 (2026-12-02).** `mediaDecision` trusts the `surface` and `isMainFrame` it is given. This task takes `surface` from the requesting `WebContents` through the host's own list of full pages, never from anything a page says (ADR 0019), takes `isMainFrame` from Electron's request details, keeps the permission check handler refusing everything, and makes the real `has` answer false for an unknown or empty id. A test for each.
 
@@ -938,6 +962,8 @@ A task the person opens in the task view gets a scope with `board: true` and eve
 - [ ] **Step 4:** Commit with message `feat: microapps' tools in tasks lobby starts`.
 
 ### Task 56: The microapp settings service
+
+**From the build of Task 41 (2026-12-02).** Where this task creates the importer in `index.ts`, it registers on `onRemove`, in this order: the microapp task service's `cancelAll(id)` (Task 53), the direct-command store's `stopAll(id)` and `forgetAll(id)` (Task 54), and `FolderGrants.forget(id)` (Task 72). Without them, removal in the app does not cancel running work or forget folder grants. A test removes a microapp with a running task and checks each. It also passes `importer.removing` to `createMicroappTasks` and `createCommands` (both take it as an optional input since Task 41), and Task 54's direct-command start path checks `importer.removing(id)` too, so nothing new starts while a microapp is being removed. The importer runs the listeners once before `uninstall` and again after the record is gone, so each listener must be safe to run twice; `cancelAll`, `stopAll`, `forgetAll` and `FolderGrants.forget` all are. A tool call already on its way to the microapp's page is not stopped by the mark; it ends when the page closes.
 
 No Electron and no view: everything the settings view offers for microapps, as plain methods with unit tests. Task 63 registers them on channels.
 
@@ -1218,6 +1244,8 @@ Design section 8 item 3: the platform is proven with the template `create` produ
 - [ ] **Step 3:** Commit with message `test: the microapp platform, end to end`.
 
 ### Task 69: Security review and the stage check
+
+**From the security reviews of Tasks 50 and 43 (2026-12-02).** Probe whether `WebTransport` requests from a microapp's page reach the request guard; `RTCPeerConnection` and DNS prefetch do not, and predate Task 50. Record each in the threat model with what was seen.
 
 **Files:**
 - Create: `docs/experiments/stage-3-check.md`

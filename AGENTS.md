@@ -27,6 +27,8 @@ pnpm --filter lobby test                       # unit tests
 pnpm --filter lobby test state                 # one test file, by name
 pnpm --filter lobby e2e                        # end-to-end tests of the built app
 pnpm --filter lobby typecheck
+pnpm --filter lobby cli create <folder> --id <id> --name "<name>"   # a new microapp from the template
+pnpm --filter lobby cli check <folder> [--json] [--tools]                # check a microapp folder; --tools opens its page
 ```
 
 ## Rules that must hold
