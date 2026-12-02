@@ -43,3 +43,13 @@ Details the writer proposed. The product owner approved them with the design on 
 ## Revisit when
 
 Experiment 8 fails for the terminal, a command turns out to do something a click cannot undo, or imported microapps arrive and "open a microapp" has to be looked at again.
+
+## What stage 3 changes about the connector (2026-12-02)
+
+The product owner answered the stage 3 plan's questions on 2026-12-02. This record's decision stands. Three things change around it:
+
+- **Microapps' tools join the connector,** as the decision above said they would. A microapp's tools reach sessions outside Lobby only while its "tools for outside sessions" switch is on, which is off by default for every microapp, shipped or imported. Each tool is named `<microapp id>__<tool name>`, and a microapp's name, description and tool text reach the agent marked as written by its author, `list_microapps` included (decisions 7, 28 and 29; plan Task 49).
+- **The board commands stay as they are for imported microapps** (decision 13). "Open a microapp" opens an imported one the same way as a shipped one. No command was taken away or given an approval of its own.
+- **One more tool, `start_microapp_draft`** (decision 17; plan Task 74). It hands the person's own agent a new draft folder and the microapp guide. It installs nothing: the folder is reviewed in settings like a dropped one, and installing stays a click there (0023).
+
+Tasks Lobby starts also reach the connector's tools from stage 3, each call asked through Lobby's own permission prompt (0025).

@@ -1,6 +1,6 @@
 # 0016. Every capability is a toolkit permission, switchable per microapp at any time
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by 0024
 - **Date:** 2026-11-26
 - **Decided by:** the product owner (capabilities such as shell access come through the toolkit and are managed per installed microapp in settings; commands can run both through the agent and directly, each with its own switch; permissions are changeable at any time). Writer's call on the rules marked below.
 - **Amends:** 0007 (approval is no longer only at import)
@@ -41,3 +41,19 @@ Record 0007 has an imported microapp declare what it wants and the person approv
 ## Revisit when
 
 Stage 3 is planned (settle how a direct command is approved), or a microapp needs a capability that is not on the list.
+
+## Writer's calls confirmed, and amended by 0024 (2026-12-02)
+
+On 2026-12-02 the product owner confirmed the five writer's calls above (decision 14 of the stage 3 plan):
+
+- Both command permissions are off by default.
+- Importing a microapp that declares direct commands shows the strongest warning.
+- Switching a permission off takes effect at once and stops anything of that kind the microapp is running.
+- A permission switched off stays off across updates.
+- Other people's words never start a direct command. This is enforced where Lobby can see it: content handed over as `data` never reaches a command, and each command the person has not chosen to always run is asked in a dialog.
+
+Record 0024 settles the open question of how a direct command is approved. Lobby asks before every run, with "Don't run", "Run once" and "Always run this command", the last remembered for that microapp and that exact program, arguments and folder.
+
+Record 0025 settles the agent tasks a microapp starts. They run on Claude Code only, so the harness's own prompt still appears before each command such a task runs, as this record says.
+
+Whether `host.js` may use direct commands is still open.

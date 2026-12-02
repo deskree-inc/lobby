@@ -4,6 +4,7 @@
 - **Date:** 2026-12-01
 - **Decided by:** the product owner (the board, widgets as live pages, widgets being optional, the microapps view with search, the glance as a microapp, opening inside Lobby by default with the choice of opening outside, and "seamless"). The details the writer proposed are listed apart below.
 - **Supersedes:** 0015
+- **Amended by:** 0023 (the first-sight grant)
 - **Amends:** 0009 (the glance is again a microapp, this time with no privilege of its own)
 - **Design section:** 6.1 to 6.4 and 6.6 of the Lobby design; the whole of [the widget board design](../superpowers/specs/2026-12-01-widget-board-design.md)
 
@@ -49,3 +50,7 @@ Details the writer proposed. The product owner approved them with the design on 
 ## Revisit when
 
 People are put off by what a full board costs, a second widget wants something the permission model cannot give without a special case, or imported widgets on the home screen turn out to be a risk the sandbox does not hold.
+
+## Amended by 0023 (2026-12-02)
+
+The detail "a microapp that ships with Lobby is granted what its manifest declares when it is first added" now holds only for the folder that ships inside the app, and never grants direct commands, acting agent tasks or tools for outside sessions. An imported microapp gets nothing until the person approves it in the import review. See [0023](0023-how-a-microapp-is-imported-and-where-it-lives.md).
