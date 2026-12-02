@@ -46,6 +46,7 @@ let closeEndpoint: () => Promise<void>;
 let opened: { args: [HarnessId, SessionRequest, { startedBy?: string; tools?: ToolScopeSpec }?]; id?: string }[];
 let pending: PermissionAsk[][];
 let ended: string[];
+let outcomes: string[];   // each done's outcome, in order
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "lobby-drafts-"));
@@ -77,6 +78,7 @@ beforeEach(async () => {
   pending = [];
   real.onPermissions((p) => pending.push(p));
   ended = [];
+  outcomes = [];
 
   const installed = await loadInstalled({ shippedDir: join(outside, "shipped"), importedDir: join(dir, "microapps"),
     recordsFile: join(dir, "installed.json") });
@@ -92,7 +94,9 @@ beforeEach(async () => {
   drafts = createDrafts({ dir, tasks, importer, templateDir: TEMPLATE, guideFile: GUIDE });
   // Registered after createDrafts, so the drafts service has heard each done before a test does.
   real.onTaskEvent((taskId, e) => {
-    if (e.type === "done") ended.push(taskId);
+    if (e.type !== "done") return;
+    ended.push(taskId);
+    outcomes.push(e.outcome);
   });
 });
 
@@ -255,8 +259,11 @@ describe("drafts", () => {
   it("discard removes the folder and ends its session", async () => {
     const { draft, sessionId, folder } = await started();
     await oneAsk();
+    expect(existsSync(join(folder, "hello.txt"))).toBe(false);
     await drafts.discard(draft);
     expect(existsSync(folder)).toBe(false);
+    // The turn ended cancelled, its write never allowed, so the fake never wrote hello.txt.
+    expect(outcomes).toEqual(["cancelled"]);
     expect(pending.at(-1)).toEqual([]);
     await expect(real.prompt(sessionId, "x")).rejects.toThrow(NO_SESSION);
     expect((await filesUnder(dir)).filter((f) => f.endsWith("hello.txt"))).toEqual([]);
