@@ -12,7 +12,7 @@ import { COMMAND_NAMES, createCommands, type Commands, type Surfaces, type Where
 import type { Microapp, ToolDef } from "../microapps/manifest";
 import { folderRegistry, type MicroappRegistry } from "../microapps/registry";
 import { createToolRegistry, type ToolRegistry } from "../microapps/tools";
-import { startConnectorServer, type ConnectorServer } from "./server";
+import { personToolSpec, startConnectorServer, type ConnectorServer } from "./server";
 import { connectorTools } from "./tools";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/microapps");
@@ -70,8 +70,9 @@ function occupyPort(): Promise<number> {
 
 const newToken = () => randomBytes(32).toString("hex");
 
-async function start(microapps?: { registry: MicroappRegistry; tools: ToolRegistry; outside(id: string): boolean }): Promise<{ server: ConnectorServer; commands: Commands; token: string }> {
-  const commands = createCommands({ registry: await folderRegistry(fixtures), dir, layout: { widgets: [] }, surfaces: standInSurfaces() });
+async function start(microapps?: { registry: MicroappRegistry; tools: ToolRegistry; outside(id: string): boolean },
+  given?: Commands): Promise<{ server: ConnectorServer; commands: Commands; token: string }> {
+  const commands = given ?? createCommands({ registry: await folderRegistry(fixtures), dir, layout: { widgets: [] }, surfaces: standInSurfaces() });
   const token = newToken();
   // The free port can be taken by another process before the server listens, so a clash picks another.
   for (let tries = 1; ; tries++) {
@@ -117,6 +118,33 @@ function refusesConnections(port: number): Promise<boolean> {
 }
 
 type ToolReply = { content: { type: string; text: string }[]; isError?: boolean };
+
+// Stand-in commands that record each command they are asked to run.
+function recordingCommands(ran: string[]): Commands {
+  return {
+    run: async (name) => { ran.push(name); return { ok: true, value: null }; },
+    onBoardChange: () => () => {},
+  };
+}
+
+// Two made-up microapps, alpha with the tools one and two and beta with three, over a tool registry whose stand-in
+// runner records each call and answers with the tool's name.
+function twoMicroapps(): { registry: MicroappRegistry; tools: ToolRegistry; runs: string[][] } {
+  const tool = (name: string): ToolDef => ({ name, description: `Made-up ${name}.`, inputSchema: { type: "object", properties: {} } });
+  const app = (id: string, names: string[]): Microapp => ({
+    id, name: `Made-up ${id}`, version: "1.0.0", description: "", page: "index.html", permissions: [], tools: names.map(tool), dir: `microapps/${id}`,
+  });
+  const apps = [app("alpha", ["one", "two"]), app("beta", ["three"])];
+  const registry: MicroappRegistry = { list: () => [...apps], get: (id) => apps.find((m) => m.id === id) };
+  const runs: string[][] = [];
+  const tools = createToolRegistry({
+    registry, mayUse: () => true, maxResultBytes: 1024, timeoutMs: 1000,
+    runner: { run: async (id, name) => { runs.push([id, name]); return `done-${name}`; } },
+  });
+  return { registry, tools, runs };
+}
+
+const NO_TOOL = { content: [{ type: "text", text: "There is no tool of that name." }], isError: true };
 
 describe("connector server", () => {
   it("the client lists eight tools when no microapp has outside-tools on", async () => {
@@ -225,5 +253,70 @@ describe("connector server", () => {
     }
     // Nothing was left listening on the port that was free.
     expect(await refusesConnections(port)).toBe(true);
+  });
+});
+
+describe("a task's tool scope", () => {
+  it("a call outside the scope is refused although the tool exists", async () => {
+    const { registry, tools, runs } = twoMicroapps();
+    const ran: string[] = [];
+    // outside-tools is on for both, so the connector's own path offers every tool; the scope still holds only one.
+    const { server } = await start({ registry, tools, outside: () => true }, recordingCommands(ran));
+    const scope = server.scopeFor({ board: false, microapps: [{ id: "alpha", tools: ["one"] }] });
+    expect(scope.url).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:${server.port}/mcp/[0-9a-f]{64}$`));
+    expect(scope.url).not.toBe(server.url());
+    const client = await connect(scope.url);
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["alpha__one"]);
+    for (const [name, args] of [["add_widget", { id: "alpha" }], ["read_board", {}], ["alpha__two", {}], ["beta__three", {}],
+      ["alpha__none", {}], ["alpha", {}]] as const) {
+      expect(await client.callTool({ name, arguments: args })).toEqual(NO_TOOL);
+    }
+    expect(ran).toEqual([]);
+    expect(runs).toEqual([]);
+    const reply = await client.callTool({ name: "alpha__one", arguments: {} }) as ToolReply;
+    expect(reply.isError).toBeFalsy();
+    expect(reply.content).toEqual([{ type: "text", text: '<untrusted-content source="microapp:alpha">"done-one"</untrusted-content>' }]);
+    expect(runs).toEqual([["alpha", "one"]]);
+    // The connector's own path still lists every command and both microapps' tools.
+    const own = await connect(server.url());
+    expect((await own.listTools()).tools.map((t) => t.name)).toEqual([...COMMAND_NAMES, "alpha__one", "alpha__two", "beta__three"]);
+  });
+
+  it("a scope's path answers 404 once closed, a session opened under it included, and another scope still answers", async () => {
+    const { registry, tools, runs } = twoMicroapps();
+    const { server } = await start({ registry, tools, outside: () => false });
+    const scope = server.scopeFor({ board: true, microapps: [{ id: "alpha", tools: ["one"] }] });
+    const other = server.scopeFor({ board: true, microapps: [] });
+    expect(other.url).not.toBe(scope.url);
+    const client = await connect(scope.url);
+    expect((await client.listTools()).tools).toHaveLength(9);
+    const host = new URL(scope.url).host;
+    expect(await rawPost(scope.url, { host })).not.toBe(404);
+    scope.close();
+    scope.close();
+    expect(await rawPost(scope.url, { host })).toBe(404);
+    await expect(client.listTools()).rejects.toThrow();
+    await expect(client.callTool({ name: "alpha__one", arguments: {} })).rejects.toThrow();
+    expect(runs).toEqual([]);
+    expect(await rawPost(other.url, { host })).not.toBe(404);
+    expect(await rawPost(server.url(), { host })).not.toBe(404);
+  });
+
+  it("the person's scope lists the eight commands and every installed microapp's tools, outside-tools off included", async () => {
+    const { registry, tools, runs } = twoMicroapps();
+    const { server } = await start({ registry, tools, outside: () => false });
+    const spec = personToolSpec({ registry, tools });
+    expect(spec).toEqual({ board: true, microapps: [{ id: "alpha", tools: ["one", "two"] }, { id: "beta", tools: ["three"] }] });
+    const client = await connect(server.scopeFor(spec).url);
+    const listed = (await client.listTools()).tools;
+    expect(listed.map((t) => t.name)).toEqual([...COMMAND_NAMES, "alpha__one", "alpha__two", "beta__three"]);
+    expect(listed.slice(0, 8).map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }))).toEqual(connectorTools());
+    for (const t of listed.slice(8)) {
+      const id = t.name.split("__")[0];
+      expect(t.description).toBe(`From the microapp "${id}", written by its author, not by Lobby: Made-up ${t.name.split("__")[1]}.`);
+    }
+    const reply = await client.callTool({ name: "beta__three", arguments: {} }) as ToolReply;
+    expect(reply.content).toEqual([{ type: "text", text: '<untrusted-content source="microapp:beta">"done-three"</untrusted-content>' }]);
+    expect(runs).toEqual([["beta", "three"]]);
   });
 });

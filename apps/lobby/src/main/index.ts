@@ -1,10 +1,12 @@
 import { X509Certificate } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { isAbsolute, join, resolve, sep } from "node:path";
 import { app, BrowserWindow, dialog, protocol, session, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
 import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_USAGE, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
+import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
 import { claudeCodeConnector } from "./connectors/claude-code";
 import { createBackgroundPages } from "./host/background";
@@ -21,9 +23,12 @@ import { processIds, usageByMicroapp } from "./host/usage";
 import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
 import { loadAgentGate } from "./microapps/agent-gate";
 import { loadFolderGrants } from "./microapps/folders";
+import { fetchFromGit, systemGit } from "./microapps/git";
 import { loadGrants, type Grants } from "./microapps/grants";
+import { createImporter, type Importer } from "./microapps/importer";
 import { loadInstalled, reloadBoardOnChange } from "./microapps/installed";
 import { siteOf, type MicroappRegistry } from "./microapps/registry";
+import { forgetOnRemove } from "./microapps/settings";
 import { stateStore } from "./microapps/state";
 import { createToolRegistry, type ToolRegistry, type ToolRunner } from "./microapps/tools";
 import { recordOpen } from "./opens";
@@ -57,8 +62,40 @@ const TOOL_CALL_TIMEOUT_MS = 30_000;
 // A closed microapp's page, loaded for a tool call, has 10 s to register a tool (decision 27).
 const TOOL_REGISTER_TIMEOUT_MS = 10_000;
 
+// An imported folder is at most 2,000 files and 50 MB, and a git clone at most 120 s (decision 27).
+const IMPORT_MAX_FILES = 2000;
+const IMPORT_MAX_BYTES = 50 * 1024 * 1024;
+const GIT_CLONE_TIMEOUT_MS = 120_000;
+
+// A closed microapp's page and widget, loaded hidden by `lobby check --tools`, have 5 s to load and register their
+// tools (decision 27), and are idle once 500 ms pass with no new name. Each keeps at most 100 names.
+const CHECK_WAIT_MS = 5_000;
+const CHECK_QUIET_MS = 500;
+const CHECK_MAX_NAMES = 100;
+
+// `--lobby-check <folder>` is check mode (src/main/check-mode.ts), chosen before anything else runs: no window, no
+// endpoint, no config read, and never LOBBY_USER_DATA or the default profile. Its caller makes Chromium's profile
+// folder, passes it with --user-data-dir, which Electron applies itself, and removes it; check mode deletes nothing.
+// Without one inside the system temp folder it refuses at once, before Chromium has written anything.
+const checkAt = process.argv.indexOf("--lobby-check");
+const checking = checkAt !== -1;
+if (checking && !isTempProfile(app.commandLine.getSwitchValue("user-data-dir"))) {
+  process.stderr.write("lobby: check mode needs a --user-data-dir inside the system temp folder.\n");
+  app.exit(1);
+}
+
+// A folder that exists inside the system temp folder, and is the profile Electron took from --user-data-dir.
+function isTempProfile(dir: string): boolean {
+  if (dir === "" || !isAbsolute(dir)) return false;
+  try {
+    return realpathSync(dir).startsWith(realpathSync(tmpdir()) + sep) && realpathSync(app.getPath("userData")) === realpathSync(dir);
+  } catch {
+    return false;
+  }
+}
+
 // Tests and measurements keep the profile in a temp folder of their own.
-if (process.env.LOBBY_USER_DATA) {
+if (!checking && process.env.LOBBY_USER_DATA) {
   app.setPath("userData", process.env.LOBBY_USER_DATA);
 }
 
@@ -67,11 +104,11 @@ registerScheme();
 
 // The end-to-end tests' outside network, never a packaged app's: made-up names mapped to a local server, set
 // before the app is ready as a Chromium switch must be, and its one certificate trusted once it is.
-const testNet = testNetwork(app.isPackaged, process.env);
+const testNet = checking ? undefined : testNetwork(app.isPackaged, process.env);
 if (testNet) app.commandLine.appendSwitch("host-resolver-rules", testNet.hostRules);
 
 // The end-to-end tests' stand-in for the command dialog, never a packaged app's.
-const testAnswer = testCommandAnswer(app.isPackaged, process.env);
+const testAnswer = checking ? undefined : testCommandAnswer(app.isPackaged, process.env);
 
 // Claude Code's own settings file, read to report the hook state. Tests always name a temp one.
 function claudeSettingsPath(): string {
@@ -289,6 +326,8 @@ async function start(): Promise<void> {
   let closeTasks: () => Promise<unknown> = async () => undefined;
   // Set once the direct commands exist; once Lobby is gone a command's time limit cannot end it.
   let stopCommands: () => void = () => undefined;
+  // Set once the importer exists: the open reviews' staged copies go at quit (decision 21).
+  let discardStaged: () => Promise<unknown> = async () => undefined;
   let quitting = false;
   app.on("will-quit", (event) => {
     stopCommands();
@@ -296,7 +335,8 @@ async function start(): Promise<void> {
     quitting = true;
     event.preventDefault();
     const waited = new Promise((resolve) => setTimeout(resolve, QUIT_WAIT_MS));
-    void Promise.race([closeTasks().catch(() => undefined), waited])
+    const closing = Promise.all([closeTasks().catch(() => undefined), discardStaged().catch(() => undefined)]);
+    void Promise.race([closing, waited])
       .then(() => sessions.close().catch(() => undefined))
       .finally(() => app.quit());
   });
@@ -311,7 +351,10 @@ async function start(): Promise<void> {
   // Decision 6: the first-sight grant is keyed on the folder a microapp was loaded from, never on its id.
   const grants = await loadGrants(userData, registry, { firstSightGrant: (id) => registry.sourceOf(id)?.kind === "shipped" });
   const layout = await loadLayout(userData, registry, ["glance"]);
-  const commands = createCommands({ registry, dir: userData, layout, surfaces });
+  // Made below, once the services it removes from exist. Until then nothing is being removed.
+  let importer: Importer | undefined;
+  const removing = (id: string) => importer?.removing(id) === true;
+  const commands = createCommands({ registry, dir: userData, layout, surfaces, removing });
   await recordOpen(userData, today());
 
   // Each microapp's state sits in a folder only the person's account can open, whatever mode it had before.
@@ -335,7 +378,7 @@ async function start(): Promise<void> {
   });
   // Every caller of choose and forget goes through this, so a folder taken away also ends the tasks that hold it.
   const folders = cancelOnFolderChange(await loadFolderGrants(userData, { registry, grants }), { cancelAll: (id) => agent.cancelAll(id) });
-  const agent = createMicroappTasks({ tasks, gate, registry, workDir: (id) => join(userData, "microapp-data", id, "work"), folders });
+  const agent = createMicroappTasks({ tasks, gate, registry, workDir: (id) => join(userData, "microapp-data", id, "work"), folders, removing });
   cancelOnSwitchOff(grants, agent);
 
   // The direct commands a microapp runs (Task 54): each asked in a dialog, in the microapp's own work folder and
@@ -354,10 +397,28 @@ async function start(): Promise<void> {
       return record === undefined ? undefined : `imported:${record.approvedAt}:${record.manifestDigest}`;
     },
     writableFolders: (id) => [join(userData, "microapp-data", id), ...folders.forTask(id).filter((f) => f.write).map((f) => f.path)],
+    removing,
   });
   stopCommands = () => {
     for (const m of registry.list()) directCommands.stopAll(m.id);
   };
+
+  // Importing, updating and removing a microapp (Tasks 41 and 42). Its staged copies and git clones sit in a folder
+  // only the person's account can open; a copy left by an earlier run goes at start (decision 21).
+  const stagingDir = join(userData, "staging");
+  await mkdir(stagingDir, { recursive: true, mode: 0o700 });
+  await chmod(stagingDir, 0o700);
+  const imports = createImporter({
+    installed: registry, grants, state, gate, commands, stagingDir,
+    importLimits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES },
+    fetchGit: (url, subfolder) =>
+      fetchFromGit(systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env }), url, subfolder, stagingDir),
+  });
+  importer = imports;
+  await imports.discardAll();
+  discardStaged = () => imports.discardAll();
+  // A removal cancels the microapp's tasks, ends and forgets its commands and forgets its folders.
+  forgetOnRemove(imports, { tasks: agent, commands: directCommands, folders });
 
   const identity = createFrameIdentity(registry);
   // The pages loaded unseen for tool calls (decision 12), one set for the app, whatever window is open.
@@ -491,14 +552,19 @@ async function start(): Promise<void> {
   });
 }
 
-app.whenReady().then(start).catch((error: unknown) => {
+const startCheckMode = () => runCheckMode({
+  folder: process.argv[checkAt + 1] ?? "", preload: join(__dirname, "../preload/lobby.js"), pagesDir: join(__dirname, "../renderer"),
+  designDir: designDir(), waitMs: CHECK_WAIT_MS, quietMs: CHECK_QUIET_MS, maxNames: CHECK_MAX_NAMES,
+});
+
+app.whenReady().then(checking ? startCheckMode : start).catch((error: unknown) => {
   process.stderr.write(`lobby: could not start: ${(error as Error).message}\n`);
   app.quit();
 });
 
 // Quit when all windows are closed, except on macOS, where apps stay open until Cmd + Q.
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
+  if (!checking && process.platform !== "darwin") {
     app.quit();
   }
 });

@@ -328,7 +328,7 @@ sequenceDiagram
 | Lobby's own folder: `grants.json` | Which permissions each microapp holds | Owner only | Grants, Task 23 |
 | Lobby's own folder: `config.json`, two more fields | The Lobby connector's port and secret, made when its switch is first turned on | Owner only | Connector, Task 29 |
 | The file that holds a harness's MCP servers | Lobby's one entry, beside the person's own. Which file, and how the entry is added, is what experiment 8 finds | The file's own | Connector's installer, Task 29 |
-| A temp folder made for one task | The file naming that task's approval address | Owner only, deleted when the task ends | Claude Code connector, Task 12 |
+| A temp folder made for one task | The file naming that task's approval address, and its scope's address when the task has Lobby's tools | Owner only, deleted when the task ends | Claude Code connector, Task 12 |
 | `~/.claude/settings.json`, `~/.cursor/hooks.json`, `~/.codex/hooks.json` | Lobby's hook entries, beside the person's own | The file's own | Hook installer, Tasks 10, 15, 18 |
 | Beside each of those: `<file name>.lobby-backup` | The file as it was before Lobby's first change | | Hook installer, the first time only |
 | Lobby's own folder: `microapps/<id>/` | Stage 3. An imported microapp's files, copied in at approval with each inside link replaced by what it points at | Owner only, folders 0700, files 0600 | Installed microapps, Task 40 |

@@ -4,6 +4,7 @@
 // harness: nothing here writes, logs or keeps them.
 import { mkdir } from "node:fs/promises";
 import type { MicroappTaskEvent } from "../../shared/library";
+import type { ToolScopeSpec } from "../connector/server";
 import type { TaskEvent } from "../connectors/types";
 import type { TaskService } from "../tasks/service";
 import type { AgentGate, AgentMode } from "./agent-gate";
@@ -48,8 +49,9 @@ function isRequest(req: unknown): req is Request {
 }
 
 // removing is the importer's (Task 41): while it says true, the microapp is being removed and starts nothing new.
+// grants: its uses:<id> keys say which used tools a task may call; without them a task is offered none.
 export function createMicroappTasks(deps: { tasks: TaskService; gate: AgentGate; registry: MicroappRegistry;
-  workDir(id: string): string; folders: FolderGrants; removing?(id: string): boolean }): MicroappTasks {
+  workDir(id: string): string; folders: FolderGrants; removing?(id: string): boolean; grants?: Pick<Grants, "has"> }): MicroappTasks {
   const { tasks, gate, registry } = deps;
   const runs = new Set<Run>();
   // Events of a turn whose prompt has not resolved yet, held only while a start waits for its task's id.
@@ -62,6 +64,17 @@ export function createMicroappTasks(deps: { tasks: TaskService; gate: AgentGate;
     } catch {
       // A listener's failure never stops the task's end from being handled.
     }
+  }
+
+  // The tools a microapp's task may call (decision 8): never the board's commands, and of each microapp it declared
+  // under uses, installed and with its uses:<id> key on, only the declared tools that microapp's manifest lists.
+  function usedTools(id: string): ToolScopeSpec["microapps"] {
+    return (registry.get(id)?.uses ?? []).flatMap((u) => {
+      if (deps.grants?.has(id, `uses:${u.microapp}`) !== true) return [];
+      const listed = registry.get(u.microapp)?.tools ?? [];
+      const tools = u.tools.filter((name) => listed.some((t) => t.name === name));
+      return tools.length > 0 ? [{ id: u.microapp, tools }] : [];
+    });
   }
 
   // Cancelled, or its microapp is being removed since the start was listed.
@@ -97,7 +110,10 @@ export function createMicroappTasks(deps: { tasks: TaskService; gate: AgentGate;
       // in every folder it is given, so it gets only the folders granted for writing.
       const kept = deps.folders.forTask(run.id).filter((f) => mode === "read-only" || f.write);
       const extra = kept.length > 0 ? { extraFolders: kept.map(({ path, write }) => ({ path, write })) } : {};
-      run.session = await tasks.openSession("claude-code", { cwd, mode, title: name, ...extra }, { startedBy: name });
+      // Read at each start too; a microapp with no used tool to offer launches with no scope at all.
+      const used = usedTools(run.id);
+      const tools = used.length > 0 ? { tools: { board: false, microapps: used } } : {};
+      run.session = await tasks.openSession("claude-code", { cwd, mode, title: name, ...extra }, { startedBy: name, ...tools });
       if (stopped(run)) throw new Error(NOT_STARTED);
       const text = req.data === undefined ? req.prompt : `${req.prompt}\n${DATA_LINE}\n${req.data}`;
       const taskId = await tasks.prompt(run.session, text);
@@ -152,11 +168,11 @@ export function createMicroappTasks(deps: { tasks: TaskService; gate: AgentGate;
   };
 }
 
-// Switching agent-read, agent-act or a folder:<n> key off cancels every running task of that microapp, and with it
-// their asks, so no running task keeps a folder that is switched off.
+// Switching agent-read, agent-act, a folder:<n> or a uses:<id> key off cancels every running task of that microapp,
+// and with it their asks and their scopes, so no running task keeps a folder or a used tool that is switched off.
 export function cancelOnSwitchOff(grants: Pick<Grants, "onChange">, tasks: Pick<MicroappTasks, "cancelAll">): () => void {
   return grants.onChange((id, p, on) => {
-    if (!on && (p === "agent-read" || p === "agent-act" || p.startsWith("folder:"))) void tasks.cancelAll(id);
+    if (!on && (p === "agent-read" || p === "agent-act" || p.startsWith("folder:") || p.startsWith("uses:"))) void tasks.cancelAll(id);
   });
 }
 

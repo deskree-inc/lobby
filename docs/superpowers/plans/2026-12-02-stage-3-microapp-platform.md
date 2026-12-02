@@ -131,7 +131,7 @@ The draft asked 34 questions. The product owner answered all of them on 2026-12-
 24. **A direct command runs in the microapp's own work folder with only `HOME`, `PATH`, `USER` and `LANG`.** Decided by: the product owner, 2026-12-02. Changes Task 54.
 25. **Symlinks: "Copy inside links".** A symlink that stays inside the microapp's folder is copied as the file or folder it points at; one that leaves the folder, or a loop, refuses the import. Decided by: the product owner, 2026-12-02. Changes Tasks 35, 40.
 26. **Outside addresses:** a domain is an exact host name over `https` or `wss`, with no wildcard, port, path, IP address, `localhost`, or name under `.local`, `.localhost`, `.internal` or `.test`. A granted domain opens `connect-src`, `img-src`, `media-src` and `font-src`, never `script-src`. Planner's call, accepted by the product owner, 2026-12-02. Tasks 34, 50.
-27. **Numbers:** an imported folder at most 50 MB and 2,000 files; state at most 5 MB per microapp; a tool result at most 100 KB of text; a tool call at most 30 s; a tool's description at most 500 characters; a closed microapp's page has 10 s to register a tool; `check --tools` waits 5 s; a git clone at most 120 s; a direct command's output at most 1 MB and its run at most 10 minutes. Planner's call, accepted by the product owner, 2026-12-02. Added later the same day, decided by the product owner: a tool's input schema nests at most 32 levels deep, counted as the number of schema objects on the longest path from the top (`properties` and `items` each add one).
+27. **Numbers:** an imported folder at most 50 MB and 2,000 files; state at most 5 MB per microapp; a tool result at most 100 KB of text; a tool call at most 30 s; a tool's description at most 500 characters; a closed microapp's page has 10 s to register a tool; `check --tools` waits 5 s; a git clone at most 120 s; a direct command's output at most 1 MB and its run at most 10 minutes. Planner's call, accepted by the product owner, 2026-12-02. Added later the same day, decided by the product owner: a tool's input schema nests at most 32 levels deep, counted as the number of schema objects on the longest path from the top (`properties` and `items` each add one). Added later the same day, decided by the product owner after the security review of Task 49: inside a tool's input schema, a property name and an enum value are at most 64 characters each, and a `description` is at most 500 characters, the same as a tool's own description (Task 34b).
 28. **Tool names on the connector** are `<microapp id>__<tool name>`, a tool name matches `^[a-z][a-z0-9_]{0,31}$`, and id plus tool name are at most 50 characters, because the Claude API limits a tool's name to 64 characters (`^[a-zA-Z0-9_-]{1,64}$`, its tool use documentation as read on 2026-12-02) and Claude Code adds `mcp__lobby__`. Planner's call, accepted by the product owner, 2026-12-02. Task 34.
 29. **The untrusted marking:** a microapp tool's description reaches an agent as `From the microapp "<id>", written by its author, not by Lobby: <description>`, a result between `<untrusted-content source="microapp:<id>">` and `</untrusted-content>` with any `</untrusted-content` inside escaped, and every microapp's name and description in `list_microapps` marked the same way. Planner's call, accepted by the product owner, 2026-12-02. Task 49.
 30. **A tool's input is checked against its schema** in the main process, with a stated subset of JSON Schema; `inputSchema` is required. Planner's call, accepted by the product owner, 2026-12-02. Task 34.
@@ -332,6 +332,22 @@ One Task 23 test changes: `unknown fields and unknown permissions are ignored` u
 - [ ] **Step 2:** Run `pnpm --filter lobby test manifest schema grants`. Expected: FAIL.
 - [ ] **Step 3:** Implement. Run the tests and `typecheck`. Expected: PASS.
 - [ ] **Step 4:** Commit with message `feat: the full microapp manifest`.
+
+### Task 34b: Limits on the text inside a tool's input schema
+
+Split out on 2026-12-02, after the security review of Task 49 found that a tool's input schema reaches outside sessions with author text that has no length limit: the descriptions inside it, its property names and its enum values. Task 49 marks the descriptions; the product owner decided the limits (decision 27). No Electron.
+
+**Files:**
+- Modify: `apps/lobby/src/main/microapps/schema.ts`, `schema.test.ts`, `docs/security/threat-model.md` (rows 26 and 55)
+
+**Interfaces:**
+- Consumes: `parseSchema`, `JsonSchema` and `ManifestError` from Task 34, as merged.
+- Produces: no new name. `parseSchema` refuses a schema with a property name over 64 characters, an enum value over 64 characters, or a `description` anywhere in it over 500 characters, with a `ManifestError` that names the limit and repeats none of the author's text. Characters are counted as code points.
+
+- [ ] **Step 1: Write the failing tests:** `a property name of 64 characters is read and one of 65 is refused`, `an enum value of 64 characters is read and one of 65 is refused`, `a description of 500 characters at any depth is read and one of 501 is refused`, `the refusal names the limit and holds none of the schema's text`, `a manifest whose tool schema breaks a limit is refused by parseManifest`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test schema manifest`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Run the tests, then `pnpm --filter lobby test` and `typecheck`. Expected: PASS. Rows 26 and 55 say the limits hold, in place of "unbounded, waiting on the product owner's call".
+- [ ] **Step 4:** Commit with message `feat: limits on the text inside a tool's input schema`.
 
 ### Task 35: Checking a microapp folder
 
