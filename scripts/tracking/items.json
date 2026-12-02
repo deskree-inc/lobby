@@ -680,7 +680,8 @@
       "task": "25b",
       "milestone": "s2",
       "labels": [
-        "build"
+        "build",
+        "needs-owner"
       ],
       "runBy": "Executor",
       "note": "Split out of Task 25 on 2026-12-02 by the product owner. Prerequisite: the product owner decides how a keyboard move looks.",
