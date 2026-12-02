@@ -37,6 +37,25 @@ function copy(mainJs?: string): string {
 // A page whose script never returns, so it never finishes loading.
 const HANGS = "for (;;) {}\n";
 
+// A profile folder for a launch that starts the app itself, holding one file of the test's own. Check mode deletes
+// nothing, so the file is still there afterwards; the test removes the folder once the app has exited.
+function profile(parent = os.tmpdir()): string {
+  const dir = fs.mkdtempSync(path.join(parent, "lobby-check-e2e-profile-"));
+  temps.push(dir);
+  fs.writeFileSync(path.join(dir, "kept.txt"), "the test's own file");
+  return dir;
+}
+const kept = (dir: string) => fs.readFileSync(path.join(dir, "kept.txt"), "utf8") === "the test's own file";
+
+// Starts the built app directly, with Node's child_process, and gives its exit code and standard output.
+function launchApp(args: string[], env = launchEnv()): { child: ReturnType<typeof spawn>; done: Promise<{ code: number | null; stdout: string }> } {
+  const child = spawn(ELECTRON, [LOBBY, ...args], { env, stdio: ["ignore", "pipe", "ignore"] });
+  let stdout = "";
+  child.stdout!.on("data", (chunk: Buffer) => { stdout += chunk.toString("utf8"); });
+  const done = new Promise<{ code: number | null; stdout: string }>((resolve) => child.on("close", (code) => resolve({ code, stdout })));
+  return { child, done };
+}
+
 const launchEnv = (extra: Record<string, string> = {}) => ({
   ...process.env,
   LOBBY_USER_DATA: temp("lobby-check-userdata-"),
@@ -108,10 +127,11 @@ test("check mode writes nothing to the config folder and opens no port", async (
   const fixture = copy(HANGS);
   const before = snapshot(fixture);
   const env = launchEnv();
+  const dir = profile();
   // Spawned directly: Playwright's launcher adds debugging ports of its own.
-  const child = spawn(ELECTRON, [LOBBY, "--lobby-check", fixture], { env, stdio: "ignore" });
+  const { child, done } = launchApp([`--user-data-dir=${dir}`, "--lobby-check", fixture], env);
   let alive = true;
-  const exited = new Promise<void>((resolve) => child.on("exit", () => { alive = false; resolve(); }));
+  const exited = done.then(() => { alive = false; });
   let polls = 0;
   const listening: string[] = [];
   while (alive) {
@@ -137,6 +157,24 @@ test("check mode writes nothing to the config folder and opens no port", async (
   expect(listening).toEqual([]);
   expect(fs.readdirSync(env.LOBBY_USER_DATA)).toEqual([]);
   expect(snapshot(fixture)).toEqual(before);
+  expect(kept(dir)).toBe(true);
+});
+
+test("check mode started without a --user-data-dir inside the temp folder refuses and deletes nothing", async () => {
+  const fixture = copy();
+  const before = snapshot(fixture);
+  const none = await launchApp(["--lobby-check", fixture]).done;
+  expect(none).toEqual({ code: 1, stdout: "" });
+
+  // A folder outside the system temp folder, in the app's git-ignored build folder.
+  const results = path.join(LOBBY, "out", "test-results");
+  fs.mkdirSync(results, { recursive: true });
+  const outside = profile(results);
+  const refused = await launchApp([`--user-data-dir=${outside}`, "--lobby-check", fixture]).done;
+  expect(refused).toEqual({ code: 1, stdout: "" });
+  expect(fs.readdirSync(outside)).toEqual(["kept.txt"]);
+  expect(kept(outside)).toBe(true);
+  expect(snapshot(fixture)).toEqual(before);
 });
 
 test("a page that never finishes loading is reported after the wait and the app exits", async () => {
@@ -161,9 +199,9 @@ test("a page that never finishes loading is reported after the wait and the app 
 test("check mode keeps Chromium's profile in a new temp folder", async () => {
   // Where the profile is, read during the wait.
   const env = launchEnv();
-  const app = await electron.launch({ args: [".", "--lobby-check", copy(HANGS)], env });
+  const dir = profile();
+  const app = await electron.launch({ args: [".", `--user-data-dir=${dir}`, "--lobby-check", copy(HANGS)], env });
   const exited = new Promise((resolve) => app.process().once("exit", resolve));
-  let profile: string | undefined;
   try {
     const paths = await app.evaluate(({ app: a }) => ({
       userData: a.getPath("userData"), sessionData: a.getPath("sessionData"), appData: a.getPath("appData"),
@@ -175,16 +213,16 @@ test("check mode keeps Chromium's profile in a new temp folder", async () => {
       expect(real(p).startsWith(tmp)).toBe(true);
       expect(real(p).startsWith(appData)).toBe(false);
       expect(real(p)).not.toBe(real(env.LOBBY_USER_DATA));
+      expect(real(p)).toBe(real(dir));
     }
-    profile = paths.userData;
-    // Left to exit by itself after the wait, as check mode does, which removes the profile on its way out.
+    // Left to exit by itself after the wait. The folder is the test's, removed once the app has exited.
     await exited;
   } finally {
     await app.close().catch(() => undefined);
   }
-  expect(fs.existsSync(profile)).toBe(false);
+  expect(kept(dir)).toBe(true);
 
-  // The profile is removed before the app exits.
+  // The tool makes the profile and removes it once the app has closed.
   const tmpdir = temp("lobby-check-tmpdir-");
   const result = await lobby(["check", copy(), "--tools"], launchEnv({ TMPDIR: tmpdir }));
   expect(result.code, result.stderr).toBe(0);

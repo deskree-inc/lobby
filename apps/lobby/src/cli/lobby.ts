@@ -3,7 +3,8 @@
 // `check --tools` starts the built app as a separate program, in check mode, to see which tools the page registers.
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { cp, lstat, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -111,6 +112,8 @@ function electronPath(): string | undefined {
 
 // Starts the built app with --lobby-check and reads the last line it prints, once it has exited. Its stderr is
 // never read. Undefined, with one line written to stderr, when it could not run, ran too long or gave no result.
+// Chromium's profile is a new temp folder made here and removed once the app has closed, however it ended: Chromium
+// writes it during its own shutdown, so only the caller can remove it for good.
 async function runCheckMode(dir: string): Promise<CheckModeResult | undefined> {
   const electron = electronPath();
   if (electron === undefined || !existsSync(join(APP, "out", "main", "index.js"))) {
@@ -119,25 +122,39 @@ async function runCheckMode(dir: string): Promise<CheckModeResult | undefined> {
   }
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(electron, [APP, "--lobby-check", dir], { env, stdio: ["ignore", "pipe", "ignore"] });
+  let profile: string;
+  try {
+    profile = await mkdtemp(join(tmpdir(), "lobby-check-profile-"));
+  } catch {
+    process.stderr.write("lobby: a temp folder for the page check could not be made.\n");
+    return undefined;
+  }
   let stdout = "";
-  child.stdout.setEncoding("utf8");
-  child.stdout.on("data", (chunk: string) => { stdout += chunk; });
-  const outcome = await new Promise<"done" | "failed" | "timeout">((resolve) => {
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      child.stdout.destroy();
-      resolve("timeout");
-    }, CHECK_MODE_LIMIT_MS);
-    child.on("error", () => {
-      clearTimeout(timer);
-      resolve("failed");
+  let outcome: "done" | "failed" | "timeout";
+  try {
+    const child = spawn(electron, [APP, `--user-data-dir=${profile}`, "--lobby-check", dir], { env, stdio: ["ignore", "pipe", "ignore"] });
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => { stdout += chunk; });
+    // Settled only once the app has closed, the kill at the limit included, so nothing writes the profile after.
+    outcome = await new Promise<"done" | "failed" | "timeout">((resolve) => {
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        child.kill("SIGKILL");
+        child.stdout.destroy();
+      }, CHECK_MODE_LIMIT_MS);
+      child.on("error", () => {
+        clearTimeout(timer);
+        resolve("failed");
+      });
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        resolve(timedOut ? "timeout" : code === 0 ? "done" : "failed");
+      });
     });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve(code === 0 ? "done" : "failed");
-    });
-  });
+  } finally {
+    await rm(profile, { recursive: true, force: true });
+  }
   if (outcome === "timeout") {
     process.stderr.write("lobby: the page check did not finish.\n");
     return undefined;

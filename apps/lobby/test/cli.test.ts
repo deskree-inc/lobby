@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -24,9 +24,9 @@ const VITE = join(dirname(VITE_PKG), (JSON.parse(readFileSync(VITE_PKG, "utf8"))
 
 interface Run { code: number | null; stdout: string; stderr: string }
 
-function run(args: string[], cwd = LOBBY): Promise<Run> {
+function run(args: string[], cwd = LOBBY, env: NodeJS.ProcessEnv = process.env): Promise<Run> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, args, { cwd });
+    const child = spawn(process.execPath, args, { cwd, env });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString("utf8"); });
@@ -223,3 +223,50 @@ it("toolFindings says which view did not finish loading, and gives nothing for a
   const none = parseManifest({ ...JSON.parse(readFileSync(join(PROBE, "lobby.json"), "utf8")), tools: [] }, PROBE);
   expect(toolFindings(none, { widget: { loaded: false, tools: [] } })).toEqual([]);
 });
+
+// The built tool in an app folder of its own, where the Electron executable it finds is a stand-in shell script:
+// no app starts. The script writes the profile folder it was given to a file, then runs `body`.
+async function standIn(body: string): Promise<{ tool: string; record: string }> {
+  const app = join(tmp, "app");
+  await mkdir(join(app, "out", "cli"), { recursive: true });
+  await mkdir(join(app, "out", "main"), { recursive: true });
+  await mkdir(join(app, "node_modules", "electron", "dist"), { recursive: true });
+  await copyFile(TOOL, join(app, "out", "cli", "lobby.mjs"));
+  await writeFile(join(app, "out", "main", "index.js"), "");
+  await writeFile(join(app, "node_modules", "electron", "path.txt"), "stand-in");
+  const record = join(tmp, "profile.txt");
+  const script = join(app, "node_modules", "electron", "dist", "stand-in");
+  await writeFile(script, `#!/bin/sh
+for a in "$@"; do case "$a" in --user-data-dir=*) dir="\${a#--user-data-dir=}";; esac; done
+printf '%s' "$dir" > '${record}'
+echo written > "$dir/Local State"
+${body}
+`);
+  await chmod(script, 0o755);
+  return { tool: join(app, "out", "cli", "lobby.mjs"), record };
+}
+
+it("check --tools makes the profile folder in the temp folder and removes it once the app has closed", async () => {
+  const { tool, record } = await standIn(`echo '{"widget":{"loaded":true,"tools":["echo"]}}'`);
+  const temp = join(tmp, "temp");
+  await mkdir(temp);
+  const result = await run([tool, "check", PROBE, "--tools", "--json"], LOBBY, { ...process.env, TMPDIR: temp });
+  expect(result.code, result.stderr).toBe(0);
+  expect((JSON.parse(result.stdout) as { ok: boolean }).ok).toBe(true);
+  const profile = await readFile(record, "utf8");
+  expect(dirname(profile)).toBe(temp);
+  expect(profile.startsWith(join(temp, "lobby-check-profile-"))).toBe(true);
+  expect(await readdir(temp)).toEqual([]);
+});
+
+it("check --tools ends an app that runs past its limit and removes the profile folder", async () => {
+  const { tool, record } = await standIn("exec sleep 120");
+  const temp = join(tmp, "temp");
+  await mkdir(temp);
+  const result = await run([tool, "check", PROBE, "--tools"], LOBBY, { ...process.env, TMPDIR: temp });
+  expect(result.code).toBe(1);
+  expect(result.stderr).toBe("lobby: the page check did not finish.\n");
+  expect(result.stdout).toBe("");
+  expect(dirname(await readFile(record, "utf8"))).toBe(temp);
+  expect(await readdir(temp)).toEqual([]);
+}, 60_000);

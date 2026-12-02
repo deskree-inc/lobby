@@ -1,8 +1,8 @@
 import { X509Certificate } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve, sep } from "node:path";
 import { app, BrowserWindow, dialog, protocol, session, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
 import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_USAGE, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
@@ -65,10 +65,25 @@ const CHECK_QUIET_MS = 500;
 const CHECK_MAX_NAMES = 100;
 
 // `--lobby-check <folder>` is check mode (src/main/check-mode.ts), chosen before anything else runs: no window, no
-// endpoint, no config read, and Chromium's profile in a new temp folder, never LOBBY_USER_DATA or the default one.
+// endpoint, no config read, and never LOBBY_USER_DATA or the default profile. Its caller makes Chromium's profile
+// folder, passes it with --user-data-dir, which Electron applies itself, and removes it; check mode deletes nothing.
+// Without one inside the system temp folder it refuses at once, before Chromium has written anything.
 const checkAt = process.argv.indexOf("--lobby-check");
 const checking = checkAt !== -1;
-if (checking) app.setPath("userData", mkdtempSync(join(tmpdir(), "lobby-check-profile-")));
+if (checking && !isTempProfile(app.commandLine.getSwitchValue("user-data-dir"))) {
+  process.stderr.write("lobby: check mode needs a --user-data-dir inside the system temp folder.\n");
+  app.exit(1);
+}
+
+// A folder that exists inside the system temp folder, and is the profile Electron took from --user-data-dir.
+function isTempProfile(dir: string): boolean {
+  if (dir === "" || !isAbsolute(dir)) return false;
+  try {
+    return realpathSync(dir).startsWith(realpathSync(tmpdir()) + sep) && realpathSync(app.getPath("userData")) === realpathSync(dir);
+  } catch {
+    return false;
+  }
+}
 
 // Tests and measurements keep the profile in a temp folder of their own.
 if (!checking && process.env.LOBBY_USER_DATA) {

@@ -1,9 +1,8 @@
 // Check mode, `lobby check --tools`: the app loads one microapp's page and widget, each in a hidden view, records
 // the tool names each registers, prints them as one line of JSON and exits. It opens no window and no endpoint,
-// reads no config, and writes only to the temp profile index.ts set before ready, which it removes before it exits.
+// reads no config, and writes only to the temp profile its caller passed with --user-data-dir. It deletes nothing.
 // Each view gets what a background page gets: the one sandboxed preload, the scheme's policy, the guard that holds
 // it to its site and the network guard, with no domain. A registration is recorded and nothing of the page runs.
-import { rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { app, protocol, session, WebContentsView } from "electron";
@@ -33,17 +32,14 @@ export async function runCheckMode(deps: { folder: string; preload: string; page
   const { folder, preload, pagesDir, designDir, waitMs, quietMs, maxNames } = deps;
   const views: View[] = [];
 
-  // Every exit, whatever happened: the views closed, then the temp profile removed, then the app gone at once.
-  // Not app.exit or process.exit: both run Chromium's shutdown, which writes the profile again (Local State,
-  // Preferences, Session Storage) after the last line of this file has run, so the folder would be left behind.
-  // Node's own exit ends the process there, and its helper processes end with it.
+  // Every exit, whatever happened: the views closed, then the app gone at once. Chromium writes the profile during
+  // its own shutdown, so the caller removes that folder once this process has ended.
   const exit = (code: number) => {
     for (const v of views) {
       const contents = v.view.webContents;
       if (!contents.isDestroyed()) contents.close();
     }
-    rmSync(app.getPath("userData"), { recursive: true, force: true });
-    (process as unknown as { reallyExit(code: number): never }).reallyExit(code);
+    app.exit(code);
   };
 
   try {
