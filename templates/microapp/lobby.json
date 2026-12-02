@@ -4,5 +4,11 @@
   "version": "0.1.0",
   "description": "A starting point for a microapp.",
   "page": "page.html",
-  "permissions": []
+  "widget": { "file": "widget.html", "sizes": ["small"] },
+  "permissions": ["agent-read"],
+  "tools": [{
+    "name": "add_note",
+    "description": "Adds a note to this microapp's notes and gives back how many notes there are now.",
+    "inputSchema": { "type": "object", "properties": { "text": { "type": "string", "maxLength": 500 } }, "required": ["text"], "additionalProperties": false }
+  }]
 }

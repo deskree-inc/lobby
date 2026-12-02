@@ -4,9 +4,19 @@
 <meta charset="utf-8">
 <title>Microapp</title>
 <link rel="stylesheet" href="/_lobby/tokens.css">
+<link rel="stylesheet" href="/_lobby/components.css">
 <script type="module" src="page.js"></script>
 </head>
 <body>
 <h1 class="name"></h1>
+<ul class="notes"></ul>
+<p>
+<label for="note">Note</label>
+<input type="text" id="note" maxlength="500">
+<button type="button" class="add">Add note</button>
+</p>
+<p class="problem" role="status"></p>
+<p><button type="button" class="summarise">Summarise my notes</button></p>
+<p class="summary" role="status"></p>
 </body>
 </html>
