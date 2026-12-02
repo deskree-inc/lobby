@@ -305,7 +305,7 @@ describe("the bridge", () => {
     // The marker file is outside the bridge's folder, which may hold only the bridge's own files.
     const marker = join(root, "marker");
     const description = `It's "quoted", costs $5 and $PATH, $(touch ${marker}) \`touch ${marker}\`\n'; touch ${marker}; echo \\ done`;
-    const tool: ToolDef = { name: "show", description, inputSchema: { type: "object", properties: {} } };
+    const tool: ToolDef = { name: "show", description, inputSchema: { type: "object", properties: { where: { type: "string", description } } } };
     const app: Microapp = { id: "weather", name: "Weather", version: "1.0.0", description: "", page: "index.html", permissions: [], tools: [tool], dir: "microapps/weather" };
     const registry: MicroappRegistry = { list: () => [app], get: (id) => (id === "weather" ? app : undefined) };
     const tools = createToolRegistry({ registry, mayUse: () => true, runner: { run: async () => "done" }, maxResultBytes: 1024, timeoutMs: 1000 });
@@ -314,9 +314,11 @@ describe("the bridge", () => {
     const { out, code } = await runBridge([rpc(1, "tools/list"), PING_LAST]);
     expect(code).toBe(0);
     expect(out).toHaveLength(2);
-    const reply = JSON.parse(out[0]!) as { result: { tools: { name: string; description: string }[] } };
+    const reply = JSON.parse(out[0]!) as { result: { tools: { name: string; description: string; inputSchema: unknown }[] } };
     expect(reply.result.tools).toEqual(listed);
-    expect(reply.result.tools.at(-1)!.description).toBe(`From the microapp "weather", written by its author, not by Lobby: ${description}`);
+    const marked = `From the microapp "weather", written by its author, not by Lobby: ${description}`;
+    expect(reply.result.tools.at(-1)!.description).toBe(marked);
+    expect(reply.result.tools.at(-1)!.inputSchema).toEqual({ type: "object", properties: { where: { type: "string", description: marked } } });
     expect(JSON.parse(out[1]!)).toEqual(pong("last"));
     expect(existsSync(marker)).toBe(false);
   });

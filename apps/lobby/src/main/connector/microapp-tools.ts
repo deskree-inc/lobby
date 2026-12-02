@@ -1,10 +1,12 @@
 // Microapps' tools as tools of the Lobby connector, and the marking of their authors' text (decision 29). A microapp's
 // tools are listed only while its outside-tools switch is on, and the switch is read again at every call, so a list an
 // older session holds never reaches a microapp switched off since. Every word an author wrote reaches an agent marked:
-// a description behind Lobby's words naming the microapp, a result or a refusal inside an untrusted-content block.
+// a description, and every description in its input schema, behind Lobby's words naming the microapp, a result or a
+// refusal inside an untrusted-content block.
 import type { McpTool, McpToolResult } from "../mcp/server";
 import { exposedToolName } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
+import type { JsonSchemaValue } from "../microapps/schema";
 import type { ToolRegistry } from "../microapps/tools";
 
 // The same limit as a tool's description (decision 27), applied to a refusal's reason before it is marked.
@@ -22,11 +24,27 @@ export function markUntrusted(id: string, text: string): string {
   return `<untrusted-content source="microapp:${id}">${escaped}</untrusted-content>`;
 }
 
+const authored = (id: string, text: string) => `From the microapp "${id}", written by its author, not by Lobby: ${text}`;
+
+// A new copy of the schema, the manifest's own left as it is, with the description of every node in it written behind
+// Lobby's words as the tool's own is. Property names and enum values pass unchanged.
+function markedSchema(id: string, node: JsonSchemaValue): JsonSchemaValue {
+  const copy: Record<string, unknown> = { ...node };
+  if (typeof node.description === "string") copy.description = authored(id, node.description);
+  if (node.type === "object") {
+    copy.properties = Object.fromEntries(Object.entries(node.properties).map(([key, value]) => [key, markedSchema(id, value)]));
+    if (node.required !== undefined) copy.required = [...node.required];
+  }
+  if (node.type === "array") copy.items = markedSchema(id, node.items);
+  if (node.type === "string" && node.enum !== undefined) copy.enum = [...node.enum];
+  return copy as JsonSchemaValue;
+}
+
 export function microappConnectorTools(deps: { registry: MicroappRegistry; tools: ToolRegistry; outside(id: string): boolean }): McpTool[] {
   return deps.registry.list().filter((m) => deps.outside(m.id)).flatMap((m) => deps.tools.listed(m.id).map((tool) => ({
     name: exposedToolName(m.id, tool.name),
-    description: `From the microapp "${m.id}", written by its author, not by Lobby: ${tool.description}`,
-    inputSchema: tool.inputSchema,
+    description: authored(m.id, tool.description),
+    inputSchema: markedSchema(m.id, tool.inputSchema),
   })));
 }
 
