@@ -689,7 +689,7 @@
       ],
       "doneWhen": [
         "`surfaces.spec.ts` passes: a microapp opens inside Lobby by default, moves outside and back with its state kept, and is destroyed when closed",
-        "A full page is held to the same rules as a widget: opaque origin, no storage, cannot leave its site",
+        "A full page is held to the same rules as a widget: opaque origin, no storage, cannot leave its site (except a camera or microphone microapp's full page, which gets an origin of its own: decision 16, Task 52)",
         "Nothing opens outside unless outside was asked for"
       ]
     },
