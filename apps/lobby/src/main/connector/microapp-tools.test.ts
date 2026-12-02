@@ -118,15 +118,17 @@ const textOf = (reply: ToolReply): string => {
 };
 const names = async (client: Client) => (await client.listTools()).tools.map((t) => t.name);
 
-// The tool list the bridge script answers with, run as the harness would start it.
-function bridgeList(dir: string): Promise<{ name: string; description: string; inputSchema: unknown }[]> {
+// The bridge script's result for one request, run as the harness would start it.
+function viaBridge<T>(dir: string, method: string, params?: unknown): Promise<T> {
   return new Promise((resolve, reject) => {
     execFile("/bin/bash", [join(dir, BRIDGE_FILE)], { env: {}, cwd: root }, (error, stdout) => {
       if (error) reject(error);
-      else resolve((JSON.parse(stdout.trim()) as { result: { tools: { name: string; description: string; inputSchema: unknown }[] } }).result.tools);
-    }).stdin!.end(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n`);
+      else resolve((JSON.parse(stdout.trim()) as { result: T }).result);
+    }).stdin!.end(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method, ...(params === undefined ? {} : { params }) })}\n`);
   });
 }
+const bridgeList = async (dir: string) =>
+  (await viaBridge<{ tools: { name: string; description: string; inputSchema: unknown }[] }>(dir, "tools/list")).tools;
 
 describe("microapps' tools on the connector", () => {
   it("an imported microapp's tools are absent until outside-tools is on", async () => {
@@ -152,7 +154,7 @@ describe("microapps' tools on the connector", () => {
     await mkdir(dir);
     await mkdir(config);
     let on = false;
-    const { tools } = toolsWith();
+    const { tools, call } = toolsWith();
     const agent = createAgentConnector({
       dir,
       commands: await commandsOf(registry),
@@ -180,6 +182,10 @@ describe("microapps' tools on the connector", () => {
     const listed = await bridgeList(dir);
     expect(listed.map((t) => t.name)).toEqual([...COMMAND_NAMES, "weather__show"]);
     expect(listed.at(-1)).toEqual(microappConnectorTools({ registry, tools, outside: (id) => id === "weather" })[0]);
+    // A call through the bridge reaches the microapp through the server the switch started.
+    const show = { name: "weather__show", arguments: {} };
+    expect(await viaBridge(dir, "tools/call", show)).toEqual({ content: [{ type: "text", text: markUntrusted("weather", '"done"') }] });
+    expect(call).toHaveBeenCalledTimes(1);
 
     // A restart, or another connect, writes the same list and never resets it to the eight commands.
     await agent.close();
@@ -188,7 +194,10 @@ describe("microapps' tools on the connector", () => {
     await agent.connect("claude-code");
     expect((await bridgeList(dir)).map((t) => t.name)).toEqual([...COMMAND_NAMES, "weather__show"]);
 
+    // Switched off: a session that still holds the old list is refused at the call, before the bridge is rewritten.
     on = false;
+    expect((await viaBridge<ToolReply>(dir, "tools/call", show)).isError).toBe(true);
+    expect(call).toHaveBeenCalledTimes(1);
     await agent.refreshTools();
     expect((await bridgeList(dir)).map((t) => t.name)).toEqual([...COMMAND_NAMES]);
   });
