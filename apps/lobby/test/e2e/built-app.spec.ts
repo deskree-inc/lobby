@@ -35,3 +35,16 @@ test("no built preload requires anything but electron", () => {
     expect(specifiers.filter((s) => s !== "electron"), path.relative(out, file)).toEqual([]);
   }
 });
+
+test("the settings preload requires nothing but electron", () => {
+  const file = path.join(out, "preload/settings.js");
+  expect(fs.existsSync(file), "out/preload/settings.js is missing").toBe(true);
+  const text = fs.readFileSync(file, "utf8");
+  const specifiers = [
+    ...text.matchAll(/\brequire\(\s*["'`]([^"'`]+)["'`]\s*\)/g),
+    ...text.matchAll(/\bimport\b[^"'`;]*?\bfrom\s*["'`]([^"'`]+)["'`]/g),
+    ...text.matchAll(/\bimport\s*["'`]([^"'`]+)["'`]/g),
+    ...text.matchAll(/\bimport\(\s*["'`]([^"'`]+)["'`]\s*\)/g),
+  ].map((m) => m[1]);
+  expect(specifiers.filter((s) => s !== "electron")).toEqual([]);
+});
