@@ -494,6 +494,8 @@ export function reloadBoardOnChange(installed: InstalledMicroapps, board: { relo
 
 ### Task 41: Importing from a folder, updating and removing
 
+**From the security review of Task 40 (2026-12-02).** Before the import page exists, this task closes these: `uninstall` calls `grants.forget`, the direct-command store's `forgetAll` and `stopAll`, and folder grants' `forget` for the id; an id that is shipped is never installed over; the importer refuses any source folder that is inside Lobby's user-data folder or contains it, with a test; the check runs on the staged copy Lobby owns, never on the author's folder, so a folder swapped during the copy is caught by the check of what was copied; `uninstall` wraps its error so no path reaches a page; and the board token is recorded only when the reloaded URL equals the board's address exactly, while `/_icons/` is served only as `image/png` or `image/svg+xml`.
+
 **From the security review of Task 39 (2026-12-02).** `grants.forget(id)` brings first sight back for a shipped microapp that is still installed. This task calls `forget` only when a microapp is removed, never on an update, and never for a shipped one (decision 20), with a test for each; and a later import that reuses a removed id starts from nothing because `forget` ran.
 
 **From the security review of Task 26b (2026-12-02).** A microapp opened outside Lobby has a window of its own, which can sit over Lobby's window, and its title is the name its author wrote. It gets no settings calls, but it could look like Lobby's own settings. The import review refuses, or asks about, a name that is Lobby's or that starts with it, with a test. This task adds the threat-model row for it, naming that test.
