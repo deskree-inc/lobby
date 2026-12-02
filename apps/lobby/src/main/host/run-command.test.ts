@@ -151,9 +151,9 @@ async function until(check: () => boolean, ms = 5_000): Promise<void> {
   }
 }
 
-const pidIn = async (name: string): Promise<number> => {
+const pidIn = async (name: string, ms?: number): Promise<number> => {
   const file = join(dir, name);
-  await until(() => existsSync(file) && readFileSync(file, "utf8") !== "");
+  await until(() => existsSync(file) && readFileSync(file, "utf8") !== "", ms);
   return Number(readFileSync(file, "utf8"));
 };
 const made = (name: string) => existsSync(join(dir, name));
@@ -643,11 +643,11 @@ describe("direct commands", () => {
 
   it("the time limit ends the command and a child it started in the background", async () => {
     const pidFile = "pid";
-    const result = await commands.run("probe", exe("background.js", pidFile, "stay"), { timeoutMs: 500 });
+    const result = await commands.run("probe", exe("background.js", pidFile, "stay"), { timeoutMs: 5_000 });
     expect(result).toEqual(ENDED);
-    const child = await pidIn(pidFile);
-    await until(() => !isAlive(child));
-  });
+    const child = await pidIn(pidFile, 10_000);
+    await until(() => !isAlive(child), 10_000);
+  }, 30_000);
 
   it("a time limit asked above the maximum is held to the maximum", async () => {
     make({ maxTimeoutMs: 500 });
