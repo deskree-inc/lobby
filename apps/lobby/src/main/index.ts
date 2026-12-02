@@ -13,6 +13,7 @@ import { loadGrants } from "./microapps/grants";
 import { folderRegistry, siteOf, type MicroappRegistry } from "./microapps/registry";
 import { recordOpen } from "./opens";
 import { startSessions } from "./sessions";
+import { createSettingsView, type SettingsHost } from "./settings/view";
 
 const BOARD_URL = "lobby-app://board/";
 
@@ -48,6 +49,9 @@ function today(): string {
 
 // The window open now, if any; the board's calls and pushes go to its main frame only.
 let current: { window: BrowserWindow; boardToken: string | undefined } | undefined;
+
+// The settings view of the window open now, if any (Task 28b).
+let settings: SettingsHost | undefined;
 
 function mainFrame(): WebFrameMain | undefined {
   if (!current || current.window.isDestroyed()) return undefined;
@@ -89,7 +93,8 @@ function pageFrames(): WebFrameMain[] {
   return frames;
 }
 
-function createWindow(identity: FrameIdentity, registry: MicroappRegistry, commands: Commands): void {
+function createWindow(identity: FrameIdentity, registry: MicroappRegistry, commands: Commands,
+  settingsFor: (window: BrowserWindow) => SettingsHost): void {
   const mainWindow = new BrowserWindow({
     width: 900,
     height: 670,
@@ -105,6 +110,13 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   });
   const state: { window: BrowserWindow; boardToken: string | undefined } = { window: mainWindow, boardToken: undefined };
   current = state;
+
+  // Made with the window, but no view exists until it is opened.
+  const own = settingsFor(mainWindow);
+  settings = own;
+  mainWindow.on("closed", () => {
+    if (settings === own) settings = undefined;
+  });
 
   // Electron grants every web permission by default; refuse them all before any page loads.
   const { session } = mainWindow.webContents;
@@ -187,11 +199,11 @@ async function start(): Promise<void> {
   const check = callerCheck({
     isBoard,
     microappOf: (frame) => identity.microappOf(frame) ?? host?.microappOf(frame),
-    isSettings: () => false,
+    isSettings: (frame) => settings?.isSettings(frame) ?? false,
     isTasks: () => false,
   });
 
-  // The board's calls: the eight commands, the list of microapps, and settings (Task 28). Nothing that reaches
+  // The board's calls: the eight commands, the list of microapps, and opening settings. Nothing that reaches
   // a harness, a setting or a permission.
   handleFor("board", BOARD_RUN, check, (_caller, name, input) => commands.run(name as string, input));
   handleFor("board", BOARD_MICROAPPS, check, () => registry.list().map((m) => {
@@ -199,7 +211,9 @@ async function start(): Promise<void> {
     if (m.widget) entry.widgetFile = m.widget.file;
     return entry;
   }));
-  handleFor("board", BOARD_OPEN_SETTINGS, check, () => undefined);
+  handleFor("board", BOARD_OPEN_SETTINGS, check, () => {
+    settings?.open();
+  });
   handleFor("board", BOARD_SURFACE_MENU, check, () => {
     host?.popUpMenu();
   });
@@ -212,14 +226,17 @@ async function start(): Promise<void> {
     check, grants, sessions,
     identity: { microappOf: (frame) => identity.microappOf(frame) ?? host?.microappOf(frame) },
     widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames()],
+    openSettings: () => settings?.open(),
   });
 
   protocol.handle(SCHEME, handler({ registry, pagesDir: join(__dirname, "../renderer"), designDir: designDir() }));
-  createWindow(identity, registry, commands);
+  const settingsFor = (window: BrowserWindow) =>
+    createSettingsView({ window, sessions, registry, grants, dir: userData, today });
+  createWindow(identity, registry, commands, settingsFor);
 
   app.on("activate", () => {
     // On macOS the app stays open with no window of Lobby's own; clicking the dock icon opens one again.
-    if (current === undefined) createWindow(identity, registry, commands);
+    if (current === undefined) createWindow(identity, registry, commands, settingsFor);
   });
 }
 

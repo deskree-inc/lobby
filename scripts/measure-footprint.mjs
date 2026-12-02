@@ -1,5 +1,11 @@
 // Measures the footprint of the built Lobby app (ADR 0018).
-// Usage: node scripts/measure-footprint.mjs <app folder>, after `pnpm --filter lobby exec electron-vite build`.
+// Usage: node scripts/measure-footprint.mjs [<app folder>] [--board empty|probe] [--dry-run],
+// after `pnpm --filter lobby exec electron-vite build`. The app folder defaults to apps/lobby.
+//   --board empty  (the default) a board.json with no widget, and the app's default microapps folder.
+//   --board probe  a board.json with the sessions-probe widget, from apps/lobby/test/fixtures/microapps.
+//   --dry-run      print the environment and files a run would set, as JSON, and start nothing.
+// Every run gives the app a temp LOBBY_USER_DATA and a temp LOBBY_CLAUDE_SETTINGS that is never created,
+// so a measurement never reads the real Claude Code settings file.
 // Starts the app, leaves it untouched for two minutes, and prints one line of JSON:
 // {"memoryMb": n, "idleCpuPercent": n, "startMs": n, "sizeMb": n}. Diagnostics go to standard error.
 import { execFileSync, spawn } from "node:child_process";
@@ -8,12 +14,20 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
+import { fileURLToPath } from "node:url";
 
 const FIRST_PAINT_TIMEOUT_MS = 30_000;
 const IDLE_SECONDS = 120;
 const CPU_WINDOW_SECONDS = 60;
 const EXIT_GRACE_MS = 10_000;
 const MIB = 1024 * 1024;
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const FIXTURE_MICROAPPS = path.resolve(SCRIPT_DIR, "../apps/lobby/test/fixtures/microapps");
+const BOARDS = {
+  empty: { widgets: [] },
+  probe: { widgets: [{ id: "sessions-probe", size: "medium" }] },
+};
+const USAGE = "usage: node scripts/measure-footprint.mjs [<app folder>] [--board empty|probe] [--dry-run]";
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const log = (line) => process.stderr.write(`measure-footprint: ${line}\n`);
@@ -78,8 +92,48 @@ function isAlive(pid) {
   }
 }
 
-const appDir = process.argv[2] ? path.resolve(process.argv[2]) : null;
-if (!appDir) fail("usage: node scripts/measure-footprint.mjs <app folder>");
+// The arguments, checked before anything is created or started.
+function parseArgs(argv) {
+  const parsed = { appDir: path.resolve(SCRIPT_DIR, "../apps/lobby"), board: "empty", dryRun: false };
+  let positional = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--dry-run") parsed.dryRun = true;
+    else if (arg === "--board") {
+      const board = argv[++i];
+      if (!Object.hasOwn(BOARDS, board ?? "")) fail(USAGE);
+      parsed.board = board;
+    } else if (arg.startsWith("--") || positional) fail(USAGE);
+    else {
+      parsed.appDir = path.resolve(arg);
+      positional = true;
+    }
+  }
+  return parsed;
+}
+
+// Everything a run sets for the app, from the board and the run folder: the environment overrides,
+// the variables to remove from the caller's environment, and the files to write. Nothing else sets either.
+function runPlan(board, runDir) {
+  const userData = path.join(runDir, "user-data");
+  const env = { LOBBY_USER_DATA: userData, LOBBY_CLAUDE_SETTINGS: path.join(runDir, "claude", "settings.json") };
+  const unset = [];
+  if (board === "probe") env.LOBBY_MICROAPPS_DIR = FIXTURE_MICROAPPS;
+  else unset.push("LOBBY_MICROAPPS_DIR");
+  return { env, unset, files: [{ path: path.join(userData, "board.json"), content: BOARDS[board] }] };
+}
+
+const { appDir, board, dryRun } = parseArgs(process.argv.slice(2));
+const newRunDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "lobby-footprint-"));
+
+if (dryRun) {
+  const runDir = newRunDir();
+  const plan = runPlan(board, runDir);
+  fs.rmSync(runDir, { recursive: true, force: true });
+  process.stdout.write(`${JSON.stringify({ board, env: plan.env, files: plan.files })}\n`);
+  process.exit(0);
+}
+
 if (!fs.existsSync(path.join(appDir, "out", "main", "index.js"))) {
   fail("the app is not built: run `pnpm --filter lobby exec electron-vite build` first");
 }
@@ -94,10 +148,16 @@ while (!bundle.endsWith(".app")) {
 const outDir = path.join(appDir, "out");
 const sizeBytes = folderBytes(bundle) + folderBytes(outDir, new Set([path.join(outDir, "test-results")]));
 
-const userData = fs.mkdtempSync(path.join(os.tmpdir(), "lobby-footprint-"));
+const runDir = newRunDir();
+const plan = runPlan(board, runDir);
+fs.mkdirSync(plan.env.LOBBY_USER_DATA);
+for (const file of plan.files) fs.writeFileSync(file.path, JSON.stringify(file.content));
+const childEnv = { ...process.env, ...plan.env };
+for (const name of plan.unset) delete childEnv[name];
+log(`measuring the ${board} board`);
 const spawnedAt = performance.now();
 const child = spawn(electronBinary, [appDir], {
-  env: { ...process.env, LOBBY_USER_DATA: userData },
+  env: childEnv,
   stdio: ["ignore", "pipe", "inherit"],
 });
 let exited = false;
@@ -132,7 +192,7 @@ try {
     } catch {}
   }
   while (!exited) await delay(100);
-  fs.rmSync(userData, { recursive: true, force: true });
+  fs.rmSync(runDir, { recursive: true, force: true });
   fail(error.message);
 }
 log(`first paint after ${startMs} ms; leaving the app untouched for ${IDLE_SECONDS} s`);
@@ -146,7 +206,7 @@ for (let second = 0; second <= IDLE_SECONDS; second++) {
 }
 const finalTree = samples[samples.length - 1];
 if (finalTree.size === 0) {
-  fs.rmSync(userData, { recursive: true, force: true });
+  fs.rmSync(runDir, { recursive: true, force: true });
   fail("the app exited during the idle window");
 }
 
@@ -181,6 +241,6 @@ while (!exited || treePids.some(isAlive)) {
   }
   await delay(100);
 }
-fs.rmSync(userData, { recursive: true, force: true });
+fs.rmSync(runDir, { recursive: true, force: true });
 
 process.stdout.write(`{"memoryMb": ${memoryMb}, "idleCpuPercent": ${idleCpuPercent}, "startMs": ${startMs}, "sizeMb": ${sizeMb}}\n`);

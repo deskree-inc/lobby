@@ -14,14 +14,14 @@ export interface Microapp {
 // Its message names the field at fault and never a path.
 export class ManifestError extends Error {}
 
-const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+export const MICROAPP_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const SIZES: readonly string[] = ["small", "medium", "large"];
 
 export function parseManifest(json: unknown, dir: string): Microapp {
   if (!isPlainObject(json)) throw new ManifestError("The manifest is not a JSON object.");
   const { id, name, version, description, icon, page, widget, permissions } = json;
 
-  if (typeof id !== "string" || !ID.test(id)) throw new ManifestError("The id is not valid.");
+  if (typeof id !== "string" || !MICROAPP_ID.test(id)) throw new ManifestError("The id is not valid.");
   if (typeof name !== "string" || name === "") throw new ManifestError("The name must be a non-empty string.");
   if (typeof version !== "string") throw new ManifestError("The version must be a string.");
   if (typeof description !== "string") throw new ManifestError("The description must be a string.");
