@@ -570,6 +570,8 @@ stageGit(url: string, subfolder?: string): Promise<Staged>;
 
 No Electron. It reaches a page only through the `ToolRunner` it is given.
 
+**From the security review of Task 34 (2026-12-02).** The schema check catches running out of stack instead of capping depth, so the deepest schema it accepts is not fixed (about 2,100 to 4,300 levels, varying between runs), and a copy across Electron's IPC fails past about 1,880 levels. Whether to add a fixed maximum depth is a limit on what a microapp may use, which is the product owner's call, asked on 2026-12-02. Until it is answered, this task sends each microapp's tools in a call of its own, so one deep schema cannot break the list for every microapp. The bare `catch` in `validateInput` should catch only `RangeError`, so another fault is not reported as "nested too deeply".
+
 **Files:**
 - Create: `apps/lobby/src/main/microapps/tools.ts`, `tools.test.ts`
 
@@ -725,6 +727,8 @@ export function createBackgroundPages(deps: { registry: MicroappRegistry; preloa
 - [ ] **Step 4:** Commit with message `feat: full pages and closed microapps answer tool calls`.
 
 ### Task 49: Microapps' tools on the Lobby connector, and author text marked
+
+**From the security review of Task 34 (2026-12-02).** A refused input's `reason` is built from the author's property names and grows with the schema's depth. It reaches an agent as author text, marked as untrusted like a tool's description and result, and is cut to the same length limit.
 
 **Files:**
 - Create: `apps/lobby/src/main/connector/microapp-tools.ts`, `microapp-tools.test.ts`
