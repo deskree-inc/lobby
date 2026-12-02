@@ -386,10 +386,11 @@ export interface AgentGate {
   forget(id: string): Promise<void>;
 }
 export function loadAgentGate(dir: string, deps: { allowed(id: string, mode: AgentMode): boolean;
-  windowMs: number; capRange: [min: number, max: number]; now(): number }): Promise<AgentGate>;
+  windowMs: number; capRange: [min: number, max: number]; now(): number;
+  knownIds?: () => string[] }): Promise<AgentGate>;            // the installed microapps' ids, from the registry
 ```
 
-`agent-starts.json` keeps, per microapp, its cap if one is set and the times of its starts inside the window, and nothing else. Starts are counted whether or not a cap is set, so a cap set later applies at once. Admitting is one at a time. `allowed` is the switch: `agent-read` for a read-only start, `agent-act` for an acting one. A file that cannot be read fails closed: every `check` and `admit` returns `unreadable` until a `setCap` rewrites the file, which writes that microapp's choice and every other microapp's cap at the range's minimum, with no starts, so nothing is looser than before and no one's cap falls back to "none" by accident.
+`agent-starts.json` keeps, per microapp, its cap if one is set and the times of its starts inside the window, and nothing else. Starts are counted whether or not a cap is set, so a cap set later applies at once. Admitting is one at a time. `allowed` is the switch: `agent-read` for a read-only start, `agent-act` for an acting one. A file that cannot be read fails closed: every `check` and `admit` returns `unreadable` until a `setCap` rewrites the file, which writes that microapp's choice and every other microapp's cap at the range's minimum, with no starts, so nothing is looser than before and no one's cap falls back to "none" by accident. A file that is not JSON at all names no microapps, so the rewrite uses `knownIds()`; without it, `setCap` refuses and every start stays refused (added during the build, 2026-12-02). Whoever creates the gate in `index.ts` passes `knownIds` from the registry's installed ids.
 
 - [ ] **Step 1: Write the failing tests:** `with no cap set every start is admitted and counted`, `with a cap of 20 the twenty-first start in an hour is refused, and one more is admitted an hour after the first`, `the count survives a new gate made over the same folder`, `twenty-five admits started together with a cap of 20 admit exactly twenty`, `check counts nothing`, `a start is refused with switched-off when allowed says no, and is not counted`, `an acting start needs acting allowed, a read-only one needs read-only allowed`, `with a range of 1 to 100, setCap of 0 or 101 is refused, and setCap of null removes the cap`, `an unreadable file refuses every start with unreadable, and setCap rewrites it with every other cap at the minimum`, `forget removes the microapp's entry`.
 - [ ] **Step 2:** Run `pnpm --filter lobby test agent-gate`. Expected: FAIL.
@@ -488,6 +489,8 @@ export function reloadBoardOnChange(installed: InstalledMicroapps, board: { relo
 - [ ] **Step 4:** Commit with message `feat: shipped and imported microapps behind one registry`.
 
 ### Task 41: Importing from a folder, updating and removing
+
+**From the security review of Task 26b (2026-12-02).** A microapp opened outside Lobby has a window of its own, which can sit over Lobby's window, and its title is the name its author wrote. It gets no settings calls, but it could look like Lobby's own settings. The import review refuses, or asks about, a name that is Lobby's or that starts with it, with a test.
 
 No Electron. Ways 2 and 3 of design 6.3 end here; way 1 does too, through Tasks 62 and 74.
 
@@ -922,6 +925,8 @@ A task the person opens in the task view gets a scope with `board: true` and eve
 ### Task 56: The microapp settings service
 
 No Electron and no view: everything the settings view offers for microapps, as plain methods with unit tests. Task 63 registers them on channels.
+
+Where this task creates the agent gate for `index.ts`, it passes `knownIds: () => registry.list().map((m) => m.id)` to `loadAgentGate` (Task 37).
 
 **Files:**
 - Create: `apps/lobby/src/main/microapps/settings.ts`, `settings.test.ts`
