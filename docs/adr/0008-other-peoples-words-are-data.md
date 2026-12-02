@@ -1,6 +1,6 @@
 # 0008. Other people's words are data, never instructions
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by 0022
 - **Date:** 2026-11-25
 - **Decided by:** the product owner (anti-goal: other people's words must not act on a person's agent without approval); writer's call on the exact rules below
 - **Design section:** 2 (anti-goals), 6.8, 6.10
@@ -34,3 +34,7 @@ Anything that arrives from another participant, and any meeting transcript, is o
 ## Revisit when
 
 A later version adds agent-to-agent requests with owner approval.
+
+## Amended by 0022
+
+On 2026-12-02 the product owner decided that, for a task a microapp starts, the grant of "agent tasks that can act" given at import or later in settings is the owner's go-ahead: Lobby shows no dialog before each such task. The rest stands: content handed to a task as data is allowed only in a read-only task, and the harness's own request before each change is still answered only by the person.

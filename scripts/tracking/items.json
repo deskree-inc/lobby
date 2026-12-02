@@ -2,7 +2,8 @@
   "plans": [
     "docs/superpowers/plans/2026-11-25-lobby-stage-1-2.md",
     "docs/superpowers/plans/2026-12-01-widget-board.md",
-    "docs/superpowers/plans/2026-12-02-stage-3-state-store.md"
+    "docs/superpowers/plans/2026-12-02-stage-3-state-store.md",
+    "docs/superpowers/plans/2026-12-02-stage-3-microapp-platform.md"
   ],
   "spec": "docs/superpowers/specs/2026-11-25-lobby-design.md",
   "labels": [
@@ -1007,6 +1008,803 @@
       ]
     },
     {
+      "id": "T33",
+      "task": "33",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [],
+      "doneWhen": [
+        "Decision records 0023, 0024 and 0025 exist, 0016 is marked amended and 0021 records decision 13, and the index lists them",
+        "Threat model rows 21 to 30 are Planned with this plan's tests, rule 7 is amended, and the new rows exist",
+        "The design, the architecture document and `AGENTS.md` are in step with this plan"
+      ]
+    },
+    {
+      "id": "T34",
+      "task": "34",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T23"
+      ],
+      "doneWhen": [
+        "`manifest.test.ts` and `schema.test.ts` pass, with Task 23's tests standing except the one rewritten with `telepathy`",
+        "`loadGrants` grants none of the new permissions, pinned by a test",
+        "`isAllowedDomain` refuses every name of the Review Focus"
+      ]
+    },
+    {
+      "id": "T35",
+      "task": "35",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T34"
+      ],
+      "doneWhen": [
+        "`check.test.ts` passes: inside links count, a link outside or a loop is an error",
+        "Nothing in a checked folder runs, and no message holds an absolute path"
+      ]
+    },
+    {
+      "id": "T37",
+      "task": "37",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T23"
+      ],
+      "doneWhen": [
+        "`agent-gate.test.ts` passes: with no cap every start is admitted, a set cap holds across a restart",
+        "Starts made together never pass a cap",
+        "A damaged file refuses every start until the cap is set again"
+      ]
+    },
+    {
+      "id": "T38",
+      "task": "38",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T34"
+      ],
+      "doneWhen": [
+        "`words.test.ts` passes, with the words of decision 4",
+        "A name holding markup comes back as the same characters"
+      ]
+    },
+    {
+      "id": "T39",
+      "task": "39",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T23",
+        "T24",
+        "T34"
+      ],
+      "doneWhen": [
+        "`grants.test.ts` passes, with Task 23's tests unchanged",
+        "A shipped microapp never holds commands, agent-act or outside-tools at first sight, and an import holds nothing until approved"
+      ]
+    },
+    {
+      "id": "T40",
+      "task": "40",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T23",
+        "T35",
+        "T39"
+      ],
+      "doneWhen": [
+        "`installed.test.ts` passes: an unrecorded folder or a changed manifest is not listed",
+        "An install or a removal reloads the board, and the new site is in its policy"
+      ]
+    },
+    {
+      "id": "T41",
+      "task": "41",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T35",
+        "T36",
+        "T37",
+        "T38",
+        "T39",
+        "T40",
+        "T23"
+      ],
+      "doneWhen": [
+        "`importer.test.ts` passes: nothing is installed before approve, and nothing in a folder runs",
+        "An update holds added permissions off; removal takes everything and a re-import holds nothing"
+      ]
+    },
+    {
+      "id": "T42",
+      "task": "42",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T35",
+        "T41"
+      ],
+      "doneWhen": [
+        "`git.test.ts` passes: only plain public https addresses reach git, and no hook, filter or submodule runs",
+        "The git options are taken from the installed git's own documentation and written down"
+      ]
+    },
+    {
+      "id": "T43",
+      "task": "43",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T34",
+        "T23"
+      ],
+      "doneWhen": [
+        "`tools.test.ts` passes: an unlisted tool is refused, the manifest's definition wins, and results are capped in size and time"
+      ]
+    },
+    {
+      "id": "T44",
+      "task": "44",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T24"
+      ],
+      "doneWhen": [
+        "`lobby.d.ts` is what `library-types.mjs` writes, and a test says so",
+        "`shared/library.ts` holds only types and the preload satisfies them"
+      ]
+    },
+    {
+      "id": "T45",
+      "task": "45",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T36",
+        "T44",
+        "T24"
+      ],
+      "doneWhen": [
+        "`state.spec.ts` passes: state survives a reload and a restart, and one microapp never reads another's"
+      ]
+    },
+    {
+      "id": "T46",
+      "task": "46",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T43",
+        "T24"
+      ],
+      "doneWhen": [
+        "`tool-runner.test.ts` passes: a reply counts only from the frame that was asked, while its token is unchanged"
+      ]
+    },
+    {
+      "id": "T47",
+      "task": "47",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T39",
+        "T43",
+        "T44",
+        "T46",
+        "T24"
+      ],
+      "doneWhen": [
+        "`tools.spec.ts` passes: an unlisted tool is refused, the manifest's description is listed, and a use needs its grant"
+      ]
+    },
+    {
+      "id": "T48",
+      "task": "48",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T26b",
+        "T30b",
+        "T47"
+      ],
+      "doneWhen": [
+        "`background.spec.ts` passes: the open page answers first, and a closed microapp's hidden page is gone after the call"
+      ]
+    },
+    {
+      "id": "T49",
+      "task": "49",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T31",
+        "T29b",
+        "T39",
+        "T43"
+      ],
+      "doneWhen": [
+        "`microapp-tools.test.ts` passes: tools appear only with outside-tools on, through a rewritten bridge",
+        "Author text in tool descriptions, results and `list_microapps` is marked, and the closing marker cannot escape"
+      ]
+    },
+    {
+      "id": "T50",
+      "task": "50",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T24",
+        "T34",
+        "T39"
+      ],
+      "doneWhen": [
+        "`network.spec.ts` passes: only granted domains are reachable, and never for scripts",
+        "Step 1's probe of a second guard is written down"
+      ]
+    },
+    {
+      "id": "T51",
+      "task": "51",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T34"
+      ],
+      "doneWhen": [
+        "`media.test.ts` passes: only a full page's main frame with the switch on gets media"
+      ]
+    },
+    {
+      "id": "T52",
+      "task": "52",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T24",
+        "T26b",
+        "T39",
+        "T51"
+      ],
+      "doneWhen": [
+        "`media.spec.ts` passes: a widget never gets the camera or microphone, and switching off stops the track"
+      ]
+    },
+    {
+      "id": "T53",
+      "task": "53",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T32",
+        "T12",
+        "T14",
+        "T37",
+        "T38",
+        "T39",
+        "T44",
+        "T24"
+      ],
+      "doneWhen": [
+        "`agent.test.ts` and `agent.spec.ts` pass: one turn in the microapp's own folder, read-only unless agent-act is on, no dialog",
+        "An acting task with data is refused, and the microapp never sees a permission ask",
+        "Threat model rule 10 and rows 11, 22 and 30 say what this builds"
+      ]
+    },
+    {
+      "id": "T54",
+      "task": "54",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T39",
+        "T44",
+        "T24"
+      ],
+      "doneWhen": [
+        "`run-command.test.ts` passes: a command runs only after Run once or Always, a remembered command runs only exactly as remembered",
+        "Switching commands off forgets every remembered command and stops running ones",
+        "Threat model row 23 says what this builds"
+      ]
+    },
+    {
+      "id": "T55",
+      "task": "55",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor; the live test spends a few small `claude` runs",
+      "blockedBy": [
+        "T12",
+        "T14",
+        "T32",
+        "T49",
+        "T53"
+      ],
+      "doneWhen": [
+        "The person's task gets the board and every microapp's tools; a microapp's task only the tools it declared and was granted",
+        "Every call is asked through Lobby's prompt, and the live test passes once"
+      ]
+    },
+    {
+      "id": "T56",
+      "task": "56",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T37",
+        "T38",
+        "T39",
+        "T41",
+        "T42",
+        "T54",
+        "T72"
+      ],
+      "doneWhen": [
+        "`settings.test.ts` passes: permissions, cap, harness, folders and always-run commands are listed and changed only within what the manifest declares"
+      ]
+    },
+    {
+      "id": "T57",
+      "task": "57",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T35",
+        "T44"
+      ],
+      "doneWhen": [
+        "`cli.test.ts` passes: `create` makes a folder that `check` passes, and the built tool needs no Electron"
+      ]
+    },
+    {
+      "id": "T58",
+      "task": "58",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T35",
+        "T47",
+        "T57"
+      ],
+      "doneWhen": [
+        "`check --tools` reports tools a page registers without listing, and listed tools it never registers",
+        "Check mode writes nothing and opens no port"
+      ]
+    },
+    {
+      "id": "T59",
+      "task": "59",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T41",
+        "T45",
+        "T47",
+        "T48",
+        "T53",
+        "T57",
+        "T58"
+      ],
+      "doneWhen": [
+        "`template.spec.ts` passes: the template's tool, state and one agent task work after import",
+        "The folder holds no generated file"
+      ]
+    },
+    {
+      "id": "T60",
+      "task": "60",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T38",
+        "T44",
+        "T57",
+        "T59"
+      ],
+      "doneWhen": [
+        "`guide.test.ts` passes: every call and manifest field is named, and every lobby.json example parses",
+        "`SKILL.md` equals the guide"
+      ]
+    },
+    {
+      "id": "T61",
+      "task": "61",
+      "milestone": "s3",
+      "labels": [
+        "experiment"
+      ],
+      "runBy": "Executor starts a fresh agent that has only the guide; it spends plan allowance",
+      "blockedBy": [
+        "T41",
+        "T58",
+        "T60"
+      ],
+      "doneWhen": [
+        "`docs/experiments/10-guide-test.md` starts with its result line",
+        "An agent given only the guide made a microapp that `check` passes, imports and answers its tool"
+      ]
+    },
+    {
+      "id": "T62",
+      "task": "62",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T32",
+        "T41",
+        "T59",
+        "T60"
+      ],
+      "doneWhen": [
+        "`drafts.test.ts` passes: a draft task works only in its own folder, and a finished draft is reviewed like a dropped folder"
+      ]
+    },
+    {
+      "id": "T63",
+      "task": "63",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T28b",
+        "T56",
+        "T62",
+        "T75"
+      ],
+      "doneWhen": [
+        "Every new settings channel is registered for the settings caller only, and the board and the library gain none"
+      ]
+    },
+    {
+      "id": "T64",
+      "task": "64",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T63",
+        "T70"
+      ],
+      "doneWhen": [
+        "`import.spec.ts` passes for choose, drop and git address, with nothing installed before Add"
+      ]
+    },
+    {
+      "id": "T65",
+      "task": "65",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T63",
+        "T70"
+      ],
+      "doneWhen": [
+        "`microapp-settings.spec.ts` passes: switches, folders, harness, cap, always-run list, update and removal"
+      ]
+    },
+    {
+      "id": "T66",
+      "task": "66",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T13",
+        "T53",
+        "T70"
+      ],
+      "doneWhen": [
+        "An ask from a microapp's task shows here with the microapp's name and is answered only here"
+      ]
+    },
+    {
+      "id": "T67",
+      "task": "67",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T63",
+        "T64",
+        "T70"
+      ],
+      "doneWhen": [
+        "Make it opens a drafting task, and Review shows the draft's review"
+      ]
+    },
+    {
+      "id": "T68",
+      "task": "68",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T29",
+        "T49",
+        "T57",
+        "T59",
+        "T64"
+      ],
+      "doneWhen": [
+        "`proof.spec.ts` passes: from `create` to a widget, an outside agent's tool call and an agent task"
+      ]
+    },
+    {
+      "id": "T69",
+      "task": "69",
+      "milestone": "s3",
+      "labels": [
+        "build",
+        "needs-owner"
+      ],
+      "runBy": "A reviewer who did not write the code, then the executor. The product owner runs the template once with the real `claude` program.",
+      "blockedBy": [
+        "T33",
+        "T34",
+        "T35",
+        "T36",
+        "T45",
+        "T37",
+        "T38",
+        "T39",
+        "T40",
+        "T41",
+        "T42",
+        "T43",
+        "T46",
+        "T47",
+        "T48",
+        "T49",
+        "T44",
+        "T50",
+        "T51",
+        "T52",
+        "T53",
+        "T54",
+        "T55",
+        "T56",
+        "T63",
+        "T57",
+        "T58",
+        "T59",
+        "T60",
+        "T61",
+        "T62",
+        "T74",
+        "T64",
+        "T65",
+        "T66",
+        "T67",
+        "T76",
+        "T68",
+        "T70",
+        "T71",
+        "T72",
+        "T73",
+        "T75"
+      ],
+      "doneWhen": [
+        "Typecheck, unit and end-to-end tests pass, and the privacy check prints nothing",
+        "The core is measured against ADR 0020's limits",
+        "A reviewer who did not write the code checked every Planned row and rule, and rows that passed are Tested",
+        "The product owner ran the template once with the real `claude` program"
+      ]
+    },
+    {
+      "id": "T70",
+      "task": "70",
+      "milestone": "s3",
+      "labels": [
+        "build",
+        "needs-owner"
+      ],
+      "runBy": "The colleague draws the mockup. The product owner approves it.",
+      "blockedBy": [],
+      "doneWhen": [
+        "The colleague drew `docs/mockups/stage-3.html` from the design system's files only",
+        "The product owner approved it"
+      ]
+    },
+    {
+      "id": "T71",
+      "task": "71",
+      "milestone": "s3",
+      "labels": [
+        "experiment"
+      ],
+      "runBy": "Executor, in temp folders; spends a few small runs of each harness",
+      "blockedBy": [],
+      "doneWhen": [
+        "`docs/experiments/09-extra-folders.md` starts with its four result lines, from documentation and prototypes, not memory",
+        "If Cursor has no way, the product owner was told before Task 73"
+      ]
+    },
+    {
+      "id": "T72",
+      "task": "72",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T34",
+        "T39"
+      ],
+      "doneWhen": [
+        "`folders.test.ts` passes: only chosen folders that are switched on reach a task, stored as real paths"
+      ]
+    },
+    {
+      "id": "T73",
+      "task": "73",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T53",
+        "T71",
+        "T72"
+      ],
+      "doneWhen": [
+        "Granted folders reach each harness's session as experiment 9 recorded, and a folder switched off is left out of the next task",
+        "Threat model rows 21 and 22 say what this builds"
+      ]
+    },
+    {
+      "id": "T74",
+      "task": "74",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T31",
+        "T49",
+        "T62"
+      ],
+      "doneWhen": [
+        "`start_microapp_draft` hands out a draft folder and the guide and installs nothing"
+      ]
+    },
+    {
+      "id": "T75",
+      "task": "75",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T57"
+      ],
+      "doneWhen": [
+        "`launcher.test.ts` passes: the launcher is written only into .local/bin, never over another program, and removed only if Lobby wrote it"
+      ]
+    },
+    {
+      "id": "T76",
+      "task": "76",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T63",
+        "T70"
+      ],
+      "doneWhen": [
+        "The settings row installs and removes the lobby command and shows the note when its folder is not on the path"
+      ]
+    },
+    {
       "id": "P3",
       "milestone": "s3",
       "labels": [
@@ -1025,7 +1823,8 @@
         "A plan file for stage 3 exists under `docs/superpowers/plans/` and the product owner has reviewed it",
         "The plan turns this stage's Designed rows in the threat model into planned tests, and has a security review step of its own",
         "Its tasks are added to `scripts/tracking/items.json` and synced to this milestone"
-      ]
+      ],
+      "note": "Planned in docs/superpowers/plans/2026-12-02-stage-3-microapp-platform.md, reviewed by the product owner on 2026-12-02, who answered all 34 of its questions. The plan turns rows 21 to 30 into planned tests and has its own security review (Task 69). Its tasks are in items.json; syncing them to GitHub waits for the product owner's word."
     },
     {
       "id": "P4",
