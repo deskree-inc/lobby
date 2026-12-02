@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -390,6 +392,69 @@ describe("git", () => {
     }
     expect(looked).toEqual([]);
     expect(await runs()).toEqual([]);
+  });
+
+  it("a .netrc in the caller's home folder is not read: no Authorization header reaches a server that asks for one", async () => {
+    // A loopback server that answers 401 Basic to everything, and records each Authorization header it is sent.
+    const sent: (string | undefined)[] = [];
+    const server = createServer((req, res) => {
+      sent.push(req.headers.authorization);
+      res.writeHead(401, { "WWW-Authenticate": 'Basic realm="fixture"' }).end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/someone/app.git`;
+      // A temp home whose .netrc gives a login to every host; no proxy, so the requests reach the server itself.
+      const personal = join(work, "home");
+      await mkdir(personal);
+      await writeFile(join(personal, ".netrc"), "default login someone password made-up-secret\n", { mode: 0o600 });
+      const env = { ...cleanEnv(personal), NETRC: join(personal, ".netrc"), NO_PROXY: "*", no_proxy: "*" };
+
+      // The test runner, with http added to the transport rule.
+      const git = systemGit({ program: await wrapper(["GIT_ALLOW_PROTOCOL=https:file:http"]), timeoutMs: 30_000, env });
+      await expect(git.clone(url, join(work, "runner"))).rejects.toThrow("The repository could not be cloned.");
+      expect(sent.length).toBeGreaterThan(0);
+      expect(sent.filter((header) => header !== undefined)).toEqual([]);
+
+      // The control: plain git with the same home sends the .netrc login.
+      sent.length = 0;
+      await expect(plainGit(["clone", "--", url, join(work, "control")], { GIT_TERMINAL_PROMPT: "0", NO_PROXY: "*", no_proxy: "*" }, personal))
+        .rejects.toThrow();
+      expect(sent).toContain(`Basic ${Buffer.from("someone:made-up-secret").toString("base64")}`);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it("systemGit gives git a new empty home folder of its own, removed afterwards, and no askpass program", async () => {
+    const record = join(work, "record");
+    const standIn = join(work, "home-git");
+    // Records the home git is given, what it holds and its mode, and the environment.
+    await writeFile(standIn, ["#!/usr/bin/env node", 'const fs = require("node:fs");',
+      "const home = process.env.HOME;",
+      `fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ env: process.env, entries: fs.readdirSync(home), mode: fs.statSync(home).mode & 0o777 }) + "\\n");`,
+      ""].join("\n"));
+    await chmod(standIn, 0o755);
+    const target = join(work, "clones", "target");
+    await mkdir(dirname(target));
+    const given = { ...cleanEnv(home), SSH_ASKPASS: "/made-up/askpass", SSH_ASKPASS_REQUIRE: "force", NETRC: "/made-up/netrc" };
+    await expect(systemGit({ program: standIn, timeoutMs: 30_000, env: given }).clone(appUrl, target))
+      .rejects.toThrow("The cloned commit could not be read.");
+
+    const runs = (await readFile(record, "utf8")).trim().split("\n")
+      .map((line) => JSON.parse(line) as { env: Record<string, string>; entries: string[]; mode: number });
+    expect(runs).toHaveLength(2);
+    for (const { env, entries, mode } of runs) {
+      expect(env.HOME).not.toBe(home);
+      expect(dirname(env.HOME!)).toBe(dirname(target));
+      expect(env.XDG_CONFIG_HOME).toBe(env.HOME);
+      expect(entries).toEqual([]);
+      expect(mode).toBe(0o700);
+      for (const name of ["SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "NETRC"]) expect(env[name], name).toBeUndefined();
+    }
+    // The home is gone once the clone has settled.
+    expect(await exists(runs[0]!.env.HOME!)).toBe(false);
+    expect(await readdir(dirname(target))).toEqual([]);
   });
 
   it("fetchFromGit refuses a subfolder with a .. segment, an absolute path or no lobby.json, and leaves nothing in tempDir", async () => {

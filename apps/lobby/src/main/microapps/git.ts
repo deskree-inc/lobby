@@ -38,14 +38,20 @@
 //                           was given, and the clone is refused before git starts when that text names its host
 //                           otherwise (a percent-escape, a non-ASCII letter, a capital) or holds user info, a port
 //                           other than 443, a query or a fragment, so git and the URL parser cannot read two hosts.
+//   no file of the person's home   HOME and XDG_CONFIG_HOME are a new empty folder (mode 0700) made beside the clone
+//                           for each clone and removed after it, and NETRC is dropped: tried, git's https transport
+//                           otherwise reads ~/.netrc and sends its login to a host that answers 401. The personal
+//                           attributes file is not read either.
 // Every GIT_ variable of the environment handed in is dropped first, so none (a template folder, settings passed in
-// the environment, an ssh command, an askpass program) loosens a rule; and a -c setting outranks a setting passed in
-// the environment (git help config, GIT_CONFIG_COUNT: "overridden by any explicit options passed via git -c").
+// the environment, an ssh command, an askpass program) loosens a rule, and so are SSH_ASKPASS and SSH_ASKPASS_REQUIRE,
+// which name a password program git runs without credential.interactive=false (tried); and a -c setting outranks a
+// setting passed in the environment (git help config, GIT_CONFIG_COUNT: "overridden by any explicit options passed via
+// git -c").
 import { execFile } from "node:child_process";
 import { lookup } from "node:dns/promises";
 import { lstat, mkdtemp, rename, rm } from "node:fs/promises";
 import { isIP } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { isGlobalUnicast } from "../host/network-guard";
 import type { Source } from "./installed";
 import { isAllowedDomain } from "./manifest";
@@ -70,6 +76,7 @@ const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const SETTINGS = [`--attr-source=${EMPTY_TREE}`, "-c", "core.hooksPath=/dev/null", "-c", "core.symlinks=false",
   "-c", "credential.interactive=false", "-c", "http.followRedirects=false"];
 const ENV = { GIT_ALLOW_PROTOCOL: "https", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0" };
+const DROPPED = ["NETRC", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE"];
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 // Thrown with one of the sentences above, so a caller can tell them from any other error.
@@ -101,17 +108,17 @@ export function systemGit(opts: { program: string; timeoutMs: number; env: NodeJ
   const addressesOf = opts.lookup ?? (async (host: string) => (await lookup(host, { all: true })).map((a) => a.address));
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(opts.env)) {
-    if (!name.startsWith("GIT_")) env[name] = value;
+    if (!name.startsWith("GIT_") && !DROPPED.includes(name)) env[name] = value;
   }
   Object.assign(env, ENV);
 
   // Resolves with git's output when it exits 0. At the time limit execFile kills git and closes its output, so a
   // helper git started that holds the output open does not keep the run from settling.
-  function run(args: string[], failure: string): Promise<string> {
+  function run(args: string[], home: string, failure: string): Promise<string> {
     return new Promise((resolve, reject) => {
       let child: ReturnType<typeof execFile>;
       try {
-        child = execFile(opts.program, args, { env, timeout: opts.timeoutMs, killSignal: "SIGKILL" }, (error, stdout) => {
+        child = execFile(opts.program, args, { env: { ...env, HOME: home, XDG_CONFIG_HOME: home }, timeout: opts.timeoutMs, killSignal: "SIGKILL" }, (error, stdout) => {
           if (error === null) resolve(String(stdout));
           else reject(new GitError(child.killed ? TOO_LONG : failure));
         });
@@ -154,11 +161,22 @@ export function systemGit(opts: { program: string; timeoutMs: number; env: NodeJ
   return {
     async clone(url, dir) {
       const checked = await prepare(url);
-      await run([...SETTINGS, ...checked.pin, "clone", "--depth", "1", "--no-tags", "--", checked.url, dir], NOT_CLONED);
-      const out = await run([...SETTINGS, `--git-dir=${join(dir, ".git")}`, "rev-parse", "--verify", "HEAD"], NO_COMMIT);
-      const commit = out.endsWith("\n") ? out.slice(0, -1) : out;
-      if (!COMMIT.test(commit)) throw new GitError(NO_COMMIT);
-      return { commit };
+      // Beside the clone, so a home a crash leaves behind is swept with the clone's folder.
+      let home: string;
+      try {
+        home = await mkdtemp(join(dirname(dir), "home-"));
+      } catch {
+        throw new GitError(NOT_CLONED);
+      }
+      try {
+        await run([...SETTINGS, ...checked.pin, "clone", "--depth", "1", "--no-tags", "--", checked.url, dir], home, NOT_CLONED);
+        const out = await run([...SETTINGS, `--git-dir=${join(dir, ".git")}`, "rev-parse", "--verify", "HEAD"], home, NO_COMMIT);
+        const commit = out.endsWith("\n") ? out.slice(0, -1) : out;
+        if (!COMMIT.test(commit)) throw new GitError(NO_COMMIT);
+        return { commit };
+      } finally {
+        await rm(home, { recursive: true, force: true }).catch(() => undefined);
+      }
     },
   };
 }
