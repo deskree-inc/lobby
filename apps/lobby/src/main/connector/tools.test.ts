@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { COMMAND_NAMES, createCommands, type Commands, type Result, type Surfaces } from "../commands";
+import { COMMAND_NAMES, createCommands, type Commands, type MicroappInfo, type Result, type Surfaces } from "../commands";
 import { folderRegistry } from "../microapps/registry";
+import { markUntrusted } from "./microapp-tools";
 import { callConnectorTool, connectorTools } from "./tools";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/microapps");
@@ -125,10 +126,15 @@ describe("connector tools", () => {
     expect(commands.runs).toEqual([["read_board", {}]]);
   });
 
-  it("list_microapps through the tool equals the command's own value", async () => {
+  it("list_microapps through the tool equals the command's value with each name and description marked", async () => {
     const commands = await realCommands();
     const result = await callConnectorTool(commands, "list_microapps", {});
     expect("isError" in result).toBe(false);
-    expect(JSON.parse(textOf(result))).toEqual(await commands.run("list_microapps", {}));
+    const own = await commands.run("list_microapps", {}) as { ok: true; value: MicroappInfo[] };
+    expect(own.value.length).toBeGreaterThan(0);
+    expect(JSON.parse(textOf(result))).toEqual({
+      ok: true,
+      value: own.value.map((m) => ({ ...m, name: markUntrusted(m.id, m.name), description: markUntrusted(m.id, m.description) })),
+    });
   });
 });
