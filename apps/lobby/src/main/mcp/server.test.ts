@@ -382,3 +382,17 @@ describe("startMcpServer, the one-shot path", () => {
     }
   });
 });
+
+describe("startMcpServer, onStopped", () => {
+  it("onStopped is called once when the server stops, and not for a listen that fails", async () => {
+    const onStopped = vi.fn();
+    const server = await start({ onStopped });
+    const taken = vi.fn();
+    await expect(start({ port: server.port, onStopped: taken })).rejects.toMatchObject({ code: "EADDRINUSE" });
+    expect(taken).not.toHaveBeenCalled();
+    expect(onStopped).not.toHaveBeenCalled();
+    await server.close();
+    await server.close();
+    expect(onStopped).toHaveBeenCalledTimes(1);
+  });
+});

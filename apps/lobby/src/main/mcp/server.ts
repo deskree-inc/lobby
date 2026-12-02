@@ -11,6 +11,7 @@ export interface McpServerOptions {
   tools(scope: string): McpTool[];
   call(scope: string, name: string, args: Record<string, unknown>): Promise<McpToolResult>;
   oneShot?(scope: string): boolean;   // true: a tools/call with no session id is answered at once, as one JSON reply, and makes no session
+  onStopped?(): void;                  // called once when the server stops listening, closed or failed, by close() or on its own
 }
 export interface McpServer { port: number; stopped(): boolean; close(): Promise<void> }
 
@@ -33,6 +34,8 @@ export async function startMcpServer(opts: McpServerOptions): Promise<McpServer>
   const sessions = new Map<string, Session>(); // by MCP session id
   const streams = new Map<ServerResponse, { call?: Id }>(); // event streams still open, and the tool call each waits on
   let stopped = false;
+  let told = false; // onStopped is called once, and only for a server that was listening
+  let listening = false;
   let closing: Promise<void> | undefined;
 
   const http = createServer((req, res) => {
@@ -43,12 +46,18 @@ export async function startMcpServer(opts: McpServerOptions): Promise<McpServer>
       res.end();
     }
   });
-  http.on("close", () => {
+  function ended(): void {
     stopped = true;
-  });
-  http.on("error", () => {
-    stopped = true;
-  });
+    if (told || !listening) return;
+    told = true;
+    try {
+      opts.onStopped?.();
+    } catch {
+      // The owner's failure never reaches the server.
+    }
+  }
+  http.on("close", ended);
+  http.on("error", ended);
   await new Promise<void>((resolve, reject) => {
     http.once("error", reject);
     http.listen(opts.port ?? 0, "127.0.0.1", () => {
@@ -57,6 +66,7 @@ export async function startMcpServer(opts: McpServerOptions): Promise<McpServer>
     });
   });
   const port = (http.address() as AddressInfo).port;
+  listening = true;
 
   function handle(req: IncomingMessage, res: ServerResponse): void {
     // Once closing, a kept-alive connection gets no answer and no call.

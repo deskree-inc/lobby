@@ -1,17 +1,32 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { connect as tcpConnect, createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCommands, type Commands, type Surfaces, type Where } from "../commands";
 import { ensureConnectorAddress, loadOrCreateConfig, updateConfig } from "../config";
 import { folderRegistry } from "../microapps/registry";
 import { createAgentConnector, type AgentConnector } from "./agent";
 import { BRIDGE_ADDRESS_FILE, BRIDGE_FILE, bridgeScript } from "./bridge";
 import { claudeCodeAgentInstaller, type AgentInstaller } from "./installer";
+import type { ConnectorServer } from "./server";
 import { connectorTools } from "./tools";
+
+// Every server the switch starts, so a test can stop one from outside the switch, as if it stopped on its own.
+const made = vi.hoisted(() => [] as ConnectorServer[]);
+vi.mock("./server", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./server")>();
+  return {
+    ...real,
+    startConnectorServer: async (opts: Parameters<typeof real.startConnectorServer>[0]) => {
+      const server = await real.startConnectorServer(opts);
+      made.push(server);
+      return server;
+    },
+  };
+});
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fakes/claude-mcp.mjs");
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/microapps");
@@ -37,6 +52,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  made.length = 0;
   for (const connector of connectors.splice(0)) await connector.close();
   for (const blocker of blockers.splice(0)) await new Promise<void>((resolve) => blocker.close(() => resolve()));
   await rm(root, { recursive: true, force: true });
@@ -232,5 +248,62 @@ describe("the agent connector", () => {
     expect((await runs()).filter((args) => args[1] === "add-json")).toHaveLength(1);
     expect((await loadOrCreateConfig(dir)).agentOn).toEqual(["claude-code"]);
     expect(await agent.status("claude-code")).toEqual({ on: true, reachable: true, covers: "terminal" });
+  });
+
+  it("a stale address file from an earlier run is removed at start, before anything listens", async () => {
+    const stale = `http://127.0.0.1:41000/mcp/${"e".repeat(64)}\n`;
+    // No switch on: start removes the file and listens on nothing.
+    await writeFile(addressFile(), stale, { mode: 0o600 });
+    await connector().start();
+    expect(existsSync(addressFile())).toBe(false);
+    expect(made).toHaveLength(0);
+    // A saved switch with its port taken: the file is gone and nothing listens.
+    const port = await occupyPort();
+    await updateConfig(dir, (saved) => ({ ...saved, connectorPort: port, connectorToken: "d".repeat(64), agentOn: ["claude-code"] }));
+    await writeFile(addressFile(), stale, { mode: 0o600 });
+    await connector().start();
+    expect(existsSync(addressFile())).toBe(false);
+    expect(made).toHaveLength(0);
+    // With the port free, the file holds the new address, never the stale one.
+    await new Promise<void>((resolve) => blockers.shift()!.close(() => resolve()));
+    await writeFile(addressFile(), stale, { mode: 0o600 });
+    const agent = connector();
+    await agent.start();
+    const saved = await loadOrCreateConfig(dir);
+    expect(await readFile(addressFile(), "utf8")).toBe(`http://127.0.0.1:${saved.connectorPort}/mcp/${saved.connectorToken}\n`);
+    expect(await runs()).toEqual([]);
+  });
+
+  it("the address file is removed when the server closes or errors on its own", async () => {
+    const agent = connector();
+    await agent.connect("claude-code");
+    expect(existsSync(addressFile())).toBe(true);
+    expect(made).toHaveLength(1);
+    // Stopped from outside the switch, as a server that fails or is closed on its own would be.
+    await made[0]!.close();
+    expect(existsSync(addressFile())).toBe(false);
+    expect(await agent.status("claude-code")).toEqual({ on: true, reachable: false, covers: "terminal" });
+    // The next start listens again and writes the address again.
+    await agent.start();
+    expect(existsSync(addressFile())).toBe(true);
+    expect(await agent.status("claude-code")).toEqual({ on: true, reachable: true, covers: "terminal" });
+  });
+
+  it("a taken port at start rotates the token", async () => {
+    const port = await occupyPort();
+    const old = "d".repeat(64);
+    await updateConfig(dir, (saved) => ({ ...saved, connectorPort: port, connectorToken: old, agentOn: ["claude-code"] }));
+    await connector().start();
+    const afterStart = await loadOrCreateConfig(dir);
+    expect(afterStart.connectorPort).toBe(port);
+    expect(afterStart.connectorToken).toMatch(/^[0-9a-f]{64}$/);
+    expect(afterStart.connectorToken).not.toBe(old);
+    expect(afterStart.agentOn).toEqual(["claude-code"]);
+    // connect on the taken port rotates it again.
+    await expect(connector().connect("claude-code")).rejects.toThrow();
+    const afterConnect = await loadOrCreateConfig(dir);
+    expect(afterConnect.connectorPort).toBe(port);
+    expect(afterConnect.connectorToken).not.toBe(afterStart.connectorToken);
+    expect(await runs()).toEqual([]);
   });
 });

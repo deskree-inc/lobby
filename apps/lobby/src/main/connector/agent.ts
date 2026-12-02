@@ -2,11 +2,16 @@
 // connector's server: it listens only while a harness's switch is on, writes the bridge and its address file,
 // and asks the harness's installer to add or remove Lobby's entry. Which switches are on is read from
 // config.json each time and saved only through updateConfig. The address file exists only while the server
-// listens, so the bridge never sends the secret path to a program that took the port after Lobby.
+// listens: it is removed at start, when a listen fails and whenever the server stops, however it stops, so the
+// bridge never sends the secret path to a program that took the port after Lobby. A taken port also gets a new
+// token, so a secret path that a program on that port may have seen is never used again.
+import { randomBytes } from "node:crypto";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import type { HarnessId } from "../../shared/types";
 import type { Commands } from "../commands";
 import { ensureConnectorAddress, loadOrCreateConfig, updateConfig } from "../config";
-import { writeBridge, writeBridgeAddress } from "./bridge";
+import { BRIDGE_ADDRESS_FILE, writeBridge, writeBridgeAddress } from "./bridge";
 import type { AgentInstaller } from "./installer";
 import { startConnectorServer, type ConnectorServer } from "./server";
 import { connectorTools } from "./tools";
@@ -56,13 +61,24 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
     const cfg = await ensureConnectorAddress(dir, await loadOrCreateConfig(dir));
     if (!listening()) {
       server = undefined;
+      let made: ConnectorServer | undefined;
+      // A server that stops on its own takes the address file with it, at once and before anything else runs.
+      const onStopped = () => {
+        if (made === undefined || server !== made) return;
+        server = undefined;
+        rmSync(join(dir, BRIDGE_ADDRESS_FILE), { force: true });
+      };
       try {
-        server = await startConnectorServer({ commands: deps.commands, port: cfg.connectorPort, token: cfg.connectorToken });
+        made = await startConnectorServer({ commands: deps.commands, port: cfg.connectorPort, token: cfg.connectorToken, onStopped });
+        server = made;
       } catch (error) {
-        reason = (error as NodeJS.ErrnoException).code === "EADDRINUSE"
-          ? `Lobby could not listen on its connector port ${cfg.connectorPort}: another program is using it.`
-          : NOT_LISTENING;
         await writeBridgeAddress(dir, null);
+        if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") {
+          reason = `Lobby could not listen on its connector port ${cfg.connectorPort}: another program is using it.`;
+          await updateConfig(dir, (saved) => ({ ...saved, connectorToken: randomBytes(32).toString("hex") }));
+        } else {
+          reason = NOT_LISTENING;
+        }
         throw new Error(reason);
       }
       reason = undefined;
@@ -127,6 +143,8 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
 
     start() {
       return serial(async () => {
+        // An address file left by an earlier run, which may have crashed, never outlives it.
+        await writeBridgeAddress(dir, null);
         if ((await switchedOn()).length === 0) return;
         // A failed listen is kept for status: Lobby's start never fails because the port is taken.
         try {
