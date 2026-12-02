@@ -80,6 +80,25 @@ describe("tool registry", () => {
     expect(tools.registered("notes")).toEqual(["clear"]);
   });
 
+  it("unregister removes one name and leaves the others", () => {
+    const tools = make();
+    tools.register("notes", "add");
+    tools.register("notes", "clear");
+    tools.register("weather", "show");
+    tools.unregister("notes", "add");
+    expect(tools.registered("notes")).toEqual(["clear"]);
+    expect(tools.registered("weather")).toEqual(["show"]);
+    // A name not registered, or another microapp's, changes nothing.
+    tools.unregister("notes", "show");
+    tools.unregister("weather", "clear");
+    expect(tools.registered("notes")).toEqual(["clear"]);
+    expect(tools.registered("weather")).toEqual(["show"]);
+    tools.unregister("notes", "clear");
+    expect(tools.registered("notes")).toEqual([]);
+    expect(tools.register("notes", "add")).toEqual({ ok: true, def: add });
+    expect(tools.registered("notes")).toEqual(["add"]);
+  });
+
   it("a call with an input the schema refuses never reaches the runner", async () => {
     const runner = runnerOf(async () => "done");
     const tools = make({ runner });

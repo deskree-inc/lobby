@@ -6,7 +6,7 @@
 //
 // It runs typescript's own tsc from devDependencies (TypeScript 7 has no stable compiler API) and joins
 // what tsc emits into one ambient script: no import or export, so a plain-JS microapp with no build step
-// gets window.lobby and every type name by referencing the file.
+// gets window.lobby, document.modelContext and every type name by referencing the file.
 
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -27,6 +27,7 @@ const tsc = join(dirname(tsPackage), JSON.parse(readFileSync(tsPackage, "utf8"))
 const HEADER = "// Generated from apps/lobby/src/shared/library.ts by `node apps/lobby/scripts/library-types.mjs`. "
   + "Do not edit by hand.";
 const WINDOW = "interface Window {\n    lobby: LobbyLibrary;\n}";
+const DOCUMENT = "interface Document {\n    modelContext: ModelContext;\n}";
 const IMPORT_FROM = /^import\b.*\bfrom\s+"(\.\/[^"]+)";$/;
 
 // One emitted module as ambient declarations: its imports and `export {};` go, and each `export ` prefix with them.
@@ -53,7 +54,7 @@ try {
       const match = IMPORT_FROM.exec(line);
       return match === null ? [] : [readFileSync(join(dir, `${match[1]}.d.ts`), "utf8")];
     });
-    const parts = [HEADER, ...imported.map(ambient), ambient(library), WINDOW];
+    const parts = [HEADER, ...imported.map(ambient), ambient(library), WINDOW, DOCUMENT];
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, `${parts.join("\n\n")}\n`);
   }

@@ -35,6 +35,11 @@ export const LOBBY_STATE_KEYS = "lobby:state-keys" as const;
 export const LOBBY_AGENT_RUN = "lobby:agent-run" as const;
 export const LOBBY_AGENT_CANCEL = "lobby:agent-cancel" as const;
 export const LOBBY_AGENT_EVENT = "lobby:agent-event" as const;
+export const LOBBY_TOOL_REGISTER = "lobby:tool-register" as const;
+export const LOBBY_TOOL_UNREGISTER = "lobby:tool-unregister" as const;
+export const LOBBY_TOOL_CALL = "lobby:tool-call" as const;
+export const LOBBY_TOOL_RUN = "lobby:tool-run" as const;      // main to the widget's frame: run one tool
+export const LOBBY_TOOL_REPLY = "lobby:tool-reply" as const;
 
 // The settings view's calls (widget board plan Task 28b), registered for the settings caller only. The
 // harness and config channels above are its too.
