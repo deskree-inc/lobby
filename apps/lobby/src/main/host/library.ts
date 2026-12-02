@@ -1,12 +1,12 @@
 // The library behind window.lobby in a microapp's frame. Every call is a microapp caller's, and the sessions
 // permission is checked on every call and every push. State needs no permission: each call reads and writes
 // only the caller's own. An agent task is started and cancelled as the caller, and its events go to its frames only.
-// A tool is registered by name only, from the caller's own widget, open full page or background page, and a call to
-// another microapp's tool is the registry's to allow.
+// A direct command is run as the caller. A tool is registered by name only, from the caller's own widget, open full
+// page or background page, and a call to another microapp's tool is the registry's to allow.
 import { clipboard, type WebFrameMain } from "electron";
 import {
-  LOBBY_AGENT_CANCEL, LOBBY_AGENT_EVENT, LOBBY_AGENT_RUN, LOBBY_COPY_RESUME, LOBBY_OPEN_SETTINGS, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_READ, LOBBY_STATE_GET, LOBBY_STATE_KEYS,
-  LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL, LOBBY_TOOL_REGISTER, LOBBY_TOOL_REPLY, LOBBY_TOOL_UNREGISTER,
+  LOBBY_AGENT_CANCEL, LOBBY_AGENT_EVENT, LOBBY_AGENT_RUN, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_OPEN_SETTINGS, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_READ,
+  LOBBY_STATE_GET, LOBBY_STATE_KEYS, LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL, LOBBY_TOOL_REGISTER, LOBBY_TOOL_REPLY, LOBBY_TOOL_UNREGISTER,
 } from "../../shared/ipc";
 import type { JsonValue, MicroappTaskEvent, SessionsFeed } from "../../shared/library";
 import type { SessionRecord } from "../../shared/types";
@@ -17,6 +17,7 @@ import type { ToolRegistry } from "../microapps/tools";
 import type { SessionsService, SessionsState } from "../sessions";
 import { handleFor, handleFrameFor, type CallerCheck } from "./callers";
 import type { FrameIdentity } from "./frames";
+import type { DirectCommands } from "./run-command";
 
 // The resume command's one argument is a plain id, so pasting it into a terminal runs nothing else.
 const PLAIN_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -68,6 +69,7 @@ export function startLibrary(deps: {
   openSettings(): void;
   state: MicroappState;
   agent?: MicroappTasks;
+  commands?: DirectCommands;
   tools?: {
     registry: ToolRegistry;
     servesTools(frame: WebFrameMain, id: string): boolean;  // this microapp's widget, open full page or background page, by node and token
@@ -137,6 +139,13 @@ export function startLibrary(deps: {
     handleFor("microapp", LOBBY_AGENT_CANCEL, check, async (caller, taskId) => {
       if (typeof taskId === "string") await agent.cancel(caller.id, taskId);
     });
+  }
+
+  if (deps.commands) {
+    const commands = deps.commands;
+    // run checks the arguments, and nothing in them names who the caller is.
+    handleFor("microapp", LOBBY_COMMANDS_RUN, check, (caller, argv, opts) =>
+      commands.run(caller.id, argv as string[], opts as { timeoutMs?: number } | undefined));
   }
 
   if (deps.tools) {

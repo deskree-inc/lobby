@@ -17,6 +17,7 @@ export type Source =
 export interface InstalledRecord { id: string; version: string; source: Source; approvedAt: number; manifestDigest: string }
 export interface InstalledMicroapps extends MicroappRegistry {
   sourceOf(id: string): Source | undefined;
+  recordOf(id: string): InstalledRecord | undefined;          // a listed imported microapp's record; undefined for a shipped one
   changedOnDisk(): { id: string; name: string }[];           // imported, manifest no longer matching its digest; not listed
   install(fromDir: string, source: Source): Promise<void>;     // copies a checked folder in
   uninstall(id: string): Promise<void>;                        // the files and the record
@@ -25,7 +26,7 @@ export interface InstalledMicroapps extends MicroappRegistry {
 
 // An imported microapp as its record and its folder left it: listed, changed on disk since approval, or neither
 // (its manifest matches but no longer parses as the same id).
-interface Imported { source: Source; microapp?: Microapp; changed?: string }
+interface Imported { source: Source; microapp?: Microapp; changed?: string; record?: InstalledRecord }
 
 // The records as they were read, those ignored included, so a rewrite keeps them. undefined when the file
 // exists but could not be read.
@@ -34,7 +35,7 @@ type Records = unknown[] | undefined;
 const IMPORTED_KINDS: readonly string[] = ["folder", "git", "draft"];
 
 // Every message is fixed words: never a path, a link's target or a Node error.
-class InstallError extends Error {}
+export class InstallError extends Error {}
 
 export async function loadInstalled(opts: { shippedDir: string; importedDir: string; recordsFile: string }): Promise<InstalledMicroapps> {
   const { importedDir, recordsFile } = opts;
@@ -117,7 +118,7 @@ export async function loadInstalled(opts: { shippedDir: string; importedDir: str
         throw e;
       }
       records = next;
-      imported.set(m.id, { source, microapp: { ...m, dir: target } });
+      imported.set(m.id, { source, microapp: { ...m, dir: target }, record });
     } catch (e) {
       await rm(temp, { recursive: true, force: true }).catch(() => undefined);
       if (aside !== undefined) await rename(aside, target).catch(() => undefined);
@@ -131,7 +132,11 @@ export async function loadInstalled(opts: { shippedDir: string; importedDir: str
     // A shipped id is never removed, though an import of the same id was recorded: only shipped files answer to it.
     if (!MICROAPP_ID.test(id) || shipped.get(id) !== undefined || !imported.has(id)) throw new InstallError("That microapp is not an imported one.");
     const next = records.filter((r) => !isUsable(r) || r.id !== id);
-    await writeRecords(recordsFile, next);
+    try {
+      await writeRecords(recordsFile, next);
+    } catch {
+      throw new InstallError("The list of installed microapps could not be saved, so nothing is removed.");
+    }
     records = next;
     imported.delete(id);
     // The record goes first: a folder left without one is never listed.
@@ -158,6 +163,10 @@ export async function loadInstalled(opts: { shippedDir: string; importedDir: str
     sourceOf(id) {
       if (shipped.get(id) !== undefined) return { kind: "shipped" };
       return imported.get(id)?.source;
+    },
+    recordOf(id) {
+      if (shipped.get(id) !== undefined || listedImports().every((m) => m.id !== id)) return undefined;
+      return imported.get(id)?.record;
     },
     changedOnDisk: () => [...imported.entries()]
       .filter(([, entry]) => entry.changed !== undefined)
@@ -206,7 +215,7 @@ async function readImported(importedDir: string, record: InstalledRecord): Promi
     m = undefined;
   }
   if (digest(bytes) !== record.manifestDigest) return { source: record.source, changed: m?.name ?? record.id };
-  return m !== undefined && m.id === record.id ? { source: record.source, microapp: m } : { source: record.source };
+  return m !== undefined && m.id === record.id ? { source: record.source, microapp: m, record } : { source: record.source };
 }
 
 function digest(bytes: Buffer): string {
@@ -268,8 +277,9 @@ async function exists(path: string): Promise<boolean> {
 
 // Copies fromDir into dest by check.ts's walk: an inside link becomes what it points at, only a real .git folder
 // at the root is left out, and an outside link, a loop, a dangling link or a special file refuses the copy.
-// Folders are made 0700 and files 0600.
-async function copyIn(fromDir: string, dest: string, importedDir: string): Promise<void> {
+// Folders are made 0700 and files 0600. With limits, the copy stops as soon as it passes them, counted as
+// checkFolder counts them. Used by install and by the importer's staging copy.
+export async function copyIn(fromDir: string, dest: string, importedDir: string, limits?: { maxFiles: number; maxBytes: number }): Promise<void> {
   let root: string;
   try {
     root = await realpath(fromDir);
@@ -281,6 +291,19 @@ async function copyIn(fromDir: string, dest: string, importedDir: string): Promi
   // A folder that holds Lobby's own folder of imports would copy the copy into itself.
   if (isInside(await realpath(importedDir))) throw new InstallError("The folder holds Lobby's own folder of microapps.");
   await chmod(dest, 0o700);
+
+  const counted = { files: 0, bytes: 0, folders: 0 };
+  const countFolder = () => {
+    if (limits === undefined) return;
+    if (++counted.folders > limits.maxFiles) throw new InstallError("The folder holds more files than the limit allows.");
+  };
+  const countFile = (size: number) => {
+    if (limits === undefined) return;
+    counted.files++;
+    counted.bytes += size;
+    if (counted.files > limits.maxFiles) throw new InstallError("The folder holds more files than the limit allows.");
+    if (counted.bytes > limits.maxBytes) throw new InstallError("The folder holds more bytes than the limit allows.");
+  };
 
   async function copyFolder(real: string, into: string, rel: string, descent: string[]): Promise<void> {
     const names = (await readdir(real)).sort();
@@ -302,10 +325,12 @@ async function copyIn(fromDir: string, dest: string, importedDir: string): Promi
       }
       const inner = rel === "" ? name : `${rel}/${name}`;
       if (entry.isDirectory()) {
+        countFolder();
         await mkdir(out, { mode: 0o700 });
         await chmod(out, 0o700);
         await copyFolder(from, out, inner, [...descent, from]);
       } else if (entry.isFile()) {
+        countFile(entry.size);
         await copyFile(from, out);
       } else {
         throw new InstallError("The folder holds something that is not a plain file, a folder or a link inside it.");

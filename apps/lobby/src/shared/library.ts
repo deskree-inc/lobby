@@ -59,6 +59,11 @@ export interface LobbyLibrary {
     /** Cancels a running task this microapp started; any other id does nothing. */
     cancel(taskId: string): Promise<void>;
   };
+  /** Programs run on the person's Mac, each in this microapp's own folder. Lobby asks the person before each run. */
+  commands: {
+    /** Runs argv[0] with the rest as its arguments, never through a shell. Resolves with its exit code and output, or with the reason it did not run or was ended. */
+    run(argv: string[], opts?: { timeoutMs?: number }): Promise<{ ok: true; code: number; stdout: string; stderr: string; truncated: boolean } | { ok: false; reason: string }>;
+  };
   /** Other microapps' tools. Each call needs uses:<microapp> and the tool in this microapp's manifest's uses. */
   tools: {
     /** Runs the tool in the microapp's open page, else its widget, else a page loaded for the call; resolves with its value, or rejects with the reason it was refused or failed. */

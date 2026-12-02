@@ -329,6 +329,31 @@ describe("installed", () => {
     expect(ids(installed)).toEqual(["glance"]);
   });
 
+  it("uninstall that cannot save its record is refused with words that hold no path", async () => {
+    const installed = await load();
+    await installed.install(await app(join(tmp, "from")), folder);
+    const records = await readFile(recordsFile, "utf8");
+    const heard = vi.fn();
+    installed.onChange(heard);
+    await chmod(dirname(recordsFile), 0o500);
+    let message = "";
+    try {
+      await installed.uninstall("imported").then(
+        () => { throw new Error("the uninstall was not refused"); },
+        (e: Error) => { message = e.message; },
+      );
+    } finally {
+      await chmod(dirname(recordsFile), 0o700);
+    }
+    expect(message).toBe("The list of installed microapps could not be saved, so nothing is removed.");
+    expect(message).not.toContain(tmp);
+    expect(message).not.toContain(sep);
+    expect(await readFile(recordsFile, "utf8")).toBe(records);
+    expect(await entries(importedDir)).toEqual(["imported"]);
+    expect(ids(installed)).toEqual(["imported"]);
+    expect(heard).not.toHaveBeenCalled();
+  });
+
   it("installing an id already imported replaces its files and its record, and onChange fires once", async () => {
     const installed = await load();
     const first = await app(join(tmp, "first"), { name: "First" });
@@ -348,6 +373,22 @@ describe("installed", () => {
     expect(installed.get("imported")?.name).toBe("Second");
     expect(installed.sourceOf("imported")).toEqual(source);
     expect((await load()).get("imported")?.version).toBe("2.0.0");
+  });
+
+  it("recordOf gives a listed imported microapp's record, read again at start, and nothing for a shipped one", async () => {
+    await app(join(shippedDir, "zz-shipped"), { id: "zz-shipped", name: "Zz shipped" });
+    const installed = await load();
+    const from = await app(join(tmp, "from"));
+    await installed.install(from, folder);
+    const record = installed.recordOf("imported");
+    expect(record).toMatchObject({ id: "imported", manifestDigest: sha256(await readFile(join(from, "lobby.json"))) });
+    expect((await load()).recordOf("imported")).toEqual(record);
+    expect(installed.recordOf("zz-shipped")).toBeUndefined();
+    expect(installed.recordOf("not-installed")).toBeUndefined();
+    // Installed again under the same id, it is another record.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await installed.install(await app(join(tmp, "again"), { name: "Again" }), folder);
+    expect(installed.recordOf("imported")).not.toEqual(record);
   });
 
   it("an install whose record cannot be saved puts back the folder it replaced and leaves nothing new", async () => {

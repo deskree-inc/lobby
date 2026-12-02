@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -83,6 +83,29 @@ describe("handler", () => {
     expect((await get(serve, "lobby-app://settings/", "POST")).policy).toBe(SETTINGS);
     expect((await get(serve, "lobby-app://board/")).policy).not.toContain("example.com");
     expect(asked).toHaveLength(4);
+  });
+
+  it("an icon that is not a png or an svg gets 404 from the board's /_icons/, and a png and an svg are served as image/png and image/svg+xml", async () => {
+    // One microapp per icon file, each in its own folder under `empty`.
+    const icons: Record<string, string> = { "as-png": "icon.png", "as-svg": "icon.svg", "as-upper": "ICON.PNG", "as-html": "icon.html",
+      "as-js": "icon.js", "as-none": "icon", "as-link": "link.png" };
+    for (const [id, icon] of Object.entries(icons)) {
+      const at = join(empty, id);
+      await mkdir(at);
+      await writeFile(join(at, "lobby.json"), JSON.stringify({ id, name: id, version: "1.0.0", description: "", icon, page: "page.html" }));
+      await writeFile(join(at, "page.html"), "<!doctype html><title>Fixture</title>");
+      if (icon === "link.png") await symlink("page.html", join(at, icon));
+      else await writeFile(join(at, icon), "made-up icon bytes");
+    }
+    const registry = await folderRegistry(empty);
+    const serve = handler({ registry, pagesDir: empty, designDir: empty });
+    const icon = (id: string) => serve(new Request(`lobby-app://board/_icons/${id}`)).then((r) => ({ status: r.status, type: r.headers.get("content-type") }));
+
+    expect(await icon("as-png")).toEqual({ status: 200, type: "image/png" });
+    expect(await icon("as-svg")).toEqual({ status: 200, type: "image/svg+xml" });
+    expect(await icon("as-upper")).toEqual({ status: 200, type: "image/png" });
+    // The type is taken from the file the icon resolves to, so a .png link to a page is refused too.
+    for (const id of ["as-html", "as-js", "as-none", "as-link"]) expect(await icon(id), id).toEqual({ status: 404, type: null });
   });
 
   it("without domainsOf a microapp's site gets Task 24's policy, as before", async () => {
