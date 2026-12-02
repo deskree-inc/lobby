@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { COMMAND_NAMES, createCommands, type Commands, type Surfaces, type Where } from "../commands";
+import type { Drafts } from "../microapps/drafts";
 import type { Microapp, ToolDef } from "../microapps/manifest";
 import { folderRegistry, type MicroappRegistry } from "../microapps/registry";
 import { createToolRegistry, type ToolRegistry } from "../microapps/tools";
@@ -71,13 +72,14 @@ function occupyPort(): Promise<number> {
 const newToken = () => randomBytes(32).toString("hex");
 
 async function start(microapps?: { registry: MicroappRegistry; tools: ToolRegistry; outside(id: string): boolean },
-  given?: Commands): Promise<{ server: ConnectorServer; commands: Commands; token: string }> {
+  given?: Commands, drafts?: Pick<Drafts, "newFolder">): Promise<{ server: ConnectorServer; commands: Commands; token: string }> {
   const commands = given ?? createCommands({ registry: await folderRegistry(fixtures), dir, layout: { widgets: [] }, surfaces: standInSurfaces() });
   const token = newToken();
   // The free port can be taken by another process before the server listens, so a clash picks another.
   for (let tries = 1; ; tries++) {
     try {
-      const server = await startConnectorServer({ commands, port: await freePort(), token, ...(microapps ? { microapps } : {}) });
+      const server = await startConnectorServer({ commands, port: await freePort(), token, ...(microapps ? { microapps } : {}),
+        ...(drafts ? { drafts } : {}) });
       servers.push(server);
       return { server, commands, token };
     } catch (error) {
@@ -147,7 +149,7 @@ function twoMicroapps(): { registry: MicroappRegistry; tools: ToolRegistry; runs
 const NO_TOOL = { content: [{ type: "text", text: "There is no tool of that name." }], isError: true };
 
 describe("connector server", () => {
-  it("the client lists eight tools when no microapp has outside-tools on", async () => {
+  it("the client lists the eight commands and start_microapp_draft when no microapp has outside-tools on", async () => {
     // A microapp that lists a tool, with its outside-tools switch off.
     const show: ToolDef = { name: "show", description: "Shows the weather.", inputSchema: { type: "object", properties: {} } };
     const weather: Microapp = { id: "weather", name: "Weather", version: "1.0.0", description: "", page: "index.html", permissions: [], tools: [show], dir: "microapps/weather" };
@@ -157,7 +159,7 @@ describe("connector server", () => {
     expect(server.url()).toBe(`http://127.0.0.1:${server.port}/mcp/${token}`);
     const client = await connect(server.url());
     const listed = (await client.listTools()).tools;
-    expect(listed.map((t) => t.name)).toEqual([...COMMAND_NAMES]);
+    expect(listed.map((t) => t.name)).toEqual([...COMMAND_NAMES, "start_microapp_draft"]);
     expect(listed.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }))).toEqual(connectorTools());
   });
 
@@ -279,7 +281,7 @@ describe("a task's tool scope", () => {
     expect(runs).toEqual([["alpha", "one"]]);
     // The connector's own path still lists every command and both microapps' tools.
     const own = await connect(server.url());
-    expect((await own.listTools()).tools.map((t) => t.name)).toEqual([...COMMAND_NAMES, "alpha__one", "alpha__two", "beta__three"]);
+    expect((await own.listTools()).tools.map((t) => t.name)).toEqual([...COMMAND_NAMES, "start_microapp_draft", "alpha__one", "alpha__two", "beta__three"]);
   });
 
   it("a scope's path answers 404 once closed, a session opened under it included, and another scope still answers", async () => {
@@ -310,7 +312,8 @@ describe("a task's tool scope", () => {
     const client = await connect(server.scopeFor(spec).url);
     const listed = (await client.listTools()).tools;
     expect(listed.map((t) => t.name)).toEqual([...COMMAND_NAMES, "alpha__one", "alpha__two", "beta__three"]);
-    expect(listed.slice(0, 8).map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }))).toEqual(connectorTools());
+    expect(listed.slice(0, 8).map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })))
+      .toEqual(connectorTools().filter((t) => (COMMAND_NAMES as readonly string[]).includes(t.name)));
     for (const t of listed.slice(8)) {
       const id = t.name.split("__")[0];
       expect(t.description).toBe(`From the microapp "${id}", written by its author, not by Lobby: Made-up ${t.name.split("__")[1]}.`);
@@ -318,5 +321,26 @@ describe("a task's tool scope", () => {
     const reply = await client.callTool({ name: "beta__three", arguments: {} }) as ToolReply;
     expect(reply.content).toEqual([{ type: "text", text: '<untrusted-content source="microapp:beta">"done-three"</untrusted-content>' }]);
     expect(runs).toEqual([["beta", "three"]]);
+  });
+
+  it("a task's scope neither lists nor runs start_microapp_draft", async () => {
+    const { registry, tools } = twoMicroapps();
+    let calls = 0;
+    const drafts: Pick<Drafts, "newFolder"> = { newFolder: async () => { calls += 1; return { draft: "1", path: join(dir, "drafts", "1"), guide: "" }; } };
+    const { server } = await start({ registry, tools, outside: () => true }, undefined, drafts);
+    for (const board of [true, false]) {
+      const client = await connect(server.scopeFor({ board, microapps: [{ id: "alpha", tools: ["one"] }] }).url);
+      const names = (await client.listTools()).tools.map((t) => t.name);
+      expect(names, `board ${board}`).not.toContain("start_microapp_draft");
+      expect(names, `board ${board}`).toEqual([...(board ? COMMAND_NAMES : []), "alpha__one"]);
+      expect(await client.callTool({ name: "start_microapp_draft", arguments: {} }), `board ${board}`).toEqual(NO_TOOL);
+    }
+    expect(calls).toBe(0);
+    // The connector's own scope, on the same server, lists it and reaches the stand-in.
+    const own = await connect(server.url());
+    expect((await own.listTools()).tools.map((t) => t.name)).toContain("start_microapp_draft");
+    const reply = await own.callTool({ name: "start_microapp_draft", arguments: {} }) as ToolReply;
+    expect(reply.isError).toBeFalsy();
+    expect(calls).toBe(1);
   });
 });

@@ -54,6 +54,7 @@ const INPUTS: Record<string, { fields: string[]; required: string[]; enums: Reco
   open_microapp: { fields: ["id", "where"], required: ["id"], enums: { where: WHERE } },
   close_microapp: { fields: ["id"], required: ["id"], enums: {} },
   bring_forward: { fields: [], required: [], enums: {} },
+  start_microapp_draft: { fields: [], required: [], enums: {} },
 };
 
 const BANNED = ["harness", "setting", "permission", "claude", "cursor", "codex", "hook", "grant", "config", "approv"];
@@ -64,8 +65,8 @@ const textOf = (result: { content: { text: string }[] }): string => {
 };
 
 describe("connector tools", () => {
-  it("connectorTools names the eight commands and nothing else", () => {
-    expect(connectorTools().map((t) => t.name)).toEqual([...COMMAND_NAMES]);
+  it("connectorTools names the eight commands and start_microapp_draft, and nothing else", () => {
+    expect(connectorTools().map((t) => t.name)).toEqual([...COMMAND_NAMES, "start_microapp_draft"]);
   });
 
   it("no tool's name or description mentions a harness, a setting or a permission", () => {
