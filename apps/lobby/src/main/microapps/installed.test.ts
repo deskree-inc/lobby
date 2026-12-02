@@ -329,6 +329,31 @@ describe("installed", () => {
     expect(ids(installed)).toEqual(["glance"]);
   });
 
+  it("uninstall that cannot save its record is refused with words that hold no path", async () => {
+    const installed = await load();
+    await installed.install(await app(join(tmp, "from")), folder);
+    const records = await readFile(recordsFile, "utf8");
+    const heard = vi.fn();
+    installed.onChange(heard);
+    await chmod(dirname(recordsFile), 0o500);
+    let message = "";
+    try {
+      await installed.uninstall("imported").then(
+        () => { throw new Error("the uninstall was not refused"); },
+        (e: Error) => { message = e.message; },
+      );
+    } finally {
+      await chmod(dirname(recordsFile), 0o700);
+    }
+    expect(message).toBe("The list of installed microapps could not be saved, so nothing is removed.");
+    expect(message).not.toContain(tmp);
+    expect(message).not.toContain(sep);
+    expect(await readFile(recordsFile, "utf8")).toBe(records);
+    expect(await entries(importedDir)).toEqual(["imported"]);
+    expect(ids(installed)).toEqual(["imported"]);
+    expect(heard).not.toHaveBeenCalled();
+  });
+
   it("installing an id already imported replaces its files and its record, and onChange fires once", async () => {
     const installed = await load();
     const first = await app(join(tmp, "first"), { name: "First" });

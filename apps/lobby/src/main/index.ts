@@ -195,7 +195,7 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   contents.on("did-frame-navigate", (_event, url, _code, _status, isMainFrame, processId, routingId) => {
     if (isMainFrame) {
       forgetAll();
-      if (state.boardToken === undefined && url.startsWith(BOARD_URL)) state.boardToken = contents.mainFrame.frameToken;
+      if (state.boardToken === undefined && url === BOARD_URL) state.boardToken = contents.mainFrame.frameToken;
       return;
     }
     const frame = webFrameMain.fromId(processId, routingId);
