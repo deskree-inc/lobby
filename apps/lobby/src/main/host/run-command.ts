@@ -3,9 +3,11 @@
 // arguments and folder. It is started as a program with its arguments, never through a shell, in the microapp's
 // own work folder, with only the variables named in env, and its output and time are capped. Each command is the
 // leader of a process group of its own, so ending it ends what it started in the background too. Nothing of its
-// output, and none of its arguments, is written anywhere but always-run.json's remembered argv. A remembered
-// command belongs to one install of the microapp, and Always is not offered for a command whose program or files
-// the microapp can change.
+// output, and none of its arguments, is written anywhere but always-run.json's remembered argv. In this build
+// Always is off (OFFER_ALWAYS), so every run is asked about and nothing is remembered. The code behind the switch
+// keys a remembered command to one install of the microapp, and offers Always only for a command whose program
+// and arguments the checks below find the microapp cannot change; that falls short, since the command still runs
+// in a folder the microapp can write.
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
@@ -35,10 +37,14 @@ const DECLINED = "The person chose not to run this command.";
 const NOT_STARTED = "The command could not start.";
 const ENDED = "The command was ended before it finished.";
 
-// At most this many arguments after the program, and this many characters in the program and in each argument,
-// so the dialog shows every one of them whole.
+// At most this many arguments after the program, and this many characters in the program and in each argument.
 const MAX_ARGS = 64;
 const MAX_ARG_LENGTH = 1000;
+
+// The dialog's whole text, its message and its detail after escaping, is at most this many bytes and lines, so a
+// command that would not show whole on the screen is refused before it is asked about.
+export const DIALOG_MAX_BYTES = 4 * 1024;
+export const DIALOG_MAX_LINES = 40;
 
 // Each remembered command with the install of the microapp it was remembered for, and the device and inode of
 // the program it ran then: a program replaced on disk since is asked about again.
@@ -106,8 +112,8 @@ function endGroup(child: ChildProcess): void {
   }
 }
 
-// Why Always is not offered for a command, or undefined when it is. Always is offered only when what would run
-// cannot be changed by the microapp: an absolute program that is not a shell, an interpreter or a tool that runs
+// Why Always is not offered for a command, or undefined when it is. Never offered while Always is off. When on,
+// Always is offered only for an absolute program that is not a shell, an interpreter or a tool that runs
 // what it is given or finds in its folder, reached through no folder or link the microapp can write, and arguments
 // that hold no path, no whitespace and no shell metacharacter, are not "." or "..", and name no file in the work
 // folder. Asked at every run, so a file made after Always was chosen is caught at the next run.
@@ -118,8 +124,10 @@ const CHANGEABLE = "the program is in a folder the microapp can change";
 const NAMES_FILES = "an argument holds a path or names a file";
 const SHELL_TEXT = "an argument holds a space or a character a shell would read";
 
-// The one switch for Always: false, and no command is ever remembered or offered Always.
-const OFFER_ALWAYS = true;
+// The one switch for Always: false, and no command is ever remembered or offered Always. Off in this build: a
+// remembered command runs in a folder the microapp can write, so the microapp could change what it runs with no
+// dialog. The product owner decides whether Always comes back, and in what shape.
+const OFFER_ALWAYS = false;
 
 // Matched by base name, lower-cased, as given and with any version at its end left off (python3.12 is python),
 // for the name the program was given and for the file it really is.
@@ -140,8 +148,8 @@ const isRunner = (path: string) => {
 // Whitespace and every character a shell reads specially, in case the program hands an argument to one.
 const SHELL_CHARS = /[\s$`;|&<>(){}*?[\]~!#'"\\]/u;
 
-export function whyNoAlways(argv: string[], cwd: string, writable: string[]): string | undefined {
-  if (!OFFER_ALWAYS) return NOT_OFFERED;
+export function whyNoAlways(argv: string[], cwd: string, writable: string[], offerAlways = OFFER_ALWAYS): string | undefined {
+  if (!offerAlways) return NOT_OFFERED;
   const program = argv[0];
   if (!isAbsolute(program)) return NOT_FULL_PATH;
   if (isRunner(program) || isRunner(real(program))) return RUNS_OTHERS;
@@ -237,15 +245,21 @@ export function shown(text: string): string {
 }
 
 // What the dialog says. The program and each argument are quoted, on a line each, then the folder; when Always is
-// not offered, the last line says why.
+// not offered for this command, the last line says why. With Always off in the build it is never mentioned.
 export function commandDialog(name: string, argv: string[], cwd: string, noAlways: string | undefined): { message: string; detail: string; buttons: string[] } {
   const lines = [`Program: ${shown(JSON.stringify(argv[0]))}`, ...argv.slice(1).map((arg) => `Argument: ${shown(JSON.stringify(arg))}`), `Folder: ${shown(cwd)}`];
-  if (noAlways !== undefined) lines.push("", `"Always run this command" is not offered because ${noAlways}.`);
+  if (noAlways !== undefined && noAlways !== NOT_OFFERED) lines.push("", `"Always run this command" is not offered because ${noAlways}.`);
   return {
     message: `${shown(name)} wants to run a command on this Mac.`,
     detail: lines.join("\n"),
     buttons: noAlways === undefined ? ["Don't run", "Run once", "Always run this command"] : ["Don't run", "Run once"],
   };
+}
+
+// True when the dialog's message and detail together hold at most DIALOG_MAX_BYTES bytes and DIALOG_MAX_LINES lines.
+export function fitsDialog(dialog: { message: string; detail: string }): boolean {
+  const text = `${dialog.message}\n${dialog.detail}`;
+  return Buffer.byteLength(text) <= DIALOG_MAX_BYTES && text.split("\n").length <= DIALOG_MAX_LINES;
 }
 
 // Cut to at most `bytes` bytes of UTF-8, never inside a character.
@@ -261,7 +275,8 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
   ask(name: string, argv: string[], cwd: string, noAlways: string | undefined): Promise<CommandAnswer>;  // noAlways: why Always is not offered
   maxOutputBytes: number; maxTimeoutMs: number;
   installOf(id: string): string | undefined;               // which install of the microapp this is; another never matches
-  writableFolders(id: string): string[] }): DirectCommands {  // besides the work folder, every folder the microapp can write
+  writableFolders(id: string): string[];                   // besides the work folder, every folder the microapp can write
+  offerAlways?: boolean }): DirectCommands {               // OFFER_ALWAYS when not given; tests turn it on
   const { grants, registry } = deps;
   let store = read(deps.dir);
   const running = new Set<Running>();
@@ -412,8 +427,10 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
       const args = [...argv];
       const cwd = deps.workDir(id);
       const timeoutMs = Math.min(opts?.timeoutMs ?? deps.maxTimeoutMs, deps.maxTimeoutMs);
-      const noAlways = whyNoAlways(args, cwd, deps.writableFolders(id));
+      const noAlways = whyNoAlways(args, cwd, deps.writableFolders(id), deps.offerAlways ?? OFFER_ALWAYS);
       const always = noAlways === undefined;
+      // A command the dialog could not show whole is never asked about.
+      if (!fitsDialog(commandDialog(m.name, args, cwd, noAlways))) return { ok: false, reason: NOT_VALID };
 
       if (!(always && isRemembered(id, install, args, cwd))) {
         let answer: unknown;

@@ -6,7 +6,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Grants } from "../microapps/grants";
 import type { Microapp, PermissionKey } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
-import { commandDialog, createDirectCommands, programIdentity, testCommandAnswer, type CommandAnswer, type DirectCommands } from "./run-command";
+import {
+  commandDialog, createDirectCommands, DIALOG_MAX_BYTES, DIALOG_MAX_LINES, fitsDialog, programIdentity, testCommandAnswer, type CommandAnswer,
+  type DirectCommands,
+} from "./run-command";
 
 const OFF = { ok: false, reason: "Direct commands are switched off for this microapp." };
 const DECLINED = { ok: false, reason: "The person chose not to run this command." };
@@ -94,11 +97,14 @@ let writable: string[];
 const workDir = (id: string) => join(workRoot, id, "work");
 const exe = (script: string, ...args: string[]) => [join(scripts, script), ...args];
 
-function make(opts: { maxOutputBytes?: number; maxTimeoutMs?: number } = {}): DirectCommands {
+// Always is off in the build; most tests turn it on through the option, so the code behind the switch stays pinned.
+// asBuilt leaves the option out, as index.ts does.
+function make(opts: { maxOutputBytes?: number; maxTimeoutMs?: number; asBuilt?: boolean } = {}): DirectCommands {
   commands = createDirectCommands({
     dir: config, grants: grants as unknown as Grants, registry, workDir, env: ["HOME", "PATH", "USER", "LANG"], ask: ask.fn,
     maxOutputBytes: opts.maxOutputBytes ?? 1024 * 1024, maxTimeoutMs: opts.maxTimeoutMs ?? 20_000,
     installOf: (id) => installs.get(id), writableFolders: () => writable,
+    ...(opts.asBuilt ? {} : { offerAlways: true }),
   });
   return commands;
 }
@@ -382,11 +388,10 @@ describe("direct commands", () => {
     expect(await commands.run("probe", ["/usr/bin/env", "x".repeat(1001)])).toEqual(NOT_VALID);
     expect(await commands.run("probe", [`/${"x".repeat(1000)}`])).toEqual(NOT_VALID);
     expect(ask.calls).toHaveLength(0);
-    // At the limits it is asked, whole.
+    // At the length limit it is asked, whole.
     ask.answer = "dont-run";
-    expect(await commands.run("probe", ["/usr/bin/env", ...many.slice(0, 64)])).toEqual(DECLINED);
     expect(await commands.run("probe", ["/usr/bin/env", "x".repeat(1000)])).toEqual(DECLINED);
-    expect(ask.calls.map((c) => c.argv)).toEqual([["/usr/bin/env", ...many.slice(0, 64)], ["/usr/bin/env", "x".repeat(1000)]]);
+    expect(ask.calls.map((c) => c.argv)).toEqual([["/usr/bin/env", "x".repeat(1000)]]);
   });
 
   it("a remembered command does not match after the microapp is replaced", async () => {
@@ -525,6 +530,52 @@ describe("direct commands", () => {
     expect(commands.remembered("probe").map((r) => r.argv)).toEqual([argv]);
     expect(commandDialog("Made-up probe", argv, workDir("probe"), undefined).buttons).toEqual(["Don't run", "Run once", "Always run this command"]);
     expect(commandDialog("Made-up probe", argv, workDir("probe"), undefined).detail).not.toContain("not offered");
+  });
+
+  it("in this build Always is not offered, the dialog has two buttons and nothing is remembered", async () => {
+    make({ asBuilt: true });
+    ask.answer = "always";
+    const argv = exe("args.js", "plain");
+    // Answered Always all the same: taken as Don't run.
+    expect(await commands.run("probe", argv)).toEqual(DECLINED);
+    ask.answer = "run-once";
+    expect(await commands.run("probe", argv)).toMatchObject({ ok: true, code: 0 });
+    expect(await commands.run("probe", argv)).toMatchObject({ ok: true, code: 0 });
+    expect(ask.calls).toHaveLength(3);
+    const why = ask.calls[0].why;
+    expect(why).toBeDefined();
+    expect(ask.calls.every((c) => c.why === why)).toBe(true);
+    expect(commands.remembered("probe")).toEqual([]);
+    expect(existsSync(join(config, "always-run.json"))).toBe(false);
+    const dialog = commandDialog("Made-up probe", argv, workDir("probe"), why);
+    expect(dialog.buttons).toEqual(["Don't run", "Run once"]);
+    expect(dialog.detail).not.toContain("Always");
+  });
+
+  it("the dialog's whole text is capped at 4 KB and 40 lines, and a larger command is refused before asking", async () => {
+    const text = (d: { message: string; detail: string }) => `${d.message}\n${d.detail}`;
+    const cwd = workDir("probe");
+    const lines = (n: number) => ["/usr/bin/true", ...Array.from({ length: n }, (_, i) => `a${i}`)];
+    // The message, the program and the folder take three lines, so 37 arguments make 40.
+    expect(text(commandDialog("Made-up probe", lines(37), cwd, undefined)).split("\n")).toHaveLength(DIALOG_MAX_LINES);
+    expect(fitsDialog(commandDialog("Made-up probe", lines(37), cwd, undefined))).toBe(true);
+    expect(fitsDialog(commandDialog("Made-up probe", lines(38), cwd, undefined))).toBe(false);
+    // Bytes are counted after escaping: one hidden character shows as six.
+    const base = Buffer.byteLength(text(commandDialog("Made-up probe", ["/usr/bin/true", ""], cwd, undefined)));
+    const room = DIALOG_MAX_BYTES - base;
+    const padded = (extra: number) => commandDialog("Made-up probe", ["/usr/bin/true", "x".repeat(room - extra)], cwd, undefined);
+    expect(Buffer.byteLength(text(padded(0)))).toBe(DIALOG_MAX_BYTES);
+    expect(fitsDialog(padded(0))).toBe(true);
+    expect(fitsDialog(commandDialog("Made-up probe", ["/usr/bin/true", "x".repeat(room + 1)], cwd, undefined))).toBe(false);
+    expect(fitsDialog(commandDialog("Made-up probe", ["/usr/bin/true", "\u202e".repeat(700)], cwd, undefined))).toBe(false);
+
+    ask.answer = "dont-run";
+    expect(await commands.run("probe", lines(38))).toEqual(NOT_VALID);
+    expect(await commands.run("probe", ["/usr/bin/true", ...Array.from({ length: 5 }, () => "x".repeat(1000))])).toEqual(NOT_VALID);
+    expect(await commands.run("probe", ["/usr/bin/true", "\u202e".repeat(700)])).toEqual(NOT_VALID);
+    expect(ask.calls).toHaveLength(0);
+    expect(await commands.run("probe", lines(37))).toEqual(DECLINED);
+    expect(ask.calls).toHaveLength(1);
   });
 
   it("a bidi override in an argument is shown escaped in the dialog", () => {
