@@ -1,15 +1,16 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { app, BrowserWindow, protocol, webFrameMain, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN } from "../shared/ipc";
+import { app, BrowserWindow, protocol, webContents, webFrameMain, type WebFrameMain } from "electron";
+import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
-import { createCommands } from "./commands";
+import { createCommands, type Commands, type Surfaces } from "./commands";
 import { callerCheck, handleFor } from "./host/callers";
 import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host/frames";
 import { startLibrary } from "./host/library";
 import { handler, registerScheme, SCHEME } from "./host/scheme";
+import { createSurfaces, SURFACE_HEADER_HEIGHT, type SurfaceHost } from "./host/surfaces";
 import { loadGrants } from "./microapps/grants";
-import { folderRegistry, siteOf } from "./microapps/registry";
+import { folderRegistry, siteOf, type MicroappRegistry } from "./microapps/registry";
 import { recordOpen } from "./opens";
 import { startSessions } from "./sessions";
 
@@ -60,7 +61,35 @@ function isBoard(frame: WebFrameMain): boolean {
     && frame.frameTreeNodeId === main.frameTreeNodeId && frame.frameToken === current.boardToken;
 }
 
-function createWindow(identity: FrameIdentity): void {
+// The full pages of the window open now, if any. One host per window: closing the window closes its pages.
+let host: SurfaceHost | undefined;
+
+// What the commands act on: the current window's host, or nothing while Lobby has no window.
+const surfaces: Surfaces = {
+  where: (id) => host?.where(id) ?? "no",
+  open: async (id, where) => {
+    if (!host) throw new Error("Lobby has no window.");
+    await host.open(id, where);
+  },
+  close: async (id) => {
+    if (!host) throw new Error("Lobby has no window.");
+    await host.close(id);
+  },
+  bringForward: () => host?.bringForward(),
+};
+
+// The main frames of the open full pages, each named by the current host's record.
+function pageFrames(): WebFrameMain[] {
+  const frames: WebFrameMain[] = [];
+  for (const contents of webContents.getAllWebContents()) {
+    if (contents.isDestroyed()) continue;
+    const frame = contents.mainFrame;
+    if (host?.microappOf(frame) !== undefined) frames.push(frame);
+  }
+  return frames;
+}
+
+function createWindow(identity: FrameIdentity, registry: MicroappRegistry, commands: Commands): void {
   const mainWindow = new BrowserWindow({
     width: 900,
     height: 670,
@@ -130,6 +159,16 @@ function createWindow(identity: FrameIdentity): void {
     if (current === state) current = undefined;
   });
 
+  const pages = createSurfaces({ window: mainWindow, registry, headerHeight: SURFACE_HEADER_HEIGHT, run: (n, i) => commands.run(n, i) });
+  host = pages;
+  pages.onChange(() => {
+    const main = mainFrame();
+    if (main && isBoard(main)) main.send(BOARD_SURFACE, pages.current());
+  });
+  mainWindow.on("closed", () => {
+    if (host === pages) host = undefined;
+  });
+
   mainWindow.loadURL(BOARD_URL);
 }
 
@@ -141,21 +180,13 @@ async function start(): Promise<void> {
   const registry = await folderRegistry(microappsDir());
   const grants = await loadGrants(userData, registry);
   const layout = await loadLayout(userData, registry, ["glance"]);
-  const commands = createCommands({
-    registry, dir: userData, layout,
-    surfaces: {                                            // Task 26 builds the real one
-      where: () => "no",
-      open: async () => { throw new Error("not built yet"); },
-      close: async () => { throw new Error("not built yet"); },
-      bringForward: () => {},
-    },
-  });
+  const commands = createCommands({ registry, dir: userData, layout, surfaces });
   await recordOpen(userData, today());
 
   const identity = createFrameIdentity(registry);
   const check = callerCheck({
     isBoard,
-    microappOf: (frame) => identity.microappOf(frame),
+    microappOf: (frame) => identity.microappOf(frame) ?? host?.microappOf(frame),
     isSettings: () => false,
     isTasks: () => false,
   });
@@ -169,22 +200,26 @@ async function start(): Promise<void> {
     return entry;
   }));
   handleFor("board", BOARD_OPEN_SETTINGS, check, () => undefined);
+  handleFor("board", BOARD_SURFACE_MENU, check, () => {
+    host?.popUpMenu();
+  });
   commands.onBoardChange((next) => {
     const main = mainFrame();
     if (main && isBoard(main)) main.send(BOARD_CHANGED, next);
   });
 
   startLibrary({
-    check, grants, sessions, identity,
-    widgets: () => mainFrame()?.frames ?? [],
+    check, grants, sessions,
+    identity: { microappOf: (frame) => identity.microappOf(frame) ?? host?.microappOf(frame) },
+    widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames()],
   });
 
   protocol.handle(SCHEME, handler({ registry, pagesDir: join(__dirname, "../renderer"), designDir: designDir() }));
-  createWindow(identity);
+  createWindow(identity, registry, commands);
 
   app.on("activate", () => {
-    // On macOS the app stays open with no windows; clicking the dock icon opens one again.
-    if (BrowserWindow.getAllWindows().length === 0) createWindow(identity);
+    // On macOS the app stays open with no window of Lobby's own; clicking the dock icon opens one again.
+    if (current === undefined) createWindow(identity, registry, commands);
   });
 }
 

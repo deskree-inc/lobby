@@ -311,7 +311,7 @@ test("the board page has no harness, config or settings call on any of its globa
   const { page } = await launch();
   await firstFeed(page);
   const keys = await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort());
-  expect(keys).toEqual(["microapps", "onBoard", "openSettings", "run"]);
+  expect(keys).toEqual(["microapps", "onBoard", "onSurface", "openSettings", "run", "surfaceMenu"]);
   const globals = await page.evaluate(() =>
     Object.getOwnPropertyNames(window).filter((name) => {
       if (name === "lobby" || name === "lobbySkeleton") return true;

@@ -40,8 +40,8 @@ export function startLibrary(deps: {
   check: CallerCheck;
   grants: Grants;
   sessions: SessionsService;
-  identity: FrameIdentity;
-  widgets(): WebFrameMain[];                               // the direct children of the board's main frame
+  identity: Pick<FrameIdentity, "microappOf">;
+  widgets(): WebFrameMain[];                               // the board's direct children and the open full pages' main frames
 }): () => void {
   const { check, grants, sessions, identity } = deps;
 

@@ -73,6 +73,7 @@ describe("commands", () => {
     expect(value(await commands.run("list_microapps", undefined))).toEqual([
       { id: "both", name: "Both", description: "A fixture with a page and a widget.", hasWidget: true, hasPage: true, sizes: ["medium", "large"], onBoard: false, open: "no" },
       { id: "intruder", name: "Intruder", description: "A fixture that asks for nothing and tries what a microapp may not do.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: false, open: "no" },
+      { id: "keeps-state", name: "Keeps state", description: "A fixture whose page keeps typed text and a counter.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "no" },
       { id: "page-only", name: "Page only", description: "A fixture with a page and no widget.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "outside" },
       { id: "sessions-probe", name: "Sessions probe", description: "A fixture that prints the sessions feed as text.", hasWidget: true, hasPage: false, sizes: ["medium"], onBoard: false, open: "no" },
       { id: "widget-only", name: "Widget only", description: "A fixture with a widget and no page.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: true, open: "no" },

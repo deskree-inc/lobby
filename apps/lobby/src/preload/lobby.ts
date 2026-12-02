@@ -20,6 +20,16 @@ if (onBoard) {
     openSettings(): void {
       ipcRenderer.invoke("board:open-settings").catch(() => undefined);
     },
+    onSurface(cb: (open: { id: string; name: string } | null) => void): () => void {
+      const listener = (_event: IpcRendererEvent, open: { id: string; name: string } | null) => cb(open);
+      ipcRenderer.on("board:surface", listener);
+      return () => {
+        ipcRenderer.removeListener("board:surface", listener);
+      };
+    },
+    surfaceMenu(): void {
+      ipcRenderer.invoke("board:surface-menu").catch(() => undefined);
+    },
   });
 } else {
   contextBridge.exposeInMainWorld("lobby", {
