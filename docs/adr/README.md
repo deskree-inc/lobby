@@ -24,7 +24,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0005](0005-self-hosted-relay-for-shared-sessions.md) | Shared sessions go through a self-hosted TypeScript relay | Accepted, amended by 0017 |
 | [0006](0006-direct-connections-on-top-of-the-relay.md) | Direct peer-to-peer connections on top of the relay | Proposed (experiment 5) |
 | [0007](0007-imported-microapps-get-nothing-by-default.md) | Imported microapps get nothing by default | Accepted, amended by 0016 |
-| [0008](0008-other-peoples-words-are-data.md) | Other people's words are data, never instructions | Accepted |
+| [0008](0008-other-peoples-words-are-data.md) | Other people's words are data, never instructions | Accepted, amended by 0022 |
 | [0009](0009-session-glance-built-from-harness-hooks.md) | The session glance is built from harness hooks and is view-only for outside sessions | Proposed; experiment 3 failed for the desktop idle event, amended by 0013 and 0019 |
 | [0010](0010-electron-macos-typescript-apache-no-telemetry.md) | Electron, macOS only, TypeScript, Apache-2.0, no telemetry, bring your own harness | Accepted, amended by 0017 |
 | [0011](0011-use-nothing-from-obysphere-in-v1.md) | Use nothing from Obysphere in v1 | Accepted |
@@ -38,6 +38,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0019](0019-the-home-screen-is-a-board-and-the-glance-is-a-microapp.md) | The home screen is a board of widgets, and the session glance is a microapp | Accepted |
 | [0020](0020-the-limits-bind-the-core-and-the-core-ships-no-package.md) | The limits bind the core, and the core ships no runtime package | Accepted |
 | [0021](0021-board-actions-are-commands-and-the-lobby-connector-ships-in-stage-2.md) | Every board action is a command, and the Lobby connector ships in stage 2 | Accepted (experiment 8 decides how far it reaches) |
+| [0022](0022-a-microapps-acting-tasks-start-on-the-grant-given-at-import.md) | A microapp's acting tasks start on the grant given at import | Accepted |
 
 ## Template
 
