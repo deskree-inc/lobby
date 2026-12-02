@@ -25,6 +25,17 @@ Asked on 2026-12-02, the product owner said: "should be ask every time, allow fo
 - **A command runs in the microapp's own work folder** (`microapp-data/<id>/work/`), started as a program with its arguments and never through a shell, with only `HOME`, `PATH`, `USER` and `LANG` in its environment.
 - Its output and its run time are capped, and nothing of its output is written to disk or logged.
 
+## Amended 2026-12-02: "Always" is off
+
+The security reviews of Task 54 showed that a remembered command can be made to run code the person never saw. It runs in the microapp's work folder, which the microapp can write after the person said Always, and the program can load from that folder what no argument names: a config file, a `.git` folder, or a script's interpreter. One review demonstrated it. No list of program names closes this. The sound shape would run each remembered command in a new, empty folder that Lobby makes for that run.
+
+Shown both choices, the product owner decided on 2026-12-02: "Leave it off". So:
+
+- **The dialog has two buttons, "Don't run" (the default) and "Run once".** Every run is asked about. Nothing is remembered.
+- **"Always run this command" is not offered,** and settings has no list of remembered commands to show. The code behind it stays switched off by one constant, `OFFER_ALWAYS`, for a later decision.
+- **A command is started with `spawn`, never through a shell,** as the leader of a process group of its own, so its time limit and the switch can end what it starts.
+- The other points of the Decision above stand. Bringing Always back is a new decision, and should take the empty-folder shape.
+
 ## Alternatives considered
 
 - **Ask every time, with no way to remember.** Safest. Turned down by the product owner, who wants the person to choose, per command, between being asked every time and being asked once.
