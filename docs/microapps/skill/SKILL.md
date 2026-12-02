@@ -147,7 +147,7 @@ Every call answers only for the microapp that makes it: nothing in its arguments
 
 ### Sessions
 
-The person's agent sessions, from every harness Lobby watches. A session record has `key`, `harness` (`"claude-code"`, `"codex"` or `"cursor"`), `sessionId`, `cwd` (its folder), an optional `title`, `origin` (`"outside"` or `"lobby"`), `status` (`"running"`, `"waiting"`, `"idle"`, `"finished"` or `"stale"`), an optional `waitingTool` (the name of the tool waiting for the person), and `lastEventAt` (milliseconds since 1970). Never what a tool was asked to do.
+The person's agent sessions, from every harness Lobby watches. A session record has `key`, `harness` (`"claude-code"`, `"codex"` or `"cursor"`), `sessionId`, `cwd` (its folder), an optional `title`, `origin` (`"outside"` or `"lobby"`), `status` (`"running"`, `"waiting"`, `"idle"`, `"finished"` or `"stale"`), an optional `waitingTool` (the name of the tool waiting for the person), and `lastEventAt` (when its last event arrived, as a number). Never what a tool was asked to do.
 
 - `window.lobby.sessions.read`, called as `read()`, needs `sessions`. Resolves to a feed `{ granted, records, harnesses }`, where `harnesses` holds `{ id, state }` for each harness, `state` being `"not-installed"`, `"installed-silent"` or `"receiving"`. Without the permission, or with it switched off, it resolves to `{ granted: false, records: [], harnesses: [] }`; it does not reject.
 - `window.lobby.sessions.onChange`, called as `onChange(cb)`, needs `sessions` to see anything. Calls `cb` with a new feed, in the same shape, each time the sessions change and each time the person switches a permission of this microapp. It reaches the widget and the open full page. Returns a function that stops the calls.
@@ -169,7 +169,7 @@ This microapp's own saved values, key to JSON value. No permission is needed: ea
 ### Agent tasks
 
 - `window.lobby.agent.run`, called as `run({ prompt, data, mode }, onEvent)`, needs `agent-read`, or `agent-act` when `mode` is `"acting"`. Starts one task. `prompt` is a non-empty string, `data` an optional string, `mode` `"read-only"` (the default) or `"acting"`. Resolves to `{ ok: true, taskId }` once started, or to `{ ok: false, reason }` when refused; it does not reject for a refusal. `onEvent` then gets `{ type: "text", text }` for each piece of the agent's answer, and last `{ type: "done", outcome }` with `outcome` `"completed"`, `"failed"` or `"cancelled"`. See "Agent tasks" below.
-- `window.lobby.agent.cancel`, called as `cancel(taskId)`, cancels a running task this microapp started. Any other id does nothing. Resolves when asked; the task's `done` event follows with `"cancelled"`.
+- `window.lobby.agent.cancel`, called as `cancel(taskId)`, needs no permission. Cancels a running task this microapp started. Any other id does nothing. Resolves when asked; the task's `done` event follows with `"cancelled"`.
 
 ### Direct commands
 
@@ -181,8 +181,8 @@ This microapp's own saved values, key to JSON value. No permission is needed: ea
 
 ### Serving tools
 
-- `document.modelContext.registerTool`, called as `registerTool({ name, execute })`, serves the tool `name`, which the manifest must list, by running `execute(input)`. Any other name is refused and its `execute` never runs. Registering a name again replaces its `execute`. A `description` or `inputSchema` given here is ignored: the manifest's are the ones used. It returns nothing, and throws a `TypeError` when `name` is not a string or `execute` not a function.
-- `document.modelContext.unregisterTool`, called as `unregisterTool(name)`, stops serving the tool with this name.
+- `document.modelContext.registerTool`, called as `registerTool({ name, execute })`, needs no permission. Serves the tool `name`, which the manifest must list, by running `execute(input)`. Any other name is refused and its `execute` never runs. Registering a name again replaces its `execute`. A `description` or `inputSchema` given here is ignored: the manifest's are the ones used. It returns nothing, and throws a `TypeError` when `name` is not a string or `execute` not a function.
+- `document.modelContext.unregisterTool`, called as `unregisterTool(name)`, needs no permission. Stops serving the tool with this name, and returns nothing.
 
 ## Tools
 
@@ -274,7 +274,7 @@ const forecast = await response.json();
 
 The camera and the microphone are for a full page only, never a widget. The microapp declares `camera`, `microphone` or both in `permissions`, and each needs its switch on. A page asks with `navigator.mediaDevices.getUserMedia`; Lobby allows the request only from the full page itself (not a frame inside it), and only for the kinds whose switches are on: a request for video and audio with only `camera` on is refused whole. A widget's request is refused whatever the switches say. Switching either off closes the microapp's open full page, which ends its tracks.
 
-**Its own origin.** The full page of a microapp that declares `camera` or `microphone` has its own origin, its site `lobby-app://m-<id>`, which the browser engine needs before it lets the page ask. That holds only for the full page as Lobby opens it: when the page reloads itself, goes back or forward, or navigates elsewhere, the new document is opaque again. That page has web storage of its own, which Lobby clears when the microapp is removed, but `window.lobby.state` is still the place for what must last. The microapp's widget, the page loaded unseen for a tool call, and every page of a microapp that declares neither keep the opaque origin, and so a request from one of them sends `Origin: null`. A request from the page with its own origin names that origin instead; `Access-Control-Allow-Origin: *` allows both.
+**Its own origin.** The full page of a microapp that declares `camera` or `microphone` has its own origin, its site `lobby-app://m-<id>`, which the browser engine needs before it lets the page ask. That holds only for the full page as Lobby opens it: when the page reloads itself, goes back or forward, or navigates elsewhere, the new document is opaque again. That page has web storage of its own, which Lobby clears when the microapp is removed, but `window.lobby.state` is still the place for what must last. The microapp's widget, the page loaded unseen for a tool call, and every page of a microapp that declares neither keep the opaque origin, and so a request from one of them sends `Origin: null`. `Access-Control-Allow-Origin: *` serves the page with its own origin too.
 
 ## Folders the person grants
 
@@ -363,10 +363,10 @@ From a checkout of the Lobby repository they run as `pnpm --filter lobby cli cre
 | `link-loop` | error | A link leads round in a loop. |
 | `special-file` | error | Something is not a plain file, a folder or a link inside the folder, or cannot be read, or a link leads nowhere. |
 | `too-large` | error | The folder holds more than 50 MB. |
-| `too-many-files` | error | The folder holds more than 2,000 files and folders. |
+| `too-many-files` | error | The folder holds more than 2,000 files, or more than 2,000 folders. |
 | `local-program` | error | The manifest has a `service`. |
 | `shared-sessions-later` | warning | The manifest sets `sharedSessions` (see that field). |
-| `unknown-field` | warning | The manifest has a field Lobby does not read. |
+| `unknown-field` | warning | The manifest has a top-level field Lobby does not read. |
 | `build-files` | warning | The folder holds a `package.json`, `node_modules` or a lock file. |
 | `tool-not-registered` | error | With `--tools`: the manifest lists a tool that neither the page nor the widget registered. |
 | `tool-not-listed` | warning | With `--tools`: the page or the widget registered a tool the manifest does not list. |

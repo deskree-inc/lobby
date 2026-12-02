@@ -39,12 +39,11 @@ it("every call in lobby.d.ts is named in the guide", () => {
     const call = /^\s*([A-Za-z_$][\w$]*)\s*\(/.exec(line);
     if (depth === 1) {
       if (opens) group = opens[1];
-      else if (call) {
-        group = undefined;
-        calls.push(call[1]!);
-      } else if (/^\s*\}/.test(line)) group = undefined;
-    } else if (depth === 2 && group !== undefined && call) {
-      calls.push(`${group}.${call[1]!}`);
+      else if (call) calls.push(call[1]!);
+    } else if (depth === 2 && group !== undefined) {
+      // The group's closing brace brings the depth back to the body's.
+      if (/^\s*\}/.test(line)) group = undefined;
+      else if (call) calls.push(`${group}.${call[1]!}`);
     }
   }
   const methods = body(types, "ModelContext")
