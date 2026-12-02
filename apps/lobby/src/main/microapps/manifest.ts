@@ -159,14 +159,17 @@ export function exposedToolName(id: string, tool: string): string {
   return `${id}__${tool}`;
 }
 
-// A positive grammar, never a deny-list: lower-case DNS labels, at least two, the last holding a letter so no
-// IP address passes, and no name that stays on this machine or its network.
+// A positive grammar, never a deny-list: lower-case DNS labels, at least two, and no name that stays on this
+// machine or its network. The URL standard reads a host as an IPv4 address when its last label is a number,
+// all digits or 0x then hex digits (127.0.0.0x1 is 127.0.0.1), so the last label must hold a letter and must
+// not start with 0x.
 export function isAllowedDomain(host: string): boolean {
   if (typeof host !== "string" || host.length < 1 || host.length > 253) return false;
   const labels = host.split(".");
   if (labels.length < 2 || !labels.every((l) => l.length <= 63 && LABEL.test(l))) return false;
-  if (!/[a-z]/.test(labels[labels.length - 1]!)) return false;
-  return !["local", "localhost", "internal", "test"].includes(labels[labels.length - 1]!);
+  const last = labels[labels.length - 1]!;
+  if (!/[a-z]/.test(last) || last.startsWith("0x")) return false;
+  return !["local", "localhost", "internal", "test"].includes(last);
 }
 
 // The check is on the text alone: a relative POSIX path that names a file inside the folder.

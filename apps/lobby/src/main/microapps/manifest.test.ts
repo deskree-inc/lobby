@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { ManifestError, exposedToolName, isAllowedDomain, parseManifest, permissionsOf } from "./manifest";
 
@@ -142,6 +143,8 @@ const REFUSED_DOMAINS = [
   "printer.local", "a.localhost", "a.internal", "a.test", name254,
   "", "com", "example.com.", ".example.com", "a..com", "Example.com", "ex_ample.com", "-a.com", "a-.com",
   `${label(64)}.com`, "10.0.0.1", "1.2.3.4.5", "a\0.com", "a\n.com",
+  // The URL standard reads a last label of 0x and hex digits as a number, so each of these is an IPv4 address.
+  "127.0.0.0x1", "0x7f.0x0.0x0.0x1", "10.0.0.0xa", "192.168.1.0x1", "169.254.169.0xfe", "a.0x", "a.0xg",
 ];
 
 describe("the full manifest", () => {
@@ -319,7 +322,8 @@ describe("the full manifest", () => {
     expect(isAllowedDomain("api.example.com")).toBe(true);
     expect(name253).toHaveLength(253);
     expect(isAllowedDomain(name253)).toBe(true);
-    for (const host of ["example.com", "a.b.c.example.co", "x-1.example.io", "0a.com", `${label(63)}.com`, "a.b2c"]) {
+    for (const host of ["example.com", "a.b.c.example.co", "x-1.example.io", "0a.com", `${label(63)}.com`, "a.b2c",
+      "0x1.example.com", "123.example.com", "163.com", "a.x0"]) {
       expect(isAllowedDomain(host), host).toBe(true);
     }
     expect(name254).toHaveLength(254);
@@ -328,6 +332,14 @@ describe("the full manifest", () => {
     for (const value of [undefined, null, 7, {}, ["a.com"], Symbol("a")]) {
       expect(isAllowedDomain(value as unknown as string), String(value)).toBe(false);
     }
+  });
+
+  it("a name isAllowedDomain accepts is never read by the URL parser as an IP address or another name", () => {
+    const part = fc.stringMatching(/^[ax0f9-]{1,4}$/);
+    fc.assert(fc.property(fc.array(part, { minLength: 2, maxLength: 4 }), (labels) => {
+      const host = labels.join(".");
+      if (isAllowedDomain(host)) expect(new URL(`https://${host}/`).hostname).toBe(host);
+    }), { numRuns: 20_000 });
   });
 
   it("a manifest declaring any of those is refused", () => {
