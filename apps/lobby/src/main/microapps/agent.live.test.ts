@@ -13,6 +13,7 @@ import { startPermissionEndpoint } from "../permissions/mcp-endpoint";
 import { createTaskService } from "../tasks/service";
 import { createMicroappTasks, type MicroappTaskEvent } from "./agent";
 import { loadAgentGate } from "./agent-gate";
+import type { FolderGrants } from "./folders";
 import type { Microapp } from "./manifest";
 
 const live = process.env.LOBBY_LIVE === "1";
@@ -42,6 +43,8 @@ describe.skipIf(!live)("a microapp's task, live", () => {
       const agent = createMicroappTasks({
         tasks, gate, registry: { list: () => apps, get: (id) => apps.find((m) => m.id === id) },
         workDir: (id) => join(config, "microapp-data", id, "work"),
+        // No folder is granted: the task gets its work folder only.
+        folders: { choose: async () => ({ ok: false, reason: "" }), chosen: () => [], forTask: () => [], forget: async () => {} } satisfies FolderGrants,
       });
       const tools: TaskEvent[] = [];
       tasks.onTaskEvent((_taskId, e) => {
