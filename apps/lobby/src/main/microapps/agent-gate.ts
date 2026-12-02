@@ -22,15 +22,18 @@ const FILE = "agent-starts.json";
 interface Entry { cap?: number; starts: number[] }
 
 // The record as read, or, when the file exists but could not be read, the ids it still names, which a
-// setCap rewrite restores at the range's minimum.
-type Read = { store: Map<string, Entry> } | { store: undefined; recoverable: Set<string> };
+// setCap rewrite restores at the range's minimum: undefined when it did not parse as an object and names none.
+type Read = { store: Map<string, Entry> } | { store: undefined; recoverable: Set<string> | undefined };
 
 export async function loadAgentGate(dir: string, deps: { allowed(id: string, mode: AgentMode): boolean;
-  windowMs: number; capRange: [min: number, max: number]; now(): number }): Promise<AgentGate> {
+  windowMs: number; capRange: [min: number, max: number]; now(): number;
+  knownIds?: () => string[] }): Promise<AgentGate> {
   const [min, max] = deps.capRange;
   const loaded = await read(dir, deps.capRange);
   let store = loaded.store;
   const recoverable = loaded.store ? new Set<string>() : loaded.recoverable;
+  // Microapps removed while the file is unreadable: the rewrite leaves them out, so a later import starts afresh.
+  const forgotten = new Set<string>();
   let queue: Promise<unknown> = Promise.resolve();
 
   const inWindow = (t: number, now: number) => now - t < deps.windowMs;
@@ -55,6 +58,17 @@ export async function loadAgentGate(dir: string, deps: { allowed(id: string, mod
     }
     await writePrivate(dir, FILE, `${JSON.stringify(Object.fromEntries(kept), null, 2)}\n`);
     return kept;
+  }
+
+  // A rewrite of a file that could not be read writes every other microapp at the minimum: those the file
+  // still names and those installed. With neither list it would drop someone's cap, so it is refused.
+  function rewriteIds(): Set<string> {
+    if (!recoverable && !deps.knownIds) {
+      throw new Error("The file of agent starts cannot be read and names no microapps, so it cannot be rewritten without losing a cap.");
+    }
+    const ids = new Set([...(recoverable ?? []), ...(deps.knownIds?.() ?? []).filter((k) => MICROAPP_ID.test(k))]);
+    for (const f of forgotten) ids.delete(f);
+    return ids;
   }
 
   function enqueue<T>(run: () => Promise<T>): Promise<T> {
@@ -100,12 +114,11 @@ export async function loadAgentGate(dir: string, deps: { allowed(id: string, mod
         if (!MICROAPP_ID.test(id)) throw new Error("That is not a microapp id.");
         if (cap !== null && (!Number.isInteger(cap) || cap < min || cap > max)) return { ok: false, code: "out-of-range" };
         const now = deps.now();
-        // A rewrite of a file that could not be read writes every other microapp it names at the minimum.
-        const next = store ? new Map(store) : new Map([...recoverable].map((r): [string, Entry] => [r, { cap: min, starts: [] }]));
+        const next = store ? new Map(store) : new Map([...rewriteIds()].map((r): [string, Entry] => [r, { cap: min, starts: [] }]));
         const starts = store?.get(id)?.starts ?? [];
         next.set(id, cap === null ? { starts } : { cap, starts });
         store = await save(next, now);
-        recoverable.clear();
+        forgotten.clear();
         return { ok: true };
       });
     },
@@ -114,7 +127,7 @@ export async function loadAgentGate(dir: string, deps: { allowed(id: string, mod
         if (!MICROAPP_ID.test(id)) return;
         if (!store) {
           // Only setCap rewrites a damaged file; a removed microapp is just left out of that rewrite.
-          recoverable.delete(id);
+          forgotten.add(id);
           return;
         }
         const next = new Map(store);
@@ -126,7 +139,7 @@ export async function loadAgentGate(dir: string, deps: { allowed(id: string, mod
 }
 
 async function read(dir: string, [min, max]: [number, number]): Promise<Read> {
-  const unreadable = (ids: string[] = []): Read => ({ store: undefined, recoverable: new Set(ids) });
+  const unreadable = (ids?: string[]): Read => ({ store: undefined, recoverable: ids && new Set(ids) });
   let text: string;
   try {
     text = await readFile(join(dir, FILE), "utf8");

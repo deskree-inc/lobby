@@ -21,8 +21,8 @@ afterEach(async () => {
 
 const file = () => join(dir, "agent-starts.json");
 const readJson = async (): Promise<unknown> => JSON.parse(await readFile(file(), "utf8"));
-const gate = (allowed: (id: string, mode: AgentMode) => boolean = () => true) =>
-  loadAgentGate(dir, { allowed, windowMs: HOUR, capRange: [1, 100], now: () => clock });
+const gate = (allowed: (id: string, mode: AgentMode) => boolean = () => true, knownIds?: () => string[]) =>
+  loadAgentGate(dir, { allowed, windowMs: HOUR, capRange: [1, 100], now: () => clock, knownIds });
 
 async function expectPrivateFileAlone(): Promise<void> {
   expect((await stat(file())).mode & 0o777).toBe(0o600);
@@ -247,17 +247,67 @@ describe("agent gate", () => {
     }
     expect(allowed).not.toHaveBeenCalled();
 
-    await writeFile(file(), "{ not json");
-    const notJson = await gate();
-    expect(await notJson.admit("todo", "acting")).toEqual({ ok: false, code: "unreadable" });
-    expect(await notJson.setCap("notes", 5)).toEqual({ ok: true });
-    expect(await readJson()).toEqual({ notes: { cap: 5, starts: [] } });
-    expect(await notJson.admit("todo", "acting")).toEqual({ ok: true });
-
     await rm(file());
     await mkdir(file());
     const notAFile = await gate();
     expect(await notAFile.admit("notes", "acting")).toEqual({ ok: false, code: "unreadable" });
+  });
+
+  it("an unreadable file that is not JSON is rewritten with every known id at the minimum", async () => {
+    await writeFile(file(), "{ not json");
+    const knownIds = vi.fn(() => ["notes", "todo", "timer", "clock", "Bad_Id"]);
+    const g = await gate(() => true, knownIds);
+    for (const id of ["notes", "todo", "never-seen"]) {
+      expect(g.check(id, "acting")).toEqual({ ok: false, code: "unreadable" });
+      expect(await g.admit(id, "read-only")).toEqual({ ok: false, code: "unreadable" });
+      expect(g.capOf(id)).toBe(1);
+    }
+    await g.forget("clock");
+
+    expect(await g.setCap("notes", 5)).toEqual({ ok: true });
+    expect(knownIds).toHaveBeenCalled();
+    expect(await readJson()).toEqual({
+      "notes": { cap: 5, starts: [] },
+      "todo": { cap: 1, starts: [] },
+      "timer": { cap: 1, starts: [] },
+    });
+    await expectPrivateFileAlone();
+    expect(g.capOf("todo")).toBe(1);
+    expect(g.capOf("clock")).toBeUndefined();
+    expect(await g.admit("todo", "acting")).toEqual({ ok: true });
+    expect(await g.admit("todo", "acting")).toEqual({ ok: false, code: "cap-reached" });
+    expect(await g.admit("never-seen", "acting")).toEqual({ ok: true });
+
+    // null as the caller's choice leaves it out, and every other known id still gets the minimum.
+    await writeFile(file(), "[]");
+    const again = await gate(() => true, knownIds);
+    expect(await again.setCap("notes", null)).toEqual({ ok: true });
+    expect(await readJson()).toEqual({
+      "todo": { cap: 1, starts: [] },
+      "timer": { cap: 1, starts: [] },
+      "clock": { cap: 1, starts: [] },
+    });
+  });
+
+  it("without knownIds an unreadable file that is not JSON stays refused", async () => {
+    for (const text of ["{ not json", "[]", "null"]) {
+      await writeFile(file(), text);
+      const g = await gate();
+      await expect(g.setCap("notes", 5), text).rejects.toThrow(Error);
+      await expect(g.setCap("notes", null), text).rejects.toThrow(Error);
+      expect(await g.setCap("notes", 0), text).toEqual({ ok: false, code: "out-of-range" });
+      expect(await readFile(file(), "utf8")).toBe(text);
+      expect(g.check("notes", "acting"), text).toEqual({ ok: false, code: "unreadable" });
+      expect(await g.admit("notes", "acting"), text).toEqual({ ok: false, code: "unreadable" });
+      expect(g.capOf("notes")).toBe(1);
+      expect(await readdir(dir)).toEqual(["agent-starts.json"]);
+    }
+
+    // A damaged file that still names its microapps is rewritten without the list.
+    await writeFile(file(), JSON.stringify({ notes: { cap: "5", starts: [] }, todo: { cap: 7, starts: [] } }));
+    const named = await gate();
+    expect(await named.setCap("notes", 5)).toEqual({ ok: true });
+    expect(await readJson()).toEqual({ notes: { cap: 5, starts: [] }, todo: { cap: 1, starts: [] } });
   });
 
   it("forget removes the microapp's entry", async () => {
