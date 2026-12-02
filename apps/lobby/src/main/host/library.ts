@@ -2,17 +2,12 @@
 // permission is checked on every call and every push.
 import { clipboard, type WebFrameMain } from "electron";
 import { LOBBY_COPY_RESUME, LOBBY_OPEN_SETTINGS, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_READ } from "../../shared/ipc";
-import type { HarnessId, HookState, SessionRecord } from "../../shared/types";
+import type { SessionsFeed } from "../../shared/library";
+import type { SessionRecord } from "../../shared/types";
 import type { Grants } from "../microapps/grants";
 import type { SessionsService, SessionsState } from "../sessions";
 import { handleFor, type CallerCheck } from "./callers";
 import type { FrameIdentity } from "./frames";
-
-export interface SessionsFeed {
-  granted: boolean;                                        // false: the lists are empty
-  records: SessionRecord[];
-  harnesses: { id: HarnessId; state: HookState }[];
-}
 
 // The resume command's one argument is a plain id, so pasting it into a terminal runs nothing else.
 const PLAIN_ID = /^[A-Za-z0-9_-]{1,64}$/;
