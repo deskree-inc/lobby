@@ -235,6 +235,7 @@ describe("grants", () => {
     ]);
     expect(await readJson()).toEqual({
       "both": {},
+      "builds-at-import": {},
       "full-manifest": { "sessions": true, "agent-read": true, "camera": true, "domain:api.example.com": true, "uses:other-app": true, "folder:0": false },
       "intruder": {}, "keeps-state": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: true }, "state-probe": {}, "widget-only": {},
     });
