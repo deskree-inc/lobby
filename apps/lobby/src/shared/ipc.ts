@@ -25,3 +25,12 @@ export const LOBBY_SESSIONS_READ = "lobby:sessions-read" as const;
 export const LOBBY_SESSIONS_CHANGED = "lobby:sessions-changed" as const;
 export const LOBBY_COPY_RESUME = "lobby:copy-resume" as const;
 export const LOBBY_OPEN_SETTINGS = "lobby:open-settings" as const;
+
+// The settings view's calls (widget board plan Task 28b), registered for the settings caller only. The
+// harness and config channels above are its too.
+export const HARNESS_PLAN = "harness:plan" as const;
+export const HARNESS_STATUS_CHANGED = "harness:status-changed" as const;
+export const CONFIG_OPENED_DAYS = "config:opened-days" as const;
+export const SETTINGS_MICROAPPS = "settings:microapps" as const;
+export const SETTINGS_SET_PERMISSION = "settings:set-permission" as const;
+export const SETTINGS_CLOSE = "settings:close" as const;
