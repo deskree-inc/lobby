@@ -5,23 +5,35 @@ import { app, BrowserWindow, protocol, webContents, webFrameMain, type WebFrameM
 import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_USAGE } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
 import { createCommands, type Commands, type Surfaces } from "./commands";
+import { claudeCodeConnector } from "./connectors/claude-code";
 import { callerCheck, handleFor } from "./host/callers";
 import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host/frames";
 import { startLibrary } from "./host/library";
 import { handler, registerScheme, SCHEME } from "./host/scheme";
 import { createSurfaces, SURFACE_HEADER_HEIGHT, type SurfaceHost } from "./host/surfaces";
 import { processIds, usageByMicroapp } from "./host/usage";
+import { cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
+import { loadAgentGate } from "./microapps/agent-gate";
 import { loadGrants } from "./microapps/grants";
 import { folderRegistry, siteOf, type MicroappRegistry } from "./microapps/registry";
 import { stateStore } from "./microapps/state";
 import { recordOpen } from "./opens";
+import { PermissionBroker } from "./permissions/broker";
+import { startPermissionEndpoint } from "./permissions/mcp-endpoint";
 import { startSessions } from "./sessions";
 import { createSettingsView, type SettingsHost } from "./settings/view";
+import { createTaskService } from "./tasks/service";
 
 const BOARD_URL = "lobby-app://board/";
 
 // Each microapp's saved state is at most 5 MB (decision 27).
 const STATE_MAX_BYTES = 5 * 1024 * 1024;
+
+// A microapp's agent starts are counted over an hour, and a cap the person sets is 1 to 100 (decision 2).
+const AGENT_WINDOW_MS = 60 * 60 * 1000;
+const AGENT_CAP_RANGE: [number, number] = [1, 100];
+// At quit, how long the running tasks may take to end before Lobby quits without waiting for them.
+const QUIT_WAIT_MS = 5_000;
 
 // Tests and measurements keep the profile in a temp folder of their own.
 if (process.env.LOBBY_USER_DATA) {
@@ -193,7 +205,18 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
 async function start(): Promise<void> {
   const userData = app.getPath("userData");
   const sessions = await startSessions({ dir: userData, claudeSettingsPath: claudeSettingsPath(), env: process.env, now: Date.now });
-  app.on("will-quit", () => void sessions.close());
+  // Set once the task service exists; it closes first, so no task's row is in the snapshot sessions.close saves.
+  let closeTasks: () => Promise<unknown> = async () => undefined;
+  let quitting = false;
+  app.on("will-quit", (event) => {
+    if (quitting) return;
+    quitting = true;
+    event.preventDefault();
+    const waited = new Promise((resolve) => setTimeout(resolve, QUIT_WAIT_MS));
+    void Promise.race([closeTasks().catch(() => undefined), waited])
+      .then(() => sessions.close().catch(() => undefined))
+      .finally(() => app.quit());
+  });
 
   // Resolved, so each microapp's folder, joined onto it by the registry, sits directly inside it.
   const shippedDir = resolve(microappsDir());
@@ -211,6 +234,21 @@ async function start(): Promise<void> {
   await mkdir(stateDir, { recursive: true, mode: 0o700 });
   await chmod(stateDir, 0o700);
   const state = stateStore(stateDir, { maxBytes: STATE_MAX_BYTES });
+
+  // The agent tasks a microapp starts (Task 53): on Claude Code only, each in the microapp's own work folder and
+  // under its switch. Their asks wait in the broker; nothing here answers one.
+  const broker = new PermissionBroker();
+  const endpoint = await startPermissionEndpoint(broker);
+  const tasks = createTaskService({
+    connectors: [claudeCodeConnector({ endpoint, model: () => sessions.taskModel() })], broker, store: sessions.store, now: Date.now,
+  });
+  closeTasks = () => tasks.close().finally(() => endpoint.close());
+  const gate = await loadAgentGate(userData, {
+    allowed: (id, mode) => grants.has(id, mode === "acting" ? "agent-act" : "agent-read"),
+    windowMs: AGENT_WINDOW_MS, capRange: AGENT_CAP_RANGE, now: Date.now, knownIds: () => registry.list().map((m) => m.id),
+  });
+  const agent = createMicroappTasks({ tasks, gate, registry, workDir: (id) => join(userData, "microapp-data", id, "work") });
+  cancelOnSwitchOff(grants, agent);
 
   const identity = createFrameIdentity(registry);
   const check = callerCheck({
@@ -248,6 +286,7 @@ async function start(): Promise<void> {
     widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames()],
     openSettings: () => settings?.open(),
     state,
+    agent,
   });
 
   protocol.handle(SCHEME, handler({ registry, pagesDir: join(__dirname, "../renderer"), designDir: designDir() }));
