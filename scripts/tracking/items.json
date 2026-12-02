@@ -2466,7 +2466,7 @@
         "The plan turns this stage's Designed rows in the threat model into planned tests, and has a security review step of its own",
         "Its tasks are added to `scripts/tracking/items.json` and synced to this milestone"
       ],
-      "note": "Planned in docs/superpowers/plans/2026-12-02-stage-4-shared-sessions.md and reviewed by the product owner on 2026-12-02, who answered all of its questions; six answers differ from the planner's suggestions and the plan records each. Written ahead of experiment 5 at their request, and direct connections are built without waiting for it."
+      "note": "Planned in docs/superpowers/plans/2026-12-02-stage-4-shared-sessions.md and reviewed by the product owner on 2026-12-02, who answered all of its questions; nine answers differ from the planner's suggestions and the plan records each. Written ahead of experiment 5 at their request, and direct connections are built without waiting for it."
     },
     {
       "id": "P5",

@@ -1,6 +1,6 @@
 # Stage 4, Shared Sessions and the Relay: Implementation Plan
 
-> **Reviewed by the product owner on 2026-12-02.** They asked for this plan ahead of experiment 5 (direct connections), which is still owed, and answered every question the draft asked; the answers are below under "Decisions". Six of them differ from what the planner suggested, and the tasks were changed to match. Direct connections are built without waiting for the experiment (decision 15).
+> **Reviewed by the product owner on 2026-12-02.** They asked for this plan ahead of experiment 5 (direct connections), which is still owed, and answered every question the draft asked; the answers are below under "Decisions". Nine of them differ from what the planner suggested, and the tasks were changed to match. Direct connections are built without waiting for the experiment (decision 15).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
