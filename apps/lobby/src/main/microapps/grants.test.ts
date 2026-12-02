@@ -38,7 +38,7 @@ describe("grants", () => {
     expect(grants.has("page-only", "sessions")).toBe(true);
     expect(grants.has("widget-only", "sessions")).toBe(false);
     expect(grants.has("escapes", "sessions")).toBe(false);
-    expect(await readJson()).toEqual({ "agent-probe": {}, "both": { sessions: true }, "builds-at-import": {}, "glance": {}, "command-probe": {}, "full-manifest": { sessions: true }, "intruder": {}, "keeps-state": {}, "media-probe": {}, "net-probe": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: true }, "state-probe": {}, "tool-probe": {}, "tool-user": {}, "widget-only": {} });
+    expect(await readJson()).toEqual({ "agent-probe": {}, "both": { sessions: true }, "builds-at-import": {}, "glance": {}, "command-probe": {}, "full-manifest": { sessions: true }, "intruder": {}, "keeps-state": {}, "media-probe": {}, "net-probe": {}, "page-only": { sessions: true }, "session-probe": {}, "sessions-probe": { sessions: true }, "state-probe": {}, "tool-probe": {}, "tool-user": {}, "widget-only": {} });
     expect((await stat(file())).mode & 0o777).toBe(0o600);
   });
 
@@ -51,7 +51,7 @@ describe("grants", () => {
     const again = await loadGrants(dir, registry);
     expect(again.has("both", "sessions")).toBe(false);
     expect(again.has("page-only", "sessions")).toBe(true);
-    expect(await readFile(file(), "utf8")).toBe(`${JSON.stringify({ "agent-probe": {}, "both": { sessions: false }, "builds-at-import": {}, "glance": {}, "command-probe": {}, "full-manifest": { sessions: true }, "intruder": {}, "keeps-state": {}, "media-probe": {}, "net-probe": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: true }, "state-probe": {}, "tool-probe": {}, "tool-user": {}, "widget-only": {} }, null, 2)}\n`);
+    expect(await readFile(file(), "utf8")).toBe(`${JSON.stringify({ "agent-probe": {}, "both": { sessions: false }, "builds-at-import": {}, "glance": {}, "command-probe": {}, "full-manifest": { sessions: true }, "intruder": {}, "keeps-state": {}, "media-probe": {}, "net-probe": {}, "page-only": { sessions: true }, "session-probe": {}, "sessions-probe": { sessions: true }, "state-probe": {}, "tool-probe": {}, "tool-user": {}, "widget-only": {} }, null, 2)}\n`);
   });
 
   it("a permission the manifest does not declare is not held although grants.json says true", async () => {
@@ -71,7 +71,7 @@ describe("grants", () => {
     await grants.set("both", "sessions", true);
     expect(grants.has("both", "sessions")).toBe(true);
     expect(grants.has("page-only", "sessions")).toBe(false);
-    expect(await readJson()).toEqual({ "agent-probe": {}, "both": { sessions: true }, "builds-at-import": {}, "glance": {}, "command-probe": {}, "full-manifest": { sessions: false }, "intruder": {}, "keeps-state": {}, "media-probe": {}, "net-probe": {}, "page-only": { sessions: false }, "sessions-probe": { sessions: false }, "state-probe": {}, "tool-probe": {}, "tool-user": {}, "widget-only": {} });
+    expect(await readJson()).toEqual({ "agent-probe": {}, "both": { sessions: true }, "builds-at-import": {}, "glance": {}, "command-probe": {}, "full-manifest": { sessions: false }, "intruder": {}, "keeps-state": {}, "media-probe": {}, "net-probe": {}, "page-only": { sessions: false }, "session-probe": {}, "sessions-probe": { sessions: false }, "state-probe": {}, "tool-probe": {}, "tool-user": {}, "widget-only": {} });
 
     const again = await loadGrants(dir, registry);
     expect(again.has("both", "sessions")).toBe(true);
@@ -108,7 +108,7 @@ describe("grants", () => {
       for (const m of registry.list()) expect(grants.has(m.id, "sessions"), text).toBe(false);
       expect(await readFile(file(), "utf8"), text).toBe(text);
       await grants.set("page-only", "sessions", true);
-      expect(await readJson(), text).toEqual({ "agent-probe": {}, "both": { sessions: false }, "builds-at-import": {}, "glance": {}, "command-probe": {}, "full-manifest": { sessions: false }, "intruder": {}, "keeps-state": {}, "media-probe": {}, "net-probe": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: false }, "state-probe": {}, "tool-probe": {}, "tool-user": {}, "widget-only": {} });
+      expect(await readJson(), text).toEqual({ "agent-probe": {}, "both": { sessions: false }, "builds-at-import": {}, "glance": {}, "command-probe": {}, "full-manifest": { sessions: false }, "intruder": {}, "keeps-state": {}, "media-probe": {}, "net-probe": {}, "page-only": { sessions: true }, "session-probe": {}, "sessions-probe": { sessions: false }, "state-probe": {}, "tool-probe": {}, "tool-user": {}, "widget-only": {} });
       const again = await loadGrants(dir, registry);
       expect(again.has("both", "sessions"), text).toBe(false);
       expect(again.has("page-only", "sessions"), text).toBe(true);
@@ -230,7 +230,7 @@ describe("grants", () => {
     expect(asked).toContain("full-manifest");
     expect(grants.has("both", "sessions")).toBe(false);
     expect(grants.keys("full-manifest")).toEqual([
-      { key: "sessions", on: true }, { key: "agent-read", on: true }, { key: "camera", on: true },
+      { key: "sessions", on: true }, { key: "agent-read", on: true }, { key: "camera", on: true }, { key: "shared-sessions", on: false },
       { key: "domain:api.example.com", on: true }, { key: "uses:other-app", on: true }, { key: "folder:0", on: false },
     ]);
     expect(await readJson()).toEqual({
@@ -239,8 +239,8 @@ describe("grants", () => {
       "builds-at-import": {},
       "glance": {},
       "command-probe": { "commands": false },
-      "full-manifest": { "sessions": true, "agent-read": true, "camera": true, "domain:api.example.com": true, "uses:other-app": true, "folder:0": false },
-      "intruder": {}, "keeps-state": {}, "media-probe": { "camera": true, "microphone": true, "domain:granted.example.com": true }, "net-probe": { "domain:granted.example.com": true, "domain:off.example.com": true }, "page-only": { sessions: true }, "sessions-probe": { sessions: true }, "state-probe": {}, "tool-probe": {}, "tool-user": { "uses:tool-probe": true }, "widget-only": {},
+      "full-manifest": { "sessions": true, "agent-read": true, "camera": true, "shared-sessions": false, "domain:api.example.com": true, "uses:other-app": true, "folder:0": false },
+      "intruder": {}, "keeps-state": {}, "media-probe": { "camera": true, "microphone": true, "domain:granted.example.com": true }, "net-probe": { "domain:granted.example.com": true, "domain:off.example.com": true }, "page-only": { sessions: true }, "session-probe": { "shared-sessions": false }, "sessions-probe": { sessions: true }, "state-probe": {}, "tool-probe": {}, "tool-user": { "uses:tool-probe": true }, "widget-only": {},
     });
     expect((await stat(file())).mode & 0o777).toBe(0o600);
   });
@@ -258,6 +258,23 @@ describe("grants", () => {
     });
   });
 
+  it("a microapp declaring shared-sessions does not hold it at first sight, shipped or imported", async () => {
+    const asks = { id: "asks", permissions: ["sessions", "camera"], network: ["api.example.com"], sharedSessions: true };
+    const shipped = await loadGrants(dir, memoryRegistry([asks]), { firstSightGrant: () => true });
+    expect(shipped.has("asks", "shared-sessions")).toBe(false);
+    for (const key of ["sessions", "camera", "domain:api.example.com"] as const) expect(shipped.has("asks", key), key).toBe(true);
+    expect(await readJson()).toEqual({
+      asks: { "sessions": true, "camera": true, "shared-sessions": false, "domain:api.example.com": true },
+    });
+
+    await rm(file());
+    const imported = await loadGrants(dir, memoryRegistry([asks]), { firstSightGrant: () => false });
+    expect(imported.has("asks", "shared-sessions")).toBe(false);
+    expect(await readJson()).toEqual({
+      asks: { "sessions": false, "camera": false, "shared-sessions": false, "domain:api.example.com": false },
+    });
+  });
+
   it("a microapp whose firstSightGrant is false holds nothing, and its grants.json entry is written as all off", async () => {
     const grants = await loadGrants(dir, registry, { firstSightGrant: () => false });
     const content = await readJson() as Record<string, Record<string, unknown>>;
@@ -267,7 +284,7 @@ describe("grants", () => {
       expect(grants.keys(m.id), m.id).toEqual(keys.map((key) => ({ key, on: false })));
       expect(content[m.id], m.id).toEqual(Object.fromEntries(keys.map((key) => [key, false])));
     }
-    expect(content["full-manifest"]).toEqual({ "sessions": false, "agent-read": false, "camera": false, "domain:api.example.com": false, "uses:other-app": false, "folder:0": false });
+    expect(content["full-manifest"]).toEqual({ "sessions": false, "agent-read": false, "camera": false, "shared-sessions": false, "domain:api.example.com": false, "uses:other-app": false, "folder:0": false });
     expect(content["widget-only"]).toEqual({});
 
     // Seen once, it is never given first sight again, whatever the next start would answer.
@@ -285,16 +302,16 @@ describe("grants", () => {
 
     await expect(grants.approve("full-manifest", ["sessions", "domain:api.example.com", "folder:0"])).resolves.toBeUndefined();
     expect(grants.keys("full-manifest")).toEqual([
-      { key: "sessions", on: true }, { key: "agent-read", on: false }, { key: "camera", on: false },
+      { key: "sessions", on: true }, { key: "agent-read", on: false }, { key: "camera", on: false }, { key: "shared-sessions", on: false },
       { key: "domain:api.example.com", on: true }, { key: "uses:other-app", on: false }, { key: "folder:0", on: true },
     ]);
     expect(seen).toEqual([
-      ["full-manifest", "sessions", true], ["full-manifest", "agent-read", false], ["full-manifest", "camera", false],
+      ["full-manifest", "sessions", true], ["full-manifest", "agent-read", false], ["full-manifest", "camera", false], ["full-manifest", "shared-sessions", false],
       ["full-manifest", "domain:api.example.com", true], ["full-manifest", "uses:other-app", false], ["full-manifest", "folder:0", true],
     ]);
     const content = await readJson() as Record<string, unknown>;
     expect(content["full-manifest"]).toEqual({
-      "microphone": true, "unknown": 1, "sessions": true, "agent-read": false, "camera": false,
+      "microphone": true, "unknown": 1, "sessions": true, "agent-read": false, "camera": false, "shared-sessions": false,
       "domain:api.example.com": true, "uses:other-app": false, "folder:0": true,
     });
     expect(content.gone).toEqual({ sessions: true });
