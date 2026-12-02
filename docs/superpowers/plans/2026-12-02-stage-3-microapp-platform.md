@@ -1127,6 +1127,13 @@ export function createDrafts(deps: { dir: string; tasks: TaskService; importer: 
 
 ### Task 63: Settings channels for microapps, importing, drafts and the `lobby` command
 
+**From the review of Task 62 (2026-12-02).** Where this task starts or stages drafts:
+- the drafting turn runs inside Lobby's own data folder (`drafts/<n>`), so whatever shows the person a draft's asks should show that working folder;
+- when the service is created, an existing `drafts/` folder is set to mode 0700;
+- `newFolder`'s errors reach the person as Lobby's own words, not Node's;
+- a draft number is never reused after a discard while Lobby runs;
+- the session is checked closed after a normal end, as a test.
+
 No page: the channels, the settings preload and their caller checks, over the services of Tasks 56, 62 and 75.
 
 **Files:**
@@ -1345,6 +1352,13 @@ export function loadFolderGrants(dir: string, deps: { registry: MicroappRegistry
 - [ ] **Step 4:** Commit with message `feat: granted folders in a microapp's agent task`.
 
 ### Task 74: The draft tool on the Lobby connector
+
+**From the review of Task 62 (2026-12-02).** Where this task starts or stages drafts:
+- the drafting turn runs inside Lobby's own data folder (`drafts/<n>`), so whatever shows the person a draft's asks should show that working folder;
+- when the service is created, an existing `drafts/` folder is set to mode 0700;
+- `newFolder`'s errors reach the person as Lobby's own words, not Node's;
+- a draft number is never reused after a discard while Lobby runs;
+- the session is checked closed after a normal end, as a test.
 
 The second way of decision 17: the person's own agent asks Lobby for a draft folder.
 
