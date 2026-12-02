@@ -12,7 +12,7 @@ import { createMicroappTasks, type MicroappTaskEvent } from "./agent";
 import { loadAgentGate } from "./agent-gate";
 import { loadFolderGrants } from "./folders";
 import { loadGrants } from "./grants";
-import { createImporter, type Staged } from "./importer";
+import { createImporter, type Importer, type Staged } from "./importer";
 import { loadInstalled, type Source } from "./installed";
 import { parseManifest, permissionsOf, type PermissionKey } from "./manifest";
 import { stateStore } from "./state";
@@ -102,9 +102,12 @@ async function world(opts: { importLimits?: { maxFiles: number; maxBytes: number
     windowMs: 60 * 60 * 1000, capRange: [1, 100], now: Date.now, knownIds: () => installed.list().map((m) => m.id),
   });
   const surfaces = fakeSurfaces();
-  const commands = createCommands({ registry: installed, dir: userData, layout: { widgets: [] }, surfaces });
+  // Told of a removal by the importer made below, as Task 56 wires it.
+  let importer: Importer | undefined;
+  const commands = createCommands({ registry: installed, dir: userData, layout: { widgets: [] }, surfaces,
+    removing: (id) => importer?.removing(id) === true });
   const folders = await loadFolderGrants(userData, { registry: installed, grants });
-  const importer = createImporter({ installed, grants, state, gate, commands, stagingDir, importLimits: opts.importLimits ?? LIMITS,
+  importer = createImporter({ installed, grants, state, gate, commands, stagingDir, importLimits: opts.importLimits ?? LIMITS,
     ...(opts.fetchGit ? { fetchGit: opts.fetchGit } : {}) });
   return { installed, grants, state, gate, surfaces, commands, folders, importer };
 }
@@ -324,7 +327,8 @@ describe("importer", () => {
     w.importer.onRemove((id) => w.folders.forget(id));
 
     expect(await w.importer.remove("gone")).toEqual({ ok: true });
-    expect(heard).toEqual(["first:gone", "second:gone"]);
+    // Once before the files go and once after the record is gone.
+    expect(heard).toEqual(["first:gone", "second:gone", "first:gone", "second:gone"]);
     expect(await entries(importedDir)).toEqual([]);
     expect(w.installed.sourceOf("gone")).toBeUndefined();
     expect(Object.keys(await grantsFile())).not.toContain("gone");
@@ -436,9 +440,58 @@ describe("importer", () => {
     expect(w.installed.sourceOf("tasked")).toBeUndefined();
   });
 
+  it("a task started while a microapp is being removed is refused or cancelled", async () => {
+    const w = await world();
+    await imported(w, await app(join(sources, "racing"), { id: "racing", permissions: ["agent-read"], widget: { file: "page.html", sizes: ["small"] } }),
+      ["agent-read"]);
+    const workDir = (id: string) => join(userData, "microapp-data", id, "work");
+    // Told of the removal, as Task 56 wires it.
+    const told = new FakeTasks();
+    const agent = createMicroappTasks({ tasks: told, gate: w.gate, registry: w.installed, workDir, folders: w.folders,
+      removing: (id) => w.importer.removing(id) });
+    // Not told of it, as index.ts makes the task service today.
+    const untold = new FakeTasks();
+    untold.onCancel = () => ({ installed: w.installed.sourceOf("racing") !== undefined });
+    const other = createMicroappTasks({ tasks: untold, gate: w.gate, registry: w.installed, workDir, folders: w.folders });
+
+    const during: unknown[] = [];
+    let slipped: string | undefined;
+    let pass = 0;
+    w.importer.onRemove(async (id) => {
+      pass += 1;
+      await agent.cancelAll(id);
+      await other.cancelAll(id);
+      if (pass > 1) return;
+      // Everything below lands after the first cancel, while the microapp is still installed.
+      during.push(w.importer.removing(id));
+      during.push(await agent.start(id, { prompt: "made-up prompt" }, () => undefined));
+      during.push(await w.commands.run("open_microapp", { id }));
+      during.push(await w.commands.run("add_widget", { id }));
+      const started = await other.start(id, { prompt: "made-up prompt" }, () => undefined);
+      if (started.ok) slipped = started.taskId;
+    });
+
+    expect(await w.importer.remove("racing")).toEqual({ ok: true });
+    expect(during).toEqual([
+      true,
+      { ok: false, reason: "This microapp is being removed." },
+      { ok: false, reason: "That microapp is being removed." },
+      { ok: false, reason: "That microapp is being removed." },
+    ]);
+    expect(told.prompted).toBe(0);
+    // The start path that was not told began a task; the second pass, after the record was gone, cancelled it.
+    expect(slipped).toBeDefined();
+    expect(untold.cancelled).toEqual([{ taskId: slipped, installed: false }]);
+    expect(pass).toBe(2);
+    expect(w.importer.removing("racing")).toBe(false);
+    expect(w.surfaces.opened.has("racing")).toBe(false);
+    expect(await w.commands.run("read_board", {})).toEqual({ ok: true, value: { widgets: [] } });
+  });
+
   it("a name that is Lobby or starts with it is refused", async () => {
     const w = await world();
-    for (const [i, name] of ["Lobby", "lobby settings", "  LOBBY", "Ｌｏｂｂｙ", "Lobbyist"].entries()) {
+    for (const [i, name] of ["Lobby", "lobby settings", "  LOBBY", "\uFF2C\uFF4F\uFF42\uFF42\uFF59", "Lobbyist", "\u2800Lobby", "- Lobby",
+      "(Lobby)", "\u{1F4D3} Lobby"].entries()) {
       const staged = await w.importer.stageFolder(await app(join(sources, `lobby-${i}`), { id: `lobby-${i}`, name }));
       expect(staged.refusal, name).toBe(NAME_LOBBY);
       expect(staged.name).toBe("");
@@ -452,7 +505,9 @@ describe("importer", () => {
 
   it("a name with a control character is refused", async () => {
     const w = await world();
-    for (const [i, name] of ["Bell\u0007", "Notes‮txt.exe", "Tab\tName", "Zero​Width"].entries()) {
+    // Each ignored when shown, so each could hide before or inside a name that reads as Lobby.
+    const hidden = ["\u034F", "\uFE0F", "\u3164", "\u115F", "\uFFA0", "\u180B"].flatMap((c) => [`${c}Lobby`, `L${c}obby`]);
+    for (const [i, name] of ["Bell\u0007", "Notes\u202Etxt.exe", "Tab\tName", "Zero\u200BWidth", ...hidden].entries()) {
       const staged = await w.importer.stageFolder(await app(join(sources, `control-${i}`), { id: `control-${i}`, name }));
       expect(staged.refusal, JSON.stringify(name)).toBe(NAME_CONTROL);
       expect(staged.name).toBe("");
@@ -462,7 +517,7 @@ describe("importer", () => {
 
   it("a name with a line break is refused", async () => {
     const w = await world();
-    for (const [i, name] of ["Two\nLines", "Two\r\nLines", "Two Lines", "Two Lines"].entries()) {
+    for (const [i, name] of ["Two\nLines", "Two\r\nLines", "Two\u2028Lines", "Two\u2029Lines"].entries()) {
       const staged = await w.importer.stageFolder(await app(join(sources, `break-${i}`), { id: `break-${i}`, name }));
       expect(staged.refusal, JSON.stringify(name)).toBe(NAME_CONTROL);
     }
@@ -661,7 +716,7 @@ describe("importer", () => {
     const stop = w.importer.onRemove(async (id) => { heard.push(`unregistered:${id}`); });
     stop();
     expect(await w.importer.remove("fails")).toEqual({ ok: false, reason: NOT_FORGOTTEN });
-    expect(heard).toEqual(["fails"]);
+    expect(heard).toEqual(["fails", "fails"]);
     expect(w.installed.sourceOf("fails")).toBeUndefined();
     expect(Object.keys(await grantsFile())).not.toContain("fails");
   });
@@ -762,6 +817,7 @@ describe("importer", () => {
 class FakeTasks implements TaskService {
   readonly broker = new PermissionBroker();
   cancelled: Record<string, unknown>[] = [];
+  prompted = 0;
   onCancel: () => Record<string, unknown> = () => ({});
   private readonly listeners = new Set<(taskId: string, e: TaskEvent) => void>();
   private readonly running = new Set<string>();
@@ -774,6 +830,7 @@ class FakeTasks implements TaskService {
     return `session-${++this.n}`;
   }
   async prompt() {
+    this.prompted += 1;
     const taskId = `task-${++this.n}`;
     this.running.add(taskId);
     return taskId;

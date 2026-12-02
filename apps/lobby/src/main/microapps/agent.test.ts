@@ -328,6 +328,31 @@ describe("agent tasks a microapp starts", () => {
     expect(tasks.closed).toEqual(["session-1"]);
   });
 
+  it("a microapp being removed starts nothing, and a start on its way when the removal began is not prompted", async () => {
+    const removing = new Set<string>();
+    agent = createMicroappTasks({ tasks, gate, registry, workDir, folders: noFolders, removing: (id) => removing.has(id) });
+    removing.add("probe");
+    expect(await agent.start("probe", { prompt: PROMPT }, heard().onEvent)).toEqual({ ok: false, reason: "This microapp is being removed." });
+    expect(tasks.opened).toEqual([]);
+    expect(gate.startsInWindow("probe")).toBe(0);
+    removing.delete("probe");
+
+    let open!: () => void;
+    tasks.holdOpen = new Promise((r) => {
+      open = r;
+    });
+    const result = agent.start("probe", { prompt: PROMPT }, heard().onEvent);
+    await until(() => tasks.opened.length === 1);
+    removing.add("probe");
+    open();
+    expect(await result).toEqual({ ok: false, reason: "The agent task could not start." });
+    expect(tasks.prompted).toEqual([]);
+    expect(tasks.closed).toEqual(["session-1"]);
+    // Another microapp is not held up.
+    tasks.holdOpen = undefined;
+    await started("other", { prompt: PROMPT });
+  });
+
   it("events sent to the microapp hold no permission ask", async () => {
     grants.set("probe", "agent-act", true);
     const { events, onEvent } = heard();

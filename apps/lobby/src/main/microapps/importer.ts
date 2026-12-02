@@ -31,6 +31,7 @@ export interface Importer {
   remove(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
   discardAll(): Promise<void>;                                   // at quit and at start
   onRemove(cb: (id: string) => Promise<void>): () => void;       // Tasks 54 and 72 forget their own records here
+  removing(id: string): boolean;                                 // while remove(id) runs: every start path refuses new work for it
 }
 
 // Every sentence is fixed words: none holds a path, a link's target or a Node error.
@@ -54,8 +55,9 @@ const NOT_IMPORTED = "There is no imported microapp with that id.";
 const NOT_REMOVED = "The microapp could not be removed.";
 const NOT_FORGOTTEN = "The microapp is removed, but Lobby could not forget everything it kept for it.";
 
-// The "no control, format or line-break character" rule of check.ts's shown paths.
-const SHOWN_NAME = /^[^\p{C}\p{Zl}\p{Zp}]+$/u;
+// The "no control, format or line-break character" rule of check.ts's shown paths, and no character that is
+// ignored when shown (a variation selector, a Hangul filler), which could hide inside a name that reads as Lobby.
+const SHOWN_NAME = /^[^\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]+$/u;
 const MAX_NAME = 60;
 const IMPORTED_KINDS: readonly string[] = ["folder", "git", "draft"];
 
@@ -70,6 +72,7 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
   const ownDir = dirname(stagingDir);
   const reviews = new Map<string, Review>();
   const listeners = new Set<(id: string) => Promise<void>>();
+  const removingIds = new Set<string>();
   let queue: Promise<unknown> = Promise.resolve();
 
   const isImported = (id: string) => IMPORTED_KINDS.includes(installed.sourceOf(id)?.kind ?? "");
@@ -122,7 +125,8 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
     // a name that breaks one is never handed back.
     if (!SHOWN_NAME.test(m.name)) return refuseAndClear(NAME_CONTROL);
     if ([...m.name].length > MAX_NAME) return refuseAndClear(NAME_LONG);
-    if (m.name.normalize("NFKC").replace(/^\s+/u, "").toLowerCase().startsWith("lobby")) return refuseAndClear(NAME_LOBBY);
+    // Compared from its first letter or digit, so a blank, a symbol or punctuation in front does not hide it.
+    if (m.name.normalize("NFKC").replace(/^[^\p{L}\p{N}]+/u, "").toLowerCase().startsWith("lobby")) return refuseAndClear(NAME_LOBBY);
     staged.name = m.name;
 
     const later = laterWords(m).localProgram;
@@ -212,25 +216,41 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
     if (source?.kind === "shipped") return { ok: false, reason: SHIPPED };
     if (source === undefined || !IMPORTED_KINDS.includes(source.kind)) return { ok: false, reason: NOT_IMPORTED };
 
+    // Marked first, so no start path begins new work for it from here on (decision 19).
+    removingIds.add(id);
+    try {
+      return await removeMarked(id);
+    } finally {
+      removingIds.delete(id);
+    }
+  }
+
+  async function removeMarked(id: string): Promise<{ ok: true } | { ok: false; reason: string }> {
     // Commands look the id up in the registry, so they run first; a refusal (not open, not on the board) is ignored.
     for (const name of ["close_microapp", "remove_widget"]) await commands.run(name, { id }).catch(() => undefined);
     let failed = false;
-    // The listeners run before the files and grants go, so its running agent tasks are cancelled and their asks
-    // denied while it is still installed (decision 19). One that fails stops neither the others nor the removal.
-    for (const cb of [...listeners]) {
-      try {
-        await cb(id);
-      } catch {
-        failed = true;
+    // One listener that fails stops neither the others nor the removal.
+    const tell = async () => {
+      for (const cb of [...listeners]) {
+        try {
+          await cb(id);
+        } catch {
+          failed = true;
+        }
       }
-    }
+    };
+    // The listeners run before the files and grants go, so its running agent tasks are cancelled and their asks
+    // denied while it is still installed.
+    await tell();
     try {
       await installed.uninstall(id);
     } catch {
       if (installed.sourceOf(id) !== undefined) return { ok: false, reason: NOT_REMOVED };
       failed = true;
     }
-    // The record is gone: every later step runs, whichever failed before it.
+    // The record is gone: every later step runs, whichever failed before it. The listeners run again, so work
+    // that a start path not told of the removal began in between is cancelled once the registry refuses new work.
+    await tell();
     for (const step of [() => grants.forget(id), () => state.drop(id), () => gate.forget(id)]) {
       try {
         await step();
@@ -315,6 +335,10 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       const own = (id: string) => cb(id);
       listeners.add(own);
       return () => { listeners.delete(own); };
+    },
+
+    removing(id) {
+      return removingIds.has(id);
     },
   };
 }

@@ -159,6 +159,24 @@ describe("commands", () => {
     expect(surfaces.calls).toEqual([["open", "both", "inside"], ["open", "page-only", "outside"]]);
   });
 
+  it("a microapp being removed is neither opened nor added, while closing it and taking its widget off still work", async () => {
+    const surfaces = fakeSurfaces();
+    const removing = new Set<string>();
+    const commands = createCommands({ registry, dir, layout: { widgets: [{ id: "both", size: "medium" }] }, surfaces,
+      removing: (id) => removing.has(id) });
+    await surfaces.open("both", "inside");
+    removing.add("both");
+    expect(await commands.run("open_microapp", { id: "both" })).toEqual({ ok: false, reason: "That microapp is being removed." });
+    expect(value(await commands.run("close_microapp", { id: "both" }))).toEqual({ id: "both" });
+    expect(value(await commands.run("remove_widget", { id: "both" }))).toEqual({ widgets: [] });
+    expect(await commands.run("add_widget", { id: "both" })).toEqual({ ok: false, reason: "That microapp is being removed." });
+    expect(surfaces.calls).toEqual([["open", "both", "inside"], ["close", "both"]]);
+    // Another microapp is not held up, and once the removal is over neither is this one.
+    expect(value(await commands.run("open_microapp", { id: "page-only" }))).toEqual({ id: "page-only", where: "inside" });
+    removing.delete("both");
+    expect((await commands.run("add_widget", { id: "both" })).ok).toBe(true);
+  });
+
   it("a where that is neither inside nor outside is refused", async () => {
     const surfaces = fakeSurfaces();
     const { commands } = setup(EMPTY, surfaces);
