@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,7 +15,7 @@ const FAKE = join(HERE, "../../../test/fakes/fake-acp-agent.mjs");
 const FIXTURES = join(HERE, "../../../test/fixtures/cursor");
 const TIMEOUT = 20_000;
 const SIGNED_OUT_MARKER = "fake-acp-agent-signed-out-marker"; // the fake's own -32000 message
-const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_RECV_OUT", "FAKE_ENV_OUT", "FAKE_OPTIONS", "PATH", "SHELL"] as const;
+const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_RECV_OUT", "FAKE_ENV_OUT", "FAKE_OPTIONS", "FAKE_LEAK", "FAKE_SPLIT", "PATH", "SHELL"] as const;
 
 type Msg = { id?: number | string; method?: string; params?: any; result?: any; error?: any };
 const recording: { dir: string; msg: Msg }[] = readFileSync(join(FIXTURES, "acp-updates.ndjson"), "utf8")
@@ -72,8 +73,8 @@ const launches = () => readLines<{ pid: number; args: string[] }>("args.ndjson")
 const replies = () => received().filter((m) => m.method === undefined);
 const selected = () => replies().map((m) => m.result?.outcome?.optionId ?? m.result?.outcome?.outcome);
 
-function open(mode: SessionRequest["mode"], spec: AcpAgentSpec = fakeSpec()) {
-  const session = acpConnector(spec).openSession({ cwd, mode });
+function open(mode: SessionRequest["mode"], spec: AcpAgentSpec = fakeSpec(), lobbyTools?: SessionRequest["lobbyTools"]) {
+  const session = acpConnector(spec).openSession(lobbyTools === undefined ? { cwd, mode } : { cwd, mode, lobbyTools });
   sessions.push(session);
   return session;
 }
@@ -246,6 +247,79 @@ describe("Permissions", () => {
     expect(statuses(r.events)).toEqual(["started", "failed"]);
     expect(existsSync(join(cwd, "hello.txt"))).toBe(false);
     expect(r.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+  }, TIMEOUT);
+});
+
+describe("Lobby's tools", () => {
+  const scope = { url: `http://127.0.0.1:9/mcp/${"ab".repeat(32)}` };
+
+  it("a protocol session with Lobby's tools passes them in session/new's mcpServers", async () => {
+    fake("allow-flow");
+    const r = await run(open("acting", fakeSpec(), scope), allow);
+    expect(r.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+    const created = received().filter((m) => m.method === "session/new");
+    expect(created).toHaveLength(1);
+    // The HTTP server of the protocol's schema (@agentclientprotocol/sdk 2.12.0, McpServerHttp with type "http").
+    expect(created[0].params.mcpServers).toEqual([{ type: "http", name: "lobby", url: scope.url, headers: [] }]);
+    expect(launches()[0].args.some((a) => a.includes(scope.url))).toBe(false);
+  }, TIMEOUT);
+
+  // The fake writes the address, then x characters, then its own 28-character line, and the error keeps the last
+  // 2,000 characters of that: with 1,939 x's the cut falls 32 characters before the address ends, inside its token.
+  it("an address whose token sits across the cut of a long stderr leaves no 16-character piece of it in the error", async () => {
+    fake("exit-nonzero", { FAKE_LEAK: "1939" });
+    const r = await run(open("acting", fakeSpec(), scope), allow);
+    const done = r.events.at(-1);
+    expect(done).toMatchObject({ type: "done", outcome: "failed" });
+    const text = (done as { error: string }).error;
+    expect(text).toContain("<tools address>");
+    const token = scope.url.split("/").at(-1)!;
+    for (let i = 0; i + 16 <= token.length; i++) expect(text).not.toContain(token.slice(i, i + 16));
+  }, TIMEOUT);
+
+  // The connector keeps the last 4,000 characters of stderr while it collects. The fake writes its own line, the
+  // address, then 3,968 line breaks or spaces: the collection cut falls 32 characters before the address ends, and
+  // the trailing blanks are trimmed away, so what is left of the token would lead the error.
+  it("a token across the cut made while stderr is collected leaves no 16-character piece of it in the error", async () => {
+    const token = scope.url.split("/").at(-1)!;
+    for (const pad of ["nl", "sp"]) {
+      fake("exit-nonzero", { FAKE_LEAK: `3968:${pad}` });
+      const r = await run(open("acting", fakeSpec(), scope), allow);
+      expect(r.events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
+      const text = (r.events.at(-1) as { error: string }).error;
+      for (let i = 0; i + 16 <= token.length; i++) expect(text).not.toContain(token.slice(i, i + 16));
+    }
+  }, TIMEOUT);
+
+  it("a token split by a line break or a space, with or without a cut, leaves no 8-character piece of it in the error", async () => {
+    const cases: { leak: string; split?: string; gone?: [number, number] }[] = [
+      // No cut: a line break or a space splits the token, into 24 and 40 characters or into 60 and 4.
+      { leak: "0", split: "24:nl" }, { leak: "0", split: "24:sp" }, { leak: "0", split: "60:sp" },
+      // Cut while collected, 32 characters before the address ends: blanks after it, the token split before the cut.
+      { leak: "3968:nl", split: "24:nl" }, { leak: "3968:sp", split: "24:sp" },
+      // Cut 5 characters before the end of a whole token, and inside the first piece of a token split 8 from its end.
+      { leak: "3995:sp", gone: [59, 64] }, { leak: "3986:sp", split: "56:sp", gone: [51, 56] },
+    ];
+    for (const { leak, split, gone } of cases) {
+      const own = { url: `http://127.0.0.1:9/mcp/${randomBytes(32).toString("hex")}` };
+      const token = own.url.split("/").at(-1)!;
+      fake("exit-nonzero", { FAKE_LEAK: leak, ...(split === undefined ? {} : { FAKE_SPLIT: split }) });
+      if (split === undefined) delete process.env.FAKE_SPLIT;
+      const r = await run(open("acting", fakeSpec(), own), allow);
+      expect(r.events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
+      const text = (r.events.at(-1) as { error: string }).error;
+      for (let i = 0; i + 8 <= token.length; i++) expect(text, `${leak} ${split}`).not.toContain(token.slice(i, i + 8));
+      if (gone) expect(text, `${leak} ${split}`).not.toContain(token.slice(...gone));
+    }
+  }, TIMEOUT);
+
+  it("a read-only session with Lobby's tools still denies every ask without asking", async () => {
+    fake("allow-flow");
+    const r = await run(open("read-only", fakeSpec(), scope), allow);
+    expect(r.asks).toHaveLength(0);
+    expect(received().find((m) => m.method === "session/new")?.params.mcpServers).toEqual([{ type: "http", name: "lobby", url: scope.url, headers: [] }]);
+    expect(selected()).toEqual([optionId("reject_once")]);
+    expect(existsSync(join(cwd, "hello.txt"))).toBe(false);
   }, TIMEOUT);
 });
 
