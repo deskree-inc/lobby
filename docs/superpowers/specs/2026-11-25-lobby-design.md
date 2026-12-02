@@ -1,7 +1,7 @@
 # Lobby: design
 
 - **Date:** 2026-11-25
-- **Status:** approved by the product owner on 2026-11-25, and amended on 2026-11-26 and 2026-11-27 by decision records 0013 to 0018, and on 2026-12-01 by records 0019 to 0021 and [the widget board design](2026-12-01-widget-board-design.md), which changes sections 6.1 to 6.6 and 8 below. What Lobby defends against is in `docs/security/threat-model.md`. The reasons behind each decision are recorded in `docs/adr/`.
+- **Status:** approved by the product owner on 2026-11-25, and amended on 2026-11-26 and 2026-11-27 by decision records 0013 to 0018, and on 2026-12-01 by records 0019 to 0021 and [the widget board design](2026-12-01-widget-board-design.md), which changes sections 6.1 to 6.6 and 8 below, and on 2026-12-02 by records 0022 to 0025 and the answers to [the stage 3 plan](../plans/2026-12-02-stage-3-microapp-platform.md)'s questions, which change sections 6.3 to 6.6 and 6.12. What Lobby defends against is in `docs/security/threat-model.md`. The reasons behind each decision are recorded in `docs/adr/`.
 - **Scope of this document:** version 1 (v1), with the later versions listed so v1 does not block them
 
 How to read the attributions: everything in this document was decided by the product owner in conversation unless it carries the tag **[writer's call]**. A writer's call was made while writing this up and was never put to the product owner. Correct those freely.
@@ -162,6 +162,8 @@ Not verified: whether Claude Code's desktop app fires the same permission and id
 
 > **Changed on 2026-12-01.** A microapp can have a widget, a full page, or both, and its manifest names the widget's file and the sizes it supports. Stage 2 reads only the fields the board needs; the rest of this section is still stage 3's. See [the widget board design](2026-12-01-widget-board-design.md), sections 6.3 and 6.4.
 
+> **Changed on 2026-12-02.** An imported microapp is copied into Lobby's own folder and pinned there, and a folder an author is still working on is imported again with "Update". A link inside the folder is copied as what it points at; one that leads outside, or a loop, refuses the import. The manifest also declares each folder the microapp wants, with a reason and whether it wants to change files there. Removing an imported microapp takes everything it had; a shipped one cannot be removed. The import review lives in settings only. See ADR 0023 and decisions 3, 15, 19 to 22, 25, 31 and 32 of [the stage 3 plan](../plans/2026-12-02-stage-3-microapp-platform.md).
+
 A microapp is a folder.
 
 ```
@@ -200,6 +202,8 @@ Sharing a microapp is the reverse of way 2: publish its folder in a public git r
 
 > **Changed on 2026-12-01.** The library's first calls arrive in stage 2: reading session status behind the sessions permission, asking Lobby to copy a session's resume command, and asking Lobby to show settings. See [the widget board design](2026-12-01-widget-board-design.md), section 6.5.
 
+> **Changed on 2026-12-02.** An agent task a microapp runs is one turn: one prompt, one answer, then the session closes. It runs on Claude Code only; Cursor stays for tasks the person starts in the task view. A direct command is asked in a macOS dialog before each run unless the person chose "Always run this command" for that exact program, arguments and folder, and it runs in the microapp's own work folder with only `HOME`, `PATH`, `USER` and `LANG`. See ADRs 0024 and 0025, and decisions 1, 11, 23 and 24 of [the stage 3 plan](../plans/2026-12-02-stage-3-microapp-platform.md).
+
 Lobby injects a small library into each microapp's page. This library is the microapp SDK. It is the only way a page talks to Lobby, and it hides the messages underneath. Because Lobby injects it, a microapp does not bundle or install it. The template that `create` produces includes the library's type definitions, so that editors and agents know its shape. **[writer's call]** on the type definitions. The library lets a page:
 
 - run an agent task and receive the result as it streams;
@@ -214,6 +218,8 @@ Talking to the microapp's own local program is added to this list when local pro
 Names and shapes are left to the builder. The set of capabilities is fixed by this document.
 
 ### 6.5 Tools
+
+> **Changed on 2026-12-02.** The writer's calls below are settled. A tool call to a microapp that is not running opens it unseen, in a view destroyed as soon as the call returns (decision 12). A shipped microapp's tools do not reach outside sessions by default either (decision 7). Tasks Lobby starts get microapps' tools: a task the person starts gets the board commands and every installed microapp's tools, and a task a microapp starts gets only the tools it declared and was granted, never the board commands, each call asked (decision 8; ADR 0025). The board commands stay as they are for imported microapps (decision 13), and the connector gains a tool that hands the person's agent a new draft folder (decision 17). See ADR 0021's note of 2026-12-02 and [the stage 3 plan](../plans/2026-12-02-stage-3-microapp-platform.md).
 
 Tools are the single interface between a microapp and everything outside it.
 
@@ -235,6 +241,8 @@ When the draft changes, Lobby has to follow it. That cost is accepted.
 ### 6.6 Trust
 
 > **Changed on 2026-12-01.** Lobby puts no limit on a microapp's memory or processor use and shows what each is using (ADR 0020). A microapp that ships with Lobby is granted what its manifest declares when it is first added, and its permissions have the same switches as any other's. See [the widget board design](2026-12-01-widget-board-design.md), sections 6.5 and 6.8.
+
+> **Changed on 2026-12-02.** The first-sight grant holds for the shipped folder only, and never grants direct commands, acting agent tasks or tools for outside sessions (ADR 0023). In the import review the normal permissions start on and the strong and strongest ones start off, and nothing is granted before "Add". How a direct command is approved is settled by ADR 0024. A microapp's acting tasks start on the grant given at import, with no dialog before each (ADR 0022). There is no hourly cap by default; the person can set one per microapp. A microapp's agent tasks run on Claude Code only, because experiment 9 found a Cursor task confined to no folder, so "read-only by default" holds (ADR 0025). Folders are granted per microapp with a folder picker and a switch each, and passed to Claude Code with `--add-dir`. ADR 0016's writer's calls were confirmed by the product owner. See decisions 2, 5, 6, 10, 11, 14 and 15 of [the stage 3 plan](../plans/2026-12-02-stage-3-microapp-platform.md).
 
 An imported microapp gets nothing by default.
 
@@ -374,6 +382,8 @@ A small original real-time game for two or more players, in which each player se
 It must be an original game, not a recreation of an existing one.
 
 ### 6.12 The command-line tool and the guide
+
+> **Changed on 2026-12-02.** The `lobby` command is installed on the person's path from settings, only on their click, never with `sudo`, and removable the same way (decision 18, the planner's call). "Ask your agent to make one" works both ways: Lobby starts a drafting task itself, or a Lobby connector tool hands an outside session the guide and a new draft folder; either way the folder is reviewed like a dropped one (decision 17). The guide is also a skill file in this repository, installed into no harness, and leaves out shared sessions until stage 4 (decisions 33 and 34). See [the stage 3 plan](../plans/2026-12-02-stage-3-microapp-platform.md).
 
 **What Lobby has to invent** is five small pieces and nothing more: the manifest, the injected library, a command-line tool, the relay (6.8) and the documentation.
 
