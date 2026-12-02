@@ -27,14 +27,22 @@ export function callerCheck(sources: CallerSources): CallerCheck {
 
 export function handleFor<K extends Caller["kind"]>(kind: K, channel: string, check: CallerCheck,
   fn: (caller: Extract<Caller, { kind: K }>, ...args: unknown[]) => unknown): void {
+  handleFrameFor(kind, channel, check, (caller, _frame, ...args) => fn(caller, ...args));
+}
+
+// The same check, for a call that must also know the frame it came from: fn gets the frame that passed it.
+export function handleFrameFor<K extends Caller["kind"]>(kind: K, channel: string, check: CallerCheck,
+  fn: (caller: Extract<Caller, { kind: K }>, frame: WebFrameMain, ...args: unknown[]) => unknown): void {
   ipcMain.handle(channel, (event, ...args) => {
+    let frame: WebFrameMain | null = null;
     let caller: Caller | null;
     try {
-      caller = check.of(event.senderFrame);
+      frame = event.senderFrame;
+      caller = check.of(frame);
     } catch {
       caller = null;
     }
-    if (caller === null || caller.kind !== kind) throw new Error("This call is not allowed from this page.");
-    return fn(caller as Extract<Caller, { kind: K }>, ...args);
+    if (frame === null || caller === null || caller.kind !== kind) throw new Error("This call is not allowed from this page.");
+    return fn(caller as Extract<Caller, { kind: K }>, frame, ...args);
   });
 }

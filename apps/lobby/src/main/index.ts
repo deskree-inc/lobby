@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { app, BrowserWindow, protocol, session, webContents, webFrameMain, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_USAGE } from "../shared/ipc";
+import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_USAGE, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
 import { createCommands, type Commands, type Surfaces } from "./commands";
 import { claudeCodeConnector } from "./connectors/claude-code";
@@ -13,6 +13,7 @@ import { startLibrary } from "./host/library";
 import { networkGuard } from "./host/network-guard";
 import { handler, registerScheme, SCHEME } from "./host/scheme";
 import { createSurfaces, SURFACE_HEADER_HEIGHT, type SurfaceHost } from "./host/surfaces";
+import { frameToolRunner } from "./host/tool-runner";
 import { processIds, usageByMicroapp } from "./host/usage";
 import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
 import { loadAgentGate } from "./microapps/agent-gate";
@@ -21,6 +22,7 @@ import { loadGrants } from "./microapps/grants";
 import { loadInstalled, reloadBoardOnChange } from "./microapps/installed";
 import { siteOf, type MicroappRegistry } from "./microapps/registry";
 import { stateStore } from "./microapps/state";
+import { createToolRegistry, type ToolRegistry } from "./microapps/tools";
 import { recordOpen } from "./opens";
 import { PermissionBroker } from "./permissions/broker";
 import { startPermissionEndpoint } from "./permissions/mcp-endpoint";
@@ -29,6 +31,7 @@ import { createSettingsView, type SettingsHost } from "./settings/view";
 import { createTaskService } from "./tasks/service";
 import { testInstall } from "./test-install";
 import { testNetwork } from "./test-network";
+import { testTools } from "./test-tools";
 
 const BOARD_URL = "lobby-app://board/";
 
@@ -40,6 +43,10 @@ const AGENT_WINDOW_MS = 60 * 60 * 1000;
 const AGENT_CAP_RANGE: [number, number] = [1, 100];
 // At quit, how long the running tasks may take to end before Lobby quits without waiting for them.
 const QUIT_WAIT_MS = 5_000;
+
+// A tool's result is at most 100 KB of text, and a tool call at most 30 s (decision 27).
+const TOOL_RESULT_MAX_BYTES = 100 * 1024;
+const TOOL_CALL_TIMEOUT_MS = 30_000;
 
 // Tests and measurements keep the profile in a temp folder of their own.
 if (process.env.LOBBY_USER_DATA) {
@@ -133,7 +140,7 @@ function pageFrames(): WebFrameMain[] {
 }
 
 function createWindow(identity: FrameIdentity, registry: MicroappRegistry, commands: Commands,
-  settingsFor: (window: BrowserWindow) => SettingsHost): void {
+  settingsFor: (window: BrowserWindow) => SettingsHost, tools: ToolRegistry): void {
   const mainWindow = new BrowserWindow({
     width: 900,
     height: 670,
@@ -173,21 +180,28 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   const contents = mainWindow.webContents;
   guardNavigation(contents);
 
-  // Places recorded for this window. Electron 45 has no event for a frame leaving its parent, so a place is
-  // forgotten when it is no longer among the board's children, checked on every frame navigation. Pushes go
-  // only to the board's present children in any case.
-  const recorded = new Set<number>();
+  // Places recorded for this window, each with its microapp. Electron 45 has no event for a frame leaving its
+  // parent, so a place is forgotten when it is no longer among the board's children, checked on every frame
+  // navigation. Pushes go only to the board's present children in any case. A widget's tools go with its place,
+  // and with its document when another replaces it; the tool runner's frameFor drops them too when it finds no widget.
+  const recorded = new Map<number, string>();
   const forgetAll = () => {
-    for (const node of recorded) identity.forget(node);
+    for (const [node, id] of recorded) {
+      identity.forget(node);
+      tools.unregisterAll(id);
+    }
     recorded.clear();
   };
   const prune = () => {
     const main = contents.isDestroyed() ? undefined : contents.mainFrame;
-    const present = new Set(main?.frames.map((f) => f.frameTreeNodeId) ?? []);
-    for (const node of recorded) {
+    const frames = main?.frames ?? [];
+    const present = new Set(frames.map((f) => f.frameTreeNodeId));
+    for (const [node, id] of recorded) {
       if (!present.has(node)) {
         identity.forget(node);
         recorded.delete(node);
+        // A widget added again in a new frame keeps the tools its new document registered.
+        if (!frames.some((f) => identity.microappOf(f) === id)) tools.unregisterAll(id);
       }
     }
   };
@@ -200,8 +214,11 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
     }
     const frame = webFrameMain.fromId(processId, routingId);
     if (frame) {
+      const was = recorded.get(frame.frameTreeNodeId);
       identity.record(frame);
-      if (identity.microappOf(frame) !== undefined) recorded.add(frame.frameTreeNodeId);
+      const id = identity.microappOf(frame);
+      if (id !== undefined) recorded.set(frame.frameTreeNodeId, id);
+      else if (was !== undefined) tools.unregisterAll(was);
     }
     prune();
   });
@@ -293,6 +310,30 @@ async function start(): Promise<void> {
   cancelOnSwitchOff(grants, agent);
 
   const identity = createFrameIdentity(registry);
+  // A microapp's tools run in its widget: the board's direct child the widget identity names, by node and token.
+  const widgetOf = (id: string): WebFrameMain | undefined => (mainFrame()?.frames ?? []).find((f) => identity.microappOf(f) === id);
+  const runner = frameToolRunner({
+    frames: {
+      // No widget, no tools: nothing fires when a widget's frame is removed, so its registrations go here too.
+      async frameFor(id) {
+        const frame = widgetOf(id);
+        if (frame === undefined) tools.unregisterAll(id);
+        return frame;
+      },
+    },
+    identity,
+    send: (frame, requestId, tool, input) => frame.send(LOBBY_TOOL_RUN, requestId, tool, input),
+  });
+  // A microapp may use another's tool only with its uses:<id> switch on and the tool in its manifest's uses, both
+  // read at the moment of each call.
+  const tools = createToolRegistry({
+    registry,
+    mayUse: (callerId, id, tool) => grants.has(callerId, `uses:${id}`)
+      && (registry.get(callerId)?.uses ?? []).some((u) => u.microapp === id && u.tools.includes(tool)),
+    runner,
+    maxResultBytes: TOOL_RESULT_MAX_BYTES,
+    timeoutMs: TOOL_CALL_TIMEOUT_MS,
+  });
   const check = callerCheck({
     isBoard,
     microappOf: (frame) => identity.microappOf(frame) ?? host?.microappOf(frame),
@@ -329,6 +370,14 @@ async function start(): Promise<void> {
     openSettings: () => settings?.open(),
     state,
     agent,
+    tools: {
+      registry: tools,
+      isWidget: (frame, id) => {
+        const widget = widgetOf(id);
+        return widget !== undefined && widget.frameTreeNodeId === frame.frameTreeNodeId && widget.frameToken === frame.frameToken;
+      },
+      reply: (from, requestId, outcome) => runner.reply(from, requestId, outcome),
+    },
   });
 
   // A microapp's outside addresses: the domains it declared that are switched on now, and nothing else.
@@ -347,15 +396,17 @@ async function start(): Promise<void> {
   });
   const settingsFor = (window: BrowserWindow) =>
     createSettingsView({ window, sessions, registry, grants, dir: userData, today });
-  createWindow(identity, registry, commands, settingsFor);
+  createWindow(identity, registry, commands, settingsFor, tools);
   // Decision 22: the board loads again when a microapp is installed or removed, so its policy lists the sites of now.
   reloadBoardOnChange(registry, { reload: reloadBoard });
   const hook = testInstall(app.isPackaged, process.env, registry);
   if (hook) (globalThis as { lobbyE2eInstalled?: typeof hook }).lobbyE2eInstalled = hook;
+  const toolsHook = testTools(app.isPackaged, process.env, tools);
+  if (toolsHook) (globalThis as { lobbyE2eTools?: typeof toolsHook }).lobbyE2eTools = toolsHook;
 
   app.on("activate", () => {
     // On macOS the app stays open with no window of Lobby's own; clicking the dock icon opens one again.
-    if (current === undefined) createWindow(identity, registry, commands, settingsFor);
+    if (current === undefined) createWindow(identity, registry, commands, settingsFor, tools);
   });
 }
 
