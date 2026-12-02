@@ -312,6 +312,16 @@ test("every response a full page loads carries sandbox allow-scripts, the styles
     const got = await app!.evaluate(({ net }, u) => net.fetch(u).then((r) => ({ status: r.status, csp: r.headers.get("content-security-policy") })), url);
     expect(got, file).toEqual({ status: file === "missing.txt" ? 404 : 200, csp: expected });
   }
+  // Lobby's own sites are not microapps' and carry no sandbox: the board's and the settings view's pages, their
+  // design files, their 404s and their 405s.
+  for (const url of ["lobby-app://board/", "lobby-app://board/_lobby/tokens.css", "lobby-app://board/missing.txt",
+    "lobby-app://settings/", "lobby-app://settings/_lobby/tokens.css", "lobby-app://settings/missing.txt"]) {
+    for (const method of ["GET", "POST"]) {
+      const csp = await app!.evaluate(({ net }, [u, m]) => net.fetch(u!, { method: m }).then((r) => r.headers.get("content-security-policy")), [url, method]);
+      expect(csp, `${method} ${url}`).toBeTruthy();
+      expect(csp, `${method} ${url}`).not.toContain("sandbox");
+    }
+  }
   // The stylesheet applied and the script ran.
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--keeps").trim())).toBe("applied");
   await page.click(".raise");
@@ -393,4 +403,73 @@ test("closing Lobby's window closes every open page, inside and outside, and a n
   expect(await run(again, "open_microapp", { id: "keeps-state" })).toEqual({ ok: true, value: { id: "keeps-state", where: "inside" } });
   await expect.poll(() => openOf(again, "keeps-state")).toBe("inside");
   expect(await windowCount()).toBe(1);
+});
+
+// The views in Lobby's window, lowest first, each named by the address of its contents.
+const stack = () => app!.evaluate(({ BrowserWindow }) => {
+  const lobby = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("lobby-app://board/"))!;
+  const [width, height] = lobby.getContentSize();
+  return {
+    views: lobby.contentView.children.map((v) => {
+      const c = (v as { webContents?: { id: number; getURL(): string } }).webContents;
+      return { url: c?.getURL() ?? "", id: c?.id ?? -1, bounds: v.getBounds() };
+    }),
+    width: width!, height: height!,
+  };
+});
+
+const SETTINGS = "lobby-app://settings/";
+const openSettings = (board: Page) => board.evaluate(() => (window as unknown as { lobbyBoard: { openSettings(): void } }).lobbyBoard.openSettings());
+const closeSettings = async () => (await pageOf(SETTINGS)).evaluate(() => (window as unknown as { lobbySettings: { close(): void } }).lobbySettings.close());
+
+// The settings view is the topmost view and covers the whole window; the page is below it.
+async function settingsAbove(page: string): Promise<void> {
+  await expect.poll(async () => (await stack()).views.map((v) => v.url.startsWith(SETTINGS) ? "settings" : v.url.startsWith(page) ? "page" : v.url))
+    .toEqual(["page", "settings"]);
+  const { views, width, height } = await stack();
+  expect(views[1]!.bounds).toEqual({ x: 0, y: 0, width, height });
+}
+
+test("opening settings while a page is inside puts settings above it, and closing settings leaves the page as it was", async () => {
+  const board = await launch();
+  await run(board, "open_microapp", { id: "keeps-state" });
+  const page = await pageOf(KEEPS);
+  await typeAndRaise(page);
+  const before = (await stack()).views;
+  expect(before.map((v) => v.url)).toEqual([KEEPS]);
+
+  await openSettings(board);
+  await settingsAbove(KEEPS);
+
+  await closeSettings();
+  await expect.poll(async () => (await stack()).views).toEqual(before);
+  expect(await openOf(board, "keeps-state")).toBe("inside");
+  expect(await state(page)).toEqual({ text: "kept text", count: "2" });
+});
+
+test("opening or moving a page inside while settings is open keeps settings above it, and closing settings leaves the page as it was", async () => {
+  const board = await launch();
+  await openSettings(board);
+  await pageOf(SETTINGS);
+
+  // Opened inside after settings.
+  expect(await run(board, "open_microapp", { id: "keeps-state" })).toMatchObject({ ok: true });
+  await pageOf(KEEPS);
+  await settingsAbove(KEEPS);
+
+  // Moved inside from its own window after settings: it replaces the page that was inside, still below settings.
+  const ONLY = "lobby-app://m-page-only/page.html";
+  expect(await run(board, "open_microapp", { id: "page-only", where: "outside" })).toMatchObject({ ok: true });
+  const only = await pageOf(ONLY);
+  await only.evaluate(() => { document.body.dataset.kept = "yes"; });
+  expect(await run(board, "open_microapp", { id: "page-only", where: "inside" })).toMatchObject({ ok: true });
+  await settingsAbove(ONLY);
+  const { views, width, height } = await stack();
+  expect(views[0]!.bounds).toEqual({ x: 0, y: SURFACE_HEADER_HEIGHT, width, height: height - SURFACE_HEADER_HEIGHT });
+
+  await closeSettings();
+  await expect.poll(async () => (await stack()).views).toEqual([views[0]]);
+  expect(await openOf(board, "page-only")).toBe("inside");
+  expect(await openOf(board, "keeps-state")).toBe("no");
+  expect(await only.evaluate(() => document.body.dataset.kept)).toBe("yes");
 });

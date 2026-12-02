@@ -31,7 +31,10 @@ class FakeContents extends EventEmitter {
 
 class FakeContentView {
   children: FakeView[] = [];
-  addChildView(view: FakeView): void { this.children.push(view); }
+  addChildView(view: FakeView, index?: number): void {
+    this.children = this.children.filter((v) => v !== view);
+    this.children.splice(index ?? this.children.length, 0, view);
+  }
   removeChildView(view: FakeView): void { this.children = this.children.filter((v) => v !== view); }
 }
 

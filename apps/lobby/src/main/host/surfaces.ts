@@ -131,7 +131,9 @@ export function createSurfaces(deps: {
     if (inside !== undefined && inside !== page.id) destroy(inside);
     detach(page);
     inside = page.id;
-    window.contentView.addChildView(page.view);
+    // Lowest of the window's views, just above the board: a view Lobby shows over everything, such as the
+    // settings view, stays above it whichever opened first.
+    window.contentView.addChildView(page.view, 0);
     fitInside();
   };
 
