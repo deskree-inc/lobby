@@ -1,9 +1,7 @@
 // The installed microapps: one folder each, read once when the registry is made.
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { parseManifest, type Microapp } from "./manifest";
-
-const ID = /^[a-z0-9][a-z0-9-]{0,39}$/; // the manifest's id pattern
+import { MICROAPP_ID, parseManifest, type Microapp } from "./manifest";
 
 export interface MicroappRegistry { list(): Microapp[]; get(id: string): Microapp | undefined }
 
@@ -37,5 +35,5 @@ export function siteOf(id: string): string {
 export function idOfSite(host: string): string | undefined {
   if (!host.startsWith("m-")) return undefined;
   const id = host.slice(2);
-  return ID.test(id) ? id : undefined;
+  return MICROAPP_ID.test(id) ? id : undefined;
 }
