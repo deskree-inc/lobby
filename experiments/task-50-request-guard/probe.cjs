@@ -1,6 +1,7 @@
 // Throwaway probe for Task 50: does session.webRequest.onBeforeRequest give a frame, for each kind of request a
 // granted domain opens (fetch, WebSocket, image, font, media) from a sandboxed widget frame and from a sandboxed
-// full page, that can be named by its place and token as recorded at its first commit? The target is a made-up name and every request to it is cancelled in the callback, so nothing leaves
+// full page, that can be named by its place and token as recorded at its first commit? It also tries to start a
+// worker from each page, and reports how that went. The target is a made-up name and every request to it is cancelled in the callback, so nothing leaves
 // the machine. Run from the repo: apps/lobby/node_modules/.bin/electron experiments/task-50-request-guard/probe.cjs
 const { app, BrowserWindow, WebContentsView, protocol, session, webFrameMain } = require("electron");
 const path = require("node:path");
@@ -16,7 +17,7 @@ protocol.registerSchemesAsPrivileged([
 // The microapp's policy as Task 50 builds it for one granted domain, the target: a request the policy refuses
 // never reaches onBeforeRequest.
 const policy = (host) =>
-  `default-src 'none'; script-src lobby-app://${host}; style-src lobby-app://${host}; img-src lobby-app://${host} https://${TARGET}; ` +
+  `default-src 'none'; worker-src lobby-app://${host}; script-src lobby-app://${host}; style-src lobby-app://${host}; img-src lobby-app://${host} https://${TARGET}; ` +
   `font-src lobby-app://${host} https://${TARGET}; connect-src lobby-app://${host} https://${TARGET} wss://${TARGET}; ` +
   `media-src https://${TARGET}; frame-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts`;
 
@@ -31,7 +32,14 @@ const script = `setTimeout(() => {
   new Image().src = "https://" + at("image");
   new FontFace("probe", "url(https://" + at("font") + ")").load().catch(() => {});
   const media = document.createElement("audio"); media.src = "https://" + at("media"); media.load();
+  try {
+    new Worker("worker.js").onerror = () => fetch("https://" + at("workererror")).catch(() => {});
+  } catch (e) {
+    fetch("https://" + at("worker" + e.name.toLowerCase())).catch(() => {});
+  }
 }, 800);`;
+// A worker, if one starts, asks the target from inside it.
+const workerScript = `fetch("https://${TARGET}/workerran-from-" + location.host).catch(() => {});`;
 
 const recorded = {};                  // "widget" or "page" to the place and token at first commit
 const seen = { widget: {}, page: {} }; // what onBeforeRequest gave for each kind of request
@@ -44,7 +52,7 @@ app.whenReady().then(() => {
         headers: { "content-type": "text/html", "content-security-policy": "default-src 'none'; frame-src lobby-app://m-widget" },
       });
     }
-    const body = url.pathname === "/" ? page : url.pathname === "/main.js" ? script : undefined;
+    const body = url.pathname === "/" ? page : url.pathname === "/main.js" ? script : url.pathname === "/worker.js" ? workerScript : undefined;
     if (body === undefined) return new Response("", { status: 404 });
     const type = url.pathname === "/" ? "text/html" : "text/javascript";
     return new Response(body, { headers: { "content-type": type, "content-security-policy": policy(url.host) } });
@@ -105,7 +113,8 @@ app.whenReady().then(() => {
     };
     const result = { electron: process.versions.electron };
     for (const who of ["widget", "page"]) {
-      result[who] = { recorded: recorded[who], seen: seen[who], verdict: Object.fromEntries(KINDS.map((k) => [k, verdict(who, k)])) };
+      result[who] = { recorded: recorded[who], seen: seen[who], verdict: Object.fromEntries(KINDS.map((k) => [k, verdict(who, k)])),
+        worker: Object.keys(seen[who]).filter((k) => k.startsWith("worker")) };
     }
     result.result = ["widget", "page"].every((who) => KINDS.every((k) => result[who].verdict[k] === "named")) ? "PASS" : "FAIL";
     console.log("RESULT " + JSON.stringify(result));

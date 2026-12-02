@@ -2,9 +2,12 @@
 // is asked on every request, so a domain switched off is refused at the next one. A request is named by its
 // frame's place and token, never by an address (the Task 50 probe showed onBeforeRequest gives the frame for a
 // fetch, a WebSocket, an image, a font and a media load, from a widget and from a full page). A named microapp
-// reaches only its granted domains over https or wss. Any other request that carries a frame or a contents id, from
-// a microapp's frame that cannot be named, a nested frame, the board or the settings view, reaches no outside
-// address at all: none of Lobby's own pages uses one. A request that carries neither gets only the look-up below.
+// reaches only its granted domains over https or wss. Any other outside request reaches nothing: one from a
+// microapp's frame that cannot be named, a nested frame, the board or the settings view (none of Lobby's own pages
+// uses an outside address), and one that carries neither a frame nor a contents id. A worker's request, which
+// carries no frame of a page, is refused for that reason (a sandboxed microapp page cannot start a worker today:
+// the probe got a SecurityError). A socket or a streaming response opened before a domain is switched off is not
+// cut: it stays open until it closes or the page reloads.
 //
 // Every outside request it lets through is also looked up first, and refused unless each address the name gives
 // is global unicast, so a granted domain cannot be pointed at a service on this machine or its network. Electron
@@ -19,10 +22,11 @@ const OUTSIDE = new Set(["http:", "https:", "ws:", "wss:"]);
 const SECURE = new Set(["https:", "wss:"]);
 
 // The IPv4 addresses that are not global unicast: this network, private, shared (CGNAT), loopback, link-local,
-// benchmarking, multicast, reserved and broadcast.
+// IETF protocol assignments (where a 464XLAT or DS-Lite host keeps its own IPv4 address), benchmarking, multicast,
+// reserved and broadcast.
 const NOT_GLOBAL_V4 = new BlockList();
 for (const [network, prefix] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16],
-  ["172.16.0.0", 12], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 4], ["240.0.0.0", 4]] as const) {
+  ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 4], ["240.0.0.0", 4]] as const) {
   NOT_GLOBAL_V4.addSubnet(network, prefix, "ipv4");
 }
 
@@ -45,9 +49,10 @@ function groups(address: string): number[] {
 const v4 = (high: number, low: number) => `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
 
 // True only for a global unicast address. An IPv6 address that carries an IPv4 one, mapped (::ffff:0:0/96),
-// NAT64 (64:ff9b::/96) or 6to4 (2002::/16), is judged by the IPv4 address it carries. Any other IPv6 address
-// must be in 2000::/3, so ::/96, 64:ff9b:1::/48, fc00::/7, fe80::/10, fec0::/10 and ff00::/8 are refused, as is
-// anything that is not an address or carries a zone.
+// NAT64 (64:ff9b::/96) or 6to4 (2002::/16), is judged by the IPv4 address it carries. Teredo (2001::/32), whose
+// client address is hidden, and documentation (2001:db8::/32) are refused outright. Any other IPv6 address must be
+// in 2000::/3, so ::/96, 64:ff9b:1::/48, fc00::/7, fe80::/10, fec0::/10 and ff00::/8 are refused, as is anything
+// that is not an address or carries a zone.
 export function isGlobalUnicast(address: string): boolean {
   const family = isIP(address);
   if (family === 4) return !NOT_GLOBAL_V4.check(address, "ipv4");
@@ -56,6 +61,7 @@ export function isGlobalUnicast(address: string): boolean {
   if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return isGlobalUnicast(v4(g[6]!, g[7]!));
   if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return isGlobalUnicast(v4(g[6]!, g[7]!));
   if (g[0] === 0x2002) return isGlobalUnicast(v4(g[1]!, g[2]!));
+  if (g[0] === 0x2001 && (g[1] === 0 || g[1] === 0xdb8)) return false;
   return (g[0]! & 0xe000) === 0x2000;
 }
 
@@ -64,7 +70,7 @@ export function networkGuard(deps: {
   microappOf(frame: WebFrameMain | null): string | undefined;
   domainsOf(id: string): string[];
   resolve(host: string): Promise<string[]>;
-}): (details: { url: string; frame?: WebFrameMain | null; webContentsId?: number }) => Promise<boolean> {
+}): (details: { url: string; frame?: WebFrameMain | null }) => Promise<boolean> {
   return async (details) => {
     let url: URL;
     try {
@@ -79,12 +85,9 @@ export function networkGuard(deps: {
     } catch {
       id = undefined;
     }
-    if (id !== undefined) {
-      // host, not hostname: a port the domain does not carry is refused, as the policy refuses it.
-      if (!(SECURE.has(url.protocol) && isAllowedDomain(url.host) && deps.domainsOf(id).includes(url.host))) return true;
-    } else if (details.webContentsId !== undefined || details.frame) {
-      return true;
-    }
+    if (id === undefined) return true;
+    // host, not hostname: a port the domain does not carry is refused, as the policy refuses it.
+    if (!(SECURE.has(url.protocol) && isAllowedDomain(url.host) && deps.domainsOf(id).includes(url.host))) return true;
     let addresses: string[];
     try {
       addresses = await deps.resolve(url.hostname);
