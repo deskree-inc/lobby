@@ -1,0 +1,14 @@
+{
+  "name": "a guest that sends drop is refused",
+  "steps": [
+    {"from":"host","text":"{\"t\":\"open\",\"v\":1,\"session\":\"5e55101d000000000000000000000a01\",\"token\":\"70ce0000000000000000000000000001\"}"},
+    {"from":"relay","to":"host","text":"{\"t\":\"opened\",\"you\":0,\"limits\":{\"maxMessageBytes\":65536,\"bytesPerSecond\":1048576}}"},
+    {"from":"guest","text":"{\"t\":\"join\",\"v\":1,\"session\":\"5e55101d000000000000000000000a01\",\"token\":\"70ce0000000000000000000000001001\"}"},
+    {"from":"relay","to":"guest","text":"{\"t\":\"joined\",\"you\":1,\"limits\":{\"maxMessageBytes\":65536,\"bytesPerSecond\":1048576}}"},
+    {"from":"relay","to":"host","text":"{\"t\":\"arrived\",\"participant\":1}"},
+    {"from":"guest","text":"{\"t\":\"drop\",\"participant\":1}"},
+    {"from":"relay","to":"guest","text":"{\"t\":\"refused\",\"code\":\"not-host\"}"},
+    {"from":"relay","to":"guest","close":true},
+    {"from":"relay","to":"host","text":"{\"t\":\"left\",\"participant\":1}"}
+  ]
+}

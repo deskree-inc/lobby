@@ -1,0 +1,17 @@
+{
+  "name": "a guest's connection is lost and it resumes with its token",
+  "steps": [
+    {"from":"host","text":"{\"t\":\"open\",\"v\":1,\"session\":\"5e55101d000000000000000000000a01\",\"token\":\"70ce0000000000000000000000000001\"}"},
+    {"from":"relay","to":"host","text":"{\"t\":\"opened\",\"you\":0,\"limits\":{\"maxMessageBytes\":65536,\"bytesPerSecond\":1048576}}"},
+    {"from":"guest","text":"{\"t\":\"join\",\"v\":1,\"session\":\"5e55101d000000000000000000000a01\",\"token\":\"70ce0000000000000000000000001001\"}"},
+    {"from":"relay","to":"guest","text":"{\"t\":\"joined\",\"you\":1,\"limits\":{\"maxMessageBytes\":65536,\"bytesPerSecond\":1048576}}"},
+    {"from":"relay","to":"host","text":"{\"t\":\"arrived\",\"participant\":1}"},
+    {"from":"guest","close":true},
+    {"from":"guest","text":"{\"t\":\"resume\",\"v\":1,\"session\":\"5e55101d000000000000000000000a01\",\"token\":\"70ce0000000000000000000000001001\"}"},
+    {"from":"relay","to":"guest","text":"{\"t\":\"resumed\",\"you\":1,\"limits\":{\"maxMessageBytes\":65536,\"bytesPerSecond\":1048576}}"},
+    {"from":"host","hex":"0100000001c0ffee03"},
+    {"from":"relay","to":"guest","hex":"0100000000c0ffee03"},
+    {"from":"guest","hex":"0100000000beef0003"},
+    {"from":"relay","to":"host","hex":"0100000001beef0003"}
+  ]
+}
