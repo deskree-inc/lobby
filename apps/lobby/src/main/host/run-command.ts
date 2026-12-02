@@ -35,6 +35,7 @@ const OFF = "Direct commands are switched off for this microapp.";
 const DECLINED = "The person chose not to run this command.";
 const NOT_STARTED = "The command could not start.";
 const ENDED = "The command was ended before it finished.";
+const REMOVING = "This microapp is being removed.";
 
 // At most this many arguments after the program, and this many characters in the program and in each argument.
 const MAX_ARGS = 64;
@@ -288,7 +289,8 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
   maxOutputBytes: number; maxTimeoutMs: number;
   installOf(id: string): string | undefined;               // which install of the microapp this is; another never matches
   writableFolders(id: string): string[];                   // besides the work folder, every folder the microapp can write
-  offerAlways?: boolean }): DirectCommands {               // OFFER_ALWAYS when not given; tests turn it on
+  offerAlways?: boolean;                                   // OFFER_ALWAYS when not given; tests turn it on
+  removing?(id: string): boolean }): DirectCommands {      // the importer's (Task 41): while true, nothing new starts
   const { grants, registry } = deps;
   let store = read(deps.dir);
   const running = new Set<Running>();
@@ -436,6 +438,7 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
       const install = deps.installOf(id);
       if (m === undefined || install === undefined || !isArgv(argv) || !isOpts(opts)) return { ok: false, reason: NOT_VALID };
       if (!grants.has(id, "commands")) return { ok: false, reason: OFF };
+      if (deps.removing?.(id) === true) return { ok: false, reason: REMOVING };
       const args = [...argv];
       const cwd = deps.workDir(id);
       const timeoutMs = Math.min(opts?.timeoutMs ?? deps.maxTimeoutMs, deps.maxTimeoutMs);
@@ -453,8 +456,9 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
         }
         // Always is an answer only when it was offered.
         if (answer !== "run-once" && !(answer === "always" && always)) return { ok: false, reason: DECLINED };
-        // Asked again after the dialog, so a switch-off while it was open remembers and starts nothing.
+        // Asked again after the dialog, so a switch-off or a removal while it was open remembers and starts nothing.
         if (!grants.has(id, "commands")) return { ok: false, reason: OFF };
+        if (deps.removing?.(id) === true) return { ok: false, reason: REMOVING };
         if (answer === "always") {
           try {
             await update((next) => {
@@ -474,8 +478,9 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
       } catch {
         return { ok: false, reason: NOT_STARTED };
       }
-      // The last check, with no await between it and the start.
+      // The last checks, with no await between them and the start.
       if (!grants.has(id, "commands")) return { ok: false, reason: OFF };
+      if (deps.removing?.(id) === true) return { ok: false, reason: REMOVING };
       return launch(id, args, cwd, timeoutMs);
     },
 
