@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { ManifestError } from "./manifest";
-import { parseSchema, validateInput, type JsonSchema } from "./schema";
+import { MAX_SCHEMA_DEPTH, parseSchema, validateInput, type JsonSchema } from "./schema";
 
 // Every node type of the subset, with every keyword it may hold.
 const every = {
@@ -176,10 +176,118 @@ describe("schema", () => {
     expect(() => parseSchema(schema)).toThrow(ManifestError);
   });
 
+  it("a schema 32 levels deep is accepted", () => {
+    // The top object, 30 arrays and the string leaf: 32 schema objects on the longest path.
+    expect(MAX_SCHEMA_DEPTH).toBe(32);
+    expect(parseSchema(object({ a: nested(30) }))).toEqual(object({ a: nested(30) }));
+    expect(parseSchema(object({ a: object({ b: nested(29) }) }))).toEqual(object({ a: object({ b: nested(29) }) }));
+  });
+
+  it("a schema 33 levels deep is refused with the limit named", () => {
+    for (const schema of [object({ a: nested(31) }), object({ a: object({ b: nested(30) }) })]) {
+      expect(() => parseSchema(schema)).toThrow(ManifestError);
+      expect(() => parseSchema(schema)).toThrow(/32/);
+    }
+  });
+
+  it("an input nested deeper than 32 levels is refused", () => {
+    // Under a field the schema does not list, so no type mismatch can be what refuses it.
+    const schema = parseSchema(object({}));
+    expect(validateInput(schema, deepInput(32))).toEqual({ ok: true });
+    const result = validateInput(schema, deepInput(33));
+    expect(result.ok).toBe(false);
+    expect((result as { reason: string }).reason).toContain("32");
+    expect((result as { reason: string }).reason).not.toContain("secret");
+    expect((result as { reason: string }).reason).not.toContain("hidden");
+    // Far deeper than the stack allows is refused the same way.
+    expect(validateInput(schema, deepInput(100_000))).toEqual(result);
+    // A fault that is not the stack running out is thrown, never reported as nesting.
+    const faulty = { get hidden(): unknown { throw new Error("boom"); } };
+    expect(() => validateInput(schema, faulty)).toThrow("boom");
+  });
+
+  it("an input that repeats one object at every level is refused quickly", () => {
+    // 30 levels, each holding the level below under two fields: 2^30 paths through a few dozen objects.
+    let shared: unknown = { hidden: "x" };
+    for (let i = 0; i < 30; i++) shared = { left: shared, right: shared };
+    const schema = parseSchema(object({}));
+    const start = performance.now();
+    expect(validateInput(schema, { hidden: shared })).toEqual({ ok: false, reason: "The input is too large." });
+    expect(performance.now() - start).toBeLessThan(1000);
+    // A cycle is an object met a second time too.
+    const loop: Record<string, unknown> = { hidden: "x" };
+    loop.self = loop;
+    expect(validateInput(schema, { hidden: loop })).toEqual({ ok: false, reason: "The input is too large." });
+  });
+
+  it("a list of 10,000 numbers is accepted", () => {
+    const list = parseSchema(object({ list: { type: "array", items: { type: "number" } } }));
+    expect(validateInput(list, { list: Array.from({ length: 10_000 }, (_, i) => i) })).toEqual({ ok: true });
+    expect(validateInput(parseSchema(object({})), { hidden: new Array(100_000).fill(0) })).toEqual({ ok: true });
+    // A list with a huge length and no items is walked by its items, not its length, and refused at its first hole.
+    const sparse: unknown[] = [];
+    sparse.length = 4_000_000_000;
+    const start = performance.now();
+    expect(validateInput(list, { list: sparse }).ok).toBe(false);
+    expect(validateInput(parseSchema(object({})), { hidden: sparse })).toEqual({ ok: true });
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it("an input that uses the same object twice is refused", () => {
+    const schema = parseSchema(object({ a: object({ n: { type: "number" } }), b: { type: "array", items: object({ n: { type: "number" } }) } }));
+    const leaf = { n: 1 };
+    // Each place a copy of its own passes; the same object in two places, listed or not, does not.
+    expect(validateInput(schema, { a: { n: 1 }, b: [{ n: 1 }, { n: 1 }] })).toEqual({ ok: true });
+    for (const input of [{ a: leaf, b: [leaf] }, { b: [leaf, leaf] }, { a: leaf, hidden: leaf }, { hidden: [leaf, { deeper: leaf }] }]) {
+      expect(validateInput(schema, input)).toEqual({ ok: false, reason: "The input is too large." });
+    }
+    const list: unknown[] = [];
+    expect(validateInput(schema, { b: [], hidden: [list, list] })).toEqual({ ok: false, reason: "The input is too large." });
+  });
+
+  it("a 120 MB Uint8Array input is refused quickly", () => {
+    const bytes = new Uint8Array(120 * 1024 * 1024);
+    const start = performance.now();
+    // Under a field the schema does not list, and under one it lists as a list.
+    expect(validateInput(parseSchema(object({})), { hidden: bytes })).toEqual({ ok: false, reason: "The input holds a value that is not JSON." });
+    const listed = parseSchema(object({ list: { type: "array", items: { type: "integer" } } }));
+    expect(validateInput(listed, { list: bytes })).toEqual({ ok: false, reason: "The input holds a value that is not JSON." });
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it("a String wrapper of 1e8 characters in an input is refused as not JSON", () => {
+    const wrapped = new String("x".repeat(1e8));
+    const start = performance.now();
+    expect(validateInput(parseSchema(object({})), { hidden: wrapped })).toEqual({ ok: false, reason: "The input holds a value that is not JSON." });
+    expect(validateInput(parseSchema(object({ text: { type: "string" } })), { text: wrapped }))
+      .toEqual({ ok: false, reason: "The input holds a value that is not JSON." });
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it("a Map input is refused", () => {
+    const schema = parseSchema(object({}));
+    const start = performance.now();
+    expect(validateInput(schema, new Map([["text", "a"]])).ok).toBe(false);
+    // Every object that is neither a list nor a plain object, wherever it sits, is refused before its keys are read.
+    const others: unknown[] = [
+      new Map([["a", 1]]), new Set([1]), new Date(0), new ArrayBuffer(8), new DataView(new ArrayBuffer(8)),
+      new Float64Array(4), new Number(1), new Boolean(true), new String("a"), /a/,
+    ];
+    for (const other of others) {
+      for (const input of [{ hidden: other }, { hidden: [other] }, { hidden: { deeper: other } }]) {
+        expect(validateInput(schema, input), Object.prototype.toString.call(other))
+          .toEqual({ ok: false, reason: "The input holds a value that is not JSON." });
+      }
+    }
+    // A plain object without a prototype is still a plain object.
+    expect(validateInput(schema, { hidden: Object.assign(Object.create(null), { a: [1] }) })).toEqual({ ok: true });
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it("validateInput called from a nearly full stack refuses the input and does not throw", () => {
-    const schema = parseSchema(object({ a: nested(300) }));
+    const schema = parseSchema(object({ a: nested(30) }));
     let input: unknown = "x";
-    for (let i = 0; i < 300; i++) input = [input];
+    for (let i = 0; i < 30; i++) input = [input];
     expect(validateInput(schema, { a: input })).toEqual({ ok: true });
     // Each level takes one more frame and checks again, so the stack runs out inside a check, never in this helper.
     const descend = (): string => {
@@ -195,4 +303,11 @@ function nested(n: number): unknown {
   let node: unknown = { type: "string" };
   for (let i = 0; i < n; i++) node = { type: "array", items: node };
   return node;
+}
+
+// An input object n levels deep, with lists and objects in turn under an unlisted field, down to a string.
+function deepInput(n: number): Record<string, unknown> {
+  let value: unknown = { hidden: "secret" };
+  for (let i = 2; i < n; i++) value = i % 2 === 0 ? [value] : { hidden: value };
+  return n > 1 ? { hidden: value } : (value as Record<string, unknown>);
 }
