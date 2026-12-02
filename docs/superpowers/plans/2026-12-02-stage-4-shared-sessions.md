@@ -353,3 +353,298 @@ The access key is compared in constant time and checked on `open` only: a guest 
 - [ ] **Step 1:** Write the load program. Run it with `--connections 1000 --sessions 125 --seconds 30`. Expected: every connection held, no message lost.
 - [ ] **Step 2:** Run it at the capacity target of question 2 on the build machine, raising the open-file limit for that shell only. Write the command, the machine, and each printed number into `relay-load.md`, first line `Result: PASS` if every connection was held and the 99th percentile stayed under 100 ms, else `Result: FAIL` with what gave way first.
 - [ ] **Step 3:** If it fails, report the largest count that passes; the product owner decides whether to change the target. Commit with message `docs: the relay's load test`.
+
+## Part C: Lobby's side, over the relay
+
+### Task 86: Lobby's relay client
+
+No Electron. Node's own `WebSocket`, behind a seam so tests need no network.
+
+**Files:**
+- Create: `apps/lobby/src/main/sessions/relay-client.ts`, `relay-client.test.ts`, `relay-client.integration.test.ts`
+- Modify: `docs/security/threat-model.md` (row 38)
+
+**Interfaces:**
+- Consumes: `ToRelay`, `FromRelay`, `Refusal`, `Kind`, `Participant`, `SessionId`, `encodeControl`, `decodeControl`, `encodeData` and `decodeData` from Task 79.
+- Produces:
+
+```ts
+export interface Socket {
+  send(data: string | Uint8Array): void;
+  close(): void;
+  on(e: { open(): void; message(data: string | Uint8Array): void; close(): void }): void;
+}
+export function nodeSocket(url: string): Socket;                          // Node's own WebSocket
+export interface RelayLink {
+  readonly you: Participant;
+  send(to: Participant | "all", kind: Kind, sealed: Uint8Array): { ok: true } | { ok: false; reason: string };
+  drop(participant: Participant): void;                                   // the host only
+  leave(): void;
+  on(e: {
+    data(from: Participant, kind: Kind, sealed: Uint8Array): void;
+    arrived(participant: Participant): void;
+    left(participant: Participant): void;
+    state(s: "connected" | "reconnecting"): void;
+    ended(reason: string): void;                                          // Lobby's own words
+  }): void;
+}
+export function openOnRelay(
+  deps: { connect(url: string): Socket; now(): number; setTimer(ms: number, cb: () => void): () => void },
+  req: { relay: string; session: SessionId; as: "host" | "guest"; accessKey?: string },
+): Promise<{ ok: true; link: RelayLink } | { ok: false; reason: string }>;
+export function refusalWords(code: Refusal): string;
+```
+
+Nothing connects until `openOnRelay` is called. The link pings every 20 seconds. When the socket closes without `leave`, the link says `reconnecting`, tries again after 0.5, 1, 2, 4 and 8 seconds and then every 8, and sends `resume` with the token it holds. After 30 seconds without the relay it ends with "The relay could not be reached." While reconnecting, up to 256 reliable messages wait in order and the next one is refused with "The session is reconnecting."; fast messages are dropped. `refusalWords` gives one plain sentence for each refusal, and no sentence names an address or a session id. The integration test runs only when `LOBBY_RELAY_BIN` names a built relay, which `factory/checks.sh` sets after `cargo build`.
+
+- [ ] **Step 1: Write the failing tests**, on a scripted socket: `nothing connects before openOnRelay is called`, `open sends the open message and resolves on opened`, `a refusal resolves with its words and closes the socket`, `a closed socket reconnects and resumes with its token`, `reliable messages sent while reconnecting arrive once, in order, after it`, `fast messages sent while reconnecting are dropped`, `the 257th waiting message is refused`, `thirty seconds without the relay ends the session with words that say so`, `a frame that is not in the specification closes the link`, `leave closes the socket and nothing reconnects`. Integration: `a host and a guest exchange data through the real relay`, `the real relay's refusals match refusalWords' codes`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test relay-client`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Run the tests and `typecheck`. Expected: PASS.
+- [ ] **Step 4:** Commit with message `feat: Lobby's relay client`.
+
+### Task 87: Shared sessions as a permission
+
+Turns the notice of stage 3 into a permission with a switch (question 6). No Electron.
+
+**Files:**
+- Modify: `apps/lobby/src/main/microapps/manifest.ts`, `words.ts`, `check.ts`, `grants.ts` and their tests; `apps/lobby/test/fixtures/microapps/` (a new `session-probe` fixture with a `host.js`, and the tests that list every fixture); `docs/microapps/guide.md` and `docs/microapps/skill/SKILL.md` (the `sharedSessions` row and the check's codes only; the chapter is Task 103); `docs/security/threat-model.md`
+
+**Interfaces:**
+- Consumes: the records from Task 78.
+- Builds on (merged): `PermissionName`, `permissionsOf`, `wordsFor`, `laterWords`, `CheckCode`, `firstSightGrant`.
+- Produces: `PermissionName` gains `"shared-sessions"`. A manifest with `"sharedSessions": true` now lists it under `declared`, and `permissionsOf` puts it after `microphone`. `later.sharedSessions` and `laterWords(...).sharedSessions` are gone. `wordsFor` gives it the strong weight and the sentence of question 6. `CheckCode` loses `"shared-sessions-later"` and gains `"host-js-missing"`: an error when the manifest declares shared sessions and the folder has no `host.js` at its top. Like every strong permission it is off at first sight, for a shipped microapp too.
+
+- [ ] **Step 1: Write the failing tests:** `a manifest with sharedSessions true declares shared-sessions`, `permissionsOf lists shared-sessions after microphone`, `shared-sessions has the strong weight and names the relay and other people`, `a microapp declaring shared-sessions does not hold it at first sight, shipped or imported`, `a folder declaring shared sessions with no host.js is an error`, `a host.js in a folder that does not declare shared sessions is ignored`, `laterWords no longer mentions shared sessions`. Update the tests that expected the old notice.
+- [ ] **Step 2:** Run `pnpm --filter lobby test manifest words check grants guide`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Run the tests, then the whole unit suite and `typecheck`. Expected: PASS.
+- [ ] **Step 4:** Commit with message `feat: shared sessions as a permission`.
+
+### Task 88: The session service
+
+The one owner of every session's state. No Electron.
+
+**Files:**
+- Create: `apps/lobby/src/main/sessions/service.ts`, `service.test.ts`, `settings.ts`, `settings.test.ts`, `digest.ts`, `digest.test.ts`
+- Modify: `docs/security/threat-model.md` (rows 33, 38, 61 and 64)
+
+**Interfaces:**
+- Consumes: `openOnRelay`, `RelayLink` and `refusalWords` from Task 86; `sealer`, `opener`, `newSessionKey` and `SessionKey` from Task 80; `Invitation` and `writeInvitation` from Task 81; `Kind`, `Participant` and `SessionId` from Task 79; the `shared-sessions` permission from Task 87.
+- Builds on (merged): `MicroappRegistry`, `Grants`, `InstalledMicroapps`, `Importer.removing`, `JsonValue`, `writePrivate`.
+- Produces:
+
+```ts
+// settings.ts: sessions.json in Lobby's folder, mode 0600
+export interface SessionSettings {
+  relay(): string | undefined;  accessKey(): string | undefined;  relayOnly(): boolean;
+  discovery(): string | undefined;  name(): string;
+  set(patch: { relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string }): Promise<{ ok: true } | { ok: false; reason: string }>;
+}
+export function loadSessionSettings(dir: string, opts: { defaultRelay?: string; allowLoopback: boolean }): Promise<SessionSettings>;
+// digest.ts
+export function folderDigest(dir: string): Promise<string>;     // SHA-256 over each file's relative path and bytes, in path order; 64 hex characters
+// service.ts
+export const MAX_MESSAGE_BYTES = 60_000;                         // a message's JSON, before sealing
+export const MAX_MESSAGES_PER_SECOND = 200;                      // from one participant
+export interface Person { participant: Participant; name: string }
+export type SessionEvent =
+  | { t: "people"; people: Person[] } | { t: "joined"; person: Person } | { t: "left"; participant: Participant }
+  | { t: "message"; from: Participant; data: JsonValue }
+  | { t: "state"; state: "live" | "reconnecting" } | { t: "ended"; reason: string };
+export interface HostRunner { start(microapp: string, session: SessionId): Promise<{ ok: true } | { ok: false; reason: string }>; stop(session: SessionId): void }
+export interface Sessions {
+  open(microapp: string): Promise<{ ok: true; session: SessionId } | { ok: false; reason: string }>;
+  join(invitation: Invitation, name: string): Promise<{ ok: true; session: SessionId } | { ok: false; reason: string }>;
+  of(microapp: string): { session: SessionId; role: "host" | "guest"; you: Participant; state: "live" | "reconnecting"; people: Person[] } | undefined;
+  inSession(microapp: string): boolean;
+  invitation(session: SessionId): string | undefined;            // for Lobby's own pages; never for a microapp
+  fromPage(microapp: string, data: JsonValue, kind: Kind): { ok: true } | { ok: false; reason: string };       // to the session's host.js
+  fromHost(session: SessionId, to: Participant | "all", data: JsonValue, kind: Kind): { ok: true } | { ok: false; reason: string };
+  onPage(microapp: string, cb: (e: SessionEvent) => void): () => void;
+  onHost(session: SessionId, cb: (e: SessionEvent) => void): () => void;
+  remove(session: SessionId, participant: Participant): void;    // the host
+  leave(microapp: string): Promise<void>;                        // a guest leaves; a host ends the session
+  closeAll(): Promise<void>;                                     // at quit
+}
+export function createSessions(deps: {
+  registry: MicroappRegistry; grants: Grants; settings: SessionSettings; host: HostRunner;
+  openOnRelay: typeof openOnRelay; digestOf(microapp: string): Promise<string>; removing(id: string): boolean; now(): number;
+}): Sessions;
+```
+
+A microapp is in at most one session. `open` and `join` refuse a microapp that is not installed, is being removed, does not hold `shared-sessions`, or is already in a session; `open` also refuses with "Set a relay in settings first." when no relay is set. The host is participant 0, and the host's own page is a participant like any other except that its messages reach `host.js` on the same machine and never touch the relay. A guest's first message is a sealed hello with its name and its copy's `folderDigest`: the host's service checks the digest against its own, trims the name to 32 characters, and only then tells `host.js` the person joined; a hello with another digest is answered with a sealed refusal and the guest is dropped. A message is a JSON value of at most `MAX_MESSAGE_BYTES`. One over the size, or sent faster than `MAX_MESSAGES_PER_SECOND`, is refused at the sender with a reason; a guest whose traffic breaks either limit as it arrives is dropped by the host's service before `host.js` sees anything. When the relay link ends, the session ends for that person: `host.js` is stopped, every surface is told, and nothing is left running. No error, event or log line holds the key or an invitation.
+
+- [ ] **Step 1: Write the failing tests**, with a scripted relay link and a fake host runner: `open is refused without the permission, without a relay, while removing, and when already in a session`, `open starts host.js and gives an invitation that reads back to this session`, `join sends a sealed hello and is live once the host accepts it`, `a guest whose digest differs is refused and dropped, and host.js never hears of it`, `a message from the host's own page reaches host.js without touching the relay`, `a message over the size is refused at the sender`, `a participant over the rate is dropped by the host's Lobby`, `no frame sent to the relay holds the key or any plain text`, `no error or log line holds the key`, `the relay ending ends the session, stops host.js and tells every surface`, `a host leaving ends it for the guests`, `remove drops that participant and tells host.js`, `closeAll leaves no link open`, `starting Lobby and opening a microapp opens no socket`. Settings: `an address relayAddressProblem refuses is not saved`, `the file has mode 0600`, `a loopback relay is refused unless allowLoopback`. Digest: `the same files give the same digest whatever order they were written in`, `one changed byte or one renamed file changes it`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test sessions`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Run the tests and `typecheck`. Expected: PASS.
+- [ ] **Step 4:** Commit with message `feat: the session service`.
+
+### Task 89: Running `host.js`
+
+The page nobody sees that runs a microapp's `host.js` on the host's machine (question 5). Electron.
+
+**Files:**
+- Create: `apps/lobby/src/main/host/host-page.ts`, `host-page.test.ts`
+- Modify: `apps/lobby/src/main/host/scheme.ts` (serves `/_lobby/host.html` for a microapp that declares shared sessions), `callers.ts` (`Caller` gains `{ kind: "host"; id: string }`), `network-guard.ts` (a host page reaches no outside address), `apps/lobby/src/preload/lobby.ts`, `docs/security/threat-model.md` (rows 31 and 62), `docs/architecture.md`
+
+**Interfaces:**
+- Consumes: `HostRunner` and `Sessions` from Task 88.
+- Builds on (merged): `createBackgroundPages`, `guard`, `policyFor`, `siteOf`, `callerCheck`, `handleFor`.
+- Produces:
+
+```ts
+export interface HostPages extends HostRunner {
+  microappOf(frame: WebFrameMain | null): string | undefined;
+  sessionOf(frame: WebFrameMain | null): SessionId | undefined;
+  processes(): Map<number, string>;                       // for the usage numbers
+}
+export function createHostPages(deps: { registry: MicroappRegistry; preload: string; loadTimeoutMs: number }): HostPages;
+```
+
+`start` makes a view attached to no window, with the web preferences of a background page plus one more argument, `--lobby-surface=host`, and loads `lobby-app://m-<id>/_lobby/host.html`. The scheme handler answers that address with one fixed document whose only content is a script tag for `/host.js`, under the microapp's usual policy, so the page has an opaque origin and is held to its own site. It resolves once the script has run without throwing, and refuses with "This microapp's host.js could not start." if it throws or `loadTimeoutMs` passes. The page lives exactly as long as its session: `stop`, the session ending, the microapp being removed or the page crashing each destroy it, and a crash ends the session with words that say so. With `--lobby-surface=host` the preload builds `window.lobby` with `host` and `state` and nothing else. The main process does not rely on that: every call registered for a `microapp` caller is refused from a `host` caller, the network guard gives a host page no outside address whatever its microapp was granted, and every media request from it is refused.
+
+- [ ] **Step 1: Write the failing tests**, Electron mocked as `background.test.ts` does: `start loads the fixed host document for the microapp and resolves when host.js has run`, `a host.js that throws refuses the start and leaves no view`, `a host.js that never finishes loading is refused after loadTimeoutMs`, `stop destroys the view, and a second stop does nothing`, `a crash ends the session`, `the web preferences are a background page's, with the host argument`, `a frame of a host page is a host caller, never a microapp caller`. End to end, in `host-page.spec.ts` with `session-probe`: `host.js has no agent, commands or tools on window.lobby`, `a call to agent.run sent by hand from the host page is refused by the main process`, `host.js cannot fetch an address its microapp was granted`, `host.js reads and writes its microapp's state`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test host-page`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Run the tests, `typecheck` and `pnpm --filter lobby e2e`. Expected: PASS.
+- [ ] **Step 4:** Commit with message `feat: running host.js`.
+
+### Task 90: Session calls in the library
+
+**Files:**
+- Modify: `apps/lobby/src/shared/library.ts`, `shared/ipc.ts`, `apps/lobby/src/main/host/library.ts`, `apps/lobby/src/preload/lobby.ts`, `templates/microapp/lobby.d.ts` (generated), `apps/lobby/src/main/index.ts`, `apps/lobby/test/e2e/library-types.test.ts` and the e2e tests that list the library's names; `docs/security/threat-model.md` (rows 38 and 64)
+- Create: `apps/lobby/test/e2e/shared.spec.ts`
+
+**Interfaces:**
+- Consumes: `Sessions` from Task 88; `HostPages` from Task 89.
+- Produces, on `window.lobby`:
+
+```ts
+shared: {                                                   // a microapp's page or widget
+  open(): Promise<{ ok: true } | { ok: false; reason: string }>;
+  current(): Promise<SharedNow | undefined>;
+  send(data: JsonValue, opts?: { fast?: boolean }): Promise<{ ok: true } | { ok: false; reason: string }>;
+  onMessage(cb: (data: JsonValue) => void): () => void;     // what host.js sent this person
+  onChange(cb: (now: SharedNow | undefined) => void): () => void;
+  leave(): Promise<void>;
+};
+host: {                                                     // only in the page that runs host.js
+  people(): Promise<{ participant: number; name: string }[]>;
+  onJoin(cb: (person: { participant: number; name: string }) => void): () => void;
+  onLeave(cb: (participant: number) => void): () => void;
+  onMessage(cb: (from: number, data: JsonValue) => void): () => void;
+  send(to: number | "all", data: JsonValue, opts?: { fast?: boolean }): Promise<{ ok: true } | { ok: false; reason: string }>;
+  remove(participant: number): Promise<void>;
+  end(): Promise<void>;
+};
+export interface SharedNow { role: "host" | "guest"; you: number; state: "live" | "reconnecting"; people: { participant: number; name: string }[] }
+```
+
+`shared` is registered with `handleFor("microapp", ...)` and `host` with `handleFor("host", ...)`, so each side is refused from the other's frame. `shared.open()` is a request, not an act: Lobby shows a macOS dialog, "<name> wants to open a session that other people can join.", with "Not now" (the default) and "Open session", every time, and nothing touches the relay unless the person chooses to open it. A page never joins a session by itself: joining starts from an invitation the person gives Lobby (Task 93). `open` is refused from a page loaded unseen for a tool call. A name in `people` and anything in a message are other people's words; the types say so in their comments, which reach `lobby.d.ts`. No call gives a page or `host.js` the key, the invitation, the relay's address or anyone's network address. The dialog's stand-in for tests, `LOBBY_TEST_SESSION_ANSWER`, is honoured only by an app that is not packaged.
+
+- [ ] **Step 1: Write the failing end-to-end tests**, with `session-probe` and a relay on loopback: `open shows the dialog and Not now opens nothing and no socket`, `Open session starts host.js and current() says host`, `a message from the page reaches host.js and its answer reaches the page`, `shared is absent from the host page and host from the page, and each call sent by hand is refused`, `open from a page loaded for a tool call is refused`, `no page and no host.js can read the session's key`, `leave ends the session and current() is undefined`, `a packaged app never takes the test answer`.
+- [ ] **Step 2:** Run `pnpm --filter lobby e2e`. Expected: FAIL.
+- [ ] **Step 3:** Implement, and regenerate `lobby.d.ts` with its script. Run the unit suite, `typecheck` and the end-to-end tests. Expected: PASS.
+- [ ] **Step 4:** Commit with message `feat: session calls in the library`.
+
+### Task 91: Other people's words in a session
+
+The rule of question 7, enforced where the work starts.
+
+**Files:**
+- Modify: `apps/lobby/src/main/microapps/agent.ts`, `agent.test.ts`, `apps/lobby/src/main/host/run-command.ts`, `run-command.test.ts`, `apps/lobby/src/main/sessions/service.ts`, `service.test.ts`, `apps/lobby/src/main/microapps/words.ts`, `apps/lobby/src/main/index.ts`, `docs/security/threat-model.md` (row 31), `docs/microapps/guide.md` and `skill/SKILL.md` (one sentence each)
+
+**Interfaces:**
+- Consumes: `Sessions.inSession` from Task 88; the calls of Task 90.
+- Builds on (merged): `createMicroappTasks`, `createDirectCommands`, each of which gains one optional input, `inSession?(id: string): boolean`.
+- Produces: `sessionWords(m: Pick<Microapp, "name">): string`, "<name> is in a shared session, so it cannot run tasks that change files, or commands, until the session ends."
+
+While `inSession(id)` is true, `MicroappTasks.start` refuses mode `acting` and `DirectCommands.run` refuses every command, both with `sessionWords`, before any dialog or gate. A read-only task still runs, and what a microapp passes as `data` is still handed to the agent as data. Opening or joining a session cancels that microapp's running acting tasks and ends its running commands first, the way switching the permission off does, and the session becomes live only after both are done.
+
+- [ ] **Step 1: Write the failing tests:** `an acting task is refused while its microapp is in a session`, `a read-only task still runs in a session`, `a direct command is refused in a session before any dialog`, `joining a session cancels a running acting task and ends a running command before the session is live`, `after the session ends an acting task starts again`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test agent run-command sessions`. Expected: FAIL.
+- [ ] **Step 3:** Implement and wire `inSession` in `index.ts`. Run the unit suite, `typecheck` and the end-to-end tests. Expected: PASS.
+- [ ] **Step 4:** Commit with message `feat: no acting work while in a shared session`.
+
+### Task 92: A guest without the microapp
+
+**Files:**
+- Create: `apps/lobby/src/main/sessions/transfer.ts`, `transfer.test.ts`
+- Modify: `apps/lobby/src/main/sessions/service.ts`, `service.test.ts`, `apps/lobby/src/main/microapps/installed.ts` (`Source` gains `{ kind: "session"; digest: string }`), `importer.ts` and their tests, `docs/security/threat-model.md` (row 32)
+
+**Interfaces:**
+- Consumes: `Sessions`, `folderDigest` and the sealed link of Task 88; `Invitation` from Task 81.
+- Builds on (merged): `Importer.stageFolder`, `Importer.stageGit`, `Staged`, `copyIn`'s limits (50 MB and 2,000 files, decision 27 of stage 3), `checkFolder`.
+- Produces:
+
+```ts
+export type JoinStep =
+  | { step: "ready" }                                         // installed at the host's version
+  | { step: "review"; staged: Staged }                        // approve it the normal way, then join again
+  | { step: "refused"; reason: string };
+export function prepareJoin(deps: { installed: InstalledMicroapps; importer: Importer; digestOf(id: string): Promise<string>; fetch: FetchFromHost }, invitation: Invitation): Promise<JoinStep>;
+export type FetchFromHost = (invitation: Invitation, intoDir: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
+export function sendFolder(dir: string, send: (chunk: Uint8Array) => Promise<void>): Promise<void>;    // the host's side
+```
+
+`prepareJoin` compares the invitation's digest with the guest's installed copy. If they match, the guest is ready. If the invitation names a git source, the microapp is staged with `stageGit` and the staged copy's digest must equal the invitation's. Otherwise the guest's Lobby connects to the session as a visitor that `host.js` never hears of, asks for the folder, and the host's Lobby sends it sealed in reliable chunks of 32 KB: only the session's own microapp, only once to each visitor, and only while the session is live. The guest's side writes into a new folder under `staging/`, enforces the import limits while the bytes arrive, refuses any path that is not a plain relative path inside that folder, and then calls `stageFolder` with the `session` source. A staged copy whose digest is not the invitation's is discarded with "What arrived is not the microapp this invitation names." Nothing of the microapp runs, and nothing is granted, until the person approves the normal review; an update of a microapp they already have keeps their state and holds added permissions off, as every update does. After approval the person joins again with the same invitation.
+
+- [ ] **Step 1: Write the failing tests:** `a guest with the same digest is ready and nothing is fetched`, `a published microapp is staged from its git source and must match the digest`, `a microapp that arrives through a session is staged and nothing of it runs before approval`, `what arrives with another digest is discarded with Lobby's own words`, `a folder over 50 MB or 2,000 files is stopped while it arrives`, `a path with .. or an absolute path is refused and nothing is written outside staging`, `the host sends only its session's own microapp, once to each visitor`, `a visitor is never announced to host.js`, `a guest with another version is staged as an update and keeps their state`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test transfer sessions importer`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Run the unit suite and `typecheck`. Expected: PASS.
+- [ ] **Step 4:** Commit with message `feat: a microapp that travels through a session`.
+
+### Task 93: Channels for sessions
+
+The calls Lobby's own pages will use. No page is built here.
+
+**Files:**
+- Create: `apps/lobby/src/main/settings/sessions.ts`, `sessions.test.ts`
+- Modify: `apps/lobby/src/shared/settings-api.ts`, `shared/ipc.ts`, `apps/lobby/src/preload/settings.ts`, `apps/lobby/src/preload/board.ts`, `apps/lobby/src/main/index.ts`, `apps/lobby/test/e2e/settings-view.spec.ts` (its list of names), `docs/security/threat-model.md` (rows 46 and 64)
+
+**Interfaces:**
+- Consumes: `Sessions` and `SessionSettings` from Task 88; `prepareJoin` and `JoinStep` from Task 92; `readInvitation` from Task 81; `HostPages` from Task 89.
+- Builds on (merged): the settings channels of stage 3 and their `handleFor("settings", ...)` pattern, `Importer.onRemove`.
+- Produces, on `window.lobbySettings.sessions`, each registered for the settings view only: `settings()` (the relay's address, whether an access key is set and never the key, relay-only, the discovery address, the name), `setSettings(patch)`, `readInvitation(text)` (the microapp's id and name, the relay's host, and whether the person has it at that version; never the key), `join(text, name)` giving `{ ok: true } | { review: Staged } | { ok: false; reason }`, `list()` (each open session's microapp, role, state and people), `copyInvitation(microapp)` (the main process puts the text on the clipboard itself and returns nothing), `remove(microapp, participant)` and `leave(microapp)`. On the board page, for the header of an open microapp: `window.lobbyBoard.session(microapp)` (role, state and people), `copyInvitation(microapp)`, `removeFromSession(microapp, participant)` and `leaveSession(microapp)`, each registered for the board only.
+
+`index.ts` creates the settings, the session service and the host pages, passes `importer.removing`, registers `sessions.leave(id)` first among the importer's `onRemove` listeners, and calls `closeAll` at quit inside the existing wait. A loopback relay is allowed only when the app is not packaged and `LOBBY_TEST_RELAY` is set.
+
+- [ ] **Step 1: Write the failing tests:** `every session channel is refused from a microapp's page, a host page and the wrong one of board and settings`, `settings() never returns the access key`, `readInvitation never returns the key`, `copyInvitation puts the text on the clipboard and returns nothing to the page`, `join with text that is not an invitation gives Lobby's own words`, `join for a microapp the person lacks gives a review and joins nothing`, `removing a microapp ends its session first`, `quitting leaves no relay link open`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test sessions` and the end-to-end tests. Expected: FAIL.
+- [ ] **Step 3:** Implement. Run the unit suite, `typecheck` and the end-to-end tests. Expected: PASS.
+- [ ] **Step 4:** Commit with message `feat: channels for shared sessions`.
+
+### Task 94: No peer connection of a microapp's own
+
+Closes the gap stage 3's reviews found (question 11). Part probe, part protection.
+
+**Files:**
+- Create: `apps/lobby/test/e2e/no-peer.spec.ts`, `docs/experiments/10-no-peer.md`
+- Modify: `apps/lobby/src/preload/lobby.ts`, `apps/lobby/src/main/host/scheme.ts` (the policy, if frames must be refused), `apps/lobby/test/fixtures/microapps/` (a `peer-probe` fixture, and the tests that list every fixture), `docs/security/threat-model.md` (row 63, and the camera rows that name the gap)
+
+**Interfaces:**
+- Consumes: the records from Task 78.
+- Builds on (merged): the one sandboxed preload, `policyFor`, the network guard's notes on workers.
+- Produces: in every microapp frame (widget, full page, a page loaded unseen, and later the host page) `RTCPeerConnection`, `webkitRTCPeerConnection`, `RTCDataChannel` and `WebTransport` are gone before any of the page's script runs, and the page has no way to get them back.
+
+- [ ] **Step 1: Write the failing test** `a microapp page cannot make a peer connection`: `peer-probe` tries the plain constructor, the prefixed one, a constructor taken from a frame it makes, from a worker, and from a window it tries to open, in a widget, a full page and a camera page with its own origin; each attempt fails, and two probes on one machine never open a data channel between them. Add `WebTransport is gone too`.
+- [ ] **Step 2:** Run it. Expected: FAIL, and the output shows which routes are open today.
+- [ ] **Step 3:** Close each route: remove the names in the page's own world from the preload before the page's script runs, and refuse whatever would hand a fresh copy back (a frame, if the policy allows one). Run the test, the unit suite, `typecheck` and the end-to-end tests. Expected: PASS.
+- [ ] **Step 4:** Write `10-no-peer.md`: each route, what was seen before and after, first line `Result: PASS`. If a route cannot be closed, write `Result: FAIL` with that route, leave row 63 as Not defended, and stop and report it: the product owner decides whether the camera permission can ship with that gap.
+- [ ] **Step 5:** Commit with message `feat: no peer connection for a microapp's page`.
+
+### Task 95: Two Lobbys and a relay on one machine
+
+The whole path of Parts A to C, end to end, with no page of Lobby's own.
+
+**Files:**
+- Create: `apps/lobby/test/e2e/sessions.spec.ts`, `apps/lobby/test/e2e/two-lobbys.ts` (the helper that starts the relay and two apps)
+- Modify: `apps/lobby/test/fixtures/microapps/session-probe/` (a `host.js` that keeps a shared counter and tells everyone when it changes)
+
+**Interfaces:**
+- Consumes: the relay from Task 82; the library's calls from Task 90; the rule of Task 91; `prepareJoin` from Task 92; the channels from Task 93.
+
+The helper starts the relay named by `LOBBY_RELAY_BIN` on a loopback port, and two apps with their own `LOBBY_USER_DATA` and `LOBBY_TEST_RELAY`. One has `session-probe` installed; the other does not.
+
+- [ ] **Step 1: Write the failing tests:** `a host opens a session and a guest who lacks the microapp is offered it through the normal review`, `after approving, the guest joins and both see two people`, `a change made by the guest reaches the host's page and back through host.js`, `the host removes the guest, whose page is told the session ended`, `the host quitting ends the session for the guest`, `stopping the relay for five seconds reconnects both, and no change is lost or applied twice`, `stopping the relay for good ends the session for both with words that say so`, `with the permission switched off mid-session the session ends`.
+- [ ] **Step 2:** Run `pnpm --filter lobby e2e`. Expected: FAIL only where a task above left a gap; fix the gap in the file that owns it.
+- [ ] **Step 3:** Run it five times in a row. Expected: PASS each time.
+- [ ] **Step 4:** Commit with message `test: two Lobbys and a relay on one machine`.
