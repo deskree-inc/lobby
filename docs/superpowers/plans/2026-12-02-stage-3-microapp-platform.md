@@ -455,6 +455,8 @@ export function loadGrants(dir: string, registry: MicroappRegistry, opts?: { fir
 
 ### Task 40: Installed microapps: shipped and imported
 
+**From the build of Task 35 (2026-12-02).** `checkFolder` skips only a real `.git` folder at the folder's root (a directory, not a link), and checks a `.git` anywhere else like any other folder. `install` copies exactly what the check counted: it leaves out that one root `.git` folder and copies a nested `.git` as ordinary files, with a test.
+
 **From the security review of Task 39 (2026-12-02).** Today the registry holds only the shipped folder, so `firstSightGrant` is always true. This task's tests show an imported microapp gets `firstSightGrant` false. A changed `folders` entry in an updated manifest (reordered, or made writable) is held off until it is approved again, because `folder:<n>` is keyed by its place in the list. The first-sight exclusion is a deny-list (`NEVER_AT_FIRST_SIGHT`), so a permission added later would be granted at first sight by default; when a permission name is added, turn it into an allow-list of what first sight may grant.
 
 **Files:**
