@@ -20,8 +20,8 @@
 |---|---|---|---|
 | 78 | Records for shared sessions | No | The review of this plan |
 | 79 | The wire: its specification and recorded messages | No | Task 78 |
-| 80 | Sealing a session's messages | No | Task 78 |
-| 81 | The invitation | No | Task 80 |
+| 80 | Sealing a session's messages | No | Task 79 |
+| 81 | The invitation | No | Tasks 79 and 80 |
 | 82 | The relay: sessions in memory | No | Task 79 |
 | 83 | The relay's limits and the access key | No | Task 82 |
 | 84 | The relay's container and the guide to deploying it | No | Task 83 |
@@ -33,7 +33,7 @@
 | 90 | Session calls in the library | No | Task 89 |
 | 91 | Other people's words in a session | No | Task 90 |
 | 92 | A guest without the microapp | No | Task 88 |
-| 93 | Channels for sessions | No | Tasks 88 and 92 |
+| 93 | Channels for sessions | No | Tasks 89 and 92 |
 | 94 | No peer connection of a microapp's own | No | Task 78 |
 | 95 | Two Lobbys and a relay on one machine | No | Tasks 82, 90, 91, 92 and 93 |
 | 96 | The page that holds direct connections | No (a page of Lobby's that nobody sees) | Experiment 5, Task 88 and Task 94 |
@@ -41,7 +41,7 @@
 | 98 | Direct connections on one machine, and eight players | No | Tasks 95 and 97 |
 | 99 | The mockup of the stage 4 pages | The mockup itself | The colleague, and the product owner's approval |
 | 100 | Session settings | Yes | Tasks 93 and 99 |
-| 101 | Joining with an invitation | Yes | Tasks 93 and 99 |
+| 101 | Joining with an invitation | Yes | Tasks 93 and 99, and stage 3's import review page (its Task 64) |
 | 102 | Inviting, and who is here | Yes | Tasks 93 and 99 |
 | 103 | The guide's chapter on shared sessions | No | Task 90 |
 | 104 | The proof game, generated from the guide alone | No, a microapp's own page | Tasks 95 and 103 |
@@ -86,6 +86,7 @@ Each has a planner's suggestion, which the tasks below assume. They are listed w
 14. **Display names.** *Suggestion:* a name is 1 to 32 characters the guest types, shown as plain text and marked as other people's words wherever an agent could read it. Two guests may pick the same name; the list shows them apart by the order they joined.
 15. **Direct connections before experiment 5.** *Suggestion:* Part D waits for the experiment. If it fails, v1 ships on the relay alone and Tasks 96 to 98 move to the later list, as the design says. The product owner can also say "build it anyway", in which case Task 98 is where it is first measured.
 16. **The proof game spends plan allowance twice:** once to generate it (Task 104) and once to play it across two networks (Task 105). Both are the product owner's to run.
+17. **Opening a session asks every time.** A page could call `open` by itself, and Lobby must contact a relay only when the person opens a session. *Suggestion:* each `open` shows a macOS dialog, "<name> wants to open a session that other people can join.", with "Not now" as the default, the way a direct command asks. The other choice is to ask only the first time for each microapp.
 
 ## Who runs what, and what touches the real machine
 
@@ -234,7 +235,7 @@ No Electron. Only `crypto.subtle`.
 - Modify: `docs/security/threat-model.md` (rows 33 and 60)
 
 **Interfaces:**
-- Consumes: the records from Task 78.
+- Consumes: `Kind` and `SessionId` from Task 79.
 - Produces:
 
 ```ts
@@ -263,7 +264,8 @@ No Electron.
 - Modify: `docs/security/threat-model.md` (row 64)
 
 **Interfaces:**
-- Consumes: `SessionKey` and `SessionId` from Task 80; `WIRE_VERSION` from Task 79.
+- Consumes: `SessionKey` from Task 80; `SessionId` and `WIRE_VERSION` from Task 79.
+- Builds on (merged): `MICROAPP_ID`, `checkGitUrl`, `isGlobalUnicast`.
 - Produces:
 
 ```ts
@@ -510,7 +512,7 @@ export function createHostPages(deps: { registry: MicroappRegistry; preload: str
 ### Task 90: Session calls in the library
 
 **Files:**
-- Modify: `apps/lobby/src/shared/library.ts`, `shared/ipc.ts`, `apps/lobby/src/main/host/library.ts`, `apps/lobby/src/preload/lobby.ts`, `templates/microapp/lobby.d.ts` (generated), `apps/lobby/src/main/index.ts`, `apps/lobby/test/e2e/library-types.test.ts` and the e2e tests that list the library's names; `docs/security/threat-model.md` (rows 38 and 64)
+- Modify: `apps/lobby/src/shared/library.ts`, `shared/ipc.ts`, `apps/lobby/src/main/host/library.ts`, `apps/lobby/src/preload/lobby.ts`, `templates/microapp/lobby.d.ts` (generated), `apps/lobby/src/main/index.ts`, `apps/lobby/test/library-types.test.ts` and the e2e tests that list the library's names; `docs/security/threat-model.md` (rows 38 and 64)
 - Create: `apps/lobby/test/e2e/shared.spec.ts`
 
 **Interfaces:**
@@ -598,7 +600,7 @@ The calls Lobby's own pages will use. No page is built here.
 
 **Files:**
 - Create: `apps/lobby/src/main/settings/sessions.ts`, `sessions.test.ts`
-- Modify: `apps/lobby/src/shared/settings-api.ts`, `shared/ipc.ts`, `apps/lobby/src/preload/settings.ts`, `apps/lobby/src/preload/board.ts`, `apps/lobby/src/main/index.ts`, `apps/lobby/test/e2e/settings-view.spec.ts` (its list of names), `docs/security/threat-model.md` (rows 46 and 64)
+- Modify: `apps/lobby/src/shared/types.ts`, `shared/ipc.ts`, `apps/lobby/src/preload/settings.ts`, `apps/lobby/src/preload/lobby.ts` (the board's calls), `apps/lobby/src/main/index.ts`, `apps/lobby/test/e2e/settings-view.spec.ts` (its list of names), `docs/security/threat-model.md` (rows 46 and 64)
 
 **Interfaces:**
 - Consumes: `Sessions` and `SessionSettings` from Task 88; `prepareJoin` and `JoinStep` from Task 92; `readInvitation` from Task 81; `HostPages` from Task 89.
@@ -769,7 +771,8 @@ The shape is a star: each guest connects to the host and to nobody else. A sessi
 - Modify: the settings view's page files, `apps/lobby/test/e2e/sessions.spec.ts`
 
 **Interfaces:**
-- Consumes: `readInvitation`, `join` and the review step from Task 93; the import review page of stage 3 (Task 64 of that plan); the mockup from Task 99. With Part D built, `directWords` from Task 97.
+- Consumes: `readInvitation`, `join` and the review step from Task 93; the import review page of stage 3, from Task 64 of that plan; the mockup from Task 99.
+- If Part D is built, the address notice of that part is shown here too.
 
 - [ ] **Step 1: Write the failing end-to-end tests**, with two Lobbys: `pasting an invitation shows the microapp's name as plain text and the relay's host, and joins nothing yet`, `text that is not an invitation shows Lobby's own words`, `a guest who lacks the microapp sees the normal import review, and after approving joins`, `joining opens the microapp's page in the session`, `an invitation to a session that ended says so and imports nothing`, `the name field refuses an empty name and trims a long one`. With Part D built: `the address notice is shown before Join, and not with stay on the relay on`.
 - [ ] **Step 2:** Build it to the mockup. Run the end-to-end tests. Expected: PASS.
@@ -797,7 +800,8 @@ Decision 34 of stage 3 left this chapter for now.
 - Modify: `docs/microapps/guide.md`, `docs/microapps/skill/SKILL.md`, `apps/lobby/test/guide.test.ts`
 
 **Interfaces:**
-- Consumes: the calls of Task 90 as they stand in `templates/microapp/lobby.d.ts`; the permission's words from Task 87; `sessionWords` from Task 91. With Part D built, `SharedNow.path` from Task 97.
+- Consumes: the calls of Task 90 as they stand in `templates/microapp/lobby.d.ts`; the permission's words from Task 87; `sessionWords` from Task 91.
+- If Part D is built first, the chapter also covers `SharedNow.path`; if it is built later, that task adds the paragraph.
 
 The chapter covers: declaring shared sessions and the `host.js` file; what `host.js` is (the session's one source of truth, on the host's machine, with only `window.lobby.host` and `window.lobby.state`); the page's side; a whole worked example small enough to read, a shared counter; reliable and fast messages and when each fits; the worked pattern design 6.11 asks for, sending positions fast and smoothing between updates so other players move without jumping; that names and messages are other people's words, put on the page as text and given to an agent only as `data`; that acting tasks and commands are refused in a session; what a guest sees when they lack the microapp; and the limits (message size and rate, and that a removed guest can come back).
 
@@ -814,7 +818,8 @@ Design 6.11. An original game: two or more players, each seeing the others move 
 - Create: `examples/proof-game/` (what the agent wrote, unchanged), `docs/experiments/proof-game.md`
 
 **Interfaces:**
-- Consumes: the guide from Task 103; the path proven in Task 95. With Part D built, direct connections from Task 98.
+- Consumes: the guide from Task 103; the path proven in Task 95.
+- If Part D is built, the game is also played over a direct connection.
 
 - [ ] **Step 1: Stop and ask the product owner** to start a fresh session of their own agent that is given only `docs/microapps/guide.md` and one paragraph describing the game, in a folder made by `lobby create`. It declares shared sessions and at least one tool.
 - [ ] **Step 2:** Run `pnpm --filter lobby cli check examples/proof-game --tools`. Expected: `ok`. Each thing the agent got wrong is written into `proof-game.md` beside the sentence of the guide that misled it or was missing, and the guide is fixed in a commit of its own.

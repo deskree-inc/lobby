@@ -3,7 +3,8 @@
     "docs/superpowers/plans/2026-11-25-lobby-stage-1-2.md",
     "docs/superpowers/plans/2026-12-01-widget-board.md",
     "docs/superpowers/plans/2026-12-02-stage-3-state-store.md",
-    "docs/superpowers/plans/2026-12-02-stage-3-microapp-platform.md"
+    "docs/superpowers/plans/2026-12-02-stage-3-microapp-platform.md",
+    "docs/superpowers/plans/2026-12-02-stage-4-shared-sessions.md"
   ],
   "spec": "docs/superpowers/specs/2026-11-25-lobby-design.md",
   "labels": [
@@ -1844,6 +1845,553 @@
       ]
     },
     {
+      "id": "T78",
+      "task": "78",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "P4"
+      ],
+      "doneWhen": [
+        "Decision records 0026 and 0027 say what the product owner decided at the review",
+        "Threat-model rows 31 to 35, 37 and 38 are Planned, each naming its task and test, and rows 60 to 65 exist",
+        "`node scripts/tracking/track.mjs check` says OK"
+      ]
+    },
+    {
+      "id": "T79",
+      "task": "79",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T78"
+      ],
+      "doneWhen": [
+        "`docs/relay/protocol.md` says every message and refusal in words",
+        "`wire.test.ts` passes against every file in `relay/fixtures/`, and the decoders never throw"
+      ]
+    },
+    {
+      "id": "T80",
+      "task": "80",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T79"
+      ],
+      "doneWhen": [
+        "`seal.test.ts` passes: a message opens only with the invitation's key, and a replayed or changed one is refused",
+        "Two senders never share a nonce, whatever numbers the relay hands out",
+        "Only `crypto.subtle` is used; no package is added"
+      ]
+    },
+    {
+      "id": "T81",
+      "task": "81",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T79",
+        "T80"
+      ],
+      "doneWhen": [
+        "`invitation.test.ts` passes: an invitation written then read is the same",
+        "A relay address that is not `wss://` to a public host is refused",
+        "No refusal repeats the invitation's text or holds the key"
+      ]
+    },
+    {
+      "id": "T82",
+      "task": "82",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T79"
+      ],
+      "doneWhen": [
+        "`cargo test` passes: every recorded exchange plays back exactly against the relay on loopback",
+        "`cargo clippy -- -D warnings` and `cargo fmt --check` are clean, with `#![forbid(unsafe_code)]`",
+        "Nothing is written to disk and no payload is logged"
+      ]
+    },
+    {
+      "id": "T83",
+      "task": "83",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T82"
+      ],
+      "doneWhen": [
+        "Each cap is pinned by a test: sessions, connections and participants per address, message size, rate and silence",
+        "The access key is checked on `open` only, in constant time"
+      ]
+    },
+    {
+      "id": "T84",
+      "task": "84",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T83"
+      ],
+      "doneWhen": [
+        "`docker build` gives an image under 20 MB that runs as a user that is not root and plays a fixture back exactly",
+        "`docs/relay/deploy.md` takes a person from the image to a `wss://` address typed into Lobby's settings"
+      ]
+    },
+    {
+      "id": "T85",
+      "task": "85",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T83"
+      ],
+      "doneWhen": [
+        "`docs/experiments/relay-load.md` holds the command, the machine and each number, with a `Result:` first line",
+        "The capacity target is met, or the largest count that passes is reported to the product owner"
+      ]
+    },
+    {
+      "id": "T86",
+      "task": "86",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T79"
+      ],
+      "doneWhen": [
+        "`relay-client.test.ts` passes on a scripted socket: nothing connects before `openOnRelay`, and a lost connection resumes without repeating a message",
+        "The integration test passes against the real relay binary"
+      ]
+    },
+    {
+      "id": "T87",
+      "task": "87",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T78"
+      ],
+      "doneWhen": [
+        "`sharedSessions: true` declares the `shared-sessions` permission, strong and off at first sight",
+        "`check` reports `host-js-missing`, and the old notice is gone",
+        "The guide's field row and code table match, and `guide.test.ts` passes"
+      ]
+    },
+    {
+      "id": "T88",
+      "task": "88",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T80",
+        "T81",
+        "T86",
+        "T87"
+      ],
+      "doneWhen": [
+        "`service.test.ts` passes: open, join, messages, remove, leave and the relay ending",
+        "No frame sent to the relay, and no error or log line, holds the key or plain text",
+        "Starting Lobby and opening a microapp opens no socket"
+      ]
+    },
+    {
+      "id": "T89",
+      "task": "89",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T88"
+      ],
+      "doneWhen": [
+        "`host.js` runs in a page nobody sees, with an opaque origin and the microapp's own policy",
+        "From it, every agent, command and tool call is absent and refused by the main process, and no outside address is reachable",
+        "The page is gone when its session ends"
+      ]
+    },
+    {
+      "id": "T90",
+      "task": "90",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T89"
+      ],
+      "doneWhen": [
+        "`shared.spec.ts` passes: `open` asks in a dialog, and declining opens no socket",
+        "`shared` and `host` are each refused from the other's frame",
+        "No page and no `host.js` can read the key, the invitation or anyone's address"
+      ]
+    },
+    {
+      "id": "T91",
+      "task": "91",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T90"
+      ],
+      "doneWhen": [
+        "An acting task and a direct command are refused while their microapp is in a session; a read-only task runs",
+        "Joining a session cancels running acting work before the session is live"
+      ]
+    },
+    {
+      "id": "T92",
+      "task": "92",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T88"
+      ],
+      "doneWhen": [
+        "A microapp that arrives through a session is staged like a dropped folder, and nothing of it runs before approval",
+        "What arrives with another digest, over the import limits or with a path outside staging is refused"
+      ]
+    },
+    {
+      "id": "T93",
+      "task": "93",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T89",
+        "T92"
+      ],
+      "doneWhen": [
+        "Every session channel is held to the settings view or the board, by frame",
+        "No channel returns the access key or the session's key; copying an invitation happens in the main process",
+        "Removing a microapp ends its session, and quitting leaves no relay link open"
+      ]
+    },
+    {
+      "id": "T94",
+      "task": "94",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T78"
+      ],
+      "doneWhen": [
+        "`no-peer.spec.ts` passes: no microapp page can make a peer connection by any route tried",
+        "`docs/experiments/10-no-peer.md` records each route, with a `Result:` first line; a route that cannot be closed is reported"
+      ]
+    },
+    {
+      "id": "T95",
+      "task": "95",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T82",
+        "T90",
+        "T91",
+        "T92",
+        "T93"
+      ],
+      "doneWhen": [
+        "`sessions.spec.ts` passes five times in a row with two apps and the real relay on loopback",
+        "A guest who lacks the microapp gets it through the normal review, and a lost relay reconnects without losing or repeating a change"
+      ]
+    },
+    {
+      "id": "T96",
+      "task": "96",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T4",
+        "T88",
+        "T94"
+      ],
+      "doneWhen": [
+        "The transport page exists only while a session has a peer to connect to",
+        "It is a caller of its own kind, and never receives the key or plain text"
+      ]
+    },
+    {
+      "id": "T97",
+      "task": "97",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T96",
+        "T93"
+      ],
+      "doneWhen": [
+        "A session is live on the relay first, goes direct when both channels open, and falls back without losing or repeating a reliable message",
+        "With relay-only on, no peer connection is ever made",
+        "Joining needs the address notice unless relay-only is on"
+      ]
+    },
+    {
+      "id": "T98",
+      "task": "98",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T95",
+        "T97"
+      ],
+      "doneWhen": [
+        "The end-to-end tests pass with the guest's path direct, and after each kind of fallback",
+        "`docs/experiments/eight-players.md` holds the measurement, with a `Result:` first line"
+      ]
+    },
+    {
+      "id": "T99",
+      "task": "99",
+      "milestone": "s4",
+      "labels": [
+        "build",
+        "needs-owner"
+      ],
+      "runBy": "The colleague, then the product owner approves",
+      "blockedBy": [
+        "P4"
+      ],
+      "doneWhen": [
+        "`docs/mockups/sessions.html` shows session settings, joining, and who is in a session",
+        "The product owner approved it"
+      ]
+    },
+    {
+      "id": "T100",
+      "task": "100",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T93",
+        "T99"
+      ],
+      "doneWhen": [
+        "The session settings are built to the mockup and never show the access key",
+        "An address Lobby refuses shows Lobby's reason and is not saved"
+      ]
+    },
+    {
+      "id": "T101",
+      "task": "101",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T93",
+        "T99",
+        "T64"
+      ],
+      "doneWhen": [
+        "Pasting an invitation shows what it is and joins nothing until the person says so",
+        "A guest who lacks the microapp sees the normal import review"
+      ]
+    },
+    {
+      "id": "T102",
+      "task": "102",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T93",
+        "T99"
+      ],
+      "doneWhen": [
+        "An open microapp in a session shows who is here, each name as plain text",
+        "The host can copy an invitation, remove someone and end the session; the board page never holds the invitation's text"
+      ]
+    },
+    {
+      "id": "T103",
+      "task": "103",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T90",
+        "T91"
+      ],
+      "doneWhen": [
+        "The guide has a chapter on shared sessions with a worked example that passes `check`",
+        "`guide.test.ts` passes with every new call named"
+      ]
+    },
+    {
+      "id": "T104",
+      "task": "104",
+      "milestone": "s4",
+      "labels": [
+        "build",
+        "needs-owner"
+      ],
+      "runBy": "The product owner, with their own agent",
+      "blockedBy": [
+        "T95",
+        "T103"
+      ],
+      "doneWhen": [
+        "An original game, written by an agent given only the guide, passes `check --tools`",
+        "Two Lobbys on one machine play it and see each other move; `docs/experiments/proof-game.md` says what the guide got wrong"
+      ]
+    },
+    {
+      "id": "T105",
+      "task": "105",
+      "milestone": "s4",
+      "labels": [
+        "build",
+        "needs-owner"
+      ],
+      "runBy": "The product owner and one other person",
+      "blockedBy": [
+        "T84",
+        "T101",
+        "T102",
+        "T104"
+      ],
+      "doneWhen": [
+        "A relay the product owner deployed from `deploy.md` carried one session of the proof game across two networks",
+        "`docs/experiments/stage-4-play.md` records each player's path and whether movement was smooth enough to play"
+      ]
+    },
+    {
+      "id": "T106",
+      "task": "106",
+      "milestone": "s4",
+      "labels": [
+        "build",
+        "needs-owner"
+      ],
+      "runBy": "The product owner decides; whoever they name deploys",
+      "blockedBy": [
+        "T84",
+        "T85"
+      ],
+      "doneWhen": [
+        "`docs/relay/main-relay.md` says who runs the main relay, where, what is logged and the terms",
+        "Lobby's default relay is the main relay, and it still opens no socket before a session is opened or joined"
+      ]
+    },
+    {
+      "id": "T107",
+      "task": "107",
+      "milestone": "s4",
+      "labels": [
+        "build",
+        "needs-owner"
+      ],
+      "runBy": "A reviewer who did not write the code, then the executor, then the product owner",
+      "blockedBy": [
+        "T78",
+        "T79",
+        "T80",
+        "T81",
+        "T82",
+        "T83",
+        "T84",
+        "T85",
+        "T86",
+        "T87",
+        "T88",
+        "T89",
+        "T90",
+        "T91",
+        "T92",
+        "T93",
+        "T94",
+        "T95",
+        "T96",
+        "T97",
+        "T98",
+        "T99",
+        "T100",
+        "T101",
+        "T102",
+        "T103",
+        "T104",
+        "T105",
+        "T106"
+      ],
+      "doneWhen": [
+        "Every Planned row of this stage names a test that exists and asserts what the row claims",
+        "`docs/experiments/stage-4-check.md` records each finding as fixed or accepted by the product owner",
+        "The product owner said the stage is done"
+      ]
+    },
+    {
       "id": "P3",
       "milestone": "s3",
       "labels": [
@@ -1875,14 +2423,14 @@
       "runBy": "Planner, then the product owner reviews",
       "context": "Design section 8, stage 4. Planned from experiment 5: if direct connections fail, v1 ships on the relay alone and they move to the later list. The plan must cover what the product owner decided on 2026-11-26 (ADR 0017): the relay is written in Rust; the project runs a main relay that Lobby uses by default; anyone can deploy their own in their own cloud; and the main relay is open to anyone running Lobby, with caps per network address. Still to settle in the plan: the caps and the capacity target, with a load test, and who operates the main relay and under what terms.",
       "blockedBy": [
-        "T6",
-        "T4"
+        "T6"
       ],
       "doneWhen": [
         "A plan file for stage 4 exists under `docs/superpowers/plans/` and the product owner has reviewed it",
         "The plan turns this stage's Designed rows in the threat model into planned tests, and has a security review step of its own",
         "Its tasks are added to `scripts/tracking/items.json` and synced to this milestone"
-      ]
+      ],
+      "note": "Drafted in docs/superpowers/plans/2026-12-02-stage-4-shared-sessions.md on 2026-12-02, ahead of experiment 5, because the product owner asked for the tasks to be written. Not reviewed yet: the plan lists 17 questions for the product owner. Its Part D (Tasks 96 to 98) stays blocked by experiment 5 (T4). Task 78 is blocked by this item, so no stage 4 task is ready before the review."
     },
     {
       "id": "P5",
