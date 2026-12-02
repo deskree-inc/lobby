@@ -1,7 +1,8 @@
 {
   "plans": [
     "docs/superpowers/plans/2026-11-25-lobby-stage-1-2.md",
-    "docs/superpowers/plans/2026-12-01-widget-board.md"
+    "docs/superpowers/plans/2026-12-01-widget-board.md",
+    "docs/superpowers/plans/2026-12-02-stage-3-state-store.md"
   ],
   "spec": "docs/superpowers/specs/2026-11-25-lobby-design.md",
   "labels": [
@@ -941,6 +942,25 @@
         "Design section 6.2 says the same"
       ],
       "note": "Decided by the product owner on 2026-11-26: the glance stays in the shell."
+    },
+    {
+      "id": "T36",
+      "task": "36",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "The one task of the stage 3 draft that the product owner cleared on 2026-12-01 to be built before the plan is reviewed (#23). It is a service nothing calls yet.",
+      "blockedBy": [
+        "T23"
+      ],
+      "doneWhen": [
+        "`state.test.ts` passes: a value survives a new store over the same folder, and one microapp never sees the keys of another",
+        "A damaged state file is put aside under a new name and never overwritten, and the microapp starts again from nothing",
+        "A key or an id that would leave the microapp's own folder is refused before any file is made, and a write past the size limit leaves the file as it was",
+        "No Electron import, and nothing in the app calls the store yet"
+      ]
     },
     {
       "id": "P3",
