@@ -85,7 +85,7 @@ Everything in the widget board plan's Global Constraints still holds. These are 
 - **Nothing polls.** A timer may run only while the view or the call that needs it is live.
 - **A number is a parameter** wherever that is cheap, with the value of decision 27 chosen where the service is wired into `index.ts`.
 - **Nothing private in anything committed.** No person's name, email address, home-directory path, private repository name, prompt text or captured tool input. Write "the product owner". Before every push run `git grep -nIE "$HOME|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}" -- . ':!pnpm-lock.yaml'` and expect no output. Test names describe a git address with a user name or password in words, never as one.
-- **Branch.** Commit on the stage 3 branch the product owner names (the planner suggests `stage-3`, cut from `stage-1-2` once stage 2's check passes) and push after each task. Nothing goes to `main` without the product owner's word.
+- **Branch.** Commit on a branch of the task's own and merge it into `main` through a pull request (the product owner, 2026-12-02). Tasks 33 to 77 built before that date landed on `stage-1-2`, which was then merged into `main` and is no longer used.
 
 ## Decisions
 

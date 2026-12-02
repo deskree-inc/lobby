@@ -21,7 +21,7 @@ Everything in the widget board plan's Global Constraints holds. The ones this ta
 - **Nothing is wired in.** This task adds no call a page can reach, registers nothing with `handleFor`, and changes nothing in `index.ts`, the preload or the library. A later task of stage 3 does that, after the product owner's review.
 - **Nothing private in anything committed.** No person's name, email address, home-directory path, private repository name, prompt text or captured tool input. Before every push run `git grep -nIE "$HOME|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}" -- . ':!pnpm-lock.yaml'` and expect no output.
 - **Tests use temp folders only.** No test reads or writes Lobby's real data folder or any harness file.
-- **Branch.** `stage-1-2`, where the code this builds on lives. The service is not reachable from the app until it is wired in.
+- **Branch.** `stage-1-2`, where the code this builds on lives. (Changed on 2026-12-02 by the product owner: build work now lands on `main`, which stays private until the product owner makes the repository public. `stage-1-2` was merged into `main` and is no longer used.) The service is not reachable from the app until it is wired in.
 
 ## Review Focus
 

@@ -1,0 +1,186 @@
+// The lobby-app scheme. The board is lobby-app://board/, the settings view is lobby-app://settings/, and each
+// microapp is served from a site of its own, lobby-app://m-<id>/, under a policy that lets it load its own files
+// and nothing else. Lobby's own pages are built to pagesDir/<site>/index.html, beside their shared assets/.
+import { randomBytes } from "node:crypto";
+import { readFile, realpath, stat } from "node:fs/promises";
+import { extname, join, posix, sep } from "node:path";
+import { protocol, type Session } from "electron";
+import { isAllowedDomain } from "../microapps/manifest";
+import { idOfSite, siteOf, type MicroappRegistry } from "../microapps/registry";
+
+export const SCHEME = "lobby-app";
+
+const BOARD = "board";
+const SETTINGS = "settings";
+const BOARD_POLICY = "default-src 'none'; script-src lobby-app://board; style-src lobby-app://board; img-src lobby-app://board; font-src lobby-app://board; frame-src ";
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+};
+const ICON_TYPES: readonly string[] = [".png", ".svg"];
+
+// The header on the host's own load of a full page. Each value is made for one load and is taken back by the first
+// request that carries it. Chromium sends a navigation entry's header again when the page goes back or forward to
+// that entry and when its contents are reloaded; those requests find the value taken, so their document is opaque.
+// A page cannot put a header on a navigation, so a widget, a background page and a page's own navigation never
+// carry one.
+export const FULL_PAGE_HEADER = "x-lobby-full-page";
+const marks = new Set<string>();
+
+export function fullPageMark(): string {
+  const mark = randomBytes(32).toString("hex");
+  marks.add(mark);
+  return mark;
+}
+
+// Clears all the web storage of one microapp's own site, whatever its kind, so a microapp removed leaves none of
+// what its full page kept once it had an origin of its own (decisions 16 and 19).
+export function clearPageStorage(session: Session, id: string): Promise<void> {
+  return session.clearStorageData({ origin: `${SCHEME}://${siteOf(id)}` });
+}
+
+// Module scripts and fetch of a microapp's own files need the last two privileges (experiment 7).
+export function registerScheme(): void {
+  protocol.registerSchemesAsPrivileged([
+    { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+  ]);
+}
+
+// A granted domain opens images, fonts, media and fetch over https and wss, never scripts (decision 26). Only a
+// name isAllowedDomain accepts is joined into the header, whoever passed it, each once, in the order given.
+export function policyFor(site: string, domains?: string[]): string {
+  const own = `lobby-app://${site}`;
+  const hosts = [...new Set((domains ?? []).filter((host) => isAllowedDomain(host)))];
+  if (hosts.length === 0) {
+    return `default-src 'none'; script-src ${own}; style-src ${own}; img-src ${own}; font-src ${own}; connect-src ${own}; frame-src 'none'; form-action 'none'; base-uri 'none'`;
+  }
+  const secure = hosts.map((host) => `https://${host}`).join(" ");
+  const sockets = hosts.map((host) => `wss://${host}`).join(" ");
+  return `default-src 'none'; script-src ${own}; style-src ${own}; img-src ${own} ${secure}; font-src ${own} ${secure}; connect-src ${own} ${secure} ${sockets}; media-src ${secure}; frame-src 'none'; form-action 'none'; base-uri 'none'`;
+}
+
+export function handler(deps: { registry: MicroappRegistry; pagesDir: string; designDir: string;
+  domainsOf?(id: string): string[] }): (request: Request) => Promise<Response> {
+  const { registry, pagesDir, designDir } = deps;
+
+  // /_lobby/ is Lobby's inside every site: the design files, never a microapp's own file of that name.
+  const designFile = (path: string): Promise<string | undefined> => {
+    const name = path.slice("/_lobby/".length);
+    if (name === "tokens.css" || name === "components.css") return inside(designDir, name);
+    const font = /^fonts\/([^/]+)$/.exec(name);
+    return font ? inside(join(designDir, "fonts"), font[1]!) : Promise.resolve(undefined);
+  };
+
+  return async (request) => {
+    let url: URL;
+    try {
+      url = new URL(request.url);
+    } catch {
+      return respond(404, "default-src 'none'");
+    }
+
+    if (url.host === BOARD) {
+      // The board may frame the site of every microapp installed now that has a widget, and no other: worked out
+      // on every request, so the board loaded again after an install or a removal gets the list of now.
+      const framed = registry.list().filter((m) => m.widget !== undefined).map((m) => `${SCHEME}://${siteOf(m.id)}`);
+      const boardPolicy = BOARD_POLICY + (framed.length > 0 ? framed.join(" ") : "'none'");
+      if (request.method !== "GET") return respond(405, boardPolicy);
+      const path = decode(url.pathname);
+      let file: string | undefined;
+      if (path === "/") file = await inside(pagesDir, "board/index.html");
+      else if (path === undefined || path.endsWith("/")) file = undefined;
+      else if (path.startsWith("/_lobby/")) file = await designFile(path);
+      else if (path.startsWith("/_icons/")) {
+        const icon = registry.get(path.slice("/_icons/".length));
+        file = icon?.icon === undefined ? undefined : await inside(icon.dir, icon.icon);
+        // An icon is served only as an image: the file it resolves to must be a .png or an .svg.
+        if (file !== undefined && !ICON_TYPES.includes(extname(file).toLowerCase())) file = undefined;
+      } else if (path.startsWith("/assets/")) file = await inside(pagesDir, path);
+      return serve(file, boardPolicy);
+    }
+
+    // The settings view: its page, the built assets and the design files, and nothing else.
+    if (url.host === SETTINGS) {
+      const policy = policyFor(SETTINGS);
+      if (request.method !== "GET") return respond(405, policy);
+      const path = decode(url.pathname);
+      let file: string | undefined;
+      if (path === "/") file = await inside(pagesDir, "settings/index.html");
+      else if (path === undefined || path.endsWith("/")) file = undefined;
+      else if (path.startsWith("/_lobby/")) file = await designFile(path);
+      else if (path.startsWith("/assets/")) file = await inside(pagesDir, path);
+      return serve(file, policy);
+    }
+
+    const id = idOfSite(url.host);
+    const m = id === undefined ? undefined : registry.get(id);
+    if (!m) return respond(404, "default-src 'none'");
+    // Every response of a microapp's site is sandboxed, whatever its type. Only the host's own load of the full
+    // page of a microapp that declares the camera or the microphone also gets its site as a real origin, which
+    // Chromium needs before it asks for media (decision 16); every other document of a microapp is opaque. A mark
+    // is taken back whatever the request, so it serves once. Its domains are asked for on every response, so a
+    // page loaded again gets the grants of now.
+    const path = decode(url.pathname);
+    const mark = request.headers.get(FULL_PAGE_HEADER);
+    const marked = mark !== null && marks.delete(mark);
+    const ownOrigin = marked && m.page !== undefined && path === posix.join("/", m.page)
+      && (m.declared ?? []).some((p) => p === "camera" || p === "microphone");
+    const sandbox = ownOrigin ? "; sandbox allow-scripts allow-same-origin" : "; sandbox allow-scripts";
+    const policy = policyFor(url.host, deps.domainsOf?.(m.id)) + sandbox;
+    if (request.method !== "GET") return respond(405, policy);
+    let file: string | undefined;
+    if (path === undefined || path.endsWith("/")) file = undefined;
+    else if (path.startsWith("/_lobby/")) file = await designFile(path);
+    else file = await inside(m.dir, path, "_lobby");
+    return serve(file, policy);
+  };
+}
+
+// The path decoded once, its dot segments resolved so it is routed as it will be read, or undefined when it
+// cannot be decoded or holds a NUL byte or a backslash.
+function decode(pathname: string): string | undefined {
+  let path: string;
+  try {
+    path = decodeURIComponent(pathname);
+  } catch {
+    return undefined;
+  }
+  return path.includes("\0") || path.includes("\\") ? undefined : posix.normalize(path);
+}
+
+// The real path of a file inside root, symlinks resolved, or undefined when it is missing, not a file, or
+// resolves to anywhere outside root or inside root's `refused` folder.
+async function inside(root: string, relative: string, refused?: string): Promise<string | undefined> {
+  try {
+    const base = await realpath(root);
+    const real = await realpath(join(base, relative));
+    if (!real.startsWith(base + sep)) return undefined;
+    if (refused !== undefined && real.startsWith(join(base, refused) + sep)) return undefined;
+    return (await stat(real)).isFile() ? real : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function serve(file: string | undefined, policy: string): Promise<Response> {
+  if (file === undefined) return respond(404, policy);
+  let body: Buffer;
+  try {
+    body = await readFile(file);
+  } catch {
+    return respond(404, policy);
+  }
+  const type = TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
+  return new Response(new Uint8Array(body), { status: 200, headers: { "content-type": type, "content-security-policy": policy } });
+}
+
+function respond(status: number, policy: string): Response {
+  return new Response(null, { status, headers: { "content-security-policy": policy } });
+}

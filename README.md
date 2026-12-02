@@ -37,6 +37,8 @@ my-microapp/
 
 Lobby opens the page in a sandbox and injects a small library, which is the microapp toolkit. Through it a page can run an agent task, save its own state, open or join a shared session, and offer tools. The author installs nothing, and Lobby never runs a build.
 
+To make one, read [the microapp guide](docs/microapps/guide.md), or hand it to your agent.
+
 **Nothing by default.** An imported microapp declares every permission it wants. You approve them when you add it, and each one has its own switch in settings that you can change at any time. Its agent tasks are read-only unless you allowed more, and the harness's own approval prompts still come to you. Other people's words, such as a meeting transcript or a message from another player, are treated as data and never as instructions to your agent.
 
 **Shared sessions need no accounts.** Whoever starts a session is its host, and their machine runs the microapp's `host.js`. A small relay only connects people. The project runs a main one that Lobby uses by default, and you can deploy your own in your own cloud, on any machine that keeps one container running. An invitation link carries everything a guest needs, including the key that encrypts the session, which the relay never sees.

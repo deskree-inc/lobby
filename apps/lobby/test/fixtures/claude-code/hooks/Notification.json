@@ -1,0 +1,10 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "<scrubbed>",
+  "cwd": "<scrubbed>",
+  "scratchpad_dir": "<scrubbed>",
+  "prompt_id": "ccf0f8b0-efed-458a-a1b7-0df6f73fde1d",
+  "hook_event_name": "Notification",
+  "message": "Claude needs your permission",
+  "notification_type": "permission_prompt"
+}

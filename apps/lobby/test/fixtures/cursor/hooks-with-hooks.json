@@ -1,0 +1,53 @@
+{
+  "hooks": {
+    "beforeSubmitPrompt": [
+      {
+        "command": "<scrubbed>",
+        "timeout": "<scrubbed>"
+      }
+    ],
+    "stop": [
+      {
+        "command": "<scrubbed>",
+        "timeout": "<scrubbed>"
+      }
+    ],
+    "preToolUse": [
+      {
+        "command": "<scrubbed>",
+        "timeout": "<scrubbed>"
+      }
+    ],
+    "postToolUse": [
+      {
+        "command": "<scrubbed>",
+        "timeout": "<scrubbed>"
+      }
+    ],
+    "postToolUseFailure": [
+      {
+        "command": "<scrubbed>",
+        "timeout": "<scrubbed>"
+      }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "<scrubbed>",
+        "timeout": "<scrubbed>"
+      }
+    ],
+    "beforeMCPExecution": [
+      {
+        "command": "<scrubbed>",
+        "timeout": "<scrubbed>"
+      }
+    ],
+    "afterAgentResponse": [
+      {
+        "command": "<scrubbed>",
+        "timeout": "<scrubbed>"
+      }
+    ]
+  },
+  "version": 1
+}

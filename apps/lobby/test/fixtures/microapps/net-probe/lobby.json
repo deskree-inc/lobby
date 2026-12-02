@@ -1,0 +1,9 @@
+{
+  "id": "net-probe",
+  "name": "Net probe",
+  "version": "1.0.0",
+  "description": "A fixture that declares two outside domains; the test makes its fetches.",
+  "widget": { "file": "widget.html", "sizes": ["small"] },
+  "permissions": [],
+  "network": ["granted.example.com", "off.example.com"]
+}

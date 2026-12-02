@@ -1,0 +1,162 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>peer</title>
+<script>
+const { ipcRenderer } = require("electron");
+const q = new URLSearchParams(location.search);
+const role = q.get("role");
+const room = q.get("room");
+const meetAddress = q.get("meet");
+const rounds = Number(q.get("rounds"));
+const block = q.get("block") === "1";
+const stun = q.get("stun");
+const log = (s) => ipcRenderer.send("log", `[${role}] ${s}`);
+const finish = (code) => ipcRenderer.send("done", code);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+log(`typeof RTCPeerConnection in renderer: ${typeof RTCPeerConnection}`);
+log(`block-direct=${block}`);
+
+const ws = new WebSocket(`${meetAddress.replace(/\/$/, "")}/${encodeURIComponent(room)}`);
+const sendMeet = (o) => ws.send(JSON.stringify(o));
+let pc = null;
+let channels = {}; // name -> RTCDataChannel
+const waiters = new Map(); // "path:n" -> resolve
+const peerReady = { resolve: null };
+const peerSeen = new Promise((r) => (peerReady.resolve = r));
+const directOpen = { resolve: null };
+const directUp = new Promise((r) => (directOpen.resolve = r));
+
+function onPong(path, msg) {
+  const w = waiters.get(`${path}:${msg.n}`);
+  if (w) w(performance.now());
+}
+
+// Both roles echo any ping on the path it came in on.
+function handle(path, raw) {
+  const msg = JSON.parse(raw);
+  if (msg.t === "ping") return reply(path, { t: "pong", n: msg.n });
+  if (msg.t === "pong") return onPong(path, msg);
+}
+function reply(path, o) {
+  const s = JSON.stringify(o);
+  if (path === "meet") ws.send(s);
+  else channels[path].send(s);
+}
+
+function wire(name, ch) {
+  channels[name] = ch;
+  ch.onmessage = (e) => handle(name, e.data);
+  ch.onopen = () => {
+    log(`data channel ${name} open`);
+    if (channels.reliable?.readyState === "open" && channels.fast?.readyState === "open") directOpen.resolve(true);
+  };
+}
+
+async function signal(msg) {
+  if (msg.t === "hello") {
+    peerReady.resolve();
+    if (!msg.re) sendMeet({ t: "hello", re: true }); // answer once, so a late joiner is seen
+    return;
+  }
+  if (msg.t === "done") return finish(0);
+  if (msg.t === "ping" || msg.t === "pong") return handle("meet", JSON.stringify(msg));
+  if (!pc) return;
+  if (msg.t === "offer") {
+    await pc.setRemoteDescription(msg.sdp);
+    await pc.setLocalDescription(await pc.createAnswer());
+    sendMeet({ t: "answer", sdp: strip(pc.localDescription) });
+  } else if (msg.t === "answer") {
+    await pc.setRemoteDescription(msg.sdp);
+  } else if (msg.t === "ice") {
+    if (!block) await pc.addIceCandidate(msg.candidate).catch(() => {});
+  }
+}
+
+// With --block-direct every candidate is discarded: none are sent, none are
+// added, and any candidate lines inside a description are removed.
+function strip(d) {
+  const sdp = d.sdp.split("\r\n").filter((l) => !l.startsWith("a=candidate") && l !== "a=end-of-candidates").join("\r\n");
+  return { type: d.type, sdp: block ? sdp : d.sdp };
+}
+
+function makePc() {
+  pc = new RTCPeerConnection({ iceServers: [{ urls: stun }] });
+  const seen = {};
+  pc.onicecandidate = (e) => {
+    if (e.candidate) { seen[e.candidate.type] = (seen[e.candidate.type] ?? 0) + 1; log(`local candidates so far: ${JSON.stringify(seen)}`); }
+    if (e.candidate && !block) sendMeet({ t: "ice", candidate: e.candidate.toJSON() });
+  };
+  pc.oniceconnectionstatechange = () => log(`ice state: ${pc.iceConnectionState}`);
+  pc.onconnectionstatechange = () => log(`connection state: ${pc.connectionState}`);
+  pc.ondatachannel = (e) => wire(e.channel.label, e.channel);
+}
+
+async function ping(path, n, timeoutMs) {
+  return new Promise((resolve) => {
+    const t0 = performance.now();
+    const key = `${path}:${n}`;
+    const timer = setTimeout(() => { waiters.delete(key); resolve(null); }, timeoutMs);
+    waiters.set(key, (t1) => { clearTimeout(timer); waiters.delete(key); resolve(t1 - t0); });
+    const s = JSON.stringify({ t: "ping", n });
+    if (path === "meet") ws.send(s); else channels[path].send(s);
+  });
+}
+
+function stats(label, samples, lost) {
+  const s = samples.slice().sort((a, b) => a - b);
+  const at = (p) => s[Math.min(s.length - 1, Math.ceil(p * s.length) - 1)];
+  const med = s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : NaN;
+  log(`RESULT path=${label} round_trips=${samples.length} lost=${lost} median_ms=${med.toFixed(2)} p95_ms=${at(0.95)?.toFixed(2)}`);
+}
+
+async function measure(path, label, timeoutMs) {
+  const samples = [];
+  let lost = 0;
+  for (let n = 0; n < rounds; n++) {
+    const ms = await ping(path, n, timeoutMs);
+    if (ms === null) lost++; else samples.push(ms);
+  }
+  stats(label, samples, lost);
+}
+
+async function selectedPairType() {
+  const report = await pc.getStats();
+  let pair = null;
+  report.forEach((r) => { if (r.type === "candidate-pair" && r.nominated && r.state === "succeeded") pair = r; });
+  if (!pair) return "none";
+  const local = report.get(pair.localCandidateId);
+  const remote = report.get(pair.remoteCandidateId);
+  return `local=${local?.candidateType} remote=${remote?.candidateType}`; // types only, no addresses
+}
+
+ws.onerror = () => { log(`cannot reach the meeting point`); finish(1); };
+let chain = Promise.resolve(); // handle signalling messages one at a time, in order
+ws.onmessage = (e) => { const m = JSON.parse(e.data); chain = chain.then(() => signal(m)).catch((err) => log(`signal error: ${err}`)); };
+ws.onopen = async () => {
+  log("joined the meeting point");
+  makePc();
+  sendMeet({ t: "hello" });
+  if (role === "guest") return;
+
+  // host
+  await peerSeen;
+  wire("reliable", pc.createDataChannel("reliable", { ordered: true }));
+  wire("fast", pc.createDataChannel("fast", { ordered: false, maxRetransmits: 0 }));
+  await pc.setLocalDescription(await pc.createOffer());
+  sendMeet({ t: "offer", sdp: strip(pc.localDescription) });
+
+  const opened = await Promise.race([directUp, sleep(block ? 5000 : 15000).then(() => false)]);
+  if (opened) {
+    log(`direct path opened (${await selectedPairType()})`);
+    await measure("reliable", "direct-reliable-ordered", 2000);
+    await measure("fast", "direct-fast-unordered-no-retransmit", 1000);
+  } else {
+    log(block ? "direct path blocked, staying on the meeting point" : "direct path did NOT open within 15 s, staying on the meeting point");
+  }
+  await measure("meet", "meeting-point", 2000);
+  sendMeet({ t: "done" });
+  await sleep(300);
+  finish(0);
+};
+</script>

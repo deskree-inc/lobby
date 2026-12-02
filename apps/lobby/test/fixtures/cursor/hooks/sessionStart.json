@@ -1,0 +1,14 @@
+{
+  "conversation_id": "00000000-0000-4000-8000-000000000001",
+  "generation_id": "00000000-0000-4000-8000-000000000001",
+  "model": "default",
+  "is_background_agent": false,
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "hook_event_name": "sessionStart",
+  "cursor_version": "2026.12.01-2cce722",
+  "workspace_roots": [
+    "<scrubbed>"
+  ],
+  "user_email": "<scrubbed>",
+  "transcript_path": null
+}

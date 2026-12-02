@@ -1,0 +1,572 @@
+import { X509Certificate } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { isAbsolute, join, resolve, sep } from "node:path";
+import { app, BrowserWindow, dialog, protocol, session, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
+import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_USAGE, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { loadLayout } from "./board/layout";
+import { runCheckMode } from "./check-mode";
+import { createCommands, type Commands, type Surfaces } from "./commands";
+import { claudeCodeConnector } from "./connectors/claude-code";
+import { createBackgroundPages } from "./host/background";
+import { callerCheck, handleFor } from "./host/callers";
+import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host/frames";
+import { startLibrary } from "./host/library";
+import { installMediaHandlers } from "./host/media";
+import { networkGuard } from "./host/network-guard";
+import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme";
+import { createSurfaces, SURFACE_HEADER_HEIGHT, type SurfaceHost } from "./host/surfaces";
+import { commandDialog, createDirectCommands, testCommandAnswer, type CommandAnswer } from "./host/run-command";
+import { frameToolRunner } from "./host/tool-runner";
+import { processIds, usageByMicroapp } from "./host/usage";
+import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
+import { loadAgentGate } from "./microapps/agent-gate";
+import { loadFolderGrants } from "./microapps/folders";
+import { fetchFromGit, systemGit } from "./microapps/git";
+import { loadGrants, type Grants } from "./microapps/grants";
+import { createImporter, type Importer } from "./microapps/importer";
+import { loadInstalled, reloadBoardOnChange } from "./microapps/installed";
+import { siteOf, type MicroappRegistry } from "./microapps/registry";
+import { forgetOnRemove } from "./microapps/settings";
+import { stateStore } from "./microapps/state";
+import { createToolRegistry, type ToolRegistry, type ToolRunner } from "./microapps/tools";
+import { recordOpen } from "./opens";
+import { PermissionBroker } from "./permissions/broker";
+import { startPermissionEndpoint } from "./permissions/mcp-endpoint";
+import { startSessions } from "./sessions";
+import { createSettingsView, type SettingsHost } from "./settings/view";
+import { createTaskService } from "./tasks/service";
+import { testInstall } from "./test-install";
+import { testNetwork } from "./test-network";
+import { testTools } from "./test-tools";
+
+const BOARD_URL = "lobby-app://board/";
+
+// Each microapp's saved state is at most 5 MB (decision 27).
+const STATE_MAX_BYTES = 5 * 1024 * 1024;
+
+// A direct command's output is at most 1 MB and its run at most 10 minutes (decision 27).
+const COMMAND_MAX_OUTPUT_BYTES = 1024 * 1024;
+const COMMAND_MAX_TIMEOUT_MS = 10 * 60 * 1000;
+
+// A microapp's agent starts are counted over an hour, and a cap the person sets is 1 to 100 (decision 2).
+const AGENT_WINDOW_MS = 60 * 60 * 1000;
+const AGENT_CAP_RANGE: [number, number] = [1, 100];
+// At quit, how long the running tasks may take to end before Lobby quits without waiting for them.
+const QUIT_WAIT_MS = 5_000;
+
+// A tool's result is at most 100 KB of text, and a tool call at most 30 s (decision 27).
+const TOOL_RESULT_MAX_BYTES = 100 * 1024;
+const TOOL_CALL_TIMEOUT_MS = 30_000;
+// A closed microapp's page, loaded for a tool call, has 10 s to register a tool (decision 27).
+const TOOL_REGISTER_TIMEOUT_MS = 10_000;
+
+// An imported folder is at most 2,000 files and 50 MB, and a git clone at most 120 s (decision 27).
+const IMPORT_MAX_FILES = 2000;
+const IMPORT_MAX_BYTES = 50 * 1024 * 1024;
+const GIT_CLONE_TIMEOUT_MS = 120_000;
+
+// A closed microapp's page and widget, loaded hidden by `lobby check --tools`, have 5 s to load and register their
+// tools (decision 27), and are idle once 500 ms pass with no new name. Each keeps at most 100 names.
+const CHECK_WAIT_MS = 5_000;
+const CHECK_QUIET_MS = 500;
+const CHECK_MAX_NAMES = 100;
+
+// `--lobby-check <folder>` is check mode (src/main/check-mode.ts), chosen before anything else runs: no window, no
+// endpoint, no config read, and never LOBBY_USER_DATA or the default profile. Its caller makes Chromium's profile
+// folder, passes it with --user-data-dir, which Electron applies itself, and removes it; check mode deletes nothing.
+// Without one inside the system temp folder it refuses at once, before Chromium has written anything.
+const checkAt = process.argv.indexOf("--lobby-check");
+const checking = checkAt !== -1;
+if (checking && !isTempProfile(app.commandLine.getSwitchValue("user-data-dir"))) {
+  process.stderr.write("lobby: check mode needs a --user-data-dir inside the system temp folder.\n");
+  app.exit(1);
+}
+
+// A folder that exists inside the system temp folder, and is the profile Electron took from --user-data-dir.
+function isTempProfile(dir: string): boolean {
+  if (dir === "" || !isAbsolute(dir)) return false;
+  try {
+    return realpathSync(dir).startsWith(realpathSync(tmpdir()) + sep) && realpathSync(app.getPath("userData")) === realpathSync(dir);
+  } catch {
+    return false;
+  }
+}
+
+// Tests and measurements keep the profile in a temp folder of their own.
+if (!checking && process.env.LOBBY_USER_DATA) {
+  app.setPath("userData", process.env.LOBBY_USER_DATA);
+}
+
+// The scheme's privileges can only be set before the app is ready.
+registerScheme();
+
+// The end-to-end tests' outside network, never a packaged app's: made-up names mapped to a local server, set
+// before the app is ready as a Chromium switch must be, and its one certificate trusted once it is.
+const testNet = checking ? undefined : testNetwork(app.isPackaged, process.env);
+if (testNet) app.commandLine.appendSwitch("host-resolver-rules", testNet.hostRules);
+
+// The end-to-end tests' stand-in for the command dialog, never a packaged app's.
+const testAnswer = checking ? undefined : testCommandAnswer(app.isPackaged, process.env);
+
+// Claude Code's own settings file, read to report the hook state. Tests always name a temp one.
+function claudeSettingsPath(): string {
+  if (process.env.LOBBY_CLAUDE_SETTINGS) return process.env.LOBBY_CLAUDE_SETTINGS;
+  if (process.env.CLAUDE_CONFIG_DIR) return join(process.env.CLAUDE_CONFIG_DIR, "settings.json");
+  return join(homedir(), ".claude", "settings.json");
+}
+
+// A packaged app never reads microapps from a folder named in the environment.
+function microappsDir(): string {
+  if (!app.isPackaged && process.env.LOBBY_MICROAPPS_DIR) return process.env.LOBBY_MICROAPPS_DIR;
+  return app.isPackaged ? join(process.resourcesPath, "microapps") : join(__dirname, "../../../../microapps");
+}
+
+function designDir(): string {
+  return app.isPackaged ? join(process.resourcesPath, "design") : join(__dirname, "../../../../design");
+}
+
+function today(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// The window open now, if any; the board's calls and pushes go to its main frame only.
+let current: { window: BrowserWindow; boardToken: string | undefined } | undefined;
+
+// The settings view of the window open now, if any (Task 28b).
+let settings: SettingsHost | undefined;
+
+// Asks the person before a direct command runs. "Don't run" is the default, and Escape or closing the dialog is
+// "Don't run" too. Each argument is shown quoted, with every character that does not print as itself escaped, so
+// one cannot pass for another line or hide what it holds. "Always" is offered only when `noAlways` gives no reason.
+async function askToRun(name: string, argv: string[], cwd: string, noAlways: string | undefined): Promise<CommandAnswer> {
+  if (testAnswer) {
+    // Nothing of the argv or the folder is written.
+    if (testAnswer.askedFile) await appendFile(testAnswer.askedFile, "asked\n");
+    return testAnswer.answer;
+  }
+  const { message, detail, buttons } = commandDialog(name, argv, cwd, noAlways);
+  const options: MessageBoxOptions = { type: "warning", buttons, defaultId: 0, cancelId: 0, noLink: true, message, detail };
+  const parent = current && !current.window.isDestroyed() ? current.window : undefined;
+  const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
+  return response === 1 ? "run-once" : response === 2 && noAlways === undefined ? "always" : "dont-run";
+}
+
+function mainFrame(): WebFrameMain | undefined {
+  if (!current || current.window.isDestroyed()) return undefined;
+  return current.window.webContents.mainFrame;
+}
+
+// The board is the window's main frame while it holds the document it loaded from lobby-app://board/.
+function isBoard(frame: WebFrameMain): boolean {
+  const main = mainFrame();
+  return main !== undefined && current?.boardToken !== undefined
+    && frame.frameTreeNodeId === main.frameTreeNodeId && frame.frameToken === current.boardToken;
+}
+
+// Lobby's own reload of the board, never a page's (decision 22), and only while the main frame is the board. The
+// token is cleared first, so the document that commits from lobby-app://board/ is recorded as the board and the old
+// one is answered no more.
+function reloadBoard(): void {
+  const main = mainFrame();
+  if (!current || !main || !isBoard(main)) return;
+  current.boardToken = undefined;
+  current.window.webContents.reload();
+}
+
+// The full pages of the window open now, if any. One host per window: closing the window closes its pages.
+let host: SurfaceHost | undefined;
+
+// What the commands act on: the current window's host, or nothing while Lobby has no window.
+const surfaces: Surfaces = {
+  where: (id) => host?.where(id) ?? "no",
+  open: async (id, where) => {
+    if (!host) throw new Error("Lobby has no window.");
+    await host.open(id, where);
+  },
+  close: async (id) => {
+    if (!host) throw new Error("Lobby has no window.");
+    await host.close(id);
+  },
+  bringForward: () => host?.bringForward(),
+};
+
+// The main frames of the open full pages, each named by the current host's record.
+function pageFrames(): WebFrameMain[] {
+  const frames: WebFrameMain[] = [];
+  for (const contents of webContents.getAllWebContents()) {
+    if (contents.isDestroyed()) continue;
+    const frame = contents.mainFrame;
+    if (host?.microappOf(frame) !== undefined) frames.push(frame);
+  }
+  return frames;
+}
+
+function createWindow(identity: FrameIdentity, registry: MicroappRegistry, commands: Commands,
+  settingsFor: (window: BrowserWindow) => SettingsHost, tools: ToolRegistry, grants: Grants): void {
+  const mainWindow = new BrowserWindow({
+    width: 900,
+    height: 670,
+    show: false,
+    webPreferences: {
+      preload: join(__dirname, "../preload/lobby.js"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      // Runs the one preload in each widget frame too; the main process checks the sending frame of every call.
+      nodeIntegrationInSubFrames: true,
+    },
+  });
+  const state: { window: BrowserWindow; boardToken: string | undefined } = { window: mainWindow, boardToken: undefined };
+  current = state;
+
+  // Made with the window, but no view exists until it is opened.
+  const own = settingsFor(mainWindow);
+  settings = own;
+  mainWindow.on("closed", () => {
+    if (settings === own) settings = undefined;
+  });
+
+  // The footprint script times the start up to this line; it is the only standard output.
+  mainWindow.on("ready-to-show", () => {
+    process.stdout.write("first-paint\n");
+    mainWindow.show();
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+
+  const contents = mainWindow.webContents;
+  guardNavigation(contents);
+
+  // Places recorded for this window, each with its microapp. Electron 45 has no event for a frame leaving its
+  // parent, so a place is forgotten when it is no longer among the board's children, checked on every frame
+  // navigation. Pushes go only to the board's present children in any case. A widget's tools go with its place,
+  // and with its document when another replaces it; the tool runner's frameFor drops them too when it finds no widget.
+  const recorded = new Map<number, string>();
+  const forgetAll = () => {
+    for (const [node, id] of recorded) {
+      identity.forget(node);
+      tools.unregisterAll(id);
+    }
+    recorded.clear();
+  };
+  const prune = () => {
+    const main = contents.isDestroyed() ? undefined : contents.mainFrame;
+    const frames = main?.frames ?? [];
+    const present = new Set(frames.map((f) => f.frameTreeNodeId));
+    for (const [node, id] of recorded) {
+      if (!present.has(node)) {
+        identity.forget(node);
+        recorded.delete(node);
+        // A widget added again in a new frame keeps the tools its new document registered.
+        if (!frames.some((f) => identity.microappOf(f) === id)) tools.unregisterAll(id);
+      }
+    }
+  };
+
+  contents.on("did-frame-navigate", (_event, url, _code, _status, isMainFrame, processId, routingId) => {
+    if (isMainFrame) {
+      forgetAll();
+      if (state.boardToken === undefined && url === BOARD_URL) state.boardToken = contents.mainFrame.frameToken;
+      return;
+    }
+    const frame = webFrameMain.fromId(processId, routingId);
+    if (frame) {
+      const was = recorded.get(frame.frameTreeNodeId);
+      identity.record(frame);
+      const id = identity.microappOf(frame);
+      if (id !== undefined) recorded.set(frame.frameTreeNodeId, id);
+      else if (was !== undefined) tools.unregisterAll(was);
+    }
+    prune();
+  });
+  contents.on("destroyed", forgetAll);
+  mainWindow.on("closed", () => {
+    if (current === state) current = undefined;
+  });
+
+  const pages = createSurfaces({ window: mainWindow, registry, headerHeight: SURFACE_HEADER_HEIGHT, run: (n, i) => commands.run(n, i) });
+  host = pages;
+  // Electron grants every web permission by default; these handlers refuse them all but `media` to a full page's
+  // main frame, and are set before any page loads.
+  installMediaHandlers({ session: mainWindow.webContents.session, surfaces: pages, grants });
+  pages.onChange(() => {
+    const main = mainFrame();
+    if (main && isBoard(main)) main.send(BOARD_SURFACE, pages.current());
+  });
+  mainWindow.on("closed", () => {
+    if (host === pages) host = undefined;
+  });
+
+  mainWindow.loadURL(BOARD_URL);
+}
+
+// Trusts exactly the test's own certificate, by its SHA-256 fingerprint, and leaves every other certificate to
+// Chromium's own verification. Called only when testNetwork gave a value.
+async function trustTestCertificate(certFile: string): Promise<void> {
+  const trusted = new X509Certificate(await readFile(certFile)).fingerprint256;
+  session.defaultSession.setCertificateVerifyProc((request, callback) => {
+    let fingerprint: string | undefined;
+    try {
+      fingerprint = new X509Certificate(request.certificate.data).fingerprint256;
+    } catch {
+      fingerprint = undefined;
+    }
+    callback(fingerprint === trusted ? 0 : -3);
+  });
+}
+
+async function start(): Promise<void> {
+  if (testNet) await trustTestCertificate(testNet.certFile);
+  const userData = app.getPath("userData");
+  const sessions = await startSessions({ dir: userData, claudeSettingsPath: claudeSettingsPath(), env: process.env, now: Date.now });
+  // Set once the task service exists; it closes first, so no task's row is in the snapshot sessions.close saves.
+  let closeTasks: () => Promise<unknown> = async () => undefined;
+  // Set once the direct commands exist; once Lobby is gone a command's time limit cannot end it.
+  let stopCommands: () => void = () => undefined;
+  // Set once the importer exists: the open reviews' staged copies go at quit (decision 21).
+  let discardStaged: () => Promise<unknown> = async () => undefined;
+  let quitting = false;
+  app.on("will-quit", (event) => {
+    stopCommands();
+    if (quitting) return;
+    quitting = true;
+    event.preventDefault();
+    const waited = new Promise((resolve) => setTimeout(resolve, QUIT_WAIT_MS));
+    const closing = Promise.all([closeTasks().catch(() => undefined), discardStaged().catch(() => undefined)]);
+    void Promise.race([closing, waited])
+      .then(() => sessions.close().catch(() => undefined))
+      .finally(() => app.quit());
+  });
+
+  // Resolved, so each microapp's folder, joined onto it by the registry, sits directly inside it.
+  const shippedDir = resolve(microappsDir());
+  // Imported microapps sit in a folder only the person's account can open, whatever mode it had before.
+  const importedDir = join(userData, "microapps");
+  await mkdir(importedDir, { recursive: true, mode: 0o700 });
+  await chmod(importedDir, 0o700);
+  const registry = await loadInstalled({ shippedDir, importedDir, recordsFile: join(userData, "installed.json") });
+  // Decision 6: the first-sight grant is keyed on the folder a microapp was loaded from, never on its id.
+  const grants = await loadGrants(userData, registry, { firstSightGrant: (id) => registry.sourceOf(id)?.kind === "shipped" });
+  const layout = await loadLayout(userData, registry, ["glance"]);
+  // Made below, once the services it removes from exist. Until then nothing is being removed.
+  let importer: Importer | undefined;
+  const removing = (id: string) => importer?.removing(id) === true;
+  const commands = createCommands({ registry, dir: userData, layout, surfaces, removing });
+  await recordOpen(userData, today());
+
+  // Each microapp's state sits in a folder only the person's account can open, whatever mode it had before.
+  const stateDir = join(userData, "microapp-data");
+  await mkdir(stateDir, { recursive: true, mode: 0o700 });
+  await chmod(stateDir, 0o700);
+  const state = stateStore(stateDir, { maxBytes: STATE_MAX_BYTES });
+
+  // The agent tasks a microapp starts (Task 53): on Claude Code only, each in the microapp's own work folder and
+  // under its switch, with the folders the person granted and left on (Task 73). Their asks wait in the broker;
+  // nothing here answers one.
+  const broker = new PermissionBroker();
+  const endpoint = await startPermissionEndpoint(broker);
+  const tasks = createTaskService({
+    connectors: [claudeCodeConnector({ endpoint, model: () => sessions.taskModel() })], broker, store: sessions.store, now: Date.now,
+  });
+  closeTasks = () => tasks.close().finally(() => endpoint.close());
+  const gate = await loadAgentGate(userData, {
+    allowed: (id, mode) => grants.has(id, mode === "acting" ? "agent-act" : "agent-read"),
+    windowMs: AGENT_WINDOW_MS, capRange: AGENT_CAP_RANGE, now: Date.now, knownIds: () => registry.list().map((m) => m.id),
+  });
+  // Every caller of choose and forget goes through this, so a folder taken away also ends the tasks that hold it.
+  const folders = cancelOnFolderChange(await loadFolderGrants(userData, { registry, grants }), { cancelAll: (id) => agent.cancelAll(id) });
+  const agent = createMicroappTasks({ tasks, gate, registry, workDir: (id) => join(userData, "microapp-data", id, "work"), folders, removing });
+  cancelOnSwitchOff(grants, agent);
+
+  // The direct commands a microapp runs (Task 54): each asked in a dialog, in the microapp's own work folder and
+  // under its switch. Always is not offered in this build (OFFER_ALWAYS). Were it on, a remembered command would
+  // belong to one install: a shipped microapp's folder, or an imported one's record, and Always would not be offered
+  // for a file in the microapp's own data folder or in a folder granted to it for writing.
+  const directCommands = createDirectCommands({
+    dir: userData, grants, registry, workDir: (id) => join(userData, "microapp-data", id, "work"),
+    env: ["HOME", "PATH", "USER", "LANG"], ask: askToRun,
+    maxOutputBytes: COMMAND_MAX_OUTPUT_BYTES, maxTimeoutMs: COMMAND_MAX_TIMEOUT_MS,
+    installOf: (id) => {
+      const m = registry.get(id);
+      if (m === undefined) return undefined;
+      if (registry.sourceOf(id)?.kind === "shipped") return `shipped:${m.dir}`;
+      const record = registry.recordOf(id);
+      return record === undefined ? undefined : `imported:${record.approvedAt}:${record.manifestDigest}`;
+    },
+    writableFolders: (id) => [join(userData, "microapp-data", id), ...folders.forTask(id).filter((f) => f.write).map((f) => f.path)],
+    removing,
+  });
+  stopCommands = () => {
+    for (const m of registry.list()) directCommands.stopAll(m.id);
+  };
+
+  // Importing, updating and removing a microapp (Tasks 41 and 42). Its staged copies and git clones sit in a folder
+  // only the person's account can open; a copy left by an earlier run goes at start (decision 21).
+  const stagingDir = join(userData, "staging");
+  await mkdir(stagingDir, { recursive: true, mode: 0o700 });
+  await chmod(stagingDir, 0o700);
+  const imports = createImporter({
+    installed: registry, grants, state, gate, commands, stagingDir,
+    importLimits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES },
+    fetchGit: (url, subfolder) =>
+      fetchFromGit(systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env }), url, subfolder, stagingDir),
+  });
+  importer = imports;
+  await imports.discardAll();
+  discardStaged = () => imports.discardAll();
+  // A removal cancels the microapp's tasks, ends and forgets its commands, forgets its folders and clears its page's
+  // web storage.
+  forgetOnRemove(imports, { tasks: agent, commands: directCommands, folders,
+    storage: { clear: (id) => clearPageStorage(session.defaultSession, id) } });
+
+  const identity = createFrameIdentity(registry);
+  // The pages loaded unseen for tool calls (decision 12), one set for the app, whatever window is open.
+  const background = createBackgroundPages({ registry, preload: join(__dirname, "../preload/lobby.js"), registerTimeoutMs: TOOL_REGISTER_TIMEOUT_MS });
+  // A frame's microapp: a widget's frame, an open full page's main frame or a background page's main frame.
+  const microappOf = (frame: WebFrameMain | null): string | undefined =>
+    identity.microappOf(frame) ?? host?.microappOf(frame) ?? background.microappOf(frame);
+  // A microapp's widget: the board's direct child the widget identity names, by node and token.
+  const widgetOf = (id: string): WebFrameMain | undefined => (mainFrame()?.frames ?? []).find((f) => identity.microappOf(f) === id);
+  const pageOf = (id: string): WebFrameMain | undefined => pageFrames().find((f) => host?.microappOf(f) === id);
+  // Set by frameFor in the tick the runner calls it, which is the tick the call starts in: the call was given a
+  // background page.
+  let loaded = false;
+  const runner = frameToolRunner({
+    frames: {
+      // A microapp's tools run in its open full page, else its widget, else a page loaded for the call. With no
+      // widget, nothing fires when a widget's frame is removed, so its registrations go here too.
+      async frameFor(id) {
+        const page = pageOf(id);
+        if (page !== undefined) return page;
+        const widget = widgetOf(id);
+        if (widget !== undefined) return widget;
+        tools.unregisterAll(id);
+        loaded = true;
+        return background.frame(id);
+      },
+    },
+    identity: { microappOf },
+    send: (frame, requestId, tool, input) => frame.send(LOBBY_TOOL_RUN, requestId, tool, input),
+  });
+  // Each call given a background page ends its wait on it when the call settles, however it settles, before the
+  // caller has the answer. A page ended by that leaves no registration behind unless the microapp is open again.
+  const runTool: ToolRunner = {
+    run(id, tool, input, signal) {
+      loaded = false;
+      const answer = runner.run(id, tool, input, signal);
+      if (!loaded) return answer;
+      return answer.finally(() => {
+        background.done(id);
+        const running = [...background.processes().values()].includes(id);
+        if (!running && pageOf(id) === undefined && widgetOf(id) === undefined) tools.unregisterAll(id);
+      });
+    },
+  };
+  // A microapp may use another's tool only with its uses:<id> switch on and the tool in its manifest's uses, both
+  // read at the moment of each call.
+  const tools = createToolRegistry({
+    registry,
+    mayUse: (callerId, id, tool) => grants.has(callerId, `uses:${id}`)
+      && (registry.get(callerId)?.uses ?? []).some((u) => u.microapp === id && u.tools.includes(tool)),
+    runner: runTool,
+    maxResultBytes: TOOL_RESULT_MAX_BYTES,
+    timeoutMs: TOOL_CALL_TIMEOUT_MS,
+  });
+  const check = callerCheck({
+    isBoard,
+    microappOf,
+    isSettings: (frame) => settings?.isSettings(frame) ?? false,
+    isTasks: () => false,
+  });
+
+  // The board's calls: the eight commands, the list of microapps, and opening settings. Nothing that reaches
+  // a harness, a setting or a permission.
+  handleFor("board", BOARD_RUN, check, (_caller, name, input) => commands.run(name as string, input));
+  handleFor("board", BOARD_MICROAPPS, check, () => registry.list().map((m) => {
+    const entry: { id: string; name: string; site: string; widgetFile?: string } = { id: m.id, name: m.name, site: siteOf(m.id) };
+    if (m.widget) entry.widgetFile = m.widget.file;
+    return entry;
+  }));
+  handleFor("board", BOARD_OPEN_SETTINGS, check, () => {
+    settings?.open();
+  });
+  handleFor("board", BOARD_SURFACE_MENU, check, () => {
+    host?.popUpMenu();
+  });
+  // What each microapp is using, read only when the board asks (Task 30b). Nothing here acts on a number.
+  handleFor("board", BOARD_USAGE, check, () =>
+    usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes())));
+  commands.onBoardChange((next) => {
+    const main = mainFrame();
+    if (main && isBoard(main)) main.send(BOARD_CHANGED, next);
+  });
+
+  startLibrary({
+    check, grants, sessions,
+    identity: { microappOf },
+    widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames()],
+    openSettings: () => settings?.open(),
+    state,
+    agent,
+    commands: directCommands,
+    tools: {
+      registry: tools,
+      servesTools: (frame, id) => {
+        const widget = widgetOf(id);
+        return (widget !== undefined && widget.frameTreeNodeId === frame.frameTreeNodeId && widget.frameToken === frame.frameToken)
+          || host?.microappOf(frame) === id || background.microappOf(frame) === id;
+      },
+      registered: (frame) => background.registered(frame),
+      reply: (from, requestId, outcome) => runner.reply(from, requestId, outcome),
+    },
+  });
+
+  // A microapp's outside addresses: the domains it declared that are switched on now, and nothing else.
+  const domainsOf = (id: string) => (registry.get(id)?.network ?? []).filter((host) => grants.has(id, `domain:${host}`));
+  protocol.handle(SCHEME, handler({ registry, pagesDir: join(__dirname, "../renderer"), designDir: designDir(), domainsOf }));
+  // The second guard, asked on every request of the one session the window and its pages share. Every outside
+  // name it lets through is looked up with the session's own resolver, the one its connection will use.
+  const cancels = networkGuard({
+    microappOf,
+    domainsOf,
+    resolve: async (name) => (await session.defaultSession.resolveHost(name)).endpoints.map((e) => e.address),
+  });
+  session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+    // Answered on every path: a request left unanswered would hang, and one the guard failed on is cancelled.
+    void cancels(details).then((cancel) => callback({ cancel }), () => callback({ cancel: true }));
+  });
+  const settingsFor = (window: BrowserWindow) =>
+    createSettingsView({ window, sessions, registry, grants, dir: userData, today });
+  createWindow(identity, registry, commands, settingsFor, tools, grants);
+  // Decision 22: the board loads again when a microapp is installed or removed, so its policy lists the sites of now.
+  reloadBoardOnChange(registry, { reload: reloadBoard });
+  const hook = testInstall(app.isPackaged, process.env, registry);
+  if (hook) (globalThis as { lobbyE2eInstalled?: typeof hook }).lobbyE2eInstalled = hook;
+  const toolsHook = testTools(app.isPackaged, process.env, tools);
+  if (toolsHook) (globalThis as { lobbyE2eTools?: typeof toolsHook }).lobbyE2eTools = toolsHook;
+
+  app.on("activate", () => {
+    // On macOS the app stays open with no window of Lobby's own; clicking the dock icon opens one again.
+    if (current === undefined) createWindow(identity, registry, commands, settingsFor, tools, grants);
+  });
+}
+
+const startCheckMode = () => runCheckMode({
+  folder: process.argv[checkAt + 1] ?? "", preload: join(__dirname, "../preload/lobby.js"), pagesDir: join(__dirname, "../renderer"),
+  designDir: designDir(), waitMs: CHECK_WAIT_MS, quietMs: CHECK_QUIET_MS, maxNames: CHECK_MAX_NAMES,
+});
+
+app.whenReady().then(checking ? startCheckMode : start).catch((error: unknown) => {
+  process.stderr.write(`lobby: could not start: ${(error as Error).message}\n`);
+  app.quit();
+});
+
+// Quit when all windows are closed, except on macOS, where apps stay open until Cmd + Q.
+app.on("window-all-closed", () => {
+  if (!checking && process.platform !== "darwin") {
+    app.quit();
+  }
+});

@@ -1,0 +1,10 @@
+{
+  "id": "both",
+  "name": "Both",
+  "version": "1.0.0",
+  "description": "A fixture with a page and a widget.",
+  "icon": "icon.svg",
+  "page": "page.html",
+  "widget": { "file": "widget.html", "sizes": ["medium", "large"] },
+  "permissions": ["sessions"]
+}

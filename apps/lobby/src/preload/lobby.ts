@@ -1,0 +1,208 @@
+// The one preload, run in the window's page and in every frame inside it. The board's own page gets
+// window.lobbyBoard and every other frame gets window.lobby. That split is a convenience: the main process
+// checks the sending frame of every call. A sandboxed preload cannot import src/shared/ipc.ts, so the channel
+// names are repeated here as literals. The shared/library import is type-only, so the build erases it.
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+import type { JsonValue, LobbyLibrary, MicroappTaskEvent, SessionsFeed } from "../shared/library";
+
+const NOT_JSON = "The value is not JSON.";
+
+// The main process's JSON rule, written out again because this preload may require nothing but electron.
+function isJson(value: unknown, path: Set<object> = new Set()): value is JsonValue {
+  if (value === null || typeof value === "boolean" || typeof value === "string") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "object" || path.has(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  if (!Array.isArray(value) && proto !== Object.prototype && proto !== null) return false;
+  path.add(value);
+  const ok = Object.values(value).every((v) => isJson(v, path));
+  path.delete(value);
+  return ok;
+}
+
+// A state call resolves to the store's value, or rejects with exactly the store's reason.
+async function stateCall<T>(channel: string, ...args: unknown[]): Promise<T> {
+  const result = await ipcRenderer.invoke(channel, ...args) as { ok: true; value: T } | { ok: false; reason: string };
+  if (!result.ok) throw new Error(result.reason);
+  return result.value;
+}
+
+type AgentResult = { ok: true; taskId: string } | { ok: false; reason: string };
+type AgentMessage = { taskId: string; event: MicroappTaskEvent };
+
+// Each task's events go to the onEvent of the run that started it, until its done. Every frame of the microapp
+// gets them, so an id not known yet is held only while a run of this frame waits for its own id.
+const agentRuns = new Map<string, (e: MicroappTaskEvent) => void>();
+let agentStarting = 0;
+let agentEarly: AgentMessage[] = [];
+let agentListening = false;
+
+function agentDeliver({ taskId, event }: AgentMessage): void {
+  const onEvent = agentRuns.get(taskId);
+  if (onEvent === undefined) return;
+  if (event.type === "done") agentRuns.delete(taskId);
+  try {
+    onEvent(event);
+  } catch {
+    // The page's own error never stops the events of its other tasks.
+  }
+}
+
+async function agentRun(req: unknown, onEvent: (e: MicroappTaskEvent) => void): Promise<AgentResult> {
+  if (!agentListening) {
+    agentListening = true;
+    ipcRenderer.on("lobby:agent-event", (_event: IpcRendererEvent, message: AgentMessage) => {
+      if (agentRuns.has(message.taskId)) agentDeliver(message);
+      else if (agentStarting > 0) agentEarly.push(message);
+    });
+  }
+  agentStarting += 1;
+  try {
+    const result = await ipcRenderer.invoke("lobby:agent-run", req) as AgentResult;
+    if (result.ok) {
+      agentRuns.set(result.taskId, onEvent);
+      const held = agentEarly.filter((m) => m.taskId === result.taskId);
+      agentEarly = agentEarly.filter((m) => m.taskId !== result.taskId);
+      for (const message of held) agentDeliver(message);
+    }
+    return result;
+  } finally {
+    agentStarting -= 1;
+    if (agentStarting === 0) agentEarly = [];
+  }
+}
+
+// document.modelContext is Lobby's own, at one pinned draft: the WebMCP draft community group report of 2026-11-24
+// (https://webmachinelearning.github.io/webmcp), entry point document.modelContext. The engine's own is never used.
+// Each execute stays here, in this world, and the main process hears the tool's name only: the manifest owns the
+// name, description and input schema. A name the main process refuses has its execute dropped, so it never runs.
+type Execute = (input: unknown) => unknown;
+type ToolOutcome = { ok: true; value: unknown } | { ok: false };
+const served = new Map<string, Execute>();
+
+function registerTool(name: unknown, execute: unknown): void {
+  if (typeof name !== "string" || typeof execute !== "function") return;
+  const fn = execute as Execute;
+  served.set(name, fn);
+  const drop = () => {
+    if (served.get(name) === fn) served.delete(name);
+  };
+  ipcRenderer.invoke("lobby:tool-register", name).then((result: { ok: boolean }) => {
+    if (result.ok !== true) drop();
+  }, drop);
+}
+
+function unregisterTool(name: unknown): void {
+  if (typeof name !== "string") return;
+  served.delete(name);
+  ipcRenderer.invoke("lobby:tool-unregister", name).catch(() => undefined);
+}
+
+// Runs one tool the main process asked for and answers with its value. Any failure, a value that cannot be sent
+// included, is answered { ok: false } and nothing else: no error's name, message, stack or path leaves the page.
+// It never rejects.
+async function runTool(_event: IpcRendererEvent, requestId: unknown, name: unknown, input: unknown): Promise<void> {
+  let outcome: ToolOutcome = { ok: false };
+  try {
+    const execute = typeof name === "string" ? served.get(name) : undefined;
+    if (execute !== undefined) outcome = { ok: true, value: await execute(input) };
+  } catch {
+    outcome = { ok: false };
+  }
+  try {
+    await ipcRenderer.invoke("lobby:tool-reply", requestId, outcome);
+  } catch {
+    if (outcome.ok) ipcRenderer.invoke("lobby:tool-reply", requestId, { ok: false }).catch(() => undefined);
+  }
+}
+
+// A tool call resolves to the tool's value, or rejects with exactly the main process's reason.
+async function toolCall(microapp: unknown, tool: unknown, input: unknown): Promise<unknown> {
+  const result = await ipcRenderer.invoke("lobby:tool-call", microapp, tool, input) as { ok: true; text: string } | { ok: false; reason: string };
+  if (!result.ok) throw new Error(result.reason);
+  return JSON.parse(result.text) as unknown;
+}
+
+const onBoard = window.top === window && location.href.startsWith("lobby-app://board/");
+
+if (onBoard) {
+  contextBridge.exposeInMainWorld("lobbyBoard", {
+    run: (name: unknown, input?: unknown) => ipcRenderer.invoke("board:run", name, input),
+    onBoard(cb: (layout: unknown) => void): () => void {
+      const listener = (_event: IpcRendererEvent, layout: unknown) => cb(layout);
+      ipcRenderer.on("board:changed", listener);
+      return () => {
+        ipcRenderer.removeListener("board:changed", listener);
+      };
+    },
+    microapps: () => ipcRenderer.invoke("board:microapps"),
+    openSettings(): void {
+      ipcRenderer.invoke("board:open-settings").catch(() => undefined);
+    },
+    onSurface(cb: (open: { id: string; name: string } | null) => void): () => void {
+      const listener = (_event: IpcRendererEvent, open: { id: string; name: string } | null) => cb(open);
+      ipcRenderer.on("board:surface", listener);
+      return () => {
+        ipcRenderer.removeListener("board:surface", listener);
+      };
+    },
+    surfaceMenu(): void {
+      ipcRenderer.invoke("board:surface-menu").catch(() => undefined);
+    },
+    usage: () => ipcRenderer.invoke("board:usage"),
+  });
+} else {
+  // Defined in the page's own world before its scripts run. The function runs from its source text there, so it
+  // uses only its arguments: only a tool's name and execute cross, never its description or input schema.
+  contextBridge.executeInMainWorld({
+    func: (register: (name: string, execute: (input: unknown) => unknown) => void, unregister: (name: string) => void) => {
+      const modelContext = Object.freeze({
+        registerTool(tool: { name: string; execute(input: unknown): unknown }): void {
+          const name = typeof tool === "object" && tool !== null ? tool.name : undefined;
+          const execute = typeof tool === "object" && tool !== null ? tool.execute : undefined;
+          if (typeof name !== "string" || typeof execute !== "function") throw new TypeError("A tool needs a name and an execute function.");
+          register(name, (input) => execute.call(tool, input));
+        },
+        unregisterTool(name: string): void {
+          unregister(String(name));
+        },
+      });
+      Object.defineProperty(document, "modelContext", { value: modelContext, enumerable: true });
+    },
+    args: [registerTool, unregisterTool],
+  });
+  ipcRenderer.on("lobby:tool-run", runTool);
+
+  contextBridge.exposeInMainWorld("lobby", {
+    sessions: {
+      read: () => ipcRenderer.invoke("lobby:sessions-read"),
+      onChange(cb: (feed: SessionsFeed) => void): () => void {
+        const listener = (_event: IpcRendererEvent, feed: SessionsFeed) => cb(feed);
+        ipcRenderer.on("lobby:sessions-changed", listener);
+        return () => {
+          ipcRenderer.removeListener("lobby:sessions-changed", listener);
+        };
+      },
+      copyResumeCommand: (key: unknown) => ipcRenderer.invoke("lobby:copy-resume", key),
+    },
+    openSettings: () => ipcRenderer.invoke("lobby:open-settings"),
+    state: {
+      get: (key: unknown) => stateCall<JsonValue | undefined>("lobby:state-get", key),
+      set: (key: unknown, value: unknown) => isJson(value)
+        ? stateCall<null>("lobby:state-set", key, value).then(() => undefined)
+        : Promise.reject(new Error(NOT_JSON)),
+      remove: (key: unknown) => stateCall<null>("lobby:state-remove", key).then(() => undefined),
+      keys: () => stateCall<string[]>("lobby:state-keys"),
+    },
+    agent: {
+      run: agentRun,
+      cancel: (taskId: unknown) => ipcRenderer.invoke("lobby:agent-cancel", taskId).then(() => undefined),
+    },
+    commands: {
+      run: (argv: unknown, opts?: unknown) => ipcRenderer.invoke("lobby:commands-run", argv, opts),
+    },
+    tools: {
+      call: toolCall,
+    },
+  } satisfies LobbyLibrary);
+}

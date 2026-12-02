@@ -1,0 +1,515 @@
+// Direct commands (decisions 1, 24 and 27, ADR 0024). A command runs only while the microapp's `commands` switch
+// is on, and only after the person said Run once in the dialog: "Always" is off in this build (below). It is
+// started as a program with its arguments, never through a shell, in the microapp's own work folder, with only the
+// variables named in env, and its output and time are capped. Each command is the leader of a process group of its own, so ending it ends what it started in the background too. Nothing of its
+// output, and none of its arguments, is written anywhere but always-run.json's remembered argv. In this build
+// Always is off (OFFER_ALWAYS), so every run is asked about and nothing is remembered. The code behind the switch
+// keys a remembered command to one install of the microapp, and offers Always only for a command whose program
+// and arguments the checks below find the microapp cannot change; that falls short, since the command still runs
+// in a folder the microapp can write.
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { writePrivate } from "../private-file";
+import type { Grants } from "../microapps/grants";
+import { isPlainObject } from "../microapps/manifest";
+import type { MicroappRegistry } from "../microapps/registry";
+
+export type CommandAnswer = "dont-run" | "run-once" | "always";
+export interface RememberedCommand { argv: string[]; cwd: string; since: number }
+export type CommandResult = { ok: true; code: number; stdout: string; stderr: string; truncated: boolean } | { ok: false; reason: string };
+export interface DirectCommands {
+  run(id: string, argv: string[], opts?: { timeoutMs?: number }): Promise<CommandResult>;
+  remembered(id: string): RememberedCommand[];
+  forget(id: string, argv: string[]): Promise<void>;
+  forgetAll(id: string): Promise<void>;
+  stopAll(id: string): void;
+}
+
+const FILE = "always-run.json";
+
+// No reason names the program, an argument, a path or any output.
+const NOT_VALID = "This command is not valid.";
+const OFF = "Direct commands are switched off for this microapp.";
+const DECLINED = "The person chose not to run this command.";
+const NOT_STARTED = "The command could not start.";
+const ENDED = "The command was ended before it finished.";
+const REMOVING = "This microapp is being removed.";
+
+// At most this many arguments after the program, and this many characters in the program and in each argument.
+const MAX_ARGS = 64;
+const MAX_ARG_LENGTH = 1000;
+
+// The dialog's whole text, its message and its detail after escaping, is at most this many bytes and this many rows,
+// each line counted as the rows it takes wrapped at DIALOG_ROW_CHARS columns, a narrow guess at the alert's width.
+// A character below U+0080 is one column and any other two, as wide characters (CJK, fullwidth forms, emoji) are:
+// that over-counts accented Latin, which only refuses earlier.
+// A longer command is refused before it is asked about. That the alert shows this much whole is not yet checked on
+// a real screen.
+export const DIALOG_MAX_BYTES = 4 * 1024;
+export const DIALOG_MAX_ROWS = 40;
+export const DIALOG_ROW_CHARS = 40;
+
+// Each remembered command with the install of the microapp it was remembered for, and the device and inode of
+// the program it ran then: a program replaced on disk since is asked about again.
+type Stored = RememberedCommand & { install: string; program: string };
+type Store = Map<string, Stored[]>;
+
+// One running command, until its run resolves.
+type Running = { id: string; stop(): void };
+
+function isArgv(argv: unknown): argv is string[] {
+  if (!Array.isArray(argv) || argv.length === 0 || argv.length > MAX_ARGS + 1) return false;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg: unknown = argv[i];
+    if (typeof arg !== "string" || arg.includes("\0") || arg.length > MAX_ARG_LENGTH) return false;
+  }
+  return true;
+}
+
+function isOpts(opts: unknown): opts is { timeoutMs?: number } | undefined {
+  if (opts === undefined) return true;
+  if (!isPlainObject(opts)) return false;
+  const { timeoutMs } = opts;
+  return timeoutMs === undefined || (typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0);
+}
+
+const sameArgv = (a: string[], b: string[]) => a.length === b.length && a.every((arg, i) => arg === b[i]);
+
+// The file's entries, ids not installed included. A file that is missing, cannot be read or is not that shape
+// remembers nothing, so every command asks.
+function read(dir: string): Store {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(join(dir, FILE), "utf8"));
+    if (!isPlainObject(raw)) return new Map();
+    const store: Store = new Map();
+    for (const [id, list] of Object.entries(raw)) {
+      if (!Array.isArray(list)) return new Map();
+      const entries: Stored[] = [];
+      for (const entry of list) {
+        if (!isPlainObject(entry) || !isArgv(entry.argv) || typeof entry.cwd !== "string" || typeof entry.install !== "string"
+          || typeof entry.program !== "string" || typeof entry.since !== "number" || !Number.isFinite(entry.since)) return new Map();
+        entries.push({ argv: [...entry.argv], cwd: entry.cwd, since: entry.since, install: entry.install, program: entry.program });
+      }
+      store.set(id, entries);
+    }
+    return store;
+  } catch {
+    return new Map();
+  }
+}
+
+// Only argv, cwd, since, install and program of each remembered command.
+function write(dir: string, store: Store): Promise<void> {
+  const json = Object.fromEntries([...store].map(([id, list]) => [id, list.map(({ argv, cwd, since, install, program }) => ({ argv, cwd, since, install, program }))]));
+  return writePrivate(dir, FILE, `${JSON.stringify(json, null, 2)}\n`);
+}
+
+// Ends the command and every process still in its group. A group that is already gone is not an error.
+function endGroup(child: ChildProcess): void {
+  const { pid } = child;
+  if (pid === undefined || pid <= 1) return;
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    // Nothing of the group is left.
+  }
+}
+
+// Why Always is not offered for a command, or undefined when it is. Never offered while Always is off. When on,
+// Always is offered only for an absolute program that is not a shell, an interpreter or a tool that runs
+// what it is given or finds in its folder, reached through no folder or link the microapp can write, and arguments
+// that hold no path, no whitespace and no shell metacharacter, are not "." or "..", and name no file in the work
+// folder. Asked at every run, so a file made after Always was chosen is caught at the next run.
+const NOT_OFFERED = "this version of Lobby does not offer it";
+const NOT_FULL_PATH = "the program is not given by its full path";
+const RUNS_OTHERS = "the program is a shell, an interpreter or a tool that runs what it is given or finds in its folder";
+const CHANGEABLE = "the program is in a folder the microapp can change";
+const NAMES_FILES = "an argument holds a path or names a file";
+const SHELL_TEXT = "an argument holds a space or a character a shell would read";
+
+// The one switch for Always: false, and no command is ever remembered or offered Always. Off in this build: a
+// remembered command runs in a folder the microapp can write, so the microapp could change what it runs with no
+// dialog. The product owner decides whether Always comes back, and in what shape.
+const OFFER_ALWAYS = false;
+
+// Matched by base name, lower-cased, as given and with any version at its end left off (python3.12 is python),
+// for the name the program was given and for the file it really is.
+const RUNNERS = new Set([
+  "sh", "bash", "zsh", "fish", "dash", "ksh", "mksh", "csh", "tcsh", "pwsh",
+  "env", "xargs", "nohup", "nice", "timeout", "time", "sudo", "doas", "open", "launchctl", "xcrun", "osascript", "exec", "command",
+  "arch", "caffeinate", "find", "script", "sandbox-exec", "ssh", "stdbuf", "xcodebuild", "expect", "sqlite3", "sqlite", "vi", "vim",
+  "node", "nodejs", "deno", "bun", "python", "pythonw", "pypy", "ruby", "irb", "perl", "php", "java", "jrunscript", "swift", "lua",
+  "luajit", "tclsh", "wish", "r", "rscript", "julia", "awk", "gawk", "nawk",
+  "make", "gmake", "cmake", "ninja", "npm", "npx", "pnpm", "pnpx", "yarn", "cargo", "go", "mvn", "gradle", "rake", "bundle",
+  "pip", "uv", "poetry", "git",
+]);
+const isRunner = (path: string) => {
+  const name = basename(path).toLowerCase();
+  return RUNNERS.has(name) || RUNNERS.has(name.replace(/[-_.\d]+$/, ""));
+};
+
+// Whitespace and every character a shell reads specially, in case the program hands an argument to one.
+const SHELL_CHARS = /[\s$`;|&<>(){}*?[\]~!#'"\\]/u;
+
+export function whyNoAlways(argv: string[], cwd: string, writable: string[], offerAlways = OFFER_ALWAYS): string | undefined {
+  if (!offerAlways) return NOT_OFFERED;
+  const program = argv[0];
+  if (!isAbsolute(program)) return NOT_FULL_PATH;
+  if (isRunner(program) || isRunner(real(program))) return RUNS_OTHERS;
+  const roots = new Set([cwd, ...writable].flatMap((folder) => identityOf(folder) ?? []));
+  if (onTheWay(program).some((id) => roots.has(id)) || links(program) > 1) return CHANGEABLE;
+  for (const arg of argv.slice(1)) {
+    if (SHELL_CHARS.test(arg)) return SHELL_TEXT;
+    const eq = arg.indexOf("=");
+    for (const name of eq > 0 ? [arg, arg.slice(eq + 1)] : [arg]) {
+      if (name.includes(sep) || name === "." || name === ".." || (name !== "" && existsSync(resolve(cwd, name)))) return NAMES_FILES;
+    }
+  }
+  return undefined;
+}
+
+// The device and inode of the file a program path reaches now, links followed, or "" when it reaches none.
+export function programIdentity(path: string): string {
+  return identityOf(path) ?? "";
+}
+
+function real(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
+}
+
+// Every folder and link on the path as it was given, by lstat, each with every folder above where it really leads:
+// so neither a folder on the way nor a link on the way can lie in a folder the microapp can write.
+function onTheWay(path: string): string[] {
+  const ids: string[] = [];
+  const parts = path.split(sep).filter((part) => part !== "");
+  for (let i = 1; i <= parts.length; i += 1) {
+    const at = sep + parts.slice(0, i).join(sep);
+    try {
+      const { dev, ino } = lstatSync(at, { bigint: true });
+      ids.push(`${dev}:${ino}`);
+    } catch {
+      break;
+    }
+    ids.push(...above(at));
+  }
+  return ids;
+}
+
+// Folders are compared by device and inode, never by path, so a path in another case on a volume that ignores case,
+// or through a link, is still the same folder. As bigints: an inode can be larger than a number holds exactly.
+function identityOf(path: string): string | undefined {
+  try {
+    const { dev, ino } = statSync(path, { bigint: true });
+    return `${dev}:${ino}`;
+  } catch {
+    return undefined;
+  }
+}
+
+// The identities of the path's deepest part that exists, links followed, and of every folder above it.
+function above(path: string): string[] {
+  let at = resolve(path);
+  for (;;) {
+    try {
+      at = realpathSync.native(at);
+      break;
+    } catch {
+      if (dirname(at) === at) return [];
+      at = dirname(at);
+    }
+  }
+  const ids: string[] = [];
+  for (let up = at; ; up = dirname(up)) {
+    const id = identityOf(up);
+    if (id !== undefined) ids.push(id);
+    if (dirname(up) === up) return ids;
+  }
+}
+
+// A file with a second name could be changed through a name inside the microapp's folders.
+function links(path: string): number {
+  try {
+    return statSync(path).nlink;
+  } catch {
+    return 0;
+  }
+}
+
+// Every character that does not print as itself is shown as \uXXXX: controls, bidi and zero-width marks, line
+// and paragraph separators, spaces other than " ", surrogates, private and unassigned code points.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Zs}\p{Cs}\p{Co}\p{Cn}]/gu;
+export function shown(text: string): string {
+  return text.replace(HIDDEN, (ch) => (ch === " " ? ch
+    : Array.from({ length: ch.length }, (_, i) => `\\u${ch.charCodeAt(i).toString(16).padStart(4, "0")}`).join("")));
+}
+
+// What the dialog says. The program and each argument are quoted, on a line each, then the folder; when Always is
+// not offered for this command, the last line says why. With Always off in the build it is never mentioned.
+export function commandDialog(name: string, argv: string[], cwd: string, noAlways: string | undefined): { message: string; detail: string; buttons: string[] } {
+  const lines = [`Program: ${shown(JSON.stringify(argv[0]))}`, ...argv.slice(1).map((arg) => `Argument: ${shown(JSON.stringify(arg))}`), `Folder: ${shown(cwd)}`];
+  if (noAlways !== undefined && noAlways !== NOT_OFFERED) lines.push("", `"Always run this command" is not offered because ${noAlways}.`);
+  return {
+    message: `${shown(name)} wants to run a command on this Mac.`,
+    detail: lines.join("\n"),
+    buttons: noAlways === undefined ? ["Don't run", "Run once", "Always run this command"] : ["Don't run", "Run once"],
+  };
+}
+
+// Counted by code point, never by UTF-16 unit.
+function columns(line: string): number {
+  let n = 0;
+  for (const ch of line) n += ch.codePointAt(0)! < 0x80 ? 1 : 2;
+  return n;
+}
+
+// True when the dialog's message and detail together hold at most DIALOG_MAX_BYTES bytes and DIALOG_MAX_ROWS rows.
+export function fitsDialog(dialog: { message: string; detail: string }): boolean {
+  const text = `${dialog.message}\n${dialog.detail}`;
+  const rows = text.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(columns(line) / DIALOG_ROW_CHARS)), 0);
+  return Buffer.byteLength(text) <= DIALOG_MAX_BYTES && rows <= DIALOG_MAX_ROWS;
+}
+
+// Cut to at most `bytes` bytes of UTF-8, never inside a character.
+function fit(text: string, bytes: number): string {
+  const buf = Buffer.from(text, "utf8");
+  if (buf.length <= bytes) return text;
+  let end = bytes;
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) end -= 1;
+  return buf.subarray(0, end).toString("utf8");
+}
+
+export function createDirectCommands(deps: { dir: string; grants: Grants; registry: MicroappRegistry; workDir(id: string): string; env: string[];
+  ask(name: string, argv: string[], cwd: string, noAlways: string | undefined): Promise<CommandAnswer>;  // noAlways: why Always is not offered
+  maxOutputBytes: number; maxTimeoutMs: number;
+  installOf(id: string): string | undefined;               // which install of the microapp this is; another never matches
+  writableFolders(id: string): string[];                   // besides the work folder, every folder the microapp can write
+  offerAlways?: boolean;                                   // OFFER_ALWAYS when not given; tests turn it on
+  removing?(id: string): boolean }): DirectCommands {      // the importer's (Task 41): while true, nothing new starts
+  const { grants, registry } = deps;
+  let store = read(deps.dir);
+  const running = new Set<Running>();
+  let queue: Promise<unknown> = Promise.resolve();
+
+  // Writes run one at a time, in the order they were called. What is added is kept in memory only once its
+  // write succeeded.
+  function update(change: (next: Store) => void): Promise<void> {
+    const result = queue.then(async () => {
+      const next: Store = new Map([...store].map(([id, list]) => [id, [...list]]));
+      change(next);
+      await write(deps.dir, next);
+      store = next;
+    });
+    queue = result.catch(() => undefined);
+    return result;
+  }
+
+  const isRemembered = (id: string, install: string, argv: string[], cwd: string) => {
+    const program = programIdentity(argv[0]);
+    return program !== "" && (store.get(id) ?? []).some((r) => r.install === install && r.cwd === cwd && sameArgv(r.argv, argv) && r.program === program);
+  };
+
+  function envOf(): Record<string, string> {
+    const env: Record<string, string> = {};
+    for (const name of deps.env) {
+      const value = process.env[name];
+      if (value !== undefined) env[name] = value;
+    }
+    return env;
+  }
+
+  // Called with no await between the caller's last check of the switch and here, and the child is listed as
+  // running in the same tick it starts, so a switch-off from now on reaches it through stopAll.
+  function launch(id: string, argv: string[], cwd: string, timeoutMs: number): Promise<CommandResult> {
+    return new Promise((resolve) => {
+      let child: ChildProcess;
+      try {
+        // detached: the command leads a process group of its own, which endGroup ends as a whole.
+        child = spawn(argv[0], argv.slice(1), { cwd, env: envOf(), detached: true, stdio: ["ignore", "pipe", "pipe"] });
+      } catch {
+        resolve({ ok: false, reason: NOT_STARTED });
+        return;
+      }
+      const out: Buffer[] = [];
+      const err: Buffer[] = [];
+      let size = 0;
+      let truncated = false;
+      let ended = false;
+      let exited = false;
+      let settled = false;
+
+      // Once the command has exited its group is never signalled again, since its id could be reused.
+      const cut = () => {
+        if (!exited) endGroup(child);
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      };
+      const run: Running = {
+        id,
+        stop() {
+          ended = true;
+          cut();
+        },
+      };
+      running.add(run);
+      const timer = setTimeout(() => run.stop(), timeoutMs);
+
+      const settle = (result: CommandResult) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        running.delete(run);
+        resolve(result);
+      };
+
+      // stdout and stderr together keep at most maxOutputBytes; past that the command is ended.
+      const take = (into: Buffer[]) => (chunk: Buffer) => {
+        if (truncated) return;
+        const room = deps.maxOutputBytes - size;
+        if (chunk.length <= room) {
+          into.push(chunk);
+          size += chunk.length;
+          return;
+        }
+        into.push(chunk.subarray(0, room));
+        size += room;
+        truncated = true;
+        cut();
+      };
+      child.stdout?.on("data", take(out));
+      child.stderr?.on("data", take(err));
+
+      child.on("error", () => {
+        if (child.pid === undefined) settle({ ok: false, reason: NOT_STARTED });
+      });
+      // A process the command left running in its group is ended with it.
+      child.on("exit", () => {
+        endGroup(child);
+        exited = true;
+      });
+      child.on("close", (code, signal) => {
+        if (ended) {
+          settle({ ok: false, reason: ENDED });
+          return;
+        }
+        // Bytes that are not UTF-8 grow as text, so the cap is applied again to what is returned.
+        const fullOut = Buffer.concat(out).toString("utf8");
+        const fullErr = Buffer.concat(err).toString("utf8");
+        const stdout = fit(fullOut, deps.maxOutputBytes);
+        const stderr = fit(fullErr, deps.maxOutputBytes - Buffer.byteLength(stdout));
+        settle({
+          ok: true, code: signal !== null || code === null ? -1 : code, stdout, stderr,
+          truncated: truncated || stdout !== fullOut || stderr !== fullErr,
+        });
+      });
+    });
+  }
+
+  function stopAll(id: string): void {
+    for (const run of [...running]) {
+      if (run.id === id) run.stop();
+    }
+  }
+
+  // Forgotten in memory at once, then on disk in turn: a write still queued from before cannot bring it back.
+  function forgetAll(id: string): Promise<void> {
+    const drop = (from: Store) => {
+      from.delete(id);
+    };
+    drop(store);
+    return update(drop);
+  }
+
+  // Switching commands off forgets every remembered command of that microapp and ends every running one.
+  grants.onChange((id, p, on) => {
+    if (p !== "commands" || on) return;
+    stopAll(id);
+    forgetAll(id).catch(() => undefined);
+  });
+
+  return {
+    async run(id, argv, opts) {
+      const m = registry.get(id);
+      const install = deps.installOf(id);
+      if (m === undefined || install === undefined || !isArgv(argv) || !isOpts(opts)) return { ok: false, reason: NOT_VALID };
+      if (!grants.has(id, "commands")) return { ok: false, reason: OFF };
+      if (deps.removing?.(id) === true) return { ok: false, reason: REMOVING };
+      const args = [...argv];
+      const cwd = deps.workDir(id);
+      const timeoutMs = Math.min(opts?.timeoutMs ?? deps.maxTimeoutMs, deps.maxTimeoutMs);
+      const noAlways = whyNoAlways(args, cwd, deps.writableFolders(id), deps.offerAlways ?? OFFER_ALWAYS);
+      const always = noAlways === undefined;
+      // A command the dialog could not show whole is never asked about.
+      if (!fitsDialog(commandDialog(m.name, args, cwd, noAlways))) return { ok: false, reason: NOT_VALID };
+
+      if (!(always && isRemembered(id, install, args, cwd))) {
+        let answer: unknown;
+        try {
+          answer = await deps.ask(m.name, [...args], cwd, noAlways);
+        } catch {
+          answer = "dont-run";
+        }
+        // Always is an answer only when it was offered.
+        if (answer !== "run-once" && !(answer === "always" && always)) return { ok: false, reason: DECLINED };
+        // Asked again after the dialog, so a switch-off or a removal while it was open remembers and starts nothing.
+        if (!grants.has(id, "commands")) return { ok: false, reason: OFF };
+        if (deps.removing?.(id) === true) return { ok: false, reason: REMOVING };
+        if (answer === "always") {
+          try {
+            await update((next) => {
+              const list = next.get(id) ?? [];
+              // One that was remembered for a program since replaced gives way to this one.
+              const others = list.filter((r) => !(r.install === install && r.cwd === cwd && sameArgv(r.argv, args)));
+              next.set(id, [...others, { argv: args, cwd, since: Date.now(), install, program: programIdentity(args[0]) }]);
+            });
+          } catch {
+            return { ok: false, reason: NOT_STARTED };
+          }
+        }
+      }
+
+      try {
+        await mkdir(cwd, { recursive: true, mode: 0o700 });
+      } catch {
+        return { ok: false, reason: NOT_STARTED };
+      }
+      // The last checks, with no await between them and the start.
+      if (!grants.has(id, "commands")) return { ok: false, reason: OFF };
+      if (deps.removing?.(id) === true) return { ok: false, reason: REMOVING };
+      return launch(id, args, cwd, timeoutMs);
+    },
+
+    // Only those of the microapp's present install: one remembered for another never runs.
+    remembered(id) {
+      const install = deps.installOf(id);
+      return (store.get(id) ?? []).filter((r) => r.install === install).map(({ argv, cwd, since }) => ({ argv: [...argv], cwd, since }));
+    },
+
+    forget(id, argv) {
+      const drop = (from: Store) => {
+        const kept = (from.get(id) ?? []).filter((r) => !sameArgv(r.argv, argv));
+        if (kept.length > 0) from.set(id, kept);
+        else from.delete(id);
+      };
+      drop(store);
+      return update(drop);
+    },
+
+    forgetAll,
+    stopAll,
+  };
+}
+
+// The end-to-end tests' stand-in for the dialog. A packaged app never has it, whatever its environment holds.
+export function testCommandAnswer(isPackaged: boolean, env: NodeJS.ProcessEnv): { answer: CommandAnswer; askedFile?: string } | undefined {
+  if (isPackaged) return undefined;
+  const answer = env.LOBBY_TEST_COMMAND_ANSWER;
+  if (answer !== "dont-run" && answer !== "run-once" && answer !== "always") return undefined;
+  const askedFile = env.LOBBY_TEST_COMMAND_ASKED;
+  return askedFile ? { answer, askedFile } : { answer };
+}

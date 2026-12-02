@@ -1,0 +1,41 @@
+{
+  "method": "POST",
+  "path": "/mcp/<token>",
+  "headers": {
+    "accept": "application/json, text/event-stream",
+    "content-type": "application/json",
+    "mcp-method": null,
+    "mcp-protocol-version": null,
+    "mcp-session-id": false
+  },
+  "body": {
+    "method": "initialize",
+    "params": {
+      "protocolVersion": "2025-11-25",
+      "capabilities": {
+        "roots": {
+          "listChanged": true
+        },
+        "elicitation": {
+          "form": {},
+          "url": {}
+        }
+      },
+      "clientInfo": {
+        "name": "claude-code",
+        "title": "Claude Code",
+        "version": "2.1.333",
+        "description": "Anthropic's agentic coding tool",
+        "websiteUrl": "https://claude.com/claude-code"
+      }
+    },
+    "jsonrpc": "2.0",
+    "id": 0
+  },
+  "reply": {
+    "status": 200,
+    "contentType": "text/event-stream",
+    "body": "event: message\ndata: {\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"lobby_perm\",\"version\":\"0.0.0\"}},\"jsonrpc\":\"2.0\",\"id\":0}\n\n",
+    "open": false
+  }
+}

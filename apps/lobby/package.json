@@ -1,0 +1,25 @@
+{
+  "name": "lobby",
+  "private": true,
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite build && electron .",
+    "test": "vitest run --passWithNoTests --exclude \"test/e2e/**\"",
+    "e2e": "electron-vite build && playwright test",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build:cli": "vite build --config vite.cli.config.ts --logLevel warn",
+    "cli": "pnpm run --silent build:cli && node out/cli/lobby.mjs"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@agentclientprotocol/sdk": "2.12.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@playwright/test": "1.65.1",
+    "electron": "45.5.0",
+    "electron-vite": "6.0.0",
+    "fast-check": "4.11.0",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vitest": "5.1.2"
+  }
+}

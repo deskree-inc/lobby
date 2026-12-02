@@ -1,0 +1,387 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+
+// Every test gets temp folders of its own: the profile, a copy of the fixture microapps, and a Claude Code
+// settings path. A restart launches again on the same folders. Nothing here reads or writes a real one. The
+// settings view is reached from the main process through Electron's own API, by its contents' address.
+const fixtures = path.join(__dirname, "../fixtures/microapps");
+const SETTINGS_URL = "lobby-app://settings/";
+const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s looking up the claude program
+const NAMES = ["close", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus", "microapps", "onHarnessStatus",
+  "openedDays", "setPermission", "setTaskModel", "taskModel"];
+const POLICY = "default-src 'none'; script-src lobby-app://settings; style-src lobby-app://settings; img-src lobby-app://settings; font-src lobby-app://settings; connect-src lobby-app://settings; frame-src 'none'; form-action 'none'; base-uri 'none'";
+
+let temps: string[] = [];
+let userData: string;
+let microapps: string;
+let claudeSettings: string;
+let app: ElectronApplication | undefined;
+
+const temp = (prefix: string) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  temps.push(dir);
+  return dir;
+};
+
+test.beforeEach(() => {
+  userData = temp("lobby-e2e-");
+  microapps = path.join(temp("lobby-e2e-microapps-"), "microapps");
+  fs.cpSync(fixtures, microapps, { recursive: true });
+  claudeSettings = path.join(temp("lobby-e2e-claude-"), "settings.json");
+  fs.writeFileSync(path.join(userData, "board.json"), JSON.stringify({ widgets: [{ id: "sessions-probe", size: "medium" }] }));
+});
+
+test.afterEach(async () => {
+  await app?.close();
+  app = undefined;
+  // Removed only after the app has exited: Chromium writes the profile during its own shutdown.
+  for (const dir of temps) fs.rmSync(dir, { recursive: true, force: true });
+  temps = [];
+});
+
+async function launch(): Promise<Page> {
+  app = await electron.launch({
+    args: ["."],
+    env: { ...process.env, LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings },
+  });
+  return app.firstWindow();
+}
+
+async function restart(): Promise<Page> {
+  await app?.close();
+  app = undefined;
+  return launch();
+}
+
+const widget = (page: Page, id: string) => page.frameLocator(`iframe[data-microapp="${id}"]`);
+
+async function firstFeed(page: Page, granted = true): Promise<void> {
+  await expect(widget(page, "sessions-probe").getByText(`granted: ${granted};`)).toBeVisible(FIRST_FEED);
+}
+
+async function probeFrame(page: Page) {
+  const frame = await (await page.locator('iframe[data-microapp="sessions-probe"]').elementHandle())?.contentFrame();
+  if (!frame) throw new Error("no frame for sessions-probe");
+  return frame;
+}
+
+async function ingestUrl(): Promise<string> {
+  const conf = path.join(userData, "ingest-claude-code.conf");
+  await expect.poll(() => (fs.existsSync(conf) ? fs.readFileSync(conf, "utf8") : ""), FIRST_FEED).toMatch(/^url = "http/);
+  return /"(.*)"/.exec(fs.readFileSync(conf, "utf8"))![1]!;
+}
+
+async function postHook(sessionId: string): Promise<void> {
+  const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, "../fixtures/claude-code/hooks/PermissionRequest.json"), "utf8"));
+  const response = await fetch(await ingestUrl(), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...fixture, session_id: sessionId }),
+  });
+  expect(response.status).toBe(200);
+}
+
+// The id of the contents on the settings site, or undefined when there is none.
+const settingsId = () => app!.evaluate(({ webContents }, url) =>
+  webContents.getAllWebContents().find((w) => w.getURL().startsWith(url))?.id, SETTINGS_URL);
+
+// Runs code in the settings view's page; a promise it gives is awaited there.
+const inView = <T>(id: number, code: string): Promise<T> => app!.evaluate(({ webContents }, [wcId, js]) => {
+  const contents = webContents.fromId(wcId as number);
+  if (!contents) throw new Error("the settings view is gone");
+  return contents.executeJavaScript(js as string);
+}, [id, code] as const) as Promise<T>;
+
+type Outcome = { ok: true; value: unknown } | { ok: false; error: string };
+
+// One window.lobbySettings call, its rejection kept as a value.
+const settings = (id: number, call: string): Promise<Outcome> => inView<Outcome>(id,
+  `Promise.resolve().then(() => window.lobbySettings.${call}).then((value) => ({ ok: true, value }), (e) => ({ ok: false, error: String(e) }))`);
+
+async function value<T>(id: number, call: string): Promise<T> {
+  const outcome = await settings(id, call);
+  if (!outcome.ok) throw new Error(`${call} rejected: ${outcome.error}`);
+  return outcome.value as T;
+}
+
+// The view is ready once its page holds window.lobbySettings.
+async function ready(): Promise<number> {
+  let id: number | undefined;
+  await expect.poll(async () => {
+    id = await settingsId();
+    if (id === undefined) return "none";
+    return inView<string>(id, "typeof window.lobbySettings").catch(() => "loading");
+  }, FIRST_FEED).toBe("object");
+  return id!;
+}
+
+async function openFromBoard(page: Page): Promise<number> {
+  await page.evaluate(() => (window as unknown as { lobbyBoard: { openSettings(): void } }).lobbyBoard.openSettings());
+  return ready();
+}
+
+const bytes = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file) : null);
+
+function localDate(daysAgo: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+test("openSettings from the board shows the view over the whole window, and Close destroys it: its process is gone", async () => {
+  const page = await launch();
+  // Messages of every contents made from here on, the settings view's among them, kept in the main process.
+  await app!.evaluate(({ app: electronApp }) => {
+    const seen: string[] = [];
+    (globalThis as unknown as { settingsConsole: string[] }).settingsConsole = seen;
+    electronApp.on("web-contents-created", (_event, contents) => {
+      contents.on("console-message", (details) => { seen.push(String((details as unknown as { message?: string }).message)); });
+    });
+  });
+  const id = await openFromBoard(page);
+
+  const placed = await app!.evaluate(({ BrowserWindow }, wcId) => {
+    const win = BrowserWindow.getAllWindows()[0]!;
+    const view = win.contentView.children.find((v) => (v as { webContents?: { id: number } }).webContents?.id === wcId);
+    return { bounds: view?.getBounds(), size: win.getContentSize() };
+  }, id);
+  expect(placed.bounds).toEqual({ x: 0, y: 0, width: placed.size[0], height: placed.size[1] });
+
+  // The bare page: its name, a Close button, and the design tokens from its own site.
+  expect(await inView(id, "document.body.innerText")).toMatch(/^Settings\s+Close$/);
+  expect(await inView(id, "location.href")).toBe(SETTINGS_URL);
+  expect(await inView(id, `getComputedStyle(document.documentElement).getPropertyValue("--lobby-space-16").trim()`)).toBe("16px");
+  // The default session's refusals hold for the view too.
+  expect(await inView(id, `navigator.mediaDevices.getUserMedia({ audio: true }).then(() => "granted", (e) => e.name)`)).toBe("NotAllowedError");
+  // The collector sees the view's own messages, so an empty filter below means none of those were logged.
+  await inView(id, `console.log("settings-console-probe"); true`);
+  await expect.poll(() => app!.evaluate(() => (globalThis as unknown as { settingsConsole: string[] }).settingsConsole))
+    .toContain("settings-console-probe");
+  const messages = await app!.evaluate(() => (globalThis as unknown as { settingsConsole: string[] }).settingsConsole);
+  expect(messages.filter((m) => /Content Security Policy|Refused to/i.test(m))).toEqual([]);
+
+  const pid = await app!.evaluate(({ webContents }, wcId) => webContents.fromId(wcId)!.getOSProcessId(), id);
+  expect(pid).toBeGreaterThan(0);
+  await inView(id, `document.querySelector("button").click(); true`);
+  await expect.poll(() => {
+    try {
+      process.kill(pid, 0);
+      return "running";
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code;
+    }
+  }, { timeout: 10_000 }).toBe("ESRCH");
+  expect(await settingsId()).toBeUndefined();
+  expect(await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children.length)).toBe(0);
+});
+
+test("the settings site serves its own page under its own policy, and neither site serves the other's page", async () => {
+  await launch();
+  const fetched = await app!.evaluate(async ({ net }) => {
+    const get = async (url: string) => {
+      const r = await net.fetch(url);
+      return { status: r.status, policy: r.headers.get("content-security-policy"), text: r.status === 200 ? await r.text() : "" };
+    };
+    return {
+      settings: await get("lobby-app://settings/"),
+      board: await get("lobby-app://board/"),
+      tokens: await get("lobby-app://settings/_lobby/tokens.css"),
+      boardOnSettings: await get("lobby-app://settings/board/index.html"),
+      settingsOnBoard: await get("lobby-app://board/settings/index.html"),
+      settingsFileOnSettings: await get("lobby-app://settings/settings/index.html"),
+      icons: await get("lobby-app://settings/_icons/sessions-probe"),
+    };
+  });
+  expect(fetched.settings.status).toBe(200);
+  expect(fetched.settings.policy).toBe(POLICY);
+  expect(fetched.settings.text).toContain("<h1>Settings</h1>");
+  expect(fetched.board.text).toContain('class="bar"');
+  expect(fetched.board.policy).not.toContain("lobby-app://settings");
+  expect(fetched.tokens.status).toBe(200);
+  expect(fetched.tokens.policy).toBe(POLICY);
+  for (const other of [fetched.boardOnSettings, fetched.settingsOnBoard, fetched.settingsFileOnSettings, fetched.icons]) {
+    expect(other.status).toBe(404);
+  }
+});
+
+test("a widget's openSettings shows the view and does nothing else", async () => {
+  const page = await launch();
+  await firstFeed(page);
+  await ingestUrl();
+  const files = ["grants.json", "config.json", "board.json"].map((name) => path.join(userData, name)).concat(claudeSettings);
+  const before = files.map(bytes);
+  expect(await settingsId()).toBeUndefined();
+
+  const frame = await probeFrame(page);
+  expect(await frame.evaluate(() => (window as unknown as { lobby: { openSettings(): Promise<unknown> } }).lobby.openSettings())).toBeUndefined();
+  await ready();
+  expect(files.map(bytes)).toEqual(before);
+});
+
+test("window.lobbySettings is undefined in the board's frame and in a widget's frame, and the settings view has neither lobbyBoard nor lobby", async () => {
+  const page = await launch();
+  await firstFeed(page);
+  expect(await page.evaluate(() => typeof (window as unknown as { lobbySettings?: unknown }).lobbySettings)).toBe("undefined");
+  expect(await (await probeFrame(page)).evaluate(() => typeof (window as unknown as { lobbySettings?: unknown }).lobbySettings)).toBe("undefined");
+  const id = await openFromBoard(page);
+  expect(await inView(id, "typeof window.lobbyBoard")).toBe("undefined");
+  expect(await inView(id, "typeof window.lobby")).toBe("undefined");
+  expect(await inView(id, "Object.keys(window.lobbySettings).sort()")).toEqual(NAMES);
+});
+
+test("harnessConnect changes the temp settings file only as harnessPlan said, and harnessDisconnect removes the entries", async () => {
+  const original = {
+    model: "unrelated",
+    permissions: { allow: ["Read"] },
+    hooks: { Stop: [{ hooks: [{ type: "command", command: "echo unrelated" }] }] },
+  };
+  fs.writeFileSync(claudeSettings, JSON.stringify(original, null, 2));
+  const page = await launch();
+  const id = await openFromBoard(page);
+
+  const plan = await value<string>(id, `harnessPlan("claude-code")`);
+  expect(plan).toContain(claudeSettings);
+  const events = [...plan.matchAll(/^ {2}(\S+)(?: \(matcher: (.*)\))?$/gm)].map((m) => ({ name: m[1]!, matcher: m[2] }));
+  expect(events.length).toBeGreaterThan(0);
+  const command = /^Each hook runs: (.*)$/m.exec(plan)![1]!;
+
+  expect(await value(id, `harnessConnect("claude-code")`)).toMatchObject({ id: "claude-code", hooks: "installed-silent" });
+  const connected = JSON.parse(fs.readFileSync(claudeSettings, "utf8")) as typeof original & { hooks: Record<string, unknown[]> };
+  expect({ ...connected, hooks: undefined }).toEqual({ ...original, hooks: undefined });
+  expect(Object.keys(connected.hooks).sort()).toEqual([...new Set([...Object.keys(original.hooks), ...events.map((e) => e.name)])].sort());
+  for (const event of events) {
+    const kept = (original.hooks as Record<string, unknown[]>)[event.name] ?? [];
+    const groups = connected.hooks[event.name]!;
+    expect(groups.slice(0, kept.length)).toEqual(kept);
+    expect(groups).toHaveLength(kept.length + 1);
+    const added = groups[kept.length] as { matcher?: string; hooks: { command: string }[] };
+    expect(added.matcher).toBe(event.matcher);
+    expect(added.hooks).toHaveLength(1);
+    expect(added.hooks[0]!.command).toBe(command);
+  }
+
+  expect(await value(id, `harnessDisconnect("claude-code")`)).toMatchObject({ id: "claude-code", hooks: "not-installed" });
+  expect(JSON.parse(fs.readFileSync(claudeSettings, "utf8"))).toEqual(original);
+});
+
+test("onHarnessStatus fires when one posted event moves a harness from connected with no event yet to receiving", async () => {
+  const page = await launch();
+  const id = await openFromBoard(page);
+  await value(id, `harnessConnect("claude-code")`);
+  const status = await value<{ id: string; hooks: string }[]>(id, "harnessStatus()");
+  expect(status.find((h) => h.id === "claude-code")?.hooks).toBe("installed-silent");
+
+  await inView(id, "window.seenStatus = []; window.lobbySettings.onHarnessStatus((all) => window.seenStatus.push(all)); true");
+  await postHook("00000000-0000-4000-8000-000000000001");
+  await expect.poll(() => inView<boolean>(id,
+    `window.seenStatus.some((all) => all.some((h) => h.id === "claude-code" && h.hooks === "receiving"))`), { timeout: 5_000 }).toBe(true);
+});
+
+test("setTaskModel is in config.json after a restart", async () => {
+  test.setTimeout(60_000);
+  let id = await openFromBoard(await launch());
+  expect(await settings(id, `setTaskModel("some-model")`)).toEqual({ ok: true, value: undefined });
+  id = await openFromBoard(await restart());
+  expect(await value(id, "taskModel()")).toBe("some-model");
+  expect(JSON.parse(fs.readFileSync(path.join(userData, "config.json"), "utf8")).taskModel).toBe("some-model");
+});
+
+test("openedDays gives the count from opens.log", async () => {
+  // Three distinct days in the last 14, today among them, one repeated; one too old and one not a date.
+  const lines = [localDate(20), localDate(3), localDate(1), localDate(1), "not a date", localDate(13), localDate(14)];
+  fs.writeFileSync(path.join(userData, "opens.log"), `${lines.join("\n")}\n`);
+  const id = await openFromBoard(await launch());
+  expect(await value(id, "openedDays()")).toEqual({ last14: 4 });
+});
+
+test("microapps lists each installed microapp with the permissions it declares and whether each is on", async () => {
+  fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify({ both: { sessions: false } }));
+  const id = await openFromBoard(await launch());
+  const listed = await value<{ id: string }[]>(id, "microapps()");
+  expect([...listed].sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+    { id: "agent-probe", name: "Agent probe", permissions: [] },
+    { id: "both", name: "Both", permissions: [{ name: "sessions", on: false }] },
+    { id: "builds-at-import", name: "Builds at import", permissions: [] },
+    { id: "command-probe", name: "Command probe", permissions: [] },
+    { id: "full-manifest", name: "Full manifest", permissions: [{ name: "sessions", on: true }] },
+    { id: "glance", name: "Collides with glance", permissions: [] },
+    { id: "intruder", name: "Intruder", permissions: [] },
+    { id: "keeps-state", name: "Keeps state", permissions: [] },
+    { id: "media-probe", name: "Media probe", permissions: [] },
+    { id: "net-probe", name: "Net probe", permissions: [] },
+    { id: "page-only", name: "Page only", permissions: [{ name: "sessions", on: true }] },
+    { id: "sessions-probe", name: "Sessions probe", permissions: [{ name: "sessions", on: true }] },
+    { id: "state-probe", name: "State probe", permissions: [] },
+    { id: "tool-probe", name: "Tool probe", permissions: [] },
+    { id: "tool-user", name: "Tool user", permissions: [] },
+    { id: "widget-only", name: "Widget only", permissions: [] },
+  ]);
+});
+
+test("setPermission switches the probe's sessions permission off, its widget gets a feed that is not granted at once, and it is still off after a restart", async () => {
+  test.setTimeout(60_000);
+  let page = await launch();
+  await firstFeed(page);
+  let id = await openFromBoard(page);
+  expect(await settings(id, `setPermission("sessions-probe", "sessions", false)`)).toEqual({ ok: true, value: undefined });
+  await expect(widget(page, "sessions-probe").getByText("granted: false;")).toBeVisible({ timeout: 2_000 });
+  expect(JSON.parse(fs.readFileSync(path.join(userData, "grants.json"), "utf8"))["sessions-probe"]).toEqual({ sessions: false });
+
+  page = await restart();
+  await firstFeed(page, false);
+  id = await openFromBoard(page);
+  const listed = await value<{ id: string; permissions: unknown }[]>(id, "microapps()");
+  expect(listed.find((m) => m.id === "sessions-probe")?.permissions).toEqual([{ name: "sessions", on: false }]);
+});
+
+test("setPermission for a permission the microapp does not declare is refused and nothing is saved", async () => {
+  const page = await launch();
+  await firstFeed(page);
+  const id = await openFromBoard(page);
+  const grantsFile = path.join(userData, "grants.json");
+  const configFile = path.join(userData, "config.json");
+  const grants = bytes(grantsFile);
+  const config = bytes(configFile);
+  expect(grants).not.toBeNull();
+
+  for (const call of [
+    `setPermission("intruder", "sessions", true)`,
+    `setPermission("sessions-probe", "camera", true)`,
+    `setPermission("sessions-probe", "sessions", "yes")`,
+    `setPermission("not-installed", "sessions", false)`,
+  ]) {
+    expect(await settings(id, call), call).toMatchObject({ ok: false });
+  }
+  expect(bytes(grantsFile)).toEqual(grants);
+
+  for (const call of [`setTaskModel(["sonnet"])`, `setTaskModel("-bad model")`, `harnessPlan("nope")`, `harnessConnect(["claude-code"])`]) {
+    expect(await settings(id, call), call).toMatchObject({ ok: false });
+  }
+  expect(bytes(configFile)).toEqual(config);
+  expect(bytes(claudeSettings)).toBeNull();
+});
+
+test("the settings page cannot leave lobby-app://settings/", async () => {
+  const page = await launch();
+  const id = await openFromBoard(page);
+  const count = () => app!.evaluate(({ BrowserWindow, webContents }) =>
+    ({ windows: BrowserWindow.getAllWindows().length, contents: webContents.getAllWebContents().length }));
+  const before = await count();
+  await inView(id, "window.marker = 1; true");
+
+  for (const attempt of [
+    `location.href = "lobby-app://board/"; true`,
+    `location.href = "lobby-app://m-sessions-probe/widget.html"; true`,
+    `location.href = "https://example.invalid/"; true`,
+    `window.open("lobby-app://board/"); true`,
+  ]) {
+    await inView(id, attempt);
+    await page.waitForTimeout(500);
+    expect(await inView(id, "window.marker"), attempt).toBe(1);
+    expect(await inView(id, "location.href"), attempt).toBe(SETTINGS_URL);
+    expect(await value(id, "taskModel()"), attempt).toEqual(expect.any(String));
+    expect(await count(), attempt).toEqual(before);
+  }
+});
