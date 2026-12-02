@@ -1,10 +1,12 @@
 import { X509Certificate } from "node:crypto";
+import { mkdtempSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { app, BrowserWindow, dialog, protocol, session, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
 import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_USAGE, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
+import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
 import { claudeCodeConnector } from "./connectors/claude-code";
 import { createBackgroundPages } from "./host/background";
@@ -56,8 +58,20 @@ const TOOL_CALL_TIMEOUT_MS = 30_000;
 // A closed microapp's page, loaded for a tool call, has 10 s to register a tool (decision 27).
 const TOOL_REGISTER_TIMEOUT_MS = 10_000;
 
+// A closed microapp's page and widget, loaded hidden by `lobby check --tools`, have 5 s to load and register their
+// tools (decision 27), and are idle once 500 ms pass with no new name. Each keeps at most 100 names.
+const CHECK_WAIT_MS = 5_000;
+const CHECK_QUIET_MS = 500;
+const CHECK_MAX_NAMES = 100;
+
+// `--lobby-check <folder>` is check mode (src/main/check-mode.ts), chosen before anything else runs: no window, no
+// endpoint, no config read, and Chromium's profile in a new temp folder, never LOBBY_USER_DATA or the default one.
+const checkAt = process.argv.indexOf("--lobby-check");
+const checking = checkAt !== -1;
+if (checking) app.setPath("userData", mkdtempSync(join(tmpdir(), "lobby-check-profile-")));
+
 // Tests and measurements keep the profile in a temp folder of their own.
-if (process.env.LOBBY_USER_DATA) {
+if (!checking && process.env.LOBBY_USER_DATA) {
   app.setPath("userData", process.env.LOBBY_USER_DATA);
 }
 
@@ -66,11 +80,11 @@ registerScheme();
 
 // The end-to-end tests' outside network, never a packaged app's: made-up names mapped to a local server, set
 // before the app is ready as a Chromium switch must be, and its one certificate trusted once it is.
-const testNet = testNetwork(app.isPackaged, process.env);
+const testNet = checking ? undefined : testNetwork(app.isPackaged, process.env);
 if (testNet) app.commandLine.appendSwitch("host-resolver-rules", testNet.hostRules);
 
 // The end-to-end tests' stand-in for the command dialog, never a packaged app's.
-const testAnswer = testCommandAnswer(app.isPackaged, process.env);
+const testAnswer = checking ? undefined : testCommandAnswer(app.isPackaged, process.env);
 
 // Claude Code's own settings file, read to report the hook state. Tests always name a temp one.
 function claudeSettingsPath(): string {
@@ -492,14 +506,19 @@ async function start(): Promise<void> {
   });
 }
 
-app.whenReady().then(start).catch((error: unknown) => {
+const startCheckMode = () => runCheckMode({
+  folder: process.argv[checkAt + 1] ?? "", preload: join(__dirname, "../preload/lobby.js"), pagesDir: join(__dirname, "../renderer"),
+  designDir: designDir(), waitMs: CHECK_WAIT_MS, quietMs: CHECK_QUIET_MS, maxNames: CHECK_MAX_NAMES,
+});
+
+app.whenReady().then(checking ? startCheckMode : start).catch((error: unknown) => {
   process.stderr.write(`lobby: could not start: ${(error as Error).message}\n`);
   app.quit();
 });
 
 // Quit when all windows are closed, except on macOS, where apps stay open until Cmd + Q.
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
+  if (!checking && process.platform !== "darwin") {
     app.quit();
   }
 });

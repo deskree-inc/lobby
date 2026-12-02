@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, expect, it } from "vitest";
-import { checkFolder } from "../src/main/microapps/check";
+import { checkFolder, toolFindings } from "../src/main/microapps/check";
+import { parseManifest } from "../src/main/microapps/manifest";
 
 const LOBBY = fileURLToPath(new URL("..", import.meta.url));
 const TOOL = join(LOBBY, "out", "cli", "lobby.mjs");
@@ -14,6 +15,7 @@ const SOURCE = join(LOBBY, "src", "cli", "lobby.ts");
 const TEMPLATE = join(LOBBY, "..", "..", "templates", "microapp");
 const BUILDS = join(LOBBY, "test", "fixtures", "microapps", "builds-at-import");
 const LIMITS = { maxFiles: 2000, maxBytes: 50 * 1024 * 1024 };
+const PROBE = join(LOBBY, "test", "fixtures", "microapps", "tool-probe");
 
 // The build:cli build, run with Vite's own bin from devDependencies.
 const require = createRequire(import.meta.url);
@@ -179,3 +181,45 @@ async function firstFile(paths: string[]): Promise<string | undefined> {
   }
   return undefined;
 }
+
+// tool-probe lists echo only; a second listed tool, note, is added where a test needs two.
+function probe(extra: string[] = []) {
+  const json = JSON.parse(readFileSync(join(PROBE, "lobby.json"), "utf8")) as { tools: { name: string }[] };
+  const echo = json.tools[0]!;
+  return parseManifest({ ...json, tools: [echo, ...extra.map((name) => ({ ...echo, name }))] }, PROBE);
+}
+
+it("toolFindings gives a registered unlisted name as a tool-not-listed warning and a listed unregistered tool as a tool-not-registered error", () => {
+  const findings = toolFindings(probe(["note"]), { widget: { loaded: true, tools: ["echo", "sneak"] } });
+  expect(findings).toEqual([
+    { level: "warning", code: "tool-not-listed", message: expect.stringContaining("sneak") },
+    { level: "error", code: "tool-not-registered", message: expect.stringContaining("note") },
+  ]);
+  expect(findings[1]!.message).not.toMatch(/did not finish loading/);
+});
+
+it("toolFindings counts a tool registered by the page or the widget as registered", () => {
+  const microapp = probe(["note"]);
+  expect(toolFindings(microapp, { page: { loaded: true, tools: ["note"] }, widget: { loaded: true, tools: ["echo"] } })).toEqual([]);
+  expect(toolFindings(microapp, { page: { loaded: true, tools: ["echo", "note"] }, widget: { loaded: true, tools: [] } })).toEqual([]);
+});
+
+it("toolFindings never shows a registered name that is not a valid tool name", () => {
+  const names = ["fake\nok", "a".repeat(40)];
+  const findings = toolFindings(probe(), { widget: { loaded: true, tools: ["echo", ...names] } });
+  expect(findings).toHaveLength(2);
+  for (const f of findings) {
+    expect(f).toMatchObject({ level: "warning", code: "tool-not-listed" });
+    expect(f.message).toMatch(/whose name is not shown/);
+    for (const name of names) expect(f.message).not.toContain(name);
+    expect(f.message).not.toContain("\n");
+  }
+});
+
+it("toolFindings says which view did not finish loading, and gives nothing for a microapp with no tools", () => {
+  const [finding] = toolFindings(probe(), { page: { loaded: false, tools: [] }, widget: { loaded: false, tools: [] } });
+  expect(finding).toMatchObject({ level: "error", code: "tool-not-registered" });
+  expect(finding!.message).toMatch(/echo\. The page and the widget did not finish loading within the wait\.$/);
+  const none = parseManifest({ ...JSON.parse(readFileSync(join(PROBE, "lobby.json"), "utf8")), tools: [] }, PROBE);
+  expect(toolFindings(none, { widget: { loaded: false, tools: [] } })).toEqual([]);
+});

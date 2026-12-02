@@ -29,7 +29,7 @@ export const MICROAPP_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const SIZES: readonly string[] = ["small", "medium", "large"];
 // The fixed order of permissionsOf, and the names declared may hold.
 const NAMES: readonly PermissionName[] = ["sessions", "agent-read", "agent-act", "commands", "outside-tools", "camera", "microphone"];
-const TOOL_NAME = /^[a-z][a-z0-9_]{0,31}$/;
+export const TOOL_NAME = /^[a-z][a-z0-9_]{0,31}$/;
 const LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
 export function parseManifest(json: unknown, dir: string): Microapp {
