@@ -20,7 +20,7 @@ import type { ConnectorSession, PermissionAsk, SessionRequest, TaskEvent, TaskHa
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fakes/fake-claude.mjs");
 const FIXTURE_SESSION_ID = "00000000-0000-4000-8000-000000000001";
 const TIMEOUT = 20_000;
-const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_ENV_OUT", "FAKE_STDIN_OUT", "FAKE_TOOL", "FAKE_VERSION", "FAKE_LEAK"] as const;
+const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_ENV_OUT", "FAKE_STDIN_OUT", "FAKE_TOOL", "FAKE_VERSION", "FAKE_LEAK", "FAKE_SPLIT"] as const;
 
 let endpoint: PermissionEndpoint;
 beforeAll(async () => {
@@ -481,8 +481,8 @@ describe("Lobby's tools in a task", () => {
   }, TIMEOUT);
 });
 
-// Every 16-character piece of a token, none of which may be left in an error's text.
-const piecesOf = (token: string) => Array.from({ length: token.length - 15 }, (_, i) => token.slice(i, i + 16));
+// Every piece of a token of the given size, none of which may be left in an error's text.
+const piecesOf = (token: string, size = 16) => Array.from({ length: token.length - size + 1 }, (_, i) => token.slice(i, i + size));
 
 describe("Addresses in an error's text", () => {
   // The fake writes the address, then x characters, then its own 25-character line, and the error keeps the last
@@ -515,6 +515,28 @@ describe("Addresses in an error's text", () => {
       expect(leaked.events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
       const text = (leaked.events.at(-1) as { error: string }).error;
       for (const piece of piecesOf(scope.url.split("/").at(-1)!)) expect(text).not.toContain(piece);
+    }
+  }, TIMEOUT);
+
+  it("a token split by a line break or a space, with or without a cut, leaves no 8-character piece of it in the error", async () => {
+    const cases: { leak: string; split?: string; gone?: [number, number] }[] = [
+      // No cut: a line break or a space splits the token, into 24 and 40 characters or into 60 and 4.
+      { leak: "0", split: "24:nl" }, { leak: "0", split: "24:sp" }, { leak: "0", split: "60:sp" },
+      // Cut while collected, 32 characters before the address ends: blanks after it, the token split before the cut.
+      { leak: "3968:nl", split: "24:nl" }, { leak: "3968:sp", split: "24:sp" },
+      // Cut 5 characters before the end of a whole token, and inside the first piece of a token split 8 from its end.
+      { leak: "3995:sp", gone: [59, 64] }, { leak: "3986:sp", split: "56:sp", gone: [51, 56] },
+    ];
+    for (const { leak, split, gone } of cases) {
+      const scope = madeUpScope();
+      const token = scope.url.split("/").at(-1)!;
+      fake("exit-nonzero", { FAKE_LEAK: `lobby:${leak}`, ...(split === undefined ? {} : { FAKE_SPLIT: split }) });
+      if (split === undefined) delete process.env.FAKE_SPLIT;
+      const leaked = await run(open("read-only", { lobbyTools: scope }));
+      expect(leaked.events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
+      const text = (leaked.events.at(-1) as { error: string }).error;
+      for (const piece of piecesOf(token, 8)) expect(text, `${leak} ${split}`).not.toContain(piece);
+      if (gone) expect(text, `${leak} ${split}`).not.toContain(token.slice(...gone));
     }
   }, TIMEOUT);
 });

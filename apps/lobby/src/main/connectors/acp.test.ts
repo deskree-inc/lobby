@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,7 +15,7 @@ const FAKE = join(HERE, "../../../test/fakes/fake-acp-agent.mjs");
 const FIXTURES = join(HERE, "../../../test/fixtures/cursor");
 const TIMEOUT = 20_000;
 const SIGNED_OUT_MARKER = "fake-acp-agent-signed-out-marker"; // the fake's own -32000 message
-const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_RECV_OUT", "FAKE_ENV_OUT", "FAKE_OPTIONS", "FAKE_LEAK", "PATH", "SHELL"] as const;
+const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_RECV_OUT", "FAKE_ENV_OUT", "FAKE_OPTIONS", "FAKE_LEAK", "FAKE_SPLIT", "PATH", "SHELL"] as const;
 
 type Msg = { id?: number | string; method?: string; params?: any; result?: any; error?: any };
 const recording: { dir: string; msg: Msg }[] = readFileSync(join(FIXTURES, "acp-updates.ndjson"), "utf8")
@@ -287,6 +288,28 @@ describe("Lobby's tools", () => {
       expect(r.events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
       const text = (r.events.at(-1) as { error: string }).error;
       for (let i = 0; i + 16 <= token.length; i++) expect(text).not.toContain(token.slice(i, i + 16));
+    }
+  }, TIMEOUT);
+
+  it("a token split by a line break or a space, with or without a cut, leaves no 8-character piece of it in the error", async () => {
+    const cases: { leak: string; split?: string; gone?: [number, number] }[] = [
+      // No cut: a line break or a space splits the token, into 24 and 40 characters or into 60 and 4.
+      { leak: "0", split: "24:nl" }, { leak: "0", split: "24:sp" }, { leak: "0", split: "60:sp" },
+      // Cut while collected, 32 characters before the address ends: blanks after it, the token split before the cut.
+      { leak: "3968:nl", split: "24:nl" }, { leak: "3968:sp", split: "24:sp" },
+      // Cut 5 characters before the end of a whole token, and inside the first piece of a token split 8 from its end.
+      { leak: "3995:sp", gone: [59, 64] }, { leak: "3986:sp", split: "56:sp", gone: [51, 56] },
+    ];
+    for (const { leak, split, gone } of cases) {
+      const own = { url: `http://127.0.0.1:9/mcp/${randomBytes(32).toString("hex")}` };
+      const token = own.url.split("/").at(-1)!;
+      fake("exit-nonzero", { FAKE_LEAK: leak, ...(split === undefined ? {} : { FAKE_SPLIT: split }) });
+      if (split === undefined) delete process.env.FAKE_SPLIT;
+      const r = await run(open("acting", fakeSpec(), own), allow);
+      expect(r.events.at(-1)).toMatchObject({ type: "done", outcome: "failed" });
+      const text = (r.events.at(-1) as { error: string }).error;
+      for (let i = 0; i + 8 <= token.length; i++) expect(text, `${leak} ${split}`).not.toContain(token.slice(i, i + 8));
+      if (gone) expect(text, `${leak} ${split}`).not.toContain(token.slice(...gone));
     }
   }, TIMEOUT);
 

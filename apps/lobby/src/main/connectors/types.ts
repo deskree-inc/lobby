@@ -46,31 +46,34 @@ export function summarizeToolInput(toolName: string, input: unknown, cwd?: strin
   return (JSON.stringify(input) ?? "").slice(0, SUMMARY_LIMIT);
 }
 
-// The text with an address, and then the token at its end, replaced by a placeholder wherever they appear. Run before
-// any cut, so a cut can never leave part of a token behind.
+const MIN_PIECE = 8;
+const HEX_RUN = /[0-9a-f]+/gi;
+
+// Every piece of the token of MIN_PIECE characters.
+const piecesOf = (token: string) => Array.from({ length: Math.max(0, token.length - MIN_PIECE + 1) }, (_, i) => token.slice(i, i + MIN_PIECE));
+
+// The text with an address, and then the token at its end, replaced by a placeholder wherever they appear, and so is
+// every run of hex characters that holds a piece of 8 or more of the token, such as a half of a token that a line
+// break or a space in the program's own output split. Run before any cut, so a cut can never leave part of a token
+// behind. A piece of fewer than 8 characters that the program itself split off is left.
 export function hideAddress(text: string, url: string | undefined, placeholder: string): string {
   if (url === undefined) return text;
-  const token = url.slice(url.lastIndexOf("/") + 1);
+  const token = url.slice(url.lastIndexOf("/") + 1).toLowerCase();
   const hidden = text.split(url).join(placeholder);
-  return token === "" ? hidden : hidden.split(token).join(placeholder);
+  if (token === "") return hidden;
+  const pieces = piecesOf(token);
+  return hidden.split(token).join(placeholder)
+    .replace(HEX_RUN, (run) => (pieces.some((piece) => run.toLowerCase().includes(piece)) ? placeholder : run));
 }
 
-const MIN_FRAGMENT = 8;
-
 // The tail of a stream whose start was cut off while it was collected, without what is left of the line the cut fell
-// in, so no fragment of an address that line held is left for hideAddress to miss. With no line break, a leading
-// piece of 8 or more characters that ends one of the addresses, its token included, is taken off instead.
+// in. With no line break, a leading run of fewer than 8 hex characters that is part of one of the addresses' tokens
+// is taken off; a longer one is hideAddress's.
 export function dropCutStart(text: string, urls: (string | undefined)[]): string {
   const at = text.indexOf("\n");
   if (at >= 0) return text.slice(at + 1);
-  for (const url of urls) {
-    if (url === undefined) continue;
-    for (let n = url.length; n >= MIN_FRAGMENT; n--) {
-      if (text.startsWith(url.slice(-n))) {
-        text = text.slice(n);
-        break;
-      }
-    }
-  }
-  return text;
+  const lead = /^[0-9a-f]{1,7}(?![0-9a-f])/i.exec(text)?.[0];
+  if (lead === undefined) return text;
+  const tokens = urls.flatMap((url) => (url === undefined ? [] : [url.slice(url.lastIndexOf("/") + 1).toLowerCase()]));
+  return tokens.some((token) => token.includes(lead.toLowerCase())) ? text.slice(lead.length) : text;
 }

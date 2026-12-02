@@ -12,6 +12,8 @@
 //   FAKE_LEAK      <server>:<n>[:nl|sp], for exit-nonzero: first write to stderr the url of that server in the
 //                  --mcp-config file, then n x characters, so a test can place the cut of a long stderr inside its
 //                  token; with nl or sp, write the fake's own line first, then the url, then n line breaks or spaces
+//   FAKE_SPLIT     <offset>:<nl|sp>, with FAKE_LEAK: the url is written with a line break or a space put into its
+//                  64-character token after <offset> characters, as a program that wraps its own output might
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,6 +53,14 @@ function listAfter(flag) {
 }
 
 const LOBBY_TOOL = "mcp__lobby__";
+
+// The url with a line break or a space put into its token, as FAKE_SPLIT says, or the url as it is.
+function split(url) {
+  if (!process.env.FAKE_SPLIT) return url;
+  const [offset, by] = process.env.FAKE_SPLIT.split(":");
+  const at = url.length - 64 + Number(offset);
+  return url.slice(0, at) + (by === "nl" ? "\n" : " ") + url.slice(at);
+}
 
 // Calls one tool on a server the --mcp-config file names, and gives back its result.
 async function callOn(server, name, input) {
@@ -127,7 +137,7 @@ switch (process.env.FAKE_SCENARIO) {
     if (process.env.FAKE_LEAK) {
       const [server, n, pad] = process.env.FAKE_LEAK.split(":");
       const config = JSON.parse(readFileSync(args[args.indexOf("--mcp-config") + 1], "utf8"));
-      const url = config.mcpServers[server].url;
+      const url = split(config.mcpServers[server].url);
       if (pad === "nl" || pad === "sp") {
         await fail("fake-claude: exit-nonzero");
         await new Promise((r) => process.stderr.write(url + (pad === "nl" ? "\n" : " ").repeat(Number(n)), r));

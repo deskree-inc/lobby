@@ -10,6 +10,8 @@
 //   FAKE_LEAK      n[:nl|sp], for exit-nonzero: first write to stderr the url of session/new's first mcpServers
 //                  entry, then n x characters, so a test can place the cut of a long stderr inside its token; with
 //                  nl or sp, write the fake's own line first, then the url, then n line breaks or spaces
+//   FAKE_SPLIT     <offset>:<nl|sp>, with FAKE_LEAK: the url is written with a line break or a space put into its
+//                  64-character token after <offset> characters, as a program that wraps its own output might
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Readable, Transform, Writable } from "node:stream";
@@ -36,6 +38,14 @@ if (process.env.FAKE_ENV_OUT) {
 process.on("SIGTERM", () => setTimeout(() => process.exit(0), 100));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The url with a line break or a space put into its token, as FAKE_SPLIT says, or the url as it is.
+function split(url) {
+  if (!process.env.FAKE_SPLIT || url === undefined) return url;
+  const [offset, by] = process.env.FAKE_SPLIT.split(":");
+  const at = url.length - 64 + Number(offset);
+  return url.slice(0, at) + (by === "nl" ? "\n" : " ") + url.slice(at);
+}
 
 // Every raw line read from stdin, appended before anything parses it.
 function tap(record) {
@@ -130,7 +140,7 @@ function serve() {
     .onRequest("initialize", () => initialized.msg.result)
     .onRequest("session/new", ({ params }) => {
       if (scenario === "signed-out") throw new RequestError(-32000, SIGNED_OUT_MARKER);
-      leakUrl = params.mcpServers?.[0]?.url;
+      leakUrl = split(params.mcpServers?.[0]?.url);
       return { sessionId: SESSION_ID, modes: created.msg.result.modes };
     })
     .onRequest("session/set_mode", () => ({}))
