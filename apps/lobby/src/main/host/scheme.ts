@@ -1,9 +1,10 @@
 // The lobby-app scheme. The board is lobby-app://board/, the settings view is lobby-app://settings/, and each
 // microapp is served from a site of its own, lobby-app://m-<id>/, under a policy that lets it load its own files
 // and nothing else. Lobby's own pages are built to pagesDir/<site>/index.html, beside their shared assets/.
+import { randomBytes } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { extname, join, posix, sep } from "node:path";
-import { protocol } from "electron";
+import { protocol, type Session } from "electron";
 import { isAllowedDomain } from "../microapps/manifest";
 import { idOfSite, siteOf, type MicroappRegistry } from "../microapps/registry";
 
@@ -24,6 +25,26 @@ const TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 const ICON_TYPES: readonly string[] = [".png", ".svg"];
+
+// The header on the host's own load of a full page. Each value is made for one load and is taken back by the first
+// request that carries it. Chromium sends a navigation entry's header again when the page goes back or forward to
+// that entry and when its contents are reloaded; those requests find the value taken, so their document is opaque.
+// A page cannot put a header on a navigation, so a widget, a background page and a page's own navigation never
+// carry one.
+export const FULL_PAGE_HEADER = "x-lobby-full-page";
+const marks = new Set<string>();
+
+export function fullPageMark(): string {
+  const mark = randomBytes(32).toString("hex");
+  marks.add(mark);
+  return mark;
+}
+
+// Clears all the web storage of one microapp's own site, whatever its kind, so a microapp removed leaves none of
+// what its full page kept once it had an origin of its own (decisions 16 and 19).
+export function clearPageStorage(session: Session, id: string): Promise<void> {
+  return session.clearStorageData({ origin: `${SCHEME}://${siteOf(id)}` });
+}
 
 // Module scripts and fetch of a microapp's own files need the last two privileges (experiment 7).
 export function registerScheme(): void {
@@ -101,11 +122,19 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
     const id = idOfSite(url.host);
     const m = id === undefined ? undefined : registry.get(id);
     if (!m) return respond(404, "default-src 'none'");
-    // Every response of a microapp's site is sandboxed, whatever its type, so a full page is opaque however it
-    // is loaded. Its domains are asked for on every response, so a page loaded again gets the grants of now.
-    const policy = policyFor(url.host, deps.domainsOf?.(m.id)) + "; sandbox allow-scripts";
-    if (request.method !== "GET") return respond(405, policy);
+    // Every response of a microapp's site is sandboxed, whatever its type. Only the host's own load of the full
+    // page of a microapp that declares the camera or the microphone also gets its site as a real origin, which
+    // Chromium needs before it asks for media (decision 16); every other document of a microapp is opaque. A mark
+    // is taken back whatever the request, so it serves once. Its domains are asked for on every response, so a
+    // page loaded again gets the grants of now.
     const path = decode(url.pathname);
+    const mark = request.headers.get(FULL_PAGE_HEADER);
+    const marked = mark !== null && marks.delete(mark);
+    const ownOrigin = marked && m.page !== undefined && path === posix.join("/", m.page)
+      && (m.declared ?? []).some((p) => p === "camera" || p === "microphone");
+    const sandbox = ownOrigin ? "; sandbox allow-scripts allow-same-origin" : "; sandbox allow-scripts";
+    const policy = policyFor(url.host, deps.domainsOf?.(m.id)) + sandbox;
+    if (request.method !== "GET") return respond(405, policy);
     let file: string | undefined;
     if (path === undefined || path.endsWith("/")) file = undefined;
     else if (path.startsWith("/_lobby/")) file = await designFile(path);
