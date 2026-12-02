@@ -38,7 +38,7 @@ describe("grants", () => {
     expect(grants.has("page-only", "sessions")).toBe(true);
     expect(grants.has("widget-only", "sessions")).toBe(false);
     expect(grants.has("escapes", "sessions")).toBe(false);
-    expect(await readJson()).toEqual({ "both": { sessions: true }, "builds-at-import": {}, "full-manifest": { sessions: true }, "intruder": {}, "keeps-state": {}, "net-probe": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: true }, "state-probe": {}, "widget-only": {} });
+    expect(await readJson()).toEqual({ "agent-probe": {}, "both": { sessions: true }, "builds-at-import": {}, "full-manifest": { sessions: true }, "intruder": {}, "keeps-state": {}, "net-probe": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: true }, "state-probe": {}, "widget-only": {} });
     expect((await stat(file())).mode & 0o777).toBe(0o600);
   });
 
@@ -51,7 +51,7 @@ describe("grants", () => {
     const again = await loadGrants(dir, registry);
     expect(again.has("both", "sessions")).toBe(false);
     expect(again.has("page-only", "sessions")).toBe(true);
-    expect(await readFile(file(), "utf8")).toBe(`${JSON.stringify({ "both": { sessions: false }, "builds-at-import": {}, "full-manifest": { sessions: true }, "intruder": {}, "keeps-state": {}, "net-probe": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: true }, "state-probe": {}, "widget-only": {} }, null, 2)}\n`);
+    expect(await readFile(file(), "utf8")).toBe(`${JSON.stringify({ "agent-probe": {}, "both": { sessions: false }, "builds-at-import": {}, "full-manifest": { sessions: true }, "intruder": {}, "keeps-state": {}, "net-probe": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: true }, "state-probe": {}, "widget-only": {} }, null, 2)}\n`);
   });
 
   it("a permission the manifest does not declare is not held although grants.json says true", async () => {
@@ -71,7 +71,7 @@ describe("grants", () => {
     await grants.set("both", "sessions", true);
     expect(grants.has("both", "sessions")).toBe(true);
     expect(grants.has("page-only", "sessions")).toBe(false);
-    expect(await readJson()).toEqual({ "both": { sessions: true }, "builds-at-import": {}, "full-manifest": { sessions: false }, "intruder": {}, "keeps-state": {}, "net-probe": {}, "page-only": { sessions: false }, "sessions-probe": { sessions: false }, "state-probe": {}, "widget-only": {} });
+    expect(await readJson()).toEqual({ "agent-probe": {}, "both": { sessions: true }, "builds-at-import": {}, "full-manifest": { sessions: false }, "intruder": {}, "keeps-state": {}, "net-probe": {}, "page-only": { sessions: false }, "sessions-probe": { sessions: false }, "state-probe": {}, "widget-only": {} });
 
     const again = await loadGrants(dir, registry);
     expect(again.has("both", "sessions")).toBe(true);
@@ -108,7 +108,7 @@ describe("grants", () => {
       for (const m of registry.list()) expect(grants.has(m.id, "sessions"), text).toBe(false);
       expect(await readFile(file(), "utf8"), text).toBe(text);
       await grants.set("page-only", "sessions", true);
-      expect(await readJson(), text).toEqual({ "both": { sessions: false }, "builds-at-import": {}, "full-manifest": { sessions: false }, "intruder": {}, "keeps-state": {}, "net-probe": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: false }, "state-probe": {}, "widget-only": {} });
+      expect(await readJson(), text).toEqual({ "agent-probe": {}, "both": { sessions: false }, "builds-at-import": {}, "full-manifest": { sessions: false }, "intruder": {}, "keeps-state": {}, "net-probe": {}, "page-only": { sessions: true }, "sessions-probe": { sessions: false }, "state-probe": {}, "widget-only": {} });
       const again = await loadGrants(dir, registry);
       expect(again.has("both", "sessions"), text).toBe(false);
       expect(again.has("page-only", "sessions"), text).toBe(true);
@@ -234,6 +234,7 @@ describe("grants", () => {
       { key: "domain:api.example.com", on: true }, { key: "uses:other-app", on: true }, { key: "folder:0", on: false },
     ]);
     expect(await readJson()).toEqual({
+      "agent-probe": { "agent-read": true },
       "both": {},
       "builds-at-import": {},
       "full-manifest": { "sessions": true, "agent-read": true, "camera": true, "domain:api.example.com": true, "uses:other-app": true, "folder:0": false },

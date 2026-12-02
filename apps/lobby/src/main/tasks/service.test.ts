@@ -386,4 +386,42 @@ describe("Task service", () => {
     await service.closeSession(session);
     expectNothingKept("Run made-up command", "make-up-a-file");
   }, TIMEOUT);
+
+  it("a session opened with a title shows in the store with that title", async () => {
+    fake("allow-flow");
+    const claudeSession = await service.openSession("claude-code", { ...acting(), title: "Made-up title" });
+    expect(store.snapshot()).toEqual([expect.objectContaining({ origin: "lobby", status: "idle", title: "Made-up title" })]);
+    await turn(claudeSession, true);
+    expect(store.snapshot()).toEqual([expect.objectContaining({ harness: "claude-code", status: "finished", title: "Made-up title" })]);
+    await service.closeSession(claudeSession);
+
+    // The protocol connector learns its session id during the turn, so the row is rekeyed and keeps its title.
+    const session = await service.openSession("cursor", { ...acting(), title: "Made-up title" });
+    const opened = store.snapshot()[0].key;
+    await turn(session, true);
+    expect(store.snapshot()).toEqual([expect.objectContaining({
+      key: `cursor:${AGENT_SESSION_ID}`, origin: "lobby", status: "finished", title: "Made-up title",
+    })]);
+    expect(opened).not.toBe(`cursor:${AGENT_SESSION_ID}`);
+    for (const records of snapshots) for (const r of records) expect(r.title).toBe("Made-up title");
+    expectNothingKept("hello.txt", "Run made-up command", "make-up-a-file");
+  }, TIMEOUT);
+
+  it("an ask of a session opened with startedBy carries it, and one without carries none", async () => {
+    fake("allow-flow");
+    const first = await service.openSession("claude-code", acting(), { startedBy: "Made-up microapp" });
+    const second = await service.openSession("cursor", acting());
+    const a = await service.prompt(first, PROMPT);
+    const b = await service.prompt(second, PROMPT);
+    await askFor(a);
+    await askFor(b);
+    const pending = lastPending();
+    expect(pending).toHaveLength(2);
+    expect(pending.find((x) => x.taskId === a)).toMatchObject({ taskId: a, toolName: "Write", startedBy: "Made-up microapp" });
+    expect(pending.find((x) => x.taskId === b)).not.toHaveProperty("startedBy");
+    for (const p of pendings) for (const ask of p) if (ask.taskId === b) expect(ask).not.toHaveProperty("startedBy");
+    expect(store.snapshot().every((r) => r.title === undefined)).toBe(true);
+    await service.close();
+    expect(lastPending()).toEqual([]);
+  }, TIMEOUT);
 });
