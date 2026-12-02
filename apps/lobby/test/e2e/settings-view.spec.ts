@@ -239,7 +239,7 @@ test("the board's globals and window.lobby hold none of the new calls", async ()
     "approveImport", "discardImport", "checkForUpdate", "removeMicroapp", "startDraft", "stageDraft", "launcherStatus",
     "installLauncher", "removeLauncher", "onMicroappsChange"];
   // window.lobbyBoard's keys, as host.spec.ts pins them.
-  const boardKeys = ["microapps", "onBoard", "onSurface", "openSettings", "run", "surfaceMenu", "usage"];
+  const boardKeys = ["chrome", "microapps", "onBoard", "onFullScreen", "onSurface", "openSettings", "run", "surfaceMenu", "usage"];
   const page = await launch();
   await firstFeed(page);
   expect(await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort())).toEqual(boardKeys);
