@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { app, BrowserWindow, protocol, webContents, webFrameMain, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU } from "../shared/ipc";
+import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_USAGE } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
 import { createCommands, type Commands, type Surfaces } from "./commands";
 import { callerCheck, handleFor } from "./host/callers";
@@ -9,6 +9,7 @@ import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host
 import { startLibrary } from "./host/library";
 import { handler, registerScheme, SCHEME } from "./host/scheme";
 import { createSurfaces, SURFACE_HEADER_HEIGHT, type SurfaceHost } from "./host/surfaces";
+import { processIds, usageByMicroapp } from "./host/usage";
 import { loadGrants } from "./microapps/grants";
 import { folderRegistry, siteOf, type MicroappRegistry } from "./microapps/registry";
 import { recordOpen } from "./opens";
@@ -217,6 +218,9 @@ async function start(): Promise<void> {
   handleFor("board", BOARD_SURFACE_MENU, check, () => {
     host?.popUpMenu();
   });
+  // What each microapp is using, read only when the board asks (Task 30b). Nothing here acts on a number.
+  handleFor("board", BOARD_USAGE, check, () =>
+    usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map())));
   commands.onBoardChange((next) => {
     const main = mainFrame();
     if (main && isBoard(main)) main.send(BOARD_CHANGED, next);
