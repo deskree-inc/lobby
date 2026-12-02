@@ -1,0 +1,14 @@
+{
+  "id": "full-manifest",
+  "name": "Full manifest",
+  "version": "1.0.0",
+  "description": "A fixture that uses every field of the manifest.",
+  "page": "page.html",
+  "permissions": ["sessions", "agent-read", "camera"],
+  "network": ["api.example.com"],
+  "tools": [{ "name": "add_note", "description": "Adds a note.", "inputSchema": { "type": "object", "properties": { "text": { "type": "string", "maxLength": 500 } }, "required": ["text"] } }],
+  "uses": [{ "microapp": "other-app", "tools": ["echo"] }],
+  "folders": [{ "purpose": "the notes you want summarised", "write": false }],
+  "sharedSessions": true,
+  "service": "service/"
+}

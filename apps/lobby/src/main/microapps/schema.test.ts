@@ -1,0 +1,173 @@
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { ManifestError } from "./manifest";
+import { parseSchema, validateInput, type JsonSchema } from "./schema";
+
+// Every node type of the subset, with every keyword it may hold.
+const every = {
+  type: "object",
+  description: "A note.",
+  properties: {
+    text: { type: "string", maxLength: 10, description: "The text." },
+    kind: { type: "string", enum: ["plain", "list"] },
+    size: { type: "number", minimum: -1.5, maximum: 2.5 },
+    count: { type: "integer", minimum: 0, maximum: 3 },
+    done: { type: "boolean" },
+    tags: { type: "array", items: { type: "string", maxLength: 3 }, maxItems: 2 },
+    meta: { type: "object", properties: { at: { type: "integer" } }, required: ["at"], additionalProperties: false },
+    constructor: { type: "string" },
+  },
+  required: ["text"],
+  additionalProperties: false,
+} as const;
+
+const object = (properties: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ type: "object", properties, ...extra });
+
+describe("schema", () => {
+  it("the subset is read", () => {
+    const schema = parseSchema(structuredClone(every));
+    expect(schema).toEqual(every);
+    expect(Object.hasOwn(schema.properties, "constructor")).toBe(true);
+    expect(parseSchema({ type: "object", properties: {} })).toEqual({ type: "object", properties: {} });
+    const loose = parseSchema(object({ list: { type: "array", items: object({}) } }));
+    expect(loose).toEqual(object({ list: { type: "array", items: object({}) } }));
+  });
+
+  it("a schema using $ref, oneOf, pattern or format is refused", () => {
+    const refused: unknown[] = [
+      object({ a: { $ref: "#/x" } }),
+      object({ a: { oneOf: [{ type: "string" }] } }),
+      object({ a: { type: "string", pattern: "^a$" } }),
+      object({ a: { type: "string", format: "email" } }),
+      object({}, { $ref: "#/x" }),
+      // Every keyword outside the subset is refused, not only those four.
+      object({ a: { type: "string", default: "x" } }),
+      object({ a: { anyOf: [{ type: "string" }] } }),
+      object({ a: { type: "string" } }, { allOf: [] }),
+      object({}, { title: "T" }),
+      object({}, { $schema: "x" }),
+      object({ a: { type: "number", exclusiveMinimum: 0 } }),
+      object({ a: { type: "string", minLength: 1 } }),
+      object({ a: { type: "string", minimum: 1 } }),
+      object({ a: { type: "number", maxLength: 1 } }),
+      object({ a: { type: "boolean", enum: ["true"] } }),
+      object({ a: { type: "array", items: { type: "string" }, minItems: 1 } }),
+      JSON.parse('{"type":"object","properties":{},"__proto__":{}}'),
+      // A wrong type, a top level that is not an object, missing properties or items.
+      { type: "string" },
+      { type: "array", items: { type: "string" } },
+      object({ a: { type: "null" } }),
+      object({ a: { type: ["string", "null"] } }),
+      object({ a: {} }),
+      object({ a: "string" }),
+      { type: "object" },
+      object({ a: { type: "object" } }),
+      object({ a: { type: "array" } }),
+      object({ a: { type: "array", items: [{ type: "string" }] } }),
+      { type: "object", properties: [] },
+      // additionalProperties, required, enum, the limits and description.
+      object({}, { additionalProperties: true }),
+      object({}, { additionalProperties: {} }),
+      object({ a: { type: "string" } }, { required: "a" }),
+      object({ a: { type: "string" } }, { required: [1] }),
+      object({ a: { type: "string" } }, { required: ["b"] }),
+      object({ a: { type: "string" } }, { required: ["toString"] }),
+      object({ a: { type: "string", enum: [] } }),
+      object({ a: { type: "string", enum: ["x", 1] } }),
+      object({ a: { type: "string", enum: "x" } }),
+      object({ a: { type: "string", maxLength: -1 } }),
+      object({ a: { type: "string", maxLength: 1.5 } }),
+      object({ a: { type: "string", maxLength: "3" } }),
+      object({ a: { type: "array", items: { type: "string" }, maxItems: -1 } }),
+      object({ a: { type: "number", minimum: Number.NaN } }),
+      object({ a: { type: "number", maximum: Number.POSITIVE_INFINITY } }),
+      object({ a: { type: "integer", minimum: "0" } }),
+      object({ a: { type: "boolean", description: 1 } }),
+      object({}, { description: null }),
+      // A property named __proto__ is refused.
+      JSON.parse('{"type":"object","properties":{"__proto__":{"type":"string"}}}'),
+      // Not an object at all.
+      null, [], "object", 3, undefined, [object({})],
+    ];
+    for (const json of refused) {
+      expect(() => parseSchema(json), JSON.stringify(json)).toThrow(ManifestError);
+    }
+  });
+
+  it("validateInput refuses a missing required field, a wrong type, a string over maxLength, a number outside its range, an unknown field when additionalProperties is false, and an input that is not an object", () => {
+    const schema = parseSchema(structuredClone(every));
+    expect(validateInput(schema, { text: "hello" })).toEqual({ ok: true });
+    expect(validateInput(schema, {
+      text: "0123456789", kind: "list", size: 2.5, count: 3, done: false, tags: ["a", "abc"], meta: { at: 1 }, constructor: "x",
+    })).toEqual({ ok: true });
+
+    const refused: [unknown, string][] = [
+      [{}, "text"],
+      [{ kind: "plain" }, "text"],
+      [JSON.parse('{"__proto__":{"text":"x"}}'), "text"],
+      [{ text: 7 }, "text"],
+      [{ text: "01234567890" }, "text"],
+      [{ text: "a", kind: "other" }, "kind"],
+      [{ text: "a", size: -2 }, "size"],
+      [{ text: "a", size: 3 }, "size"],
+      [{ text: "a", size: "1" }, "size"],
+      [{ text: "a", count: 1.5 }, "count"],
+      [{ text: "a", count: 4 }, "count"],
+      [{ text: "a", count: -1 }, "count"],
+      [{ text: "a", done: "true" }, "done"],
+      [{ text: "a", tags: "a" }, "tags"],
+      [{ text: "a", tags: ["a", "b", "c"] }, "tags"],
+      [{ text: "a", tags: ["abcd"] }, "tags"],
+      [{ text: "a", tags: [1] }, "tags"],
+      [{ text: "a", meta: {} }, "meta"],
+      [{ text: "a", meta: { at: 1, other: 2 } }, "meta"],
+      [{ text: "a", meta: [] }, "meta"],
+      [{ text: "a", constructor: 1 }, "constructor"],
+    ];
+    for (const [input, field] of refused) {
+      const result = validateInput(schema, input);
+      expect(result.ok, JSON.stringify(input)).toBe(false);
+      expect((result as { reason: string }).reason, JSON.stringify(input)).toContain(field);
+    }
+
+    // An unknown field when additionalProperties is false, inherited names included; the reason never repeats it.
+    for (const key of ["other", "toString", "hasOwnProperty", "valueOf", "__proto__"]) {
+      const input = JSON.parse(`{"text":"a",${JSON.stringify(key)}:"secret-value"}`);
+      const result = validateInput(schema, input);
+      expect(result.ok, key).toBe(false);
+      expect((result as { reason: string }).reason, key).not.toContain("secret-value");
+      expect((result as { reason: string }).reason, key).not.toContain(key);
+    }
+    // A required field is looked up on the input's own properties, so an inherited constructor does not count.
+    const ctor = parseSchema(object({ constructor: { type: "string" } }, { required: ["constructor"] }));
+    expect(validateInput(ctor, {})).toEqual({ ok: false, reason: expect.stringContaining("constructor") });
+    expect(validateInput(ctor, { constructor: "x" })).toEqual({ ok: true });
+    const open = parseSchema(object({ a: { type: "string" } }));
+    expect(validateInput(open, { toString: 1, constructor: [], b: 2 })).toEqual({ ok: true });
+
+    // An input that is not an object.
+    for (const input of [null, [], [{ text: "a" }], "text", 3, true, undefined, new Date(0)]) {
+      expect(validateInput(schema, input).ok, String(input)).toBe(false);
+    }
+
+    // The reason never repeats the input's value.
+    const result = validateInput(schema, { text: "a-very-long-secret" });
+    expect((result as { reason: string }).reason).not.toContain("secret");
+  });
+
+  it("validateInput never throws, for any JSON value", () => {
+    const schemas: JsonSchema[] = [
+      parseSchema(structuredClone(every)),
+      parseSchema(object({ a: { type: "array", items: { type: "array", items: object({ b: { type: "number" } }, { required: ["b"] }) } } })),
+      parseSchema(object({})),
+    ];
+    const input = fc.oneof(
+      fc.jsonValue(),
+      fc.dictionary(fc.constantFrom("text", "kind", "size", "count", "done", "tags", "meta", "a", "b", "constructor", "toString", "__proto__"), fc.jsonValue()),
+    );
+    fc.assert(fc.property(fc.constantFrom(...schemas), input, (schema, value) => {
+      const result = validateInput(schema, value);
+      expect(typeof result.ok).toBe("boolean");
+    }), { numRuns: 2000 });
+  });
+});
