@@ -43,9 +43,20 @@ export const LOBBY_TOOL_UNREGISTER = "lobby:tool-unregister" as const;
 export const LOBBY_TOOL_CALL = "lobby:tool-call" as const;
 export const LOBBY_TOOL_RUN = "lobby:tool-run" as const;      // main to the microapp's frame: run one tool
 export const LOBBY_TOOL_REPLY = "lobby:tool-reply" as const;
+// Shared sessions (stage 4 Task 90), refused from a host page's frame.
+export const LOBBY_SHARED_OPEN = "lobby:shared-open" as const;
+export const LOBBY_SHARED_CURRENT = "lobby:shared-current" as const;
+export const LOBBY_SHARED_SEND = "lobby:shared-send" as const;
+export const LOBBY_SHARED_LEAVE = "lobby:shared-leave" as const;
+export const LOBBY_SHARED_EVENT = "lobby:shared-event" as const;  // main to the microapp's widget and page frames: a push
 
 // The host page's own calls (stage 4 Task 89), registered through handleForHost for a host page's frame only.
 export const LOBBY_HOST_STARTED = "lobby:host-started" as const;   // the host page to main: whether host.js ran without an error
+export const LOBBY_HOST_PEOPLE = "lobby:host-people" as const;
+export const LOBBY_HOST_SEND = "lobby:host-send" as const;
+export const LOBBY_HOST_REMOVE = "lobby:host-remove" as const;
+export const LOBBY_HOST_END = "lobby:host-end" as const;
+export const LOBBY_HOST_EVENT = "lobby:host-event" as const;       // main to the session's host page: a push
 
 // The settings view's calls (widget board plan Task 28b), registered for the settings caller only. The
 // harness and config channels above are its too.
