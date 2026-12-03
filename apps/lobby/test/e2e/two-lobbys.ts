@@ -12,6 +12,7 @@ import { launchLobby } from "./launch-lobby";
 // address: the pass-through's. Each app gets temp folders of its own: the profile, a copy of the fixture microapps, a
 // Claude Code settings path that does not exist, the file the first-open dialog's stand-in writes to, and a folder first
 // on PATH whose `claude` runs the fake. The host has session-probe, with shared-sessions on; the guest does not have it.
+// Both have relay-only on, so the relay carries every session and a cut, restart or stop reaches it.
 // Everything binds 127.0.0.1, and nothing here reads or writes a real file or reaches a real host.
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const FAKE_CLAUDE = path.join(__dirname, "../fakes/fake-claude.mjs");
@@ -157,7 +158,7 @@ export async function startTwoLobbys(): Promise<TwoLobbys> {
     // exec, so the fake is the process Lobby starts and ends.
     fs.writeFileSync(path.join(bin, "claude"), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_CLAUDE}" "$@"\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(userData, "board.json"), JSON.stringify({ widgets: [] }));
-    fs.writeFileSync(path.join(userData, "sessions.json"), JSON.stringify({ relay, discovery: "", name }), { mode: 0o600 });
+    fs.writeFileSync(path.join(userData, "sessions.json"), JSON.stringify({ relay, discovery: "", name, relayOnly: true }), { mode: 0o600 });
     if (name === "Host") {
       fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify({ [PROBE]: { "shared-sessions": true } }));
     } else {

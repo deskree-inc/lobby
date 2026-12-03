@@ -84,8 +84,8 @@ test("after approving, the guest joins and both see two people", async () => {
 
   const people = [HOST, { participant: you, name: "Guest" }];
   expect(you).toBeGreaterThan(0);
-  expect(await current(hostPage)).toEqual({ role: "host", you: 0, state: "live", people });
-  expect(await current(guestPage)).toEqual({ role: "guest", you, state: "live", people });
+  expect(await current(hostPage)).toEqual({ role: "host", you: 0, state: "live", people, path: "relay" });
+  expect(await current(guestPage)).toEqual({ role: "guest", you, state: "live", people, path: "relay" });
 });
 
 test("a change made by the guest reaches the host's page and back through host.js", async () => {
