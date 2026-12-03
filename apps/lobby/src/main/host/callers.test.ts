@@ -22,6 +22,7 @@ const check = callerCheck({
   microappOf: (f) => (f === widgetFrame ? "sessions-probe" : undefined),
   isSettings: () => false,
   isTasks: () => false,
+  isTransport: () => false,
 });
 
 const call = (channel: string, senderFrame: WebFrameMain | null, ...args: unknown[]) =>
@@ -67,6 +68,21 @@ describe("callers", () => {
     });
     await expect(call("test:microapp", widgetFrame, { id: "intruder" }, "intruder")).resolves.toBe("sessions-probe");
     expect(seen).toEqual([{ kind: "microapp", id: "sessions-probe" }, [{ id: "intruder" }, "intruder"]]);
+  });
+
+  it("a transport frame is named { kind: \"transport\" }, and only that frame", () => {
+    const transportFrame = { name: "transport" } as unknown as WebFrameMain;
+    const withTransport = callerCheck({
+      isBoard: (f) => f === boardFrame,
+      microappOf: (f) => (f === widgetFrame ? "sessions-probe" : undefined),
+      isSettings: () => false,
+      isTasks: () => false,
+      isTransport: (f) => f === transportFrame,
+    });
+    expect(withTransport.of(transportFrame)).toEqual({ kind: "transport" });
+    expect(withTransport.of(boardFrame)).toEqual({ kind: "board" });
+    expect(withTransport.of(strayFrame)).toBeNull();
+    expect(check.of(transportFrame)).toBeNull();
   });
 
   it("a frame-passing call hands its function the frame that passed the check, and a refused caller never runs it", async () => {
