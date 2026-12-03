@@ -12,6 +12,11 @@
       "runtimeExecutable": "node",
       "runtimeArgs": ["design/serve.mjs"],
       "port": 4310
+    },
+    {
+      "name": "lobby-samples",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "lobby", "samples"]
     }
   ]
 }
