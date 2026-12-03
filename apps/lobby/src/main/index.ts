@@ -17,7 +17,7 @@ import { startLibrary } from "./host/library";
 import { installMediaHandlers } from "./host/media";
 import { networkGuard } from "./host/network-guard";
 import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme";
-import { createSurfaces, SURFACE_HEADER_HEIGHT, type SurfaceHost } from "./host/surfaces";
+import { createSurfaces, type SurfaceHost } from "./host/surfaces";
 import { commandDialog, createDirectCommands, shown, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { frameToolRunner } from "./host/tool-runner";
 import { processIds, usageByMicroapp } from "./host/usage";
