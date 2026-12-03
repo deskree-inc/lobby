@@ -292,6 +292,18 @@ impl Usage {
     }
 }
 
+/// What a frame from a client takes from its bucket: its payload and the header it came with, 2
+/// bytes, the extended length (2 bytes past 125, 8 past 65,535) and the 4-byte mask. So every
+/// frame costs something, an empty Ping included.
+pub(crate) fn frame_cost(payload: usize) -> usize {
+    let length = match payload {
+        0..=125 => 0,
+        126..=65535 => 2,
+        _ => 8,
+    };
+    payload.saturating_add(2 + length + 4)
+}
+
 /// Billionths of a byte, so a bucket refills by whole units every nanosecond.
 const PER_BYTE: u128 = 1_000_000_000;
 
@@ -622,6 +634,22 @@ mod tests {
         u.joined(a, t0 + window);
         assert!(!u.may_join(a, t0 + window, 10));
         assert!(u.may_join(a, t0 + window + Duration::from_millis(100), 10));
+    }
+
+    #[test]
+    fn every_frame_costs_its_payload_and_its_header() {
+        assert_eq!(frame_cost(0), 6);
+        assert_eq!(frame_cost(125), 131);
+        assert_eq!(frame_cost(126), 134);
+        assert_eq!(frame_cost(65535), 65543);
+        assert_eq!(frame_cost(65536), 65550);
+        // Empty frames still empty the bucket.
+        let t0 = Instant::now();
+        let mut b = Bucket::full(60, t0);
+        for _ in 0..10 {
+            assert!(b.take(frame_cost(0), t0));
+        }
+        assert!(!b.take(frame_cost(0), t0));
     }
 
     #[test]

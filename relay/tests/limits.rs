@@ -541,6 +541,16 @@ async fn a_connection_over_its_rate_is_closed() {
     }
     expect_refused(&mut g2, "too-fast").await;
     expect_text(&mut h, &left(2)).await;
+
+    // So does a stream of empty ones: each costs its 6-byte header.
+    let mut g3 = guest(port, 1, &mut h, 3, &l).await;
+    for _ in 0..1000 {
+        if g3.send(Message::Ping(Vec::new().into())).await.is_err() {
+            break;
+        }
+    }
+    expect_refused(&mut g3, "too-fast").await;
+    expect_text(&mut h, &left(3)).await;
     ping_pong(&mut h).await;
 }
 
@@ -684,21 +694,23 @@ async fn the_rate_bucket_refills_continuously_and_holds_one_seconds_allowance() 
         ..Limits::default()
     };
     let port = start(l.clone(), Tuning::default()).await;
-    let open_bytes = open(1).len();
-    assert_eq!(open_bytes, 106);
+    // Each frame costs its length and its header: the 106-byte open 112, a 4,096-byte frame 4,104,
+    // a ping 18.
+    assert_eq!(open(1).len(), 106);
     let data = |len: usize| frame(1, 1, &vec![0xda; len - 5]);
 
-    // A second and a half of quiet fills the bucket to one second's allowance and no more.
+    // A second and a half of quiet fills the bucket to one second's allowance and no more:
+    // 4,104 + 4,104 + 1,768 + 18 is 9,994.
     let mut h = host(port, 1, &l).await;
     sleep(Duration::from_millis(1500)).await;
-    for len in [4096, 4096, 1796] {
+    for len in [4096, 4096, 1760] {
         send_bytes(&mut h, data(len)).await;
     }
     ping_pong(&mut h).await;
     send_bytes(&mut h, data(4096)).await;
     expect_refused(&mut h, "too-fast").await;
 
-    // Half a second after the bucket is emptied, half the allowance is back.
+    // Half a second after the bucket is emptied to 54 bytes, half the allowance is back.
     let mut h = host(port, 2, &l).await;
     for len in [4096, 4096, 1600] {
         send_bytes(&mut h, data(len)).await;
@@ -715,9 +727,9 @@ async fn the_rate_bucket_refills_continuously_and_holds_one_seconds_allowance() 
 async fn when_several_refusals_apply_the_first_in_order_is_sent() {
     // version, access-key, no-session, address-limit, session-full, too-large, too-fast.
 
-    // One connection per address, an access key, and a rate under one place message (106
-    // bytes): every connection after the first is over its address's connections, and every
-    // open, join or resume is too fast.
+    // One connection per address, an access key, and a rate under one place message (112
+    // bytes with its header): every connection after the first is over its address's
+    // connections, and every open, join or resume is too fast.
     let l = Limits {
         connections_per_address: 1,
         access_key: Some("k".into()),
@@ -745,10 +757,10 @@ async fn when_several_refusals_apply_the_first_in_order_is_sent() {
         expect_closed(&mut c).await;
     }
 
-    // The sessions cap before the rate: a ping takes 12 bytes, so the open after it is too fast.
+    // The sessions cap before the rate: a ping takes 18 bytes, so the open after it is too fast.
     let l = Limits {
         sessions_per_address: 1,
-        bytes_per_second: 110,
+        bytes_per_second: 120,
         ..Limits::default()
     };
     let port = start(l.clone(), Tuning::default()).await;
@@ -761,7 +773,7 @@ async fn when_several_refusals_apply_the_first_in_order_is_sent() {
     // A full session before the rate.
     let l = Limits {
         participants_per_session: 1,
-        bytes_per_second: 110,
+        bytes_per_second: 120,
         ..Limits::default()
     };
     let port = start(l.clone(), Tuning::default()).await;
@@ -799,7 +811,7 @@ async fn when_several_refusals_apply_the_first_in_order_is_sent() {
     send_text(&mut c, &join(1, 2)).await;
     expect_refused(&mut c, "address-limit").await;
 
-    // Too large before too fast: 129 bytes over a limit of 128, with 14 bytes left in the bucket.
+    // Too large before too fast: 129 bytes over a limit of 128, with 8 bytes left in the bucket.
     let l = Limits {
         max_message_bytes: 128,
         bytes_per_second: 120,

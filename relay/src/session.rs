@@ -15,7 +15,7 @@ use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, 
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
-use crate::limits::{self, Addr, Bucket, Usage};
+use crate::limits::{self, Addr, Bucket, Usage, frame_cost};
 use crate::wire::{self, ClientMessage, DataKind, Parsed, SessionId, Token};
 use crate::{Limits, SessionEvent, Tuning, log_session, unix_seconds};
 
@@ -1185,15 +1185,15 @@ where
             let now = last.into_std();
             match item {
                 Some(Ok(Message::Text(text))) => {
-                    let too_fast = !bucket.take(text.len(), now);
+                    let too_fast = !bucket.take(frame_cost(text.len()), now);
                     relay.text(&conn, text.as_str(), too_fast);
                 }
                 Some(Ok(Message::Binary(bytes))) => {
-                    let too_fast = !bucket.take(bytes.len(), now);
+                    let too_fast = !bucket.take(frame_cost(bytes.len()), now);
                     relay.binary(&conn, bytes.to_vec(), too_fast);
                 }
                 Some(Ok(Message::Ping(payload) | Message::Pong(payload))) => {
-                    if !bucket.take(payload.len(), now) {
+                    if !bucket.take(frame_cost(payload.len()), now) {
                         relay.too_fast(&conn);
                     }
                 }

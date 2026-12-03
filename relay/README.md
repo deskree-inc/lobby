@@ -20,7 +20,7 @@ Its limits are set by these variables. How each is counted is in [the wire's lim
 | `LOBBY_RELAY_MAX_MESSAGE_BYTES` | 65536 | The longest message, from 1024 to 1048576 |
 | `LOBBY_RELAY_BYTES_PER_SECOND` | 1048576 | One connection's rate |
 | `LOBBY_RELAY_IDLE_SECONDS` | 60 | How long a connection with a place may send nothing before it is closed |
-| `LOBBY_RELAY_ACCESS_KEY` | none | When set, a session can be opened only with this key. Joining needs no key |
+| `LOBBY_RELAY_ACCESS_KEY` | none | When set, a session can be opened only with this key. Joining needs no key. Use a long random key: nothing limits how often an address may guess |
 | `LOBBY_RELAY_TRUST_FORWARDED` | unset | `1` counts each connection toward the last address of its `X-Forwarded-For` header. Set it only for a relay behind something that sets that header; otherwise anyone can claim any address |
 
 The relay stops at start, with one line saying which variable is wrong, when a value is not one of these: a number that is not a whole number of at least 1, a message size outside 1024 to 1048576, an access key that is set but empty, or `LOBBY_RELAY_TRUST_FORWARDED` set to anything but `1`.
