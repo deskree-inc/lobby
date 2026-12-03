@@ -176,6 +176,14 @@ if (onBoard) {
       ipcRenderer.invoke("board:surface-menu").catch(() => undefined);
     },
     usage: () => ipcRenderer.invoke("board:usage"),
+    chrome: () => ipcRenderer.invoke("board:chrome"),
+    onFullScreen(cb: (full: boolean) => void): () => void {
+      const listener = (_event: IpcRendererEvent, full: boolean) => cb(full === true);
+      ipcRenderer.on("board:full-screen", listener);
+      return () => {
+        ipcRenderer.removeListener("board:full-screen", listener);
+      };
+    },
   });
 } else {
   // Defined in the page's own world before its scripts run. The function runs from its source text there, so it

@@ -510,6 +510,31 @@ export function handleFor<K extends Caller["kind"]>(kind: K, channel: string, ch
 
 **Prerequisite:** Task 11's mockup is approved.
 
+**Built with Task 11 on 2026-12-02 (commit d51bbc8).** The product owner approved Home in the running app, not in a static mockup, so the board was built there. Where it differs from this task as written, the product owner's choices stand:
+- The grid is a fixed 5 columns of 152 px square cells; a wider window adds space around it and never reflows. Small is 1 cell, medium 2 side by side, large 2 by 2. The window opens at 1220 x 748, also its minimum.
+- The microapps view is the "Available apps" list beside the grid, with search. It lists only microapps with a page.
+- Arranging is by dragging the whole widget in edit mode: over another widget the two swap, over an empty cell it moves there. `grid.ts` exports `cellsFor`, `place`, `emptyCells`, `swapped`, `movedToCell`, `orderIndexAt`, `cellAt`, `targetAt`, `arranged`, `spread` and `movesBetween`, all unit-tested, in place of `columnsFor` and `indexAt`. `matches` is in `microapps-view.ts` with the search tests.
+- Already covered: Reload starting a widget in a new frame whose calls are answered (`host.spec.ts`), `board:chrome` refused from a widget's frame (`host.spec.ts`), and the search unit tests.
+
+**What is left of this task: `apps/lobby/test/e2e/board.spec.ts`.** Write these end-to-end tests against the built board. They drive the real window and need no new feature, except the last item:
+  - `Add lists the widgets that are not on Home, and choosing one from an empty cell puts it in that cell and in board.json`.
+  - `a widget's menu has Size, Reload and Remove, and Size offers only the sizes its manifest lists`.
+  - `Remove takes the widget off, and the last one leaves Home empty with its sentence`.
+  - `dragging a widget onto another swaps them, onto an empty cell moves it, and the order is the same after a restart`.
+  - `dragging across widgets of different sizes never reverses a preview while the pointer stays in one cell`.
+  - `Esc, dropping on the apps list, and the window losing focus each put a drag back`.
+  - `a remove_widget that runs while that widget is being dragged ends the drag cleanly`.
+  - `a microapp whose name and description hold <img src=x onerror=alert(1)> shows those characters in its card, in the add list and in the apps list, and adds no element`.
+  - `the icon route serves only a .svg or .png file with an image type, and 404 for any other file a manifest names as its icon`.
+  - `the apps list shows only microapps with a page and filters as the person types; Esc in the search box clears it and does not leave edit mode`.
+  - `an app opened from the list gets a tab beside Home, and the tab is still there after the board page reloads`.
+  - `after a widget's process is killed, the other widget still updates, and Reload brings the first one back with its feed`.
+  - `every control is reachable and operable from the keyboard`. Moving a widget from the keyboard is not part of this task: it is Task 25b.
+
+One thing is known and open: tab order follows the order widgets were added, not the grid (fixing it means moving frames, which reloads them).
+
+**Done on 2026-12-02 (commit 7014f4b):** `board.spec.ts` holds the tests above. Moving a widget from the keyboard was split out into Task 25b by the product owner.
+
 **Carried from Task 24's security review (2026-12-01).** Three things about the navigation guard in `apps/lobby/src/main/host/frames.ts` hold today and must still hold when this task is done:
 
 - The guard checks who starts a frame's first navigation and records where it goes. It does not check that address against the installed microapps. Only the board's own code places a frame, and the board's `frame-src` policy keeps it on a microapp's site. If this task lets anything less trusted than Lobby's own code choose a frame's address, the guard checks the address against the registry as well, with a test.
@@ -553,6 +578,24 @@ A widget wider than the window has columns is drawn at the window's width. `matc
 - [ ] **Step 4:** Build the board to the approved mockup. Every button and every drop calls `run`, and the page redraws only from `onBoard`. Reload replaces the widget's frame element. The main process forgets a frame when it leaves the board's page, so the new frame is recorded afresh.
 - [ ] **Step 5:** Run `pnpm --filter lobby test` and `e2e`. Expected: PASS.
 - [ ] **Step 6:** Commit with message `feat: the board, add, remove, move and the microapps view`.
+
+### Task 25b: Moving a widget from the keyboard
+
+Split out of Task 25 on 2026-12-02 by the product owner. Arranging Home works only by dragging, so a person who cannot drag cannot reorder it.
+
+**Prerequisite:** the product owner decides how it looks, for example Move earlier and Move later in the widget's menu, or arrow keys on a picked-up widget.
+
+**Files:**
+- Modify: `apps/lobby/src/renderer/board/board.ts`, `board.css`, `apps/lobby/test/e2e/board.spec.ts`
+
+**Interfaces:**
+- Consumes: `move_widget` from Task 23; `spread` and `movesBetween` from `grid.ts`.
+
+- [ ] **Step 1:** Write the failing end-to-end test in `board.spec.ts`: `a widget can be moved from the keyboard, and the order is the same after a restart`.
+- [ ] **Step 2:** Run it. Expected: FAIL.
+- [ ] **Step 3:** Build the way the product owner chose. Each move calls `run` with `move_widget`, and the page redraws only from `onBoard`. Focus stays on the moved widget's control after the redraw.
+- [ ] **Step 4:** Run `pnpm --filter lobby test` and `e2e`. Expected: PASS.
+- [ ] **Step 5:** Commit with message `feat: moving a widget from the keyboard (Task 25b)`.
 
 ### Task 26: Opening a microapp, inside and outside
 
@@ -617,14 +660,14 @@ Split out of Task 26 on 2026-12-02: everything about a microapp's full page that
 - Produces: `SurfaceHost`, `createSurfaces`, and `onSurface` and `surfaceMenu` on `window.lobbyBoard`, exactly as Task 26 writes them, and:
 
 ```ts
-export const SURFACE_HEADER_HEIGHT: number;   // the strip the board page keeps for the header; 44 until the mockup says otherwise
+// The strip an open page sits below is the board's bar: its height, from where macOS put the traffic lights, is passed in as headerHeight (Task 11, ADR 0028).
 ```
 
-Everything Task 26 says about a full page holds here: a `WebContentsView` with the preload of Task 24, `sandbox: true`, context isolation and no Node; inside, it covers the board below `SURFACE_HEADER_HEIGHT`; outside, the same view is moved, not reloaded, into a window of its own whose macOS title is the microapp's name; one inside at a time, any number outside; a closed page is destroyed; the library answers a full page only when its main frame's recorded token matches; and every response a full page loads from its microapp's site carries `sandbox allow-scripts`. `popUpMenu` shows a macOS menu with "Open in its own window" and "Close", and Lobby's application menu offers "Bring back into Lobby" while a microapp is outside. `index.ts` passes the real surfaces to `createCommands` in place of the refusing one.
+Everything Task 26 says about a full page holds here: a `WebContentsView` with the preload of Task 24, `sandbox: true`, context isolation and no Node; inside, it covers the board below the board's bar; outside, the same view is moved, not reloaded, into a window of its own whose macOS title is the microapp's name; one inside at a time, any number outside; a closed page is destroyed; the library answers a full page only when its main frame's recorded token matches; and every response a full page loads from its microapp's site carries `sandbox allow-scripts`. `popUpMenu` shows a macOS menu with "Open in its own window" and "Close", and Lobby's application menu offers "Bring back into Lobby" while a microapp is outside. `index.ts` passes the real surfaces to `createCommands` in place of the refusing one.
 
 - [ ] **Step 1: Write the fixture** `keeps-state`: a page with a text field and a counter that a button raises.
 - [ ] **Step 2: Write the failing tests.** In `surfaces.spec.ts`, with every open, move and close done by `window.lobbyBoard.run` from the board page:
-  - `open_microapp opens the page inside Lobby below a strip of SURFACE_HEADER_HEIGHT, and list_microapps says open inside`.
+  - `open_microapp opens the page inside Lobby below the board's bar, and list_microapps says open inside`.
   - `close_microapp destroys it: its process is gone, and the board is as it was`.
   - `opening a second microapp inside closes the first`.
   - `open_microapp with where outside, on a page that is inside, moves it out with its typed text and its counter kept, and where inside moves it back with both kept`.

@@ -1,42 +1,631 @@
-// The board's first page: Lobby's name in a bar, and one card per widget of the saved layout, each widget in
-// a sandboxed frame on its microapp's own site. It draws what the main process says and has no buttons yet.
-interface Placed { id: string; size: string }
-interface BoardLayout { widgets: Placed[] }
-interface MicroappEntry { id: string; name: string; site: string; widgetFile?: string }
+// Home: Lobby's bar over a grid of square cells, beside the list of available apps. Each widget is a microapp's
+// page in a sandboxed frame on its own site, taking 1, 2 or 4 cells. In edit mode the empty cells show, and widgets
+// can be moved, resized, added and removed; saved, the widgets sit on the page with nothing around them. The page
+// owns nothing: every change is a command, and it redraws from the layout the main process sends back.
+import { arranged, cellAt, emptyCells, fitting, movesBetween, orderIndexAt, place, rowsUsed, spread, targetAt, type Placed } from "./grid";
+import { matches } from "./microapps-view";
+
+interface Saved { id: string; size: string }
+interface BoardLayout { widgets: Saved[] }
+interface MicroappEntry { id: string; name: string; site: string; hasIcon: boolean; widgetFile?: string }
+interface MicroappInfo { id: string; name: string; description: string; hasWidget: boolean; hasPage: boolean; sizes: string[]; open: string }
 type Result<T> = { ok: true; value: T } | { ok: false; reason: string };
 interface BoardApi {
   run(name: string, input?: unknown): Promise<Result<unknown>>;
   onBoard(cb: (layout: BoardLayout) => void): () => void;
   microapps(): Promise<MicroappEntry[]>;
   openSettings(): void;
+  chrome(): Promise<{ barHeight: number; inset: number; fullScreen: boolean }>;
+  onFullScreen(cb: (full: boolean) => void): () => void;
+  onSurface(cb: (open: { id: string; name: string } | null) => void): () => void;
+  surfaceMenu(): void;
 }
 
 const api = (window as unknown as { lobbyBoard: BoardApi }).lobbyBoard;
-const board = document.querySelector<HTMLElement>(".board")!;
+const root = document.documentElement;
+const home = document.querySelector<HTMLElement>(".x-home")!;
+const board = document.querySelector<HTMLElement>(".x-board")!;
+const empty = document.querySelector<HTMLElement>(".x-empty")!;
+const editButton = document.querySelector<HTMLButtonElement>(".edit")!;
+const homeTab = document.querySelector<HTMLElement>(".c-tab.home")!;
+const appTab = document.querySelector<HTMLElement>(".x-apptab")!;
+const appTabClose = appTab.querySelector<HTMLElement>(".x")!;
+const appList = document.querySelector<HTMLElement>(".x-applist")!;
+const search = document.querySelector<HTMLInputElement>(".x-apps .c-input")!;
 
-function draw(layout: BoardLayout, microapps: Map<string, MicroappEntry>): void {
-  const cards: HTMLElement[] = [];
-  for (const { id, size } of layout.widgets) {
-    const m = microapps.get(id);
-    if (m?.widgetFile === undefined) continue;
-    const card = document.createElement("section");
-    card.className = `card card-${size}`;
-    const frame = document.createElement("iframe");
-    frame.setAttribute("sandbox", "allow-scripts");
-    frame.dataset.microapp = m.id;
-    frame.title = m.name;
-    frame.src = `lobby-app://${m.site}/${m.widgetFile}`;
-    card.append(frame);
-    cards.push(card);
+// Lobby's own icons, from design/system.html. Constant markup: nothing a microapp says ever goes into it.
+const PATHS: Record<string, string> = {
+  plus: '<path d="M8 3.5v9M3.5 8h9"/>',
+  minus: '<path d="M4 8h8"/>',
+  more: '<circle cx="3.5" cy="8" r=".9" fill="currentColor"/><circle cx="8" cy="8" r=".9" fill="currentColor"/><circle cx="12.5" cy="8" r=".9" fill="currentColor"/>',
+  check: '<path d="M3.5 8.5l3 3 6-7"/>',
+  reload: '<path d="M13 8a5 5 0 11-1.46-3.54M13 2.5v3h-3"/>',
+  x: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
+};
+function icon(name: string): SVGSVGElement {
+  const template = document.createElement("template");
+  template.innerHTML = `<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
+  return template.content.firstElementChild as SVGSVGElement;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function button(className: string, label: string, iconName: string): HTMLButtonElement {
+  const b = el("button", className);
+  b.type = "button";
+  b.title = label;
+  b.setAttribute("aria-label", label);
+  b.append(icon(iconName));
+  return b;
+}
+
+// Enter and Space act on something that is not a button, as they would on one; Space does not scroll the page.
+function onActivate(node: HTMLElement, act: (event: Event) => void): void {
+  node.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    act(event);
+  });
+}
+
+const SIZE_NAMES: Record<string, string> = { small: "Small, 1 cell", medium: "Medium, 2 cells", large: "Large, 4 cells" };
+const SIZE_RANK = Object.keys(SIZE_NAMES);
+
+let layout: BoardLayout = { widgets: [] };
+// What is installed. It changes only when a microapp is installed, updated or removed, and Lobby reloads this page
+// each time, so it is read once at start.
+let entries = new Map<string, MicroappEntry>();
+let infos = new Map<string, MicroappInfo>();
+let placed: Placed[] = [];
+let placedColumns = 1;
+let editing = false;
+const cards = new Map<string, HTMLElement>();   // kept across redraws, so a widget's frame is not rebuilt
+let openMenu: (() => void) | undefined;
+let openApp: { id: string; name: string } | null = null;
+
+const shown = (): Saved[] => layout.widgets.filter((w) => entries.get(w.id)?.widgetFile !== undefined);
+// The order Home draws: the one being arranged, then the one being saved, then the saved one.
+const order = (): Saved[] => arranging?.preview ?? held ?? shown();
+const addable = (): MicroappInfo[] => [...infos.values()].filter((m) => m.hasWidget && !layout.widgets.some((w) => w.id === m.id));
+
+function closeMenu(): void {
+  openMenu?.();
+  openMenu = undefined;
+}
+
+// A menu of the design system's kind, under the element it belongs to. One is open at a time, and its first item
+// takes the focus so it can be used from the keyboard.
+function showMenu(anchor: HTMLElement, menu: HTMLElement): void {
+  closeMenu();
+  menu.addEventListener("click", (event) => event.stopPropagation());
+  anchor.append(menu);
+  openMenu = () => menu.remove();
+  menu.querySelector<HTMLElement>("[tabindex]")?.focus();
+}
+
+function chooser(node: HTMLElement, role: string, onChoose: () => void): HTMLElement {
+  node.setAttribute("role", role);
+  node.tabIndex = 0;
+  const choose = () => {
+    closeMenu();
+    onChoose();
+  };
+  node.addEventListener("click", choose);
+  onActivate(node, choose);
+  return node;
+}
+
+function menuItem(label: string, iconName: string | undefined, onChoose: () => void, className = ""): HTMLElement {
+  const item = el("div", `mi ${className}`.trim());
+  item.append(iconName ? icon(iconName) : el("span", "ic"), label);
+  return chooser(item, "menuitem", onChoose);
+}
+
+// The columns are fixed by the stylesheet; the rows that fit are worked out from Home's height.
+function metrics(): { columns: number; rows: number; cell: number; gap: number } {
+  const style = getComputedStyle(board);
+  const cell = parseFloat(style.gridAutoRows) || 1;
+  const gap = parseFloat(style.rowGap) || 0;
+  const own = getComputedStyle(home);
+  const height = home.clientHeight - parseFloat(own.paddingTop) - parseFloat(own.paddingBottom);
+  const columns = Number(getComputedStyle(root).getPropertyValue("--lobby-board-columns")) || 1;
+  return { columns, rows: fitting(height, cell, gap), cell, gap };
+}
+
+// Reload starts the widget again in a new frame: the main process knows a frame by its first page, so a frame
+// reloaded in place would no longer be recognised and its calls would be refused.
+function reloadWidget(card: HTMLElement): void {
+  const old = card.querySelector("iframe");
+  old?.replaceWith(old.cloneNode(false));
+}
+
+function widgetMenu(card: HTMLElement, saved: Saved): HTMLElement {
+  const menu = el("div", "c-menu");
+  menu.setAttribute("role", "menu");
+  const sizes = [...(infos.get(saved.id)?.sizes ?? [saved.size])].sort((a, b) => SIZE_RANK.indexOf(a) - SIZE_RANK.indexOf(b));
+  if (sizes.length > 1) {
+    menu.append(el("div", "c-sh", "Size"));
+    for (const size of sizes) {
+      const current = size === saved.size;
+      const item = menuItem(SIZE_NAMES[size] ?? size, current ? "check" : undefined, () => {
+        if (!current) void api.run("move_widget", { id: saved.id, size });
+      });
+      item.setAttribute("role", "menuitemradio");
+      item.setAttribute("aria-checked", String(current));
+      menu.append(item);
+    }
+    menu.append(el("hr"));
   }
-  board.replaceChildren(...cards);
+  menu.append(
+    menuItem("Reload", "reload", () => reloadWidget(card)),
+    menuItem("Remove", "x", () => void api.run("remove_widget", { id: saved.id }), "danger"),
+  );
+  return menu;
+}
+
+// Arranging, in edit mode. The widget picked up follows the pointer above the others. Held over another widget, the
+// two swap: the other glides to where this one was picked up from. Held over an empty cell, this one's place in the
+// order moves there. Every other widget glides to its new place. Dropping saves the order; Esc, or dropping where
+// nothing changed, puts everything back.
+interface Arrange {
+  id: string; card: HTMLElement; pointerId: number;
+  startX: number; startY: number; grabX: number; grabY: number; x: number; y: number;
+  cell: number; gap: number;
+  lifted: boolean; base: Saved[]; basePlaced: Placed[]; preview: Saved[];
+  hovering: string | undefined; dwell: number | undefined;
+}
+let arranging: Arrange | undefined;
+let held: Saved[] | undefined;             // the order being saved, drawn until the main process has saved it
+let saving = false;
+let arrived: BoardLayout | undefined;      // a layout pushed while saving, drawn once the save is done
+const GLIDE = "transform .28s cubic-bezier(.2, .7, .2, 1), background-color .2s, border-color .2s";
+const LIFT_AFTER_PX = 4;                   // a press that moves less is a click
+const DWELL_MS = 90;                       // how long the pointer rests on a place before Home answers it
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const sameOrder = (a: Saved[], b: Saved[]) => a.length === b.length && a.every((w, i) => w.id === b[i]!.id);
+
+// Where a node sits in the grid, ignoring any transform on it.
+function slotOf(node: HTMLElement): { left: number; top: number } {
+  const b = board.getBoundingClientRect();
+  return { left: b.left + node.offsetLeft, top: b.top + node.offsetTop };
+}
+
+// Moves the widgets to their new places smoothly, from wherever each is drawn now, even mid-glide. Reads all the
+// places, then writes all the moves, so the page is laid out once for the lot. `except` is left where it is.
+function glide(change: () => void, except?: HTMLElement): void {
+  const moving = [...cards.values()].filter((c) => c !== except && c !== arranging?.card);
+  const before = moving.map((c) => c.getBoundingClientRect());
+  change();
+  if (reduced.matches) return;
+  for (const c of moving) {
+    c.style.transition = "none";
+    c.style.transform = "";
+  }
+  const after = moving.map((c) => c.getBoundingClientRect());
+  const shifted: HTMLElement[] = [];
+  moving.forEach((c, i) => {
+    const dx = before[i]!.left - after[i]!.left;
+    const dy = before[i]!.top - after[i]!.top;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) {
+      c.style.transition = "";
+      return;
+    }
+    c.style.transform = `translate(${dx}px, ${dy}px)`;
+    shifted.push(c);
+  });
+  if (shifted.length === 0) return;
+  void board.offsetWidth;
+  for (const c of shifted) {
+    c.style.transition = GLIDE;
+    c.style.transform = "";
+  }
+}
+
+function follow(a: Arrange): void {
+  const slot = slotOf(a.card);
+  const scale = reduced.matches ? "" : " scale(1.03)";
+  a.card.style.transform = `translate(${a.x - a.grabX - slot.left}px, ${a.y - a.grabY - slot.top}px)${scale}`;
+}
+
+// The cell the lifted widget's first cell is nearest, as "column,row", or "outside" when the pointer is off the grid.
+// A single cell is under the pointer; a wide or large widget goes where its top-left lands.
+function under(a: Arrange): string {
+  const b = board.getBoundingClientRect();
+  if (a.x < b.left || a.x >= b.right || a.y < b.top || a.y >= b.bottom) return "outside";
+  const { column, row } = cellAt(a.x - a.grabX + a.cell / 2 - b.left, a.y - a.grabY + a.cell / 2 - b.top, a.cell, a.gap, placedColumns);
+  return `${column},${row}`;
+}
+
+// The order a drop at that place makes, worked out from the layout at pick-up only (see targetAt). Off the grid,
+// everything goes back, as a drop there would leave it.
+function orderFor(a: Arrange, place: string): Saved[] {
+  if (place === "outside") return a.base;
+  const [column, row] = place.split(",").map(Number);
+  return arranged(a.base, a.id, targetAt(a.basePlaced, a.id, column!, row!), placedColumns);
+}
+
+function answer(a: Arrange, place: string): void {
+  const next = orderFor(a, place);
+  if (sameOrder(next, a.preview)) return;
+  a.preview = next;
+  glide(() => layOut());
+  follow(a);
+}
+
+function pressWidget(event: PointerEvent, card: HTMLElement, id: string): void {
+  if (!editing || event.button !== 0 || arranging || saving) return;
+  if ((event.target as Element).closest("button")) return;
+  const rest = slotOf(card);
+  const base = shown();
+  const { cell, gap } = metrics();
+  arranging = {
+    id, card, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY,
+    grabX: event.clientX - rest.left, grabY: event.clientY - rest.top, x: event.clientX, y: event.clientY, cell, gap,
+    lifted: false, base, basePlaced: place(base, placedColumns), preview: base, hovering: undefined, dwell: undefined,
+  };
+  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+}
+
+function moveWidget(event: PointerEvent): void {
+  const a = arranging;
+  if (!a || event.pointerId !== a.pointerId) return;
+  a.x = event.clientX;
+  a.y = event.clientY;
+  if (!a.lifted) {
+    if (Math.hypot(a.x - a.startX, a.y - a.startY) < LIFT_AFTER_PX) return;
+    a.lifted = true;
+    closeMenu();
+    root.classList.add("is-arranging");
+    a.card.classList.add("is-lifted");
+    a.card.style.transition = "none";
+  }
+  // Read where the pointer is before moving the widget, so each move lays the page out once.
+  const place = under(a);
+  follow(a);
+  if (place === a.hovering) return;
+  a.hovering = place;
+  window.clearTimeout(a.dwell);
+  a.dwell = window.setTimeout(() => {
+    if (arranging === a && a.hovering === place) answer(a, place);
+  }, DWELL_MS);
+}
+
+// The lifted widget is drawn where the pointer left it, then glides into its place and settles under the others.
+function land(card: HTMLElement): void {
+  const settle = (event?: TransitionEvent) => {
+    if (event && (event.target !== card || event.propertyName !== "transform")) return;
+    card.classList.remove("is-lifted");
+    card.removeEventListener("transitionend", settle);
+    card.removeEventListener("transitioncancel", settle);
+  };
+  const from = card.getBoundingClientRect();
+  card.style.transition = "none";
+  card.style.transform = "";
+  const to = card.getBoundingClientRect();
+  const dx = from.left - to.left;
+  const dy = from.top - to.top;
+  if (reduced.matches || (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5)) {
+    card.style.transition = "";
+    settle();
+    return;
+  }
+  card.style.transform = `translate(${dx}px, ${dy}px)`;
+  void card.offsetWidth;
+  card.addEventListener("transitionend", settle);
+  card.addEventListener("transitioncancel", settle);
+  card.style.transition = GLIDE;
+  card.style.transform = "";
+}
+
+async function dropWidget(cancel: boolean): Promise<void> {
+  const a = arranging;
+  if (!a) return;
+  window.clearTimeout(a.dwell);
+  arranging = undefined;
+  if (!a.lifted) return;
+  root.classList.remove("is-arranging");
+  // Dropped off the grid, or cancelled: everything goes back. Otherwise the drop answers where the pointer is now,
+  // even if it got there faster than the pause before a preview.
+  const final = cancel ? a.base : orderFor(a, under(a));
+  held = final;
+  glide(() => layOut(), a.card);
+  land(a.card);
+  if (sameOrder(final, a.base)) {
+    held = undefined;
+    return;
+  }
+  await save(final);
+}
+
+// Saves an order Home has drawn: runs `first` if given (adding a widget), then the move_widget calls that turn the
+// saved order into it. Pushes that arrive meanwhile wait, so the page does not jump through the steps. If a move is
+// refused, the moves already made are undone, so the order is never left half changed.
+async function save(drawn: Saved[], first?: () => Promise<Result<unknown>>): Promise<void> {
+  saving = true;
+  held = drawn;
+  let now = layout.widgets.map((w) => w.id);
+  let go = true;
+  if (first) {
+    const result = await first();
+    go = result.ok;
+    if (result.ok) now = (result.value as BoardLayout).widgets.map((w) => w.id);
+  }
+  const before = [...now];
+  const target = spread(now, drawn.map((w) => w.id).filter((id) => now.includes(id)));
+  for (const move of go ? movesBetween(now, target) : []) {
+    const result = await api.run("move_widget", move);
+    if (!result.ok) {
+      for (const back of movesBetween(now, before)) await api.run("move_widget", back);
+      break;
+    }
+    now.splice(now.indexOf(move.id), 1);
+    now.splice(move.index, 0, move.id);
+  }
+  saving = false;
+  held = undefined;
+  if (arrived) layout = arrived;
+  arrived = undefined;
+  glide(() => draw());
+}
+
+function makeCard(m: MicroappEntry): HTMLElement {
+  const card = el("section", "x-widget");
+  card.dataset.id = m.id;
+  const frame = el("iframe");
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.dataset.microapp = m.id;
+  frame.title = m.name;
+  frame.src = `lobby-app://${m.site}/${m.widgetFile}`;
+
+  // Edit mode lays this over the page: it takes the drag, and holds Remove and the menu.
+  const cover = el("div", "x-widget-edit");
+  const remove = button("x-remove", `Remove ${m.name}`, "minus");
+  const more = button("c-ibtn x-more", `${m.name} menu`, "more");
+  cover.append(remove, more);
+  card.append(frame, cover);
+
+  remove.addEventListener("click", (event) => {
+    event.stopPropagation();
+    void api.run("remove_widget", { id: m.id });
+  });
+  more.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (card.querySelector(":scope > .c-menu")) return closeMenu();
+    const saved = layout.widgets.find((w) => w.id === m.id);
+    if (saved) showMenu(card, widgetMenu(card, saved));
+  });
+  cover.addEventListener("pointerdown", (event) => pressWidget(event, card, m.id));
+  cover.addEventListener("pointermove", moveWidget);
+  cover.addEventListener("pointerup", () => void dropWidget(false));
+  cover.addEventListener("pointercancel", () => void dropWidget(true));
+  cover.addEventListener("lostpointercapture", () => { if (arranging?.card === card) void dropWidget(true); });
+  return card;
+}
+
+function addList(column: number, row: number): HTMLElement {
+  const list = el("div", "c-menu x-addlist");
+  list.setAttribute("role", "menu");
+  list.append(el("div", "c-sh", "Add a widget"));
+  for (const m of addable()) {
+    const item = el("div", "c-item");
+    const text = el("div", "body");
+    text.append(el("span", "t", m.name), el("span", "d", m.description));
+    item.append(text);
+    list.append(chooser(item, "menuitem", () => {
+      // Drawn in this cell at once; the widget is added, then moved to this place in the order.
+      const drawn = [...shown()];
+      drawn.splice(orderIndexAt(placed, column, row), 0, { id: m.id, size: m.sizes[0] ?? "small" });
+      void save(drawn, () => api.run("add_widget", { id: m.id }));
+    }));
+  }
+  if (addable().length === 0) list.append(el("div", "x-addlist-none", "Every widget is already on Home."));
+  return list;
+}
+
+function makeCell(column: number, row: number): HTMLElement {
+  const cell = el("div", "x-cell");
+  cell.setAttribute("role", "button");
+  cell.tabIndex = 0;
+  cell.setAttribute("aria-label", "Add a widget here");
+  cell.style.gridColumn = `${column + 1}`;
+  cell.style.gridRow = `${row + 1}`;
+  const open = (event: Event) => {
+    event.stopPropagation();
+    if (cell.querySelector(".x-addlist")) return closeMenu();
+    const list = addList(column, row);
+    // Near the right edge the list opens leftwards, so it stays in the window.
+    if (column >= placedColumns - 1) list.classList.add("is-end");
+    showMenu(cell, list);
+  };
+  cell.addEventListener("click", open);
+  onActivate(cell, open);
+  cell.append(icon("plus"));
+  return cell;
+}
+
+function layOut(): void {
+  const fit = metrics();
+  placedColumns = fit.columns;
+  placed = place(order(), fit.columns);
+  for (const p of placed) {
+    const card = cards.get(p.id);
+    if (!card) continue;
+    card.style.gridColumn = `${p.column + 1} / span ${p.columns}`;
+    card.style.gridRow = `${p.row + 1} / span ${p.rows}`;
+  }
+  // Only redrawn when the cells change, so an open add list is not thrown away by a resize that changes nothing.
+  const rows = editing ? Math.max(fit.rows, rowsUsed(placed) + 1) : 0;
+  const cells = emptyCells(placed, fit.columns, rows);
+  const key = cells.map((c) => `${c.column},${c.row}`).join(" ");
+  if (board.dataset.cells === key) return;
+  board.dataset.cells = key;
+  if (board.querySelector(".x-cell .x-addlist")) closeMenu();
+  for (const cell of [...board.querySelectorAll(".x-cell")]) cell.remove();
+  for (const { column, row } of cells) board.append(makeCell(column, row));
+}
+
+function drawEmpty(): void {
+  empty.replaceChildren();
+  if (addable().length > 0) {
+    const edit = el("button", "c-btn");
+    edit.type = "button";
+    edit.textContent = "Edit Home";
+    edit.addEventListener("click", () => setEditing(true));
+    empty.append(el("div", "h", "Home is empty"), el("p", "", "Choose Edit Home, then an empty cell, to add a widget."), edit);
+  } else {
+    empty.append(el("div", "h", "Home is empty"),
+      el("p", "", "No microapp with a widget is installed yet. When one is, you can add its widget here."));
+  }
+}
+
+function draw(): void {
+  closeMenu();
+  const widgets = shown();
+  for (const [id, card] of cards) {
+    if (!widgets.some((w) => w.id === id)) {
+      card.remove();
+      cards.delete(id);
+    }
+  }
+  for (const w of widgets) {
+    if (!cards.has(w.id)) {
+      const card = makeCard(entries.get(w.id)!);
+      cards.set(w.id, card);
+      board.append(card);
+    }
+  }
+  const isEmpty = widgets.length === 0 && !editing;
+  board.hidden = isEmpty;
+  empty.hidden = !isEmpty;
+  if (isEmpty) drawEmpty();
+  layOut();
+}
+
+// The apps that can be opened, filtered by the search box: every microapp with a page. A microapp that only has a
+// widget is made for Home and lives on the grid, not here.
+function drawApps(): void {
+  const all = [...infos.values()].filter((m) => m.hasPage).sort((a, b) => a.name.localeCompare(b.name));
+  const rows = all.filter((m) => matches(m, search.value)).map((m) => {
+    const row = el("div", "c-item");
+    row.setAttribute("role", "listitem");
+    const lead = el("span", "lead x-appicon");
+    const letter = (Array.from(m.name)[0] ?? "").toUpperCase();
+    if (entries.get(m.id)?.hasIcon) {
+      const img = el("img");
+      img.alt = "";
+      img.src = `/_icons/${encodeURIComponent(m.id)}`;
+      img.addEventListener("error", () => img.replaceWith(letter));
+      lead.append(img);
+    } else {
+      lead.append(letter);
+    }
+    const text = el("div", "body");
+    text.append(el("span", "t", m.name));
+    if (m.description.trim() !== "") text.append(el("span", "d", m.description));
+    row.append(lead, text);
+    row.tabIndex = 0;
+    row.title = `Open ${m.name}`;
+    const open = () => void api.run("open_microapp", { id: m.id });
+    row.addEventListener("click", open);
+    onActivate(row, open);
+    return row;
+  });
+  if (rows.length === 0) {
+    appList.replaceChildren(el("div", "x-applist-none", all.length === 0 ? "No apps are installed yet." : `No app matches "${search.value.trim()}".`));
+  } else {
+    appList.replaceChildren(...rows);
+  }
+}
+
+// An open microapp gets a tab beside Home; Home, or the tab's close button, closes it.
+function showOpenApp(open: { id: string; name: string } | null): void {
+  openApp = open;
+  appTab.hidden = open === null;
+  appTab.querySelector(".t")!.textContent = open?.name ?? "";
+  homeTab.classList.toggle("on", open === null);
+  homeTab.setAttribute("aria-selected", String(open === null));
+}
+
+function setEditing(on: boolean): void {
+  editing = on;
+  root.classList.toggle("is-editing", on);
+  editButton.textContent = on ? "Done" : "Edit";
+  editButton.classList.toggle("primary", on);
+  editButton.classList.toggle("ghost", !on);
+  draw();
+}
+
+// The bar is the window's title bar: as tall as macOS's title bar for this window, its content past the lights,
+// and at 12 px from the edge in full screen, where there are none. Its slide is turned on only once these first
+// values are in, so it does not play when the page opens.
+async function chrome(): Promise<void> {
+  const fullScreen = (full: boolean) => root.classList.toggle("is-full-screen", full);
+  api.onFullScreen(fullScreen);
+  try {
+    const bar = await api.chrome();
+    root.style.setProperty("--lobby-board-bar-height", `${bar.barHeight}px`);
+    root.style.setProperty("--lobby-board-bar-inset", `${bar.inset}px`);
+    fullScreen(bar.fullScreen);
+  } finally {
+    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add("is-ready")));
+  }
 }
 
 async function start(): Promise<void> {
-  const microapps = new Map((await api.microapps()).map((m) => [m.id, m]));
-  api.onBoard((layout) => draw(layout, microapps));
-  const first = await api.run("read_board");
-  if (first.ok) draw(first.value as BoardLayout, microapps);
+  document.querySelector(".settings")!.addEventListener("click", () => api.openSettings());
+  editButton.addEventListener("click", () => setEditing(!editing));
+  search.addEventListener("input", drawApps);
+  const closeApp = () => { if (openApp) void api.run("close_microapp", { id: openApp.id }); };
+  homeTab.addEventListener("click", closeApp);
+  onActivate(homeTab, closeApp);
+  appTabClose.tabIndex = 0;
+  const closeFromTab = (event: Event) => {
+    event.stopPropagation();
+    closeApp();
+  };
+  appTabClose.addEventListener("click", closeFromTab);
+  onActivate(appTabClose, closeFromTab);
+  appTab.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    api.surfaceMenu();
+  });
+  api.onSurface(showOpenApp);
+  document.addEventListener("click", closeMenu);
+  document.addEventListener("keydown", (event) => {
+    // Esc in the search box clears the search, and nothing else.
+    if (event.key !== "Escape" || event.target instanceof HTMLInputElement) return;
+    if (arranging?.lifted) void dropWidget(true);
+    else if (openMenu) closeMenu();
+    else if (editing) setEditing(false);
+  });
+  new ResizeObserver(() => layOut()).observe(home);
+  // Lobby losing focus mid-drag (another app, a dialog) puts everything back.
+  window.addEventListener("blur", () => { if (arranging) void dropWidget(true); });
+  api.onBoard(async (next) => {
+    if (saving) {
+      arrived = next;
+      return;
+    }
+    // A change from elsewhere (the agent, another command) mid-drag: the drag is put back, then the change drawn.
+    if (arranging) await dropWidget(true);
+    layout = next;
+    draw();
+  });
+
+  const [microapps, listed, first] = await Promise.all([api.microapps(), api.run("list_microapps"), api.run("read_board"), chrome().catch(() => undefined)]);
+  entries = new Map(microapps.map((m) => [m.id, m]));
+  if (listed.ok) infos = new Map((listed.value as MicroappInfo[]).map((m) => [m.id, m]));
+  if (first.ok) layout = first.value as BoardLayout;
+  // A page left open inside Lobby across a reload of this page keeps its tab.
+  const inside = [...infos.values()].find((m) => m.open === "inside");
+  if (inside && !openApp) showOpenApp({ id: inside.id, name: inside.name });
+  draw();
+  drawApps();
 }
 
 void start();

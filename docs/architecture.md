@@ -1,7 +1,7 @@
 # Lobby: software architecture
 
 - **Date:** 2026-11-26, brought into step with the widget board design on 2026-12-01
-- **State of the code:** stage 2 is being built; the empty Electron shell (plan Task 7) is in `apps/lobby`. The relay's sessions in memory (the stage 4 plan, Task 82), its limits and access key (Task 83) and its TLS (Task 109) are in `relay/`; its container follows in Task 84. This document describes what the design and the two plans say will be built. On 2026-12-01 the home screen became a board of widgets ([the widget board design](superpowers/specs/2026-12-01-widget-board-design.md), [its plan](superpowers/plans/2026-12-01-widget-board.md), records 0019 to 0021).
+- **State of the code:** stage 2 is being built; the empty Electron shell (plan Task 7) is in `apps/lobby`. The relay's sessions in memory (the stage 4 plan, Task 82), its limits and access key (Task 83), its TLS (Task 109) and its load test (Task 85) are in `relay/`; its container follows in Task 84. This document describes what the design and the two plans say will be built. On 2026-12-01 the home screen became a board of widgets ([the widget board design](superpowers/specs/2026-12-01-widget-board-design.md), [its plan](superpowers/plans/2026-12-01-widget-board.md), records 0019 to 0021).
 
 This is a map. It shows the parts, where they run, how they talk and who owns what. It decides nothing: every choice here comes from the [design](superpowers/specs/2026-11-25-lobby-design.md), the [plan for stages 1 and 2](superpowers/plans/2026-11-25-lobby-stage-1-2.md) or a [decision record](adr/README.md), cited by number, and those say why. Where something is not settled, this document says so and names what settles it.
 
@@ -354,6 +354,7 @@ Stage 3's files and folders in Lobby's own folder are written through a temp fil
 | Part | Built with | Decided in |
 |---|---|---|
 | The app | Electron and TypeScript, with no runtime package and no framework. macOS only in v1 | 0010, 0020 |
+| The window | The IDE's window type, through one small add-on of Lobby's own, so macOS draws the corners and places the traffic lights. Lobby opens without it | 0028 |
 | Microapps and the toolkit | Ordinary web pages and JavaScript | 0001 |
 | Tools | The WebMCP way of declaring tools, with a call Lobby supplies itself | 0004 |
 | Reaching Claude Code | Starting the installed, unmodified program | 0003 |
