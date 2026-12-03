@@ -3,9 +3,10 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
+import { expect, test, type ElectronApplication } from "@playwright/test";
 import { writeInvitation } from "../../src/main/sessions/invitation";
 import { newSessionKey } from "../../src/main/sessions/seal";
+import { launchLobby } from "./launch-lobby";
 
 // Invitation links (stage 4 Task 108). Every launch names temp folders for the profile, the microapps and the Claude Code
 // settings, so the single-instance lock it takes is keyed on a profile no real Lobby uses. Nothing registers anything
@@ -83,7 +84,7 @@ const pendingInvitation = (id: number) => inView<unknown>(id, "window.lobbySetti
 
 test("a link given on the command line is pending after start", async () => {
   const { text, keyText } = invitation("linked-notes", "Linked notes");
-  app = await electron.launch({ args: [".", text], env });
+  app = await launchLobby({ args: [".", text], env });
   await app.firstWindow();
 
   const id = await ready();
@@ -94,13 +95,14 @@ test("a link given on the command line is pending after start", async () => {
 });
 
 test("a second start with a link hands it to the running Lobby and exits", async () => {
-  app = await electron.launch({ args: ["."], env });
+  app = await launchLobby({ args: ["."], env });
   await app.firstWindow();
   expect(await settingsId()).toBeUndefined();
 
-  // Spawned directly, with the same profile: Playwright's launcher adds debugging ports of its own.
+  // Spawned directly, with the same profile and in quiet mode as launchLobby would: Playwright's launcher adds
+  // debugging ports of its own, and fails on a process that exits at once, which is what this one must do.
   const { text, keyText } = invitation("handed-notes", "Handed notes");
-  const child = spawn(ELECTRON, [LOBBY, text], { env, stdio: ["ignore", "pipe", "ignore"] });
+  const child = spawn(ELECTRON, [LOBBY, text], { env: { ...env, LOBBY_E2E_QUIET: "1" }, stdio: ["ignore", "pipe", "ignore"] });
   second = child;
   let stdout = "";
   child.stdout!.on("data", (chunk: Buffer) => { stdout += chunk.toString("utf8"); });

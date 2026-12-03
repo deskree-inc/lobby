@@ -741,6 +741,11 @@ async function start(): Promise<void> {
       return;
     }
     if (current.window.isMinimized()) current.window.restore();
+    // In the end-to-end tests' quiet mode it is shown without taking focus.
+    if (quiet) {
+      current.window.showInactive();
+      return;
+    }
     current.window.show();
     current.window.focus();
   };
