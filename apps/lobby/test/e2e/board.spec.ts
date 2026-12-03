@@ -341,7 +341,7 @@ test("dragging a widget onto another swaps them, onto an empty cell moves it, an
   await page.mouse.move(c.x + 2, c.y + 2);
   await page.mouse.up();
   await expect(page.locator("html")).not.toHaveClass(/is-arranging/);
-  await expect.poll(() => positions(page)).toEqual({ c: "0,0", a: "1,0", b: "2,0" });
+  expect(await positions(page)).toEqual({ c: "0,0", a: "1,0", b: "2,0" });
   expect(errors).toEqual([]);
 
   ({ page, errors } = await restart());
@@ -399,7 +399,7 @@ test("dragging across widgets of different sizes never reverses a preview while 
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await page.waitForTimeout(SETTLE);
-  await expect.poll(() => positions(page)).toEqual({ a: "0,0", m: "1,0", b: "3,0", l: "0,1", c: "4,0" });
+  expect(await positions(page)).toEqual({ a: "0,0", m: "1,0", b: "3,0", l: "0,1", c: "4,0" });
 
   // A medium widget across smalls, the large one and empty cells.
   await pickUp(page, g, [1, 0]);
@@ -409,7 +409,7 @@ test("dragging across widgets of different sizes never reverses a preview while 
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await page.waitForTimeout(SETTLE);
-  await expect.poll(() => positions(page)).toEqual({ a: "0,0", m: "1,0", b: "3,0", l: "0,1", c: "4,0" });
+  expect(await positions(page)).toEqual({ a: "0,0", m: "1,0", b: "3,0", l: "0,1", c: "4,0" });
   expect(savedOrder()).toEqual(["a", "m", "b", "l", "c"]);
   expect(errors).toEqual([]);
 });
@@ -442,7 +442,8 @@ test("Esc, dropping on the apps list, and the window losing focus each put a dra
 
   await overC();
   await page.keyboard.press("Escape");
-  await expect.poll(() => positions(page)).toEqual(base);
+  await expect(page.locator("html")).not.toHaveClass(/is-arranging/);
+  expect(await positions(page)).toEqual(base);
   await page.mouse.up();
   await putBack();
 
@@ -450,7 +451,7 @@ test("Esc, dropping on the apps list, and the window losing focus each put a dra
   const apps = await page.locator(".x-applist").boundingBox();
   await page.mouse.move(apps!.x + apps!.width / 2, apps!.y + 20, { steps: 8 });
   await page.waitForTimeout(DWELL);
-  await expect.poll(() => positions(page)).toEqual(base);
+  expect(await positions(page)).toEqual(base);
   await page.mouse.up();
   await putBack();
 
@@ -460,7 +461,7 @@ test("Esc, dropping on the apps list, and the window losing focus each put a dra
   await overC();
   await page.evaluate(() => window.dispatchEvent(new FocusEvent("blur")));
   await expect(page.locator("html")).not.toHaveClass(/is-arranging/);
-  await expect.poll(() => positions(page)).toEqual(base);
+  expect(await positions(page)).toEqual(base);
   await page.mouse.up();
   await putBack();
   expect(errors).toEqual([]);
@@ -485,7 +486,7 @@ test("a remove_widget that runs while that widget is being dragged ends the drag
   await hold(page, g, [0, 0]);
   await page.mouse.up();
   await page.waitForTimeout(SETTLE);
-  await expect.poll(() => positions(page)).toEqual({ a: "0,0", c: "1,0" });
+  expect(await positions(page)).toEqual({ a: "0,0", c: "1,0" });
   expect(savedOrder()).toEqual(["a", "c"]);
 
   // And the next drag works as ever.
