@@ -230,4 +230,21 @@ describe("the library's shared sessions", () => {
     ]);
     expect(t.otherWidget.sent).toEqual([]);
   });
+
+  it("a page that never opened hears its session's pushes once it makes any shared call", async () => {
+    // A guest's session is joined from settings, so its page never calls open: its first call starts the pushes.
+    expect(t.sessions.onPage).not.toHaveBeenCalled();
+    expect(await t.call("lobby:shared-current", t.page)).toBeUndefined();
+    await t.call("lobby:shared-current", t.widget);
+    await t.call("lobby:shared-send", t.page, { n: 1 });
+    expect(t.sessions.onPage).toHaveBeenCalledTimes(1);
+    expect(t.sessions.onPage).toHaveBeenCalledWith("probe", expect.any(Function));
+
+    t.pageListeners[0]({ t: "message", from: 0, data: { count: 1 } });
+    t.pageListeners[0]({ t: "ended", reason: "The host removed you from the session." });
+    for (const f of [t.widget, t.page]) {
+      expect(f.sent).toEqual([["lobby:shared-event", { t: "message", data: { count: 1 } }], ["lobby:shared-event", { t: "change" }]]);
+    }
+    expect(t.otherWidget.sent).toEqual([]);
+  });
 });

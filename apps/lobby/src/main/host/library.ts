@@ -218,10 +218,12 @@ export function startLibrary(deps: {
   if (deps.shared) {
     const { sessions, settings, hostPages, background } = deps.shared;
     const shared = deps.shared;
-    // Refused from a host page's frame: host.js has the host calls instead.
+    // Refused from a host page's frame: host.js has the host calls instead. Any other call starts the microapp's pushes,
+    // so a page whose session was joined from settings, and never opened here, hears it too.
     const handleShared = (channel: string, fn: (id: string, frame: WebFrameMain, ...args: unknown[]) => unknown) =>
       handleFrameFor("microapp", channel, check, (caller, frame, ...args) => {
         if (hostPages.sessionOf(frame) !== undefined) throw new Error(NOT_ALLOWED);
+        watch(caller.id);
         return fn(caller.id, frame, ...args);
       });
 
@@ -240,7 +242,7 @@ export function startLibrary(deps: {
         }
       }
     };
-    // One listener for each microapp that ever opened, for as long as Lobby runs.
+    // One listener for each microapp that ever made a shared call, for as long as Lobby runs.
     const watched = new Set<string>();
     const watch = (id: string) => {
       if (watched.has(id)) return;

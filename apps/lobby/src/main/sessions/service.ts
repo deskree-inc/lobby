@@ -362,6 +362,11 @@ export function createSessions(deps: {
     close(s, reason);
   });
 
+  // The shared-sessions switch going off ends the microapp's session, or the open or join still waiting, as leave does.
+  deps.grants.onChange((id, p, on) => {
+    if (p === "shared-sessions" && !on) void sessions.leave(id);
+  });
+
   function changed(s: Live, state: "live" | "reconnecting"): void {
     if (s.over || s.state === state) return;
     s.state = state;
@@ -939,7 +944,7 @@ export function createSessions(deps: {
 
   // ---- the service
 
-  return {
+  const sessions: Sessions = {
     async open(microapp) {
       const problem = problemWith(microapp);
       if (problem !== undefined) return refuse(problem);
@@ -1152,4 +1157,5 @@ export function createSessions(deps: {
       }
     },
   };
+  return sessions;
 }
