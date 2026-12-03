@@ -38,6 +38,8 @@ Each line above marked "decided against" names the alternative: it is what the p
 - **Any web page can open Lobby at the join step.** It can do nothing more.
 - **Stage 4 gains two tasks:** invitation links (108) and the relay's own TLS (109, record 0027).
 
+*Note, 2026-12-02, after the probe of the plan's Task 94 (`docs/experiments/10-peer-connections.md`):* the probe showed that the same gap reaches inward as well as outward. `WebTransport` from a microapp's page to a name it was granted can reach an address on the person's own machine or network, because Lobby's check that refuses local addresses is never asked for it. The product owner was asked about this separately and decided to leave it open, as part of the decision above on a page's own peer connections. It is narrow: something on that address has to speak HTTP/3 with a certificate the page trusts, and Lobby's own local endpoint does not.
+
 ## Revisit when
 
 A session across two networks has run (then 0006 becomes Accepted, or direct connections move to the later list); a microapp is seen acting on a participant's words; or the project runs an address-discovery service of its own, which should then replace the public default.
