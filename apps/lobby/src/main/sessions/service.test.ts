@@ -1138,6 +1138,15 @@ describe("the session service", { timeout: 60_000 }, () => {
     e.switchOff("other");
     expect(e.sessions.of("probe")?.role).toBe("host");
 
+    // A session that went direct: the host's switch also closes its transport's peers, so the guest's side goes too.
+    const direct = await directPair();
+    expect(direct.a.sessions.of("probe")!.path).toBe("direct");
+    direct.a.switchOff("probe");
+    expect(direct.ta.of("close")).toContainEqual(["close", direct.session, undefined]);
+    expect(direct.a.sessions.of("probe")).toBeUndefined();
+    await settle(direct.relay);
+    expect(ofType(direct.b.page, "ended")).toEqual([{ t: "ended", reason: "The host ended the session." }]);
+    expect(direct.b.sessions.of("probe")).toBeUndefined();
   });
 
   it("remove drops that participant and tells host.js", async () => {
