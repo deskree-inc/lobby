@@ -2320,7 +2320,8 @@
         "T84",
         "T101",
         "T102",
-        "T104"
+        "T104",
+        "T110"
       ],
       "doneWhen": [
         "A relay the product owner deployed from `deploy.md` carried one session of the proof game across two networks",
@@ -2385,7 +2386,8 @@
         "T105",
         "T106",
         "T108",
-        "T109"
+        "T109",
+        "T110"
       ],
       "doneWhen": [
         "Every Planned row of this stage names a test that exists and asserts what the row claims",
@@ -2426,6 +2428,24 @@
         "With a certificate and key set, the relay serves only `wss://`, and a client that does not trust the certificate cannot connect",
         "`SIGHUP` swaps the certificate without dropping a session",
         "`tokio-rustls` is the only crate added"
+      ]
+    },
+    {
+      "id": "T110",
+      "task": "110",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Added on 2026-12-02 from the security review of Task 86: Node's own WebSocket buffers a whole message before Lobby can refuse it.",
+      "blockedBy": [
+        "T86"
+      ],
+      "doneWhen": [
+        "A frame announced as larger than the limit ends the link before its bytes are read",
+        "No extension is offered, every sent frame is masked, and a certificate the system does not trust is refused",
+        "Task 86's integration tests pass on the new client against the real relay"
       ]
     },
     {

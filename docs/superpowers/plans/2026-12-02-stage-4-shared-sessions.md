@@ -50,6 +50,7 @@
 | 107 | Security review and the stage check | No | Every other task of this plan |
 | 108 | Invitation links | No | Task 93 |
 | 109 | TLS in the relay | No | Task 83 |
+| 110 | A WebSocket client that bounds what it reads | No | Task 86 |
 
 Tasks 78 to 98, 108 and 109 need no page: they can run now that this plan is reviewed. Tasks 100 to 102 wait for the mockup.
 
@@ -105,11 +106,11 @@ The product owner answered each question of the draft on 2026-12-02. Where an an
 | 106 | The product owner decides who runs it; whoever they name deploys it | Runs an internet-facing service |
 | 107 | A reviewer who did not write the code, then the executor, then the product owner for the last step | No harness file is touched |
 | 108 | Executor | No. No test registers anything with the system; the registration happens only in a packaged app |
-| 109 | Executor | No. Tests make their own certificate in a temp folder |
+| 109 to 110 | Executor | No. Tests make their own certificate in a temp folder and bind loopback only |
 
 ## Tracking
 
-Tasks 78 to 109 are in `scripts/tracking/items.json` under milestone `s4`. The planning item `P4` closed with the review of 2026-12-02. Experiment 5 (`T4`) no longer blocks anything here (decision 15); it stays open for the two-network run.
+Tasks 78 to 110 are in `scripts/tracking/items.json` under milestone `s4`. The planning item `P4` closed with the review of 2026-12-02. Experiment 5 (`T4`) no longer blocks anything here (decision 15); it stays open for the two-network run.
 
 ## Security
 
@@ -131,6 +132,7 @@ Every task that builds or changes a protection lists `docs/security/threat-model
 | 64 (new) | An invitation leaks through a log, an error or a microapp | The key is held only by the session service; no page, `host.js`, log line or error carries it | 81, 88, 90 | `no page and no host.js can read the session's key`, `no error or log line holds the key` |
 | 65 (new) | Lobby's own page for direct connections reads a session | It only ever handles sealed bytes | 96 | `the transport page never receives the key or plain text` |
 | 66 (new) | A web page or another program opens a `lobby:` link to make Lobby join something | A link only fills in the join step; nothing connects, imports or opens until the person presses Join | 108 | `a lobby link joins nothing by itself`, `a link that is not an invitation shows Lobby's own words` |
+| 68 (new) | A relay, which an invitation can name, sends one enormous message to exhaust Lobby's memory | Lobby's own WebSocket client reads each frame's length first and ends the link before buffering one over the limit; it offers no compression | 110 | `a frame announced as larger than the limit ends the link before its bytes are read` |
 | 67 (new) | Someone on the network reads or changes traffic to a relay | The relay serves `wss://` with its own certificate, and Lobby refuses a relay address that is not `wss://` | 109, 81 | `a client that does not trust the certificate cannot connect`, `a ws:// relay is refused` |
 
 Not defended, and written into the threat model by Task 78: other people's words reaching an acting task or a command through a microapp, or its `host.js`, that the person allowed both (decisions 5 and 7); a microapp's own peer connection (decision 11); the company behind the default address-discovery service seeing the address of each person who connects directly (decision 9); a microapp opening a session by itself after the person's first yes (decision 17); anyone holding an invitation can join (no accounts); a removed guest can join again (decision 10); the relay's operator sees addresses, times and sizes; a host's `host.js` and a guest's page see everything the session sends them, so a microapp with an outside address can pass it on; and with direct connections each end sees the other's address.
@@ -895,7 +897,7 @@ Waits for the product owner's answer to decision 1.
 - Modify: `docs/security/threat-model.md`
 
 **Interfaces:**
-- Consumes: the records from Task 78; the wire from Task 79; sealing from Task 80; the invitation from Task 81; the relay from Task 82, Task 83, Task 84 and Task 85; the client from Task 86; the permission from Task 87; the service from Task 88; `host.js` from Task 89; the library from Task 90; the rule from Task 91; the transfer from Task 92; the channels from Task 93; the peer rule from Task 94; the proof on one machine from Task 95; direct connections from Task 96, Task 97 and Task 98, if built; the pages from Task 99, Task 100, Task 101 and Task 102; the guide from Task 103; the game from Task 104; the play from Task 105; the main relay from Task 106; invitation links from Task 108; the relay's TLS from Task 109.
+- Consumes: the records from Task 78; the wire from Task 79; sealing from Task 80; the invitation from Task 81; the relay from Task 82, Task 83, Task 84 and Task 85; the client from Task 86; the permission from Task 87; the service from Task 88; `host.js` from Task 89; the library from Task 90; the rule from Task 91; the transfer from Task 92; the channels from Task 93; the peer rule from Task 94; the proof on one machine from Task 95; direct connections from Task 96, Task 97 and Task 98, if built; the pages from Task 99, Task 100, Task 101 and Task 102; the guide from Task 103; the game from Task 104; the play from Task 105; the main relay from Task 106; invitation links from Task 108; the relay's TLS from Task 109; the bounded WebSocket client from Task 110.
 
 - [ ] **Step 1:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`, and `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test` in `relay/`. Expected: all pass. Run the privacy check. Expected: no output.
 - [ ] **Step 2: Measure the core** as the stage 3 check does, with an empty board and no session, against ADR 0020's limits; then once more with one session open, reported as a number and not held to the limit.
@@ -951,6 +953,25 @@ Decision 13: the relay serves `wss://` itself.
 - [ ] **Step 2:** Run `cargo test`. Expected: FAIL.
 - [ ] **Step 3:** Implement. Run fmt, clippy and the tests. Expected: PASS.
 - [ ] **Step 4:** Commit with message `feat: TLS in the relay`.
+
+### Task 110: A WebSocket client that bounds what it reads
+
+Added on 2026-12-02, from the security review of Task 86. Node's own `WebSocket` holds a whole message in memory before Lobby sees any of it: the review measured one 300 MB message taking about 1 GB. An invitation names the relay a guest connects to, so anyone can point a guest at a relay that does this. No package may be added (ADR 0020), so Lobby reads the frames itself. No Electron.
+
+**Files:**
+- Create: `apps/lobby/src/main/sessions/socket.ts`, `socket.test.ts`
+- Modify: `apps/lobby/src/main/sessions/relay-client.ts` (`nodeSocket` is replaced), `relay-client.integration.test.ts`, `docs/security/threat-model.md` (rows 38 and 68)
+
+**Interfaces:**
+- Consumes: the `Socket` seam and `RelayLimits` from Task 86.
+- Produces: `boundedSocket(url: string, opts: { maxText: number; maxBinary(): number; allowLoopback: boolean }): Socket`, a WebSocket client written on `node:tls` (and `node:net` for `ws://127.0.0.1` in tests only). `nodeSocket` is removed, and nothing in the app uses Node's own `WebSocket` for a relay.
+
+It does the opening handshake itself and checks the server's answer, offers no extension (so no compression), masks every frame it sends, and answers a ping. For each frame it reads the header first. A text frame, or the sum of a fragmented one, over `maxText`, or a binary one over `maxBinary()`, ends the link at once with the client's usual "not in the specification" ending, before the payload is read or kept. A control frame over 125 bytes, a reserved bit, an unknown opcode, a masked frame from the server and a continuation with nothing to continue each end it too. The certificate is checked as Node checks any TLS server's; there is no option to skip it.
+
+- [ ] **Step 1: Write the failing tests**, against a server the test writes on `node:net` that can send any bytes: `a frame announced as larger than the limit ends the link before its bytes are read` (the server announces 1 GB and sends 1 KB; the client is closed and never held more than the header), `a fragmented message is bounded by the sum of its parts`, `the handshake is refused when the server's accept value is wrong`, `no extension is offered and one the server names anyway ends the link`, `every frame the client sends is masked`, `a ping is answered and a pong is ignored`, `a reserved bit, an unknown opcode, a masked server frame and an orphan continuation each end the link`, `text and binary round-trip at exactly the limit`, `a wss server with a certificate the system does not trust is refused`. Then run Task 86's integration tests on `boundedSocket` against the real relay.
+- [ ] **Step 2:** Run `pnpm --filter lobby test socket relay-client`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Run the tests, the unit suite and `typecheck`. Expected: PASS.
+- [ ] **Step 4:** Commit with message `feat: a WebSocket client that bounds what it reads`.
 
 ## What this plan does not cover
 
