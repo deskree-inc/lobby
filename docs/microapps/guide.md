@@ -40,7 +40,7 @@ An import is also refused when a microapp with the same `id` is already installe
 | `uses` | list of objects | no | Other microapps whose tools it calls: `microapp` and `tools` each, below. |
 | `network` | list of strings | no | The outside host names it connects to, below. |
 | `folders` | list of objects | no | At most 5 folders it asks the person to pick: `purpose` and `write` each, below. |
-| `sharedSessions` | `true` | no | Declares the `shared-sessions` permission. Its weight is strong, and it is off until the person switches it on, for every microapp. Lobby says `<name> can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.` The folder must hold a `host.js` at its top, or `check` reports `host-js-missing`. |
+| `sharedSessions` | `true` | no | Declares the `shared-sessions` permission. Its weight is strong, and it is off until the person switches it on, for every microapp. Lobby says `<name> can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.` The folder must hold a `host.js` at its top, or `check` reports `host-js-missing`. With `agent-act` or `commands` as well, Lobby says `<name> can be in a session with other people while it runs tasks that change files, or commands. What those people send it could steer that work.` in its strongest words, and `check` reports `sessions-with-acting`. |
 | `service` | string | no | Lobby says `<name> has a local program, which Lobby cannot run yet.` A `service` refuses the import. Leave it out. |
 
 A manifest needs a `page`, a `widget`, or both.
@@ -363,6 +363,7 @@ From a checkout of the Lobby repository they run as `pnpm --filter lobby cli cre
 | `host-js-missing` | error | The manifest sets `sharedSessions` and the folder has no plain file `host.js` at its top. |
 | `unknown-field` | warning | The manifest has a top-level field Lobby does not read. |
 | `build-files` | warning | The folder holds a `package.json`, `node_modules` or a lock file. |
+| `sessions-with-acting` | warning | The manifest sets `sharedSessions` and asks for `agent-act` or `commands`. |
 | `tool-not-registered` | error | With `--tools`: the manifest lists a tool that neither the page nor the widget registered. |
 | `tool-not-listed` | warning | With `--tools`: the page or the widget registered a tool the manifest does not list. |
 
