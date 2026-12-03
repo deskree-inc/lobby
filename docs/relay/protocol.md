@@ -48,13 +48,13 @@ The relay keeps a bounded queue of frames waiting for each connection, and a ful
   - at most one `pong`;
   - `opened` or `resumed`, the first frame on the host's connection.
 
-  `refused` is always the last frame and closes the connection anyway. So only joins and leaves can fill the 256. Until the relay's participants-per-session count is enforced (Task 83), enough of them against a host that does not read can do it, and a dropped `arrived` or `left` then leaves the host's list of participants wrong. A place whose `left` was dropped is still held until its data has been written. Once that count holds, with a held place counting as taken, at most two such frames per place can wait, with one `pong` and the first frame, so the 256 cannot fill.
-- WebSocket Ping frames are answered by the WebSocket layer, within a write buffer of at most 128 KiB plus one largest message plus 4 KiB per connection. Past that, one answer waits and the rest are not sent. These frames count toward a connection's rate once Task 83 enforces it.
+  `refused` is always the last frame and closes the connection anyway. So only joins and leaves can fill the 256, and the participants-per-session count holds them: a held place counts as taken, so at most two such frames per place can wait, with one `pong` and the first frame, and with the default of 16 places the 256 cannot fill. A relay set to more than 127 places per session can fill it against a host that does not read, and a dropped `arrived` or `left` then leaves the host's list of participants wrong. A place whose `left` was dropped is still held until its data has been written.
+- WebSocket Ping frames are answered by the WebSocket layer, within a write buffer of at most 128 KiB plus one largest message plus 4 KiB per connection. Past that, one answer waits and the rest are not sent. These frames count toward the connection's rate (see [The limits](#the-limits)).
 - A guest closed for a full queue gets no frame, and its place is gone at once, so the host gets `left`. A guest that is away keeps its place for its 30 seconds, whatever other guests send.
 
 ## Messages a client sends
 
-- `{"t":"open","v":1,"session":…,"token":…,"accessKey":…}`: the host opens a session. `session` is the session id, 32 lower-case hex characters chosen by the host's Lobby. `token` is 32 lower-case hex characters the client chose for resume. `accessKey` is a non-empty string, sent only when the relay asks for one, and only on `open`. Answered with `opened`.
+- `{"t":"open","v":1,"session":…,"token":…,"accessKey":…}`: the host opens a session. `session` is the session id, 32 lower-case hex characters chosen by the host's Lobby. `token` is 32 lower-case hex characters the client chose for resume. `accessKey` is a non-empty string, sent only when the relay asks for one, and only on `open`. A relay with no access key ignores any `accessKey`; a relay with one treats an empty one as wrong. Answered with `opened`.
 - `{"t":"join","v":1,"session":…,"token":…}`: a guest joins the session it was invited to, with a token of its own choosing. Answered with `joined`.
 - `{"t":"resume","v":1,"session":…,"token":…}`: a client whose connection was lost takes its place back with the token it chose in its `open` or `join`. Answered with `resumed`.
 - `{"t":"drop","participant":…}`: the host removes a guest. The host only. `participant` is an integer from 0 to 4294967295.
@@ -121,10 +121,10 @@ The client chooses its own resume token, so the relay needs no source of random 
 |---|---|
 | `no-session` | `join` or `resume` names a session the relay does not hold, or `resume` comes with a token that matches no place still kept. |
 | `session-full` | `join` when the session already holds the relay's participants-per-session count, the host included, counting a place held until the host has been sent its `left`; or when the session has handed out every participant number, up to 4294967295. |
-| `address-limit` | `open` when the sender's address already holds its sessions-per-address count of sessions, or the first message on a connection beyond the address's connections-per-address count. |
-| `access-key` | `open` when the relay has an access key and the message's `accessKey` is missing or wrong. Both get the same refusal. `join` and `resume` never need one. |
+| `address-limit` | `open` when the sender's address already holds its sessions-per-address count of sessions; `join` when the sender's address has had 10 joins answered in the last 10 seconds; or the first message on a connection beyond the address's connections-per-address count. |
+| `access-key` | `open` when the relay has an access key and the message's `accessKey` is missing, empty or wrong. Each gets the same refusal. `join` and `resume` never need one. |
 | `too-large` | any frame, text or binary, whose whole length, header included, is over `maxMessageBytes`. |
-| `too-fast` | a connection sends more than `bytesPerSecond` bytes within one second, counting every frame it sends. |
+| `too-fast` | a frame larger than what is left of the connection's rate bucket, which holds `bytesPerSecond` bytes and refills continuously, counting every frame it sends with its WebSocket header. |
 | `version` | `open`, `join` or `resume` with `v` other than the integer `1`. It is checked first, whatever else the message holds or lacks: `"1"` and `1.0` are not `1`. A message with no `v` is not well formed, and is closed without a refusal. |
 | `not-host` | `drop` from a guest. |
 
@@ -155,17 +155,34 @@ Lobby, for its part, closes the connection on any frame from the relay that is n
 
 The limits are settings of the relay. The defaults come from decision record 0027:
 
-| Setting | Default |
-|---|---|
-| `sessionsPerAddress` | 5 |
-| `connectionsPerAddress` | 20 |
-| `participantsPerSession` | 16 |
-| `maxMessageBytes` | 65536 (64 KB) |
-| `bytesPerSecond` | 1048576 (1 MB) |
-| `idleSeconds` | 60 |
-| `accessKey` | none |
+| Setting | Variable | Default |
+|---|---|---|
+| `sessionsPerAddress` | `LOBBY_RELAY_SESSIONS_PER_ADDRESS` | 5 |
+| `connectionsPerAddress` | `LOBBY_RELAY_CONNECTIONS_PER_ADDRESS` | 20 |
+| `participantsPerSession` | `LOBBY_RELAY_PARTICIPANTS_PER_SESSION` | 16 |
+| `maxMessageBytes` | `LOBBY_RELAY_MAX_MESSAGE_BYTES` | 65536 (64 KB) |
+| `bytesPerSecond` | `LOBBY_RELAY_BYTES_PER_SECOND` | 1048576 (1 MB) |
+| `idleSeconds` | `LOBBY_RELAY_IDLE_SECONDS` | 60 |
+| `accessKey` | `LOBBY_RELAY_ACCESS_KEY` | none |
+| | `LOBBY_RELAY_TRUST_FORWARDED` | unset: the header is ignored |
 
-Task 83 adds how they are counted and read.
+The relay reads each variable when it starts; one that is unset takes the default. It stops at start, with one line that names the variable and never its value, when `LOBBY_RELAY_MAX_MESSAGE_BYTES` is not a whole number from 1,024 to 1,048,576; when another number is not a whole number of at least 1, or for the first three is over 4294967295; when `LOBBY_RELAY_ACCESS_KEY` is set but empty; when `LOBBY_RELAY_TRUST_FORWARDED` is set to anything but `1`; or when any of them is not valid Unicode.
+
+### How they are counted
+
+- **The address.** The caps per address count the connection's own network address. An IPv4 address counts as itself, an IPv6 address by its first 64 bits, and an IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) as its IPv4 address. With `LOBBY_RELAY_TRUST_FORWARDED=1`, for a relay behind something that sets `X-Forwarded-For`, the address is the last comma-separated entry of the last such header in the upgrade request, trimmed, when it is an IP address, and the connection's own address otherwise. Unset, the header is ignored.
+- **Sessions per address.** A session counts toward the address of the connection that opened it for as long as it exists, the host's 30 seconds away included. An `open` from an address that already holds that many gets `address-limit`.
+- **Connections per address.** An address's count is its open connections, each from the moment its WebSocket upgrade is done, plus its places that are away, each counted toward the address of the connection that last held it for its 30 seconds. A resumed place counts once, through its new connection. A connection accepted while its address already holds that many gets `address-limit` on its first message, `ping` included, unless an earlier refusal applies. A `resume` that takes back a place away from the same address is let through: its count moves to the new connection, so the address holds no more than before.
+- **A connection with no place** has 10 seconds from its acceptance to be given one by `open`, `join` or `resume`. A `ping` is answered meanwhile but does not extend the time. When it runs out, the connection is closed with no frame.
+- **Joins per address.** One address may have 10 `join`s answered `joined` within any 10 seconds; the next `join` gets `address-limit`. A refused `join` counts nothing. This is not a setting.
+- **Participants per session.** A `join` to a session that already holds that many places gets `session-full`. Every place counts: the host's, those away, and those gone but held until the host has been sent their `left`.
+- **Message size.** A frame, text or binary, longer than `maxMessageBytes` is refused before it is read: the sender gets `refused` `too-large` and is closed.
+- **Rate.** Each connection has a bucket that starts full, holds `bytesPerSecond` bytes, and refills continuously at `bytesPerSecond` a second. Every frame the connection sends takes its whole length, its WebSocket header included (2 bytes, the extended length and the 4-byte mask, so an empty frame still takes 6): text, binary with its five-byte header, and WebSocket Ping and Pong frames. A frame larger than what the bucket holds is not acted on: the connection gets `refused` `too-fast` and is closed.
+- **Silence.** A connection that holds a place and sends no frame for `idleSeconds` is sent `ended` `idle` and closed. Any frame restarts the count, `{"t":"ping"}` included.
+- **The access key** is checked on `open` only, compared in constant time, and never logged or sent. With a key set, an `open` whose `accessKey` is missing, empty or different gets `access-key`, the same frame in each case. With none, any `accessKey` is ignored, an empty one included.
+- **The refusal order.** When several refusals apply to one message, the first of these is sent: `version`, `access-key`, `no-session`, `address-limit`, `session-full`, `too-large`, `too-fast`. A message that is not valid is closed without a word, whatever else applies.
+
+After any of these refusals, or a close for silence, the connection's place is gone at once.
 
 ## The recorded exchanges
 
