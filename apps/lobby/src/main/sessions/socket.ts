@@ -1,8 +1,10 @@
 // Lobby's own WebSocket client (RFC 6455) for a relay, which is not trusted. It reads each frame's header first and ends
 // the link before it reads or keeps a frame over the limit, so a relay cannot make Lobby hold a large message. It offers
 // no extension, so nothing is compressed; masks every frame it sends; and checks the certificate as Node checks any TLS
-// server's. A relay name is looked up once, every address it gives must be global unicast, and the connection goes to
-// one of those addresses, so a second lookup cannot send it elsewhere. ws:// is only for 127.0.0.1, and only in tests.
+// server's. What waits to be written is bounded too: one pong at most, and MAX_QUEUED_BYTES in all. A relay name is
+// looked up once, every address it gives (or the address written) must be global unicast, and the connection goes to
+// one of those addresses, so a second lookup cannot send it elsewhere. 127.0.0.1, and ws://, only with allowLoopback,
+// which only tests pass.
 // It never throws: every outcome is one close, with "not-accepted" when the relay broke the rules.
 import { createHash, randomBytes } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
@@ -25,6 +27,14 @@ const KNOWN_OPS = new Set<number>(Object.values(OP));
 const TOO_BIG = 1009;
 const PROTOCOL = 1002;
 const NORMAL = 1000;
+const MAX_FRAME_HEAD = 14;                                // 2 bytes, an 8-byte length and the mask
+// What may wait unwritten in the stream. Lobby sends a relay at most 1 MiB a second (relay-client.ts caps it there), so
+// a relay that has left two seconds of that unread is not reading: the link ends rather than hold more.
+const MAX_QUEUED_BYTES = 2 * 1_048_576;
+// From the start of the connection to a valid upgrade answer; a relay that has not answered by then is unreachable.
+const HANDSHAKE_MS = 10_000;
+// After Lobby ends its half, the relay has this long to close its own before the stream is destroyed.
+const CLOSE_GRACE_MS = 2_000;
 
 const realNetwork: Network = {
   lookup: async (host) => (await dnsLookup(host, { all: true, verbatim: true })).map((a) => a.address),
@@ -49,10 +59,13 @@ export function boundedSocketWith(url: string, opts: { maxText: number; maxBinar
   let parts: Buffer[] = [];
   let gathered = 0;
   let judged = false;                                     // the frame at the front of the buffer passed its size check
+  let pongWaiting = false;                                // a pong is queued and not yet handed to the system
+  let handshakeTimer: ReturnType<typeof setTimeout> | undefined;
 
   const finish = (reason?: "not-accepted") => {
     if (state === "done") return;
     state = "done";
+    clearTimeout(handshakeTimer);
     buf = Buffer.alloc(0);
     parts = [];
     if (reason === undefined) events.close();
@@ -60,15 +73,17 @@ export function boundedSocketWith(url: string, opts: { maxText: number; maxBinar
   };
   const later = (reason?: "not-accepted") => setImmediate(() => finish(reason));
 
-  const write = (bytes: Buffer) => {
+  const write = (bytes: Buffer, written?: () => void) => {
     try {
-      stream?.write(bytes);
+      stream?.write(bytes, written);
     } catch {
       // the stream is going away; its close reports it
     }
   };
-  // Every frame the client sends is one masked frame with FIN set.
-  const sendFrame = (op: number, payload: Buffer) => {
+  // Whether a frame of this payload still keeps what waits to be written within MAX_QUEUED_BYTES.
+  const fits = (len: number) => (stream?.writableLength ?? 0) + MAX_FRAME_HEAD + len <= MAX_QUEUED_BYTES;
+  // Every frame the client sends is one masked frame with FIN set. The caller checks fits() first.
+  const sendFrame = (op: number, payload: Buffer, written?: () => void) => {
     const mask = randomBytes(4);
     const len = payload.length;
     const head = len < 126 ? Buffer.from([0x80 | op, 0x80 | len])
@@ -77,7 +92,7 @@ export function boundedSocketWith(url: string, opts: { maxText: number; maxBinar
     if (len >= 65_536) head.writeBigUInt64BE(BigInt(len), 2);
     const body = Buffer.alloc(len);
     for (let i = 0; i < len; i++) body[i] = payload[i] ^ mask[i & 3];
-    write(Buffer.concat([head, mask, body]));
+    write(Buffer.concat([head, mask, body]), written);
   };
   const status = (code: number) => {
     const b = Buffer.alloc(2);
@@ -85,12 +100,22 @@ export function boundedSocketWith(url: string, opts: { maxText: number; maxBinar
     return b;
   };
 
-  // A violation: a close frame best effort (none during the handshake), then the stream is destroyed at once.
+  // A violation: a close frame best effort (none during the handshake, or past the write cap), then the stream is
+  // destroyed at once.
   const violate = (code: number) => {
     if (state === "done") return;
-    if (handshaken) sendFrame(OP.close, status(code));
+    if (handshaken && fits(2)) sendFrame(OP.close, status(code));
     stream?.destroy();
     finish("not-accepted");
+  };
+  // Lobby's half is ended; a relay that never closes its own is cut off after CLOSE_GRACE_MS.
+  const endStream = () => {
+    const s = stream;
+    if (!s) return;
+    s.end();
+    const t = setTimeout(() => s.destroy(), CLOSE_GRACE_MS);
+    t.unref?.();
+    s.once("close", () => clearTimeout(t));
   };
 
   const readAnswer = (): boolean => {
@@ -122,6 +147,7 @@ export function boundedSocketWith(url: string, opts: { maxText: number; maxBinar
       return false;
     }
     handshaken = true;
+    clearTimeout(handshakeTimer);
     state = "open";
     events.open();
     return state === "open";
@@ -173,10 +199,18 @@ export function boundedSocketWith(url: string, opts: { maxText: number; maxBinar
       buf = buf.subarray(at + len);
       judged = false;
 
-      if (op === OP.ping) sendFrame(OP.pong, payload);
-      else if (op === OP.close) {
-        sendFrame(OP.close, payload.subarray(0, 2));
-        stream?.end();
+      if (op === OP.ping) {
+        // At most one pong waits to be written: a ping that arrives while one does is ignored, as RFC 6455 allows, so a
+        // relay that pings and never reads cannot grow the queue.
+        if (pongWaiting) continue;
+        if (!fits(len)) return violate(TOO_BIG);
+        pongWaiting = true;
+        sendFrame(OP.pong, payload, () => {
+          pongWaiting = false;
+        });
+      } else if (op === OP.close) {
+        if (fits(2)) sendFrame(OP.close, payload.subarray(0, 2));
+        endStream();
         return finish();
       } else if (op === OP.continuation) {
         if (len > 0) parts.push(payload);
@@ -209,6 +243,11 @@ export function boundedSocketWith(url: string, opts: { maxText: number; maxBinar
 
   const start = (s: NetSocket, connected: string, hostHeader: string, target: string) => {
     stream = s;
+    handshakeTimer = setTimeout(() => {
+      s.destroy();
+      finish();
+    }, HANDSHAKE_MS);
+    handshakeTimer.unref?.();
     s.on(connected, () => {
       if (state === "done") return;
       write(Buffer.from([
@@ -252,8 +291,11 @@ export function boundedSocketWith(url: string, opts: { maxText: number; maxBinar
         later();
       }
     };
-    if (isIP(host) !== 0) connectTo(host, undefined);
-    else {
+    // An address is judged as a looked-up one is; 127.0.0.1 is let through only with allowLoopback, for the tests.
+    if (isIP(host) !== 0) {
+      if (isGlobalUnicast(host) || (opts.allowLoopback && host === "127.0.0.1")) connectTo(host, undefined);
+      else later("not-accepted");
+    } else {
       // Looked up once; every address must be global unicast, and the connection goes to one that was checked. A lookup
       // that fails or gives nothing is a plain close, like any relay that cannot be reached, so the link retries.
       let lookedUp: Promise<string[]>;
@@ -278,14 +320,15 @@ export function boundedSocketWith(url: string, opts: { maxText: number; maxBinar
   return {
     send(data) {
       if (state !== "open") return;
-      if (typeof data === "string") sendFrame(OP.text, Buffer.from(data, "utf8"));
-      else sendFrame(OP.binary, Buffer.from(data.buffer, data.byteOffset, data.byteLength));
+      const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+      if (!fits(bytes.length)) return violate(TOO_BIG);
+      sendFrame(typeof data === "string" ? OP.text : OP.binary, bytes);
     },
     close() {
       if (state === "done") return;
       if (state === "open") {
-        sendFrame(OP.close, status(NORMAL));
-        stream?.end();
+        if (fits(2)) sendFrame(OP.close, status(NORMAL));
+        endStream();
       } else stream?.destroy();
       finish();
     },

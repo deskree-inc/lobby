@@ -7,7 +7,7 @@ import { connect as netConnect, createServer, type Server, type Socket as NetSoc
 import os from "node:os";
 import path from "node:path";
 import { createServer as createTlsServer } from "node:tls";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LOBBY_MAX_MESSAGE_BYTES, MAX_TEXT_BYTES, openOnRelay, type RelayLink, type Socket } from "./relay-client";
 import { boundedSocket, boundedSocketWith } from "./socket";
 
@@ -33,6 +33,7 @@ class Peer {
   received = Buffer.alloc(0);
   closed = false;
   constructor(readonly socket: NetSocket) {
+    accepted.push(socket);
     socket.on("data", (chunk: Buffer) => {
       this.received = Buffer.concat([this.received, chunk]);
     });
@@ -119,14 +120,17 @@ function frame(op: number, payload: Buffer | string, o: { fin?: boolean; rsv?: n
 
 const servers: Server[] = [];
 const temps: string[] = [];
+const accepted: NetSocket[] = [];
 afterEach(async () => {
+  // A paused or half-open connection would keep its server from closing.
+  for (const s of accepted.splice(0)) s.destroy();
   for (const s of servers.splice(0)) await new Promise<void>((r) => s.close(() => r()));
   for (const dir of temps.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-async function serve() {
+async function serve(o: { allowHalfOpen?: boolean } = {}) {
   const peers: Peer[] = [];
-  const server = createServer((s) => peers.push(new Peer(s)));
+  const server = createServer({ allowHalfOpen: o.allowHalfOpen ?? false }, (s) => peers.push(new Peer(s)));
   servers.push(server);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address() as { port: number };
@@ -338,7 +342,8 @@ describe("boundedSocket", () => {
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     const { port } = server.address() as { port: number };
 
-    const seen = record(boundedSocket(`wss://127.0.0.1:${port}/`, opts({ allowLoopback: false })));
+    // allowLoopback lets 127.0.0.1 past the address check; the certificate is still checked.
+    const seen = record(boundedSocket(`wss://127.0.0.1:${port}/`, opts()));
     await until(() => seen.closes[0]);
     await pause(50);
     expect(seen.opens).toBe(0);
@@ -561,5 +566,134 @@ describe("boundedSocket and the names it looks up", () => {
     expect(peer.header("Host", request)).toBe("relay.example.com:8443");
     expect(seen.opens).toBe(1);
     client.close();
+  });
+});
+
+// Opens through the seam, so the test holds the client's own stream: the name "resolves" to a public address, and the
+// stand-in TLS connect reaches the plain test server.
+async function openedThrough(srv: Awaited<ReturnType<typeof serve>>) {
+  let stream: NetSocket | undefined;
+  const client = boundedSocketWith(`wss://relay.example.com:${srv.port}/`, opts({ allowLoopback: false }), {
+    lookup: async () => ["8.8.8.8"],
+    tlsConnect: () => {
+      const s = netConnect(srv.port, "127.0.0.1");
+      s.once("connect", () => s.emit("secureConnect"));
+      stream = s;
+      return s;
+    },
+  });
+  const seen = record(client);
+  const peer = await srv.next();
+  await peer.answer();
+  await until(() => (seen.opens > 0 ? true : undefined));
+  expect(seen.opens).toBe(1);
+  return { client, seen, peer, stream: stream! };
+}
+
+describe("what boundedSocket writes, and how long it waits", () => {
+  it("a relay that sends pings and never reads cannot grow what Lobby queues", async () => {
+    const srv = await serve();
+    const { client, seen, peer, stream } = await openedThrough(srv);
+    peer.socket.pause();
+    let most = 0;
+    stream.on("data", () => {
+      most = Math.max(most, stream.writableLength);
+    });
+    // About 25 MB of 125-byte pings, far more than the system's buffers take, and none of the pongs is read.
+    const batch = Buffer.concat(Array.from({ length: 1_000 }, () => frame(9, Buffer.alloc(125, 1))));
+    for (let i = 0; i < 200; i++) await new Promise<void>((r) => peer.socket.write(batch, () => r()));
+    await pause(50);
+    // Every ping was read, yet what waited to be written never passed one pong, and the link stays open.
+    expect(stream.bytesRead).toBeGreaterThan(200 * batch.length);
+    expect(most).toBeLessThanOrEqual(2 + 4 + 125);
+    expect(seen.closes).toEqual([]);
+    client.close();
+  }, 20_000);
+
+  it("send past the write cap closes the socket and never throws", async () => {
+    const srv = await serve();
+    const { client, seen, peer, stream } = await openedThrough(srv);
+    peer.socket.pause();
+    const big = new Uint8Array(65_536);
+    let most = 0;
+    for (let i = 0; i < 2_000 && seen.closes.length === 0; i++) {
+      expect(() => client.send(big)).not.toThrow();
+      most = Math.max(most, stream.writableLength);
+    }
+    expect(seen.closes).toEqual([["not-accepted"]]);
+    expect(most).toBeLessThanOrEqual(2 * 1_048_576);
+    expect(stream.destroyed).toBe(true);
+    expect(() => client.send(big)).not.toThrow();
+    expect(seen.closes).toEqual([["not-accepted"]]);
+  });
+
+  it("a relay that never closes its half is cut off after the grace time", async () => {
+    const srv = await serve({ allowHalfOpen: true });
+    const { client, seen, stream } = await openedThrough(srv);
+    client.close();
+    expect(seen.closes).toEqual([[]]);
+    await pause(500);
+    expect(stream.destroyed).toBe(false);
+    await until(() => (stream.destroyed ? true : undefined), 3_000);
+    expect(stream.destroyed).toBe(true);
+  });
+
+  it("a relay that does not answer the upgrade within 10 seconds is a plain close", async () => {
+    const srv = await serve();
+    const tick = () => new Promise((r) => setImmediate(r));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const seen = record(boundedSocket(srv.url, opts()));
+      while (srv.peers.length === 0) await tick();
+      const peer = srv.peers[0];
+      while (peer.received.indexOf("\r\n\r\n") < 0) await tick();
+      vi.advanceTimersByTime(9_999);
+      await tick();
+      expect(seen.closes).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(seen.closes).toEqual([[]]);
+      while (!peer.closed) await tick();
+      expect(seen.opens).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a wss address that is not global unicast is refused before anything connects", async () => {
+    const cases: [string, boolean][] = [
+      ["wss://10.0.0.1/", false],
+      ["wss://[::ffff:a00:1]/", false],
+      ["wss://[fd00::1]:8443/", false],
+      ["wss://127.0.0.1/", false],
+      ["wss://169.254.169.254/", true],
+    ];
+    for (const [url, allowLoopback] of cases) {
+      const connects: unknown[] = [];
+      const seen = record(boundedSocketWith(url, opts({ allowLoopback }), {
+        lookup: async () => ["8.8.8.8"],
+        tlsConnect: (o) => (connects.push(o), netConnect(1, "127.0.0.1")),
+      }));
+      expect(seen.closes, url).toEqual([]);
+      await until(() => seen.closes[0]);
+      expect(seen.closes, url).toEqual([["not-accepted"]]);
+      expect(connects, url).toEqual([]);
+    }
+
+    // A global address, and 127.0.0.1 with allowLoopback, are connected to as written, with no server name.
+    for (const [url, allowLoopback, host] of [["wss://8.8.8.8/", false, "8.8.8.8"], ["wss://127.0.0.1:9/", true, "127.0.0.1"]] as const) {
+      const connects: unknown[] = [];
+      const client = boundedSocketWith(url, opts({ allowLoopback }), {
+        lookup: async () => [],
+        tlsConnect: (o) => {
+          connects.push(o);
+          const s = netConnect(1, "127.0.0.1");
+          s.on("error", () => {});
+          return s;
+        },
+      });
+      record(client);
+      expect(connects).toEqual([{ host, port: url.includes(":9/") ? 9 : 443 }]);
+      client.close();
+    }
   });
 });
