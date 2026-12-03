@@ -44,7 +44,7 @@ async function launch(extra: Record<string, string> = {}): Promise<Page> {
   if (extra.LOBBY_E2E_INSTALL === undefined) delete env.LOBBY_E2E_INSTALL;
   app = await electron.launch({ args: ["."], env: env as Record<string, string> });
   const page = await app.firstWindow();
-  await expect(page.locator(".bar")).toBeVisible();
+  await expect(page.locator(".x-bar")).toBeVisible();
   return page;
 }
 

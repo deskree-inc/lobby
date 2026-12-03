@@ -19,7 +19,7 @@ test.afterEach(() => {
   temps = [];
 });
 
-test("window opens on the board with Lobby's name in its bar", async () => {
+test("window opens on the board with the Home tab in its bar", async () => {
   const app = await electron.launch({
     args: ["."],
     env: {
@@ -31,6 +31,6 @@ test("window opens on the board with Lobby's name in its bar", async () => {
   });
   const page = await app.firstWindow();
   expect(page.url()).toBe("lobby-app://board/");
-  await expect(page.getByRole("banner")).toHaveText("Lobby");
+  await expect(page.getByRole("banner").getByRole("tab", { name: "Home", selected: true })).toBeVisible();
   await app.close();
 });
