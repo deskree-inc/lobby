@@ -699,6 +699,9 @@ test("every control is reachable and operable from the keyboard", async () => {
   install("keeps-state");
   saveBoard([{ id: "a", size: "small" }, { id: "b", size: "small" }]);
   const { page, errors } = await launch();
+  // Each widget's frame runs in a process of its own, and focus passes through a frame for a moment while it loads.
+  // So wait until both frames have shown their pages: the order read below must not depend on how fast they load.
+  for (const id of ["a", "b"]) await expect(widgetFrame(page, id).getByText(id, { exact: true })).toBeVisible();
 
   // What Tab reaches on the board page, starting from the Home tab, by name: its label, else its title, else its text.
   const tabOrder = async (count: number) => {
