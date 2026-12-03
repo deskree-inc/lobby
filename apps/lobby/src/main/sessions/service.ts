@@ -102,6 +102,7 @@ interface Pair {
   resendTimer?: Timer;
   sent: number[];                                                // when each frame to the other end went, in the window
   sealing: number;                                               // fast frames given a place in the window, still being sealed
+  fastWrites: Promise<void>;                                     // the last fast frame's write, so they go in counter order
   arrivals: number[];                                            // the host only: when each frame from this guest came
   accepted: number;                                              // the last reliable counter accepted, -1 for none
   unacked: number;
@@ -319,7 +320,7 @@ export function createSessions(deps: {
     const fresh = new Uint8Array(randomBytes(FRESH_BYTES));
     const stream = (kind: Kind) => ({ session: s.id, kind, from: remote, to: s.you, fresh });
     const p: Pair = { remote, openers: { reliable: opener(s.key, stream("reliable")), fast: opener(s.key, stream("fast")) }, stage: "hello",
-      next: 0, kept: [], keptBytes: 0, sendFrom: 0, pumping: false, sent: [], sealing: 0, arrivals: [], accepted: -1, unacked: 0, ackDue: false,
+      next: 0, kept: [], keptBytes: 0, sendFrom: 0, pumping: false, sent: [], sealing: 0, fastWrites: Promise.resolve(), arrivals: [], accepted: -1, unacked: 0, ackDue: false,
       gap: false, gone: false };
     s.pairs.set(remote, p);
     write(s, p, "reliable", fresh);
@@ -453,15 +454,16 @@ export function createSessions(deps: {
   }
 
   // A fast frame goes now or not at all. Its place in the window is held while it is sealed, and it is counted from when
-  // it actually goes.
+  // it actually goes. Seals may finish in any order, but frames are written in counter order, since the receiver takes a
+  // lower counter after a higher one as a repeat.
   function sendFast(s: Live, p: Pair, text: string): void {
     if (!p.sealers || s.state !== "live" || !room(p)) return;
     p.sealing++;
     const plain = encoder.encode(text);
-    void p.sealers.fast.then((x) => x.seal(plain)).then((sealed) => {
-      p.sealing--;
-      if (!s.over && !p.gone && s.state === "live") write(s, p, "fast", sealed);
-    }, () => {
+    const sealed = p.sealers.fast.then((x) => x.seal(plain));
+    p.fastWrites = p.fastWrites.then(() => sealed).then((bytes) => {
+      if (!s.over && !p.gone && s.state === "live") write(s, p, "fast", bytes);
+    }, () => undefined).finally(() => {
       p.sealing--;
     });
   }
