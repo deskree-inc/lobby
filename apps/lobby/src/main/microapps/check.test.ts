@@ -189,6 +189,37 @@ describe("check", () => {
     expect(codes(await checkFolder(dir, LIMITS))).toEqual(["host-js-missing"]);
   });
 
+  it("check reports sessions-with-acting as a warning and still passes", async () => {
+    const sentence = (name: string) =>
+      `${name} can be in a session with other people while it runs tasks that change files, or commands. What those people send it could steer that work.`;
+    for (const permissions of [["agent-act"], ["commands"]]) {
+      const dir = await app({ sharedSessions: true, permissions });
+      await writeFile(join(dir, "host.js"), "// host");
+      expect(await checkFolder(dir, LIMITS)).toMatchObject({
+        ok: true, findings: [{ level: "warning", code: "sessions-with-acting", message: sentence("Checked") }],
+      });
+      await rm(dir, { recursive: true });
+    }
+
+    const reading = await app({ sharedSessions: true, permissions: ["agent-read"] });
+    await writeFile(join(reading, "host.js"), "// host");
+    const report = await checkFolder(reading, LIMITS);
+    expect(report.ok).toBe(true);
+    expect(codes(report)).not.toContain("sessions-with-acting");
+    await rm(reading, { recursive: true });
+
+    // A name that could fake another line is not repeated.
+    for (const name of ["Checked\nwarning made-up: a line of its own", "Checked\u202Edekcehc"]) {
+      const dir = await app({ name, sharedSessions: true, permissions: ["agent-act"] });
+      await writeFile(join(dir, "host.js"), "// host");
+      const named = await checkFolder(dir, LIMITS);
+      expect(named.ok).toBe(true);
+      expect(named.findings).toEqual([{ level: "warning", code: "sessions-with-acting", message: sentence("This microapp") }]);
+      expect(named.findings[0]!.message).not.toContain(name);
+      await rm(dir, { recursive: true });
+    }
+  });
+
   it("a host.js in a folder that does not declare shared sessions is ignored", async () => {
     const dir = await app();
     const before = await checkFolder(dir, LIMITS);

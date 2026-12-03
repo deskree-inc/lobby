@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Microapp, PermissionKey, PermissionName } from "./manifest";
-import { gateWords, importHeading, laterWords, wordsFor } from "./words";
+import { gateWords, importHeading, laterWords, mixWords, wordsFor } from "./words";
 
 const MARKUP = `<b>Notes</b> & "more" $&`;
+const MIX = " can be in a session with other people while it runs tasks that change files, or commands. What those people send it could steer that work.";
 
 const app = (patch: Partial<Microapp> = {}): Microapp => ({
   id: "notes", name: "Notes", version: "1.0.0", description: "A fixture.", page: "page.html",
@@ -113,5 +114,18 @@ describe("permission words", () => {
     expect(wordsFor("shared-sessions", ctx({ name: MARKUP })).text).toBe(
       `<b>Notes</b> & "more" $& can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.`,
     );
+  });
+
+  it("a microapp asking for shared sessions with acting tasks or commands gets the combined warning", () => {
+    const sentence = "Notes can be in a session with other people while it runs tasks that change files, or commands. What those people send it could steer that work.";
+    expect(mixWords({ name: "Notes" }, ["agent-act", "shared-sessions"])).toBe(sentence);
+    expect(mixWords({ name: "Notes" }, ["commands", "shared-sessions"])).toBe(sentence);
+    expect(mixWords({ name: "Notes" }, ["agent-read", "agent-act", "commands", "shared-sessions", "domain:example.com"])).toBe(sentence);
+    expect(mixWords({ name: MARKUP }, ["agent-act", "shared-sessions"])).toBe(`<b>Notes</b> & "more" $&${MIX}`);
+  });
+
+  it("shared sessions with agent-read alone gets none", () => {
+    expect(mixWords({ name: "Notes" }, ["shared-sessions", "agent-read"])).toBeUndefined();
+    expect(mixWords({ name: "Notes" }, ["agent-act", "commands"])).toBeUndefined();
   });
 });
