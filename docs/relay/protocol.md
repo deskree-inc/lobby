@@ -9,7 +9,9 @@ Each participant holds one WebSocket connection to the relay address the person 
 - A **control message** is one JSON text frame.
 - A **data message** is one binary frame.
 
-A connection that has not finished the WebSocket upgrade within 10 seconds is dropped.
+Given a certificate, the relay serves `wss://` only: every connection does a TLS handshake before the WebSocket upgrade, and a client that does not speak TLS, or does not trust the certificate, gets no WebSocket. Without one it serves plain `ws://`, for a relay behind something else that ends TLS. Lobby connects only to `wss://` (decision record 0027).
+
+A connection that has not finished the TLS handshake and the WebSocket upgrade, the two together, within 10 seconds of its acceptance is dropped.
 
 ### Control text
 
@@ -167,6 +169,15 @@ The limits are settings of the relay. The defaults come from decision record 002
 | | `LOBBY_RELAY_TRUST_FORWARDED` | unset: the header is ignored |
 
 The relay reads each variable when it starts; one that is unset takes the default. It stops at start, with one line that names the variable and never its value, when `LOBBY_RELAY_MAX_MESSAGE_BYTES` is not a whole number from 1,024 to 1,048,576; when another number is not a whole number of at least 1, or for the first three is over 4294967295; when `LOBBY_RELAY_ACCESS_KEY` is set but empty; when `LOBBY_RELAY_TRUST_FORWARDED` is set to anything but `1`; or when any of them is not valid Unicode.
+
+### The certificate
+
+| Variable | What it names |
+|---|---|
+| `LOBBY_RELAY_CERT` | A PEM file of one or more certificates: the relay's own first, then the chain in order |
+| `LOBBY_RELAY_KEY` | A PEM file whose first private key (PKCS#8, PKCS#1 or SEC1) is the first certificate's key |
+
+With both set the relay serves `wss://` only; with neither, plain `ws://`. It stops at start, with one line that names the variable at fault and never its value or a file's contents, when only one of the two is set, when a file cannot be read, when the certificate file holds no PEM certificate or the key file no PEM private key, or when the two cannot be used together (that line names both). It reads both files again on `SIGHUP`: when both are usable, new connections get the new certificate and open ones go on untouched; otherwise it keeps the certificate in use and says why in one line.
 
 ### How they are counted
 
