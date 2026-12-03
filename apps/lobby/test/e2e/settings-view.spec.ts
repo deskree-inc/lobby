@@ -12,7 +12,9 @@ const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s
 const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "close", "discardImport",
   "forgetAlwaysRun", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus", "importDroppedFolder", "importGit",
   "installLauncher", "launcherStatus", "microapps", "onHarnessStatus", "onMicroappsChange", "openedDays", "removeLauncher",
-  "removeMicroapp", "setCap", "setPermission", "setTaskModel", "stageDraft", "startDraft", "taskModel"];
+  "removeMicroapp", "sessions", "setCap", "setPermission", "setTaskModel", "stageDraft", "startDraft", "taskModel"];
+// window.lobbySettings.sessions's keys (stage 4 Task 93).
+const SESSION_NAMES = ["copyInvitation", "join", "leave", "list", "readInvitation", "remove", "setSettings", "settings"];
 const POLICY = "default-src 'none'; script-src lobby-app://settings; style-src lobby-app://settings; img-src lobby-app://settings; font-src lobby-app://settings; connect-src lobby-app://settings; frame-src 'none'; form-action 'none'; base-uri 'none'";
 
 let temps: string[] = [];
@@ -231,6 +233,7 @@ test("window.lobbySettings is undefined in the board's frame and in a widget's f
   expect(await inView(id, "typeof window.lobbyBoard")).toBe("undefined");
   expect(await inView(id, "typeof window.lobby")).toBe("undefined");
   expect(await inView(id, "Object.keys(window.lobbySettings).sort()")).toEqual(NAMES);
+  expect(await inView(id, "Object.keys(window.lobbySettings.sessions).sort()")).toEqual(SESSION_NAMES);
 });
 
 test("the board's globals and window.lobby hold none of the new calls", async () => {
@@ -239,7 +242,8 @@ test("the board's globals and window.lobby hold none of the new calls", async ()
     "approveImport", "discardImport", "checkForUpdate", "removeMicroapp", "startDraft", "stageDraft", "launcherStatus",
     "installLauncher", "removeLauncher", "onMicroappsChange"];
   // window.lobbyBoard's keys, as host.spec.ts pins them.
-  const boardKeys = ["chrome", "microapps", "onBoard", "onFullScreen", "onSurface", "openSettings", "run", "surfaceMenu", "usage"];
+  const boardKeys = ["chrome", "copyInvitation", "leaveSession", "microapps", "onBoard", "onFullScreen", "onSurface", "openSettings",
+    "removeFromSession", "run", "session", "surfaceMenu", "usage"];
   const page = await launch();
   await firstFeed(page);
   expect(await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort())).toEqual(boardKeys);

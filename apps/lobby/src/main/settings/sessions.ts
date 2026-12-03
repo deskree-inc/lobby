@@ -1,0 +1,164 @@
+// The calls Lobby's own pages use for shared sessions (stage 4 Task 93): the settings view's, each registered for the
+// settings caller alone with the view's own check, and the board's, each for the board caller alone. No answer holds
+// the access key, the session's key, its id, the relay's full address or an invitation: copyInvitation writes the
+// clipboard here, in the main process, and gives the page nothing back. Every argument's type is checked before a
+// service is asked, every invitation is read before it reaches join, and a service that throws reaches the page as
+// Lobby's words. The names in an answer are other people's words, passed on as plain strings.
+import {
+  BOARD_SESSION, BOARD_SESSION_COPY_INVITATION, BOARD_SESSION_LEAVE, BOARD_SESSION_REMOVE, SETTINGS_SESSIONS_COPY_INVITATION,
+  SETTINGS_SESSIONS_JOIN, SETTINGS_SESSIONS_LEAVE, SETTINGS_SESSIONS_LIST, SETTINGS_SESSIONS_READ_INVITATION,
+  SETTINGS_SESSIONS_REMOVE, SETTINGS_SESSIONS_SET_SETTINGS, SETTINGS_SESSIONS_SETTINGS,
+} from "../../shared/ipc";
+import type { InvitationRead, SharedSession, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
+import { handleFor, type Caller, type CallerCheck } from "../host/callers";
+import type { Importer, Staged } from "../microapps/importer";
+import { readInvitation, type Invitation } from "../sessions/invitation";
+import type { Person, Sessions } from "../sessions/service";
+import type { SessionSettings } from "../sessions/settings";
+import type { JoinStep } from "../sessions/transfer";
+
+export type JoinAnswer = { ok: true } | { review: Staged } | { ok: false; reason: string };
+export interface SessionChannelDeps {
+  check: CallerCheck; sessions: Sessions; settings: SessionSettings;
+  prepare(invitation: Invitation): Promise<JoinStep>;
+  digestOf(id: string): Promise<string>;
+  installed(): string[];
+  clipboard: { writeText(text: string): void };
+  allowLoopback: boolean;
+}
+
+// Fixed words: none names an argument, an invitation or an error.
+const NOT_VALID = "That call was not given what it needs.";
+const FAILED = "Lobby could not do that. Try again.";
+const NOT_IN_SESSION = "That microapp is not in a session.";
+const NOT_HOST = "Only the session's host can copy its invitation.";
+const PATCH_KEYS: readonly string[] = ["relay", "accessKey", "relayOnly", "discovery", "name"];
+
+const isString = (value: unknown): value is string => typeof value === "string";
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function valid(ok: boolean): void {
+  if (!ok) throw new Error(NOT_VALID);
+}
+
+// A service, asked: anything it throws becomes Lobby's words.
+async function ask<T>(fn: () => T | Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch {
+    throw new Error(FAILED);
+  }
+}
+
+// Each patch key is one SessionSettings.set takes, with a value of its type.
+function isPatch(patch: unknown): patch is Parameters<SessionSettings["set"]>[0] {
+  return isPlainObject(patch) && Object.entries(patch).every(([key, value]) =>
+    PATCH_KEYS.includes(key) && (key === "relayOnly" ? typeof value === "boolean" : isString(value)));
+}
+
+const personOf = (p: Person) => ({ participant: p.participant, name: p.name });
+
+// The calls both pages share, built once over the same deps.
+function callsOf(deps: Omit<SessionChannelDeps, "check">) {
+  const { sessions, clipboard } = deps;
+  const sessionOf = async (microapp: unknown) => {
+    valid(isString(microapp));
+    return ask(() => sessions.of(microapp as string));
+  };
+  return {
+    async session(microapp: unknown): Promise<SharedSession | undefined> {
+      const now = await sessionOf(microapp);
+      return now === undefined ? undefined : { role: now.role, state: now.state, people: now.people.map(personOf) };
+    },
+    // The invitation goes from the service to the clipboard and nowhere else.
+    async copyInvitation(microapp: unknown): Promise<void> {
+      const now = await sessionOf(microapp);
+      if (now === undefined) throw new Error(NOT_IN_SESSION);
+      const text = await ask(() => sessions.invitation(now.session));
+      if (text === undefined) throw new Error(NOT_HOST);
+      await ask(() => clipboard.writeText(text));
+    },
+    async remove(microapp: unknown, participant: unknown): Promise<void> {
+      valid(Number.isInteger(participant) && (participant as number) >= 0);
+      const now = await sessionOf(microapp);
+      if (now === undefined) throw new Error(NOT_IN_SESSION);
+      await ask(() => sessions.remove(now.session, participant as number));
+    },
+    async leave(microapp: unknown): Promise<void> {
+      valid(isString(microapp));
+      await ask(() => sessions.leave(microapp as string));
+    },
+  };
+}
+
+function registerAll(kind: Caller["kind"], check: CallerCheck, calls: Record<string, (...args: unknown[]) => unknown>): string[] {
+  for (const [channel, fn] of Object.entries(calls)) handleFor(kind, channel, check, (_caller, ...args) => fn(...args));
+  return Object.keys(calls);
+}
+
+export function registerSessionChannels(deps: SessionChannelDeps): string[] {
+  const { check, sessions, settings, prepare, digestOf, installed, allowLoopback } = deps;
+  const shared = callsOf(deps);
+  return registerAll("settings", check, {
+    [SETTINGS_SESSIONS_SETTINGS]: (): Promise<SharedSessionSettings> => ask(() => ({
+      relay: settings.relay(), accessKeySet: settings.accessKey() !== undefined, relayOnly: settings.relayOnly(),
+      discovery: settings.discovery(), name: settings.name(),
+    })),
+    [SETTINGS_SESSIONS_SET_SETTINGS]: async (patch) => {
+      valid(isPatch(patch));
+      const answer = await ask(() => settings.set(patch as Parameters<SessionSettings["set"]>[0]));
+      return answer.ok ? { ok: true } : { ok: false, reason: answer.reason };
+    },
+    // The microapp's id and name, the relay's host and whether the person has it at that version: never the key, the
+    // session's id, the relay's full address or the text.
+    [SETTINGS_SESSIONS_READ_INVITATION]: async (text): Promise<InvitationRead> => {
+      valid(isString(text));
+      const read = readInvitation(text as string, { allowLoopback });
+      if (!read.ok) return { ok: false, reason: read.reason };
+      const { id, name, digest } = read.invitation.microapp;
+      let have = false;
+      if (installed().includes(id)) {
+        try {
+          have = (await digestOf(id)) === digest;
+        } catch {
+          have = false;
+        }
+      }
+      return { ok: true, microapp: { id, name }, relayHost: new URL(read.invitation.relay).host, have };
+    },
+    // The session's id is not given back; a microapp the person lacks goes to the normal review and joins nothing.
+    [SETTINGS_SESSIONS_JOIN]: async (text, name): Promise<JoinAnswer> => {
+      valid(isString(text) && isString(name));
+      const read = readInvitation(text as string, { allowLoopback });
+      if (!read.ok) return { ok: false, reason: read.reason };
+      const step = await ask(() => prepare(read.invitation));
+      if (step.step === "review") return { review: step.staged };
+      if (step.step === "refused") return { ok: false, reason: step.reason };
+      const joined = await ask(() => sessions.join(read.invitation, name as string));
+      return joined.ok ? { ok: true } : { ok: false, reason: joined.reason };
+    },
+    [SETTINGS_SESSIONS_LIST]: (): Promise<SharedSessionEntry[]> => ask(() => installed().flatMap((microapp) => {
+      const now = sessions.of(microapp);
+      return now === undefined ? [] : [{ microapp, role: now.role, state: now.state, people: now.people.map(personOf) }];
+    })),
+    [SETTINGS_SESSIONS_COPY_INVITATION]: shared.copyInvitation,
+    [SETTINGS_SESSIONS_REMOVE]: shared.remove,
+    [SETTINGS_SESSIONS_LEAVE]: shared.leave,
+  });
+}
+
+export function registerBoardSessionChannels(deps: SessionChannelDeps): string[] {
+  const shared = callsOf(deps);
+  return registerAll("board", deps.check, {
+    [BOARD_SESSION]: shared.session,
+    [BOARD_SESSION_COPY_INVITATION]: shared.copyInvitation,
+    [BOARD_SESSION_REMOVE]: shared.remove,
+    [BOARD_SESSION_LEAVE]: shared.leave,
+  });
+}
+
+// A removal ends the microapp's session; registered before every other listener, so it runs first.
+export function endSessionsOnRemove(importer: Pick<Importer, "onRemove">, sessions: Pick<Sessions, "leave">): () => void {
+  return importer.onRemove((id) => sessions.leave(id));
+}
