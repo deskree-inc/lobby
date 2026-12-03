@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use lobby_relay::{Limits, Tuning, serve, serve_with};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 use tokio_tungstenite::tungstenite::error::ProtocolError;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, client_async, connect_async};
@@ -164,6 +164,21 @@ fn from_hex(hex: &str) -> Vec<u8> {
         .step_by(2)
         .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
         .collect()
+}
+
+/// A client with a small receive buffer, for one that stops reading.
+async fn slow_connect(port: u16) -> Ws {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.set_recv_buffer_size(4096).unwrap();
+    let stream = socket
+        .connect(format!("127.0.0.1:{port}").parse().unwrap())
+        .await
+        .unwrap();
+    let url = format!("ws://127.0.0.1:{port}/");
+    client_async(url.as_str(), MaybeTlsStream::Plain(stream))
+        .await
+        .unwrap()
+        .0
 }
 
 /// A host with an open session.
@@ -588,16 +603,7 @@ async fn a_receiver_that_does_not_read_loses_fast_frames_and_is_closed_by_a_reli
     let mut h = host(port, SESSION).await;
 
     // A guest with a small receive buffer that stops reading once it has joined.
-    let socket = TcpSocket::new_v4().unwrap();
-    socket.set_recv_buffer_size(4096).unwrap();
-    let stream = socket
-        .connect(format!("127.0.0.1:{port}").parse().unwrap())
-        .await
-        .unwrap();
-    let url = format!("ws://127.0.0.1:{port}/");
-    let (mut g, _) = client_async(url.as_str(), MaybeTlsStream::Plain(stream))
-        .await
-        .unwrap();
+    let mut g = slow_connect(port).await;
     send_text(&mut g, &join(SESSION, &guest_token(1))).await;
     expect_text(&mut g, &joined(1)).await;
     expect_text(&mut h, &arrived(1)).await;
@@ -611,6 +617,8 @@ async fn a_receiver_that_does_not_read_loses_fast_frames_and_is_closed_by_a_reli
     ping_pong(&mut h).await;
     send_bytes(&mut h, frame(1, 1, &body)).await;
     expect_text(&mut h, &left(1)).await;
+    // The host is not closed for its guest's queue.
+    ping_pong(&mut h).await;
 
     let mut received = 0;
     while let Got::Binary(_) = recv(&mut g).await {
@@ -690,4 +698,146 @@ async fn the_log_holds_only_session_lines_with_no_token_session_id_or_payload() 
     ] {
         assert!(!all.contains(&secret), "the log holds {secret}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// The size cap, the queue rule for the host, the handshake and control text
+
+const MAX: usize = 65536;
+
+#[tokio::test]
+async fn a_message_of_exactly_the_size_limit_is_delivered_and_closes_nobody() {
+    let port = start_default().await;
+    let mut h = host(port, SESSION).await;
+    let mut g = guest(port, SESSION, &mut h, 1).await;
+    let body = vec![0x3c; MAX - 5];
+    send_bytes(&mut g, frame(1, 0, &body)).await;
+    assert_eq!(recv(&mut h).await, Got::Binary(frame(1, 1, &body)));
+    send_bytes(&mut h, frame(1, 1, &body)).await;
+    assert_eq!(recv(&mut g).await, Got::Binary(frame(1, 0, &body)));
+    ping_pong(&mut h).await;
+    ping_pong(&mut g).await;
+}
+
+#[tokio::test]
+async fn a_message_over_the_size_limit_closes_its_sender_and_the_session_goes_on() {
+    let port = start_default().await;
+    let mut h = host(port, SESSION).await;
+    let mut g1 = guest(port, SESSION, &mut h, 1).await;
+    let mut g2 = guest(port, SESSION, &mut h, 2).await;
+    let mut g3 = guest(port, SESSION, &mut h, 3).await;
+
+    // Far over the limit, and one byte over it.
+    for (ws, you, len) in [(&mut g1, 1, 1024 * 1024), (&mut g3, 3, MAX + 1)] {
+        let _ = ws
+            .send(Message::binary(frame(1, 0, &vec![0x0b; len - 5])))
+            .await;
+        expect_closed(ws).await;
+        expect_text(&mut h, &left(you)).await;
+    }
+
+    ping_pong(&mut h).await;
+    send_bytes(&mut h, frame(1, 2, &[1, 2, 3])).await;
+    assert_eq!(recv(&mut g2).await, Got::Binary(frame(1, 0, &[1, 2, 3])));
+    send_bytes(&mut g2, frame(1, 0, &[4, 5, 6])).await;
+    assert_eq!(recv(&mut h).await, Got::Binary(frame(1, 2, &[4, 5, 6])));
+    ping_pong(&mut g2).await;
+}
+
+#[tokio::test]
+async fn a_guest_flooding_a_host_that_does_not_read_is_itself_closed_and_the_session_goes_on() {
+    let port = start_default().await;
+    let mut h = slow_connect(port).await;
+    send_text(&mut h, &open(SESSION, HOST_TOKEN)).await;
+    expect_text(&mut h, &opened()).await;
+    let mut g1 = guest(port, SESSION, &mut h, 1).await;
+    let mut g2 = guest(port, SESSION, &mut h, 2).await;
+
+    // The host stops reading while guest 1 floods it with reliable frames.
+    const SIZE: usize = 60_000;
+    let sent = (32 * 1024 * 1024usize).div_ceil(SIZE);
+    let body = vec![0xf1; SIZE - 5];
+    for _ in 0..sent {
+        if g1.send(Message::binary(frame(1, 0, &body))).await.is_err() {
+            break;
+        }
+    }
+    expect_closed(&mut g1).await;
+
+    // The host reads its backlog, then hears that guest 1 left, and is still open.
+    let mut received = 0;
+    loop {
+        match recv(&mut h).await {
+            Got::Binary(_) => received += 1,
+            Got::Text(t) => {
+                assert_eq!(t, left(1));
+                break;
+            }
+            Got::Closed => panic!("the host was closed"),
+        }
+    }
+    assert!(received < sent, "{received} of {sent} frames arrived");
+    ping_pong(&mut h).await;
+    send_bytes(&mut h, frame(1, 2, &[9])).await;
+    assert_eq!(recv(&mut g2).await, Got::Binary(frame(1, 0, &[9])));
+    send_bytes(&mut g2, frame(1, 0, &[8])).await;
+    assert_eq!(recv(&mut h).await, Got::Binary(frame(1, 2, &[8])));
+}
+
+#[tokio::test]
+async fn a_connection_that_does_not_finish_the_upgrade_within_10_seconds_is_dropped() {
+    let port = start_default().await;
+    let mut raw = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let began = Instant::now();
+    // The one wait over 5 seconds: the relay's handshake time is 10 seconds, and Tuning has no
+    // field for it.
+    let mut buf = [0u8; 16];
+    let read = timeout(Duration::from_secs(13), raw.read(&mut buf))
+        .await
+        .expect("the connection was still open after 13 seconds");
+    assert!(matches!(read, Ok(0)) || read.is_err(), "{read:?}");
+    assert!(
+        began.elapsed() >= Duration::from_secs(9),
+        "dropped too soon"
+    );
+}
+
+#[tokio::test]
+async fn control_text_over_4_kb_closes_the_connection_without_being_parsed() {
+    let port = start_default().await;
+    let mut h = host(port, SESSION).await;
+    let nested = |len: usize| {
+        let depth = (len - r#"{"t":"ping","x":}"#.len()) / 2;
+        let text = format!(
+            r#"{{"t":"ping","x":{}{}}}"#,
+            "[".repeat(depth),
+            "]".repeat(depth)
+        );
+        assert_eq!(text.len(), len);
+        text
+    };
+    for len in [4095, 4097, 60001] {
+        let mut c = connect(port).await;
+        send_text(&mut c, &nested(len)).await;
+        expect_closed(&mut c).await;
+    }
+    // A guest holding a place is closed the same way, and loses it.
+    let mut g = guest(port, SESSION, &mut h, 1).await;
+    send_text(&mut g, &nested(4097)).await;
+    expect_closed(&mut g).await;
+    expect_text(&mut h, &left(1)).await;
+    ping_pong(&mut h).await;
+}
+
+#[tokio::test]
+async fn serve_refuses_a_message_size_larger_than_a_queue_can_hold() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let limits = Limits {
+        max_message_bytes: 4_190_209,
+        ..Limits::default()
+    };
+    let result = timeout(WAIT, serve_with(listener, limits, Tuning::default()))
+        .await
+        .expect("serve kept running");
+    assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
 }

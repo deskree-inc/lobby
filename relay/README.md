@@ -32,6 +32,6 @@ No line carries a session id, a token or any frame's bytes.
 
 ## Not built yet
 
-- The limits and the access key: they are reported in `opened`, `joined` and `resumed` but not enforced, and a silent connection is not closed (Task 83).
+- The rest of the limits and the access key (Task 83). `maxMessageBytes` is already enforced by the socket: a larger message closes its sender's connection with no `too-large` refusal, and its place is gone at once. The rate, the counts per address and per session, the refusals that go with them, and the idle close are not built yet.
 - The container and the guide to deploying it (Task 84).
 - TLS (Task 109). Until then the relay speaks plain WebSocket only.

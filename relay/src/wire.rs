@@ -4,10 +4,12 @@
 use std::fmt;
 
 use serde::Deserialize;
-use serde::de::{Deserializer, MapAccess, Visitor};
-use serde_json::Value;
+use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use crate::Limits;
+
+/// The longest text frame a client may send, in bytes. A longer one is not parsed at all.
+pub(crate) const MAX_CONTROL_TEXT: usize = 4096;
 
 /// A session id: 32 characters of `0-9a-f`.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -26,15 +28,6 @@ impl Token {
         }
         diff == 0
     }
-}
-
-fn hex32(value: &Value) -> Option<[u8; 32]> {
-    let s = value.as_str()?;
-    let bytes: [u8; 32] = s.as_bytes().try_into().ok()?;
-    bytes
-        .iter()
-        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
-        .then_some(bytes)
 }
 
 /// A valid message from a client.
@@ -56,84 +49,178 @@ pub(crate) enum Parsed {
     Invalid,
 }
 
-/// A JSON object's members in the order written, duplicates kept, so that they can be refused.
-struct Members(Vec<(String, Value)>);
+/// One member's value, kept only as far as the specification needs it. An object or array is
+/// skipped without being kept.
+enum Scalar {
+    Str(String),
+    Int(u64),
+    Other,
+}
 
-impl<'de> Deserialize<'de> for Members {
+impl<'de> Deserialize<'de> for Scalar {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct MembersVisitor;
-        impl<'de> Visitor<'de> for MembersVisitor {
-            type Value = Members;
+        struct ScalarVisitor;
+        impl<'de> Visitor<'de> for ScalarVisitor {
+            type Value = Scalar;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a JSON value")
+            }
+            fn visit_str<E>(self, v: &str) -> Result<Scalar, E> {
+                Ok(Scalar::Str(v.to_string()))
+            }
+            fn visit_u64<E>(self, v: u64) -> Result<Scalar, E> {
+                Ok(Scalar::Int(v))
+            }
+            fn visit_i64<E>(self, v: i64) -> Result<Scalar, E> {
+                Ok(u64::try_from(v).map_or(Scalar::Other, Scalar::Int))
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<Scalar, E> {
+                Ok(Scalar::Other)
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<Scalar, E> {
+                Ok(Scalar::Other)
+            }
+            fn visit_unit<E>(self) -> Result<Scalar, E> {
+                Ok(Scalar::Other)
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Scalar, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(Scalar::Other)
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Scalar, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(Scalar::Other)
+            }
+        }
+        deserializer.deserialize_any(ScalarVisitor)
+    }
+}
+
+/// The members of a client message: the specification's keys, each kept the first time it is
+/// written, and whether any key was unknown or written twice.
+#[derive(Default)]
+struct Fields {
+    t: Option<Scalar>,
+    v: Option<Scalar>,
+    session: Option<Scalar>,
+    token: Option<Scalar>,
+    access_key: Option<Scalar>,
+    participant: Option<Scalar>,
+    unknown: bool,
+    repeated: bool,
+}
+
+impl<'de> Deserialize<'de> for Fields {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct FieldsVisitor;
+        impl<'de> Visitor<'de> for FieldsVisitor {
+            type Value = Fields;
             fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
                 f.write_str("a JSON object")
             }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Members, A::Error> {
-                let mut members = Vec::new();
-                while let Some(member) = map.next_entry::<String, Value>()? {
-                    members.push(member);
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Fields, A::Error> {
+                let mut f = Fields::default();
+                while let Some(key) = map.next_key::<String>()? {
+                    let slot = match key.as_str() {
+                        "t" => &mut f.t,
+                        "v" => &mut f.v,
+                        "session" => &mut f.session,
+                        "token" => &mut f.token,
+                        "accessKey" => &mut f.access_key,
+                        "participant" => &mut f.participant,
+                        _ => {
+                            map.next_value::<IgnoredAny>()?;
+                            f.unknown = true;
+                            continue;
+                        }
+                    };
+                    let value = map.next_value::<Scalar>()?;
+                    if slot.is_some() {
+                        f.repeated = true;
+                    } else {
+                        *slot = Some(value);
+                    }
                 }
-                Ok(Members(members))
+                Ok(f)
             }
         }
-        deserializer.deserialize_map(MembersVisitor)
+        deserializer.deserialize_map(FieldsVisitor)
     }
 }
 
-impl Members {
-    /// The first member with this key.
-    fn get(&self, key: &str) -> Option<&Value> {
-        self.0.iter().find(|(k, _)| k == key).map(|(_, v)| v)
-    }
-
+impl Fields {
     /// True when the keys are exactly `required`, plus any of `optional`, each once.
     fn has_exactly(&self, required: &[&str], optional: &[&str]) -> bool {
-        let mut seen: Vec<&str> = Vec::new();
-        for (k, _) in &self.0 {
-            let k = k.as_str();
-            if seen.contains(&k) || !(required.contains(&k) || optional.contains(&k)) {
-                return false;
-            }
-            seen.push(k);
-        }
-        required.iter().all(|k| seen.contains(k))
+        let keys = [
+            ("t", self.t.is_some()),
+            ("v", self.v.is_some()),
+            ("session", self.session.is_some()),
+            ("token", self.token.is_some()),
+            ("accessKey", self.access_key.is_some()),
+            ("participant", self.participant.is_some()),
+        ];
+        !self.unknown
+            && !self.repeated
+            && keys.iter().all(|(k, present)| {
+                if required.contains(k) {
+                    *present
+                } else {
+                    !*present || optional.contains(k)
+                }
+            })
     }
 }
 
-/// Parses one text frame from a client. The `v` check comes first: for `open`, `join` or `resume`,
-/// a `v` that is not the integer 1 is `Version`, whatever else the object holds. Where a key is
-/// written twice, the `t` and `v` of that check are the first ones, and the message is then not valid.
+fn hex32(value: Option<&Scalar>) -> Option<[u8; 32]> {
+    let Some(Scalar::Str(s)) = value else {
+        return None;
+    };
+    let bytes: [u8; 32] = s.as_bytes().try_into().ok()?;
+    bytes
+        .iter()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+        .then_some(bytes)
+}
+
+/// Parses one text frame from a client. A frame longer than [`MAX_CONTROL_TEXT`] bytes is not
+/// parsed. The `v` check comes first: for `open`, `join` or `resume`, a `v` that is not the
+/// integer 1 is `Version`, whatever else the object holds. Where a key is written twice, the `t`
+/// and `v` of that check are the first ones, and the message is then not valid.
 pub(crate) fn parse(text: &str) -> Parsed {
-    let Ok(members) = serde_json::from_str::<Members>(text) else {
+    if text.len() > MAX_CONTROL_TEXT {
+        return Parsed::Invalid;
+    }
+    let Ok(fields) = serde_json::from_str::<Fields>(text) else {
         return Parsed::Invalid;
     };
-    let Some(t) = members.get("t").and_then(Value::as_str) else {
+    let Some(Scalar::Str(t)) = &fields.t else {
         return Parsed::Invalid;
     };
-    if matches!(t, "open" | "join" | "resume")
-        && let Some(v) = members.get("v")
-        && v.as_u64() != Some(1)
+    if matches!(t.as_str(), "open" | "join" | "resume")
+        && let Some(v) = &fields.v
+        && !matches!(v, Scalar::Int(1))
     {
         return Parsed::Version;
     }
-    parse_checked(t, &members).map_or(Parsed::Invalid, Parsed::Message)
+    parse_checked(t, &fields).map_or(Parsed::Invalid, Parsed::Message)
 }
 
-fn parse_checked(t: &str, m: &Members) -> Option<ClientMessage> {
+fn parse_checked(t: &str, m: &Fields) -> Option<ClientMessage> {
     let place = |optional: &[&str]| -> Option<(SessionId, Token)> {
         if !m.has_exactly(&["t", "v", "session", "token"], optional) {
             return None;
         }
-        let session = SessionId(hex32(m.get("session")?)?);
-        let token = Token(hex32(m.get("token")?)?);
+        let session = SessionId(hex32(m.session.as_ref())?);
+        let token = Token(hex32(m.token.as_ref())?);
         Some((session, token))
     };
     match t {
         "open" => {
-            if let Some(key) = m.get("accessKey") {
-                // Accepted and ignored until the relay has an access key (Task 83).
-                if key.as_str().is_none_or(str::is_empty) {
-                    return None;
-                }
+            // Accepted and ignored until the relay has an access key (Task 83).
+            if let Some(key) = &m.access_key
+                && !matches!(key, Scalar::Str(k) if !k.is_empty())
+            {
+                return None;
             }
             let (session, token) = place(&["accessKey"])?;
             Some(ClientMessage::Open { session, token })
@@ -150,7 +237,10 @@ fn parse_checked(t: &str, m: &Members) -> Option<ClientMessage> {
             if !m.has_exactly(&["t", "participant"], &[]) {
                 return None;
             }
-            let participant = u32::try_from(m.get("participant")?.as_u64()?).ok()?;
+            let Some(Scalar::Int(p)) = m.participant else {
+                return None;
+            };
+            let participant = u32::try_from(p).ok()?;
             Some(ClientMessage::Drop { participant })
         }
         "leave" => m.has_exactly(&["t"], &[]).then_some(ClientMessage::Leave),
@@ -449,6 +539,30 @@ mod tests {
         );
         // Only open, join and resume carry a version.
         assert_eq!(kind(r#"{"t":"ping","v":2}"#), "invalid");
+    }
+
+    #[test]
+    fn text_over_4096_bytes_is_not_parsed() {
+        let ping = r#"{"t":"ping"}"#;
+        let pad = |len: usize| format!("{ping}{}", " ".repeat(len - ping.len()));
+        assert_eq!(kind(&pad(MAX_CONTROL_TEXT)), "ping");
+        assert_eq!(kind(&pad(MAX_CONTROL_TEXT + 1)), "invalid");
+    }
+
+    #[test]
+    fn deep_nesting_is_skipped_or_refused_without_a_crash() {
+        for depth in [10, 100, 2000] {
+            let nested = format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+            let text = format!(r#"{{"t":"ping","x":{nested}}}"#);
+            assert_eq!(kind(&text), "invalid", "{depth}");
+        }
+        assert_eq!(kind(r#"{"t":"ping","x":{"a":[1,{"b":null}]}}"#), "invalid");
+        assert_eq!(
+            kind(&format!(
+                r#"{{"t":"join","v":{{"a":[1]}},"session":"{S}","token":"{K}"}}"#
+            )),
+            "version"
+        );
     }
 
     #[test]

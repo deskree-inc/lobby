@@ -9,6 +9,8 @@ Each participant holds one WebSocket connection to the relay address the person 
 - A **control message** is one JSON text frame.
 - A **data message** is one binary frame.
 
+A connection that has not finished the WebSocket upgrade within 10 seconds is dropped.
+
 ### Control text
 
 A control message is written in one canonical form, so the same message is always the same text:
@@ -36,7 +38,17 @@ The relay reads the first five bytes and never looks past them. The sealed bytes
 
 ### A receiver that does not read
 
-The relay holds at most 256 frames or 4 MB (4,194,304 bytes, counting each whole frame, header included) waiting for one connection, whichever comes first. Past that, a `fast` frame for that connection is dropped and the connection is kept. A `reliable` frame or any control message for it closes that connection with no frame and frees its place at once: for a guest the host gets `left`, and for the host every guest gets `ended` `host-left`.
+The relay holds at most 256 frames or 4 MB (4,194,304 bytes, counting each whole frame, header included) waiting for one connection, whichever comes first. Data frames may fill only 224 frames or 4,190,208 bytes of that. The rest is kept for control messages, so a host whose queue is full of data can still be told `left`.
+
+When a data frame does not fit the receiver's queue:
+
+- a `fast` frame is dropped, and every connection is kept;
+- a `reliable` frame from a guest for the host closes that guest, the sender. A guest never causes the host to be closed;
+- a `reliable` frame from the host for a guest closes that guest, the receiver.
+
+A control message that does not fit even in the room kept for control closes the connection it was for, host or guest: that connection has stopped reading altogether. This is the only way a full queue closes the host.
+
+A connection closed for a full queue gets no frame, and its place is gone at once: for a guest the host gets `left`, and for the host every guest gets `ended` `host-left`.
 
 ## Messages a client sends
 
@@ -128,7 +140,8 @@ The relay closes the connection without a word when it receives something that i
 - `join` with a token already held in that session, by a place that is connected or away;
 - a second `open`, `join` or `resume` on a connection that already holds a place;
 - a data frame, `drop` or `leave` before the connection holds a place;
-- a binary frame shorter than 5 bytes or with an unknown kind byte.
+- a binary frame shorter than 5 bytes or with an unknown kind byte;
+- a text frame longer than 4,096 bytes, which the relay does not parse.
 
 A valid client message is a JSON object with exactly the keys this document lists for its `t`, each once, with the right types: strings, `session` and `token` of 32 lower-case hex characters, and integers. Key order and whitespace are not checked. A duplicate key, an unknown key, `null`, a number that is not an integer, or a wrong type makes it not valid.
 

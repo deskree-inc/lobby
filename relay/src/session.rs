@@ -9,8 +9,9 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::Notify;
-use tokio_tungstenite::accept_async;
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::accept_async_with_config;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
 use crate::wire::{self, ClientMessage, DataKind, Parsed, SessionId, Token};
 use crate::{Limits, SessionEvent, Tuning, log_session, unix_seconds};
@@ -19,6 +20,14 @@ use crate::{Limits, SessionEvent, Tuning, log_session, unix_seconds};
 pub(crate) const QUEUE_FRAMES: usize = 256;
 /// At most this many bytes, counting each whole frame, wait for one connection.
 pub(crate) const QUEUE_BYTES: usize = 4_194_304;
+/// Data frames may fill the queue only up to here. The rest is kept for control messages, so the
+/// relay can always tell a connection that someone left, even while data has filled its queue.
+pub(crate) const DATA_FRAMES: usize = QUEUE_FRAMES - 32;
+/// The bytes data frames may fill. `max_message_bytes` may be no more than this, so one allowed
+/// message always fits an empty queue.
+pub(crate) const DATA_BYTES: usize = QUEUE_BYTES - 4096;
+/// How long a connection has to finish the WebSocket upgrade.
+const HANDSHAKE_WAIT: Duration = Duration::from_secs(10);
 /// How long a connection the relay closed may take, from the moment it was closed, to be written
 /// its last frames and to answer the close, before it is dropped.
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
@@ -51,7 +60,8 @@ pub(crate) enum Admit {
 }
 
 /// The accounting of one connection's outgoing queue: 256 frames or 4,194,304 bytes, whichever
-/// comes first. It never grows past either.
+/// comes first. It never grows past either. Data frames stop at 224 frames or 4,190,208 bytes,
+/// so that the rest is always free for control messages.
 #[derive(Default)]
 pub(crate) struct QueueBudget {
     frames: usize,
@@ -60,7 +70,11 @@ pub(crate) struct QueueBudget {
 
 impl QueueBudget {
     pub(crate) fn admit(&mut self, len: usize, kind: Kind) -> Admit {
-        if self.frames < QUEUE_FRAMES && self.bytes + len <= QUEUE_BYTES {
+        let (frames, bytes) = match kind {
+            Kind::Control => (QUEUE_FRAMES, QUEUE_BYTES),
+            Kind::Fast | Kind::Reliable => (DATA_FRAMES, DATA_BYTES),
+        };
+        if self.frames < frames && self.bytes + len <= bytes {
             self.frames += 1;
             self.bytes += len;
             Admit::Queued
@@ -421,10 +435,19 @@ impl Relay {
         let seat = conn.seat().clone();
         match (wire::data_header(&frame), seat) {
             (Some((kind, named)), Some(seat)) => {
-                route(&sessions, &seat, kind, named, frame, &mut frees);
+                route(&sessions, conn, &seat, kind, named, frame, &mut frees);
             }
             _ => close(conn, Closing::Silent, &mut frees),
         }
+        free_all(&mut sessions, frees);
+    }
+
+    /// A message over `max_message_bytes`, refused by the socket before it was read: the sender
+    /// is closed at once and loses its place.
+    fn too_large(self: &Arc<Self>, conn: &Arc<Conn>) {
+        let mut sessions = self.lock();
+        let mut frees = Vec::new();
+        close(conn, Closing::Kill, &mut frees);
         free_all(&mut sessions, frees);
     }
 
@@ -514,9 +537,13 @@ fn deliver(conn: &Arc<Conn>, text: String, frees: &mut Vec<Free>) {
 }
 
 /// Sends a data frame on: a guest's to the host with the guest's number, the host's to the guest
-/// it names with `0`. A frame for someone away or not in the session is dropped.
+/// it names with `0`. A frame for someone away or not in the session is dropped. When the
+/// receiver's queue has no room, a fast frame is dropped, and a reliable one closes a guest: the
+/// sender when it is for the host, the receiver when it is from the host. A guest never closes the
+/// host this way.
 fn route(
     sessions: &Sessions,
+    sender: &Arc<Conn>,
     from: &Seat,
     kind: DataKind,
     named: u32,
@@ -544,7 +571,11 @@ fn route(
         .push(Message::binary(frame), len, kind.into())
         == Admit::Full
     {
-        close(&receiver, Closing::Kill, frees);
+        if to == 0 {
+            close(sender, Closing::Silent, frees);
+        } else {
+            close(&receiver, Closing::Kill, frees);
+        }
     }
 }
 
@@ -614,7 +645,12 @@ pub(crate) async fn connection<S>(relay: Arc<Relay>, stream: S)
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let Ok(ws) = accept_async(stream).await else {
+    let max = usize::try_from(relay.limits.max_message_bytes).unwrap_or(usize::MAX);
+    let config = WebSocketConfig::default()
+        .max_message_size(Some(max))
+        .max_frame_size(Some(max));
+    let handshake = accept_async_with_config(stream, Some(config));
+    let Ok(Ok(ws)) = tokio::time::timeout(HANDSHAKE_WAIT, handshake).await else {
         return;
     };
     let conn = Arc::new(Conn {
@@ -629,6 +665,10 @@ where
             match item {
                 Ok(Message::Text(text)) => relay.text(&conn, text.as_str()),
                 Ok(Message::Binary(bytes)) => relay.binary(&conn, bytes.to_vec()),
+                Err(WsError::Capacity(_)) => {
+                    relay.too_large(&conn);
+                    break;
+                }
                 Ok(Message::Close(_)) | Err(_) => break,
                 Ok(_) => {}
             }
@@ -678,37 +718,55 @@ mod tests {
     #[test]
     fn the_frame_count_is_reached_first() {
         let mut b = QueueBudget::default();
-        for _ in 0..QUEUE_FRAMES {
+        for _ in 0..DATA_FRAMES {
             assert_eq!(b.admit(10, Kind::Reliable), Admit::Queued);
         }
         assert_eq!(b.admit(10, Kind::Fast), Admit::Dropped);
         assert_eq!(b.admit(10, Kind::Reliable), Admit::Full);
+        for _ in DATA_FRAMES..QUEUE_FRAMES {
+            assert_eq!(b.admit(10, Kind::Control), Admit::Queued);
+        }
         assert_eq!(b.admit(10, Kind::Control), Admit::Full);
+        assert_eq!((b.frames, b.bytes), (QUEUE_FRAMES, 10 * QUEUE_FRAMES));
         b.release(10);
-        assert_eq!(b.admit(10, Kind::Fast), Admit::Queued);
+        assert_eq!(b.admit(10, Kind::Fast), Admit::Dropped);
+        assert_eq!(b.admit(10, Kind::Control), Admit::Queued);
     }
 
     #[test]
     fn the_byte_count_is_reached_first() {
         let mut b = QueueBudget::default();
-        assert_eq!(b.admit(QUEUE_BYTES - 100, Kind::Fast), Admit::Queued);
-        assert_eq!(b.admit(100, Kind::Fast), Admit::Queued);
-        assert_eq!(b.frames, 2);
-        assert_eq!(b.bytes, QUEUE_BYTES);
+        assert_eq!(b.admit(DATA_BYTES - 100, Kind::Fast), Admit::Queued);
+        assert_eq!(b.admit(100, Kind::Reliable), Admit::Queued);
+        assert_eq!((b.frames, b.bytes), (2, DATA_BYTES));
         assert_eq!(b.admit(1, Kind::Fast), Admit::Dropped);
         assert_eq!(b.admit(1, Kind::Reliable), Admit::Full);
+        assert_eq!(
+            b.admit(QUEUE_BYTES - DATA_BYTES, Kind::Control),
+            Admit::Queued
+        );
+        assert_eq!(b.bytes, QUEUE_BYTES);
+        assert_eq!(b.admit(1, Kind::Control), Admit::Full);
         b.release(100);
-        assert_eq!(b.admit(101, Kind::Reliable), Admit::Full);
-        assert_eq!(b.admit(100, Kind::Reliable), Admit::Queued);
+        assert_eq!(b.admit(100, Kind::Reliable), Admit::Full);
+        assert_eq!(b.admit(100, Kind::Control), Admit::Queued);
     }
 
     #[test]
     fn a_dropped_or_refused_frame_is_not_counted() {
         let mut b = QueueBudget::default();
-        assert_eq!(b.admit(QUEUE_BYTES, Kind::Reliable), Admit::Queued);
+        assert_eq!(b.admit(DATA_BYTES, Kind::Reliable), Admit::Queued);
         assert_eq!(b.admit(5, Kind::Fast), Admit::Dropped);
         assert_eq!(b.admit(5, Kind::Reliable), Admit::Full);
-        assert_eq!((b.frames, b.bytes), (1, QUEUE_BYTES));
+        assert_eq!((b.frames, b.bytes), (1, DATA_BYTES));
+    }
+
+    #[test]
+    fn one_message_of_the_largest_allowed_size_fits_an_empty_queue() {
+        let mut b = QueueBudget::default();
+        let largest = usize::try_from(Limits::default().max_message_bytes).unwrap();
+        assert!(largest <= DATA_BYTES);
+        assert_eq!(b.admit(DATA_BYTES, Kind::Reliable), Admit::Queued);
     }
 
     #[test]
@@ -721,7 +779,7 @@ mod tests {
                 queued += 1;
             }
         }
-        assert_eq!(queued, QUEUE_BYTES / 60_000);
+        assert_eq!(queued, DATA_BYTES / 60_000);
         assert_eq!(outbox.push(frame(), 60_000, Kind::Reliable), Admit::Full);
         assert_eq!(outbox.lock().queue.len(), queued);
     }
