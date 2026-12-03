@@ -143,7 +143,7 @@ function setup(as: "host" | "guest" = "host", accessKey?: string) {
     last().open();
     last().receive(answer);
   };
-  return { clock, sockets, connects, hex, deps, req, seen, place, resume, last };
+  return { clock, sockets, connects, hex, deps, req, seen, listen, place, resume, last };
 }
 
 const sealed = (n: number, tag = 0) => {
@@ -195,6 +195,37 @@ describe("relay client", () => {
     wrong.last().open();
     wrong.last().receive(placeText("opened", 0));
     expect(await pending).toEqual({ ok: false, reason: NOT_ACCEPTED });
+  });
+
+  it("frames read with the answer that placed the link wait for its listener, and leave forgets them", async () => {
+    // The socket hands over every frame of one read in a row, before the promise's taker can call on().
+    const guest = setup("guest");
+    const pending = openOnRelay(guest.deps, guest.req);
+    guest.last().open();
+    guest.last().receive(placeText("joined", 2));
+    guest.last().receive(encodeData(0, "reliable", sealed(16, 1)));
+    guest.last().receive(JSON.stringify({ t: "ended", reason: "host-left" }));
+    const joined = await pending;
+    if (!joined.ok) throw new Error(joined.reason);
+    expect(guest.seen.data).toEqual([]);
+    guest.listen(joined.link);
+    // Not yet: the listener's caller sets up what the frames need in the same turn.
+    expect(guest.seen.data).toEqual([]);
+    await Promise.resolve();
+    expect(guest.seen.data).toEqual([{ from: 0, kind: "reliable", sealed: sealed(16, 1) }]);
+    expect(guest.seen.ended).toEqual(["The host ended the session."]);
+
+    const host = setup("host");
+    const opening = openOnRelay(host.deps, host.req);
+    host.last().open();
+    host.last().receive(placeText("opened", 0));
+    host.last().receive(JSON.stringify({ t: "arrived", participant: 1 }));
+    const opened = await opening;
+    if (!opened.ok) throw new Error(opened.reason);
+    opened.link.leave();
+    host.listen(opened.link);
+    await Promise.resolve();
+    expect(host.seen.arrived).toEqual([]);
   });
 
   it("a refusal resolves with its words and closes the socket", async () => {

@@ -275,7 +275,7 @@ describe("session channels", () => {
   it("join without the address notice gives directWords and contacts no relay", async () => {
     const apps = [{ id: "notes", name: "notes", version: "1.0.0", description: "", permissions: [], dir: "apps/notes" } as Microapp];
     const registry: MicroappRegistry = { list: () => [...apps], get: (id) => apps.find((m) => m.id === id) };
-    const grants = { has: (_id: string, p: string) => p === "shared-sessions" } as unknown as Grants;
+    const grants = { has: (_id: string, p: string) => p === "shared-sessions", onChange: () => () => {} } as unknown as Grants;
     const s = standIns();
     const settings = s.settings as unknown as SessionSettings;
     const scripted = vi.fn<typeof openOnRelay>(async () => ({ ok: false, reason: "The relay could not be reached." }));
@@ -328,7 +328,7 @@ describe("session channels", () => {
   it("quitting leaves no relay link open", async () => {
     const apps = ["notes", "other"].map((id) => ({ id, name: id, version: "1.0.0", description: "", permissions: [], dir: `apps/${id}` }) as Microapp);
     const registry: MicroappRegistry = { list: () => [...apps], get: (id) => apps.find((m) => m.id === id) };
-    const grants = { has: (_id: string, p: string) => p === "shared-sessions" } as unknown as Grants;
+    const grants = { has: (_id: string, p: string) => p === "shared-sessions", onChange: () => () => {} } as unknown as Grants;
     const settings = {
       relay: () => RELAY, accessKey: () => undefined, relayOnly: () => false, discovery: () => undefined, name: () => "Ada",
       set: async () => ({ ok: true }), openAllowed: () => true, allowOpen: async () => ({ ok: true }), forgetOpen: async () => undefined,

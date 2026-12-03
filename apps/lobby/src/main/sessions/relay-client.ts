@@ -94,7 +94,17 @@ export function openOnRelay(
     // The largest frame Lobby sends: never more than a second's bytes, so every frame it accepts fits the rate in time.
     let sendMax = 0;
     const resumes: number[] = [];                       // when each resumed was accepted, within the churn window
-    let events: LinkEvents = { data() {}, arrived() {}, left() {}, state() {}, ended() {} };
+    // Until on() is called, and its caller's own set-up has run, every event waits: the link is handed over through a
+    // promise, so frames read in the same chunk as the answer that placed it come before anyone can listen. leave()
+    // forgets them.
+    const early: ((e: LinkEvents) => void)[] = [];
+    let events: LinkEvents = {
+      data: (from, kind, sealed) => early.push((e) => e.data(from, kind, sealed)),
+      arrived: (p) => early.push((e) => e.arrived(p)),
+      left: (p) => early.push((e) => e.left(p)),
+      state: (s) => early.push((e) => e.state(s)),
+      ended: (reason) => early.push((e) => e.ended(reason)),
+    };
     let attempt = 0;
     const sent: { at: number; bytes: number }[] = [];   // every frame sent in the trailing window
     const controls: string[] = [];                      // ping and drop, ahead of the data
@@ -353,11 +363,15 @@ export function openOnRelay(
         clearAll();
         controls.length = 0;
         waiting.length = 0;
+        early.length = 0;
         if (wasConnected) sock?.send(encodeControl({ t: "leave" }));
         closeSocket();
       },
       on(e) {
-        events = e;
+        queueMicrotask(() => {
+          for (const replay of early.splice(0)) replay(e);
+          events = e;
+        });
       },
     };
 
