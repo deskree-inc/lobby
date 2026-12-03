@@ -18,7 +18,17 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, client_async, connect_a
 const WAIT: Duration = Duration::from_secs(5);
 const SESSION: &str = "5e55101d000000000000000000000b01";
 const HOST_TOKEN: &str = "70ce0000000000000000000000000b00";
-const LIMITS: &str = r#""limits":{"maxMessageBytes":65536,"bytesPerSecond":1048576}"#;
+
+thread_local! {
+    /// The rate the relay this test started tells each Lobby. Each test runs on a thread of its own.
+    static RATE: std::cell::Cell<u64> = const { std::cell::Cell::new(1048576) };
+}
+
+/// The `limits` of `opened`, `joined` and `resumed`, from the relay this test started.
+fn limits() -> String {
+    let rate = RATE.with(|r| r.get());
+    format!(r#""limits":{{"maxMessageBytes":65536,"bytesPerSecond":{rate}}}"#)
+}
 
 type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -31,15 +41,30 @@ enum Got {
 }
 
 async fn start(tuning: Tuning) -> u16 {
+    start_with(Limits::default(), tuning).await
+}
+
+async fn start_with(limits: Limits, tuning: Tuning) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    tokio::spawn(serve_with(listener, Limits::default(), tuning));
+    RATE.with(|r| r.set(limits.bytes_per_second));
+    tokio::spawn(serve_with(listener, limits, tuning));
     port
+}
+
+/// A relay whose rate no test reaches, for a test that sends tens of megabytes at once.
+async fn start_unthrottled() -> u16 {
+    let limits = Limits {
+        bytes_per_second: u64::MAX,
+        ..Limits::default()
+    };
+    start_with(limits, Tuning::default()).await
 }
 
 async fn start_default() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
+    RATE.with(|r| r.set(Limits::default().bytes_per_second));
     tokio::spawn(serve(listener, Limits::default()));
     port
 }
@@ -123,15 +148,15 @@ fn guest_token(n: u32) -> String {
 }
 
 fn opened() -> String {
-    format!(r#"{{"t":"opened","you":0,{LIMITS}}}"#)
+    format!(r#"{{"t":"opened","you":0,{}}}"#, limits())
 }
 
 fn joined(you: u32) -> String {
-    format!(r#"{{"t":"joined","you":{you},{LIMITS}}}"#)
+    format!(r#"{{"t":"joined","you":{you},{}}}"#, limits())
 }
 
 fn resumed(you: u32) -> String {
-    format!(r#"{{"t":"resumed","you":{you},{LIMITS}}}"#)
+    format!(r#"{{"t":"resumed","you":{you},{}}}"#, limits())
 }
 
 fn arrived(p: u32) -> String {
@@ -201,8 +226,8 @@ async fn guest(port: u16, session: &str, h: &mut Ws, you: u32) -> Ws {
 // ---------------------------------------------------------------------------
 // The fixture player
 
-async fn play(file: &str, steps: &[serde_json::Value]) -> Result<(), String> {
-    let port = start(Tuning::default()).await;
+async fn play(file: &str, steps: &[serde_json::Value], limits: Limits) -> Result<(), String> {
+    let port = start_with(limits, Tuning::default()).await;
     let mut conns: HashMap<(String, u64), Ws> = HashMap::new();
     for (i, step) in steps.iter().enumerate() {
         let fail = |m: String| format!("{file} step {i}: {m}");
@@ -281,12 +306,82 @@ async fn every_recorded_exchange_plays_back_exactly() {
             continue;
         }
         let steps = recording["steps"].as_array().unwrap();
-        if let Err(e) = play(&file, steps).await {
+        if let Err(e) = play(&file, steps, Limits::default()).await {
             panic!("{e}");
         }
         played += 1;
     }
     assert!(played >= 12, "only {played} recordings played");
+}
+
+/// The limits a recording's `relay` object names, each by its name in the specification.
+fn limits_named(file: &str, settings: &serde_json::Value) -> Limits {
+    let mut limits = Limits::default();
+    let settings = settings
+        .as_object()
+        .unwrap_or_else(|| panic!("{file}: relay is not an object"));
+    for (name, value) in settings {
+        let number = || {
+            value
+                .as_u64()
+                .unwrap_or_else(|| panic!("{file}: {name} is not a whole number"))
+        };
+        let count = || u32::try_from(number()).unwrap();
+        match name.as_str() {
+            "sessionsPerAddress" => limits.sessions_per_address = count(),
+            "connectionsPerAddress" => limits.connections_per_address = count(),
+            "participantsPerSession" => limits.participants_per_session = count(),
+            "maxMessageBytes" => limits.max_message_bytes = number(),
+            "bytesPerSecond" => limits.bytes_per_second = number(),
+            "idleSeconds" => limits.idle_seconds = number(),
+            "accessKey" => {
+                let key = value.as_str();
+                limits.access_key = Some(
+                    key.unwrap_or_else(|| panic!("{file}: accessKey is not a string"))
+                        .into(),
+                );
+            }
+            _ => panic!("{file}: unknown setting {name}"),
+        }
+    }
+    limits
+}
+
+#[tokio::test]
+async fn every_recorded_exchange_that_needs_a_limit_or_the_access_key_plays_back_exactly() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .collect();
+    files.sort();
+    let mut played = Vec::new();
+    for path in files {
+        let file = format!("fixtures/{}", path.file_name().unwrap().to_string_lossy());
+        let text = std::fs::read_to_string(&path).unwrap();
+        let recording: serde_json::Value =
+            serde_json::from_str(&text).unwrap_or_else(|e| panic!("{file}: not JSON: {e}"));
+        let Some(settings) = recording.get("relay") else {
+            continue;
+        };
+        let limits = limits_named(&file, settings);
+        let steps = recording["steps"].as_array().unwrap();
+        if let Err(e) = play(&file, steps, limits).await {
+            panic!("{e}");
+        }
+        played.push(file);
+    }
+    assert_eq!(
+        played,
+        [
+            "fixtures/refused-access-key.json",
+            "fixtures/refused-address-limit.json",
+            "fixtures/refused-session-full.json",
+            "fixtures/refused-too-fast.json",
+            "fixtures/refused-too-large.json",
+        ]
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -599,7 +694,8 @@ async fn a_resume_replaces_a_connection_that_still_looks_open_and_closes_it_with
 
 #[tokio::test]
 async fn a_receiver_that_does_not_read_loses_fast_frames_and_is_closed_by_a_reliable_one() {
-    let port = start_default().await;
+    // The host sends 32 MB at once, far past the default rate this test is not about.
+    let port = start_unthrottled().await;
     let mut h = host(port, SESSION).await;
 
     // A guest with a small receive buffer that stops reading once it has joined.
@@ -732,6 +828,7 @@ async fn a_message_over_the_size_limit_closes_its_sender_and_the_session_goes_on
         let _ = ws
             .send(Message::binary(frame(1, 0, &vec![0x0b; len - 5])))
             .await;
+        expect_text(ws, &refused("too-large")).await;
         expect_closed(ws).await;
         expect_text(&mut h, &left(you)).await;
     }
@@ -746,7 +843,8 @@ async fn a_message_over_the_size_limit_closes_its_sender_and_the_session_goes_on
 
 #[tokio::test]
 async fn a_guest_flooding_a_host_that_does_not_read_is_itself_closed_and_the_session_goes_on() {
-    let port = start_default().await;
+    // Guest 1 sends 32 MB at once, far past the default rate this test is not about.
+    let port = start_unthrottled().await;
     let mut h = slow_connect(port).await;
     send_text(&mut h, &open(SESSION, HOST_TOKEN)).await;
     expect_text(&mut h, &opened()).await;
@@ -891,7 +989,8 @@ async fn read_backlog(h: &mut Ws, allowed: &[String], mut until: impl FnMut(&Got
 
 #[tokio::test]
 async fn a_second_guests_frame_is_delivered_while_the_flooder_is_closed() {
-    let port = start_default().await;
+    // stalled_host's filler sends 32 MB at once, far past the default rate this test is not about.
+    let port = start_unthrottled().await;
     let (mut h, mut gs) = stalled_host(port, 2).await;
     let mut quiet = gs.pop().unwrap();
     let mut flooder = gs.pop().unwrap();
@@ -924,7 +1023,8 @@ async fn a_second_guests_frame_is_delivered_while_the_flooder_is_closed() {
 
 #[tokio::test]
 async fn many_tiny_frames_reach_a_guests_frame_allowance() {
-    let port = start_default().await;
+    // stalled_host's filler sends 32 MB at once, far past the default rate this test is not about.
+    let port = start_unthrottled().await;
     let (mut h, mut gs) = stalled_host(port, 2).await;
     let mut tiny = gs.pop().unwrap();
     let mut large = gs.pop().unwrap();
@@ -954,7 +1054,8 @@ async fn many_tiny_frames_reach_a_guests_frame_allowance() {
 
 #[tokio::test]
 async fn an_away_guest_keeps_its_place_through_another_guests_flood() {
-    let port = start_default().await;
+    // stalled_host's filler sends 32 MB at once, far past the default rate this test is not about.
+    let port = start_unthrottled().await;
     let (mut h, mut gs) = stalled_host(port, 2).await;
     let mut flooder = gs.pop().unwrap();
     let mut away = gs.pop().unwrap();
@@ -992,7 +1093,8 @@ async fn an_away_guest_keeps_its_place_through_another_guests_flood() {
 
 #[tokio::test]
 async fn a_guest_inside_its_allowance_loses_nothing_while_another_fills_its_own_and_leaves() {
-    let port = start_default().await;
+    // stalled_host's filler sends 32 MB at once, far past the default rate this test is not about.
+    let port = start_unthrottled().await;
     let (mut h, mut gs) = stalled_host(port, 2).await;
     let mut steady = gs.pop().unwrap();
     let mut leaver = gs.pop().unwrap();
@@ -1032,7 +1134,8 @@ async fn a_guest_inside_its_allowance_loses_nothing_while_another_fills_its_own_
 
 #[tokio::test]
 async fn a_client_streaming_websocket_pings_without_reading_gets_a_bounded_answer() {
-    let port = start_default().await;
+    // 40 MB of WebSocket Pings at once, far past the default rate this test is not about.
+    let port = start_unthrottled().await;
     let mut h = host(port, SESSION).await;
 
     // 40 MB of WebSocket Ping frames, each with the largest payload, and nothing read.

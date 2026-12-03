@@ -10,6 +10,33 @@ cargo run --release
 
 It listens for plain WebSocket on `LOBBY_RELAY_LISTEN`, by default `127.0.0.1:8787`, on any path. Give an address with port `0` to have the system pick a port; the start line names the one it got.
 
+### With `wss://`
+
+```bash
+LOBBY_RELAY_CERT=fullchain.pem LOBBY_RELAY_KEY=privkey.pem cargo run --release
+```
+
+With both `LOBBY_RELAY_CERT` and `LOBBY_RELAY_KEY` set it serves `wss://` only, on the same port: every connection does a TLS handshake first, and a plain `ws://` client is refused. With neither set it serves plain WebSocket, for a relay behind something else that ends TLS. Lobby connects only to `wss://`.
+
+Send the relay `SIGHUP` (`kill -HUP <pid>`) after renewing the certificate: it reads both files again, new connections get the new certificate, and open sessions go on untouched. If either file cannot be used, it keeps the certificate it has and says why. Without a certificate, `SIGHUP` stops it as it stops any program.
+
+Its limits are set by these variables. How each is counted is in [the wire's limits](../docs/relay/protocol.md#the-limits).
+
+| Variable | Default | What it does |
+|---|---|---|
+| `LOBBY_RELAY_SESSIONS_PER_ADDRESS` | 5 | Sessions one network address may hold open at once |
+| `LOBBY_RELAY_CONNECTIONS_PER_ADDRESS` | 20 | Connections one address may hold at once, its places that are away included |
+| `LOBBY_RELAY_PARTICIPANTS_PER_SESSION` | 16 | Places in one session, the host's included |
+| `LOBBY_RELAY_MAX_MESSAGE_BYTES` | 65536 | The longest message, from 1024 to 1048576 |
+| `LOBBY_RELAY_BYTES_PER_SECOND` | 1048576 | One connection's rate |
+| `LOBBY_RELAY_IDLE_SECONDS` | 60 | How long a connection with a place may send nothing before it is closed |
+| `LOBBY_RELAY_ACCESS_KEY` | none | When set, a session can be opened only with this key. Joining needs no key. Use a long random key: nothing limits how often an address may guess |
+| `LOBBY_RELAY_TRUST_FORWARDED` | unset | `1` counts each connection toward the last address of its `X-Forwarded-For` header. Set it only for a relay behind something that sets that header; otherwise anyone can claim any address |
+| `LOBBY_RELAY_CERT` | none | A PEM file of the relay's certificate followed by its chain. Set with `LOBBY_RELAY_KEY` for `wss://` only |
+| `LOBBY_RELAY_KEY` | none | A PEM file holding the certificate's private key (PKCS#8, PKCS#1 or SEC1) |
+
+The relay stops at start, with one line saying which variable is wrong, when a value is not one of these: a number that is not a whole number of at least 1, a message size outside 1024 to 1048576, an access key that is set but empty, or `LOBBY_RELAY_TRUST_FORWARDED` set to anything but `1`. It stops the same way when only one of `LOBBY_RELAY_CERT` and `LOBBY_RELAY_KEY` is set, or a file they name cannot be read or used; the line names the variable, never the path.
+
 ## Check it
 
 ```bash
@@ -18,13 +45,14 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-The tests start their own relays on `127.0.0.1`, on ports the system picks, and contact nothing else.
+The tests start their own relays on `127.0.0.1`, on ports the system picks, and contact nothing else. `cargo test` needs `openssl` on `PATH`: the TLS tests make their own certificates with it in a temp folder.
 
 ## What it logs
 
 Everything goes to standard error, and nothing is written to disk:
 
-- `lobby-relay listening on <address>` when it starts, or one line saying why it could not;
+- `lobby-relay listening on <address>` when it starts, `lobby-relay listening on <address> for wss://` when it starts with a certificate, or one line saying why it could not;
+- `lobby-relay: certificate reloaded` after a `SIGHUP` whose files it could use, or `lobby-relay: kept the certificate in use: <reason>` after one whose files it could not;
 - `time=<unix seconds> session opened participants=1` when a session opens;
 - `time=<unix seconds> session ended participants=<n>` when it ends, where `<n>` counts everyone who ever held a place in it, the host included.
 
@@ -32,6 +60,4 @@ No line carries a session id, a token or any frame's bytes.
 
 ## Not built yet
 
-- The rest of the limits and the access key (Task 83). `maxMessageBytes` is already enforced by the socket: a larger message closes its sender's connection with no `too-large` refusal, and its place is gone at once. The rate, the counts per address and per session, the refusals that go with them, and the idle close are not built yet.
 - The container and the guide to deploying it (Task 84).
-- TLS (Task 109). Until then the relay speaks plain WebSocket only.
