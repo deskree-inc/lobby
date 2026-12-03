@@ -188,7 +188,7 @@ The [stage 4 plan](superpowers/plans/2026-12-02-stage-4-shared-sessions.md) buil
 |---|---|---|
 | Relay | A Rust server speaking WebSockets, in one container. It connects people, forwards messages and stores nothing | 0005, 0017 |
 | Session client | Lobby's side: connects outward to a relay, reconnects by itself, encrypts every message | 0005 |
-| Session host | Runs the microapp's `host.js`, which holds the session's state. Where in Lobby it runs is **Open** (experiment 5) | 0005 |
+| Session host | Runs the microapp's `host.js`, which holds the session's state, in a page of the microapp's own that nobody sees, with the microapp's sandbox and switches and nothing more (`src/main/host/host-page.ts`, Task 89; stage 4 decision 5) | 0005 |
 | Invitation | A link carrying the relay's address, the session, the microapp and its version, and the session key | 0005 |
 | Direct connection | A peer-to-peer data connection from each participant to the host, in a star, with the relay as meeting point and fallback | 0006 |
 
@@ -373,7 +373,8 @@ Exact versions are in the plans' headers.
 | Do the "needs you" hooks fire in the desktop app as well as the terminal? | Experiment 3 (Task 2) |
 | How is a microapp's page isolated: its own view, or a sandboxed frame? | Settled on 2026-12-01: a sandboxed frame for a widget and a view for a full page (experiments 2 and 7, record 0019) |
 | Does a session started outside Lobby load Lobby's tools from the person's own harness configuration, in the terminal and in the desktop app, and how should the entry be added? | Experiment 8 (widget board plan Task 21) |
-| Where in Lobby does `host.js` run, and do direct connections open across two networks? | Experiment 5 (Task 4) |
+| Where in Lobby `host.js` runs | Settled on 2026-12-02 by stage 4 decision 5, built in Task 89: a page of the microapp's own that nobody sees |
+| Do direct connections open across two networks? | Experiment 5 (Task 4) |
 | Can a started `claude` program follow a meeting transcript, and at what cost? | Experiment 1 (Task 5) |
 | Which Cursor hook events may Lobby listen to, and does a Cursor task run on the existing login? | Experiment 6 (Task 5b) |
 | Is a task one prompt and one result, or a session with several turns? | The results gate (Task 6, step 2a) |

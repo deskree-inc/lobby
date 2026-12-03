@@ -12,6 +12,7 @@ import { claudeCodeConnector } from "./connectors/claude-code";
 import { createBackgroundPages } from "./host/background";
 import { callerCheck, handleFor } from "./host/callers";
 import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host/frames";
+import { createHostPages, handleHostCalls } from "./host/host-page";
 import { startLibrary } from "./host/library";
 import { installMediaHandlers } from "./host/media";
 import { networkGuard } from "./host/network-guard";
@@ -39,6 +40,7 @@ import { startPermissionEndpoint } from "./permissions/mcp-endpoint";
 import { startSessions } from "./sessions";
 import { createSettingsView, type SettingsHost } from "./settings/view";
 import { createTaskService } from "./tasks/service";
+import { testHost } from "./test-host";
 import { testInstall } from "./test-install";
 import { testNetwork } from "./test-network";
 import { testTools } from "./test-tools";
@@ -63,6 +65,8 @@ const TOOL_RESULT_MAX_BYTES = 100 * 1024;
 const TOOL_CALL_TIMEOUT_MS = 30_000;
 // A closed microapp's page, loaded for a tool call, has 10 s to register a tool (decision 27).
 const TOOL_REGISTER_TIMEOUT_MS = 10_000;
+// A session's host.js has 10 s to load and run (stage 4 Task 89).
+const HOST_LOAD_TIMEOUT_MS = 10_000;
 
 // An imported folder is at most 2,000 files and 50 MB, and a git clone at most 120 s (decision 27).
 const IMPORT_MAX_FILES = 2000;
@@ -447,9 +451,12 @@ async function start(): Promise<void> {
   const identity = createFrameIdentity(registry);
   // The pages loaded unseen for tool calls (decision 12), one set for the app, whatever window is open.
   const background = createBackgroundPages({ registry, preload: join(__dirname, "../preload/lobby.js"), registerTimeoutMs: TOOL_REGISTER_TIMEOUT_MS });
-  // A frame's microapp: a widget's frame, an open full page's main frame or a background page's main frame.
+  // The pages nobody sees that run a session's host.js (stage 4 Task 89). A removal ends each of its microapp's.
+  const hostPages = createHostPages({ registry, preload: join(__dirname, "../preload/lobby.js"), loadTimeoutMs: HOST_LOAD_TIMEOUT_MS });
+  imports.onRemove(async (id) => hostPages.removed(id));
+  // A frame's microapp: a widget's frame, or the main frame of an open full page, a background page or a host page.
   const microappOf = (frame: WebFrameMain | null): string | undefined =>
-    identity.microappOf(frame) ?? host?.microappOf(frame) ?? background.microappOf(frame);
+    identity.microappOf(frame) ?? host?.microappOf(frame) ?? background.microappOf(frame) ?? hostPages.microappOf(frame);
   // A microapp's widget: the board's direct child the widget identity names, by node and token.
   const widgetOf = (id: string): WebFrameMain | undefined => (mainFrame()?.frames ?? []).find((f) => identity.microappOf(f) === id);
   const pageOf = (id: string): WebFrameMain | undefined => pageFrames().find((f) => host?.microappOf(f) === id);
@@ -520,7 +527,7 @@ async function start(): Promise<void> {
   });
   // What each microapp is using, read only when the board asks (Task 30b). Nothing here acts on a number.
   handleFor("board", BOARD_USAGE, check, () =>
-    usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes())));
+    usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes(), hostPages.processes())));
   commands.onBoardChange((next) => {
     const main = mainFrame();
     if (main && isBoard(main)) main.send(BOARD_CHANGED, next);
@@ -529,7 +536,7 @@ async function start(): Promise<void> {
   startLibrary({
     check, grants, sessions,
     identity: { microappOf },
-    widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames()],
+    widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames(), ...hostPages.frames()],
     openSettings: () => settings?.open(),
     state,
     agent,
@@ -545,6 +552,7 @@ async function start(): Promise<void> {
       reply: (from, requestId, outcome) => runner.reply(from, requestId, outcome),
     },
   });
+  handleHostCalls(check, hostPages);
 
   // A microapp's outside addresses: the domains it declared that are switched on now, and nothing else.
   const domainsOf = (id: string) => (registry.get(id)?.network ?? []).filter((host) => grants.has(id, `domain:${host}`));
@@ -575,6 +583,8 @@ async function start(): Promise<void> {
   if (hook) (globalThis as { lobbyE2eInstalled?: typeof hook }).lobbyE2eInstalled = hook;
   const toolsHook = testTools(app.isPackaged, process.env, tools);
   if (toolsHook) (globalThis as { lobbyE2eTools?: typeof toolsHook }).lobbyE2eTools = toolsHook;
+  const hostHook = testHost(app.isPackaged, process.env, hostPages);
+  if (hostHook) (globalThis as { lobbyE2eHost?: typeof hostHook }).lobbyE2eHost = hostHook;
 
   app.on("activate", () => {
     // On macOS the app stays open with no window of Lobby's own; clicking the dock icon opens one again.
