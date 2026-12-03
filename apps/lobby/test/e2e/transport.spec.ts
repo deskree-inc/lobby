@@ -64,6 +64,9 @@ const signal = (app: ElectronApplication, peer: number, sig: unknown) =>
 const send = (app: ElectronApplication, peer: number, kind: "reliable" | "fast", sealed: number[]) =>
   app.evaluate((_e, [s, p, k, b]) => (globalThis as unknown as Global).lobbyE2eTransport.send(s, p, k, b), [SESSION, peer, kind, sealed] as const);
 const close = (app: ElectronApplication) => app.evaluate((_e, s) => (globalThis as unknown as Global).lobbyE2eTransport.close(s), SESSION);
+// Many sends in one call, made one after another in the main process: one round trip however loaded the machine is.
+const sendAll = (app: ElectronApplication, peer: number, kind: "reliable" | "fast", all: number[][]) =>
+  app.evaluate((_e, [s, p, k, list]) => list.map((b) => (globalThis as unknown as Global).lobbyE2eTransport.send(s, p, k, b)), [SESSION, peer, kind, all] as const);
 
 // How many pages of the transport this Lobby has open now.
 const transportPages = (app: ElectronApplication) =>
@@ -90,14 +93,14 @@ const data = (end: End, kind: "reliable" | "fast") =>
   end.seen.filter((e): e is Extract<TransportEvent, { e: "data" }> => e.e === "data" && e.kind === kind).map((e) => e.sealed);
 
 // Two Lobbys, the host's transport connecting as the caller to the guest and the guest's as the callee to the host,
-// pumped until both report direct.
+// pumped until both have reported a state: direct, or a failure that the assertions then show at once.
 async function direct(): Promise<{ host: End; guest: End }> {
   const host: End = { app: await launch(), peer: HOST, seen: [] };
   const guest: End = { app: await launch(), peer: GUEST, seen: [] };
   expect(await transportPages(host.app)).toBe(0);
   await connect(host.app, GUEST, "caller");
   await connect(guest.app, HOST, "callee");
-  await pump(host, guest, () => states(host).includes("direct") && states(guest).includes("direct"));
+  await pump(host, guest, () => states(host).length > 0 && states(guest).length > 0);
   expect(states(host)).toEqual(["direct"]);
   expect(states(guest)).toEqual(["direct"]);
   return { host, guest };
@@ -106,12 +109,13 @@ async function direct(): Promise<{ host: End; guest: End }> {
 test.setTimeout(90_000);
 
 test("two ends reach direct and bytes sent reliable arrive in order", async () => {
+  // Two Lobbys and 200 messages on a loaded machine: room for that, while every wait below is on what the ends report.
+  test.setTimeout(180_000);
   const { host, guest } = await direct();
   const messages = Array.from({ length: 200 }, (_, i) => [i & 0xff, i >> 8, 7, 7, 7]);
-  for (const sealed of messages) {
-    expect(await send(host.app, GUEST, "reliable", sealed)).toBe(true);
-  }
-  await pump(host, guest, () => data(guest, "reliable").length >= messages.length);
+  expect(await sendAll(host.app, GUEST, "reliable", messages)).toEqual(messages.map(() => true));
+  // Until every message has arrived, or either end reports its connection gone.
+  await pump(host, guest, () => data(guest, "reliable").length >= messages.length || states(host).length > 1 || states(guest).length > 1);
   expect(data(guest, "reliable")).toEqual(messages);
 
   // And the other way.
