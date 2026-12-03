@@ -234,7 +234,19 @@ function lobby(relay: FakeRelay, opts: { name?: string; digest?: string; microap
   const registry: MicroappRegistry = { list: () => [...apps], get: (id) => apps.find((m) => m.id === id) };
   const granted = new Set(apps.map((m) => m.id));
   const removing = new Set<string>();
-  const grants = { has: (id: string, p: string) => granted.has(id) && p === "shared-sessions" } as unknown as Grants;
+  // switchOff is the person switching shared-sessions off in settings: has answers no, then every listener hears it.
+  const grantListeners = new Set<(id: string, p: string, on: boolean) => void>();
+  const grants = {
+    has: (id: string, p: string) => granted.has(id) && p === "shared-sessions",
+    onChange: (cb: (id: string, p: string, on: boolean) => void) => {
+      grantListeners.add(cb);
+      return () => grantListeners.delete(cb);
+    },
+  } as unknown as Grants;
+  const switchOff = (id: string) => {
+    granted.delete(id);
+    for (const cb of [...grantListeners]) cb(id, "shared-sessions", false);
+  };
   const values: { relay?: string; name?: string; accessKey?: string } = { relay: RELAY, name: opts.name ?? "Host" };
   const hostEvents: SessionEvent[] = [];
   const gone = new Set<(session: string, reason: string) => void>();
@@ -263,7 +275,7 @@ function lobby(relay: FakeRelay, opts: { name?: string; digest?: string; microap
   const hostGone = (session: string, reason: string) => {
     for (const cb of [...gone]) cb(session, reason);
   };
-  return { sessions, host, hostEvents, hostGone, page: pages.get(apps[0].id)!, pages, granted, removing, values };
+  return { sessions, host, hostEvents, hostGone, switchOff, page: pages.get(apps[0].id)!, pages, granted, removing, values };
 }
 type Lobby = ReturnType<typeof lobby>;
 
@@ -1018,6 +1030,36 @@ describe("the session service", { timeout: 60_000 }, () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("switching shared-sessions off ends the microapp's session", async () => {
+    // The host's switch: its session ends as if it had left, host.js stops, and the guests are told the host ended it.
+    const { relay, a, b, session, hostLink } = await pairUp();
+    a.switchOff("probe");
+    expect(hostLink.leaves).toBe(1);
+    expect(a.host.stop).toHaveBeenCalledWith(session);
+    expect(ofType(a.page, "ended")).toEqual([{ t: "ended", reason: "You ended the session." }]);
+    expect(a.sessions.of("probe")).toBeUndefined();
+    await settle(relay);
+    expect(ofType(b.page, "ended")).toEqual([{ t: "ended", reason: "The host ended the session." }]);
+    expect(b.sessions.of("probe")).toBeUndefined();
+
+    // A guest's switch: that guest leaves, and the host's session goes on without it.
+    const c = lobby(relay);
+    const next = await opened(c);
+    const d = lobby(relay);
+    expect(await joined(relay, d, invite(c, next), "Ada")).toEqual({ ok: true, session: next });
+    d.switchOff("probe");
+    expect(ofType(d.page, "ended")).toEqual([{ t: "ended", reason: "You left the session." }]);
+    expect(d.sessions.of("probe")).toBeUndefined();
+    await settle(relay);
+    expect(c.sessions.of("probe")!.people).toEqual([{ participant: 0, name: "Host" }]);
+
+    // Another microapp's switch ends nothing.
+    const e = lobby(relay, { microapps: ["probe", "other"] });
+    await opened(e);
+    e.switchOff("other");
+    expect(e.sessions.of("probe")?.role).toBe("host");
+  });
+
   it("remove drops that participant and tells host.js", async () => {
     const { relay, a, b, session, invitation, hostLink } = await pairUp();
     const c = lobby(relay);
@@ -1070,7 +1112,7 @@ describe("the session service", { timeout: 60_000 }, () => {
       const openOn = vi.fn<typeof openOnRelay>();
       const sessions = createSessions({
         registry: { list: () => [app], get: (id) => (id === "probe" ? app : undefined) },
-        grants: { has: () => true } as unknown as Grants,
+        grants: { has: () => true, onChange: () => () => {} } as unknown as Grants,
         settings, host: { start: vi.fn(), stop: vi.fn() }, openOnRelay: openOn, digestOf: vi.fn(async () => DIGEST),
         removing: () => false, now: () => Date.now(), importLimits: IMPORT_LIMITS,
       });
