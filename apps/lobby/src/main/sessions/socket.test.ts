@@ -524,6 +524,21 @@ describe("boundedSocket and the names it looks up", () => {
     }
   });
 
+  it("a connect that throws is reported as one close on a later tick", async () => {
+    const seen = record(boundedSocketWith("wss://203.0.113.9:8443/", opts({ allowLoopback: false }), {
+      lookup: async () => {
+        throw new Error("an address needs no lookup");
+      },
+      tlsConnect: () => {
+        throw new Error("cannot connect");
+      },
+    }));
+    expect(seen.closes).toEqual([]);
+    await until(() => seen.closes[0]);
+    await pause(20);
+    expect(seen.closes).toEqual([[]]);
+  });
+
   it("the connection goes to the address that was checked, with the name as the TLS server name", async () => {
     // The test's connect stands in for node:tls: it records what it was asked, then reaches the plain test server.
     const srv = await serve();

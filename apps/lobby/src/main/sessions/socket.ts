@@ -249,16 +249,11 @@ export function boundedSocketWith(url: string, opts: { maxText: number; maxBinar
       try {
         start(network.tlsConnect({ host: address, port, ...(servername === undefined ? {} : { servername }) }), "secureConnect", u.host, target);
       } catch {
-        finish();
-      }
-    };
-    if (isIP(host) !== 0) {
-      try {
-        connectTo(host, undefined);
-      } catch {
         later();
       }
-    } else {
+    };
+    if (isIP(host) !== 0) connectTo(host, undefined);
+    else {
       // Looked up once; every address must be global unicast, and the connection goes to one that was checked.
       let lookedUp: Promise<string[]>;
       try {
