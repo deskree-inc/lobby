@@ -1,0 +1,301 @@
+// Lobby's own WebSocket client (RFC 6455) for a relay, which is not trusted. It reads each frame's header first and ends
+// the link before it reads or keeps a frame over the limit, so a relay cannot make Lobby hold a large message. It offers
+// no extension, so nothing is compressed; masks every frame it sends; and checks the certificate as Node checks any TLS
+// server's. A relay name is looked up once, every address it gives must be global unicast, and the connection goes to
+// one of those addresses, so a second lookup cannot send it elsewhere. ws:// is only for 127.0.0.1, and only in tests.
+// It never throws: every outcome is one close, with "not-accepted" when the relay broke the rules.
+import { createHash, randomBytes } from "node:crypto";
+import { lookup as dnsLookup } from "node:dns/promises";
+import { connect as netConnect, isIP, type Socket as NetSocket } from "node:net";
+import { connect as tlsConnect } from "node:tls";
+import { isGlobalUnicast } from "../host/network-guard";
+import type { Socket } from "./relay-client";
+
+type SocketEvents = Parameters<Socket["on"]>[0];
+export interface Network {
+  lookup(host: string): Promise<string[]>;
+  tlsConnect(options: { host: string; port: number; servername?: string }): NetSocket;
+}
+
+const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const MAX_ANSWER_BYTES = 8_192;
+const MAX_CONTROL_BYTES = 125;
+const OP = { continuation: 0, text: 1, binary: 2, close: 8, ping: 9, pong: 10 } as const;
+const KNOWN_OPS = new Set<number>(Object.values(OP));
+const TOO_BIG = 1009;
+const PROTOCOL = 1002;
+const NORMAL = 1000;
+
+const realNetwork: Network = {
+  lookup: async (host) => (await dnsLookup(host, { all: true, verbatim: true })).map((a) => a.address),
+  tlsConnect: (options) => tlsConnect(options),
+};
+
+export function boundedSocket(url: string, opts: { maxText: number; maxBinary(): number; allowLoopback: boolean }): Socket {
+  return boundedSocketWith(url, opts, realNetwork);
+}
+
+// boundedSocket with the name lookup and the TLS connect passed in, for the tests.
+export function boundedSocketWith(url: string, opts: { maxText: number; maxBinary(): number; allowLoopback: boolean }, network: Network): Socket {
+  let events: SocketEvents = { open() {}, message() {}, close() {} };
+  let state: "connecting" | "open" | "done" = "connecting";
+  let stream: NetSocket | undefined;
+  let buf: Buffer = Buffer.alloc(0);
+  let handshaken = false;
+  const key = randomBytes(16).toString("base64");
+
+  // The message being gathered from fragments: its opcode, its parts and their total.
+  let fragOp = 0;
+  let parts: Buffer[] = [];
+  let gathered = 0;
+  let judged = false;                                     // the frame at the front of the buffer passed its size check
+
+  const finish = (reason?: "not-accepted") => {
+    if (state === "done") return;
+    state = "done";
+    buf = Buffer.alloc(0);
+    parts = [];
+    if (reason === undefined) events.close();
+    else events.close(reason);
+  };
+  const later = (reason?: "not-accepted") => setImmediate(() => finish(reason));
+
+  const write = (bytes: Buffer) => {
+    try {
+      stream?.write(bytes);
+    } catch {
+      // the stream is going away; its close reports it
+    }
+  };
+  // Every frame the client sends is one masked frame with FIN set.
+  const sendFrame = (op: number, payload: Buffer) => {
+    const mask = randomBytes(4);
+    const len = payload.length;
+    const head = len < 126 ? Buffer.from([0x80 | op, 0x80 | len])
+      : len < 65_536 ? Buffer.from([0x80 | op, 0x80 | 126, len >> 8, len & 0xff])
+      : Buffer.concat([Buffer.from([0x80 | op, 0x80 | 127]), Buffer.alloc(8)]);
+    if (len >= 65_536) head.writeBigUInt64BE(BigInt(len), 2);
+    const body = Buffer.alloc(len);
+    for (let i = 0; i < len; i++) body[i] = payload[i] ^ mask[i & 3];
+    write(Buffer.concat([head, mask, body]));
+  };
+  const status = (code: number) => {
+    const b = Buffer.alloc(2);
+    b.writeUInt16BE(code);
+    return b;
+  };
+
+  // A violation: a close frame best effort (none during the handshake), then the stream is destroyed at once.
+  const violate = (code: number) => {
+    if (state === "done") return;
+    if (handshaken) sendFrame(OP.close, status(code));
+    stream?.destroy();
+    finish("not-accepted");
+  };
+
+  const readAnswer = (): boolean => {
+    const end = buf.indexOf("\r\n\r\n");
+    if (end < 0 || end + 4 > MAX_ANSWER_BYTES) {
+      if (buf.length >= MAX_ANSWER_BYTES) violate(PROTOCOL);
+      return false;
+    }
+    const lines = buf.subarray(0, end).toString("latin1").split("\r\n");
+    buf = buf.subarray(end + 4);
+    const headers = new Map<string, string>();
+    for (const line of lines.slice(1)) {
+      const colon = line.indexOf(":");
+      if (colon <= 0) {
+        violate(PROTOCOL);
+        return false;
+      }
+      headers.set(line.slice(0, colon).trim().toLowerCase(), line.slice(colon + 1).trim());
+    }
+    const accept = createHash("sha1").update(key + GUID).digest("base64");
+    const ok = /^HTTP\/1\.1 101(?: |$)/.test(lines[0])
+      && headers.get("upgrade")?.toLowerCase() === "websocket"
+      && (headers.get("connection") ?? "").toLowerCase().split(",").some((t) => t.trim() === "upgrade")
+      && headers.get("sec-websocket-accept") === accept
+      && !headers.has("sec-websocket-extensions")
+      && !headers.has("sec-websocket-protocol");
+    if (!ok) {
+      violate(PROTOCOL);
+      return false;
+    }
+    handshaken = true;
+    state = "open";
+    events.open();
+    return state === "open";
+  };
+
+  const deliver = (op: number, payload: Buffer) => {
+    if (op === OP.binary) return events.message(new Uint8Array(payload));
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(payload);
+    } catch {
+      return violate(PROTOCOL);
+    }
+    events.message(text);
+  };
+
+  // Reads whole frames from the buffer. Each header is judged as soon as its bytes are in, before any payload.
+  const readFrames = () => {
+    while (state === "open") {
+      if (buf.length < 2) return;
+      const fin = (buf[0] & 0x80) !== 0;
+      const op = buf[0] & 0x0f;
+      const control = op >= 8;
+      const len7 = buf[1] & 0x7f;
+      if ((buf[0] & 0x70) !== 0 || !KNOWN_OPS.has(op) || (buf[1] & 0x80) !== 0) return violate(PROTOCOL);
+      if (control && (!fin || len7 > MAX_CONTROL_BYTES)) return violate(fin ? TOO_BIG : PROTOCOL);
+      if (op === OP.continuation && fragOp === 0) return violate(PROTOCOL);
+      if ((op === OP.text || op === OP.binary) && fragOp !== 0) return violate(PROTOCOL);
+      const at = len7 === 126 ? 4 : len7 === 127 ? 10 : 2;
+      if (buf.length < at) return;
+      let len = len7;
+      if (len7 === 126) len = buf.readUInt16BE(2);
+      else if (len7 === 127) {
+        const high = buf.readUInt32BE(2);
+        if (high & 0x80000000) return violate(TOO_BIG);
+        len = high * 2 ** 32 + buf.readUInt32BE(6);
+      }
+      // Judged once per frame, even when its payload comes in several reads.
+      if (!control && !judged) {
+        judged = true;
+        const message = op === OP.continuation ? fragOp : op;
+        const prior = op === OP.continuation ? gathered : 0;
+        const limit = message === OP.text ? opts.maxText : opts.maxBinary();
+        if (prior + len > limit) return violate(TOO_BIG);
+      }
+      if (buf.length < at + len) return;
+      // Copied out, so nothing keeps the receive buffer alive.
+      const payload = Buffer.from(buf.subarray(at, at + len));
+      buf = buf.subarray(at + len);
+      judged = false;
+
+      if (op === OP.ping) sendFrame(OP.pong, payload);
+      else if (op === OP.close) {
+        sendFrame(OP.close, payload.subarray(0, 2));
+        stream?.end();
+        return finish();
+      } else if (op === OP.continuation) {
+        if (len > 0) parts.push(payload);
+        gathered += len;
+        if (fin) {
+          const whole = Buffer.concat(parts, gathered);
+          const kind = fragOp;
+          fragOp = 0;
+          parts = [];
+          gathered = 0;
+          deliver(kind, whole);
+        }
+      } else if (op !== OP.pong) {
+        if (fin) deliver(op, payload);
+        else {
+          fragOp = op;
+          parts = len > 0 ? [payload] : [];
+          gathered = len;
+        }
+      }
+    }
+  };
+
+  const onData = (chunk: Buffer) => {
+    if (state === "done") return;
+    buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk]);
+    if (!handshaken && !readAnswer()) return;
+    readFrames();
+  };
+
+  const start = (s: NetSocket, connected: string, hostHeader: string, target: string) => {
+    stream = s;
+    s.on(connected, () => {
+      if (state === "done") return;
+      write(Buffer.from([
+        `GET ${target} HTTP/1.1`,
+        `Host: ${hostHeader}`,
+        "Upgrade: websocket",
+        "Connection: Upgrade",
+        `Sec-WebSocket-Key: ${key}`,
+        "Sec-WebSocket-Version: 13",
+        "", "",
+      ].join("\r\n"), "latin1"));
+    });
+    s.on("data", onData);
+    s.on("error", () => finish());
+    s.on("end", () => finish());
+    s.on("close", () => finish());
+  };
+
+  let parsed: URL | undefined;
+  try {
+    parsed = new URL(url);
+  } catch {
+    parsed = undefined;
+  }
+  const target = parsed ? `${parsed.pathname || "/"}${parsed.search}` : "/";
+  if (parsed?.protocol === "ws:" && opts.allowLoopback && parsed.hostname === "127.0.0.1") {
+    try {
+      start(netConnect(parsed.port === "" ? 80 : Number(parsed.port), "127.0.0.1"), "connect", parsed.host, target);
+    } catch {
+      later();
+    }
+  } else if (parsed?.protocol === "wss:" && parsed.hostname !== "") {
+    const u = parsed;
+    const host = u.hostname.startsWith("[") && u.hostname.endsWith("]") ? u.hostname.slice(1, -1) : u.hostname;
+    const port = u.port === "" ? 443 : Number(u.port);
+    const connectTo = (address: string, servername: string | undefined) => {
+      if (state === "done") return;
+      try {
+        start(network.tlsConnect({ host: address, port, ...(servername === undefined ? {} : { servername }) }), "secureConnect", u.host, target);
+      } catch {
+        finish();
+      }
+    };
+    if (isIP(host) !== 0) {
+      try {
+        connectTo(host, undefined);
+      } catch {
+        later();
+      }
+    } else {
+      // Looked up once; every address must be global unicast, and the connection goes to one that was checked.
+      let lookedUp: Promise<string[]>;
+      try {
+        lookedUp = network.lookup(host);
+      } catch {
+        lookedUp = Promise.reject(new Error("lookup failed"));
+      }
+      lookedUp.then(
+        (addresses) => {
+          if (!Array.isArray(addresses) || addresses.length === 0 || !addresses.every((a) => typeof a === "string" && isGlobalUnicast(a))) {
+            return later("not-accepted");
+          }
+          connectTo(addresses[0], host);
+        },
+        () => later("not-accepted"),
+      );
+    }
+  } else {
+    later();
+  }
+
+  return {
+    send(data) {
+      if (state !== "open") return;
+      if (typeof data === "string") sendFrame(OP.text, Buffer.from(data, "utf8"));
+      else sendFrame(OP.binary, Buffer.from(data.buffer, data.byteOffset, data.byteLength));
+    },
+    close() {
+      if (state === "done") return;
+      if (state === "open") {
+        sendFrame(OP.close, status(NORMAL));
+        stream?.end();
+      } else stream?.destroy();
+      finish();
+    },
+    on(e) {
+      events = e;
+    },
+  };
+}

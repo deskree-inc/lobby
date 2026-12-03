@@ -5,7 +5,8 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { nodeSocket, openOnRelay, refusalWords, type RelayLink } from "./relay-client";
+import { LOBBY_MAX_MESSAGE_BYTES, MAX_TEXT_BYTES, openOnRelay, refusalWords, type RelayLink } from "./relay-client";
+import { boundedSocket } from "./socket";
 import { decodeControl, type Kind } from "./wire";
 
 const BIN = process.env.LOBBY_RELAY_BIN;
@@ -33,15 +34,22 @@ function accepts(port: number): Promise<boolean> {
   });
 }
 
-const deps = {
-  connect: nodeSocket,
-  now: Date.now,
-  setTimer: (ms: number, cb: () => void) => {
-    const t = setTimeout(cb, ms);
-    return () => clearTimeout(t);
-  },
-  randomHex: (n: number) => randomBytes(n).toString("hex"),
-};
+// Opens or joins as the app will: the socket reads the link's live limits once it is placed.
+async function openOn(req: Parameters<typeof openOnRelay>[1]) {
+  let link: RelayLink | undefined;
+  const deps = {
+    connect: (url: string) => boundedSocket(url, { maxText: MAX_TEXT_BYTES, maxBinary: () => link?.limits.maxMessageBytes ?? LOBBY_MAX_MESSAGE_BYTES, allowLoopback: true }),
+    now: Date.now,
+    setTimer: (ms: number, cb: () => void) => {
+      const t = setTimeout(cb, ms);
+      return () => clearTimeout(t);
+    },
+    randomHex: (n: number) => randomBytes(n).toString("hex"),
+  };
+  const result = await openOnRelay(deps, req);
+  if (result.ok) link = result.link;
+  return result;
+}
 
 function until<T>(probe: () => T | undefined, ms = 5_000): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -69,7 +77,7 @@ function record(link: RelayLink) {
 }
 
 async function place(relay: string, session: string, as: "host" | "guest") {
-  const result = await openOnRelay(deps, { relay, session, as });
+  const result = await openOn({ relay, session, as });
   if (!result.ok) throw new Error(result.reason);
   return result.link;
 }
@@ -127,7 +135,7 @@ describe.skipIf(!BIN)("relay client against the real relay", () => {
 
   it("the real relay's refusals match refusalWords' codes", async () => {
     const relay = await ready;
-    const never = await openOnRelay(deps, { relay, session: randomBytes(16).toString("hex"), as: "guest" });
+    const never = await openOn({ relay, session: randomBytes(16).toString("hex"), as: "guest" });
     expect(never).toEqual({ ok: false, reason: refusalWords("no-session") });
 
     const session = randomBytes(16).toString("hex");
@@ -139,7 +147,7 @@ describe.skipIf(!BIN)("relay client against the real relay", () => {
     expect(ended).toBe(refusalWords("not-host"));
     host.leave();
 
-    const socket = nodeSocket(relay);
+    const socket = boundedSocket(relay, { maxText: MAX_TEXT_BYTES, maxBinary: () => LOBBY_MAX_MESSAGE_BYTES, allowLoopback: true });
     const texts: string[] = [];
     socket.on({
       open: () => socket.send(JSON.stringify({ t: "open", v: 2, session: randomBytes(16).toString("hex"), token: randomBytes(16).toString("hex") })),

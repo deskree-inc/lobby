@@ -77,8 +77,8 @@ class Scripted implements Socket {
   receive(data: string | Uint8Array) {
     this.events?.message(data);
   }
-  lose() {
-    this.events?.close();
+  lose(reason?: "not-accepted") {
+    this.events?.close(reason);
   }
   texts() {
     return this.sent.map((s) => s.data).filter((d): d is string => typeof d === "string");
@@ -436,6 +436,38 @@ describe("relay client", () => {
     expect(h.connects.length).toBe(7);
     expect(h.seen.ended).toEqual([UNREACHABLE]);
     expect(h.clock.pending()).toBe(0);
+  });
+
+  it("a socket that closes as not accepted ends the link without reconnecting", async () => {
+    const placing = setup();
+    const pending = openOnRelay(placing.deps, placing.req);
+    placing.last().open();
+    placing.last().lose("not-accepted");
+    expect(await pending).toEqual({ ok: false, reason: NOT_ACCEPTED });
+    placing.clock.advance(60_000);
+    expect(placing.sockets.length).toBe(1);
+    expect(placing.clock.pending()).toBe(0);
+
+    const connected = setup();
+    await connected.place();
+    connected.last().lose("not-accepted");
+    expect(connected.seen.ended).toEqual([NOT_ACCEPTED]);
+    connected.clock.advance(60_000);
+    expect(connected.sockets.length).toBe(1);
+    expect(connected.seen.states).toEqual([]);
+    expect(connected.clock.pending()).toBe(0);
+
+    const resuming = setup();
+    await resuming.place();
+    resuming.last().lose();
+    resuming.clock.advance(500);
+    resuming.last().open();
+    resuming.last().lose("not-accepted");
+    expect(resuming.seen.ended).toEqual([NOT_ACCEPTED]);
+    resuming.clock.advance(60_000);
+    expect(resuming.sockets.length).toBe(2);
+    expect(resuming.seen.states).toEqual(["reconnecting"]);
+    expect(resuming.clock.pending()).toBe(0);
   });
 
   it("a frame that is not in the specification closes the link", async () => {
