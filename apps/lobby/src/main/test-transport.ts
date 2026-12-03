@@ -8,9 +8,9 @@ export type TransportEvent =
   | { e: "state"; session: SessionId; peer: Participant; s: "direct" | "failed" | "closed" };
 
 // The end-to-end tests' hold on one transport, from the main process only: no channel, no preload and no page reaches
-// it. Nothing in the app makes a transport until Task 97, so this makes the one this process has, with the discovery
-// address empty, and records what it reports until events() takes it. A packaged app never has it, whatever its
-// environment holds.
+// it. A process has one transport, so while this is on the app makes no other and its sessions stay on the relay (Task
+// 97). This makes that one, with the discovery address empty, and records what it reports until events() takes it. A
+// packaged app never has it, whatever its environment holds.
 export function testTransport(isPackaged: boolean, env: NodeJS.ProcessEnv): {
   connect(session: SessionId, peer: Participant, as: "caller" | "callee"): void;
   signal(session: SessionId, peer: Participant, s: Signal): void;

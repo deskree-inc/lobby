@@ -52,7 +52,7 @@ function setup() {
       live = { session: SESSION };
       return { ok: true as const, session: SESSION };
     }),
-    of: vi.fn(() => (live ? { session: live.session, role: "host" as const, you: 0, state: "live" as const, people: [{ participant: 0, name: "Ada" }] } : undefined)),
+    of: vi.fn(() => (live ? { session: live.session, role: "host" as const, you: 0, state: "live" as const, people: [{ participant: 0, name: "Ada" }], path: "relay" as const } : undefined)),
     inSession: vi.fn(() => live !== undefined),
     fromPage: vi.fn(() => ({ ok: true as const })),
     fromHost: vi.fn(() => ({ ok: true as const })),
@@ -211,15 +211,17 @@ describe("the library's shared sessions", () => {
 
     page({ t: "message", from: 0, data: { n: 1 } });
     page({ t: "joined", person: { participant: 1, name: "Bo" } });
+    page({ t: "path", path: "direct" });
     host({ t: "joined", person: { participant: 1, name: "Bo" } });
     host({ t: "message", from: 1, data: "hi" });
     host({ t: "left", participant: 1 });
     host({ t: "people", people: [] });
     page({ t: "ended", reason: "You ended the session." });
 
-    const change = { t: "change", now: { role: "host", you: 0, state: "live", people: [{ participant: 0, name: "Ada" }] } };
+    const change = { t: "change", now: { role: "host", you: 0, state: "live", people: [{ participant: 0, name: "Ada" }], path: "relay" } };
     for (const f of [t.widget, t.page]) {
-      expect(f.sent).toEqual([["lobby:shared-event", { t: "message", data: { n: 1 } }], ["lobby:shared-event", change], ["lobby:shared-event", { t: "change" }]]);
+      expect(f.sent).toEqual([["lobby:shared-event", { t: "message", data: { n: 1 } }], ["lobby:shared-event", change], ["lobby:shared-event", change],
+        ["lobby:shared-event", { t: "change" }]]);
     }
     expect(t.hostFrame.sent).toEqual([
       ["lobby:host-event", { t: "join", person: { participant: 1, name: "Bo" } }],
