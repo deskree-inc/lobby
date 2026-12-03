@@ -265,8 +265,8 @@ test("Allow starts host.js and current() says host", async () => {
   expect(await hostContents()).toBeDefined();
   expect(await inHost("typeof window.got")).toBe("object");
   const now = await current(page) as Record<string, unknown>;
-  expect(now).toEqual({ role: "host", you: 0, state: "live", people: [{ participant: 0, name: NAME }] });
-  expect(Object.keys(now).sort()).toEqual(["people", "role", "state", "you"]);
+  expect(now).toEqual({ role: "host", you: 0, state: "live", people: [{ participant: 0, name: NAME }], path: "relay" });
+  expect(Object.keys(now).sort()).toEqual(["path", "people", "role", "state", "you"]);
   expect(await inHost("window.lobby.host.people()")).toEqual([{ participant: 0, name: NAME }]);
 });
 
@@ -507,7 +507,7 @@ test("leave ends the session and current() is undefined", async () => {
   expect(await open(page)).toEqual({ ok: true });
   const contents = (await hostContents())!;
   await expect.poll(async () => (await heard(page)).changes, LOADED)
-    .toEqual([{ role: "host", you: 0, state: "live", people: [{ participant: 0, name: NAME }] }]);
+    .toEqual([{ role: "host", you: 0, state: "live", people: [{ participant: 0, name: NAME }], path: "relay" }]);
 
   expect(await leave(page)).toBe("undefined");
   expect(await current(page)).toBe("undefined");

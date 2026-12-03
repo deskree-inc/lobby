@@ -3,10 +3,13 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Signal, Transport } from "../host/transport";
 import type { Grants } from "../microapps/grants";
 import type { Microapp } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
+import { directWords } from "../microapps/words";
 import { folderDigest } from "./digest";
+import { MAX_SIGNALS } from "./direct";
 import { readInvitation, relayAddressProblem, type Invitation } from "./invitation";
 import { LOBBY_MAX_MESSAGE_BYTES, MAX_TEXT_BYTES, type openOnRelay, type RelayLink } from "./relay-client";
 import { opener, sealer, type Sealer } from "./seal";
@@ -80,6 +83,7 @@ const TOO_FAST = "Messages were sent faster than this session allows.";
 const NAME_TAKEN = "Someone in this session already uses that name.";
 const OTHER_COPY = "Your copy of this microapp is not the same as the host's.";
 const NOT_FETCHED = "The microapp could not be fetched from the host.";
+const SAW = { sawAddressNotice: true };                          // the person saw the address notice before joining
 
 type Events = Parameters<RelayLink["on"]>[0];
 interface Frame { link: FakeLink; from: number; to: number; target?: FakeLink; kind: Kind; sealed: Uint8Array; away: boolean; at: number }
@@ -206,6 +210,77 @@ class FakeLink implements RelayLink {
   }
 }
 
+type TransportEvents = Parameters<Transport["on"]>[0];
+type TransportCall = ["connect", string, number, "caller" | "callee"] | ["signal", string, number, Signal]
+  | ["send", string, number, Kind, Uint8Array] | ["close", string, number | undefined] | ["on"];
+const peerKey = (session: string, peer: number) => `${session}/${peer}`;
+
+// A transport in memory, one for each Lobby, standing in for Task 96's page. It records every call, reports a state only
+// when the test says so, and carries what is sent direct to the transport it is wired to, through the relay's queue so
+// settle() delivers it. Closing a peer tells the other end "closed", as the page does when its channel goes.
+class FakeTransport implements Transport {
+  calls: TransportCall[] = [];
+  events: TransportEvents | undefined;
+  peers = new Set<string>();                                     // connected and not yet closed or reported gone
+  direct = new Set<string>();                                    // reported direct
+  far = new Map<number, { transport: FakeTransport; as: number }>();
+  lying = false;                                                 // says direct, takes every send, and delivers and reports nothing
+  lose?: (kind: Kind, sealed: Uint8Array) => boolean;
+  constructor(readonly relay: FakeRelay) {}
+  connect(session: string, peer: number, as: "caller" | "callee") {
+    this.calls.push(["connect", session, peer, as]);
+    this.peers.add(peerKey(session, peer));
+  }
+  signal(session: string, peer: number, s: Signal) {
+    this.calls.push(["signal", session, peer, s]);
+  }
+  send(session: string, peer: number, kind: Kind, sealed: Uint8Array) {
+    this.calls.push(["send", session, peer, kind, new Uint8Array(sealed)]);
+    if (!this.direct.has(peerKey(session, peer))) return false;
+    const far = this.far.get(peer);
+    const copy = new Uint8Array(sealed);
+    if (!this.lying && far && !this.lose?.(kind, copy)) {
+      this.relay.later(() => {
+        if (!far.transport.lying && far.transport.peers.has(peerKey(session, far.as))) far.transport.events?.data(session, far.as, kind, copy);
+      });
+    }
+    return true;
+  }
+  close(session: string, peer?: number) {
+    this.calls.push(["close", session, peer]);
+    for (const [p, far] of this.far) {
+      if ((peer !== undefined && p !== peer) || !this.forget(session, p) || this.lying) continue;
+      this.relay.later(() => {
+        if (far.transport.forget(session, far.as)) far.transport.events?.state(session, far.as, "closed");
+      });
+    }
+    for (const k of [...this.peers]) if (k === peerKey(session, peer ?? -1) || (peer === undefined && k.startsWith(`${session}/`))) this.peers.delete(k);
+  }
+  on(e: TransportEvents) {
+    this.calls.push(["on"]);
+    this.events = e;
+  }
+  forget(session: string, peer: number): boolean {
+    this.direct.delete(peerKey(session, peer));
+    return this.peers.delete(peerKey(session, peer));
+  }
+  // The page reporting a state for one peer; a peer that failed or closed is forgotten, as Task 96's transport does.
+  report(session: string, peer: number, s: "direct" | "failed" | "closed") {
+    if (s === "direct") this.direct.add(peerKey(session, peer));
+    else this.forget(session, peer);
+    this.events?.state(session, peer, s);
+  }
+  of(name: TransportCall[0]) {
+    return this.calls.filter((c) => c[0] === name);
+  }
+}
+
+// The host's transport and a guest's, each the other's peer.
+function wire(host: FakeTransport, guest: FakeTransport, guestNumber: number) {
+  host.far.set(guestNumber, { transport: guest, as: 0 });
+  guest.far.set(0, { transport: host, as: guestNumber });
+}
+
 // Delivers frames until no frame waits and no seal or open is running, on two turns of the event loop in a row (each turn
 // drains every callback those left behind). It never reads the clock, so a loaded machine only makes it take longer;
 // only setTimeout and Date are fake, and those move only when a test moves them.
@@ -219,23 +294,26 @@ async function settle(relay: FakeRelay): Promise<void> {
   }
 }
 
-function fakeSettings(values: { relay?: string; name?: string; accessKey?: string }): SessionSettings {
+function fakeSettings(values: { relay?: string; name?: string; accessKey?: string; relayOnly?: boolean },
+  discovery: () => string | undefined = () => undefined): SessionSettings {
   return {
-    relay: () => values.relay, accessKey: () => values.accessKey, relayOnly: () => false, discovery: () => undefined,
+    relay: () => values.relay, accessKey: () => values.accessKey, relayOnly: () => values.relayOnly === true, discovery,
     name: () => values.name ?? "", set: async () => ({ ok: true }),
     openAllowed: () => false, allowOpen: async () => ({ ok: true }), forgetOpen: async () => undefined,
   };
 }
 
 function lobby(relay: FakeRelay, opts: { name?: string; digest?: string; microapps?: string[]; allowLoopback?: boolean; dirs?: Record<string, string>;
-  importLimits?: { maxFiles: number; maxBytes: number } } = {}) {
+  importLimits?: { maxFiles: number; maxBytes: number }; transport?: FakeTransport; relayOnly?: boolean } = {}) {
   const apps = (opts.microapps ?? ["probe"]).map((id) =>
     ({ id, name: `The ${id} microapp`, version: "1.0.0", description: "", permissions: [], dir: opts.dirs?.[id] ?? `apps/${id}` }) as Microapp);
   const registry: MicroappRegistry = { list: () => [...apps], get: (id) => apps.find((m) => m.id === id) };
   const granted = new Set(apps.map((m) => m.id));
   const removing = new Set<string>();
   const grants = { has: (id: string, p: string) => granted.has(id) && p === "shared-sessions" } as unknown as Grants;
-  const values: { relay?: string; name?: string; accessKey?: string } = { relay: RELAY, name: opts.name ?? "Host" };
+  const values: { relay?: string; name?: string; accessKey?: string; relayOnly?: boolean } = { relay: RELAY, name: opts.name ?? "Host",
+    relayOnly: opts.relayOnly === true };
+  const discovery = vi.fn(() => "stun:stun.example.com:3478");
   const hostEvents: SessionEvent[] = [];
   const gone = new Set<(session: string, reason: string) => void>();
   const host = {
@@ -250,8 +328,9 @@ function lobby(relay: FakeRelay, opts: { name?: string; digest?: string; microap
     },
   };
   const sessions = createSessions({
-    registry, grants, settings: fakeSettings(values), host, openOnRelay: relay.openOnRelay, digestOf: async () => opts.digest ?? DIGEST,
+    registry, grants, settings: fakeSettings(values, discovery), host, openOnRelay: relay.openOnRelay, digestOf: async () => opts.digest ?? DIGEST,
     removing: (id) => removing.has(id), now: () => Date.now(), importLimits: opts.importLimits ?? IMPORT_LIMITS, ...(opts.allowLoopback === undefined ? {} : { allowLoopback: opts.allowLoopback }),
+    ...(opts.transport === undefined ? {} : { transport: opts.transport }),
   });
   const pages = new Map<string, SessionEvent[]>();
   for (const m of apps) {
@@ -263,7 +342,7 @@ function lobby(relay: FakeRelay, opts: { name?: string; digest?: string; microap
   const hostGone = (session: string, reason: string) => {
     for (const cb of [...gone]) cb(session, reason);
   };
-  return { sessions, host, hostEvents, hostGone, page: pages.get(apps[0].id)!, pages, granted, removing, values };
+  return { sessions, host, hostEvents, hostGone, page: pages.get(apps[0].id)!, pages, granted, removing, values, discovery };
 }
 type Lobby = ReturnType<typeof lobby>;
 
@@ -280,7 +359,7 @@ function invite(a: Lobby, session: string): Invitation {
 }
 
 async function joined(relay: FakeRelay, b: Lobby, invitation: Invitation, name: string) {
-  const result = b.sessions.join(invitation, name);
+  const result = b.sessions.join(invitation, name, SAW);
   await settle(relay);
   return result;
 }
@@ -406,18 +485,18 @@ describe("the session service", { timeout: 60_000 }, () => {
 
     const session = await opened(a);
     expect(await a.sessions.open("probe")).toEqual({ ok: false, reason: "That microapp is already in a session." });
-    expect(await a.sessions.join(invite(a, session), "Ada")).toEqual({ ok: false, reason: "That microapp is already in a session." });
+    expect(await a.sessions.join(invite(a, session), "Ada", SAW)).toEqual({ ok: false, reason: "That microapp is already in a session." });
     expect(relay.openOnRelay).toHaveBeenCalledTimes(1);
 
     // join is refused the same way.
     const b = lobby(relay);
     b.granted.delete("probe");
-    expect(await b.sessions.join(invite(a, session), "Ada")).toEqual({ ok: false, reason: "That microapp is not allowed to use shared sessions." });
+    expect(await b.sessions.join(invite(a, session), "Ada", SAW)).toEqual({ ok: false, reason: "That microapp is not allowed to use shared sessions." });
     b.granted.add("probe");
     b.removing.add("probe");
-    expect(await b.sessions.join(invite(a, session), "Ada")).toEqual({ ok: false, reason: "That microapp is being removed." });
+    expect(await b.sessions.join(invite(a, session), "Ada", SAW)).toEqual({ ok: false, reason: "That microapp is being removed." });
     b.removing.delete("probe");
-    expect(await b.sessions.join(invite(a, session), "   ")).toEqual({ ok: false, reason: "Choose a name to join with." });
+    expect(await b.sessions.join(invite(a, session), "   ", SAW)).toEqual({ ok: false, reason: "Choose a name to join with." });
     expect(relay.openOnRelay).toHaveBeenCalledTimes(1);
   });
 
@@ -429,7 +508,7 @@ describe("the session service", { timeout: 60_000 }, () => {
     expect(session).toMatch(/^[0-9a-f]{32}$/);
     expect(relay.openOnRelay.mock.calls[0][1]).toEqual({ relay: RELAY, session, as: "host", accessKey: "access-1" });
     expect(a.host.start).toHaveBeenCalledWith("probe", session);
-    expect(a.sessions.of("probe")).toEqual({ session, role: "host", you: 0, state: "live", people: [{ participant: 0, name: "Host" }] });
+    expect(a.sessions.of("probe")).toEqual({ session, role: "host", you: 0, state: "live", people: [{ participant: 0, name: "Host" }], path: "relay" });
     expect(a.sessions.inSession("probe")).toBe(true);
 
     const text = a.sessions.invitation(session)!;
@@ -466,7 +545,7 @@ describe("the session service", { timeout: 60_000 }, () => {
     // The hello is held back from the host.
     relay.hold = (f) => f.from === 1 && f.sealed.length > 16;
     let result: unknown;
-    const joining = b.sessions.join(invitation, "  Ada  ").then((r) => (result = r));
+    const joining = b.sessions.join(invitation, "  Ada  ", SAW).then((r) => (result = r));
     await settle(relay);
     const guestLink = relay.links[1];
     const hostLink = relay.links[0];
@@ -490,7 +569,7 @@ describe("the session service", { timeout: 60_000 }, () => {
     await joining;
     expect(result).toEqual({ ok: true, session });
     const people = [{ participant: 0, name: "Host" }, { participant: 1, name: "Ada" }];
-    expect(b.sessions.of("probe")).toEqual({ session, role: "guest", you: 1, state: "live", people });
+    expect(b.sessions.of("probe")).toEqual({ session, role: "guest", you: 1, state: "live", people, path: "relay" });
     expect(a.sessions.of("probe")!.people).toEqual(people);
     expect(ofType(a.hostEvents, "joined")).toEqual([{ t: "joined", person: { participant: 1, name: "Ada" } }]);
     expect(ofType(a.page, "joined")).toEqual([{ t: "joined", person: { participant: 1, name: "Ada" } }]);
@@ -877,7 +956,7 @@ describe("the session service", { timeout: 60_000 }, () => {
     const session = await opened(a);
     relay.lose = (f) => f.from === 0;
     const b = lobby(relay);
-    const joining = b.sessions.join(invite(a, session), "Ada");
+    const joining = b.sessions.join(invite(a, session), "Ada", SAW);
     await settle(relay);
     vi.advanceTimersByTime(30_000);
     expect(await joining).toEqual({ ok: false, reason: "The host did not answer." });
@@ -931,7 +1010,7 @@ describe("the session service", { timeout: 60_000 }, () => {
     const d = lobby(relay);
     await track(joined(relay, d, invitation, "ada"));
     await track(joined(relay, d, invitation, ""));
-    await track(d.sessions.join({ ...invitation, relay: "ws://relay.example.com" }, "Dee"));
+    await track(d.sessions.join({ ...invitation, relay: "ws://relay.example.com" }, "Dee", SAW));
     said.push(b.sessions.fromPage("probe", "x".repeat(MAX_MESSAGE_BYTES), "reliable"));
     said.push(a.sessions.fromHost(session, 7, 1, "reliable"));
     said.push(a.sessions.fromHost("0".repeat(32), 1, 1, "reliable"));
@@ -1096,7 +1175,7 @@ describe("the session service", { timeout: 60_000 }, () => {
     const session = await opened(a);
     const b = lobby(relay);
     const loopback = { ...invite(a, session), relay: "ws://127.0.0.1:4100" };
-    expect(await b.sessions.join(loopback, "Ada")).toEqual({ ok: false, reason: relayAddressProblem("ws://127.0.0.1:4100") });
+    expect(await b.sessions.join(loopback, "Ada", SAW)).toEqual({ ok: false, reason: relayAddressProblem("ws://127.0.0.1:4100") });
     expect(relay.openOnRelay).toHaveBeenCalledTimes(1);
 
     // With the test flag, the loopback relay passes, and the connection is made only through the bounded socket.
@@ -1105,7 +1184,7 @@ describe("the session service", { timeout: 60_000 }, () => {
       deps.connect("ws://127.0.0.1:4100");
       return { ok: false, reason: "The relay could not be reached." };
     });
-    expect(await tester.sessions.join(loopback, "Ada")).toEqual({ ok: false, reason: "The relay could not be reached." });
+    expect(await tester.sessions.join(loopback, "Ada", SAW)).toEqual({ ok: false, reason: "The relay could not be reached." });
     expect(boundedSocket).toHaveBeenCalledTimes(1);
     const [url, opts] = vi.mocked(boundedSocket).mock.calls[0];
     expect(url).toBe("ws://127.0.0.1:4100");
@@ -1257,5 +1336,500 @@ describe("the session service", { timeout: 60_000 }, () => {
       expect(inWindow).toBeLessThanOrEqual(4_096);
     }
     expect(Date.now() - start).toBeGreaterThanOrEqual((Math.ceil(total / 4_096) - 1) * 1_000);
+  });
+});
+
+// A host and a guest, Ada, each with a scripted transport wired to the other's, live on the relay and settled: the host
+// has asked, the guest has answered, and both have called connect.
+async function tryingPair(opts: { hostRelayOnly?: boolean; guestRelayOnly?: boolean } = {}) {
+  const relay = new FakeRelay();
+  const ta = new FakeTransport(relay);
+  const tb = new FakeTransport(relay);
+  wire(ta, tb, 1);
+  const a = lobby(relay, { transport: ta, relayOnly: opts.hostRelayOnly });
+  const session = await opened(a);
+  const invitation = invite(a, session);
+  const b = lobby(relay, { transport: tb, relayOnly: opts.guestRelayOnly });
+  expect(await joined(relay, b, invitation, "Ada")).toEqual({ ok: true, session });
+  return { relay, a, b, ta, tb, session, invitation, hostLink: relay.links[0], guestLink: relay.links[1] };
+}
+
+// The same, once both transports report direct.
+async function directPair() {
+  const t = await tryingPair();
+  t.ta.report(t.session, 1, "direct");
+  t.tb.report(t.session, 0, "direct");
+  await settle(t.relay);
+  return t;
+}
+
+// Moves time past the acknowledgements and the resends, then lets everything settle.
+async function afterAcks(relay: FakeRelay) {
+  await settle(relay);
+  vi.advanceTimersByTime(200);
+  await settle(relay);
+  vi.advanceTimersByTime(1_000);
+  await settle(relay);
+}
+
+const encode = (text: string) => new TextEncoder().encode(text);
+const sendsOf = (t: FakeTransport) => t.of("send") as ["send", string, number, Kind, Uint8Array][];
+
+describe("direct connections", { timeout: 60_000 }, () => {
+  it("a session is live on the relay before any direct attempt", async () => {
+    const relay = new FakeRelay();
+    const ta = new FakeTransport(relay);
+    const tb = new FakeTransport(relay);
+    wire(ta, tb, 1);
+    const a = lobby(relay, { transport: ta });
+    const session = await opened(a);
+    const b = lobby(relay, { transport: tb });
+    const order: string[] = [];
+    a.sessions.onHost(session, (e) => {
+      if (e.t === "joined") order.push("the host welcomed the guest");
+    });
+    for (const [t, who] of [[ta, "host"], [tb, "guest"]] as const) {
+      const connect = t.connect.bind(t);
+      t.connect = (s, peer, as) => {
+        order.push(`the ${who} connects`);
+        connect(s, peer, as);
+      };
+    }
+    const result = b.sessions.join(invite(a, session), "Ada", SAW).then((r) => {
+      order.push("join resolved");
+      return r;
+    });
+    await settle(relay);
+    expect(await result).toEqual({ ok: true, session });
+    expect(order).toEqual(["the host welcomed the guest", "join resolved", "the guest connects", "the host connects"]);
+    expect(ta.of("connect")).toEqual([["connect", session, 1, "caller"]]);
+    expect(tb.of("connect")).toEqual([["connect", session, 0, "callee"]]);
+  });
+
+  it("when both channels open, messages go direct and none goes to the relay", async () => {
+    const { relay, a, b, ta, tb, session } = await directPair();
+    const before = relay.sent.length;
+    for (let i = 0; i < 3; i++) {
+      expect(b.sessions.fromPage("probe", { g: i }, "reliable")).toEqual({ ok: true });
+      expect(a.sessions.fromHost(session, 1, { h: i }, "reliable")).toEqual({ ok: true });
+    }
+    await afterAcks(relay);
+    expect(b.sessions.fromPage("probe", { f: 1 }, "fast")).toEqual({ ok: true });
+    expect(a.sessions.fromHost(session, 1, { f: 2 }, "fast")).toEqual({ ok: true });
+    await settle(relay);
+    expect(messages(a.hostEvents)).toEqual([{ g: 0 }, { g: 1 }, { g: 2 }, { f: 1 }]);
+    expect(messages(b.page)).toEqual([{ h: 0 }, { h: 1 }, { h: 2 }, { f: 2 }]);
+    // Not one frame of either end went to the relay: no reliable message, no fast one, no acknowledgement.
+    expect(relay.sent.slice(before)).toEqual([]);
+    // The transports carried all of it, the acknowledgements being the fast frames of another length.
+    for (const [t, reliable, fast] of [[tb, { g: 0 }, { f: 1 }], [ta, { h: 0 }, { f: 2 }]] as const) {
+      const sends = sendsOf(t);
+      expect(sends.filter((c) => c[3] === "reliable" && c[4].length === sealedLength(reliable))).toHaveLength(3);
+      expect(sends.filter((c) => c[3] === "fast" && c[4].length === sealedLength(fast))).toHaveLength(1);
+      expect(sends.filter((c) => c[3] === "fast" && c[4].length !== sealedLength(fast)).length).toBeGreaterThan(0);
+    }
+    expect(ta.calls.filter((c) => c[0] === "on")).toHaveLength(1);
+  });
+
+  it("with relay-only on, no peer connection is ever made", async () => {
+    for (const opts of [{ guestRelayOnly: true }, { hostRelayOnly: true }]) {
+      const { relay, a, b, ta, tb } = await tryingPair(opts);
+      vi.advanceTimersByTime(10_000);
+      await settle(relay);
+      expect(ta.of("connect")).toEqual([]);
+      expect(tb.of("connect")).toEqual([]);
+      expect(b.sessions.fromPage("probe", { on: "the relay" }, "reliable")).toEqual({ ok: true });
+      await settle(relay);
+      expect(messages(a.hostEvents)).toEqual([{ on: "the relay" }]);
+      expect(sendsOf(tb)).toEqual([]);
+      expect(a.sessions.of("probe")!.path).toBe("relay");
+      expect(b.sessions.of("probe")!.path).toBe("relay");
+    }
+  });
+
+  it("with relay-only on, the discovery service is never contacted", async () => {
+    for (const opts of [{ guestRelayOnly: true }, { hostRelayOnly: true }]) {
+      const { relay, a, b, ta, tb } = await tryingPair(opts);
+      vi.advanceTimersByTime(10_000);
+      await settle(relay);
+      expect(a.discovery).not.toHaveBeenCalled();
+      expect(b.discovery).not.toHaveBeenCalled();
+      expect(ta.of("connect")).toHaveLength(0);
+      expect(tb.of("connect")).toHaveLength(0);
+    }
+  });
+
+  it("a direct connection that fails leaves the pair on the relay", async () => {
+    // While trying.
+    const { relay, a, b, ta, tb, session } = await tryingPair();
+    tb.report(session, 0, "failed");
+    ta.report(session, 1, "failed");
+    await settle(relay);
+    expect(b.sessions.fromPage("probe", { after: 1 }, "reliable")).toEqual({ ok: true });
+    expect(a.sessions.fromHost(session, 1, { back: 1 }, "reliable")).toEqual({ ok: true });
+    await afterAcks(relay);
+    expect(messages(a.hostEvents)).toEqual([{ after: 1 }]);
+    expect(messages(b.page)).toEqual([{ back: 1 }]);
+    expect(sendsOf(ta)).toEqual([]);
+    expect(sendsOf(tb)).toEqual([]);
+    expect(b.sessions.of("probe")!.path).toBe("relay");
+    // No second attempt.
+    vi.advanceTimersByTime(60_000);
+    await settle(relay);
+    expect(ta.of("connect")).toHaveLength(1);
+    expect(tb.of("connect")).toHaveLength(1);
+
+    // Once direct: the next message goes to the relay.
+    const d = await directPair();
+    d.tb.report(d.session, 0, "failed");
+    await settle(d.relay);
+    const before = d.relay.framesFrom(d.guestLink).length;
+    expect(d.b.sessions.fromPage("probe", { after: 2 }, "reliable")).toEqual({ ok: true });
+    await afterAcks(d.relay);
+    expect(messages(d.a.hostEvents)).toEqual([{ after: 2 }]);
+    expect(d.relay.framesFrom(d.guestLink).length).toBeGreaterThan(before);
+    expect(d.b.sessions.of("probe")!.path).toBe("relay");
+  });
+
+  it("a direct connection that closes mid-session falls back and no reliable message is lost or repeated", async () => {
+    const { relay, a, b, ta, tb, session } = await directPair();
+    // The direct path carries the first few each way and loses the rest, then closes.
+    let toGuest = 0;
+    let toHost = 0;
+    ta.lose = (kind) => kind === "reliable" && ++toGuest > 3;
+    tb.lose = (kind) => kind === "reliable" && ++toHost > 5;
+    for (let i = 0; i < 10; i++) {
+      expect(a.sessions.fromHost(session, 1, { n: i }, "reliable")).toEqual({ ok: true });
+      expect(b.sessions.fromPage("probe", { g: i }, "reliable")).toEqual({ ok: true });
+    }
+    await settle(relay);
+    expect(messages(b.page)).toEqual([0, 1, 2].map((i) => ({ n: i })));
+    expect(messages(a.hostEvents)).toEqual([0, 1, 2, 3, 4].map((i) => ({ g: i })));
+    ta.report(session, 1, "closed");
+    tb.report(session, 0, "closed");
+    for (let i = 10; i < 20; i++) {
+      expect(a.sessions.fromHost(session, 1, { n: i }, "reliable")).toEqual({ ok: true });
+      expect(b.sessions.fromPage("probe", { g: i }, "reliable")).toEqual({ ok: true });
+    }
+    await afterAcks(relay);
+    await afterAcks(relay);
+    const all = Array.from({ length: 20 }, (_, i) => i);
+    expect(messages(b.page)).toEqual(all.map((i) => ({ n: i })));
+    expect(messages(a.hostEvents)).toEqual(all.map((i) => ({ g: i })));
+    expect(a.sessions.of("probe")!.path).toBe("relay");
+  });
+
+  it("signals travel sealed and never reach host.js or a page", async () => {
+    const { relay, a, b, ta, tb, session } = await tryingPair();
+    const offer: Signal = { t: "offer", sdp: "v=0 a distinctive offer sdp" };
+    const candidate: Signal = { t: "candidate", candidate: "candidate:1 1 udp 2122260223 192.0.2.7 50000 typ host", mid: "0", index: 0 };
+    const before = relay.sent.length;
+    ta.events!.signal(session, 1, offer);
+    tb.events!.signal(session, 0, candidate);
+    // A signal for a session or a peer that is not here goes nowhere.
+    ta.events!.signal("f".repeat(32), 1, offer);
+    ta.events!.signal(session, 9, offer);
+    await settle(relay);
+    expect(tb.of("signal")).toEqual([["signal", session, 0, offer]]);
+    expect(ta.of("signal")).toEqual([["signal", session, 1, candidate]]);
+    const frames = relay.sent.slice(before);
+    expect(frames.map((f) => f.kind)).toEqual(["reliable", "reliable"]);
+    for (const frame of frames) {
+      for (const needle of ["distinctive offer", "192.0.2.7", '"sig"', "candidate"]) expect(contains(frame.sealed, encode(needle))).toBe(false);
+    }
+    await afterAcks(relay);
+    const seen = JSON.stringify([a.hostEvents, a.page, b.page]);
+    for (const word of ['"sig"', '"try"', "distinctive", "192.0.2.7", "candidate"]) expect(seen).not.toContain(word);
+    expect(messages(a.hostEvents)).toEqual([]);
+    expect(messages(b.page)).toEqual([]);
+  });
+
+  it("a guest connects to the host only", async () => {
+    const relay = new FakeRelay();
+    const probe = await folder({ "lobby.json": '{"id":"probe"}' });
+    const ta = new FakeTransport(relay);
+    const a = lobby(relay, { dirs: { probe }, transport: ta });
+    const session = await opened(a);
+    const invitation = invite(a, session);
+    // A visitor fetching the folder is never asked to try.
+    const tv = new FakeTransport(relay);
+    const v = lobby(relay, { microapps: ["other"], transport: tv });
+    expect(await fetched(relay, v, invitation, await emptyDir())).toEqual({ ok: true });
+    const guests = [new FakeTransport(relay), new FakeTransport(relay)];
+    const b = lobby(relay, { transport: guests[0] });
+    expect(await joined(relay, b, invitation, "Ada")).toEqual({ ok: true, session });
+    const c = lobby(relay, { transport: guests[1] });
+    expect(await joined(relay, c, invitation, "Grace")).toEqual({ ok: true, session });
+    await settle(relay);
+    expect(tv.calls).toEqual([["on"]]);
+    for (const t of guests) expect(t.of("connect")).toEqual([["connect", session, 0, "callee"]]);
+    const numbers = [b, c].map((x) => x.sessions.of("probe")!.you);
+    expect(ta.of("connect")).toEqual(numbers.map((n) => ["connect", session, n, "caller"]));
+  });
+
+  it("join without the address notice is refused, and with relay-only it is not needed", async () => {
+    const relay = new FakeRelay();
+    const a = lobby(relay);
+    const session = await opened(a);
+    const invitation = invite(a, session);
+    const b = lobby(relay);
+    const calls = relay.openOnRelay.mock.calls.length;
+    expect(await b.sessions.join(invitation, "Ada", { sawAddressNotice: false })).toEqual({ ok: false, reason: directWords() });
+    expect(await b.sessions.join(invitation, "Ada", undefined as never)).toEqual({ ok: false, reason: directWords() });
+    // The refusals before it keep their place.
+    expect(await b.sessions.join(invitation, "  ", { sawAddressNotice: false })).toEqual({ ok: false, reason: "Choose a name to join with." });
+    expect(relay.openOnRelay.mock.calls.length).toBe(calls);
+    expect(b.sessions.inSession("probe")).toBe(false);
+
+    b.values.relayOnly = true;
+    const result = b.sessions.join(invitation, "Ada", { sawAddressNotice: false });
+    await settle(relay);
+    expect(await result).toEqual({ ok: true, session });
+  });
+
+  it("a transport page that wrongly reports direct costs only a fallback, and every reliable message still arrives once and in order", async () => {
+    const { relay, a, b, tb, session, guestLink } = await directPair();
+    // The guest's page says direct and takes every send, and nothing it is given arrives.
+    tb.lying = true;
+    for (let i = 0; i < 10; i++) expect(b.sessions.fromPage("probe", { g: i }, "reliable")).toEqual({ ok: true });
+    await settle(relay);
+    expect(messages(a.hostEvents)).toEqual([]);
+    vi.advanceTimersByTime(2_999);
+    await settle(relay);
+    expect(tb.of("close")).toEqual([]);
+    expect(b.sessions.of("probe")!.path).toBe("direct");
+    vi.advanceTimersByTime(1);
+    await settle(relay);
+    expect(tb.of("close")).toEqual([["close", session, 0]]);
+    expect(b.sessions.of("probe")!.path).toBe("relay");
+    await afterAcks(relay);
+    const ten = Array.from({ length: 10 }, (_, i) => ({ g: i }));
+    expect(messages(a.hostEvents)).toEqual(ten);
+    // Traffic goes on, over the relay, and nothing more is handed to that page.
+    const sends = sendsOf(tb).length;
+    expect(b.sessions.fromPage("probe", { g: 10 }, "reliable")).toEqual({ ok: true });
+    expect(a.sessions.fromHost(session, 1, { h: 0 }, "reliable")).toEqual({ ok: true });
+    await afterAcks(relay);
+    expect(messages(a.hostEvents)).toEqual([...ten, { g: 10 }]);
+    expect(messages(b.page)).toEqual([{ h: 0 }]);
+    expect(sendsOf(tb)).toHaveLength(sends);
+    expect(relay.framesFrom(guestLink).some((f) => f.sealed.length === sealedLength({ g: 10 }))).toBe(true);
+
+    // The host's page lies instead, and host.js sends nothing, so only the guest's frames show it: they still arrive,
+    // and the host's acknowledgements reach the guest once the guest's frames keep coming by the relay.
+    const h = await directPair();
+    h.ta.lying = true;
+    for (let i = 0; i < 10; i++) expect(h.b.sessions.fromPage("probe", { g: i }, "reliable")).toEqual({ ok: true });
+    for (let i = 0; i < 6; i++) {
+      vi.advanceTimersByTime(1_000);
+      await settle(h.relay);
+    }
+    expect(messages(h.a.hostEvents)).toEqual(ten);
+    expect(h.a.sessions.of("probe")!.path).toBe("relay");
+    expect(h.b.sessions.of("probe")!.path).toBe("relay");
+    // Everything is acknowledged: the guest sends nothing more.
+    const frames = h.relay.framesFrom(h.guestLink).length;
+    vi.advanceTimersByTime(5_000);
+    await settle(h.relay);
+    expect(h.relay.framesFrom(h.guestLink)).toHaveLength(frames);
+  });
+
+  it("the transport is handed only signals and sealed bytes", async () => {
+    const { relay, a, b, ta, tb, session, invitation } = await tryingPair();
+    const secret = "a distinctive message: the quick brown fox";
+    ta.events!.signal(session, 1, { t: "offer", sdp: "v=0 offer" });
+    tb.events!.signal(session, 0, { t: "answer", sdp: "v=0 answer" });
+    await settle(relay);
+    ta.report(session, 1, "direct");
+    tb.report(session, 0, "direct");
+    await settle(relay);
+    for (const kind of ["reliable", "fast"] as const) {
+      b.sessions.fromPage("probe", { secret }, kind);
+      a.sessions.fromHost(session, 1, { secret }, kind);
+    }
+    await afterAcks(relay);
+    tb.report(session, 0, "closed");
+    await afterAcks(relay);
+    await a.sessions.closeAll();
+    await b.sessions.closeAll();
+    expect(messages(a.hostEvents)).toEqual([{ secret }, { secret }]);
+    expect(messages(b.page)).toEqual([{ secret }, { secret }]);
+
+    const key = invitation.key.bytes;
+    const texts = [secret, Buffer.from(key).toString("hex"), Buffer.from(key).toString("base64url"), "Ada", "Host", DIGEST, RELAY];
+    const allowed = new Set(["connect", "signal", "send", "close", "on"]);
+    for (const t of [ta, tb]) {
+      expect(sendsOf(t).length).toBeGreaterThan(2);
+      for (const call of t.calls) {
+        expect(allowed.has(call[0])).toBe(true);
+        for (const arg of call.slice(1)) {
+          if (arg instanceof Uint8Array) {
+            expect(contains(arg, key)).toBe(false);
+            for (const text of texts) expect(contains(arg, encode(text))).toBe(false);
+          } else {
+            const json = JSON.stringify(arg) ?? "";
+            for (const text of texts) expect(json).not.toContain(text);
+          }
+        }
+      }
+      // Each signal handed over is one the other end's page gave, as it gave it.
+      for (const call of t.of("signal")) expect(["v=0 offer", "v=0 answer"]).toContain((call[3] as { sdp: string }).sdp);
+    }
+  });
+
+  it("a direct attempt that is not direct within ten seconds is closed and the pair stays on the relay", async () => {
+    const { relay, a, b, ta, tb, session } = await tryingPair();
+    vi.advanceTimersByTime(9_999);
+    await settle(relay);
+    expect(ta.of("close")).toEqual([]);
+    expect(tb.of("close")).toEqual([]);
+    vi.advanceTimersByTime(1);
+    await settle(relay);
+    expect(ta.of("close")).toEqual([["close", session, 1]]);
+    expect(tb.of("close")).toEqual([["close", session, 0]]);
+    // A report of direct that comes too late changes nothing, and no second attempt is made.
+    ta.report(session, 1, "direct");
+    tb.report(session, 0, "direct");
+    await settle(relay);
+    expect(b.sessions.fromPage("probe", { late: 1 }, "reliable")).toEqual({ ok: true });
+    await afterAcks(relay);
+    expect(messages(a.hostEvents)).toEqual([{ late: 1 }]);
+    expect(sendsOf(ta)).toEqual([]);
+    expect(sendsOf(tb)).toEqual([]);
+    expect(a.sessions.of("probe")!.path).toBe("relay");
+    expect(b.sessions.of("probe")!.path).toBe("relay");
+    vi.advanceTimersByTime(60_000);
+    await settle(relay);
+    expect(ta.of("connect")).toHaveLength(1);
+    expect(tb.of("connect")).toHaveLength(1);
+  });
+
+  it("of gives the path, and a change of path tells the page", async () => {
+    const { relay, a, b, ta, tb, session, invitation } = await tryingPair();
+    expect(a.sessions.of("probe")!.path).toBe("relay");
+    expect(b.sessions.of("probe")!.path).toBe("relay");
+    expect(ofType(a.page, "path")).toEqual([]);
+    ta.report(session, 1, "direct");
+    tb.report(session, 0, "direct");
+    await settle(relay);
+    expect(a.sessions.of("probe")!.path).toBe("direct");
+    expect(b.sessions.of("probe")!.path).toBe("direct");
+    expect(ofType(a.page, "path")).toEqual([{ t: "path", path: "direct" }]);
+    expect(ofType(b.page, "path")).toEqual([{ t: "path", path: "direct" }]);
+
+    // A second guest, still on the relay, puts the host on the relay until it leaves.
+    const tc = new FakeTransport(relay);
+    wire(ta, tc, 2);
+    const c = lobby(relay, { transport: tc });
+    expect(await joined(relay, c, invitation, "Grace")).toEqual({ ok: true, session });
+    expect(a.sessions.of("probe")!.path).toBe("relay");
+    await c.sessions.leave("probe");
+    await settle(relay);
+    expect(a.sessions.of("probe")!.path).toBe("direct");
+    expect(ofType(a.page, "path")).toEqual([{ t: "path", path: "direct" }, { t: "path", path: "relay" }, { t: "path", path: "direct" }]);
+
+    // The connection fails, and both pages say so.
+    tb.report(session, 0, "failed");
+    ta.report(session, 1, "failed");
+    await settle(relay);
+    expect(b.sessions.of("probe")!.path).toBe("relay");
+    expect(ofType(b.page, "path")).toEqual([{ t: "path", path: "direct" }, { t: "path", path: "relay" }]);
+    expect(ofType(a.page, "path").at(-1)).toEqual({ t: "path", path: "relay" });
+    // host.js is never told of a path.
+    expect(ofType(a.hostEvents, "path")).toEqual([]);
+  });
+
+  it("a direct attempt's signals are capped each way, and one too large for the relay ends the attempt and not the session", async () => {
+    const { relay, a, b, ta, tb, session, invitation, hostLink } = await tryingPair();
+    await afterAcks(relay);
+    const before = relay.sent.length;
+    for (let i = 0; i < 1_000; i++) ta.events!.signal(session, 1, { t: "candidate", candidate: `candidate:${i}`, mid: "0", index: 0 });
+    await settle(relay);
+    // No more than the cap is kept to send, and the attempt ends: the guest, told it closed, hands its page none.
+    const kept = new Set(relay.sent.slice(before).filter((f) => f.link === hostLink && f.kind === "reliable").map((f) => Buffer.from(f.sealed).toString("hex")));
+    expect(kept.size).toBe(MAX_SIGNALS);
+    expect(ta.of("close")).toEqual([["close", session, 1]]);
+    expect(tb.of("signal").length).toBeLessThanOrEqual(MAX_SIGNALS);
+    expect(a.sessions.of("probe")!.path).toBe("relay");
+    expect(b.sessions.fromPage("probe", { still: "here" }, "reliable")).toEqual({ ok: true });
+    await afterAcks(relay);
+    expect(messages(a.hostEvents)).toEqual([{ still: "here" }]);
+
+    // Signals coming in: a guest written by hand sends more than the cap, and the host hands its transport no more.
+    const eve = await handMadeGuest(relay, invitation);
+    await eve.send("reliable", { t: "hello", name: "Eve", digest: DIGEST });
+    await settle(relay);
+    await eve.send("reliable", { t: "try" });
+    await settle(relay);
+    expect(ta.of("connect").at(-1)).toEqual(["connect", session, eve.link.you, "caller"]);
+    for (let i = 0; i < 100; i++) await eve.send("reliable", { t: "sig", s: { t: "candidate", candidate: `candidate:${i}`, mid: "0", index: 0 } });
+    await settle(relay);
+    expect(ta.of("signal").filter((c) => c[2] === eve.link.you)).toHaveLength(MAX_SIGNALS);
+    expect(ta.of("close").at(-1)).toEqual(["close", session, eve.link.you]);
+
+    // One signal larger than the relay carries ends that attempt only.
+    const t = await tryingPair();
+    t.tb.events!.signal(t.session, 0, { t: "offer", sdp: "x".repeat(70_000) });
+    await settle(t.relay);
+    expect(t.tb.of("close")).toEqual([["close", t.session, 0]]);
+    expect(t.ta.of("signal")).toEqual([]);
+    expect(t.b.sessions.inSession("probe")).toBe(true);
+    expect(t.b.sessions.fromPage("probe", { still: "here" }, "reliable")).toEqual({ ok: true });
+    await afterAcks(t.relay);
+    expect(messages(t.a.hostEvents)).toEqual([{ still: "here" }]);
+  });
+
+  it("a peer that never reads while direct fills only what this side keeps for it", async () => {
+    const { relay, a, ta, session } = await directPair();
+    // The guest takes nothing, on either path.
+    ta.lose = () => true;
+    relay.lose = (f) => f.from === 0;
+    let oks = 0;
+    for (;;) {
+      const r = a.sessions.fromHost(session, 1, { i: oks }, "reliable");
+      if (r.ok) {
+        oks++;
+        continue;
+      }
+      if (r.reason === TOO_FAST) {
+        vi.advanceTimersByTime(1_000);
+        await settle(relay);
+        continue;
+      }
+      expect(r.reason).toBe(WAITING);
+      break;
+    }
+    expect(oks).toBeLessThanOrEqual(MAX_KEPT);
+    // It falls back three seconds after the first send that was not answered, and nothing more goes direct.
+    expect(ta.of("close")).toEqual([]);
+    vi.advanceTimersByTime(3_000);
+    await settle(relay);
+    expect(ta.of("close")).toEqual([["close", session, 1]]);
+    const sends = sendsOf(ta).length;
+    expect(sends).toBeLessThanOrEqual(MAX_KEPT + MAX_MESSAGES_PER_SECOND * 3);
+    vi.advanceTimersByTime(10_000);
+    await settle(relay);
+    expect(sendsOf(ta)).toHaveLength(sends);
+    expect(a.sessions.fromHost(session, 1, { more: true }, "reliable")).toEqual({ ok: false, reason: WAITING });
+  });
+
+  it("no transport peer outlives its pair or its session", async () => {
+    const { relay, a, b, ta, tb, session, invitation } = await directPair();
+    const tc = new FakeTransport(relay);
+    wire(ta, tc, 2);
+    const c = lobby(relay, { transport: tc });
+    expect(await joined(relay, c, invitation, "Grace")).toEqual({ ok: true, session });
+    expect(ta.of("connect").map((x) => x[2])).toEqual([1, 2]);
+    // A guest removed: its peer is closed at the host.
+    a.sessions.remove(session, 2);
+    await settle(relay);
+    expect(ta.of("close")).toEqual([["close", session, 2]]);
+    // The session ending closes every peer it had, at both ends.
+    await a.sessions.closeAll();
+    await settle(relay);
+    expect(ta.of("close").at(-1)).toEqual(["close", session, undefined]);
+    expect(tb.of("close").at(-1)).toEqual(["close", session, undefined]);
+    expect(b.sessions.inSession("probe")).toBe(false);
+    expect(ta.peers.size + tb.peers.size).toBe(0);
   });
 });
