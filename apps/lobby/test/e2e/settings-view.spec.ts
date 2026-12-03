@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { launchLobby } from "./launch-lobby";
 
 // Every test gets temp folders of its own: the profile, a copy of the fixture microapps, and a Claude Code
 // settings path. A restart launches again on the same folders. Nothing here reads or writes a real one. The
@@ -47,7 +48,7 @@ test.afterEach(async () => {
 });
 
 async function launch(): Promise<Page> {
-  app = await electron.launch({
+  app = await launchLobby({
     args: ["."],
     env: { ...process.env, LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings },
   });

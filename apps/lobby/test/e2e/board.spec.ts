@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { launchLobby } from "./launch-lobby";
 
 // Home, driven as the person drives it: clicks, keys and the real pointer. Every launch gets temp folders of its
 // own: the profile, a microapps folder holding only what the test installs (copies of the fixtures, or small
@@ -90,7 +91,7 @@ async function launch(extra: Record<string, string> = {}): Promise<Launched> {
     ...extra,
   };
   if (extra.LOBBY_E2E_INSTALL === undefined) delete env.LOBBY_E2E_INSTALL;
-  app = await electron.launch({ args: ["."], env: env as Record<string, string> });
+  app = await launchLobby({ args: ["."], env: env as Record<string, string> });
   const page = await app.firstWindow();
   // The board page's own uncaught errors and any dialog a page opens.
   const errors: string[] = [];
