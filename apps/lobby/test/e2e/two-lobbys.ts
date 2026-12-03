@@ -3,7 +3,8 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, type ElectronApplication, type Page } from "@playwright/test";
+import { expect, type ElectronApplication, type Page } from "@playwright/test";
+import { launchLobby } from "./launch-lobby";
 
 // Two Lobbys and the real relay on one machine, for sessions.spec.ts. The relay is the one LOBBY_RELAY_BIN names, on a
 // free loopback port, and a pass-through of the test's own (Node's net) sits in front of it on another, so a test can
@@ -163,7 +164,7 @@ export async function startTwoLobbys(): Promise<TwoLobbys> {
       fs.rmSync(path.join(microapps, PROBE), { recursive: true });
       fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify({}));
     }
-    const app = await electron.launch({
+    const app = await launchLobby({
       args: ["."],
       env: {
         ...process.env,
@@ -218,7 +219,7 @@ export async function startTwoLobbys(): Promise<TwoLobbys> {
 // ---- the main process's test hook (test-sessions.ts)
 
 type Hook = { invitation(id: string): string | undefined; watch(id: string): void; ended(id: string): string | undefined };
-export const hook = <K extends keyof Hook>(lobby: Lobby, name: K, id: string) => lobby.app.evaluate((_electron, [n, i]) =>
+export const hook = <K extends keyof Hook>(lobby: Lobby, name: K, id: string) => lobby.app.evaluate((_modules, [n, i]) =>
   (globalThis as unknown as { lobbyE2eSessions: Hook }).lobbyE2eSessions[n as K](i as string), [name, id] as const) as Promise<ReturnType<Hook[K]>>;
 
 // ---- what shared.spec.ts does, for one of the two apps
