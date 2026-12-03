@@ -11,8 +11,8 @@ import { gateWords } from "../../src/main/microapps/words";
 // path that does not exist, a folder first on PATH whose `claude` runs the fake, and the file the command dialog's
 // stand-in writes a line to each time it is asked. Each test rewrites only its own copy of session-probe's lobby.json
 // and host.js, and writes its switches itself: the fixtures are copied in as the shipped folder, which would
-// otherwise hold every switch at first sight. No session service is wired in yet, so the host page is started and
-// stopped through the main process's test hook. Nothing here reads or writes a real file or reaches a real host.
+// otherwise hold every switch at first sight. The host page is started and stopped through the main process's test
+// hook, with no session. Nothing here reads or writes a real file or reaches a real host.
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const FAKE_CLAUDE = path.join(__dirname, "../fakes/fake-claude.mjs");
 const LOADED = { timeout: 15_000 };

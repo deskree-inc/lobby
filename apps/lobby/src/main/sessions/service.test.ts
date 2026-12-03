@@ -223,6 +223,7 @@ function fakeSettings(values: { relay?: string; name?: string; accessKey?: strin
   return {
     relay: () => values.relay, accessKey: () => values.accessKey, relayOnly: () => false, discovery: () => undefined,
     name: () => values.name ?? "", set: async () => ({ ok: true }),
+    openAllowed: () => false, allowOpen: async () => ({ ok: true }), forgetOpen: async () => undefined,
   };
 }
 

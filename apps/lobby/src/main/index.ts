@@ -18,7 +18,7 @@ import { installMediaHandlers } from "./host/media";
 import { networkGuard } from "./host/network-guard";
 import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme";
 import { createSurfaces, SURFACE_HEADER_HEIGHT, type SurfaceHost } from "./host/surfaces";
-import { commandDialog, createDirectCommands, testCommandAnswer, type CommandAnswer } from "./host/run-command";
+import { commandDialog, createDirectCommands, shown, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { frameToolRunner } from "./host/tool-runner";
 import { processIds, usageByMicroapp } from "./host/usage";
 import { launcher } from "./launcher";
@@ -38,11 +38,16 @@ import { recordOpen } from "./opens";
 import { PermissionBroker } from "./permissions/broker";
 import { startPermissionEndpoint } from "./permissions/mcp-endpoint";
 import { startSessions } from "./sessions";
+import { folderDigest } from "./sessions/digest";
+import { openOnRelay } from "./sessions/relay-client";
+import { createSessions } from "./sessions/service";
+import { loadSessionSettings, testSessionSettings } from "./sessions/settings";
 import { createSettingsView, type SettingsHost } from "./settings/view";
 import { createTaskService } from "./tasks/service";
 import { testHost } from "./test-host";
 import { testInstall } from "./test-install";
 import { testNetwork } from "./test-network";
+import { testSessions } from "./test-sessions";
 import { testTools } from "./test-tools";
 import { testTransport } from "./test-transport";
 
@@ -116,6 +121,9 @@ if (testNet) app.commandLine.appendSwitch("host-resolver-rules", testNet.hostRul
 
 // The end-to-end tests' stand-in for the command dialog, never a packaged app's.
 const testAnswer = checking ? undefined : testCommandAnswer(app.isPackaged, process.env);
+// The end-to-end tests' stand-in for the first-open dialog, and their relay on loopback, never a packaged app's.
+const testSession = checking ? undefined : testSessionSettings(app.isPackaged, process.env);
+const allowLoopback = testSession?.allowLoopback === true;
 
 // Claude Code's own settings file, read to report the hook state. Tests always name a temp one.
 function claudeSettingsPath(): string {
@@ -168,6 +176,22 @@ async function askToRun(name: string, argv: string[], cwd: string, noAlways: str
   const parent = current && !current.window.isDestroyed() ? current.window : undefined;
   const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
   return response === 1 ? "run-once" : response === 2 && noAlways === undefined ? "always" : "dont-run";
+}
+
+// Asks the person the first time a microapp opens a session (decision 17). "Not now" is the default, and Escape or
+// closing the dialog is "Not now" too.
+async function askToOpen(name: string): Promise<"allow" | "not-now"> {
+  if (testSession?.answer) {
+    if (testSession.askedFile) await appendFile(testSession.askedFile, "asked\n");
+    return testSession.answer;
+  }
+  const options: MessageBoxOptions = {
+    type: "question", buttons: ["Not now", "Allow"], defaultId: 0, cancelId: 0, noLink: true,
+    message: `${shown(name)} wants to open sessions that other people can join.`,
+  };
+  const parent = current && !current.window.isDestroyed() ? current.window : undefined;
+  const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
+  return response === 1 ? "allow" : "not-now";
 }
 
 function mainFrame(): WebFrameMain | undefined {
@@ -344,6 +368,8 @@ async function start(): Promise<void> {
   let stopCommands: () => void = () => undefined;
   // Set once the importer exists: the open reviews' staged copies go at quit (decision 21).
   let discardStaged: () => Promise<unknown> = async () => undefined;
+  // Set once the shared session service exists: every session it holds ends at quit.
+  let closeShared: () => Promise<unknown> = async () => undefined;
   let quitting = false;
   app.on("will-quit", (event) => {
     stopCommands();
@@ -351,7 +377,7 @@ async function start(): Promise<void> {
     quitting = true;
     event.preventDefault();
     const waited = new Promise((resolve) => setTimeout(resolve, QUIT_WAIT_MS));
-    const closing = Promise.all([closeTasks().catch(() => undefined), discardStaged().catch(() => undefined)]);
+    const closing = Promise.all([closeTasks().catch(() => undefined), discardStaged().catch(() => undefined), closeShared().catch(() => undefined)]);
     void Promise.race([closing, waited])
       .then(() => sessions.close().catch(() => undefined))
       .finally(() => app.quit());
@@ -397,21 +423,24 @@ async function start(): Promise<void> {
   const agent = createMicroappTasks({ tasks, gate, registry, workDir: (id) => join(userData, "microapp-data", id, "work"), folders, removing });
   cancelOnSwitchOff(grants, agent);
 
+  // One install of a microapp: a shipped microapp's folder, or an imported one's record, which an update changes.
+  const installOf = (id: string): string | undefined => {
+    const m = registry.get(id);
+    if (m === undefined) return undefined;
+    if (registry.sourceOf(id)?.kind === "shipped") return `shipped:${m.dir}`;
+    const record = registry.recordOf(id);
+    return record === undefined ? undefined : `imported:${record.approvedAt}:${record.manifestDigest}`;
+  };
+
   // The direct commands a microapp runs (Task 54): each asked in a dialog, in the microapp's own work folder and
   // under its switch. Always is not offered in this build (OFFER_ALWAYS). Were it on, a remembered command would
-  // belong to one install: a shipped microapp's folder, or an imported one's record, and Always would not be offered
-  // for a file in the microapp's own data folder or in a folder granted to it for writing.
+  // belong to one install, and Always would not be offered for a file in the microapp's own data folder or in a
+  // folder granted to it for writing.
   const directCommands = createDirectCommands({
     dir: userData, grants, registry, workDir: (id) => join(userData, "microapp-data", id, "work"),
     env: ["HOME", "PATH", "USER", "LANG"], ask: askToRun,
     maxOutputBytes: COMMAND_MAX_OUTPUT_BYTES, maxTimeoutMs: COMMAND_MAX_TIMEOUT_MS,
-    installOf: (id) => {
-      const m = registry.get(id);
-      if (m === undefined) return undefined;
-      if (registry.sourceOf(id)?.kind === "shipped") return `shipped:${m.dir}`;
-      const record = registry.recordOf(id);
-      return record === undefined ? undefined : `imported:${record.approvedAt}:${record.manifestDigest}`;
-    },
+    installOf,
     writableFolders: (id) => [join(userData, "microapp-data", id), ...folders.forTask(id).filter((f) => f.write).map((f) => f.path)],
     removing,
   });
@@ -455,6 +484,24 @@ async function start(): Promise<void> {
   // The pages nobody sees that run a session's host.js (stage 4 Task 89). A removal ends each of its microapp's.
   const hostPages = createHostPages({ registry, preload: join(__dirname, "../preload/lobby.js"), loadTimeoutMs: HOST_LOAD_TIMEOUT_MS });
   imports.onRemove(async (id) => hostPages.removed(id));
+  // Shared sessions (stage 4 Tasks 88 and 90), over the relay the person set: Lobby ships with none (decision 1).
+  // Nothing contacts a relay until a session is opened.
+  const sessionSettings = await loadSessionSettings(userData, { allowLoopback });
+  const sharedSessions = createSessions({
+    registry, grants, settings: sessionSettings, host: hostPages, openOnRelay,
+    digestOf: (id) => {
+      const m = registry.get(id);
+      return m === undefined ? Promise.reject(new Error("That microapp is not installed.")) : folderDigest(m.dir);
+    },
+    removing, now: Date.now, importLimits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES }, allowLoopback,
+  });
+  closeShared = () => sharedSessions.closeAll();
+  // The person's yes to opening sessions goes when the switch goes off and when the microapp is removed; an update
+  // gives it a new install, which the yes does not match.
+  grants.onChange((id, p, on) => {
+    if (p === "shared-sessions" && !on) void sessionSettings.forgetOpen(id);
+  });
+  imports.onRemove((id) => sessionSettings.forgetOpen(id));
   // A frame's microapp: a widget's frame, or the main frame of an open full page, a background page or a host page.
   const microappOf = (frame: WebFrameMain | null): string | undefined =>
     identity.microappOf(frame) ?? host?.microappOf(frame) ?? background.microappOf(frame) ?? hostPages.microappOf(frame);
@@ -554,6 +601,10 @@ async function start(): Promise<void> {
       registered: (frame) => background.registered(frame),
       reply: (from, requestId, outcome) => runner.reply(from, requestId, outcome),
     },
+    shared: {
+      sessions: sharedSessions, settings: sessionSettings, hostPages, background, removing, installOf,
+      ask: (id) => askToOpen(registry.get(id)?.name ?? id),
+    },
   });
   handleHostCalls(check, hostPages);
 
@@ -590,6 +641,8 @@ async function start(): Promise<void> {
   if (hostHook) (globalThis as { lobbyE2eHost?: typeof hostHook }).lobbyE2eHost = hostHook;
   const transportHook = testTransport(app.isPackaged, process.env);
   if (transportHook) (globalThis as { lobbyE2eTransport?: typeof transportHook }).lobbyE2eTransport = transportHook;
+  const sessionsHook = testSessions(app.isPackaged, process.env, sharedSessions);
+  if (sessionsHook) (globalThis as { lobbyE2eSessions?: typeof sessionsHook }).lobbyE2eSessions = sessionsHook;
 
   app.on("activate", () => {
     // On macOS the app stays open with no window of Lobby's own; clicking the dock icon opens one again.

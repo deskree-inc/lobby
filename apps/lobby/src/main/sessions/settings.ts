@@ -1,5 +1,6 @@
 // What the person set for shared sessions, in sessions.json in Lobby's folder, mode 0600: the relay, its access key,
-// relay-only, the address-discovery service and the name a guest joins with. Reading it contacts nothing. A relay address
+// relay-only, the address-discovery service, the name a guest joins with, and each microapp the person allowed to open
+// sessions, with the install of it they allowed (decision 17). Reading it contacts nothing. A relay address
 // is checked by relayAddressProblem before it is saved and again when it is read back, so a hand-edited file cannot
 // name one Lobby would refuse.
 import { readFile } from "node:fs/promises";
@@ -11,10 +12,14 @@ export interface SessionSettings {
   relay(): string | undefined;  accessKey(): string | undefined;  relayOnly(): boolean;
   discovery(): string | undefined;  name(): string;
   set(patch: { relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string }): Promise<{ ok: true } | { ok: false; reason: string }>;
+  openAllowed(id: string, install: string): boolean;               // the person said Allow for this install of the microapp
+  allowOpen(id: string, install: string): Promise<{ ok: true } | { ok: false; reason: string }>;
+  forgetOpen(id: string): Promise<void>;
 }
 export const DEFAULT_DISCOVERY = "stun:stun.l.google.com:19302";   // decision 9; the person can change or empty it
 
-interface Saved { relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string }
+// openAllowed: microapp id to the install identity the person allowed to open sessions.
+interface Saved { relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string; openAllowed?: Record<string, string> }
 
 const FILE = "sessions.json";
 const MAX_NAME = 32;                                               // code points
@@ -39,6 +44,10 @@ async function read(dir: string): Promise<Saved> {
     if (typeof value[key] === "string") saved[key] = value[key];
   }
   if (typeof value.relayOnly === "boolean") saved.relayOnly = value.relayOnly;
+  // A malformed entry is left out, so that microapp asks again.
+  if (isPlainObject(value.openAllowed)) {
+    saved.openAllowed = Object.fromEntries(Object.entries(value.openAllowed).filter(([, install]) => typeof install === "string")) as Record<string, string>;
+  }
   return saved;
 }
 
@@ -48,7 +57,22 @@ export async function loadSessionSettings(dir: string, opts: { defaultRelay?: st
   const allowed = (relay: string | undefined) =>
     relay !== undefined && relay !== "" && relayAddressProblem(relay, { allowLoopback: opts.allowLoopback }) === undefined ? relay : undefined;
 
-  // Memory changes only once the file is written. Each set waits for the one before it.
+  // Memory changes only once the file is written. Each write waits for the one before it.
+  const queued = <T>(work: () => Promise<T>): Promise<T> => {
+    const result = queue.then(work);
+    queue = result;
+    return result;
+  };
+  async function save(next: Saved): Promise<{ ok: true } | { ok: false; reason: string }> {
+    try {
+      await writePrivate(dir, FILE, JSON.stringify(next));
+    } catch {
+      return { ok: false, reason: NOT_SAVED };
+    }
+    saved = next;
+    return { ok: true };
+  }
+
   async function apply(patch: Parameters<SessionSettings["set"]>[0]): Promise<{ ok: true } | { ok: false; reason: string }> {
     for (const key of ["relay", "accessKey", "discovery", "name"] as const) {
       if (patch[key] !== undefined && typeof patch[key] !== "string") return { ok: false, reason: NOT_TEXT };
@@ -73,14 +97,11 @@ export async function loadSessionSettings(dir: string, opts: { defaultRelay?: st
     if (patch.relayOnly !== undefined) next.relayOnly = patch.relayOnly;
     if (patch.discovery !== undefined) next.discovery = patch.discovery;   // "" is kept: the person emptied it
     if (name !== undefined) next.name = name;
-    try {
-      await writePrivate(dir, FILE, JSON.stringify(next));
-    } catch {
-      return { ok: false, reason: NOT_SAVED };
-    }
-    saved = next;
-    return { ok: true };
+    return save(next);
   }
+
+  const allowedOf = (id: string): string | undefined =>
+    saved.openAllowed !== undefined && Object.hasOwn(saved.openAllowed, id) ? saved.openAllowed[id] : undefined;
 
   return {
     relay: () => allowed(saved.relay ?? opts.defaultRelay),
@@ -91,10 +112,33 @@ export async function loadSessionSettings(dir: string, opts: { defaultRelay?: st
       return value === "" ? undefined : value;
     },
     name: () => saved.name ?? "",
-    set(patch) {
-      const result = queue.then(() => apply(patch));
-      queue = result;
-      return result;
+    set: (patch) => queued(() => apply(patch)),
+    openAllowed: (id, install) => typeof id === "string" && typeof install === "string" && allowedOf(id) === install,
+    allowOpen(id, install) {
+      if (typeof id !== "string" || typeof install !== "string") return Promise.resolve({ ok: false, reason: NOT_TEXT });
+      return queued(() => save({ ...saved, openAllowed: { ...saved.openAllowed, [id]: install } }));
+    },
+    async forgetOpen(id) {
+      await queued(async () => {
+        if (allowedOf(id) === undefined) return;
+        const openAllowed = { ...saved.openAllowed };
+        delete openAllowed[id];
+        await save({ ...saved, openAllowed });
+      });
     },
   };
+}
+
+// The end-to-end tests' stand-ins: an answer for the first-open dialog, a file that gets one "asked" line each time
+// it is asked, and leave to reach a ws:// relay on loopback. A packaged app never has them, whatever its environment
+// holds.
+export function testSessionSettings(isPackaged: boolean, env: NodeJS.ProcessEnv):
+  { answer?: "allow" | "not-now"; askedFile?: string; allowLoopback: boolean } | undefined {
+  if (isPackaged) return undefined;
+  const given = env.LOBBY_TEST_SESSION_ANSWER;
+  const answer = given === "allow" || given === "not-now" ? given : undefined;
+  const allowLoopback = env.LOBBY_TEST_RELAY_LOOPBACK === "1";
+  if (answer === undefined) return allowLoopback ? { allowLoopback } : undefined;
+  const askedFile = env.LOBBY_TEST_SESSION_ASKED;
+  return askedFile ? { answer, askedFile, allowLoopback } : { answer, allowLoopback };
 }
