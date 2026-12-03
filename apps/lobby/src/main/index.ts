@@ -44,7 +44,7 @@ import { testHost } from "./test-host";
 import { testInstall } from "./test-install";
 import { testNetwork } from "./test-network";
 import { testTools } from "./test-tools";
-import { barFrom, FALLBACK_LIGHTS, loadWindowStyle, type BarChrome } from "./window-chrome";
+import { barFrom, FALLBACK_LIGHTS, loadWindowStyle, useToolbarWindowSafely, type BarChrome } from "./window-chrome";
 
 const BOARD_URL = "lobby-app://board/";
 
@@ -257,7 +257,7 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
 
   // The IDE's window (ADR 0028): macOS draws the corners of the window type Safari uses and places the traffic
   // lights; Electron would move them back, so they are put where macOS chose, and the size set again.
-  const lights = windowStyle?.useToolbarWindow(mainWindow.getNativeWindowHandle()) ?? null;
+  const lights = useToolbarWindowSafely(windowStyle, () => mainWindow.getNativeWindowHandle());
   if (lights) {
     mainWindow.setWindowButtonPosition({ x: Math.round(lights.lightsLeft), y: Math.round(lights.lightsTop) });
     mainWindow.setSize(WINDOW_WIDTH, WINDOW_HEIGHT);
