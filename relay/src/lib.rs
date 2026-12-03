@@ -11,9 +11,11 @@ use tokio::net::TcpListener;
 
 mod limits;
 mod session;
+mod tls;
 mod wire;
 
 pub use limits::Limits;
+pub use tls::Tls;
 
 /// Timing and numbering that tests shorten or move. Not a setting: the program always uses the
 /// default.
@@ -56,6 +58,26 @@ pub fn serve_with(
     limits: Limits,
     tuning: Tuning,
 ) -> impl Future<Output = std::io::Result<()>> {
+    run(listener, limits, tuning, None)
+}
+
+/// [`serve`] for `wss://` only: every connection does a TLS handshake with the certificate `tls`
+/// holds at its acceptance, in its own task and inside the time it has for the WebSocket upgrade,
+/// before that upgrade.
+pub fn serve_tls(
+    listener: TcpListener,
+    limits: Limits,
+    tls: Arc<Tls>,
+) -> impl Future<Output = std::io::Result<()>> {
+    run(listener, limits, Tuning::default(), Some(tls))
+}
+
+fn run(
+    listener: TcpListener,
+    limits: Limits,
+    tuning: Tuning,
+    tls: Option<Arc<Tls>>,
+) -> impl Future<Output = std::io::Result<()>> {
     let max_message_bytes = limits.max_message_bytes;
     let relay = Arc::new(session::Relay::new(limits, tuning));
     async move {
@@ -71,7 +93,13 @@ pub fn serve_with(
             tokio::select! {
                 accepted = listener.accept() => {
                     let (stream, peer) = accepted?;
-                    tokio::spawn(session::connection(relay.clone(), stream, peer.ip()));
+                    match &tls {
+                        None => tokio::spawn(session::connection(relay.clone(), stream, peer.ip())),
+                        Some(tls) => {
+                            let stream = tls.stream(stream);
+                            tokio::spawn(session::connection(relay.clone(), stream, peer.ip()))
+                        }
+                    };
                 }
                 _ = sweep.tick() => relay.sweep(),
             }
