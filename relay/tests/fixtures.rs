@@ -989,3 +989,43 @@ async fn an_away_guest_keeps_its_place_through_another_guests_flood() {
     expect_text(&mut back, &resumed(2)).await;
     ping_pong(&mut h).await;
 }
+
+#[tokio::test]
+async fn a_guest_inside_its_allowance_loses_nothing_while_another_fills_its_own_and_leaves() {
+    let port = start_default().await;
+    let (mut h, mut gs) = stalled_host(port, 2).await;
+    let mut steady = gs.pop().unwrap();
+    let mut leaver = gs.pop().unwrap();
+
+    // Guest 2 fills its allowance with reliable frames and leaves; guest 3 sends 30 meanwhile.
+    for i in 0..64u8 {
+        send_bytes(&mut leaver, frame(1, 0, &[0x2, i])).await;
+        if i < 30 {
+            send_bytes(&mut steady, frame(1, 0, &[0x3, i])).await;
+        }
+    }
+    ping_pong(&mut leaver).await;
+    send_text(&mut leaver, r#"{"t":"leave"}"#).await;
+    expect_closed(&mut leaver).await;
+    ping_pong(&mut steady).await;
+
+    // The host reads every frame of both, in order, then guest 2's `left`, and is still open.
+    let (mut from_leaver, mut from_steady) = (Vec::new(), Vec::new());
+    read_backlog(&mut h, &[left(1), left(2)], |got| {
+        if let Got::Binary(b) = got {
+            match u32::from_be_bytes(b[1..5].try_into().unwrap()) {
+                2 => from_leaver.push(b[6]),
+                3 => from_steady.push(b[6]),
+                _ => {}
+            }
+        }
+        *got == Got::Text(left(2))
+    })
+    .await;
+    assert_eq!(from_leaver, (0..64).collect::<Vec<u8>>());
+    assert_eq!(from_steady, (0..30).collect::<Vec<u8>>());
+    ping_pong(&mut h).await;
+    ping_pong(&mut steady).await;
+    send_bytes(&mut h, frame(1, 3, &[9])).await;
+    assert_eq!(recv(&mut steady).await, Got::Binary(frame(1, 0, &[9])));
+}
