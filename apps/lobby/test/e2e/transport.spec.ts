@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
+import { expect, test, type ElectronApplication } from "@playwright/test";
 import type { TransportEvent } from "../../src/main/test-transport";
+import { launchLobby } from "./launch-lobby";
 
 // Task 96: two Lobbys on this machine, each with its own temp profile and the test hook on its one transport, whose
 // discovery address is empty, so each end offers only this machine's own addresses and nothing outside it is
@@ -38,7 +39,7 @@ test.afterEach(async () => {
 
 // One at a time: parallel launches raced Electron's first-run unpacking.
 async function launch(): Promise<ElectronApplication> {
-  const app = await electron.launch({
+  const app = await launchLobby({
     args: ["."],
     env: {
       ...process.env,
