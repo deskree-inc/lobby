@@ -15,7 +15,8 @@ const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFold
   "installLauncher", "launcherStatus", "microapps", "onHarnessStatus", "onMicroappsChange", "openedDays", "removeLauncher",
   "removeMicroapp", "sessions", "setCap", "setPermission", "setTaskModel", "stageDraft", "startDraft", "taskModel"];
 // window.lobbySettings.sessions's keys (stage 4 Task 93).
-const SESSION_NAMES = ["copyInvitation", "join", "leave", "list", "readInvitation", "remove", "setSettings", "settings"];
+const SESSION_NAMES = ["copyInvitation", "join", "leave", "list", "pendingInvitation", "readInvitation", "remove", "setSettings",
+  "settings"];
 const POLICY = "default-src 'none'; script-src lobby-app://settings; style-src lobby-app://settings; img-src lobby-app://settings; font-src lobby-app://settings; connect-src lobby-app://settings; frame-src 'none'; form-action 'none'; base-uri 'none'";
 
 let temps: string[] = [];

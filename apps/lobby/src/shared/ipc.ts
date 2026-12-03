@@ -89,6 +89,7 @@ export const SETTINGS_MICROAPPS_CHANGED = "settings:microapps-changed" as const;
 export const SETTINGS_SESSIONS_SETTINGS = "settings:sessions-settings" as const;
 export const SETTINGS_SESSIONS_SET_SETTINGS = "settings:sessions-set-settings" as const;
 export const SETTINGS_SESSIONS_READ_INVITATION = "settings:sessions-read-invitation" as const;
+export const SETTINGS_SESSIONS_PENDING_INVITATION = "settings:sessions-pending-invitation" as const;   // Task 108
 export const SETTINGS_SESSIONS_JOIN = "settings:sessions-join" as const;
 export const SETTINGS_SESSIONS_LIST = "settings:sessions-list" as const;
 export const SETTINGS_SESSIONS_COPY_INVITATION = "settings:sessions-copy-invitation" as const;
