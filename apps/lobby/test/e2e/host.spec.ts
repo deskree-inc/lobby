@@ -133,17 +133,18 @@ test("the window opens on the board, and a widget of the saved layout is a frame
   expect(frame.url()).toBe("lobby-app://m-sessions-probe/widget.html");
   expect(await frame.evaluate(() => origin)).toBe("null");
   await expect(widget(page, "sessions-probe").getByText("violations: none")).toBeVisible();
-  // The board's own files all loaded under its policy: tokens.css and its built stylesheet apply, and its
+  // The board's own files all loaded under its policy: tokens.css, components.css and its built stylesheet apply, and its
   // script drew the cards.
-  expect(await page.evaluate(() => document.styleSheets.length)).toBe(2);
+  expect(await page.evaluate(() => document.styleSheets.length)).toBe(3);
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--lobby-space-16").trim())).toBe("16px");
-  expect(await page.locator(".bar").evaluate((e) => getComputedStyle(e).paddingLeft)).toBe("16px");
-  await expect(page.locator(".card")).toHaveCount(2);
+  expect(await page.locator(".x-bar").evaluate((e) => getComputedStyle(e).paddingLeft))
+    .toBe(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--lobby-board-bar-inset").trim()));
+  await expect(page.locator(".x-widget")).toHaveCount(2);
   // The design system's fonts load from the board's own site, under the same policy.
   const fonts = await page.evaluate(async () => {
     const loaded = await Promise.all(['16px "Space Grotesk"', '700 16px "Space Grotesk"', '16px "Space Mono"', '700 16px "Space Mono"']
       .map((font) => document.fonts.load(font).then((faces) => faces.length)));
-    return { loaded, bar: getComputedStyle(document.querySelector(".bar")!).fontFamily };
+    return { loaded, bar: getComputedStyle(document.querySelector(".x-bar")!).fontFamily };
   });
   expect(fonts.loaded.every((n) => n > 0)).toBe(true);
   expect(fonts.bar).toMatch(/^"?Space Grotesk"?,/);
@@ -275,8 +276,9 @@ test("/_lobby/tokens.css is served inside a microapp's site, and a microapp's ow
   // Nor by a path that reaches it through a dot segment, nor through the link.
   expect(await frame.evaluate(() => fetch("x%2F..%2F_lobby/tokens.css").then((r) => r.text()))).toBe(served);
   expect(await fetchStatus(frame, "tokens-link.css")).toBe(404);
-  // Nothing else under /_lobby/ is served: not components.css before Task 11, and not the microapp's own folder.
-  expect(await fetchStatus(frame, "/_lobby/components.css")).toBe(404);
+  // components.css, from Task 11, is served the same way; nothing else under /_lobby/ is, nor the microapp's own folder.
+  expect(await frame.evaluate(() => fetch("/_lobby/components.css").then((r) => r.text())))
+    .toBe(fs.readFileSync(path.join(design, "components.css"), "utf8"));
   expect(await fetchStatus(frame, "/_lobby/other.css")).toBe(404);
 });
 
@@ -311,8 +313,8 @@ test("the board page has no harness, config or settings call on any of its globa
   const { page } = await launch();
   await firstFeed(page);
   const keys = await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort());
-  expect(keys).toEqual(["copyInvitation", "leaveSession", "microapps", "onBoard", "onSurface", "openSettings", "removeFromSession", "run",
-    "session", "surfaceMenu", "usage"]);
+  expect(keys).toEqual(["chrome", "copyInvitation", "leaveSession", "microapps", "onBoard", "onFullScreen", "onSurface", "openSettings",
+    "removeFromSession", "run", "session", "surfaceMenu", "usage"]);
   const globals = await page.evaluate(() =>
     Object.getOwnPropertyNames(window).filter((name) => {
       if (name === "lobby" || name === "lobbySkeleton") return true;
@@ -364,6 +366,33 @@ test("usage from a widget's frame is refused", async () => {
     const fromWidget = await Promise.resolve().then(() => handle({ senderFrame: widgetFrame })).then(() => "answered", (e: Error) => e.message);
     const fromBoard = await handle({ senderFrame: mainFrame });
     return { fromWidget, fromBoard: Array.isArray(fromBoard) };
+  });
+  expect(outcome).toEqual({ fromWidget: "This call is not allowed from this page.", fromBoard: true });
+});
+
+test("Reload in a widget's menu starts it in a new frame, and the new frame's calls are answered", async () => {
+  const { page } = await launch();
+  await firstFeed(page);
+  const before = await page.locator('iframe[data-microapp="sessions-probe"]').elementHandle();
+  await page.locator(".edit").click();
+  await page.getByRole("button", { name: "Sessions probe menu" }).click();
+  await page.getByRole("menuitem", { name: "Reload" }).click();
+  await expect.poll(() => before!.evaluate((f) => f.isConnected)).toBe(false);
+  await firstFeed(page);
+});
+
+test("board:chrome is refused from a widget's frame and answered for the board", async () => {
+  const { page } = await launch();
+  await firstFeed(page);
+  // A widget's preload has no chrome call, so the registered handler is called with the widget's own frame.
+  const outcome = await app!.evaluate(async ({ BrowserWindow, ipcMain }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (event: unknown) => unknown> })._invokeHandlers;
+    const handle = handlers.get("board:chrome")!;
+    const mainFrame = BrowserWindow.getAllWindows()[0]!.webContents.mainFrame;
+    const widgetFrame = mainFrame.frames.find((f) => f.url.startsWith("lobby-app://m-sessions-probe/"))!;
+    const fromWidget = await Promise.resolve().then(() => handle({ senderFrame: widgetFrame })).then(() => "answered", (e: Error) => e.message);
+    const fromBoard = await handle({ senderFrame: mainFrame }) as { barHeight: number; inset: number; fullScreen: boolean };
+    return { fromWidget, fromBoard: typeof fromBoard.barHeight === "number" && typeof fromBoard.fullScreen === "boolean" };
   });
   expect(outcome).toEqual({ fromWidget: "This call is not allowed from this page.", fromBoard: true });
 });

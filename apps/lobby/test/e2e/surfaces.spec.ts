@@ -8,7 +8,6 @@ import { policyFor } from "../../src/main/host/scheme";
 // settings path that does not exist. Nothing here reads or writes a real one. Every open, move and close is a
 // command run from the board page, as the person's board and the agent run them.
 const fixtures = path.join(__dirname, "../fixtures/microapps");
-const SURFACE_HEADER_HEIGHT = 44;
 const KEEPS = "lobby-app://m-keeps-state/page.html";
 
 let temps: string[] = [];
@@ -113,9 +112,14 @@ const watchSurface = (board: Page) => board.evaluate(() => {
   w.lobbyBoard.onSurface((v) => w.surfaces.push(v));
 });
 const surfacesSeen = (board: Page) => board.evaluate(() => (window as unknown as { surfaces: unknown[] }).surfaces);
+// The strip an open page sits below is the board's bar, whose height the window reports from where macOS put the
+// traffic lights.
+const barHeight = (board: Page) => board.evaluate(() =>
+  (window as unknown as { lobbyBoard: { chrome(): Promise<{ barHeight: number }> } }).lobbyBoard.chrome()).then((c) => c.barHeight);
 
-test("open_microapp opens the page inside Lobby below a strip of SURFACE_HEADER_HEIGHT, and list_microapps says open inside", async () => {
+test("open_microapp opens the page inside Lobby below the board's bar, and list_microapps says open inside", async () => {
   const board = await launch();
+  const SURFACE_HEADER_HEIGHT = await barHeight(board);
   expect(await run(board, "open_microapp", { id: "keeps-state" })).toEqual({ ok: true, value: { id: "keeps-state", where: "inside" } });
   const page = await pageOf(KEEPS);
   const { id } = (await contentsOf(KEEPS))!;
@@ -130,9 +134,9 @@ test("open_microapp opens the page inside Lobby below a strip of SURFACE_HEADER_
   expect(first.bounds).toEqual({ x: 0, y: SURFACE_HEADER_HEIGHT, width: first.width, height: first.height! - SURFACE_HEADER_HEIGHT });
 
   await app!.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("lobby-app://board/"))!.setContentSize(1000, 720);
+    BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("lobby-app://board/"))!.setContentSize(1300, 720);
   });
-  await expect.poll(async () => (await placed()).bounds).toEqual({ x: 0, y: SURFACE_HEADER_HEIGHT, width: 1000, height: 720 - SURFACE_HEADER_HEIGHT });
+  await expect.poll(async () => (await placed()).bounds).toEqual({ x: 0, y: SURFACE_HEADER_HEIGHT, width: 1300, height: 720 - SURFACE_HEADER_HEIGHT });
 
   expect(await openOf(board, "keeps-state")).toBe("inside");
   expect(await windowCount()).toBe(1);
@@ -465,6 +469,7 @@ test("opening or moving a page inside while settings is open keeps settings abov
   expect(await run(board, "open_microapp", { id: "page-only", where: "inside" })).toMatchObject({ ok: true });
   await settingsAbove(ONLY);
   const { views, width, height } = await stack();
+  const SURFACE_HEADER_HEIGHT = await barHeight(board);
   expect(views[0]!.bounds).toEqual({ x: 0, y: SURFACE_HEADER_HEIGHT, width, height: height - SURFACE_HEADER_HEIGHT });
 
   await closeSettings();

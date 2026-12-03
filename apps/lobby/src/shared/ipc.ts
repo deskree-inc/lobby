@@ -22,6 +22,8 @@ export const BOARD_OPEN_SETTINGS = "board:open-settings" as const;
 export const BOARD_SURFACE = "board:surface" as const;
 export const BOARD_SURFACE_MENU = "board:surface-menu" as const;
 export const BOARD_USAGE = "board:usage" as const;
+export const BOARD_CHROME = "board:chrome" as const;
+export const BOARD_FULL_SCREEN = "board:full-screen" as const;
 
 // The library in a microapp's frame, registered for microapp callers only.
 export const LOBBY_SESSIONS_READ = "lobby:sessions-read" as const;

@@ -4,7 +4,7 @@ import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, protocol, session, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_USAGE, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_USAGE, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -17,7 +17,7 @@ import { startLibrary } from "./host/library";
 import { installMediaHandlers } from "./host/media";
 import { networkGuard } from "./host/network-guard";
 import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme";
-import { createSurfaces, SURFACE_HEADER_HEIGHT, type SurfaceHost } from "./host/surfaces";
+import { createSurfaces, type SurfaceHost } from "./host/surfaces";
 import { commandDialog, createDirectCommands, shown, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { frameToolRunner } from "./host/tool-runner";
 import { processIds, usageByMicroapp } from "./host/usage";
@@ -53,6 +53,7 @@ import { testNetwork } from "./test-network";
 import { testSessions } from "./test-sessions";
 import { testTools } from "./test-tools";
 import { testTransport } from "./test-transport";
+import { barFrom, FALLBACK_LIGHTS, loadWindowStyle, useToolbarWindowSafely, type BarChrome } from "./window-chrome";
 
 const BOARD_URL = "lobby-app://board/";
 
@@ -219,6 +220,15 @@ function reloadBoard(): void {
   current.window.webContents.reload();
 }
 
+// The size the window opens at (the product owner, Task 11): exactly Home's grid and the apps list, with 40 px
+// between each outer edge and the window. It is also the narrowest the window goes.
+const WINDOW_WIDTH = 1220;
+const WINDOW_HEIGHT = 748;
+// The add-on that gives the window the IDE's corners, or null when it is not built (ADR 0028).
+const windowStyle = loadWindowStyle(app.getAppPath(), process.platform);
+// The board's bar for the window open now: its height and where its content starts.
+let bar: BarChrome = barFrom(null);
+
 // The full pages of the window open now, if any. One host per window: closing the window closes its pages.
 let host: SurfaceHost | undefined;
 
@@ -250,8 +260,16 @@ function pageFrames(): WebFrameMain[] {
 function createWindow(identity: FrameIdentity, registry: MicroappRegistry, commands: Commands,
   settingsFor: (window: BrowserWindow) => SettingsHost, tools: ToolRegistry, grants: Grants): void {
   const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
+    // The board's bar is the title bar.
+    width: WINDOW_WIDTH,
+    height: WINDOW_HEIGHT,
+    minWidth: WINDOW_WIDTH,
+    titleBarStyle: "hidden",
+    trafficLightPosition: FALLBACK_LIGHTS,
+    // Dark --lobby-color-bg from design/tokens.css, painted before the board's stylesheet has loaded.
+    backgroundColor: "#0b0b0b",
+    // As in the IDE: a click on the window while Lobby is in the background also acts (ADR 0028).
+    acceptFirstMouse: true,
     show: false,
     webPreferences: {
       preload: join(__dirname, "../preload/lobby.js"),
@@ -264,6 +282,22 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   });
   const state: { window: BrowserWindow; boardToken: string | undefined } = { window: mainWindow, boardToken: undefined };
   current = state;
+
+  // The IDE's window (ADR 0028): macOS draws the corners of the window type Safari uses and places the traffic
+  // lights; Electron would move them back, so they are put where macOS chose, and the size set again.
+  const lights = useToolbarWindowSafely(windowStyle, () => mainWindow.getNativeWindowHandle());
+  if (lights) {
+    mainWindow.setWindowButtonPosition({ x: Math.round(lights.lightsLeft), y: Math.round(lights.lightsTop) });
+    mainWindow.setSize(WINDOW_WIDTH, WINDOW_HEIGHT);
+  }
+  bar = barFrom(lights);
+  // Full screen hides the lights; the board eases its bar's content to where they were.
+  const fullScreen = () => {
+    const main = mainFrame();
+    if (current === state && main && isBoard(main)) main.send(BOARD_FULL_SCREEN, mainWindow.isFullScreen());
+  };
+  mainWindow.on("enter-full-screen", fullScreen);
+  mainWindow.on("leave-full-screen", fullScreen);
 
   // Made with the window, but no view exists until it is opened.
   const own = settingsFor(mainWindow);
@@ -330,7 +364,7 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
     if (current === state) current = undefined;
   });
 
-  const pages = createSurfaces({ window: mainWindow, registry, headerHeight: SURFACE_HEADER_HEIGHT, run: (n, i) => commands.run(n, i) });
+  const pages = createSurfaces({ window: mainWindow, registry, headerHeight: bar.barHeight, run: (n, i) => commands.run(n, i) });
   host = pages;
   // Electron grants every web permission by default; these handlers refuse them all but `media` to a full page's
   // main frame, and are set before any page loads.
@@ -579,7 +613,7 @@ async function start(): Promise<void> {
   // a harness, a setting or a permission.
   handleFor("board", BOARD_RUN, check, (_caller, name, input) => commands.run(name as string, input));
   handleFor("board", BOARD_MICROAPPS, check, () => registry.list().map((m) => {
-    const entry: { id: string; name: string; site: string; widgetFile?: string } = { id: m.id, name: m.name, site: siteOf(m.id) };
+    const entry: { id: string; name: string; site: string; hasIcon: boolean; widgetFile?: string } = { id: m.id, name: m.name, site: siteOf(m.id), hasIcon: m.icon !== undefined };
     if (m.widget) entry.widgetFile = m.widget.file;
     return entry;
   }));
@@ -589,6 +623,8 @@ async function start(): Promise<void> {
   handleFor("board", BOARD_SURFACE_MENU, check, () => {
     host?.popUpMenu();
   });
+  // The bar's size and whether the window is full screen: how the board lays out its title bar, nothing more.
+  handleFor("board", BOARD_CHROME, check, () => ({ ...bar, fullScreen: current?.window.isFullScreen() ?? false }));
   // What each microapp is using, read only when the board asks (Task 30b). Nothing here acts on a number.
   handleFor("board", BOARD_USAGE, check, () =>
     usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes(), hostPages.processes())));

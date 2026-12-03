@@ -48,39 +48,116 @@
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
+/* Home. The pieces the design system has come from components.css; these are the ones it does not have yet,
+   built from --lobby-* values only, and checked in the running app (plan Task 11). */
+:root {
+  --lobby-board-bar-height: var(--lobby-window-frame-titlebar-height); /* the page sets both from where macOS */
+  --lobby-board-bar-inset: calc(var(--lobby-size-40) * 2);             /* put the traffic lights */
+  --lobby-board-padding: var(--lobby-space-16);
+  --lobby-board-gap: var(--lobby-space-12);
+  --lobby-board-cell: calc(var(--lobby-size-48) * 3 + var(--lobby-space-8)); /* 152, square */
+  --lobby-board-columns: 5;                                            /* fixed: 808 px wide, whatever the window */
+  --lobby-board-padding-top: var(--lobby-space-24);
+  --lobby-board-side: var(--lobby-space-40);                           /* each side of the grid; the list sits 24 past the line */
+  --lobby-apps-width: 332px;                                           /* 24 inside the line, 268 of list, 40 to the window */
+  --lobby-board-radius: var(--lobby-radius-16);
+}
+
+[hidden] { display: none !important; }
+
+html, body { height: 100%; margin: var(--lobby-space-0); }
 body {
-  margin: var(--lobby-space-0);
   background: var(--lobby-color-bg);
   color: var(--lobby-color-text);
   font-family: var(--lobby-font-ui);
-  font-size: var(--lobby-text-14);
-  line-height: var(--lobby-leading-14);
+  font-size: var(--lobby-text-13);
+  line-height: var(--lobby-leading-13);
+  letter-spacing: var(--lobby-tracking-13);
+  -webkit-font-smoothing: antialiased;
 }
 
-.bar {
-  padding: var(--lobby-space-12) var(--lobby-space-16);
-  border-bottom: var(--lobby-border-1) solid var(--lobby-color-border);
-  font-size: var(--lobby-text-15);
-  line-height: var(--lobby-leading-15);
-  font-weight: var(--lobby-weight-550);
+/* The window: the bar over Home and the list of available apps. The bar is the window's title bar, so it drags the window. */
+.x-lobby { display: grid; grid-template-rows: var(--lobby-board-bar-height) minmax(0, 1fr); overflow: hidden; }
+/* Home and the list are one fixed-width block, centred: a wider window adds space on both sides, never between them. */
+.x-main { display: flex; justify-content: center; min-height: 0; }
+.x-bar { height: var(--lobby-board-bar-height); padding-left: var(--lobby-board-bar-inset); -webkit-app-region: drag; }
+/* The slide is on only once the page has its first values (is-ready), so it does not play at load. */
+.is-ready .x-bar { transition: padding-left .35s cubic-bezier(.2, .7, .2, 1); }
+.x-bar button, .x-bar .c-tab { -webkit-app-region: no-drag; }
+/* Full screen: the lights are gone, so the content eases to 12 px from the edge, as in the IDE. */
+.is-full-screen .x-bar { padding-left: var(--lobby-space-12); }
+@media (prefers-reduced-motion: reduce) { .is-ready .x-bar { transition: none; } }
+
+/* Home is exactly the grid's width and its padding, so the block keeps its size even when Home is empty. The grid
+   is a fixed 5 columns of square cells; a wider window adds space around the block, not columns. */
+.x-home { flex: none; width: calc(var(--lobby-board-columns) * var(--lobby-board-cell) + (var(--lobby-board-columns) - 1) * var(--lobby-board-gap) + 2 * var(--lobby-board-side)); min-height: 0; overflow: auto; padding: var(--lobby-board-padding-top) var(--lobby-board-side) var(--lobby-board-padding); }
+.x-board {
+  display: grid;
+  grid-template-columns: repeat(var(--lobby-board-columns), var(--lobby-board-cell));
+  grid-auto-rows: var(--lobby-board-cell);
+  gap: var(--lobby-board-gap);
+  position: relative;     /* widgets' offsets, read while arranging, are measured from the grid */
+  width: max-content;
+  margin-inline: auto;
+  align-content: start;
 }
 
-.board {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--lobby-space-16);
-  padding: var(--lobby-space-16);
-}
+/* A widget. Saved, it is the microapp's page with a faint edge; in edit mode it is filled and can be handled. */
+.x-widget { position: relative; min-width: 0; border-radius: var(--lobby-board-radius); border: var(--lobby-border-1) solid var(--lobby-color-border); background: transparent; transition: background-color .2s, border-color .2s; }
+.x-widget > iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: inherit; }
+.is-editing .x-widget { background: var(--lobby-color-popover); border-color: var(--lobby-color-border-strong); }
+/* Arranging: the lifted widget follows the pointer above the others, which glide to their new places. */
+.x-widget.is-lifted { z-index: 3; box-shadow: var(--lobby-shadow-modal); border-color: var(--lobby-color-border-hover); }
+.x-widget.is-lifted .x-widget-edit { cursor: grabbing; }
+.x-widget.is-lifted .x-remove, .x-widget.is-lifted .x-more { opacity: 0; transition: opacity .15s; }
+.is-arranging .x-widget-edit { cursor: grabbing; }
 
-.card {
-  display: flex;
-  overflow: hidden;
-  background: var(--lobby-color-surface);
+.x-widget-edit { display: none; position: absolute; inset: 0; border-radius: inherit; cursor: grab; }
+.is-editing .x-widget-edit { display: block; }
+.x-remove { position: absolute; top: calc(-1 * var(--lobby-space-6)); left: calc(-1 * var(--lobby-space-6)); display: grid; place-items: center; width: var(--lobby-size-20); height: var(--lobby-size-20); padding: 0; border: var(--lobby-border-1) solid var(--lobby-color-border-strong); border-radius: var(--lobby-radius-full); background: var(--lobby-color-surface-raised); color: var(--lobby-color-text); cursor: pointer; }
+.x-remove .ic { width: var(--lobby-size-12); height: var(--lobby-size-12); }
+.x-remove:hover { background: var(--lobby-color-danger); border-color: var(--lobby-color-danger); }
+.x-more { position: absolute; top: var(--lobby-space-6); right: var(--lobby-space-6); width: var(--lobby-size-28); height: var(--lobby-size-28); }
+.x-widget > .c-menu { position: absolute; z-index: 2; top: var(--lobby-size-36); right: var(--lobby-space-6); }
+.c-menu .c-sh { height: var(--lobby-size-28); }
+.c-menu .mi { cursor: default; }
+.c-menu .mi:hover { background: var(--lobby-color-hover); }
+
+/* An empty cell, shown in edit mode only: hatched, and a click opens the add list there. */
+.x-cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: var(--lobby-board-radius);
   border: var(--lobby-border-1) solid var(--lobby-color-border);
-  border-radius: var(--lobby-radius-12);
-  box-shadow: var(--lobby-shadow-sm);
+  background: repeating-linear-gradient(135deg, var(--lobby-color-border) 0 var(--lobby-border-1), transparent var(--lobby-border-1) var(--lobby-space-12));
+  color: transparent;
+  cursor: pointer;
 }
+.x-cell:hover, .x-cell:focus-visible { color: var(--lobby-color-text-muted); border-color: var(--lobby-color-border-hover); outline: none; }
+.x-cell > .ic { width: var(--lobby-size-20); height: var(--lobby-size-20); }
+.x-addlist { position: absolute; z-index: 2; top: 0; left: 0; display: flex; min-width: calc(var(--lobby-board-cell) * 2 + var(--lobby-board-gap)); cursor: default; text-align: left; }
+.x-addlist.is-end { left: auto; right: 0; }
+.x-addlist .c-item { color: var(--lobby-color-text); }
+.x-addlist-none { padding: var(--lobby-space-8); color: var(--lobby-color-text-muted); }
 
-.card iframe {
-  border-style: none;
-}
+/* The available apps: a dim title, a search box, and the list. A separator keeps it apart from Home. */
+.x-apps { display: flex; flex-direction: column; gap: var(--lobby-space-8); flex: none; width: var(--lobby-apps-width); min-height: 0; padding: var(--lobby-board-padding-top) var(--lobby-space-40) var(--lobby-space-12) var(--lobby-space-24); border-left: var(--lobby-border-1) solid var(--lobby-color-border); }
+.x-apps > .c-sh { height: auto; padding: 0; color: var(--lobby-color-text-faint); } /* sentence case, dim */
+.x-apps > .c-input-wrap { width: 100%; }
+.x-applist { display: flex; flex-direction: column; gap: var(--lobby-item-list-gap); min-height: 0; overflow: auto; margin: 0 calc(-1 * var(--lobby-space-4)); }
+/* Rows keep their height and the list scrolls; flex items would otherwise shrink to fit a short window. */
+.x-apps > * { flex: none; }
+.x-apps > .x-applist { flex: 1; padding-bottom: calc(var(--lobby-size-40) * 2); } /* 80 px after the last row, so the end reads as the end */
+.x-applist > * { flex: none; }
+.x-appicon { display: grid; place-items: center; width: var(--lobby-size-28); height: var(--lobby-size-28); border-radius: var(--lobby-radius-6); background: var(--lobby-color-hover); color: var(--lobby-color-text-muted); font-size: var(--lobby-text-12); font-weight: var(--lobby-weight-550); overflow: hidden; }
+.x-appicon > img { width: var(--lobby-size-18); height: var(--lobby-size-18); }
+.x-applist-none { padding: var(--lobby-space-8); color: var(--lobby-color-text-muted); }
+
+/* An open microapp's tab, beside Home. */
+.x-apptab { flex-basis: var(--lobby-tabs-max-width); }
+
+/* Home with no widget and not editing: says so. */
+.x-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--lobby-space-12); padding: var(--lobby-space-48) var(--lobby-board-padding); text-align: center; }
+.x-empty .h { font-size: var(--lobby-text-15); line-height: var(--lobby-leading-15); font-weight: var(--lobby-weight-550); }
+.x-empty p { margin: 0; max-width: var(--lobby-needs-you-card-min-width); color: var(--lobby-color-text-muted); }

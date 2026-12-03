@@ -417,7 +417,7 @@
    height, so an icon centered on the box reads high (1.3px at 13px). Icons, dots and small controls beside one line
    of text move down by that much. `translate`, not `transform`, so spinning and rotating icons keep working.
    Not moved: icon-only buttons, two-line items, callouts (top-aligned to their first line), icon boxes. */
-.c-btn>.ic,.c-btn>.c-spin,.c-row>.ic,.c-row>.c-dot,.c-tab>.ic,.c-tab .x .ic,.c-selector>.ic,.x-chip>.ic,.c-pages .ic,
+.c-btn>.ic,.c-btn>.c-spin,.c-row>.ic,.c-row>.c-dot,.c-tab:not(.home)>.ic,.c-tab .x .ic,.c-selector>.ic,.x-chip>.ic,.c-pages .ic,
 .c-menu .mi>.ic,.x-acts .ic,.c-tag>.ic,.c-crumbs .sep .ic,.c-toggle>.ic:not(:only-child),.c-acc .q>.ic,.x-tile.add>.ic,
 .x-status .item>.c-dot,.x-note .who>.ic,.choice>.c-radio,.check-line>.c-check,.c-input-wrap>.ic,.x-palette .in>.ic,
 .edit-toggle>.c-switch,.row>.c-spin,.c-pill::before{translate:0 var(--lobby-icon-nudge)}

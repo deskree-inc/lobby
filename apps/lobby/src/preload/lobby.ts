@@ -176,6 +176,14 @@ if (onBoard) {
       ipcRenderer.invoke("board:surface-menu").catch(() => undefined);
     },
     usage: () => ipcRenderer.invoke("board:usage"),
+    chrome: () => ipcRenderer.invoke("board:chrome"),
+    onFullScreen(cb: (full: boolean) => void): () => void {
+      const listener = (_event: IpcRendererEvent, full: boolean) => cb(full === true);
+      ipcRenderer.on("board:full-screen", listener);
+      return () => {
+        ipcRenderer.removeListener("board:full-screen", listener);
+      };
+    },
     // An open microapp's shared session (stage 4 Task 93). copyInvitation resolves to nothing: the main process writes
     // the clipboard.
     session: (microapp: unknown) => ipcRenderer.invoke("board:session", microapp),

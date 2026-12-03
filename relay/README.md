@@ -47,6 +47,17 @@ cargo test
 
 The tests start their own relays on `127.0.0.1`, on ports the system picks, and contact nothing else. `cargo test` needs `openssl` on `PATH`: the TLS tests make their own certificates with it in a temp folder.
 
+## Load test
+
+```bash
+cargo run --release --bin load -- --connections N --sessions S --seconds T
+cargo run --release --bin load -- --handshake-flood --seconds T
+```
+
+The first runs a relay in a process of its own on `127.0.0.1`, with 2 worker threads and the per-address limits lifted, opens `S` sessions with `N` connections between them, has each guest send a small `fast` frame ten times a second for `T` seconds, and prints the connections held, the messages lost, the delay from guest to host and the relay's peak memory. The second floods a `wss://` relay with TLS handshakes for `T` seconds and prints the handshakes a second, the relay's processor use, and the delay of 8 sessions already open, before and during the flood. It makes its certificate with `openssl` in a temp folder and removes it at the end.
+
+Every connection is a file to both processes, so raise the open-file limit for the shell first, for that shell only: `ulimit -n 20000` for 10,000 connections. The measured results are in [relay-load.md](../docs/experiments/relay-load.md).
+
 ## What it logs
 
 Everything goes to standard error, and nothing is written to disk:
