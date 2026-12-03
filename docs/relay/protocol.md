@@ -41,14 +41,15 @@ The relay reads the first five bytes and never looks past them. The sealed bytes
 The relay keeps a bounded queue of frames waiting for each connection, and a full queue never closes the host.
 
 - **Toward the host,** each guest has its own allowance: at most 64 of its frames and 1 MB (1,048,576 bytes, counting each whole frame, header included) waiting at once. A guest's frame over its own allowance is dropped if it is `fast`, and closes that guest if it is `reliable`, so no guest is ever closed for what another guest sent.
-- **A guest's place stays taken until the host has been sent its `left`.** When a guest leaves for good (its `leave`, the host's `drop`, a close by the relay, or the end of its 30 seconds away) while the host is connected, its place is gone at once for every other purpose: it has no connection, cannot be resumed, and its token matches nothing. But it stays taken until the host's connection takes that guest's `left` off its queue to write it. `left` waits behind all of that guest's data in the host's queue, so its allowance is empty by then. If the host's queue is thrown away first (its connection is lost, closed, or replaced by a resume), every such place goes with it. If the host is away when the guest leaves, the place goes at once.
+- **A guest's place stays taken until the host has been sent its `left`.** When a guest leaves for good (its `leave`, the host's `drop`, a close by the relay, or the end of its 30 seconds away) while the host is connected, its place is gone at once for every other purpose: it has no connection, cannot be resumed, and its token matches nothing. But it stays taken until both of these hold: its `left` no longer waits in the host's queue (the host's connection has taken it off to write it, or it could not be queued), and none of that guest's data waits there either. `left` waits behind all of that guest's data, so normally both hold together; if `left` could not be queued, the place goes when the host's connection takes that guest's last frame. If the host's queue is thrown away first (its connection is lost, closed, or replaced by a resume), every such place goes with it. If the host is away when the guest leaves, the place goes at once.
 - **Toward a guest,** its queue holds at most 256 frames or 4 MB (4,194,304 bytes), of which data may fill 224 frames or 4,190,208 bytes, so control messages keep room. Past that, a `fast` frame for that guest is dropped, and a `reliable` frame or a control message for it closes that guest.
 - Control messages for the host are dropped once 256 of them wait unread, and the host is kept. Only these can wait there:
   - `arrived` and `left`, one each per guest that joins and leaves;
-  - `pong`, one per `ping` the host sends;
+  - at most one `pong`;
   - `opened` or `resumed`, the first frame on the host's connection.
 
-  `refused` is always the last frame and closes the connection anyway. Until the relay's participants-per-session count is enforced (Task 83), enough joins and leaves against a host that does not read can fill the 256. A dropped `arrived` or `left` then leaves the host's list of participants wrong; a dropped `left` also frees its held place at once. Once that count holds, with a held place counting as taken, at most two such frames per place can wait, so only the host's own `pong`s can reach 256.
+  `refused` is always the last frame and closes the connection anyway. So only joins and leaves can fill the 256. Until the relay's participants-per-session count is enforced (Task 83), enough of them against a host that does not read can do it, and a dropped `arrived` or `left` then leaves the host's list of participants wrong. A place whose `left` was dropped is still held until its data has been written. Once that count holds, with a held place counting as taken, at most two such frames per place can wait, with one `pong` and the first frame, so the 256 cannot fill.
+- WebSocket Ping frames are answered by the WebSocket layer, within a write buffer of at most 128 KiB plus one largest message plus 4 KiB per connection. Past that, one answer waits and the rest are not sent. These frames count toward a connection's rate once Task 83 enforces it.
 - A guest closed for a full queue gets no frame, and its place is gone at once, so the host gets `left`. A guest that is away keeps its place for its 30 seconds, whatever other guests send.
 
 ## Messages a client sends
@@ -58,7 +59,7 @@ The relay keeps a bounded queue of frames waiting for each connection, and a ful
 - `{"t":"resume","v":1,"session":…,"token":…}`: a client whose connection was lost takes its place back with the token it chose in its `open` or `join`. Answered with `resumed`.
 - `{"t":"drop","participant":…}`: the host removes a guest. The host only. `participant` is an integer from 0 to 4294967295.
 - `{"t":"leave"}`: the sender leaves the session for good.
-- `{"t":"ping"}`: keeps the connection from being silent. Answered with `pong`.
+- `{"t":"ping"}`: keeps the connection from being silent. Answered with `pong`. At most one `pong` waits for a connection at a time: a `ping` that arrives while one is still waiting gets no second one.
 
 `v` is the wire version. A relay that speaks version 1 refuses any other with `version`.
 

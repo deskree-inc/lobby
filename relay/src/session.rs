@@ -31,6 +31,22 @@ pub(crate) const GUEST_FRAMES: usize = 64;
 /// At most this many bytes of one guest's frames wait in the host's queue. `max_message_bytes`
 /// may be no more than this, so one allowed message always fits.
 pub(crate) const GUEST_BYTES: usize = 1_048_576;
+/// tungstenite's write buffer: it writes to the socket once this much is buffered.
+const WRITE_BUFFER: usize = 128 * 1024;
+/// The most a WebSocket frame header from the relay adds to a message: 2 bytes, plus 8 for the
+/// longest length; frames from the relay are not masked.
+const FRAME_HEADER: usize = 10;
+/// Room over one largest message for the pongs tungstenite answers WebSocket pings with.
+const WRITE_MARGIN: usize = 4096;
+
+/// The most tungstenite may buffer to write to one connection. Its own rule is that this must be
+/// more than its write buffer, and at least the write buffer plus one message: so the write
+/// buffer, one frame of the largest allowed message, and a small margin. Past it, tungstenite
+/// keeps one pending pong in a single slot instead of buffering more.
+pub(crate) fn max_write_buffer(max_message_bytes: usize) -> usize {
+    WRITE_BUFFER + max_message_bytes + FRAME_HEADER + WRITE_MARGIN
+}
+
 /// How long a connection has to finish the WebSocket upgrade.
 const HANDSHAKE_WAIT: Duration = Duration::from_secs(10);
 /// How long a connection the relay closed may take, from the moment it was closed, to be written
@@ -112,8 +128,18 @@ struct Queued {
     message: Message,
     len: usize,
     from: Option<u32>,
-    /// For a `left` sent to the host: the gone place to remove once the frame leaves the queue.
+    /// For a `left` sent to the host: the gone place it is about.
     departure: Option<Seat>,
+    /// A `pong`: at most one waits at a time.
+    pong: bool,
+}
+
+/// What taking a frame off a queue settles for a gone place.
+enum Released {
+    /// The host's `left` for that place has left the queue.
+    Left(Seat),
+    /// That guest's last frame waiting for the host has left the queue.
+    Allowance(u32),
 }
 
 struct OutState {
@@ -121,6 +147,8 @@ struct OutState {
     budget: QueueBudget,
     /// What each guest has waiting in this queue, when it is the host's.
     allowances: HashMap<u32, Allowance>,
+    /// A `pong` is waiting in this queue.
+    pong_waiting: bool,
     flow: Flow,
 }
 
@@ -159,17 +187,25 @@ impl OutState {
         }
     }
 
-    fn release(&mut self, q: &Queued) {
+    /// Releases a frame taken off the queue. Returns the guest whose allowance it emptied.
+    fn release(&mut self, q: &Queued) -> Option<u32> {
+        if q.pong {
+            self.pong_waiting = false;
+        }
         match q.from {
             Some(from) => {
-                if let Some(allowance) = self.allowances.get_mut(&from) {
-                    allowance.release(q.len);
-                    if allowance.frames == 0 {
-                        self.allowances.remove(&from);
-                    }
+                let allowance = self.allowances.get_mut(&from)?;
+                allowance.release(q.len);
+                if allowance.frames > 0 {
+                    return None;
                 }
+                self.allowances.remove(&from);
+                Some(from)
             }
-            None => self.budget.release(q.len),
+            None => {
+                self.budget.release(q.len);
+                None
+            }
         }
     }
 }
@@ -183,8 +219,8 @@ struct Outbox {
 }
 
 enum Next {
-    /// A frame to write, with the gone place to remove now that it has left the queue.
-    Send(Message, Option<Seat>),
+    /// A frame to write, with what its leaving the queue settles for a gone place.
+    Send(Message, Option<Released>),
     Close,
     Wait,
 }
@@ -196,6 +232,7 @@ impl Outbox {
                 queue: VecDeque::new(),
                 budget: QueueBudget::default(),
                 allowances: HashMap::new(),
+                pong_waiting: false,
                 flow: Flow::Open,
             }),
             ready: Notify::new(),
@@ -231,6 +268,7 @@ impl Outbox {
                 len,
                 from,
                 departure: None,
+                pong: false,
             });
             self.ready.notify_one();
         }
@@ -252,10 +290,39 @@ impl Outbox {
                 len,
                 from: None,
                 departure: Some(seat),
+                pong: false,
             });
             self.ready.notify_one();
         }
         admit
+    }
+
+    /// Queues a `pong`, unless one is already waiting: then nothing is queued.
+    fn push_pong(&self) -> Admit {
+        let mut s = self.lock();
+        if s.flow != Flow::Open || s.pong_waiting {
+            return Admit::Dropped;
+        }
+        let text = wire::pong();
+        let len = text.len();
+        let admit = s.admit(len, Kind::Control, None);
+        if admit == Admit::Queued {
+            s.pong_waiting = true;
+            s.queue.push_back(Queued {
+                message: Message::text(text),
+                len,
+                from: None,
+                departure: None,
+                pong: true,
+            });
+            self.ready.notify_one();
+        }
+        admit
+    }
+
+    /// Whether frames of the guest `from` wait in this queue.
+    fn holds(&self, from: u32) -> bool {
+        self.lock().allowances.contains_key(&from)
     }
 
     /// Stops taking frames; what is queued is still written, then a Close frame.
@@ -277,6 +344,7 @@ impl Outbox {
         let departures = s.queue.drain(..).filter_map(|q| q.departure).collect();
         s.budget = QueueBudget::default();
         s.allowances.clear();
+        s.pong_waiting = false;
         self.killed.notify_one();
         departures
     }
@@ -284,8 +352,13 @@ impl Outbox {
     fn next(&self) -> Next {
         let mut s = self.lock();
         if let Some(q) = s.queue.pop_front() {
-            s.release(&q);
-            return Next::Send(q.message, q.departure);
+            let emptied = s.release(&q);
+            let released = match (q.departure, emptied) {
+                (Some(seat), _) => Some(Released::Left(seat)),
+                (None, Some(guest)) => Some(Released::Allowance(guest)),
+                (None, None) => None,
+            };
+            return Next::Send(q.message, released);
         }
         match s.flow {
             Flow::Open => Next::Wait,
@@ -330,9 +403,11 @@ struct Place {
     conn: Option<Arc<Conn>>,
     /// Counts the times it went away, so a resume window that has been overtaken does nothing.
     away: u64,
-    /// The guest has left for good, but the host has not yet been sent its `left`. The place
-    /// stays taken, with no connection, and its token matches nothing.
+    /// The guest has left for good, but its `left` or its data still waits in the host's queue.
+    /// The place stays taken, with no connection, and its token matches nothing.
     gone: bool,
+    /// The host's `left` for this gone place is still waiting in the host's queue.
+    left_waiting: bool,
 }
 
 struct Session {
@@ -356,8 +431,13 @@ enum Closing {
 enum Free {
     Guest(SessionId, u32),
     Session(SessionId),
-    /// Remove a gone place: its `left` has left the host's queue, or the queue was thrown away.
+    /// Remove a gone place whose `left` was in a host queue that was thrown away.
     Forget(Seat),
+    /// Remove every gone place of a session: the host's queue was thrown away.
+    Sweep(SessionId),
+    /// A frame for this gone place left the host's queue: its `left` when the flag is set, else
+    /// that guest's last data. Remove the place once neither waits.
+    Release(Seat, bool),
 }
 
 pub(crate) struct Relay {
@@ -397,7 +477,10 @@ impl Relay {
             (Parsed::Version, _) => close(conn, Closing::Refuse("version"), &mut frees),
             (Parsed::Invalid, _) => close(conn, Closing::Silent, &mut frees),
             (Parsed::Message(ClientMessage::Ping), _) => {
-                deliver(conn, wire::pong(), &mut frees);
+                let is_host = conn.seat().as_ref().is_some_and(|seat| seat.number == 0);
+                if conn.outbox.push_pong() == Admit::Full && !is_host {
+                    close(conn, Closing::Kill, &mut frees);
+                }
             }
             (
                 Parsed::Message(
@@ -446,6 +529,7 @@ impl Relay {
             conn: Some(conn.clone()),
             away: 0,
             gone: false,
+            left_waiting: false,
         };
         sessions.insert(
             id.clone(),
@@ -496,6 +580,7 @@ impl Relay {
                 conn: Some(conn.clone()),
                 away: 0,
                 gone: false,
+                left_waiting: false,
             },
         );
         *conn.seat() = Some(Seat {
@@ -537,6 +622,9 @@ impl Relay {
             // Replaced: closed with no frame, and its place is not freed.
             *old.seat() = None;
             forget = old.outbox.kill();
+            if number == 0 {
+                frees.push(Free::Sweep(id.clone()));
+            }
         }
         place.conn = Some(conn.clone());
         place.away += 1;
@@ -581,11 +669,16 @@ impl Relay {
         if !conn.outbox.is_open() {
             return;
         }
-        let forget = conn.outbox.kill().into_iter().map(Free::Forget).collect();
-        free_all(&mut sessions, forget);
+        let mut forget: Vec<Free> = conn.outbox.kill().into_iter().map(Free::Forget).collect();
         let Some(seat) = conn.seat().take() else {
+            free_all(&mut sessions, forget);
             return;
         };
+        if seat.number == 0 {
+            // The host's queue is gone: so is every gone place waiting on it.
+            forget.push(Free::Sweep(seat.session.clone()));
+        }
+        free_all(&mut sessions, forget);
         let Some(place) = sessions
             .get_mut(&seat.session)
             .and_then(|s| s.places.get_mut(&seat.number))
@@ -605,12 +698,23 @@ impl Relay {
         });
     }
 
-    /// The next frame to write to `conn`. When it is the host's `left` for a gone place, that
-    /// place is removed now: the frame is off the queue, and the guest's data went before it.
+    /// The next frame to write to `conn`. When it is the host's `left` for a gone place, or the
+    /// last frame of that guest's data, the place is removed once neither waits any longer.
     fn take_next(&self, conn: &Conn) -> Next {
         let next = conn.outbox.next();
-        if let Next::Send(_, Some(seat)) = &next {
-            free_all(&mut self.lock(), vec![Free::Forget(seat.clone())]);
+        if let Next::Send(_, Some(released)) = &next {
+            let mut sessions = self.lock();
+            let free = match released {
+                Released::Left(seat) => Some(Free::Release(seat.clone(), true)),
+                Released::Allowance(guest) => conn.seat().as_ref().map(|host| {
+                    let seat = Seat {
+                        session: host.session.clone(),
+                        number: *guest,
+                    };
+                    Free::Release(seat, false)
+                }),
+            };
+            free_all(&mut sessions, free.into_iter().collect());
         }
         next
     }
@@ -776,14 +880,40 @@ fn free_all(sessions: &mut Sessions, mut frees: Vec<Free>) {
                     session: id,
                     number,
                 };
-                let held = host.is_some_and(|host| {
-                    host.outbox.push_departure(wire::left(number), seat) == Admit::Queued
-                });
-                if held {
+                let Some(host) = host else {
+                    session.places.remove(&number);
+                    continue;
+                };
+                // The place is held while its `left` or any of its data waits for the host.
+                let left_waiting =
+                    host.outbox.push_departure(wire::left(number), seat) == Admit::Queued;
+                if left_waiting || host.outbox.holds(number) {
                     place.conn = None;
                     place.gone = true;
+                    place.left_waiting = left_waiting;
                 } else {
                     session.places.remove(&number);
+                }
+            }
+            Free::Release(seat, left_sent) => {
+                let Some(session) = sessions.get_mut(&seat.session) else {
+                    continue;
+                };
+                let host = session.places.get(&0).and_then(|p| p.conn.clone());
+                let Some(place) = session.places.get_mut(&seat.number).filter(|p| p.gone) else {
+                    continue;
+                };
+                if left_sent {
+                    place.left_waiting = false;
+                }
+                let data_waiting = host.is_some_and(|host| host.outbox.holds(seat.number));
+                if !place.left_waiting && !data_waiting {
+                    session.places.remove(&seat.number);
+                }
+            }
+            Free::Sweep(id) => {
+                if let Some(session) = sessions.get_mut(&id) {
+                    session.places.retain(|_, p| !p.gone);
                 }
             }
             Free::Forget(seat) => {
@@ -819,7 +949,9 @@ where
     let max = usize::try_from(relay.limits.max_message_bytes).unwrap_or(usize::MAX);
     let config = WebSocketConfig::default()
         .max_message_size(Some(max))
-        .max_frame_size(Some(max));
+        .max_frame_size(Some(max))
+        .write_buffer_size(WRITE_BUFFER)
+        .max_write_buffer_size(max_write_buffer(max));
     let handshake = accept_async_with_config(stream, Some(config));
     let Ok(Ok(ws)) = tokio::time::timeout(HANDSHAKE_WAIT, handshake).await else {
         return;
@@ -1120,7 +1252,7 @@ mod tests {
         for _ in 0..GUEST_FRAMES {
             assert!(matches!(
                 relay.take_next(&h),
-                Next::Send(Message::Binary(_), None)
+                Next::Send(Message::Binary(_), _)
             ));
         }
         assert_eq!(allowance(&h, 1), None);
@@ -1187,6 +1319,96 @@ mod tests {
         relay.text(&h3, &place_msg("resume", 0));
         assert_eq!(places(&relay), vec![(0, false)]);
         assert!(h2.outbox.lock().queue.is_empty());
+    }
+
+    #[test]
+    fn the_write_buffer_holds_one_largest_message_over_its_threshold() {
+        let largest = usize::try_from(Limits::default().max_message_bytes).unwrap();
+        let bound = max_write_buffer(largest);
+        assert_eq!(bound, 128 * 1024 + 65_536 + 10 + 4096);
+        assert!(bound > WRITE_BUFFER + largest + FRAME_HEADER);
+        // The largest message `serve_with` allows still fits.
+        assert!(max_write_buffer(GUEST_BYTES) > WRITE_BUFFER + GUEST_BYTES + FRAME_HEADER);
+    }
+
+    #[tokio::test]
+    async fn one_pong_waits_at_a_time() {
+        let relay = new_relay();
+        let h = host(&relay);
+        for _ in 0..256 {
+            relay.text(&h, r#"{"t":"ping"}"#);
+        }
+        assert_eq!(h.outbox.lock().queue.len(), 1);
+        assert_eq!(drain(&relay, &h), vec![Message::text(wire::pong())]);
+        relay.text(&h, r#"{"t":"ping"}"#);
+        assert_eq!(drain(&relay, &h), vec![Message::text(wire::pong())]);
+    }
+
+    #[tokio::test]
+    async fn a_host_that_pings_without_reading_cannot_free_places_whose_data_waits() {
+        let relay = new_relay();
+        let h = host(&relay);
+        for _ in 0..256 {
+            relay.text(&h, r#"{"t":"ping"}"#);
+        }
+        let queued_bytes =
+            |h: &Conn| -> usize { h.outbox.lock().allowances.values().map(|a| a.bytes).sum() };
+        let frame = vec![1u8; 65_536];
+        for round in 1..=50u32 {
+            let g = new_conn(&relay);
+            relay.text(&g, &place_msg("join", round));
+            for _ in 0..GUEST_BYTES / frame.len() {
+                relay.binary(&g, frame.clone());
+            }
+            relay.text(&g, r#"{"t":"leave"}"#);
+            let held = places(&relay).iter().filter(|(n, _)| *n != 0).count();
+            assert_eq!(held, round as usize, "round {round}");
+            assert!(queued_bytes(&h) <= held * GUEST_BYTES, "round {round}");
+        }
+        assert_eq!(queued_bytes(&h), 50 * GUEST_BYTES);
+        drain(&relay, &h);
+        assert_eq!(places(&relay), vec![(0, false)]);
+    }
+
+    #[tokio::test]
+    async fn a_place_whose_left_could_not_be_queued_is_held_until_its_data_is_written() {
+        let relay = new_relay();
+        let h = host(&relay);
+        // 128 joins and leaves with no data fill the host's 256 control frames.
+        for n in 1..=128 {
+            let g = new_conn(&relay);
+            relay.text(&g, &place_msg("join", n));
+            relay.text(&g, r#"{"t":"leave"}"#);
+        }
+        assert_eq!(h.outbox.lock().budget.frames, QUEUE_FRAMES);
+        // Guest 129's `arrived` and `left` are dropped, but its data is queued.
+        let g = new_conn(&relay);
+        relay.text(&g, &place_msg("join", 129));
+        for i in 0..GUEST_FRAMES {
+            relay.binary(&g, vec![1, 0, 0, 0, 0, i as u8]);
+        }
+        relay.text(&g, r#"{"t":"leave"}"#);
+        assert!(places(&relay).contains(&(129, true)));
+        {
+            let sessions = relay.lock();
+            let session = sessions.values().next().unwrap();
+            assert!(!session.places[&129].left_waiting);
+        }
+        // The host writes the 256 control frames: the 128 places whose `left` was written go.
+        for _ in 0..QUEUE_FRAMES {
+            assert!(matches!(
+                relay.take_next(&h),
+                Next::Send(Message::Text(_), _)
+            ));
+        }
+        assert_eq!(places(&relay), vec![(0, false), (129, true)]);
+        // Guest 129's place goes with its last data frame.
+        for _ in 0..GUEST_FRAMES - 1 {
+            relay.take_next(&h);
+        }
+        assert_eq!(places(&relay), vec![(0, false), (129, true)]);
+        relay.take_next(&h);
+        assert_eq!(places(&relay), vec![(0, false)]);
     }
 
     #[test]

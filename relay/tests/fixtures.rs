@@ -1029,3 +1029,52 @@ async fn a_guest_inside_its_allowance_loses_nothing_while_another_fills_its_own_
     send_bytes(&mut h, frame(1, 3, &[9])).await;
     assert_eq!(recv(&mut steady).await, Got::Binary(frame(1, 0, &[9])));
 }
+
+#[tokio::test]
+async fn a_client_streaming_websocket_pings_without_reading_gets_a_bounded_answer() {
+    let port = start_default().await;
+    let mut h = host(port, SESSION).await;
+
+    // 40 MB of WebSocket Ping frames, each with the largest payload, and nothing read.
+    let mut c = slow_connect(port).await;
+    const PAYLOAD: usize = 125;
+    let pings = 40 * 1024 * 1024 / PAYLOAD;
+    for i in 0..pings {
+        let ping = Message::Ping(vec![0x70; PAYLOAD].into());
+        let sent = if i % 1000 == 999 {
+            c.send(ping).await
+        } else {
+            c.feed(ping).await
+        };
+        if sent.is_err() {
+            break;
+        }
+    }
+    let _ = c.send(Message::text(r#"{"t":"ping"}"#)).await;
+
+    // The relay answered only what its write buffer and the sockets hold: far fewer pongs.
+    let mut pongs = 0usize;
+    loop {
+        match timeout(WAIT, c.next())
+            .await
+            .expect("no frame within 5 seconds")
+        {
+            Some(Ok(Message::Pong(_))) => pongs += 1,
+            Some(Ok(Message::Text(t))) => {
+                assert_eq!(t.as_str(), r#"{"t":"pong"}"#);
+                break;
+            }
+            Some(Ok(_)) => {}
+            None => break,
+            Some(Err(e)) if is_close(&e) => break,
+            Some(Err(e)) => panic!("read error {e}"),
+        }
+    }
+    assert!(
+        pongs * (PAYLOAD + 2) < 8 * 1024 * 1024,
+        "{pongs} pongs for {pings} pings"
+    );
+
+    // Everyone else is served as before.
+    ping_pong(&mut h).await;
+}
