@@ -62,7 +62,14 @@ function limitsOf(v: unknown): RelayLimits | undefined {
   return { maxMessageBytes: v.maxMessageBytes, bytesPerSecond: v.bytesPerSecond };
 }
 
+// Canonical text only: the shape is checked first, then encoding the result again must give back the very text handed
+// in, so duplicate keys, whitespace, keys out of order, number forms such as 1.0 or -0 and escaped letters are refused.
 export function decodeControl(text: string): FromRelay | undefined {
+  const m = shapeOf(text);
+  return m !== undefined && JSON.stringify(m) === text ? m : undefined;
+}
+
+function shapeOf(text: string): FromRelay | undefined {
   let m: unknown;
   try {
     m = JSON.parse(text);
