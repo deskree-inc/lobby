@@ -110,19 +110,35 @@ struct Queued {
 struct OutState {
     queue: VecDeque<Queued>,
     budget: QueueBudget,
-    /// The bytes each sending guest holds in this queue.
-    shares: HashMap<u32, usize>,
+    /// The frames and bytes each sending guest holds in this queue.
+    shares: HashMap<u32, Share>,
     flow: Flow,
+}
+
+/// What one guest holds of a queue.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+struct Share {
+    frames: usize,
+    bytes: usize,
+}
+
+impl Share {
+    /// The larger of its two fractions, frames of the data frames and bytes of the data bytes,
+    /// scaled by both budgets so that it is a whole number.
+    fn size(&self) -> usize {
+        (self.frames * DATA_BYTES).max(self.bytes * DATA_FRAMES)
+    }
 }
 
 impl OutState {
     fn release(&mut self, q: &Queued) {
         self.budget.release(q.len);
         if let Some(from) = q.from
-            && let Some(bytes) = self.shares.get_mut(&from)
+            && let Some(share) = self.shares.get_mut(&from)
         {
-            *bytes -= q.len;
-            if *bytes == 0 {
+            share.frames -= 1;
+            share.bytes -= q.len;
+            if share.frames == 0 {
                 self.shares.remove(&from);
             }
         }
@@ -180,7 +196,9 @@ impl Outbox {
         let admit = s.budget.admit(len, kind);
         if admit == Admit::Queued {
             if let Some(from) = from {
-                *s.shares.entry(from).or_default() += len;
+                let share = s.shares.entry(from).or_default();
+                share.frames += 1;
+                share.bytes += len;
             }
             s.queue.push_back(Queued { message, len, from });
             self.ready.notify_one();
@@ -188,15 +206,20 @@ impl Outbox {
         admit
     }
 
-    /// The guest holding the most bytes of this queue; `sender` wins a tie.
-    fn largest_share(&self, sender: u32) -> u32 {
+    /// The guest whose frames should leave this queue so that `sender`'s data frame of `len` bytes
+    /// fits: the one holding the largest share, when that is not `sender` (who wins a tie) and
+    /// taking its frames out makes room. `None` means `sender` is to be closed instead.
+    fn to_evict(&self, sender: u32, len: usize) -> Option<u32> {
         let s = self.lock();
-        let mine = s.shares.get(&sender).copied().unwrap_or(0);
-        s.shares
+        let mine = s.shares.get(&sender).copied().unwrap_or_default().size();
+        let (largest, share) = s
+            .shares
             .iter()
-            .filter(|(_, bytes)| **bytes > mine)
-            .max_by_key(|(from, bytes)| (**bytes, std::cmp::Reverse(**from)))
-            .map_or(sender, |(from, _)| *from)
+            .filter(|(_, share)| share.size() > mine)
+            .max_by_key(|(from, share)| (share.size(), std::cmp::Reverse(**from)))?;
+        let fits = s.budget.frames - share.frames < DATA_FRAMES
+            && s.budget.bytes - share.bytes + len <= DATA_BYTES;
+        fits.then_some(*largest)
     }
 
     /// Takes every frame of the guest `from` out of this queue.
@@ -595,11 +618,12 @@ fn deliver(conn: &Arc<Conn>, text: String, frees: &mut Vec<Free>) {
 
 /// Sends a data frame on: a guest's to the host with the guest's number, the host's to the guest
 /// it names with `0`. A frame for someone away or not in the session is dropped. When the
-/// receiver's queue has no room, a fast frame is dropped, and a reliable one closes a guest. For
-/// a guest's frame, that is the guest holding the largest share of the host's queue (the sender on
-/// a tie), whose frames leave the queue; the frame is then queued if it fits and its sender is
-/// still connected. For the host's frame, it is the guest the frame is for. The host is never
-/// closed this way.
+/// receiver's queue has no room, a fast frame is dropped. A reliable one from the host closes the
+/// guest it is for. A reliable one from a guest takes out the frames of the guest holding the
+/// largest share of the host's queue, closing that guest if it is connected, and is then queued;
+/// but only when that guest is not the sender and taking its frames out makes room. Otherwise the
+/// sender is closed and its frame dropped. At most one guest is closed for one frame, a guest who
+/// is away keeps its place, and the host is never closed this way.
 fn route(
     sessions: &Sessions,
     sender: &Arc<Conn>,
@@ -636,20 +660,23 @@ fn route(
         return;
     }
     let message = Message::binary(frame);
-    while receiver
-        .outbox
-        .push_from(message.clone(), len, kind.into(), Some(from.number))
-        == Admit::Full
-    {
-        let largest = receiver.outbox.largest_share(from.number);
-        receiver.outbox.purge(largest);
-        match session.places.get(&largest).and_then(|p| p.conn.clone()) {
-            Some(conn) => close(&conn, Closing::Silent, frees),
-            None => frees.push(Free::Guest(from.session.clone(), largest)),
+    let push = |message| {
+        receiver
+            .outbox
+            .push_from(message, len, kind.into(), Some(from.number))
+    };
+    if push(message.clone()) != Admit::Full {
+        return;
+    }
+    match receiver.outbox.to_evict(from.number, len) {
+        Some(largest) => {
+            receiver.outbox.purge(largest);
+            if let Some(conn) = session.places.get(&largest).and_then(|p| p.conn.clone()) {
+                close(&conn, Closing::Silent, frees);
+            }
+            push(message);
         }
-        if largest == from.number || !sender.outbox.is_open() {
-            break;
-        }
+        None => close(sender, Closing::Silent, frees),
     }
 }
 
@@ -844,34 +871,101 @@ mod tests {
     }
 
     #[test]
-    fn the_largest_share_of_a_queue_is_found_and_taken_out() {
+    fn a_share_is_the_larger_of_its_frame_and_byte_fractions() {
+        let tiny_many = Share {
+            frames: 112,
+            bytes: 112 * 6,
+        };
+        let one_large = Share {
+            frames: 1,
+            bytes: 60_000,
+        };
+        let half_bytes = Share {
+            frames: 3,
+            bytes: DATA_BYTES / 2,
+        };
+        assert!(tiny_many.size() > one_large.size());
+        assert_eq!(tiny_many.size(), half_bytes.size().max(tiny_many.size()));
+        assert_eq!(
+            Share {
+                frames: DATA_FRAMES,
+                bytes: 0
+            }
+            .size(),
+            Share {
+                frames: 0,
+                bytes: DATA_BYTES
+            }
+            .size()
+        );
+    }
+
+    #[test]
+    fn the_guest_with_the_largest_share_is_evicted_only_when_that_makes_room() {
         let outbox = Outbox::new();
         let frame = |n: usize| Message::binary(vec![1u8; n]);
-        for _ in 0..3 {
-            outbox.push_from(frame(100), 100, Kind::Fast, Some(1));
+        // Guest 1 holds many tiny frames, guest 2 one large one.
+        for _ in 0..150 {
+            outbox.push_from(frame(6), 6, Kind::Fast, Some(1));
         }
-        outbox.push_from(frame(100), 100, Kind::Reliable, Some(2));
-        outbox.push(Message::text("{}"), 2, Kind::Control);
-        assert_eq!(outbox.largest_share(2), 1);
-        assert_eq!(outbox.largest_share(1), 1);
-        // A guest with nothing queued is the largest only when nobody holds more.
-        assert_eq!(outbox.largest_share(3), 1);
+        outbox.push_from(frame(60_000), 60_000, Kind::Reliable, Some(2));
+        for _ in 0..73 {
+            outbox.push_from(frame(6), 6, Kind::Fast, Some(3));
+        }
+        assert_eq!(
+            outbox.push_from(frame(6), 6, Kind::Reliable, Some(2)),
+            Admit::Full
+        );
+        // By frames guest 1 holds the most; guest 2 is not taken for its bytes.
+        assert_eq!(outbox.to_evict(2, 6), Some(1));
+        assert_eq!(outbox.to_evict(4, 6), Some(1));
+        // The largest is the sender itself: nobody else goes.
+        assert_eq!(outbox.to_evict(1, 6), None);
         outbox.purge(1);
         {
             let s = outbox.lock();
-            assert_eq!(s.queue.len(), 2);
-            assert_eq!((s.budget.frames, s.budget.bytes), (2, 102));
+            assert_eq!(s.queue.len(), 74);
+            assert_eq!(s.budget.frames, 74);
+            assert_eq!(s.budget.bytes, 60_000 + 73 * 6);
             assert_eq!(s.shares.get(&1), None);
-            assert_eq!(s.shares.get(&2), Some(&100));
+            assert_eq!(
+                s.shares.get(&2),
+                Some(&Share {
+                    frames: 1,
+                    bytes: 60_000
+                })
+            );
         }
-        // A tie goes to the sender.
-        outbox.push_from(frame(100), 100, Kind::Fast, Some(3));
-        assert_eq!(outbox.largest_share(3), 3);
-        assert_eq!(outbox.largest_share(2), 2);
         // Writing a frame releases its share.
         while let Next::Send(_) = outbox.next() {}
         assert!(outbox.lock().shares.is_empty());
-        assert_eq!(outbox.largest_share(2), 2);
+    }
+
+    #[test]
+    fn no_guest_is_evicted_when_taking_its_frames_out_would_not_make_room() {
+        let outbox = Outbox::new();
+        let frame = |n: usize| Message::binary(vec![1u8; n]);
+        // Guest 1 holds the largest share, by frames, but few bytes. Guests 2 to 4 hold the bytes.
+        for _ in 0..150 {
+            outbox.push_from(frame(10), 10, Kind::Fast, Some(1));
+        }
+        let big = (DATA_BYTES - 2000) / 63;
+        for guest in 2..=4 {
+            for _ in 0..21 {
+                outbox.push_from(frame(big), big, Kind::Fast, Some(guest));
+            }
+        }
+        let shares = outbox.lock().shares.clone();
+        assert!((2..=4).all(|g| shares[&1].size() > shares[&g].size()));
+        // Taking guest 1's frames out frees 1,500 bytes: not enough for 60,000, enough for 1,000.
+        assert_eq!(outbox.to_evict(5, 60_000), None);
+        assert_eq!(outbox.to_evict(5, 1000), Some(1));
+        // A tie goes to the sender.
+        let tie = Outbox::new();
+        tie.push_from(frame(10), 10, Kind::Fast, Some(5));
+        tie.push_from(frame(10), 10, Kind::Fast, Some(6));
+        assert_eq!(tie.to_evict(5, 10), None);
+        assert_eq!(tie.to_evict(6, 10), None);
     }
 
     #[test]

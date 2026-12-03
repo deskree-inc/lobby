@@ -43,7 +43,7 @@ The relay holds at most 256 frames or 4 MB (4,194,304 bytes, counting each whole
 When a data frame does not fit the receiver's queue:
 
 - a `fast` frame is dropped, and every connection is kept;
-- a `reliable` frame from a guest for the host closes the guest that holds the largest share of the host's queue at that moment, the sender on a tie, takes that guest's frames out of the queue, and then queues the frame if it fits and its sender is still connected. A guest never causes the host to be closed;
+- a `reliable` frame from a guest for the host takes out of the host's queue the frames of the guest holding the largest share of it (a guest's share being the larger of its fraction of the data frames and its fraction of the data bytes), closes that guest unless it is away, whose place is kept, and queues the frame; this happens only when that guest is not the sender and taking its frames out makes room, and otherwise the sender is closed and its frame dropped, so one frame closes at most one guest and never the host;
 - a `reliable` frame from the host for a guest closes that guest, the receiver.
 
 A control message that does not fit even in the room kept for control closes the connection it was for, host or guest: that connection has stopped reading altogether. This is the only way a full queue closes the host.
