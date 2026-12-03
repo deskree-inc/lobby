@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { launchLobby } from "./launch-lobby";
 
 // Every launch gets temp folders of its own: the profile, a copy of the fixture microapps, and a Claude Code
 // settings path that does not exist. Nothing here reads or writes a real one.
@@ -42,7 +43,7 @@ async function launch(extra: Record<string, string> = {}): Promise<Page> {
     ...extra,
   };
   if (extra.LOBBY_E2E_INSTALL === undefined) delete env.LOBBY_E2E_INSTALL;
-  app = await electron.launch({ args: ["."], env: env as Record<string, string> });
+  app = await launchLobby({ args: ["."], env: env as Record<string, string> });
   const page = await app.firstWindow();
   await expect(page.locator(".x-bar")).toBeVisible();
   return page;
