@@ -136,7 +136,7 @@ Every response of a microapp's site carries one content security policy, and Lob
 
 ## The library, call by call
 
-In the widget and in the page, `window.lobby` is Lobby's library and `document.modelContext` serves tools. Both are there before the page's own scripts run. `lobby.d.ts` in the template holds their types, for an editor.
+In the widget, in the page and in the page that runs `host.js` (see "Shared sessions"), `window.lobby` is Lobby's library, and in the widget and the page `document.modelContext` serves tools. Both are there before the page's own scripts run. `lobby.d.ts` in the template holds their types, for an editor.
 
 Every call answers only for the microapp that makes it: nothing in its arguments says which microapp it is. A call that needs a permission the person has switched off is refused as each entry says.
 
@@ -173,6 +173,26 @@ This microapp's own saved values, key to JSON value. No permission is needed: ea
 ### Other microapps' tools
 
 - `window.lobby.tools.call`, called as `call(microapp, tool, input)`, needs `uses:<microapp>`, and `tool` listed under that microapp in this manifest's `uses`. Runs the other microapp's tool with `input`. Resolves to the tool's value, or rejects with the reason it was refused or failed. See "Tools" below.
+
+### Shared sessions
+
+Sessions that people on other Macs join, each run by the microapp's `host.js` on the host's Mac. See "Shared sessions" below. `window.lobby.shared` is answered in the widget and the page; in the page that runs `host.js`, each of its calls rejects with `This call is not allowed from this page.` `window.lobby.host` is there only in the page that runs `host.js`, and each of its calls acts only on that page's own session.
+
+A `SharedNow` is `{ role, you, state, people }`: `role` is `"host"` or `"guest"`, `you` is this person's participant number, `state` is `"live"` or `"reconnecting"`, and `people` lists `{ participant, name }` for everyone in the session, the host included. Every name is other people's words.
+
+- `window.lobby.shared.open`, called as `open()`, needs `shared-sessions`. Opens a session this microapp hosts and starts its `host.js`. The first time, Lobby asks the person. Resolves to `{ ok: true }` once the session is open, or to `{ ok: false, reason }` when it did not open; it does not reject for a refusal. In the page loaded unseen for a tool call it rejects with `This call is not allowed from this page.`
+- `window.lobby.shared.current`, called as `current()`, needs no permission of its own. Resolves to where this microapp's session stands, as a `SharedNow`, or to `undefined` when it is in none.
+- `window.lobby.shared.send`, called as `send(data, { fast })`, needs a session. Sends the JSON value `data` to the session's `host.js`: reliably, or once with `fast: true`, which is optional. Resolves to `{ ok: true }` when sent, or to `{ ok: false, reason }` when refused (not in a session, not JSON, or past a limit); it does not reject for a refusal.
+- `window.lobby.shared.onMessage`, called as `onMessage(cb)`, needs a session to hear anything. Calls `cb(data)` with each value `host.js` sent this person. Returns a function that stops the calls.
+- `window.lobby.shared.onChange`, called as `onChange(cb)`, needs a session to hear anything. Calls `cb` with the session's `SharedNow` on every change, and with `undefined` once it ends. Returns a function that stops the calls.
+- `window.lobby.shared.leave`, called as `leave()`, needs no permission. Leaves the session; when the host leaves, the session ends for everyone. Resolves when done.
+- `window.lobby.host.people`, called as `people()`, needs no permission. Resolves to the people in the session, `{ participant, name }` each, the host (participant 0) included.
+- `window.lobby.host.onJoin`, called as `onJoin(cb)`, needs no permission. Calls `cb({ participant, name })` when someone joins. Returns a function that stops the calls.
+- `window.lobby.host.onLeave`, called as `onLeave(cb)`, needs no permission. Calls `cb(participant)` when someone leaves or is removed. Returns a function that stops the calls.
+- `window.lobby.host.onMessage`, called as `onMessage(cb)`, needs no permission. Calls `cb(from, data)` with each value a participant sent, `from` being their participant number: 0 for the host's own page. Returns a function that stops the calls.
+- `window.lobby.host.send`, called as `send(to, data, { fast })`, needs no permission. Sends the JSON value `data` to the participant numbered `to`, or to everyone with `"all"`; `0` and `"all"` reach the host's own page. `fast` is as for `shared.send`. Resolves to `{ ok: true }` when sent, or to `{ ok: false, reason }` when refused, as `shared.send` is, and also with `There is no such participant in this session.` or `A message goes to a participant's number or to "all".`
+- `window.lobby.host.remove`, called as `remove(participant)`, needs no permission. Takes that guest out of the session. They still hold the invitation and can join again. Resolves once asked; nothing else comes back.
+- `window.lobby.host.end`, called as `end()`, needs no permission. Ends the session for everyone, which also stops `host.js`.
 
 ### Serving tools
 
@@ -246,6 +266,7 @@ Each key's words, exactly as Lobby shows them:
 | `domain:<host>` | each of `network` | normal | `Connect to <host>.` |
 | `uses:<id>` | each of `uses` | normal | `Use the tools of "<that microapp's name>".` (its `id` when that microapp is not installed) |
 | `folder:<n>` | the n-th of `folders`, from 0 | strong | `Read a folder you choose: <purpose>.` when `write` is `false`, and `Read and change a folder you choose: <purpose>.` when it is `true` |
+| `shared-sessions` | `sharedSessions` | strong | `<name> can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.` |
 
 So a microapp that needs only its own page and state asks for nothing. `agent-act` and `commands` are the heaviest asks: prefer a read-only agent task to an acting one, and an acting one to a direct command. A tool needs no permission to be served inside Lobby; `outside-tools` only offers it to sessions outside Lobby.
 
@@ -327,6 +348,261 @@ if (!started.ok) problem.textContent = started.reason;
 **What "always run" means.** The `commands` permission's words end `Lobby asks you before each one, unless you choose to always run it.` This version of Lobby does not offer "Always run this command": the dialog has only "Don't run" and "Run once", so every run is asked and nothing is remembered. Don't write a microapp that runs commands on its own without the person at hand.
 
 Switching `commands` off ends every command of the microapp that is running.
+
+## Shared sessions
+
+A shared session lets people on other Macs use one microapp together: a game, a shared board, a vote. One person opens it and is its host; the others join as guests. Messages travel through the relay the person sets in Lobby's settings. No call gives a page or `host.js` the session's key, the invitation, the relay's address or anyone's network address.
+
+### Declaring it
+
+`"sharedSessions": true` in `lobby.json` declares the `shared-sessions` permission. Its weight is strong, and it is off until the person switches it on, for every microapp (see the `sharedSessions` row under "`lobby.json`, field by field"). A microapp that declares it holds a `host.js` at the top of its folder, beside `lobby.json`, or `check` reports `host-js-missing`.
+
+### What `host.js` is
+
+`host.js` is the session's one source of truth. When the microapp opens a session, Lobby starts `host.js` on the host's Mac, in a page nobody sees, and it runs for as long as the session lasts. Every page in the session, the host's own included, sends its messages to `host.js`, and `host.js` decides what everyone is told. Keep the session's state there: the count, the score, whose turn it is. On a guest's Mac, `host.js` never runs.
+
+- `window.lobby` in that page has everything the microapp's page has, and `window.lobby.host` beside it, for its own session only. `window.lobby.shared` is there too, but each of its calls is refused with `This call is not allowed from this page.`
+- Lobby loads it with a fixed document, `<script src="/host.js"></script>`. It is a classic script, not a module: no `import` statement and no top-level `await`. Put it all in the one file.
+- It has 10 s to load and run its top level without throwing. If it throws, or is not done in 10 s, the session does not open, and `open()` resolves to `{ ok: false, reason: "This microapp's host.js could not start." }`.
+- If its page crashes, the session ends for everyone: `This microapp's host.js stopped unexpectedly, so the session ended.`
+- Add its `onJoin`, `onLeave` and `onMessage` listeners at the top of the script, before anything waits, so it hears everyone from the start.
+
+### The page's side
+
+The widget and the page reach the session through `window.lobby.shared`.
+
+- **`open()`** opens a session this microapp hosts and starts `host.js`. The first time a microapp opens one, Lobby asks the person in a dialog, `<name> wants to open sessions that other people can join.`, with "Not now" as the default and "Allow". A no resolves to `{ ok: false, reason: "Opening a session was not allowed." }`, and asking again while the dialog is up gives `Lobby is already asking the person about opening a session.` The yes is kept until the `shared-sessions` switch goes off, the microapp is updated or it is removed; then Lobby asks again. Other refusals include `Set a relay in settings first.`, `That microapp is not allowed to use shared sessions.` (the switch is off) and `That microapp is already in a session.` `open` is refused in the page loaded unseen for a tool call.
+- **`current()`** resolves to where the session stands, a `SharedNow`, or to `undefined` when the microapp is in none.
+- **`onChange(cb)`** calls `cb` with the new `SharedNow` whenever it changes: someone joins or leaves, or `state` turns `"reconnecting"` and back to `"live"`. Once the session ends, it calls `cb` with `undefined`.
+- **`send(data, { fast })`** sends a JSON value to `host.js`. See "Reliable and fast messages" below.
+- **`onMessage(cb)`** calls `cb` with each value `host.js` sent this person.
+- **`leave()`** leaves the session. When the host leaves, the session ends for everyone.
+
+**Roles.** The person who opened the session is its `"host"`, participant 0. Everyone else is a `"guest"`, with a number the session gives them. `you` in `SharedNow` is this person's own number. A message the host's own page sends reaches `host.js` with `from` 0, and `host.send(0, ...)` or `host.send("all", ...)` reaches the host's own page. So the host's page works exactly as a guest's does: it never changes the session's state itself, it asks `host.js`.
+
+**Joining.** A page never joins a session by itself. The host gives a guest an invitation, and the guest joins in Lobby with it, under a name they choose. Once they are in, `current()` on their Mac gives their `SharedNow`, with `role` `"guest"`.
+
+### A worked example: a shared counter
+
+A count that everyone in a session adds to. Its folder holds four files: `lobby.json`, `host.js`, `page.html` and `page.js`. It asks for nothing but `shared-sessions` and serves no tool, so `check` passes it with no finding.
+
+**`lobby.json`** declares the page and shared sessions.
+
+```json lobby.json
+{
+  "id": "shared-counter",
+  "name": "Shared counter",
+  "version": "1.0.0",
+  "description": "A count that everyone in a session adds to.",
+  "page": "page.html",
+  "sharedSessions": true
+}
+```
+
+**`host.js`** holds the count. Each `{ "t": "add" }` adds one, and the count goes to everyone with the name of whoever added it. A newcomer gets the count when they join, and a page that asks with `{ "t": "ask" }` gets it too, since a guest may open the page after joining. It checks every message, because anything may arrive.
+
+```js host.js
+// The shared counter's host.js: the session's one count, kept on the host's Mac. Names and messages are other
+// people's words: they are checked and passed on, never acted on.
+const host = window.lobby.host;
+const names = new Map();
+let count = 0;
+let by = "";
+
+function tell(to) {
+  host.send(to, { t: "count", count, by });
+}
+
+host.onJoin((person) => {
+  names.set(person.participant, person.name);
+  tell(person.participant);
+});
+host.onLeave((participant) => {
+  names.delete(participant);
+});
+host.onMessage((from, data) => {
+  if (typeof data !== "object" || data === null) return;
+  if (data.t === "ask") tell(from);
+  if (data.t !== "add") return;
+  count += 1;
+  by = names.get(from) ?? "";
+  tell("all");
+});
+
+// The people already here, the host among them.
+host.people().then((people) => {
+  for (const person of people) names.set(person.participant, person.name);
+});
+```
+
+**`page.html`** links the design tokens and one module script, and holds no inline script or style. Every element the script fills starts empty.
+
+```html page.html
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shared counter</title>
+<link rel="stylesheet" href="/_lobby/tokens.css">
+<script type="module" src="page.js"></script>
+</head>
+<body>
+<h1>Shared counter</h1>
+<p class="count"></p>
+<p class="by"></p>
+<p><button type="button" class="add" disabled>Add one</button></p>
+<p><button type="button" class="open">Open a session</button> <button type="button" class="leave" hidden>Leave</button></p>
+<p class="status" role="status"></p>
+<ul class="people"></ul>
+</body>
+</html>
+```
+
+**`page.js`** opens a session or shows the one it is in, follows `onChange`, and asks `host.js` for the count when it finds itself in a session. The count, the names and every reason go on the page with `textContent`.
+
+```js page.js
+// The shared counter's page: opens a session or shows the one it is in, asks host.js to add one, and shows the count
+// and the people. Names are other people's words, so every piece of text goes on the page as text.
+const shared = window.lobby.shared;
+const count = document.querySelector(".count");
+const by = document.querySelector(".by");
+const add = document.querySelector(".add");
+const openButton = document.querySelector(".open");
+const leave = document.querySelector(".leave");
+const status = document.querySelector(".status");
+const people = document.querySelector(".people");
+
+let inSession = false;
+
+function show(now) {
+  // Just in a session, by opening it or joining it: ask host.js for the count.
+  if (now !== undefined && !inSession) shared.send({ t: "ask" });
+  inSession = now !== undefined;
+  add.disabled = !inSession;
+  openButton.hidden = inSession;
+  leave.hidden = !inSession;
+  if (now === undefined) {
+    status.textContent = "Not in a session.";
+    count.textContent = "";
+    by.textContent = "";
+    people.replaceChildren();
+    return;
+  }
+  status.textContent = now.state === "reconnecting" ? "Reconnecting." : now.role === "host" ? "You are hosting." : "You joined.";
+  people.replaceChildren(...now.people.map((person) => {
+    const item = document.createElement("li");
+    item.textContent = person.participant === now.you ? `${person.name} (you)` : person.name;
+    return item;
+  }));
+}
+
+shared.onMessage((data) => {
+  if (typeof data !== "object" || data === null || data.t !== "count" || typeof data.count !== "number") return;
+  count.textContent = String(data.count);
+  by.textContent = typeof data.by === "string" && data.by !== "" ? `Last added by ${data.by}` : "";
+});
+shared.onChange(show);
+
+openButton.addEventListener("click", async () => {
+  status.textContent = "";
+  const opened = await shared.open();
+  if (!opened.ok) status.textContent = opened.reason;
+});
+
+add.addEventListener("click", async () => {
+  const sent = await shared.send({ t: "add" });
+  if (!sent.ok) status.textContent = sent.reason;
+});
+
+leave.addEventListener("click", () => {
+  shared.leave();
+});
+
+shared.current().then(show);
+```
+
+### Reliable and fast messages
+
+A message is reliable unless it is sent with `{ fast: true }`. Lobby keeps a reliable message until the other side acknowledges it, and sends it again when it was lost. A fast message is sent once: it may be lost, and it is never sent again.
+
+- **Reliable** fits anything that must arrive: an add, a move in a turn, a line of chat, the state a newcomer needs.
+- **Fast** fits state that the next update replaces, sent at a steady rate: a position, a pointer. When one is lost, the next one covers it.
+
+### Moving smoothly
+
+In a game where each player sees the others move, send positions fast at a steady rate, and on each animation frame move every other player part of the way toward the last position heard. They move without jumping, and a lost update only slows them for a moment. Ten messages a second from each player is well inside the limits below.
+
+```js
+// In host.js: keep each player's last position, and send them all to everyone, fast, ten times a second.
+const players = new Map();
+window.lobby.host.onMessage((from, data) => {
+  if (typeof data !== "object" || data === null || data.t !== "at") return;
+  if (Number.isFinite(data.x) && Number.isFinite(data.y)) players.set(from, { x: data.x, y: data.y });
+});
+window.lobby.host.onLeave((participant) => players.delete(participant));
+setInterval(() => {
+  const list = [...players].map(([participant, at]) => ({ participant, x: at.x, y: at.y }));
+  window.lobby.host.send("all", { t: "players", players: list }, { fast: true });
+}, 100);
+```
+
+```js
+// In the page: this player's position, fast, ten times a second. `me` is this player and `you` its participant
+// number, from current().
+setInterval(() => {
+  window.lobby.shared.send({ t: "at", x: me.x, y: me.y }, { fast: true });
+}, 100);
+
+// Every other player, drawn where it is and moved toward where it was last heard to be.
+const others = new Map();
+window.lobby.shared.onMessage((data) => {
+  if (data?.t !== "players") return;
+  for (const { participant, x, y } of data.players) {
+    if (participant === you) continue;
+    const other = others.get(participant) ?? { x, y };
+    others.set(participant, { x: other.x, y: other.y, toX: x, toY: y });
+  }
+});
+
+function frame() {
+  for (const other of others.values()) {
+    // A fifth of the way on each frame: close behind the last position, with no jump when an update arrives.
+    other.x += (other.toX - other.x) * 0.2;
+    other.y += (other.toY - other.y) * 0.2;
+  }
+  draw(others);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+```
+
+### Other people's words
+
+Names and messages are other people's words. A guest chose their name, a guest's page sent every message it sent, and `host.js` passes on what it heard. So:
+
+- Put them on the page as text, with `textContent`, never as markup.
+- Give them to an agent only as `data` in a read-only task, never in `prompt` (see "Agent tasks").
+- Never build one into a prompt, a command or a file path.
+
+The reason: a microapp in a session keeps its acting tasks and its direct commands, and so does its `host.js`. Lobby does not stop them while a session is open, and it cannot tell whose words reach them. A microapp that declares `sharedSessions` and asks for `agent-act` or `commands` gets the `sessions-with-acting` warning from `check`, and the person is told so in Lobby's strongest words (see the `sharedSessions` row under "`lobby.json`, field by field").
+
+### What `host.js` may do
+
+`host.js` is the same caller as its microapp's page, so it gets exactly what the microapp's switches allow, and nothing more: its state, its agent tasks, its direct commands (each still asked about in a dialog on the host's Mac) and its granted outside addresses. It gets no camera and no microphone, and it registers no tool: `document.modelContext.registerTool` there serves nothing.
+
+### A guest without the microapp
+
+A guest who lacks the microapp, or has another version of it, gets the host's copy when they join. It comes from its git address when the host added it from one, and otherwise from the host's Lobby, through the session. It is staged like a dropped folder, and the guest reviews it the normal way: nothing of it runs, and nothing is granted, until they approve. When it updates a copy they already have, their state stays, and any permission the new version adds stays off. After approving, they join again with the same invitation.
+
+### The limits
+
+- A message is at most 60,000 bytes of JSON, or less when the relay allows less. A bigger one is refused with `The message is larger than this session allows.`
+- One participant sends at most 200 messages a second. Past that a send is refused with `Messages were sent faster than this session allows.`
+- A guest whose Lobby goes over either cap is dropped by the host's Lobby, before `host.js` hears the message.
+- Lobby keeps reliable messages until they are acknowledged. While too many wait unacknowledged, a reliable send is refused with `The session is waiting for the other side.`
+- While the relay cannot be reached, `state` is `"reconnecting"`. After 30 s without the relay, the session ends.
+- A name is 1 to 32 characters, and unique in its session, compared without regard to case. A guest whose name is taken is refused with `Someone in this session already uses that name.`
+- `host.remove` takes a guest out, but they still hold the invitation and can come back. To keep someone out, end the session and open a new one.
 
 ## What Lobby never does
 
