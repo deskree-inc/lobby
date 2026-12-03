@@ -1,0 +1,291 @@
+<!doctype html>
+<!-- A static mockup of Lobby's settings, every section filled with sample values, to agree what settings holds
+     before each part is built. Nothing here is imported by apps/lobby, and nothing is wired: the switches, choices
+     and buttons only change this page. Open it straight from disk; it loads the design system from ../../design. -->
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lobby settings mockup</title>
+<link rel="stylesheet" href="../../design/tokens.css">
+<link rel="stylesheet" href="../../design/components.css">
+<style>
+  @font-face { font-family: "Space Grotesk"; src: url("../../design/fonts/space-grotesk-latin.woff2") format("woff2"); font-weight: 300 700; }
+  @font-face { font-family: "Space Mono"; src: url("../../design/fonts/space-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; min-height: 100%; }
+  body { display: grid; place-items: center; min-height: 100vh; padding: 24px 16px; background: #050505;
+    font-family: var(--lobby-font-ui); font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13);
+    letter-spacing: var(--lobby-tracking-13); color: var(--lobby-color-text); -webkit-font-smoothing: antialiased; }
+  button { font: inherit; letter-spacing: inherit; color: inherit; }
+
+  /* The window, at the size Lobby opens at (1220 x 748), with stand-in traffic lights. */
+  .win { display: grid; grid-template-rows: var(--lobby-window-frame-titlebar-height) minmax(0, 1fr); width: min(1220px, 100%);
+    height: 748px; overflow: hidden; border-radius: 10px; border: 1px solid var(--lobby-color-border); background: var(--lobby-color-bg);
+    box-shadow: 0 30px 80px #000a; }
+  .x-bar { padding-left: 80px; position: relative; }
+  .lights { position: absolute; left: 14px; top: 50%; display: flex; gap: 8px; transform: translateY(-50%); }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; } .lights i + i { background: #febc2e; } .lights i + i + i { background: #28c840; }
+  .x-bar .grow { flex: 1; }
+  .c-tab .t { -webkit-mask-image: none; mask-image: none; }
+  .c-tab.gear { flex: none; min-width: 0; width: var(--lobby-tabs-height); padding: 0; justify-content: center; }
+
+  /* Settings: the sidebar on the left, the section on the right. */
+  .main { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 0; }
+  .side { display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; }
+  .side .c-row { width: 100%; border: 0; background: transparent; text-align: left; }
+  .side .c-row:hover { background: var(--lobby-list-row-hover-bg); }
+  .side .c-row.on { background: var(--lobby-list-row-selected-bg); color: var(--lobby-color-text); }
+  .side .c-row .ic { width: 15px; height: 15px; flex: none; }
+  .content { min-height: 0; overflow: auto; padding: 32px 40px 48px; }
+  .content > section > * { max-width: 640px; }
+  h1 { margin: 0; font-size: var(--lobby-text-18); line-height: var(--lobby-leading-18); letter-spacing: var(--lobby-tracking-18); font-weight: var(--lobby-weight-550); }
+  .lead { margin: 6px 0 24px; color: var(--lobby-color-text-muted); }
+  .group + .group { margin-top: 24px; }
+  .group > .c-sh { padding: 0; }
+  .x-setlist > .x-set:first-child { border-top: 0; }
+  .x-set .grow { flex: 1; min-width: 0; }
+  .x-set .acts { display: flex; align-items: center; gap: 8px; flex: none; }
+  .x-set.top { align-items: flex-start; }
+  .mono { font-family: var(--lobby-font-mono); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); }
+  .muted { color: var(--lobby-color-text-muted); }
+  .faint { color: var(--lobby-color-text-faint); }
+  .c-input { width: 200px; } .c-input.wide { width: 260px; } .c-select { width: 160px; }
+  .badge { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; font-size: var(--lobby-text-11);
+    line-height: 1; color: var(--lobby-color-text-muted); background: var(--lobby-color-hover); }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: var(--lobby-text-12); color: var(--lobby-color-text-muted); }
+  .status .c-dot { width: 6px; height: 6px; background: var(--lobby-color-text-faint); }
+  .status.on .c-dot { background: var(--lobby-color-success); } .status.wait .c-dot { background: var(--lobby-color-warning); }
+  .logo { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 7px; background: var(--lobby-color-hover);
+    font-size: var(--lobby-text-11); font-weight: var(--lobby-weight-550); color: var(--lobby-color-text-muted); }
+  .choices { padding: 4px 0; }
+  .choice .d { margin-top: 2px; }
+  .choice { align-items: flex-start; } .choice .c-radio { margin-top: 2px; }
+  .sub { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; padding-left: 24px; }
+  .sub .line { display: flex; align-items: center; gap: 8px; } .sub .line > span:first-child { width: 88px; color: var(--lobby-color-text-muted); }
+  .people { display: flex; gap: 4px; }
+  .people i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-style: normal; font-size: 10px;
+    background: var(--lobby-color-hover); color: var(--lobby-color-text-muted); border: 1px solid var(--lobby-color-bg); margin-left: -6px; }
+  .people i:first-child { margin-left: 0; }
+  .c-switch { border: 0; padding: 0; }
+  .hero { display: flex; align-items: center; gap: 14px; margin-bottom: 24px; }
+  .hero .mark { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: var(--lobby-color-text); color: var(--lobby-color-bg);
+    font-weight: var(--lobby-weight-550); font-size: 20px; }
+
+  /* Home, shown when another tab is clicked: settings has closed. */
+  .home { display: grid; place-items: center; color: var(--lobby-color-text-faint); }
+
+  .note { width: min(1220px, 100%); margin: 14px auto 0; color: #8a8a85; font-size: 12px; text-align: center; }
+</style>
+</head>
+<body>
+<div>
+<div class="win">
+  <header class="x-title x-bar">
+    <span class="lights"><i></i><i></i><i></i></span>
+    <nav class="c-tabs" role="tablist" aria-label="Lobby">
+      <span class="c-tab home" role="tab" data-go="Home" title="Home"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 7.25L8 1.75l6.5 5.5"/><path d="M3.25 5.9v8.35h3.5v-4.25h2.5v4.25h3.5V5.9"/></svg></span>
+      <span class="c-tab" role="tab" data-go="Month"><span class="t">Month</span><span class="x" title="Close"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></span></span>
+    </nav>
+    <span class="grow"></span>
+    <span class="c-tab gear on" role="tab" data-go="settings" title="Settings"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12.85 6.79L14.54 7.08L14.54 8.92L12.85 9.21L12.29 10.58L13.27 11.97L11.97 13.27L10.58 12.29L9.21 12.85L8.92 14.54L7.08 14.54L6.79 12.85L5.42 12.29L4.03 13.27L2.73 11.97L3.71 10.58L3.15 9.21L1.46 8.92L1.46 7.08L3.15 6.79L3.71 5.42L2.73 4.03L4.03 2.73L5.42 3.71L6.79 3.15L7.08 1.46L8.92 1.46L9.21 3.15L10.58 3.71L11.97 2.73L13.27 4.03L12.29 5.42Z"/><circle cx="8" cy="8" r="2"/></svg></span>
+  </header>
+
+  <div class="main" id="settings">
+    <nav class="x-side side" aria-label="Settings">
+      <button class="c-row" data-s="general"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4.5h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.6" fill="var(--lobby-color-surface)"/><circle cx="10.5" cy="11.5" r="1.6" fill="var(--lobby-color-surface)"/></svg><span class="grow">General</span></button>
+      <button class="c-row" data-s="agents"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M4.75 6.5l2 1.75-2 1.75M8.75 10h2.5"/></svg><span class="grow">Agents</span></button>
+      <button class="c-row" data-s="sessions"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="6" cy="5.5" r="2.25"/><path d="M2 13.25c.5-2.25 2-3.5 4-3.5s3.5 1.25 4 3.5"/><circle cx="11.25" cy="6" r="1.75"/><path d="M11 9.75c1.6 0 2.6 1.1 3 3"/></svg><span class="grow">Sessions</span></button>
+      <button class="c-row" data-s="privacy"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.25 7V5a2.75 2.75 0 015.5 0v2"/></svg><span class="grow">Privacy</span></button>
+      <button class="c-row" data-s="about"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v4M8 4.9v.1"/></svg><span class="grow">About</span></button>
+    </nav>
+
+    <main class="content">
+      <!-- General -->
+      <section data-s="general">
+        <h1>General</h1>
+        <p class="lead">How Lobby starts, looks and gets your attention.</p>
+        <div class="group">
+          <div class="c-sh">Startup</div>
+          <div class="x-setlist">
+            <div class="x-set"><div class="grow"><div class="l">Open at login</div></div><button class="c-switch on"></button></div>
+            <div class="x-set"><div class="grow"><div class="l">Keep in the menu bar</div><div class="d">Shows who needs you while the window is closed.</div></div><button class="c-switch on"></button></div>
+            <div class="x-set"><div class="grow"><div class="l">Show Lobby</div><div class="d">From anywhere on this Mac.</div></div><div class="acts"><span class="c-kbd">⌥</span><span class="c-kbd">⌘</span><span class="c-kbd">L</span><button class="c-btn ghost">Change…</button></div></div>
+          </div>
+        </div>
+        <div class="group">
+          <div class="c-sh">Notifications</div>
+          <div class="x-setlist">
+            <div class="x-set"><div class="grow"><div class="l">A session needs you</div><div class="d">It's waiting for approval or for your next message.</div></div><button class="c-switch on"></button></div>
+            <div class="x-set"><div class="grow"><div class="l">A session finishes</div></div><button class="c-switch"></button></div>
+            <div class="x-set"><div class="grow"><div class="l">Play a sound</div></div><button class="c-switch on"></button></div>
+            <div class="x-set"><div class="grow"><div class="l">Badge on the Dock icon</div><div class="d">How many sessions need you.</div></div><button class="c-switch on"></button></div>
+          </div>
+        </div>
+        <div class="group">
+          <div class="c-sh">Appearance</div>
+          <div class="x-setlist">
+            <div class="x-set"><div class="grow"><div class="l">Theme</div></div><div class="c-seg"><span>System</span><span>Light</span><span class="on">Dark</span></div></div>
+          </div>
+        </div>
+        <div class="group">
+          <div class="c-sh">Terminal</div>
+          <div class="x-setlist">
+            <div class="x-set"><div class="grow"><div class="l"><span class="mono">lobby</span> command</div><div class="d">Make and check microapps from your terminal.</div></div><button class="c-btn">Install</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Agents -->
+      <section data-s="agents">
+        <h1>Agents</h1>
+        <p class="lead">Connect an agent and Lobby shows you when one of its sessions needs you.</p>
+        <div class="group">
+          <div class="x-setlist">
+            <div class="x-set"><span class="logo">CC</span><div class="grow"><div class="l">Claude Code <span class="status on"><span class="c-dot"></span>Connected</span></div><div class="d">Last update 2 min ago.</div></div><button class="c-btn ghost">Disconnect</button></div>
+            <div class="x-set"><span class="logo">CX</span><div class="grow"><div class="l">Codex <span class="faint">OpenAI</span> <span class="status wait"><span class="c-dot"></span>Connected</span></div><div class="d">Waiting for its first session.</div></div><button class="c-btn ghost">Disconnect</button></div>
+            <div class="x-set"><span class="logo">CU</span><div class="grow"><div class="l">Cursor <span class="status"><span class="c-dot"></span>Not connected</span></div><div class="d">Shows running and finished only. Cursor doesn't say when it waits for you.</div></div><button class="c-btn">Connect…</button></div>
+            <div class="x-set"><span class="logo">GE</span><div class="grow"><div class="l">Gemini CLI <span class="status"><span class="c-dot"></span>Not installed</span></div><div class="d">Install it on this Mac, then connect it here.</div></div><button class="c-btn" disabled>Connect…</button></div>
+          </div>
+        </div>
+        <div class="group">
+          <div class="c-sh">Let your agent use Lobby</div>
+          <div class="x-setlist">
+            <div class="x-set"><div class="grow"><div class="l">Claude Code</div><div class="d">It can open microapps, arrange Home and see who needs you.</div></div><button class="c-switch on"></button></div>
+            <div class="x-set"><div class="grow"><div class="l">Codex</div></div><button class="c-switch"></button></div>
+          </div>
+        </div>
+        <div class="group">
+          <div class="c-sh">Tasks you start in Lobby</div>
+          <div class="x-setlist">
+            <div class="x-set"><div class="grow"><div class="l">Agent</div></div><select class="c-select"><option>Claude Code</option><option>Codex</option></select></div>
+            <div class="x-set"><div class="grow"><div class="l">Model</div></div><input class="c-input" value="sonnet"></div>
+            <div class="x-set"><div class="grow"><div class="l">New tasks start</div><div class="d">You can change it for each task.</div></div><div class="c-seg"><span class="on">Read-only</span><span>Can change files</span></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sessions -->
+      <section data-s="sessions">
+        <h1>Sessions</h1>
+        <p class="lead">Use a microapp together with other people. Lobby contacts the relay only when you start or join a session.</p>
+        <div class="group">
+          <div class="x-setlist">
+            <div class="x-set"><div class="grow"><div class="l">Your name</div><div class="d">What others see. There are no accounts.</div></div><input class="c-input" value="Alex"></div>
+          </div>
+        </div>
+        <div class="group">
+          <div class="c-sh">Relay</div>
+          <div class="x-setlist">
+            <div class="x-set top"><div class="grow choices">
+              <label class="choice" data-radio="relay"><span class="c-radio on"></span><span><span class="l">Main relay</span><div class="d muted">Run by the Lobby project. Free, with limits per address.</div></span></label>
+              <label class="choice" data-radio="relay"><span class="c-radio"></span><span><span class="l">My own relay</span><div class="d muted">One you or your team runs.</div></span></label>
+              <div class="sub" id="own" hidden>
+                <div class="line"><span>Address</span><input class="c-input wide mono" value="relay.example.com"></div>
+                <div class="line"><span>Access key</span><span class="muted">Set</span><button class="c-btn ghost">Change…</button></div>
+              </div>
+            </div></div>
+            <div class="x-set"><div class="grow"><div class="l"><span class="status on"><span class="c-dot"></span>Reachable</span></div><div class="d">Checked just now · 42 ms.</div></div><button class="c-btn ghost">Check again</button></div>
+          </div>
+        </div>
+        <div class="group">
+          <div class="c-sh">Connection</div>
+          <div class="x-setlist">
+            <div class="x-set"><div class="grow"><div class="l">Always use the relay</div><div class="d">A direct connection is faster, but the others can see your network address.</div></div><button class="c-switch"></button></div>
+            <div class="x-set"><div class="grow"><div class="l">Address discovery</div><div class="d">Helps two Macs connect directly. A team can run its own.</div></div><input class="c-input mono" value="stun.example.com"></div>
+          </div>
+        </div>
+        <div class="group">
+          <div class="c-sh">Invitations</div>
+          <div class="x-setlist">
+            <div class="x-set"><div class="grow"><div class="l">Join with an invitation</div><div class="d">Paste the link someone sent you.</div></div><button class="c-btn">Paste invitation…</button></div>
+            <div class="x-set"><div class="grow"><div class="l">Open invitation links in Lobby</div></div><button class="c-switch on"></button></div>
+          </div>
+        </div>
+        <div class="group">
+          <div class="c-sh">Open now</div>
+          <div class="x-setlist">
+            <div class="x-set"><div class="grow"><div class="l">Proof game <span class="badge">Hosting</span></div><div class="d">Direct · 38 ms</div></div><span class="people"><i>A</i><i>B</i><i>C</i></span><button class="c-btn ghost">End</button></div>
+            <div class="x-set"><div class="grow"><div class="l">Sketch <span class="badge">Joined</span></div><div class="d">Relay · 96 ms · hosted by Dana</div></div><span class="people"><i>D</i><i>A</i></span><button class="c-btn ghost">Leave</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Privacy -->
+      <section data-s="privacy">
+        <h1>Privacy</h1>
+        <p class="lead">Everything Lobby keeps stays on this Mac. Lobby sends no usage data.</p>
+        <div class="group">
+          <div class="c-sh">What Lobby keeps</div>
+          <div class="x-setlist">
+            <div class="x-set"><div class="grow"><div class="l">Session list</div><div class="d">Each session's folder, state and the tool it asked for. Never your prompts.</div></div><button class="c-btn ghost">Clear</button></div>
+            <div class="x-set"><div class="grow"><div class="l">Opened on 9 of the last 14 days</div><div class="d">A count of the days you opened Lobby, to see if it earns its place.</div></div><button class="c-btn ghost">Clear</button></div>
+            <div class="x-set"><div class="grow"><div class="l">Agent settings backups</div><div class="d">Each agent's settings file as it was before Lobby connected.</div></div><button class="c-btn ghost">Show in Finder</button></div>
+          </div>
+        </div>
+        <div class="group">
+          <div class="c-sh">Where it lives</div>
+          <div class="x-setlist">
+            <div class="x-set"><div class="grow"><div class="l mono">~/Library/Application Support/Lobby</div></div><button class="c-btn ghost">Show in Finder</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- About -->
+      <section data-s="about">
+        <div class="hero"><span class="mark">L</span><div><h1>Lobby</h1><div class="muted">Version 0.4.0 · Up to date</div></div></div>
+        <div class="group">
+          <div class="x-setlist">
+            <div class="x-set"><div class="grow"><div class="l">Updates</div><div class="d">Checked today at 9:12.</div></div><button class="c-btn">Check now</button></div>
+            <div class="x-set"><div class="grow"><div class="l">Check for updates automatically</div></div><button class="c-switch on"></button></div>
+          </div>
+        </div>
+        <div class="group">
+          <div class="x-setlist">
+            <div class="x-set"><div class="grow"><div class="l">What's new</div></div><button class="c-btn ghost">Open</button></div>
+            <div class="x-set"><div class="grow"><div class="l">Licence</div><div class="d">Apache-2.0</div></div><button class="c-btn ghost">View</button></div>
+            <div class="x-set"><div class="grow"><div class="l">Fonts</div><div class="d">Space Grotesk and Space Mono, SIL Open Font License.</div></div><button class="c-btn ghost">View</button></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="home" id="home" hidden>Home. Settings has closed; the gear opens it again.</div>
+</div>
+<p class="note">Mockup with sample values. Nothing is wired. Click Home or the Month tab to leave settings, and the gear to come back.</p>
+</div>
+
+<script>
+  const show = (s) => {
+    document.querySelectorAll(".side .c-row").forEach((r) => r.classList.toggle("on", r.dataset.s === s));
+    document.querySelectorAll(".content > section").forEach((x) => (x.hidden = x.dataset.s !== s));
+    document.querySelector(".content").scrollTop = 0;
+  };
+  const go = (where) => {
+    const inSettings = where === "settings";
+    document.getElementById("settings").hidden = !inSettings;
+    document.getElementById("home").hidden = inSettings;
+    document.querySelectorAll("[data-go]").forEach((t) => t.classList.toggle("on", t.dataset.go === where));
+    if (!inSettings) document.getElementById("home").textContent = `${where}. Settings has closed; the gear opens it again.`;
+  };
+  document.querySelectorAll(".side .c-row").forEach((r) => r.addEventListener("click", () => { location.hash = r.dataset.s; }));
+  document.querySelectorAll("[data-go]").forEach((t) => t.addEventListener("click", () => go(t.dataset.go)));
+  document.querySelectorAll(".c-switch").forEach((b) => b.addEventListener("click", () => b.classList.toggle("on")));
+  document.querySelectorAll(".c-seg").forEach((g) => g.addEventListener("click", (e) => {
+    if (e.target.parentElement !== g) return;
+    g.querySelectorAll("span").forEach((s) => s.classList.toggle("on", s === e.target));
+  }));
+  document.querySelectorAll("[data-radio]").forEach((c, i, all) => c.addEventListener("click", () => {
+    all.forEach((o) => o.querySelector(".c-radio").classList.toggle("on", o === c));
+    document.getElementById("own").hidden = i === 0;
+  }));
+  addEventListener("keydown", (e) => { if (e.key === "Escape") go("Home"); });
+  const route = () => { go("settings"); show(location.hash.slice(1) || "general"); };
+  addEventListener("hashchange", route);
+  route();
+</script>
+</body>
+</html>
