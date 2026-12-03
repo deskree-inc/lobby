@@ -1193,6 +1193,8 @@ Every call is registered with `handleFor("settings", ...)`. The board's globals 
 
 **Prerequisite:** Task 70's mockup is approved.
 
+**Most of the page was built with Task 28 on 2026-12-02**, in the running app: the name, version and source; each permission with its words and switch; each folder with "Choose…", its path and its switch; the tasks an hour and the starts in the last hour; the programs it runs without asking, each with "Forget"; and "Remove", asked once. What is left of this task: "Check for update" and "Review again", which lead to Task 64's review, and the end-to-end tests below that the page does not have yet.
+
 **Files:**
 - Create: `apps/lobby/src/renderer/settings/microapp-page.ts`, `apps/lobby/test/e2e/microapp-settings.spec.ts`
 - Modify: `apps/lobby/src/renderer/settings/settings.ts`, `settings.css`

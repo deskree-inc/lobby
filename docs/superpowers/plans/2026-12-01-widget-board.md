@@ -757,6 +757,12 @@ A row is `{ key, title, status, label, detail, canCopy }`. `title` is the sessio
 
 **Prerequisite:** Task 11's mockup is approved.
 
+**Built on 2026-12-02, in the running app, as Home was.** The product owner asked for a sidebar on the left and the section on the right, in Home's look, and approved page 8 of the early design draft (a microapp's permissions in settings). Where it differs from this task as written:
+- The page has Home's bar, with the Home tab and a Settings tab; the tab's close, the Home tab and Esc close settings. The page reads the bar's size from a new settings call, `chrome()`, with `onFullScreen()`, as the board does.
+- The sidebar holds Agents and Microapps. Agents has the Claude Code row (Codex and Cursor are not listed until their connectors exist) and the task model. The opens line is the sidebar's last line.
+- Microapps lists every installed microapp; each opens its own page with its permissions and their switches, its folders, its tasks an hour, the programs it runs without asking, and Remove. Those parts of Task 65 are built here. Task 65 keeps Check for update and Review again, which lead to Task 64's review.
+- The "Let my agent operate Lobby" switch is Task 29's and is not on the page yet.
+
 **Split on 2026-12-02.** The view, its preload, every call and their tests are Task 28b, which leaves a bare page. This task replaces that page with the real one, to the mockup: the harness rows with the plan text and the confirm step, the model field, the opens line and the permission switches. Its tests are the ones below that a person's clicks drive. Where the lists below name `view.ts`, the preload or a test that Task 28b already has, they are Task 28b's and are not built again.
 
 **From the reviews of Task 28b (2026-12-02).** Two things the page must do:

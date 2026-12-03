@@ -9,9 +9,9 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const SETTINGS_URL = "lobby-app://settings/";
 const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s looking up the claude program
-const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "close", "discardImport",
+const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "discardImport",
   "forgetAlwaysRun", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus", "importDroppedFolder", "importGit",
-  "installLauncher", "launcherStatus", "microapps", "onHarnessStatus", "onMicroappsChange", "openedDays", "removeLauncher",
+  "installLauncher", "launcherStatus", "microapps", "onFullScreen", "onHarnessStatus", "onMicroappsChange", "openedDays", "removeLauncher",
   "removeMicroapp", "setCap", "setPermission", "setTaskModel", "stageDraft", "startDraft", "taskModel"];
 const POLICY = "default-src 'none'; script-src lobby-app://settings; style-src lobby-app://settings; img-src lobby-app://settings; font-src lobby-app://settings; connect-src lobby-app://settings; frame-src 'none'; form-action 'none'; base-uri 'none'";
 
@@ -151,8 +151,9 @@ test("openSettings from the board shows the view over the whole window, and Clos
   }, id);
   expect(placed.bounds).toEqual({ x: 0, y: 0, width: placed.size[0], height: placed.size[1] });
 
-  // The bare page: its name, a Close button, and the design tokens from its own site.
-  expect(await inView(id, "document.body.innerText")).toMatch(/^Settings\s+Close$/);
+  // The page: its Settings tab, its sidebar, and the design tokens from its own site.
+  await expect.poll(() => inView<string>(id, "document.querySelector('.s-side')?.innerText ?? ''")).toMatch(/^Agents\s+Microapps/);
+  expect(await inView(id, "document.querySelector('.c-tab.on .t').textContent")).toBe("Settings");
   expect(await inView(id, "location.href")).toBe(SETTINGS_URL);
   expect(await inView(id, `getComputedStyle(document.documentElement).getPropertyValue("--lobby-space-16").trim()`)).toBe("16px");
   // The default session's refusals hold for the view too.
@@ -166,7 +167,7 @@ test("openSettings from the board shows the view over the whole window, and Clos
 
   const pid = await app!.evaluate(({ webContents }, wcId) => webContents.fromId(wcId)!.getOSProcessId(), id);
   expect(pid).toBeGreaterThan(0);
-  await inView(id, `document.querySelector("button").click(); true`);
+  await inView(id, `document.querySelector("button.close").click(); true`);
   await expect.poll(() => {
     try {
       process.kill(pid, 0);
@@ -198,7 +199,7 @@ test("the settings site serves its own page under its own policy, and neither si
   });
   expect(fetched.settings.status).toBe(200);
   expect(fetched.settings.policy).toBe(POLICY);
-  expect(fetched.settings.text).toContain("<h1>Settings</h1>");
+  expect(fetched.settings.text).toContain('class="x-side s-side"');
   expect(fetched.board.text).toContain('x-bar');
   expect(fetched.board.policy).not.toContain("lobby-app://settings");
   expect(fetched.tokens.status).toBe(200);

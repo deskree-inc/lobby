@@ -54,6 +54,14 @@ contextBridge.exposeInMainWorld("lobbySettings", {
       ipcRenderer.removeListener("settings:microapps-changed", listener);
     };
   },
+  chrome: () => ipcRenderer.invoke("settings:chrome"),
+  onFullScreen(cb: (full: boolean) => void): () => void {
+    const listener = (_event: IpcRendererEvent, full: boolean) => cb(full === true);
+    ipcRenderer.on("settings:full-screen", listener);
+    return () => {
+      ipcRenderer.removeListener("settings:full-screen", listener);
+    };
+  },
   close(): void {
     ipcRenderer.invoke("settings:close").catch(() => undefined);
   },

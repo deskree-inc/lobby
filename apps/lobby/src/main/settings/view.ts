@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { ipcMain, WebContentsView, type BrowserWindow, type Event, type WebFrameMain } from "electron";
 import {
   CONFIG_OPENED_DAYS, CONFIG_SET_TASK_MODEL, CONFIG_TASK_MODEL, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
-  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CLOSE, SETTINGS_MICROAPPS_CHANGED,
+  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_FULL_SCREEN, SETTINGS_MICROAPPS_CHANGED,
 } from "../../shared/ipc";
 import type { HarnessId } from "../../shared/types";
 import { callerCheck, handleFor } from "../host/callers";
@@ -15,6 +15,7 @@ import type { Drafts } from "../microapps/drafts";
 import type { MicroappSettings } from "../microapps/settings";
 import { openedDays } from "../opens";
 import type { SessionsService } from "../sessions";
+import { barFrom } from "../window-chrome";
 import { registerMicroappChannels } from "./microapps";
 
 export interface SettingsView { open(): void; close(): void; isOpen(): boolean }
@@ -31,6 +32,8 @@ function harnessId(id: unknown): HarnessId {
 export function createSettingsView(deps: {
   window: BrowserWindow; sessions: SessionsService; microapps: MicroappSettings; drafts: Pick<Drafts, "start" | "stage">;
   launcher: Launcher; chooseFolder: () => Promise<string | null>; dir: string; today(): string;
+  // The window's bar, as the board gets it: the page draws its own bar the same height, past the traffic lights.
+  chrome?: () => { barHeight: number; inset: number };
 }): SettingsHost {
   const { window, sessions, microapps } = deps;
 
@@ -106,10 +109,20 @@ export function createSettingsView(deps: {
       const main = contents.mainFrame;
       if (isSettings(main)) main.send(SETTINGS_MICROAPPS_CHANGED);
     });
+    // Full screen hides the traffic lights; the page eases its bar's content to the edge, as the board does.
+    const fullScreen = () => {
+      if (contents.isDestroyed()) return;
+      const main = contents.mainFrame;
+      if (isSettings(main)) main.send(SETTINGS_FULL_SCREEN, window.isFullScreen());
+    };
+    window.on("enter-full-screen", fullScreen);
+    window.on("leave-full-screen", fullScreen);
     state.stop = () => {
       unsubscribe();
       unsubscribeMicroapps();
       window.off("resize", fit);
+      window.off("enter-full-screen", fullScreen);
+      window.off("leave-full-screen", fullScreen);
     };
 
     open = state;
@@ -139,6 +152,8 @@ export function createSettingsView(deps: {
   channels.push(...registerMicroappChannels({
     check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder,
   }));
+  // The bar's size and whether the window is full screen: how the page lays out its bar, nothing more.
+  handle(SETTINGS_CHROME, () => ({ ...(deps.chrome?.() ?? barFrom(null)), fullScreen: window.isFullScreen() }));
   // Closed after the reply has gone, so the call that asks for it still resolves.
   handle(SETTINGS_CLOSE, () => {
     setImmediate(close);

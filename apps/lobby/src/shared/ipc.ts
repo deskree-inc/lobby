@@ -52,6 +52,8 @@ export const CONFIG_OPENED_DAYS = "config:opened-days" as const;
 export const SETTINGS_MICROAPPS = "settings:microapps" as const;
 export const SETTINGS_SET_PERMISSION = "settings:set-permission" as const;
 export const SETTINGS_CLOSE = "settings:close" as const;
+export const SETTINGS_CHROME = "settings:chrome" as const;
+export const SETTINGS_FULL_SCREEN = "settings:full-screen" as const;   // main to the settings view: a push, never registered
 // The settings view's calls for microapps, importing, drafts and the lobby command (stage 3 Task 63), registered for
 // the settings caller only, beside the two above.
 export const SETTINGS_SET_CAP = "settings:set-cap" as const;

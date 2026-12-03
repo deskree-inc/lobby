@@ -1,0 +1,89 @@
+@import "../fonts.css";
+
+/* Settings. The pieces come from components.css (the bar, tabs, sidebar rows, settings rows, switches, buttons);
+   these rules only place them, from --lobby-* values, in the same window Home uses. */
+:root {
+  --lobby-board-bar-height: var(--lobby-window-frame-titlebar-height); /* the page sets both from where macOS */
+  --lobby-board-bar-inset: calc(var(--lobby-size-40) * 2);             /* put the traffic lights, as Home does */
+  --lobby-settings-side-width: 232px;
+  --lobby-settings-content-width: 640px;
+}
+
+[hidden] { display: none !important; }
+
+html, body { height: 100%; margin: var(--lobby-space-0); }
+body {
+  background: var(--lobby-color-bg);
+  color: var(--lobby-color-text);
+  font-family: var(--lobby-font-ui);
+  font-size: var(--lobby-text-13);
+  line-height: var(--lobby-leading-13);
+  letter-spacing: var(--lobby-tracking-13);
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; letter-spacing: inherit; }
+
+/* The bar: Home's bar, with Home and a Settings tab. It is the window's title bar, so it drags the window. */
+.x-lobby { display: grid; grid-template-rows: var(--lobby-board-bar-height) minmax(0, 1fr); overflow: hidden; }
+.x-bar { height: var(--lobby-board-bar-height); padding-left: var(--lobby-board-bar-inset); -webkit-app-region: drag; }
+.is-ready .x-bar { transition: padding-left .35s cubic-bezier(.2, .7, .2, 1); }
+.x-bar button, .x-bar .c-tab { -webkit-app-region: no-drag; }
+.is-full-screen .x-bar { padding-left: var(--lobby-space-12); }
+@media (prefers-reduced-motion: reduce) { .is-ready .x-bar { transition: none; } }
+.c-tab.s-here { flex: none; }
+.c-tab.s-here > .t { flex: none; -webkit-mask-image: none; mask-image: none; }
+.c-tab .x { padding: 0; border: 0; background: transparent; cursor: pointer; }
+.c-tab .x:hover { background: var(--lobby-color-hover); color: var(--lobby-color-text); }
+
+/* The sidebar on the left, the section on the right. */
+.s-main { display: grid; grid-template-columns: var(--lobby-settings-side-width) minmax(0, 1fr); min-height: 0; }
+.s-side { display: flex; flex-direction: column; gap: var(--lobby-space-2); padding: var(--lobby-space-12) var(--lobby-space-8); }
+.s-side .c-row { width: 100%; border: 0; background: transparent; color: var(--lobby-color-text-muted); text-align: left; cursor: pointer; }
+.s-side .c-row:hover { background: var(--lobby-list-row-hover-bg); color: var(--lobby-color-text); }
+.s-side .c-row.on { background: var(--lobby-list-row-selected-bg); color: var(--lobby-color-text); }
+.s-side .c-row .grow { flex: 1; min-width: 0; white-space: nowrap; }
+.s-side .foot { margin-top: auto; padding: var(--lobby-space-8) var(--lobby-space-10); font-size: var(--lobby-text-11); line-height: var(--lobby-leading-11); letter-spacing: var(--lobby-tracking-11); color: var(--lobby-color-text-faint); }
+
+.s-content { min-height: 0; overflow: auto; padding: var(--lobby-space-32) var(--lobby-space-40) var(--lobby-space-48); outline: none; }
+.s-content > * { max-width: var(--lobby-settings-content-width); }
+.s-content h1 { margin: 0; font-size: var(--lobby-text-18); line-height: var(--lobby-leading-18); letter-spacing: var(--lobby-tracking-18); font-weight: var(--lobby-weight-550); }
+.s-lead { margin: var(--lobby-space-6) 0 var(--lobby-space-24); color: var(--lobby-color-text-muted); }
+.s-content .c-crumbs { margin-bottom: var(--lobby-space-12); }
+.s-content .c-crumbs button { padding: 0; border: 0; background: transparent; color: color-mix(in srgb, var(--lobby-color-text) 50%, transparent); cursor: pointer; }
+.s-content .c-crumbs button:hover { color: var(--lobby-color-text); }
+
+/* A group of rows: its title above, its rows in one bordered list. */
+.s-group + .s-group { margin-top: var(--lobby-space-24); }
+.s-group > .c-sh { padding: 0; }
+.x-setlist > .x-set:first-child { border-top: 0; }
+.x-set .grow { flex: 1; min-width: 0; }
+.x-set .d { overflow-wrap: anywhere; }
+.x-set .acts { display: flex; align-items: center; gap: var(--lobby-space-8); flex: none; }
+.x-set.is-link { cursor: pointer; }
+.x-set.is-link:hover { background: var(--lobby-color-hover); }
+.x-set .chev { width: var(--lobby-size-14); height: var(--lobby-size-14); color: var(--lobby-color-text-faint); flex: none; }
+.s-mono { font-family: var(--lobby-font-mono); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); }
+.s-empty { color: var(--lobby-color-text-muted); }
+.s-error { color: var(--lobby-color-danger); }
+
+/* A switch is a button, so it is reached and toggled from the keyboard. */
+button.c-switch { padding: 0; border: 0; }
+.c-switch:focus-visible, .c-btn:focus-visible, .c-row:focus-visible, .c-tab:focus-visible, .c-tab .x:focus-visible, .x-set.is-link:focus-visible {
+  outline: 2px solid var(--lobby-input-focus-color); outline-offset: 2px;
+}
+.c-switch:disabled { opacity: .5; cursor: default; }
+
+/* The status of an agent: a dot and a word. */
+.s-status { display: inline-flex; align-items: center; gap: var(--lobby-space-6); color: var(--lobby-color-text-muted); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); }
+.s-status .c-dot { width: 6px; height: 6px; background: var(--lobby-color-text-faint); }
+.s-status.on .c-dot { background: var(--lobby-color-success); }
+.s-status.wait .c-dot { background: var(--lobby-color-warning); }
+
+/* Connecting: what Lobby will change, shown before the person agrees. */
+.s-confirm { display: flex; flex-direction: column; gap: var(--lobby-space-12); padding: var(--lobby-space-12); border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
+.s-confirm pre { margin: 0; padding: var(--lobby-space-12); max-height: 220px; overflow: auto; border-radius: var(--lobby-radius-6); background: var(--lobby-color-bg); color: var(--lobby-color-text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.s-confirm .acts { display: flex; justify-content: flex-end; gap: var(--lobby-space-8); }
+
+.s-input { width: 160px; }
+.s-input.is-number { width: 96px; }
+.s-danger { margin-top: var(--lobby-space-32); }

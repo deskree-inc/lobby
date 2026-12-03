@@ -597,7 +597,7 @@ async function start(): Promise<void> {
     void cancels(details).then((cancel) => callback({ cancel }), () => callback({ cancel: true }));
   });
   const settingsFor = (window: BrowserWindow) => createSettingsView({
-    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today,
+    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, chrome: () => bar,
     // The system's folder dialog, opened here: the page never names a folder it was not given by the person.
     chooseFolder: async () => {
       const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });

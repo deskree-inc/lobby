@@ -1,13 +1,18 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <title>Lobby settings</title>
     <link rel="stylesheet" href="lobby-app://settings/_lobby/tokens.css" vite-ignore />
+    <link rel="stylesheet" href="lobby-app://settings/_lobby/components.css" vite-ignore />
+    <link rel="stylesheet" href="./settings.css" />
     <script type="module" src="./settings.ts"></script>
   </head>
-  <body>
-    <h1>Settings</h1>
-    <button type="button" class="close">Close</button>
+  <body class="x-lobby">
+    <header class="x-title x-bar"><nav class="c-tabs" role="tablist" aria-label="Lobby"><span class="c-tab home" role="tab" aria-selected="false" tabindex="0" title="Home" aria-label="Home"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 7.25L8 1.75l6.5 5.5"/><path d="M3.25 5.9v8.35h3.5v-4.25h2.5v4.25h3.5V5.9"/></svg></span><span class="c-tab on s-here" role="tab" aria-selected="true"><span class="t">Settings</span><button type="button" class="x close" aria-label="Close settings" title="Close"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button></span></nav><span class="grow"></span></header>
+    <div class="s-main">
+      <nav class="x-side s-side" aria-label="Settings"></nav>
+      <main class="s-content" tabindex="-1"></main>
+    </div>
   </body>
 </html>
