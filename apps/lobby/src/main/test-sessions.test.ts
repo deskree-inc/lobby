@@ -3,7 +3,7 @@ import { testSessions } from "./test-sessions";
 
 const SESSION = "a".repeat(32);
 const stand = () => ({
-  of: vi.fn((id: string) => (id === "session-probe" ? { session: SESSION, role: "host" as const, you: 0, state: "live" as const, people: [] } : undefined)),
+  of: vi.fn((id: string) => (id === "session-probe" ? { session: SESSION, role: "host" as const, you: 0, state: "live" as const, people: [], path: "relay" as const } : undefined)),
   invitation: vi.fn((session: string) => (session === SESSION ? "lobby:join#made-up" : undefined)),
 });
 

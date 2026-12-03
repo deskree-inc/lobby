@@ -98,6 +98,8 @@ interface SharedNow {
         participant: number;
         name: string;
     }[];
+    /** "direct" once this end's messages go straight to the other end (for a host, to every guest); "relay" otherwise. */
+    path: "direct" | "relay";
 }
 /** window.lobby in a microapp's frame. */
 interface LobbyLibrary {

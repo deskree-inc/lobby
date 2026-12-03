@@ -6,6 +6,7 @@ import type { Grants } from "../microapps/grants";
 import type { Importer, Staged } from "../microapps/importer";
 import type { Microapp } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
+import { directWords } from "../microapps/words";
 import { readInvitation, writeInvitation, type Invitation } from "../sessions/invitation";
 import type { openOnRelay, RelayLink } from "../sessions/relay-client";
 import { newSessionKey } from "../sessions/seal";
@@ -208,7 +209,7 @@ describe("session channels", () => {
   it("copyInvitation puts the text on the clipboard and returns nothing to the page", async () => {
     const { sessions, clipboard } = make();
     const { text } = invitation();
-    const live = { session: "1".repeat(32), you: 0, state: "live" as const, people: [{ participant: 0, name: "Ada" }] };
+    const live = { session: "1".repeat(32), you: 0, state: "live" as const, people: [{ participant: 0, name: "Ada" }], path: "relay" as const };
     sessions.of.mockReturnValue({ ...live, role: "host" });
     sessions.invitation.mockReturnValue(text);
 
@@ -255,7 +256,46 @@ describe("session channels", () => {
     // Once it is installed at the host's version, the same invitation joins, and the session's id stays in the main process.
     const answer = await call("settings:sessions-join", settingsFrame, text, "Ada");
     expect(answer).toEqual({ ok: true });
-    expect(sessions.join).toHaveBeenCalledWith(expect.objectContaining({ session }), "Ada");
+    expect(sessions.join).toHaveBeenCalledWith(expect.objectContaining({ session }), "Ada", { sawAddressNotice: false });
+  });
+
+  it("join passes the address notice on only when the page says exactly that it was seen", async () => {
+    const { sessions } = make();
+    const { text } = invitation();
+    await call("settings:sessions-join", settingsFrame, text, "Ada", { sawAddressNotice: true });
+    for (const opts of [undefined, null, true, { sawAddressNotice: false }, { sawAddressNotice: "yes" }, { sawAddressNotice: 1 },
+      { sawAddressNotice: true, more: 1 }, { other: true }, [true], Object.create({ sawAddressNotice: true })]) {
+      await call("settings:sessions-join", settingsFrame, text, "Ada", opts);
+    }
+    expect(sessions.join.mock.calls.map((c) => (c as unknown[])[2])).toEqual([
+      { sawAddressNotice: true }, ...Array.from({ length: 10 }, () => ({ sawAddressNotice: false })),
+    ]);
+  });
+
+  it("join without the address notice gives directWords and contacts no relay", async () => {
+    const apps = [{ id: "notes", name: "notes", version: "1.0.0", description: "", permissions: [], dir: "apps/notes" } as Microapp];
+    const registry: MicroappRegistry = { list: () => [...apps], get: (id) => apps.find((m) => m.id === id) };
+    const grants = { has: (_id: string, p: string) => p === "shared-sessions" } as unknown as Grants;
+    const s = standIns();
+    const settings = s.settings as unknown as SessionSettings;
+    const scripted = vi.fn<typeof openOnRelay>(async () => ({ ok: false, reason: "The relay could not be reached." }));
+    const digestOf = vi.fn(async () => DIGEST);
+    const sessions = createSessions({
+      registry, grants, settings, host: { start: vi.fn(), stop: vi.fn() }, openOnRelay: scripted, digestOf, removing: () => false,
+      now: () => Date.now(), importLimits: { maxFiles: 10, maxBytes: 1_000 },
+    });
+    const check = callerCheck({
+      isBoard: () => false, microappOf: () => undefined, isSettings: (f) => f === settingsFrame, isTasks: () => false, isTransport: () => false,
+    });
+    registerSessionChannels({ ...s, check, sessions, settings, allowLoopback: false });
+    const { text } = invitation();
+    await expect(call("settings:sessions-join", settingsFrame, text, "Ada")).resolves.toEqual({ ok: false, reason: directWords() });
+    await expect(call("settings:sessions-join", settingsFrame, text, "Ada", { sawAddressNotice: false })).resolves.toEqual({ ok: false, reason: directWords() });
+    expect(scripted).not.toHaveBeenCalled();
+    expect(digestOf).not.toHaveBeenCalled();
+    // Seen, the join goes on to the relay.
+    await expect(call("settings:sessions-join", settingsFrame, text, "Ada", { sawAddressNotice: true })).resolves.toEqual({ ok: false, reason: "The relay could not be reached." });
+    expect(scripted).toHaveBeenCalledTimes(1);
   });
 
   it("removing a microapp ends its session first", async () => {
@@ -311,7 +351,7 @@ describe("session channels", () => {
     const { text } = invitation("other");
     const read = readInvitation(text);
     if (!read.ok) throw new Error(read.reason);
-    const joining = sessions.join(read.invitation, "Ada");
+    const joining = sessions.join(read.invitation, "Ada", { sawAddressNotice: true });
     await until(() => links.length === 2 && links[1]!.listening);
     expect(links.some((l) => l.over)).toBe(false);
 

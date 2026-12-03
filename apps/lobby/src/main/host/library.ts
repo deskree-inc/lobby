@@ -227,7 +227,7 @@ export function startLibrary(deps: {
 
     const nowOf = (id: string): SharedNow | undefined => {
       const s = sessions.of(id);
-      return s === undefined ? undefined : { role: s.role, you: s.you, state: s.state, people: s.people.map(personOf) };
+      return s === undefined ? undefined : { role: s.role, you: s.you, state: s.state, people: s.people.map(personOf), path: s.path };
     };
 
     // To the microapp's own widget and full-page frames, never a host page's, each checked again just before the send.

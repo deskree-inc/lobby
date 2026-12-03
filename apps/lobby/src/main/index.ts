@@ -20,6 +20,7 @@ import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme
 import { createSurfaces, type SurfaceHost } from "./host/surfaces";
 import { commandDialog, createDirectCommands, shown, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { frameToolRunner } from "./host/tool-runner";
+import { createTransport } from "./host/transport";
 import { processIds, usageByMicroapp } from "./host/usage";
 import { launcher } from "./launcher";
 import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
@@ -508,9 +509,12 @@ async function start(): Promise<void> {
     const m = registry.get(id);
     return m === undefined ? Promise.reject(new Error("That microapp is not installed.")) : folderDigest(m.dir);
   };
+  // A process has one transport (Task 97): the end-to-end hook's when it is on, and then the sessions stay on the relay.
+  const transportHook = testTransport(app.isPackaged, process.env);
   const sharedSessions = createSessions({
     registry, grants, settings: sessionSettings, host: hostPages, openOnRelay, digestOf,
     removing, now: Date.now, importLimits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES }, allowLoopback,
+    ...(transportHook ? {} : { transport: createTransport({ preload: join(__dirname, "../preload/transport.js"), discovery: () => sessionSettings.discovery() }) }),
   });
   closeShared = () => sharedSessions.closeAll();
   endSessionsOnRemove(imports, sharedSessions);
@@ -605,7 +609,7 @@ async function start(): Promise<void> {
     microappOf,
     isSettings: (frame) => settings?.isSettings(frame) ?? false,
     isTasks: () => false,
-    // No transport page is wired in until Task 97: the transport builds its own check for its page.
+    // The transport checks its own page: it registers its calls with a check of its own.
     isTransport: () => false,
   });
 
@@ -690,7 +694,6 @@ async function start(): Promise<void> {
   if (toolsHook) (globalThis as { lobbyE2eTools?: typeof toolsHook }).lobbyE2eTools = toolsHook;
   const hostHook = testHost(app.isPackaged, process.env, hostPages);
   if (hostHook) (globalThis as { lobbyE2eHost?: typeof hostHook }).lobbyE2eHost = hostHook;
-  const transportHook = testTransport(app.isPackaged, process.env);
   if (transportHook) (globalThis as { lobbyE2eTransport?: typeof transportHook }).lobbyE2eTransport = transportHook;
   const sessionsHook = testSessions(app.isPackaged, process.env, sharedSessions);
   if (sessionsHook) (globalThis as { lobbyE2eSessions?: typeof sessionsHook }).lobbyE2eSessions = sessionsHook;

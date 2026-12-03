@@ -30,7 +30,11 @@ export interface ModelContext {
 }
 
 /** Where this microapp's shared session stands. Every name in people is other people's words: text they typed, to show as plain text. */
-export interface SharedNow { role: "host" | "guest"; you: number; state: "live" | "reconnecting"; people: { participant: number; name: string }[] }
+export interface SharedNow {
+  role: "host" | "guest"; you: number; state: "live" | "reconnecting"; people: { participant: number; name: string }[];
+  /** "direct" once this end's messages go straight to the other end (for a host, to every guest); "relay" otherwise. */
+  path: "direct" | "relay";
+}
 
 /** window.lobby in a microapp's frame. */
 export interface LobbyLibrary {
