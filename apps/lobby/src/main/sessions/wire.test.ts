@@ -117,6 +117,32 @@ describe("wire", () => {
     );
   });
 
+  it("decodeControl gives undefined for text that is not in canonical form", () => {
+    const opened = '{"t":"opened","you":0,"limits":{"maxMessageBytes":65536,"bytesPerSecond":1048576}}';
+    expect(decodeControl(opened)).toBeDefined();
+    for (const text of [
+      '{"t":"pong","t":"pong"}',
+      '{"t":"refused","code":"too-fast","code":"too-fast"}',
+      '{"t": "pong"}',
+      ' {"t":"pong"}',
+      '{"t":"pong"}\n',
+      '{"t":"opened","you":0,"limits":{"maxMessageBytes":65536, "bytesPerSecond":1048576}}',
+      '{"you":0,"t":"opened","limits":{"maxMessageBytes":65536,"bytesPerSecond":1048576}}',
+      '{"t":"opened","you":0,"limits":{"bytesPerSecond":1048576,"maxMessageBytes":65536}}',
+      '{"participant":2,"t":"arrived"}',
+      '{"t":"opened","you":0,"limits":{"maxMessageBytes":65536.0,"bytesPerSecond":1048576}}',
+      '{"t":"arrived","participant":1.0}',
+      '{"t":"arrived","participant":1e0}',
+      '{"t":"opened","you":0,"limits":{"maxMessageBytes":6.5536e4,"bytesPerSecond":1048576}}',
+      '{"t":"opened","you":-0,"limits":{"maxMessageBytes":65536,"bytesPerSecond":1048576}}',
+      '{"t":"resumed","you":-0,"limits":{"maxMessageBytes":65536,"bytesPerSecond":1048576}}',
+      '{"t":"p\\u006fng"}',
+      '{"\\u0074":"pong"}',
+    ]) {
+      expect(decodeControl(text), text).toBeUndefined();
+    }
+  });
+
   it("decodeData gives undefined for a frame shorter than its header and for an unknown kind", () => {
     fc.assert(fc.property(fc.uint8Array({ maxLength: 4 }), (frame) => {
       expect(decodeData(frame)).toBeUndefined();
