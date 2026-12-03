@@ -1,7 +1,7 @@
 // Lobby's client for a relay (docs/relay/protocol.md). The relay is not trusted: the link closes on any frame outside the
 // specification, checks a frame's size before parsing it, and keeps itself under the relay's limits, capped by Lobby's
-// own. The size check does not bound memory: Node's own WebSocket holds a whole message before Lobby sees it, so a relay
-// can make Lobby hold one very large message until Task 110 replaces it with a client that refuses it from its header.
+// own. The socket (boundedSocket in socket.ts) refuses an over-limit frame from its header, before it reads or keeps the
+// frame, and closes as "not-accepted", which ends the link with words and never reconnects.
 // Plain TypeScript behind a Socket seam, so the tests need no network. Nothing connects until openOnRelay is called,
 // and nothing here writes a log line: the token, the session id, the relay's address and the access key never leave it.
 import { decodeControl, decodeData, encodeControl, encodeData, type FromRelay, type Kind, type Participant, type Refusal, type RelayLimits, type SessionId } from "./wire";
@@ -9,7 +9,7 @@ import { decodeControl, decodeData, encodeControl, encodeData, type FromRelay, t
 export interface Socket {
   send(data: string | Uint8Array): void;
   close(): void;
-  on(e: { open(): void; message(data: string | Uint8Array): void; close(): void }): void;
+  on(e: { open(): void; message(data: string | Uint8Array): void; close(reason?: "not-accepted"): void }): void;
 }
 
 export interface RelayLink {
@@ -27,13 +27,12 @@ export interface RelayLink {
   }): void;
 }
 
-type SocketEvents = Parameters<Socket["on"]>[0];
 type LinkEvents = Parameters<RelayLink["on"]>[0];
 
-const LOBBY_MAX_MESSAGE_BYTES = 65_536;
+export const LOBBY_MAX_MESSAGE_BYTES = 65_536;
 const LOBBY_MAX_BYTES_PER_SECOND = 1_048_576;
 const MIN_LIMIT = 1_024;
-const MAX_TEXT_BYTES = 4_096;
+export const MAX_TEXT_BYTES = 4_096;
 const HEADER_BYTES = 5;
 const WINDOW_MS = 1_000;
 const PING_MS = 20_000;
@@ -69,49 +68,6 @@ const REFUSAL_WORDS: Record<Refusal, string> = {
 
 export function refusalWords(code: Refusal): string {
   return REFUSAL_WORDS[code];
-}
-
-// Node's own WebSocket. A failure is reported only as one close; send and close never throw.
-export function nodeSocket(url: string): Socket {
-  const ws = new WebSocket(url);
-  ws.binaryType = "arraybuffer";
-  let events: SocketEvents = { open() {}, message() {}, close() {} };
-  let closed = false;
-  const closeOnce = () => {
-    if (closed) return;
-    closed = true;
-    events.close();
-  };
-  ws.addEventListener("open", () => {
-    if (!closed) events.open();
-  });
-  ws.addEventListener("message", (ev: MessageEvent) => {
-    if (closed) return;
-    if (typeof ev.data === "string") events.message(ev.data);
-    else if (ev.data instanceof ArrayBuffer) events.message(new Uint8Array(ev.data));
-  });
-  ws.addEventListener("error", closeOnce);
-  ws.addEventListener("close", closeOnce);
-  return {
-    send(data) {
-      if (closed || ws.readyState !== WebSocket.OPEN) return;
-      try {
-        ws.send(data as string | Uint8Array<ArrayBuffer>);
-      } catch {
-        // the socket is going away; its close reports it
-      }
-    },
-    close() {
-      try {
-        ws.close();
-      } catch {
-        // already closing
-      }
-    },
-    on(e) {
-      events = e;
-    },
-  };
 }
 
 const utf8Bytes = (text: string) => new TextEncoder().encode(text).length;
@@ -252,8 +208,10 @@ export function openOnRelay(
         message: (data) => {
           if (sock === s) receive(data);
         },
-        close: () => {
-          if (sock === s) lost();
+        close: (reason) => {
+          if (sock !== s) return;
+          if (reason === "not-accepted") refuse();
+          else lost();
         },
       });
       return true;
