@@ -841,3 +841,46 @@ async fn serve_refuses_a_message_size_larger_than_a_queue_can_hold() {
         .expect("serve kept running");
     assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
 }
+
+#[tokio::test]
+async fn a_quiet_guests_frame_closes_the_guest_flooding_the_host_and_is_delivered() {
+    let port = start_default().await;
+    let mut h = slow_connect(port).await;
+    send_text(&mut h, &open(SESSION, HOST_TOKEN)).await;
+    expect_text(&mut h, &opened()).await;
+    let mut flooder = guest(port, SESSION, &mut h, 1).await;
+    let mut quiet = guest(port, SESSION, &mut h, 2).await;
+
+    // The host stops reading while guest 1 fills its queue with fast frames, which are only
+    // dropped when they do not fit. They are small, so the queue fills by its frame count and no
+    // frame of any size fits. Guest 1's pong shows the relay has handled all of them.
+    const SIZE: usize = 4096;
+    let sent = (32 * 1024 * 1024usize).div_ceil(SIZE);
+    let body = vec![0xf2; SIZE - 5];
+    for _ in 0..sent {
+        send_bytes(&mut flooder, frame(2, 0, &body)).await;
+    }
+    ping_pong(&mut flooder).await;
+
+    // Guest 2's one small reliable frame does not fit: the guest holding most of the queue goes.
+    send_bytes(&mut quiet, frame(1, 0, &[0x51, 0x7e])).await;
+    expect_closed(&mut flooder).await;
+    ping_pong(&mut quiet).await;
+
+    // The host gets guest 2's frame and hears that guest 1 left, and is still open.
+    let (mut delivered, mut told) = (false, false);
+    while !(delivered && told) {
+        match recv(&mut h).await {
+            Got::Binary(b) if b == frame(1, 2, &[0x51, 0x7e]) => delivered = true,
+            Got::Binary(b) => assert_eq!(&b[..5], &frame(2, 1, &[])[..], "{:?}", &b[..5]),
+            Got::Text(t) => {
+                assert_eq!(t, left(1));
+                told = true;
+            }
+            Got::Closed => panic!("the host was closed"),
+        }
+    }
+    ping_pong(&mut h).await;
+    send_bytes(&mut h, frame(1, 2, &[7])).await;
+    assert_eq!(recv(&mut quiet).await, Got::Binary(frame(1, 0, &[7])));
+}

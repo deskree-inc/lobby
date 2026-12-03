@@ -100,10 +100,33 @@ enum Flow {
     Killed,
 }
 
+/// A queued frame, with the guest whose data it is when it is a guest's frame for the host.
+struct Queued {
+    message: Message,
+    len: usize,
+    from: Option<u32>,
+}
+
 struct OutState {
-    queue: VecDeque<(Message, usize)>,
+    queue: VecDeque<Queued>,
     budget: QueueBudget,
+    /// The bytes each sending guest holds in this queue.
+    shares: HashMap<u32, usize>,
     flow: Flow,
+}
+
+impl OutState {
+    fn release(&mut self, q: &Queued) {
+        self.budget.release(q.len);
+        if let Some(from) = q.from
+            && let Some(bytes) = self.shares.get_mut(&from)
+        {
+            *bytes -= q.len;
+            if *bytes == 0 {
+                self.shares.remove(&from);
+            }
+        }
+    }
 }
 
 /// One connection's outgoing queue.
@@ -126,6 +149,7 @@ impl Outbox {
             state: Mutex::new(OutState {
                 queue: VecDeque::new(),
                 budget: QueueBudget::default(),
+                shares: HashMap::new(),
                 flow: Flow::Open,
             }),
             ready: Notify::new(),
@@ -142,18 +166,50 @@ impl Outbox {
         self.lock().flow == Flow::Open
     }
 
-    /// Queues a frame unless the connection is closing. `Full` means the caller must close it.
+    /// Queues a frame unless the connection is closing. `Full` means the caller must close someone.
     fn push(&self, message: Message, len: usize, kind: Kind) -> Admit {
+        self.push_from(message, len, kind, None)
+    }
+
+    /// [`Outbox::push`], counting the frame against the guest `from` when it is a guest's frame.
+    fn push_from(&self, message: Message, len: usize, kind: Kind, from: Option<u32>) -> Admit {
         let mut s = self.lock();
         if s.flow != Flow::Open {
             return Admit::Dropped;
         }
         let admit = s.budget.admit(len, kind);
         if admit == Admit::Queued {
-            s.queue.push_back((message, len));
+            if let Some(from) = from {
+                *s.shares.entry(from).or_default() += len;
+            }
+            s.queue.push_back(Queued { message, len, from });
             self.ready.notify_one();
         }
         admit
+    }
+
+    /// The guest holding the most bytes of this queue; `sender` wins a tie.
+    fn largest_share(&self, sender: u32) -> u32 {
+        let s = self.lock();
+        let mine = s.shares.get(&sender).copied().unwrap_or(0);
+        s.shares
+            .iter()
+            .filter(|(_, bytes)| **bytes > mine)
+            .max_by_key(|(from, bytes)| (**bytes, std::cmp::Reverse(**from)))
+            .map_or(sender, |(from, _)| *from)
+    }
+
+    /// Takes every frame of the guest `from` out of this queue.
+    fn purge(&self, from: u32) {
+        let mut s = self.lock();
+        let queue = std::mem::take(&mut s.queue);
+        for q in queue {
+            if q.from == Some(from) {
+                s.release(&q);
+            } else {
+                s.queue.push_back(q);
+            }
+        }
     }
 
     /// Stops taking frames; what is queued is still written, then a Close frame.
@@ -172,14 +228,15 @@ impl Outbox {
         s.flow = Flow::Killed;
         s.queue.clear();
         s.budget = QueueBudget::default();
+        s.shares.clear();
         self.killed.notify_one();
     }
 
     fn next(&self) -> Next {
         let mut s = self.lock();
-        if let Some((message, len)) = s.queue.pop_front() {
-            s.budget.release(len);
-            return Next::Send(message);
+        if let Some(q) = s.queue.pop_front() {
+            s.release(&q);
+            return Next::Send(q.message);
         }
         match s.flow {
             Flow::Open => Next::Wait,
@@ -538,9 +595,11 @@ fn deliver(conn: &Arc<Conn>, text: String, frees: &mut Vec<Free>) {
 
 /// Sends a data frame on: a guest's to the host with the guest's number, the host's to the guest
 /// it names with `0`. A frame for someone away or not in the session is dropped. When the
-/// receiver's queue has no room, a fast frame is dropped, and a reliable one closes a guest: the
-/// sender when it is for the host, the receiver when it is from the host. A guest never closes the
-/// host this way.
+/// receiver's queue has no room, a fast frame is dropped, and a reliable one closes a guest. For
+/// a guest's frame, that is the guest holding the largest share of the host's queue (the sender on
+/// a tie), whose frames leave the queue; the frame is then queued if it fits and its sender is
+/// still connected. For the host's frame, it is the guest the frame is for. The host is never
+/// closed this way.
 fn route(
     sessions: &Sessions,
     sender: &Arc<Conn>,
@@ -566,15 +625,30 @@ fn route(
     };
     wire::set_participant(&mut frame, written);
     let len = frame.len();
-    if receiver
+    if to != 0 {
+        if receiver
+            .outbox
+            .push(Message::binary(frame), len, kind.into())
+            == Admit::Full
+        {
+            close(&receiver, Closing::Kill, frees);
+        }
+        return;
+    }
+    let message = Message::binary(frame);
+    while receiver
         .outbox
-        .push(Message::binary(frame), len, kind.into())
+        .push_from(message.clone(), len, kind.into(), Some(from.number))
         == Admit::Full
     {
-        if to == 0 {
-            close(sender, Closing::Silent, frees);
-        } else {
-            close(&receiver, Closing::Kill, frees);
+        let largest = receiver.outbox.largest_share(from.number);
+        receiver.outbox.purge(largest);
+        match session.places.get(&largest).and_then(|p| p.conn.clone()) {
+            Some(conn) => close(&conn, Closing::Silent, frees),
+            None => frees.push(Free::Guest(from.session.clone(), largest)),
+        }
+        if largest == from.number || !sender.outbox.is_open() {
+            break;
         }
     }
 }
@@ -767,6 +841,37 @@ mod tests {
         let largest = usize::try_from(Limits::default().max_message_bytes).unwrap();
         assert!(largest <= DATA_BYTES);
         assert_eq!(b.admit(DATA_BYTES, Kind::Reliable), Admit::Queued);
+    }
+
+    #[test]
+    fn the_largest_share_of_a_queue_is_found_and_taken_out() {
+        let outbox = Outbox::new();
+        let frame = |n: usize| Message::binary(vec![1u8; n]);
+        for _ in 0..3 {
+            outbox.push_from(frame(100), 100, Kind::Fast, Some(1));
+        }
+        outbox.push_from(frame(100), 100, Kind::Reliable, Some(2));
+        outbox.push(Message::text("{}"), 2, Kind::Control);
+        assert_eq!(outbox.largest_share(2), 1);
+        assert_eq!(outbox.largest_share(1), 1);
+        // A guest with nothing queued is the largest only when nobody holds more.
+        assert_eq!(outbox.largest_share(3), 1);
+        outbox.purge(1);
+        {
+            let s = outbox.lock();
+            assert_eq!(s.queue.len(), 2);
+            assert_eq!((s.budget.frames, s.budget.bytes), (2, 102));
+            assert_eq!(s.shares.get(&1), None);
+            assert_eq!(s.shares.get(&2), Some(&100));
+        }
+        // A tie goes to the sender.
+        outbox.push_from(frame(100), 100, Kind::Fast, Some(3));
+        assert_eq!(outbox.largest_share(3), 3);
+        assert_eq!(outbox.largest_share(2), 2);
+        // Writing a frame releases its share.
+        while let Next::Send(_) = outbox.next() {}
+        assert!(outbox.lock().shares.is_empty());
+        assert_eq!(outbox.largest_share(2), 2);
     }
 
     #[test]
