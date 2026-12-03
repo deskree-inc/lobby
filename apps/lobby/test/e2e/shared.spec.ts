@@ -3,8 +3,9 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
 import { testSessionSettings } from "../../src/main/sessions/settings";
+import { launchLobby } from "./launch-lobby";
 
 // Every launch gets temp folders of its own: the profile, a copy of the fixture microapps, a Claude Code settings path
 // that does not exist, and the file the first-open dialog's stand-in writes a line to each time it is asked. Each test
@@ -134,7 +135,7 @@ const writeSessions = (relay: string) =>
 
 async function launch(answer: "allow" | "not-now", grants: Record<string, Record<string, boolean>> = { "session-probe": { "shared-sessions": true } }): Promise<Page> {
   fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify(grants));
-  app = await electron.launch({
+  app = await launchLobby({
     args: ["."],
     env: {
       ...process.env,
