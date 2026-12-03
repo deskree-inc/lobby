@@ -3,7 +3,9 @@
 // swaps 16 fresh bytes, bare; after that everything is sealed. A guest's first sealed message is its hello, which the
 // host's Lobby checks before host.js hears of the guest. Reliable messages are kept by their sender until the receiver
 // acknowledges them, since the relay keeps nothing; what each side keeps, and what it accepts from a guest, is capped.
-// Nothing connects until open or join is called. No Electron, and nothing here writes a log line.
+// A guest without the microapp fetches it as a visitor (transfer.ts): its first sealed message asks for the folder, and
+// host.js and the pages never hear of it. Nothing connects until open, join or fetchFolder is called. No Electron, and
+// nothing here writes a log line.
 import { randomBytes } from "node:crypto";
 import type { JsonValue } from "../../shared/library";
 import type { Grants } from "../microapps/grants";
@@ -13,6 +15,7 @@ import { LOBBY_MAX_MESSAGE_BYTES, MAX_TEXT_BYTES, type openOnRelay, type RelayLi
 import { newSessionKey, opener, SEAL_OVERHEAD, sealer, type Opener, type Sealer, type SessionKey } from "./seal";
 import type { SessionSettings } from "./settings";
 import { boundedSocket } from "./socket";
+import { receiveFolder, sendFolder, type FetchFromHost } from "./transfer";
 import type { Kind, Participant, SessionId } from "./wire";
 
 export const MAX_MESSAGE_BYTES = 60_000;                         // a message's JSON, before sealing; less when the relay allows less
@@ -36,11 +39,13 @@ export interface Sessions {
   remove(session: SessionId, participant: Participant): void;    // the host
   leave(microapp: string): Promise<void>;                        // a guest leaves; a host ends the session
   closeAll(): Promise<void>;                                     // at quit
+  fetchFolder: FetchFromHost;                                    // a guest's Lobby, as a visitor: the host's copy into a folder
 }
 
 const FRESH_BYTES = 16;
 const FRAME_HEADER_BYTES = 5;                                    // a data frame's header (wire.ts)
 const ENVELOPE_BYTES = '{"t":"m","d":}'.length;                  // what the service wraps around a message's JSON
+const PART_ENVELOPE_BYTES = '{"t":"part","d":""}'.length;        // what it wraps around a part of a folder, in base64
 const WINDOW_MS = 1_000;
 const ACK_MS = 200;
 const ACK_EVERY = 32;
@@ -48,7 +53,7 @@ const MAX_KEPT = 512;                                            // unacknowledg
 const MAX_KEPT_BYTES = 4 * 1_048_576;
 const RETRY_MS = 200;                                            // after the link would not take a frame
 const RESEND_MS = 1_000;                                         // with everything sent and no acknowledgement since
-const ANSWER_MS = 30_000;                                        // for the host to accept a guest's hello
+const ANSWER_MS = 30_000;                                        // for the host to accept a guest's hello; a fetch with nothing arriving
 const MAX_NAME = 32;                                             // code points
 const MAX_PEOPLE = 256;                                          // in one session, the host included
 const MAX_PARTICIPANT = 0xffffffff;
@@ -78,6 +83,7 @@ const NOT_KIND = "A message is either reliable or fast.";
 const TOO_LARGE = "The message is larger than this session allows.";
 const TOO_FAST = "Messages were sent faster than this session allows.";
 const WAITING = "The session is waiting for the other side.";
+const NOT_FETCHED = "The microapp could not be fetched from the host.";
 const REFUSED_WORDS: Record<string, string> = { digest: OTHER_COPY, name: NAME_TAKEN, empty: NO_NAME };
 
 type Result = { ok: true } | { ok: false; reason: string };
@@ -85,14 +91,14 @@ type Listener = (e: SessionEvent) => void;
 type Envelope = Record<string, unknown>;
 type Timer = ReturnType<typeof setTimeout>;
 
-interface Kept { counter: number; sealed: Promise<Uint8Array>; bytes: number }
+interface Kept { counter: number; sealed: Promise<Uint8Array>; bytes: number; transfer: boolean }
 
 // One other end, as this end sees it.
 interface Pair {
   remote: Participant;
   openers: Record<Kind, Opener>;                                 // opened with the fresh bytes this end sent
   sealers?: Record<Kind, Promise<Sealer>>;                       // sealed with the fresh bytes the other end sent
-  stage: "hello" | "accepted";                                   // the host awaits the hello; a guest awaits the welcome
+  stage: "hello" | "accepted" | "visitor";                       // the host awaits the hello; a guest awaits the welcome
   next: number;                                                  // the counter the next reliable message gets
   kept: Kept[];                                                  // sent or waiting, not yet acknowledged, in counter order
   keptBytes: number;
@@ -110,6 +116,16 @@ interface Pair {
   gap: boolean;
   ackTimer?: Timer;
   gone: boolean;
+  wake?: () => void;                                             // the host: a folder's sending, waiting for its turn
+}
+
+// A guest's Lobby fetching the host's copy: what arrives is written as it comes, one part at a time.
+interface Visit {
+  resolve(r: Result): void;
+  writer: ReturnType<typeof receiveFolder>;
+  timer: Timer;
+  writes: Promise<void>;
+  pending: number;                                               // bytes that arrived and wait to be written
 }
 
 interface Live {
@@ -117,11 +133,13 @@ interface Live {
   link: RelayLink; you: Participant; state: "live" | "reconnecting"; people: Person[];
   pairs: Map<Participant, Pair>;
   rate: { page: number[]; host: number[] };                      // when each message from this Lobby's surfaces was taken
+  transferSent: { at: number; bytes: number }[];                 // the host: folder parts sent to visitors, in the window
   timers: Set<Timer>;
   hostRunning: boolean;
   over: boolean;
   opening: Promise<unknown>;                                     // the last frame handed to an opener, and what came of it
   joining?: { resolve(r: { ok: true; session: SessionId } | { ok: false; reason: string }): void; name: string; timer: Timer };
+  visit?: Visit;                                                 // never listed: no page, no host.js and no other call sees it
 }
 
 const refuse = (reason: string) => ({ ok: false as const, reason });
@@ -159,12 +177,15 @@ function trim(times: number[], now: number): void {
 export function createSessions(deps: {
   registry: MicroappRegistry; grants: Grants; settings: SessionSettings; host: HostRunner;
   openOnRelay: typeof openOnRelay; digestOf(microapp: string): Promise<string>; removing(id: string): boolean; now(): number;
+  importLimits: { maxFiles: number; maxBytes: number };
   allowLoopback?: boolean;                                       // tests only: a ws:// relay on 127.0.0.1
 }): Sessions {
   const allowLoopback = deps.allowLoopback === true;
   const byMicroapp = new Map<string, Live>();
   const byId = new Map<SessionId, Live>();
   const attempts = new Map<string, { cancelled: boolean }>();   // an open or join waiting on the relay
+  const fetches = new Set<{ cancelled: boolean }>();             // a fetch waiting on the relay
+  const visits = new Set<Live>();                                // this Lobby's fetches, as a visitor
   const pageListeners = new Map<string, Set<Listener>>();
   const hostListeners = new Map<SessionId, Set<Listener>>();
 
@@ -231,14 +252,23 @@ export function createSessions(deps: {
   // The largest frame the link sends, and so the largest message, after the frame's header, the seal and the envelope.
   const linkMax = (s: Live) => Math.min(s.link.limits.maxMessageBytes, s.link.limits.bytesPerSecond);
   const messageLimit = (s: Live) => Math.min(MAX_MESSAGE_BYTES, linkMax(s) - FRAME_HEADER_BYTES - SEAL_OVERHEAD - ENVELOPE_BYTES);
+  // A folder goes to visitors at no more than half the relay's rate, so the session's own messages still pass.
+  const transferBudget = (s: Live) => Math.floor(s.link.limits.bytesPerSecond / 2);
+  // The bytes of a folder one part carries: its sealed frame fits the link, and the budget of one second.
+  const partBytes = (s: Live) =>
+    Math.floor((Math.min(linkMax(s) - FRAME_HEADER_BYTES, transferBudget(s)) - SEAL_OVERHEAD - PART_ENVELOPE_BYTES) / 4) * 3;
 
   // ---- the session's life
 
-  function begin(fields: Omit<Live, "you" | "state" | "people" | "pairs" | "rate" | "timers" | "hostRunning" | "over" | "opening">): Live {
+  // A visitor's fetch is not listed, so of, inSession and every call by microapp or session id never find it.
+  function begin(fields: Omit<Live, "you" | "state" | "people" | "pairs" | "rate" | "transferSent" | "timers" | "hostRunning" | "over" | "opening">,
+    listed = true): Live {
     const s: Live = { ...fields, you: fields.link.you, state: "live", people: [], pairs: new Map(), rate: { page: [], host: [] },
-      timers: new Set(), hostRunning: false, over: false, opening: Promise.resolve() };
-    byMicroapp.set(s.microapp, s);
-    byId.set(s.id, s);
+      transferSent: [], timers: new Set(), hostRunning: false, over: false, opening: Promise.resolve() };
+    if (listed) {
+      byMicroapp.set(s.microapp, s);
+      byId.set(s.id, s);
+    }
     s.link.on({
       data: (from, kind, sealed) => receive(s, from, kind, sealed),
       arrived: (p) => arrived(s, p),
@@ -257,16 +287,26 @@ export function createSessions(deps: {
   }
 
   // The session ends for this person: every timer stops, host.js is stopped, and every surface is told. A join still
-  // waiting resolves with the reason instead, and an open whose host.js did not start tells no one.
+  // waiting resolves with the reason instead, and an open whose host.js did not start tells no one. A fetch that has not
+  // finished fails, once the part being written is written, and tells no one either.
   function end(s: Live, reason: string, quiet = false): void {
     if (s.over) return;
     s.over = true;
     for (const t of s.timers) clearTimeout(t);
     s.timers.clear();
-    for (const p of s.pairs.values()) p.gone = true;
+    for (const p of s.pairs.values()) {
+      p.gone = true;
+      p.wake?.();
+    }
     s.pairs.clear();
-    byMicroapp.delete(s.microapp);
-    byId.delete(s.id);
+    if (byMicroapp.get(s.microapp) === s) byMicroapp.delete(s.microapp);
+    if (byId.get(s.id) === s) byId.delete(s.id);
+    visits.delete(s);
+    if (s.visit) {
+      const visit = s.visit;
+      void visit.writes.then(() => visit.resolve(refuse(NOT_FETCHED)));
+      return;
+    }
     if (s.joining) {
       const joining = s.joining;
       s.joining = undefined;
@@ -310,8 +350,9 @@ export function createSessions(deps: {
         sendAck(s, p);
         void pump(s, p);
       }
+      for (const p of s.pairs.values()) p.wake?.();
     }
-    if (!s.joining) toBoth(s, { t: "state", state });
+    if (!s.joining && !s.visit) toBoth(s, { t: "state", state });
   }
 
   // ---- pairs
@@ -333,6 +374,7 @@ export function createSessions(deps: {
     cancel(s, p.pumpTimer);
     cancel(s, p.resendTimer);
     if (s.pairs.get(p.remote) === p) s.pairs.delete(p.remote);
+    p.wake?.();
   }
 
   // The host: a guest's place is gone. Everyone who knew of the guest is told.
@@ -389,14 +431,15 @@ export function createSessions(deps: {
 
   const fits = (p: Pair, bytes: number) => p.kept.length < MAX_KEPT && p.keptBytes + bytes <= MAX_KEPT_BYTES;
 
-  // Seals a reliable message and keeps it until it is acknowledged; false when that receiver's store is full.
-  function keep(s: Live, p: Pair, text: string): boolean {
+  // Seals a reliable message and keeps it until it is acknowledged; false when that receiver's store is full. A part of
+  // a folder is a transfer, held to the transfer's budget whenever it is sent.
+  function keep(s: Live, p: Pair, text: string, transfer = false): boolean {
     const plain = encoder.encode(text);
     const bytes = plain.length + SEAL_OVERHEAD;
     if (!p.sealers || !fits(p, bytes)) return false;
     const sealed = p.sealers.reliable.then((x) => x.seal(plain));
     sealed.catch(() => undefined);
-    p.kept.push({ counter: p.next++, sealed, bytes });
+    p.kept.push({ counter: p.next++, sealed, bytes, transfer });
     p.keptBytes += bytes;
     void pump(s, p);
     return true;
@@ -415,6 +458,21 @@ export function createSessions(deps: {
         const sealed = await entry.sealed;
         if (s.over || p.gone || s.state !== "live") return;
         if (p.sendFrom !== from || !p.kept.includes(entry)) continue;
+        if (entry.transfer) {
+          // Sent again after a resume or a gap, a part still counts against the budget. One that no longer fits the
+          // link's limits costs that visitor its fetch, never the session.
+          const wait = transferWait(s, sealed.length);
+          if (wait === undefined || FRAME_HEADER_BYTES + sealed.length > linkMax(s)) return drop(s, p);
+          if (wait > 0) {
+            if (p.pumpTimer === undefined) {
+              p.pumpTimer = later(s, wait, () => {
+                p.pumpTimer = undefined;
+                void pump(s, p);
+              });
+            }
+            return;
+          }
+        }
         if (FRAME_HEADER_BYTES + sealed.length > linkMax(s)) return close(s, TOO_SMALL);
         if (!room(p)) {
           if (p.pumpTimer === undefined) {
@@ -434,11 +492,29 @@ export function createSessions(deps: {
           }
           return;
         }
+        if (entry.transfer) s.transferSent.push({ at: deps.now(), bytes: sealed.length });
         p.sendFrom = entry.counter + 1;
+        p.wake?.();
       }
     } finally {
       p.pumping = false;
     }
+  }
+
+  // Milliseconds until a part of this many sealed bytes fits the transfer's budget, summed over every visitor: 0 now,
+  // undefined never.
+  function transferWait(s: Live, bytes: number): number | undefined {
+    const budget = transferBudget(s);
+    if (bytes > budget) return undefined;
+    const now = deps.now();
+    while (s.transferSent.length > 0 && now - s.transferSent[0].at >= WINDOW_MS) s.transferSent.shift();
+    let total = s.transferSent.reduce((n, x) => n + x.bytes, 0);
+    if (total + bytes <= budget) return 0;
+    for (const x of s.transferSent) {
+      total -= x.bytes;
+      if (total + bytes <= budget) return x.at + WINDOW_MS - now;
+    }
+    return undefined;
   }
 
   // An acknowledgement can be lost too, and then nothing would ever empty the store: when everything kept has been sent
@@ -501,6 +577,7 @@ export function createSessions(deps: {
       p.resendTimer = undefined;
     }
     while (p.kept.length > 0 && p.kept[0].counter <= n) p.keptBytes -= p.kept.shift()!.bytes;
+    p.wake?.();
     if (!p.pumping && p.kept.every((k) => k.counter < p.sendFrom)) resendLater(s, p);
     if (m.gap) {
       p.sendFrom = Math.min(p.sendFrom, n + 1);
@@ -514,6 +591,10 @@ export function createSessions(deps: {
     if (s.over) return;
     const p = s.pairs.get(from);
     if (!p) return;                                              // a guest already dropped, or one never heard of
+    if (s.visit) {
+      cancel(s, s.visit.timer);
+      s.visit.timer = later(s, ANSWER_MS, () => close(s, NOT_FETCHED));
+    }
     // The host counts and sizes a guest's frames before opening any, so host.js never sees traffic over the caps.
     if (s.role === "host") {
       const now = deps.now();
@@ -529,6 +610,7 @@ export function createSessions(deps: {
       p.sealers.reliable.catch(() => undefined);
       p.sealers.fast.catch(() => undefined);
       if (s.joining) keep(s, p, JSON.stringify({ t: "hello", name: s.joining.name, digest: s.digest }));
+      else if (s.visit) keep(s, p, JSON.stringify({ t: "fetch" }));
       return;
     }
     if (sealed.length === FRESH_BYTES) return broken(s, p);
@@ -572,6 +654,9 @@ export function createSessions(deps: {
       if (m.t === "m" && shaped(m, ["t", "d"])) return deliver(s, p, m.d as JsonValue);
       return broken(s, p);
     }
+    // A visitor asks once, and sends nothing after that but acknowledgements.
+    if (p.stage === "visitor") return broken(s, p);
+    if (m.t === "fetch" && shaped(m, ["t"])) return visit(s, p);
     if (m.t !== "hello" || !shaped(m, ["t", "name", "digest"]) || typeof m.name !== "string" || typeof m.digest !== "string") return broken(s, p);
     const name = cutName(m.name);
     const lower = name.toLowerCase();
@@ -602,6 +687,57 @@ export function createSessions(deps: {
     toBoth(s, { t: "joined", person: { ...person } });
   }
 
+  // ---- a visitor
+
+  // The host sends the session's own microapp to a visitor, which can name no other. It is never accepted, never in
+  // people, never told to host.js or a page, and still counts toward the session's size and its caps. The visitor is
+  // dropped when the folder cannot be read; a session that ends, or a visitor that goes, stops the sending.
+  function visit(s: Live, p: Pair): void {
+    p.stage = "visitor";
+    const dir = deps.registry.get(s.microapp)?.dir;
+    const sending = dir === undefined ? Promise.reject(new Error(NOT_INSTALLED)) : sendFolder(dir, (chunk) => carry(s, p, chunk));
+    sending.catch(() => {
+      if (!s.over && !p.gone) drop(s, p);
+    });
+  }
+
+  // One chunk as reliable parts, each kept only once everything before it has gone out and there is room in the
+  // visitor's store, so what is kept for a visitor that never reads stays bounded. It waits while reconnecting.
+  async function carry(s: Live, p: Pair, chunk: Uint8Array): Promise<void> {
+    for (let at = 0; at < chunk.length;) {
+      if (s.over || p.gone) throw new Error(ENDED);
+      const part = chunk.subarray(at, at + partBytes(s));
+      const text = `{"t":"part","d":"${Buffer.from(part).toString("base64")}"}`;
+      if (s.state === "live" && p.kept.every((k) => k.counter < p.sendFrom) && keep(s, p, text, true)) at += part.length;
+      else await new Promise<void>((resolve) => {
+        p.wake = () => {
+          p.wake = undefined;
+          resolve();
+        };
+      });
+    }
+  }
+
+  // A part of the folder, as a guest's fetch receives it. Strict base64: text that does not encode back to itself
+  // breaks the fetch. What waits to be written is capped like what a sender keeps.
+  function gotPart(s: Live, p: Pair, text: string): void {
+    const visit = s.visit!;
+    const bytes = Buffer.from(text, "base64");
+    if (bytes.toString("base64") !== text) return broken(s, p);
+    if (visit.pending + bytes.length > MAX_KEPT_BYTES) return close(s, NOT_FETCHED);
+    visit.pending += bytes.length;
+    visit.writes = visit.writes.then(async () => {
+      if (s.over) return;
+      const written = await visit.writer.write(bytes).catch(() => refuse(NOT_FETCHED));
+      visit.pending -= bytes.length;
+      if (s.over) return;
+      if (!written.ok) visit.resolve(refuse(written.reason));
+      else if (written.done) visit.resolve({ ok: true });
+      else return;
+      close(s, NOT_FETCHED);
+    });
+  }
+
   function personOf(v: unknown): Person | undefined {
     if (!isPlainObject(v) || !shaped(v, ["participant", "name"]) || !isParticipant(v.participant) || typeof v.name !== "string") return undefined;
     if ([...v.name].length > MAX_NAME) return undefined;
@@ -609,6 +745,10 @@ export function createSessions(deps: {
   }
 
   function guestReads(s: Live, p: Pair, m: Envelope): void {
+    if (s.visit) {
+      if (m.t === "part" && shaped(m, ["t", "d"]) && typeof m.d === "string") return gotPart(s, p, m.d);
+      return broken(s, p);
+    }
     if (m.t === "m" && shaped(m, ["t", "d"]) && p.stage === "accepted") return deliver(s, p, m.d as JsonValue);
     if (m.t === "joined" && shaped(m, ["t", "person"])) {
       const person = personOf(m.person);
@@ -852,7 +992,38 @@ export function createSessions(deps: {
 
     async closeAll() {
       for (const attempt of attempts.values()) attempt.cancelled = true;
+      for (const attempt of fetches) attempt.cancelled = true;
       for (const s of [...byId.values()]) close(s, s.role === "host" ? YOU_ENDED : YOU_LEFT);
+      for (const s of [...visits]) close(s, NOT_FETCHED);
+    },
+
+    // Needs neither the microapp nor its permission, and is never in a session: it only fetches the host's copy.
+    async fetchFolder(invitation, intoDir) {
+      const relayProblem = relayAddressProblem(invitation.relay, { allowLoopback });
+      if (relayProblem !== undefined) return refuse(relayProblem);
+      const attempt = { cancelled: false };
+      fetches.add(attempt);
+      try {
+        const relayed = relayDeps();
+        const placed = await deps.openOnRelay(relayed.deps, { relay: invitation.relay, session: invitation.session, as: "guest" });
+        if (!placed.ok) return refuse(placed.reason);
+        relayed.placed(placed.link);
+        if (attempt.cancelled) {
+          placed.link.leave();
+          return refuse(NOT_FETCHED);
+        }
+        const key = { bytes: new Uint8Array(invitation.key.bytes) };
+        return await new Promise<Result>((resolve) => {
+          const s = begin({ id: invitation.session, microapp: invitation.microapp.id, name: invitation.microapp.name, role: "guest", key,
+            relay: invitation.relay, digest: invitation.microapp.digest, link: placed.link }, false);
+          s.visit = { resolve, writer: receiveFolder(intoDir, deps.importLimits), timer: later(s, ANSWER_MS, () => close(s, NOT_FETCHED)),
+            writes: Promise.resolve(), pending: 0 };
+          visits.add(s);
+          pairWith(s, 0);
+        });
+      } finally {
+        fetches.delete(attempt);
+      }
     },
   };
 }

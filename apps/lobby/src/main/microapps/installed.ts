@@ -13,7 +13,8 @@ export type Source =
   | { kind: "shipped" }
   | { kind: "folder"; path: string }
   | { kind: "git"; url: string; commit: string; subfolder?: string }
-  | { kind: "draft"; draft: string };
+  | { kind: "draft"; draft: string }
+  | { kind: "session"; digest: string };
 export interface InstalledRecord { id: string; version: string; source: Source; approvedAt: number; manifestDigest: string }
 export interface InstalledMicroapps extends MicroappRegistry {
   sourceOf(id: string): Source | undefined;
@@ -32,7 +33,7 @@ interface Imported { source: Source; microapp?: Microapp; changed?: string; reco
 // exists but could not be read.
 type Records = unknown[] | undefined;
 
-const IMPORTED_KINDS: readonly string[] = ["folder", "git", "draft"];
+const IMPORTED_KINDS: readonly string[] = ["folder", "git", "draft", "session"];
 
 // Every message is fixed words: never a path, a link's target or a Node error.
 export class InstallError extends Error {}
