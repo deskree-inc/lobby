@@ -16,6 +16,28 @@ import type { Kind, RelayLimits } from "./wire";
 // No test makes a socket: the relay is scripted, and the real socket is replaced by a spy.
 vi.mock("./socket", () => ({ boundedSocket: vi.fn(() => ({ send() {}, close() {}, on() {} })) }));
 
+// The real sealing, with every seal and open counted while it runs on the engine's thread pool, so settle() can wait
+// for exactly that work to finish rather than for some amount of time.
+const work = vi.hoisted(() => ({ pending: 0 }));
+vi.mock("./seal", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./seal")>();
+  const track = <T>(p: Promise<T>): Promise<T> => {
+    work.pending++;
+    return p.finally(() => {
+      work.pending--;
+    });
+  };
+  return {
+    ...real,
+    sealer: (key: import("./seal").SessionKey, stream: import("./seal").Stream) =>
+      track(real.sealer(key, stream).then((s) => ({ seal: (plain: Uint8Array) => track(s.seal(plain)) }))),
+    opener: (key: import("./seal").SessionKey, stream: import("./seal").Stream) => {
+      const o = real.opener(key, stream);
+      return { open: (sealed: Uint8Array) => track(o.open(sealed)) };
+    },
+  };
+});
+
 const RELAY = "wss://relay.example.com/lobby";
 const DIGEST = "d".repeat(64);
 const OTHER_DIGEST = "e".repeat(64);
@@ -151,19 +173,16 @@ class FakeLink implements RelayLink {
   }
 }
 
-// Delivers frames until nothing new has moved for a while. Sealing runs on the engine's own thread pool, so this waits
-// on real turns of the event loop; only setTimeout and Date are fake.
+// Delivers frames until no frame waits and no seal or open is running, on two turns of the event loop in a row (each turn
+// drains every callback those left behind). It never reads the clock, so a loaded machine only makes it take longer;
+// only setTimeout and Date are fake, and those move only when a test moves them.
 async function settle(relay: FakeRelay): Promise<void> {
-  let quietSince = performance.now();
-  let turns = 0;
-  for (;;) {
+  let idle = 0;
+  for (let turn = 0; idle < 2; turn++) {
+    if (turn > 1_000_000) throw new Error("the scripted relay never settled");
     await new Promise((resolve) => setImmediate(resolve));
-    if (relay.flush() > 0) {
-      quietSince = performance.now();
-      turns = 0;
-    } else if (++turns >= 20 && performance.now() - quietSince > 15) {
-      return;
-    }
+    if (relay.flush() > 0 || work.pending > 0) idle = 0;
+    else idle++;
   }
 }
 
@@ -289,7 +308,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("the session service", () => {
+// A time budget only: no result here depends on how fast the machine is.
+describe("the session service", { timeout: 60_000 }, () => {
   it("open is refused without the permission, without a relay, while removing, and when already in a session", async () => {
     const relay = new FakeRelay();
     const a = lobby(relay);
@@ -677,6 +697,15 @@ describe("the session service", () => {
     await settle(relay);
     expect(relay.framesFrom(hostLink).filter((f) => f.sealed.length === sealedLength({ quick: 22 }))).toHaveLength(0);
     expect(messages(b.page)).toEqual([]);
+  });
+
+  it("fast messages go out in the order they were sent, however their sealing finishes", async () => {
+    const { relay, a, b, session } = await pairUp();
+    for (let i = 0; i < 100; i++) expect(a.sessions.fromHost(session, 1, { f: i }, "fast")).toEqual({ ok: true });
+    for (let i = 0; i < 100; i++) expect(b.sessions.fromPage("probe", { g: i }, "fast")).toEqual({ ok: true });
+    await settle(relay);
+    expect(messages(b.page)).toEqual(Array.from({ length: 100 }, (_, i) => ({ f: i })));
+    expect(messages(a.hostEvents)).toEqual(Array.from({ length: 100 }, (_, i) => ({ g: i })));
   });
 
   it("a participant over the rate is dropped by the host's Lobby", async () => {
