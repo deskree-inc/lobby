@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { openOnRelay, refusalWords, type RelayLink, type Socket } from "./relay-client";
 import { decodeControl, decodeData, encodeControl, encodeData, type Kind, type Refusal } from "./wire";
@@ -43,6 +44,7 @@ function fakeClock() {
     advance(ms: number) {
       const until = now + ms;
       for (;;) {
+        for (let i = timers.length - 1; i >= 0; i--) if (!timers[i].live) timers.splice(i, 1);
         const next = timers.filter((t) => t.live && t.at <= until).sort((a, b) => a.at - b.at || a.seq - b.seq)[0];
         if (!next) break;
         next.live = false;
@@ -297,6 +299,12 @@ describe("relay client", () => {
 
     // A fast frame with room and nothing waiting goes at once.
     expect(link.send(1, "fast", sealed(300, 60_000))).toEqual({ ok: true });
+    // The relay answers each ping, so the link never goes silent.
+    let answered = 0;
+    const answer = () => {
+      const pings = h.sockets[0].texts().filter((t) => t === PING_TEXT).length;
+      for (; answered < pings; answered++) h.sockets[0].receive('{"t":"pong"}');
+    };
     // Then 3,050 bytes a second of reliable frames for 45 seconds, with a fast frame after each. A reliable frame that
     // did not go at once is waiting, so the fast frame after it must not arrive.
     let next = 0;
@@ -308,9 +316,14 @@ describe("relay client", () => {
       if (h.sockets[0].frames().length === before) droppedFast.add(tag & 0xffff);
       expect(link.send(1, "fast", sealed(300, tag))).toEqual({ ok: true });
       h.clock.advance(100);
+      answer();
     }
     expect(droppedFast.size).toBeGreaterThan(300);
-    h.clock.advance(120_000);
+    for (let second = 0; second < 120; second++) {
+      h.clock.advance(1_000);
+      answer();
+    }
+    expect(h.sockets.length).toBe(1);
     // Nothing waits any more, so a fast frame goes again.
     expect(link.send(1, "fast", sealed(300, 60_001))).toEqual({ ok: true });
 
@@ -760,5 +773,136 @@ describe("relay client", () => {
     for (const reason of reasons) {
       for (const secret of [TOKEN, SESSION, RELAY, "relay.test", ACCESS_KEY]) expect(reason).not.toContain(secret);
     }
+  });
+
+  it("a frame larger than a second's bytes is refused at the sender, so nothing waits that can never go", async () => {
+    const h = setup();
+    const link = await h.place(placeText("opened", 0, 65536, 1024));
+    expect(link.limits).toEqual({ maxMessageBytes: 65536, bytesPerSecond: 1024 });
+    expect(link.send(1, "reliable", sealed(1020))).toEqual({ ok: false, reason: refusalWords("too-large") });
+    expect(link.send(1, "fast", sealed(1020))).toEqual({ ok: false, reason: refusalWords("too-large") });
+    expect(link.send(1, "reliable", sealed(1019, 1))).toEqual({ ok: true });
+    expect(link.send(1, "reliable", sealed(1019, 2))).toEqual({ ok: true });
+    h.clock.advance(2_000);
+    expect(h.sockets[0].frames().map(tagOf)).toEqual([1, 2]);
+
+    // Whatever the limits and sizes, every reliable frame the link accepted arrives, in order: the line never stalls.
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 1024, max: 70_000 }),
+        fc.integer({ min: 1024, max: 1_100_000 }),
+        fc.array(fc.integer({ min: 2, max: 70_000 }), { maxLength: 40 }),
+        async (max, rate, sizes) => {
+          const p = setup();
+          const l = await p.place(placeText("opened", 0, max, rate));
+          const accepted: number[] = [];
+          sizes.forEach((size, i) => {
+            if (l.send(1, "reliable", sealed(size, i)).ok) accepted.push(i);
+          });
+          let answered = 0;
+          for (let step = 0; step < 300; step++) {
+            p.clock.advance(10_000);
+            const pings = p.sockets[0].texts().filter((t) => t === PING_TEXT).length;
+            for (; answered < pings; answered++) p.sockets[0].receive('{"t":"pong"}');
+          }
+          expect(p.sockets.length).toBe(1);
+          expect(p.seen.ended).toEqual([]);
+          expect(p.sockets[0].frames().map(tagOf)).toEqual(accepted);
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
+
+  it("a resumed with a smaller message size ends the link when a waiting frame no longer fits", async () => {
+    const h = setup("guest");
+    const link = await h.place();
+    h.last().lose();
+    expect(link.send(0, "reliable", sealed(1500, 1))).toEqual({ ok: true });
+    expect(link.send(0, "reliable", sealed(3000, 2))).toEqual({ ok: true });
+    h.resume(placeText("resumed", 1, 2048, 1048576));
+    expect(h.seen.ended).toEqual([TOO_SMALL]);
+    expect(h.seen.states).toEqual(["reconnecting"]);
+    expect(h.last().sent.map((x) => x.data)).toEqual([RESUME_TEXT]);
+    expect(h.last().closed).toBe(true);
+    h.clock.advance(60_000);
+    expect(h.sockets.length).toBe(2);
+    expect(h.clock.pending()).toBe(0);
+
+    // Waiting frames that still fit are sent.
+    const fits = setup("guest");
+    const g = await fits.place();
+    fits.last().lose();
+    expect(g.send(0, "reliable", sealed(2043, 1))).toEqual({ ok: true });
+    fits.resume(placeText("resumed", 1, 2048, 1048576));
+    expect(fits.seen.ended).toEqual([]);
+    expect(fits.last().frames().map(tagOf)).toEqual([1]);
+  });
+
+  it("a resumed with a smaller rate ends the link when a waiting frame no longer fits", async () => {
+    const h = setup();
+    const link = await h.place();
+    h.last().lose();
+    expect(link.send(1, "reliable", sealed(3000, 1))).toEqual({ ok: true });
+    h.resume(placeText("resumed", 0, 65536, 2048));
+    expect(h.seen.ended).toEqual([TOO_SMALL]);
+    expect(h.last().frames()).toEqual([]);
+    expect(h.last().closed).toBe(true);
+    h.clock.advance(60_000);
+    expect(h.sockets.length).toBe(2);
+    expect(h.clock.pending()).toBe(0);
+  });
+
+  it("sixty seconds with nothing from the relay closes the socket and reconnects", async () => {
+    const h = setup();
+    await h.place();
+    h.clock.advance(50_000);
+    h.last().receive('{"t":"pong"}');
+    h.clock.advance(59_999);
+    expect(h.sockets[0].closed).toBe(false);
+    expect(h.seen.states).toEqual([]);
+    h.clock.advance(1);
+    expect(h.sockets[0].closed).toBe(true);
+    expect(h.seen.states).toEqual(["reconnecting"]);
+    h.resume();
+    expect(h.last().texts()).toEqual([RESUME_TEXT]);
+    expect(h.seen.states).toEqual(["reconnecting", "connected"]);
+    expect(h.seen.ended).toEqual([]);
+    // A data frame counts as hearing from the relay too.
+    h.clock.advance(59_000);
+    h.last().receive(encodeData(1, "fast", sealed(1)));
+    h.clock.advance(59_000);
+    expect(h.sockets.length).toBe(2);
+    expect(h.seen.states).toEqual(["reconnecting", "connected"]);
+  });
+
+  it("ten resumes within sixty seconds end the link with words that say so", async () => {
+    const h = setup("guest");
+    await h.place();
+    for (let i = 0; i < 9; i++) {
+      h.last().lose();
+      h.resume();
+    }
+    expect(h.seen.ended).toEqual([]);
+    expect(h.seen.states.filter((s) => s === "connected").length).toBe(9);
+    h.last().lose();
+    h.resume();
+    expect(h.seen.ended).toEqual([UNREACHABLE]);
+    expect(h.seen.states.filter((s) => s === "connected").length).toBe(9);
+    expect(h.last().closed).toBe(true);
+    h.clock.advance(120_000);
+    expect(h.sockets.length).toBe(11);
+    expect(h.clock.pending()).toBe(0);
+
+    // Resumes spread over more than sixty seconds go on.
+    const slow = setup("guest");
+    await slow.place();
+    for (let i = 0; i < 15; i++) {
+      slow.last().lose();
+      slow.resume();
+      slow.clock.advance(6_500);
+    }
+    expect(slow.seen.ended).toEqual([]);
+    expect(slow.seen.states.filter((s) => s === "connected").length).toBe(15);
   });
 });

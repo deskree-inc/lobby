@@ -1,6 +1,8 @@
 // Lobby's client for a relay (docs/relay/protocol.md). The relay is not trusted: the link closes on any frame outside the
 // specification, checks a frame's size before parsing it, and keeps itself under the relay's limits, capped by Lobby's
-// own. Plain TypeScript behind a Socket seam, so the tests need no network. Nothing connects until openOnRelay is called,
+// own. The size check does not bound memory: Node's own WebSocket holds a whole message before Lobby sees it, so a relay
+// can make Lobby hold one very large message until Task 110 replaces it with a client that refuses it from its header.
+// Plain TypeScript behind a Socket seam, so the tests need no network. Nothing connects until openOnRelay is called,
 // and nothing here writes a log line: the token, the session id, the relay's address and the access key never leave it.
 import { decodeControl, decodeData, encodeControl, encodeData, type FromRelay, type Kind, type Participant, type Refusal, type RelayLimits, type SessionId } from "./wire";
 
@@ -35,6 +37,9 @@ const MAX_TEXT_BYTES = 4_096;
 const HEADER_BYTES = 5;
 const WINDOW_MS = 1_000;
 const PING_MS = 20_000;
+const SILENCE_MS = 60_000;
+const CHURN_WINDOW_MS = 60_000;
+const MAX_RESUMES_IN_WINDOW = 10;
 const FIRST_ANSWER_MS = 30_000;
 const GIVE_UP_MS = 30_000;
 const BACKOFF_MS = [500, 1_000, 2_000, 4_000, 8_000];
@@ -130,6 +135,9 @@ export function openOnRelay(
     let sock: Socket | undefined;
     let you: Participant = 0;
     let limits: RelayLimits = { maxMessageBytes: 0, bytesPerSecond: 0 };
+    // The largest frame Lobby sends: never more than a second's bytes, so every frame it accepts fits the rate in time.
+    let sendMax = 0;
+    const resumes: number[] = [];                       // when each resumed was accepted, within the churn window
     let events: LinkEvents = { data() {}, arrived() {}, left() {}, state() {}, ended() {} };
     let attempt = 0;
     const sent: { at: number; bytes: number }[] = [];   // every frame sent in the trailing window
@@ -169,6 +177,10 @@ export function openOnRelay(
       }
       return undefined;
     };
+    const setLimits = (l: RelayLimits) => {
+      limits = capped(l);
+      sendMax = Math.min(limits.maxMessageBytes, limits.bytesPerSecond);
+    };
     const sizeOf = (frame: string | Uint8Array) => (typeof frame === "string" ? utf8Bytes(frame) : frame.length);
     const write = (frame: string | Uint8Array) => {
       sent.push({ at: deps.now(), bytes: sizeOf(frame) });
@@ -182,7 +194,8 @@ export function openOnRelay(
         const frame = controls[0] ?? waiting[0];
         if (frame === undefined) return;
         const wait = roomIn(sizeOf(frame));
-        if (wait === undefined) return;
+        // Never reached, since no frame waits that is larger than a second's bytes; a stall would be silent, so it ends.
+        if (wait === undefined) return end(TOO_SMALL);
         if (wait > 0) return later("flush", wait, flush);
         if (controls.length > 0) controls.shift();
         else waiting.shift();
@@ -196,6 +209,11 @@ export function openOnRelay(
         ping();
       });
     };
+    // A connected relay that sends nothing at all for 60 seconds, not even a pong, is treated as gone.
+    const listen = () => later("silence", SILENCE_MS, () => {
+      closeSocket();
+      lost();
+    });
 
     const closeSocket = () => {
       const s = sock;
@@ -275,6 +293,7 @@ export function openOnRelay(
       phase = "resuming";
       clear("ping");
       clear("flush");
+      clear("silence");
       controls.length = 0;
       attempt = 0;
       events.state("reconnecting");
@@ -283,6 +302,7 @@ export function openOnRelay(
     };
 
     const receive = (data: string | Uint8Array) => {
+      if (phase === "connected") listen();
       if (typeof data === "string") {
         if (textTooLong(data)) return refuse();
         const m = decodeControl(data);
@@ -300,18 +320,25 @@ export function openOnRelay(
         if (m.t === "refused") return fail(refusalWords(m.code));
         if (m.t !== (host ? "opened" : "joined")) return refuse();
         if (!usable(m.limits)) return fail(TOO_SMALL);
-        limits = capped(m.limits);
+        setLimits(m.limits);
         you = m.you;
         phase = "connected";
         clear("first");
         ping();
+        listen();
         return resolve({ ok: true, link });
       }
       if (phase === "resuming") {
         if (m.t === "refused") return end(m.code === "no-session" ? UNREACHABLE : refusalWords(m.code));
         if (m.t !== "resumed" || m.you !== you) return refuse();
         if (!usable(m.limits)) return end(TOO_SMALL);
-        limits = capped(m.limits);
+        setLimits(m.limits);
+        // A frame already waiting that the new limits no longer allow is neither sent nor dropped: the link ends.
+        if (waiting.some((frame) => frame.length > sendMax)) return end(TOO_SMALL);
+        const now = deps.now();
+        while (resumes.length > 0 && now - resumes[0] >= CHURN_WINDOW_MS) resumes.shift();
+        resumes.push(now);
+        if (resumes.length >= MAX_RESUMES_IN_WINDOW) return end(UNREACHABLE);
         phase = "connected";
         clear("giveUp");
         clear("retry");
@@ -319,6 +346,7 @@ export function openOnRelay(
         attempt = 0;
         events.state("connected");
         ping();
+        listen();
         return flush();
       }
       if (phase !== "connected") return;
@@ -343,7 +371,7 @@ export function openOnRelay(
           dest = to;
         }
         const bytes = HEADER_BYTES + sealed.length;
-        if (bytes > limits.maxMessageBytes) return { ok: false, reason: refusalWords("too-large") };
+        if (bytes > sendMax) return { ok: false, reason: refusalWords("too-large") };
         const now = phase === "connected" && controls.length === 0 && waiting.length === 0 && roomIn(bytes) === 0;
         if (now) {
           write(encodeData(dest, kind, sealed));
