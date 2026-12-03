@@ -17,6 +17,7 @@ const SALT_BYTES = 16;
 const FRESH_BYTES = 16;
 const HEADER_BYTES = 24;                                       // the salt, then the counter
 const MAX_PARTICIPANT = 0xffffffff;
+const SESSION_ID = /^[0-9a-f]{32}$/;
 const encoder = new TextEncoder();
 
 export function newSessionKey(): SessionKey {
@@ -26,6 +27,7 @@ export function newSessionKey(): SessionKey {
 // The session id, then the sender's and the receiver's numbers, four bytes each, big-endian, then the 16 bytes the
 // receiver made fresh for this pairing, so a whole stream sealed for an earlier opener does not open on a later one.
 function additionalData(stream: Stream): Uint8Array<ArrayBuffer> {
+  if (typeof stream.session !== "string" || !SESSION_ID.test(stream.session)) throw new RangeError("session id must be 32 hex characters");
   for (const p of [stream.from, stream.to]) {
     if (!Number.isInteger(p) || p < 0 || p > MAX_PARTICIPANT) throw new RangeError("participant out of range");
   }
@@ -38,6 +40,11 @@ function additionalData(stream: Stream): Uint8Array<ArrayBuffer> {
   view.setUint32(id.length + 4, stream.to);
   ad.set(stream.fresh, id.length + 8);
   return ad;
+}
+
+// Fails closed: a key of any other length is refused rather than stretched by HKDF.
+function checkKey(key: SessionKey): void {
+  if (!(key?.bytes instanceof Uint8Array) || key.bytes.length !== KEY_BYTES) throw new RangeError("session key must be 32 bytes");
 }
 
 const baseKey = (key: SessionKey) =>
@@ -55,6 +62,7 @@ function nonce(counter: Uint8Array): Uint8Array<ArrayBuffer> {
 }
 
 export async function sealer(key: SessionKey, stream: Stream): Promise<Sealer> {
+  checkKey(key);
   const additional = additionalData(stream);
   const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
   const aes = await streamKey(await baseKey(key), salt, stream.kind);
@@ -78,6 +86,7 @@ export async function sealer(key: SessionKey, stream: Stream): Promise<Sealer> {
 }
 
 export function opener(key: SessionKey, stream: Stream): Opener {
+  checkKey(key);
   const additional = additionalData(stream);
   const base = baseKey(key);
   base.catch(() => undefined);                                 // a failed import is seen, as undefined, by open

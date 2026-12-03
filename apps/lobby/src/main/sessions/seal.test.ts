@@ -167,6 +167,18 @@ describe("seal", () => {
     expect(() => opener(key, stream({ fresh: new Uint8Array(17) }))).toThrow(RangeError);
   });
 
+  it("a session key that is not 32 bytes and a session id that is not 32 hex characters are refused", async () => {
+    for (const bad of [new Uint8Array(0), new Uint8Array(31)]) {
+      await expect(sealer({ bytes: bad }, stream())).rejects.toThrow(RangeError);
+      expect(() => opener({ bytes: bad }, stream())).toThrow(RangeError);
+    }
+    const key = newSessionKey();
+    for (const session of [`${SESSION.slice(0, 31)}\ud800`, SESSION.slice(0, 31), SESSION.toUpperCase()]) {
+      await expect(sealer(key, stream({ session }))).rejects.toThrow(RangeError);
+      expect(() => opener(key, stream({ session }))).toThrow(RangeError);
+    }
+  });
+
   it("two senders given the same number by the relay never share a nonce", async () => {
     const key = newSessionKey();
     const [a, b] = await Promise.all([sealer(key, stream()), sealer(key, stream())]);
