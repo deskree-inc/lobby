@@ -183,14 +183,14 @@ All **Planned** in the [stage 3 plan](superpowers/plans/2026-12-02-stage-3-micro
 
 ### Stage 4: shared sessions
 
-The [stage 4 plan](superpowers/plans/2026-12-02-stage-4-shared-sessions.md) builds this stage. The relay's sessions in memory (Task 82), its limits and access key (Task 83) and its TLS (Task 109) are built in `relay/`; its container follows in Task 84. The page that holds direct connections is built in `src/main/host/transport.ts` (Task 96), with its page in `src/renderer/transport/` and its preload in `src/preload/transport.ts`; choosing a direct connection over the relay, and falling back to it, is Task 97.
+The [stage 4 plan](superpowers/plans/2026-12-02-stage-4-shared-sessions.md) builds this stage. The relay's sessions in memory (Task 82), its limits and access key (Task 83) and its TLS (Task 109) are built in `relay/`; its container follows in Task 84. The page that holds direct connections is built in `src/main/host/transport.ts` (Task 96), with its page in `src/renderer/transport/` and its preload in `src/preload/transport.ts`; choosing a direct connection over the relay, and falling back to it, is Task 97. An invitation is also a `lobby:` link, handled in `src/main/sessions/links.ts` (Task 108): a link only fills in the join step and joins, imports or connects nothing by itself. Lobby runs as a single instance, so a link opened while it runs reaches the running one, and it registers for the scheme only as a packaged app. Declaring the scheme in the app's description waits for the task that adds packaging.
 
 | Part | What it does | Decided in |
 |---|---|---|
 | Relay | A Rust server speaking WebSockets, in one container. It connects people, forwards messages and stores nothing | 0005, 0017 |
 | Session client | Lobby's side: connects outward to a relay, reconnects by itself, encrypts every message | 0005 |
 | Session host | Runs the microapp's `host.js`, which holds the session's state, in a page of the microapp's own that nobody sees, with the microapp's sandbox and switches and nothing more (`src/main/host/host-page.ts`, Task 89; stage 4 decision 5) | 0005 |
-| Invitation | A link carrying the relay's address, the session, the microapp and its version, and the session key | 0005 |
+| Invitation | A link carrying the relay's address, the session, the microapp and its version, and the session key. Opened as a `lobby:` link it only fills in the join step (`src/main/sessions/links.ts`, Task 108) | 0005 |
 | Direct connection | A peer-to-peer data connection from each participant to the host, in a star, with the relay as meeting point and fallback | 0006 |
 
 ### Stage 5: the meeting microapp

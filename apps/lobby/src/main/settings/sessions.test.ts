@@ -42,6 +42,7 @@ const SETTINGS_CALLS: Record<string, unknown[]> = {
   "settings:sessions-settings": [],
   "settings:sessions-set-settings": [{ name: "Ada" }],
   "settings:sessions-read-invitation": ["lobby:join#made-up"],
+  "settings:sessions-pending-invitation": [],
   "settings:sessions-join": ["lobby:join#made-up", "Ada"],
   "settings:sessions-list": [],
   "settings:sessions-copy-invitation": ["notes"],
@@ -86,7 +87,8 @@ function standIns() {
   const digestOf = vi.fn(async (_id: string) => DIGEST);
   const installed = vi.fn(() => ["notes"]);
   const clipboard = { writeText: vi.fn() };
-  return { sessions, settings, prepare, digestOf, installed, clipboard };
+  const pending = vi.fn((): string | undefined => undefined);
+  return { sessions, settings, prepare, digestOf, installed, clipboard, pending };
 }
 
 function make() {
@@ -100,11 +102,11 @@ function make() {
   });
   const deps = {
     check, sessions: s.sessions as unknown as Sessions, settings: s.settings as unknown as SessionSettings, prepare: s.prepare,
-    digestOf: s.digestOf, installed: s.installed, clipboard: s.clipboard, allowLoopback: false,
+    digestOf: s.digestOf, installed: s.installed, clipboard: s.clipboard, allowLoopback: false, pending: s.pending,
   };
   const settingsNames = registerSessionChannels(deps);
   const boardNames = registerBoardSessionChannels(deps);
-  const asked = () => [...Object.values(s.sessions), ...Object.values(s.settings), s.prepare, s.digestOf, s.installed, s.clipboard.writeText]
+  const asked = () => [...Object.values(s.sessions), ...Object.values(s.settings), s.prepare, s.digestOf, s.installed, s.clipboard.writeText, s.pending]
     .filter((fn) => fn.mock.calls.length > 0);
   return { settingsNames, boardNames, asked, ...s };
 }
