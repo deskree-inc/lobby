@@ -308,7 +308,8 @@ export function relayAddressProblem(address: string): string | undefined;   // u
 - **The `v` check comes first:** an `open`, `join` or `resume` whose `v` is not 1 gets `version`, whatever else it holds.
 - **A `drop`** naming nobody is ignored.
 - **A session that has handed out every participant number** refuses the next `join` with `session-full`. A connection replaced by a resume is closed with no frame.
-- **A receiver that does not read.** The relay holds at most 256 frames or 4 MB for one connection. Past that, fast frames for it are dropped, and a reliable one closes it and frees its place.
+- **A receiver that does not read.** The relay holds at most 256 frames or 4 MB for one connection, and never less than one allowed message. Past that, fast frames for it are dropped. A reliable frame that cannot be queued closes a guest and never the host: the guest who sent it when the host's queue is full, the guest it was for when that guest's queue is full. Otherwise one guest could end a session for everyone by flooding a host that reads slowly.
+- **Sizes are enforced as bytes arrive.** The socket layer refuses a message over `max_message_bytes`, so it is never buffered; a text frame over 4 KB is closed unparsed; and a connection that has not finished the WebSocket handshake in 10 seconds is dropped.
 
 **From the spec of Task 79 (2026-12-02).** That spec settled what the plan left open, and this task and Task 83 build it as written there: every refusal is the last frame on its connection and frees that participant's place at once; a wrong resume token gets `no-session`; a resume replaces an old connection that still looks open; `arrived` and `left` go to the host only, `ended` to guests, and an idle connection is itself sent `idle`; size and rate count whole frames, headers included.
 
