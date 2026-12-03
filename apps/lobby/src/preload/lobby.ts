@@ -176,6 +176,12 @@ if (onBoard) {
       ipcRenderer.invoke("board:surface-menu").catch(() => undefined);
     },
     usage: () => ipcRenderer.invoke("board:usage"),
+    // An open microapp's shared session (stage 4 Task 93). copyInvitation resolves to nothing: the main process writes
+    // the clipboard.
+    session: (microapp: unknown) => ipcRenderer.invoke("board:session", microapp),
+    copyInvitation: (microapp: unknown) => ipcRenderer.invoke("board:session-copy-invitation", microapp),
+    removeFromSession: (microapp: unknown, participant: unknown) => ipcRenderer.invoke("board:session-remove", microapp, participant),
+    leaveSession: (microapp: unknown) => ipcRenderer.invoke("board:session-leave", microapp),
   });
 } else {
   // Defined in the page's own world before its scripts run. The function runs from its source text there, so it

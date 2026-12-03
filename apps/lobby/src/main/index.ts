@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
-import { app, BrowserWindow, dialog, protocol, session, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
+import { app, BrowserWindow, clipboard, dialog, protocol, session, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
 import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_USAGE, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
@@ -39,9 +39,12 @@ import { PermissionBroker } from "./permissions/broker";
 import { startPermissionEndpoint } from "./permissions/mcp-endpoint";
 import { startSessions } from "./sessions";
 import { folderDigest } from "./sessions/digest";
+import type { Invitation } from "./sessions/invitation";
 import { openOnRelay } from "./sessions/relay-client";
 import { createSessions } from "./sessions/service";
 import { loadSessionSettings, testSessionSettings } from "./sessions/settings";
+import { prepareJoin } from "./sessions/transfer";
+import { endSessionsOnRemove, registerBoardSessionChannels } from "./settings/sessions";
 import { createSettingsView, type SettingsHost } from "./settings/view";
 import { createTaskService } from "./tasks/service";
 import { testHost } from "./test-host";
@@ -462,6 +465,34 @@ async function start(): Promise<void> {
   importer = imports;
   await imports.discardAll();
   discardStaged = () => imports.discardAll();
+  // The pages nobody sees that run a session's host.js (stage 4 Task 89).
+  const hostPages = createHostPages({ registry, preload: join(__dirname, "../preload/lobby.js"), loadTimeoutMs: HOST_LOAD_TIMEOUT_MS });
+  // Shared sessions (stage 4 Tasks 88, 90 and 93), over the relay the person set: Lobby ships with none (decision 1).
+  // Nothing contacts a relay until a session is opened. A removal ends the microapp's session before anything else.
+  const sessionSettings = await loadSessionSettings(userData, { allowLoopback });
+  const digestOf = (id: string) => {
+    const m = registry.get(id);
+    return m === undefined ? Promise.reject(new Error("That microapp is not installed.")) : folderDigest(m.dir);
+  };
+  const sharedSessions = createSessions({
+    registry, grants, settings: sessionSettings, host: hostPages, openOnRelay, digestOf,
+    removing, now: Date.now, importLimits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES }, allowLoopback,
+  });
+  closeShared = () => sharedSessions.closeAll();
+  endSessionsOnRemove(imports, sharedSessions);
+  // What Lobby's own pages reach for shared sessions: an invitation is read before it reaches prepare or join.
+  const shared = {
+    sessions: sharedSessions, settings: sessionSettings, digestOf, allowLoopback,
+    installed: () => registry.list().map((m) => m.id),
+    prepare: (invitation: Invitation) =>
+      prepareJoin({ installed: registry, importer: imports, digestOf, fetch: sharedSessions.fetchFolder, stagingDir }, invitation),
+    clipboard,
+  };
+  // The person's yes to opening sessions goes when the switch goes off and when the microapp is removed; an update
+  // gives it a new install, which the yes does not match.
+  grants.onChange((id, p, on) => {
+    if (p === "shared-sessions" && !on) void sessionSettings.forgetOpen(id);
+  });
   // A removal cancels the microapp's tasks, ends and forgets its commands, forgets its folders and clears its page's
   // web storage.
   forgetOnRemove(imports, { tasks: agent, commands: directCommands, folders,
@@ -482,25 +513,8 @@ async function start(): Promise<void> {
   // The pages loaded unseen for tool calls (decision 12), one set for the app, whatever window is open.
   const background = createBackgroundPages({ registry, preload: join(__dirname, "../preload/lobby.js"), registerTimeoutMs: TOOL_REGISTER_TIMEOUT_MS });
   // The pages nobody sees that run a session's host.js (stage 4 Task 89). A removal ends each of its microapp's.
-  const hostPages = createHostPages({ registry, preload: join(__dirname, "../preload/lobby.js"), loadTimeoutMs: HOST_LOAD_TIMEOUT_MS });
   imports.onRemove(async (id) => hostPages.removed(id));
-  // Shared sessions (stage 4 Tasks 88 and 90), over the relay the person set: Lobby ships with none (decision 1).
-  // Nothing contacts a relay until a session is opened.
-  const sessionSettings = await loadSessionSettings(userData, { allowLoopback });
-  const sharedSessions = createSessions({
-    registry, grants, settings: sessionSettings, host: hostPages, openOnRelay,
-    digestOf: (id) => {
-      const m = registry.get(id);
-      return m === undefined ? Promise.reject(new Error("That microapp is not installed.")) : folderDigest(m.dir);
-    },
-    removing, now: Date.now, importLimits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES }, allowLoopback,
-  });
-  closeShared = () => sharedSessions.closeAll();
-  // The person's yes to opening sessions goes when the switch goes off and when the microapp is removed; an update
-  // gives it a new install, which the yes does not match.
-  grants.onChange((id, p, on) => {
-    if (p === "shared-sessions" && !on) void sessionSettings.forgetOpen(id);
-  });
+  // The person's yes to opening sessions also goes when the microapp is removed.
   imports.onRemove((id) => sessionSettings.forgetOpen(id));
   // A frame's microapp: a widget's frame, or the main frame of an open full page, a background page or a host page.
   const microappOf = (frame: WebFrameMain | null): string | undefined =>
@@ -578,6 +592,7 @@ async function start(): Promise<void> {
   // What each microapp is using, read only when the board asks (Task 30b). Nothing here acts on a number.
   handleFor("board", BOARD_USAGE, check, () =>
     usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes(), hostPages.processes())));
+  registerBoardSessionChannels({ check, ...shared });
   commands.onBoardChange((next) => {
     const main = mainFrame();
     if (main && isBoard(main)) main.send(BOARD_CHANGED, next);
@@ -623,7 +638,7 @@ async function start(): Promise<void> {
     void cancels(details).then((cancel) => callback({ cancel }), () => callback({ cancel: true }));
   });
   const settingsFor = (window: BrowserWindow) => createSettingsView({
-    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today,
+    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared,
     // The system's folder dialog, opened here: the page never names a folder it was not given by the person.
     chooseFolder: async () => {
       const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });
