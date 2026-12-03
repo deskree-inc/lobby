@@ -44,6 +44,7 @@ import { testHost } from "./test-host";
 import { testInstall } from "./test-install";
 import { testNetwork } from "./test-network";
 import { testTools } from "./test-tools";
+import { testTransport } from "./test-transport";
 import { barFrom, FALLBACK_LIGHTS, loadWindowStyle, useToolbarWindowSafely, type BarChrome } from "./window-chrome";
 
 const BOARD_URL = "lobby-app://board/";
@@ -543,6 +544,8 @@ async function start(): Promise<void> {
     microappOf,
     isSettings: (frame) => settings?.isSettings(frame) ?? false,
     isTasks: () => false,
+    // No transport page is wired in until Task 97: the transport builds its own check for its page.
+    isTransport: () => false,
   });
 
   // The board's calls: the eight commands, the list of microapps, and opening settings. Nothing that reaches
@@ -621,6 +624,8 @@ async function start(): Promise<void> {
   if (toolsHook) (globalThis as { lobbyE2eTools?: typeof toolsHook }).lobbyE2eTools = toolsHook;
   const hostHook = testHost(app.isPackaged, process.env, hostPages);
   if (hostHook) (globalThis as { lobbyE2eHost?: typeof hostHook }).lobbyE2eHost = hostHook;
+  const transportHook = testTransport(app.isPackaged, process.env);
+  if (transportHook) (globalThis as { lobbyE2eTransport?: typeof transportHook }).lobbyE2eTransport = transportHook;
 
   app.on("activate", () => {
     // On macOS the app stays open with no window of Lobby's own; clicking the dock icon opens one again.

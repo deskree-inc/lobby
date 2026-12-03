@@ -1,6 +1,7 @@
-// The lobby-app scheme. The board is lobby-app://board/, the settings view is lobby-app://settings/, and each
-// microapp is served from a site of its own, lobby-app://m-<id>/, under a policy that lets it load its own files
-// and nothing else. Lobby's own pages are built to pagesDir/<site>/index.html, beside their shared assets/.
+// The lobby-app scheme. The board is lobby-app://board/, the settings view is lobby-app://settings/, the page that
+// holds direct connections is lobby-app://transport/, and each microapp is served from a site of its own,
+// lobby-app://m-<id>/, under a policy that lets it load its own files and nothing else. Lobby's own pages are built
+// to pagesDir/<site>/index.html, beside their shared assets/.
 import { randomBytes } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { extname, join, posix, sep } from "node:path";
@@ -12,6 +13,7 @@ export const SCHEME = "lobby-app";
 
 const BOARD = "board";
 const SETTINGS = "settings";
+const TRANSPORT = "transport";
 const BOARD_POLICY = "default-src 'none'; script-src lobby-app://board; style-src lobby-app://board; img-src lobby-app://board; font-src lobby-app://board; frame-src ";
 
 const TYPES: Record<string, string> = {
@@ -120,6 +122,17 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
       else if (path === undefined || path.endsWith("/")) file = undefined;
       else if (path.startsWith("/_lobby/")) file = await designFile(path);
       else if (path.startsWith("/assets/")) file = await inside(pagesDir, path);
+      return serve(file, policy);
+    }
+
+    // The page that holds direct connections: its page and the built assets, and nothing else.
+    if (url.host === TRANSPORT) {
+      const policy = policyFor(TRANSPORT);
+      if (request.method !== "GET") return respond(405, policy);
+      const path = decode(url.pathname);
+      let file: string | undefined;
+      if (path === "/") file = await inside(pagesDir, "transport/index.html");
+      else if (path !== undefined && !path.endsWith("/") && path.startsWith("/assets/")) file = await inside(pagesDir, path);
       return serve(file, policy);
     }
 

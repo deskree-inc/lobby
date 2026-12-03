@@ -86,7 +86,8 @@ export async function runCheckMode(deps: { folder: string; preload: string; page
     };
 
     // The only two calls a page has in check mode; every other is refused, as from any frame not named here.
-    const check = callerCheck({ isBoard: () => false, microappOf, isSettings: () => false, isTasks: () => false });
+    const check = callerCheck({ isBoard: () => false, microappOf, isSettings: () => false, isTasks: () => false,
+      isTransport: () => false });
     handleFrameFor("microapp", LOBBY_TOOL_REGISTER, check, (_caller, frame, name) => {
       const v = viewOf(frame);
       if (v === undefined || typeof name !== "string") return { ok: false };

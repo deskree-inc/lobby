@@ -69,7 +69,8 @@ const frame = (frameTreeNodeId: number, frameToken: string) => ({ frameTreeNodeI
 // The host pages, with the host-only calls registered behind a caller check that knows only them.
 function setup() {
   const pages = createHostPages({ registry, preload: PRELOAD, loadTimeoutMs: 10_000 });
-  const check = callerCheck({ isBoard: () => false, microappOf: (f) => pages.microappOf(f), isSettings: () => false, isTasks: () => false });
+  const check = callerCheck({ isBoard: () => false, microappOf: (f) => pages.microappOf(f), isSettings: () => false, isTasks: () => false,
+    isTransport: () => false });
   handleHostCalls(check, pages);
   const gone: [string, string][] = [];
   pages.onGone((session, reason) => gone.push([session, reason]));
@@ -247,7 +248,8 @@ describe("host pages", () => {
     const node = main.frameTreeNodeId;
     expect(pages.microappOf(main)).toBe("session-probe");
     expect(pages.sessionOf(main)).toBe(SESSION);
-    const check = callerCheck({ isBoard: () => false, microappOf: (f) => pages.microappOf(f), isSettings: () => false, isTasks: () => false });
+    const check = callerCheck({ isBoard: () => false, microappOf: (f) => pages.microappOf(f), isSettings: () => false, isTasks: () => false,
+      isTransport: () => false });
     expect(check.of(main)).toEqual({ kind: "microapp", id: "session-probe" });
 
     // Any other frame, a later document in the same one, no frame, and a frame that is gone.

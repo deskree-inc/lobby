@@ -119,7 +119,8 @@ export function createSettingsView(deps: {
   }
 
   // Only this view's frame is a caller of these channels.
-  const check = callerCheck({ isBoard: () => false, microappOf: () => undefined, isSettings, isTasks: () => false });
+  const check = callerCheck({ isBoard: () => false, microappOf: () => undefined, isSettings, isTasks: () => false,
+    isTransport: () => false });
   const channels: string[] = [];
   const handle = (channel: string, fn: (...args: unknown[]) => unknown) => {
     handleFor("settings", channel, check, (_caller, ...args) => fn(...args));
