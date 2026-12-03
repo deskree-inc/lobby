@@ -86,6 +86,30 @@ describe("handler", () => {
     expect(asked).toHaveLength(4);
   });
 
+  it("the transport site serves its page and built assets under its own policy, and nothing else", async () => {
+    const registry = await folderRegistry(fixtures);
+    await mkdir(join(empty, "transport"));
+    await writeFile(join(empty, "transport", "index.html"), "<!doctype html><title>Transport</title>");
+    await mkdir(join(empty, "assets"));
+    await writeFile(join(empty, "assets", "transport-1.js"), "export {};");
+    await mkdir(join(empty, "design"));
+    await writeFile(join(empty, "design", "tokens.css"), ":root {}");
+    const serve = handler({ registry, pagesDir: empty, designDir: join(empty, "design"), domainsOf: () => ["granted.example.com"] });
+    const TRANSPORT = policyFor("transport");
+    expect(TRANSPORT).toBe(SETTINGS.replaceAll("lobby-app://settings", "lobby-app://transport"));
+
+    expect(await get(serve, "lobby-app://transport/")).toEqual({ status: 200, policy: TRANSPORT });
+    expect(await get(serve, "lobby-app://transport/assets/transport-1.js")).toEqual({ status: 200, policy: TRANSPORT });
+    // No design files, no icons, no other page and no folder listing; and only GET.
+    for (const path of ["_lobby/tokens.css", "_icons/net-probe", "index.html", "transport/index.html", "assets/", "assets/missing.js",
+      "settings/", "../transport/index.html"]) {
+      expect(await get(serve, `lobby-app://transport/${path}`), path).toEqual({ status: 404, policy: TRANSPORT });
+    }
+    for (const method of ["POST", "PUT", "DELETE"]) {
+      expect(await get(serve, "lobby-app://transport/", method), method).toEqual({ status: 405, policy: TRANSPORT });
+    }
+  });
+
   it("an icon that is not a png or an svg gets 404 from the board's /_icons/, and a png and an svg are served as image/png and image/svg+xml", async () => {
     // One microapp per icon file, each in its own folder under `empty`.
     const icons: Record<string, string> = { "as-png": "icon.png", "as-svg": "icon.svg", "as-upper": "ICON.PNG", "as-html": "icon.html",

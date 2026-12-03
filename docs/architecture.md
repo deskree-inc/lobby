@@ -93,6 +93,7 @@ flowchart TB
 | Main process | Lobby's own logic, in TypeScript on Node | Files, child processes, the network |
 | Board page | The window's own page: the board, the microapps view and the header of an open microapp. It owns no state and redraws what the main process says | Only the eight commands and the list of installed microapps. No call that touches a harness, a setting or a permission (0019). |
 | Settings view, task view | Lobby's own pages for connecting harnesses and for running a task. Each is a view over the board that exists only while open, with a preload of its own | Its own fixed list of calls, answered only for that view's main frame |
+| Transport page | Lobby's own page for direct connections, in a view attached to no window that nobody sees. It exists only while some session has a peer to connect to, and holds one peer connection for each, with a `reliable` and a `fast` data channel | Only its own `transport:` calls, answered only for its main frame, and its peer connections. It has no `window.lobby` and only ever handles signals and sealed bytes, never a key, an invitation or a plain message |
 | Microapp page | A microapp's widget, as a sandboxed frame on the board, or its full page, as a view inside Lobby or in a window of its own. Each microapp is served from its own site under the `lobby-app` scheme and runs in a process of its own | Only the library, and only its own site's files. Its origin is opaque and it has no storage, except the full page of a microapp that declares the camera or the microphone, whose origin is its own site, with storage of its own (stage 3 plan, decision 16). The main process answers a call only when the sending frame's place in the tree and its document's token are the ones it recorded (experiment 7, plan Task 24) |
 | Harness program Lobby started | The vendor's unmodified program, as a child process | Whatever the harness reaches, in the task's one working folder |
 | Forwarding script | Four lines of shell, started by the harness for each hook event | One local address, read from a file in Lobby's own folder |
@@ -182,7 +183,7 @@ All **Planned** in the [stage 3 plan](superpowers/plans/2026-12-02-stage-3-micro
 
 ### Stage 4: shared sessions
 
-The [stage 4 plan](superpowers/plans/2026-12-02-stage-4-shared-sessions.md) builds this stage. The relay's sessions in memory (Task 82), its limits and access key (Task 83) and its TLS (Task 109) are built in `relay/`; its container follows in Task 84.
+The [stage 4 plan](superpowers/plans/2026-12-02-stage-4-shared-sessions.md) builds this stage. The relay's sessions in memory (Task 82), its limits and access key (Task 83) and its TLS (Task 109) are built in `relay/`; its container follows in Task 84. The page that holds direct connections is built in `src/main/host/transport.ts` (Task 96), with its page in `src/renderer/transport/` and its preload in `src/preload/transport.ts`; choosing a direct connection over the relay, and falling back to it, is Task 97.
 
 | Part | What it does | Decided in |
 |---|---|---|
