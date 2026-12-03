@@ -79,3 +79,8 @@ export function laterWords(m: Microapp): { localProgram?: string } {
   if (m.later?.localProgram !== undefined) words.localProgram = `${m.name} has a local program, which Lobby cannot run yet.`;
   return words;
 }
+
+// Design 6.8: said before a person joins a session that may go direct (stage 4 Task 97), unless they stay on the relay.
+export function directWords(): string {
+  return "If you connect directly, the other people in this session, and the service that helps machines find each other, can see your network address. You can stay on the relay in settings.";
+}

@@ -59,6 +59,8 @@ function isPatch(patch: unknown): patch is Parameters<SessionSettings["set"]>[0]
 }
 
 const personOf = (p: Person) => ({ participant: p.participant, name: p.name });
+const sawAddressNotice = (opts: unknown) =>
+  isPlainObject(opts) && Object.keys(opts).length === 1 && Object.hasOwn(opts, "sawAddressNotice") && opts.sawAddressNotice === true;
 
 // The calls both pages share, built once over the same deps.
 function callsOf(deps: Omit<SessionChannelDeps, "check">) {
@@ -136,15 +138,16 @@ export function registerSessionChannels(deps: SessionChannelDeps): string[] {
       const text = await ask(() => pending());
       return text === undefined ? undefined : summaryOf(text);
     },
-    // The session's id is not given back; a microapp the person lacks goes to the normal review and joins nothing.
-    [SETTINGS_SESSIONS_JOIN]: async (text, name): Promise<JoinAnswer> => {
+    // The session's id is not given back; a microapp the person lacks goes to the normal review and joins nothing. The
+    // address notice counts as seen only when opts is exactly { sawAddressNotice: true }.
+    [SETTINGS_SESSIONS_JOIN]: async (text, name, opts): Promise<JoinAnswer> => {
       valid(isString(text) && isString(name));
       const read = readInvitation(text as string, { allowLoopback });
       if (!read.ok) return { ok: false, reason: read.reason };
       const step = await ask(() => prepare(read.invitation));
       if (step.step === "review") return { review: step.staged };
       if (step.step === "refused") return { ok: false, reason: step.reason };
-      const joined = await ask(() => sessions.join(read.invitation, name as string));
+      const joined = await ask(() => sessions.join(read.invitation, name as string, { sawAddressNotice: sawAddressNotice(opts) }));
       return joined.ok ? { ok: true } : { ok: false, reason: joined.reason };
     },
     [SETTINGS_SESSIONS_LIST]: (): Promise<SharedSessionEntry[]> => ask(() => installed().flatMap((microapp) => {
