@@ -183,7 +183,7 @@ All **Planned** in the [stage 3 plan](superpowers/plans/2026-12-02-stage-3-micro
 
 ### Stage 4: shared sessions
 
-The [stage 4 plan](superpowers/plans/2026-12-02-stage-4-shared-sessions.md) builds this stage. The relay's sessions in memory (Task 82), its limits and access key (Task 83) and its TLS (Task 109) are built in `relay/`; its container follows in Task 84. The page that holds direct connections is built in `src/main/host/transport.ts` (Task 96), with its page in `src/renderer/transport/` and its preload in `src/preload/transport.ts`; choosing a direct connection over the relay, and falling back to it, is Task 97.
+The [stage 4 plan](superpowers/plans/2026-12-02-stage-4-shared-sessions.md) builds this stage. The relay's sessions in memory (Task 82), its limits and access key (Task 83) and its TLS (Task 109) are built in `relay/`; its container follows in Task 84. The page that holds direct connections is built in `src/main/host/transport.ts` (Task 96), with its page in `src/renderer/transport/` and its preload in `src/preload/transport.ts`; choosing a direct connection over the relay, and falling back to it, is built in `src/main/sessions/direct.ts` and `src/main/sessions/service.ts` (Task 97). The shape is a star: once a guest is live on the relay, it and the host try a direct connection for up to 10 seconds, and guests never connect to each other. With relay-only on at either end, that end makes no peer connection and never contacts the discovery service.
 
 | Part | What it does | Decided in |
 |---|---|---|

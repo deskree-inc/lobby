@@ -7,7 +7,7 @@ const SESSION = "a".repeat(32);
 const stand = () => {
   const listeners = new Map<string, ((e: SessionEvent) => void)[]>();
   return {
-    of: vi.fn((id: string) => (id === "session-probe" ? { session: SESSION, role: "host" as const, you: 0, state: "live" as const, people: [] } : undefined)),
+    of: vi.fn((id: string) => (id === "session-probe" ? { session: SESSION, role: "host" as const, you: 0, state: "live" as const, people: [], path: "relay" as const } : undefined)),
     invitation: vi.fn((session: string) => (session === SESSION ? "lobby:join#made-up" : undefined)),
     onPage: vi.fn((id: string, cb: (e: SessionEvent) => void) => {
       listeners.set(id, [...(listeners.get(id) ?? []), cb]);

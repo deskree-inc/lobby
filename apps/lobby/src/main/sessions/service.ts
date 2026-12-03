@@ -4,12 +4,16 @@
 // host's Lobby checks before host.js hears of the guest. Reliable messages are kept by their sender until the receiver
 // acknowledges them, since the relay keeps nothing; what each side keeps, and what it accepts from a guest, is capped.
 // A guest without the microapp fetches it as a visitor (transfer.ts): its first sealed message asks for the folder, and
-// host.js and the pages never hear of it. Nothing connects until open, join or fetchFolder is called. No Electron, and
-// nothing here writes a log line.
+// host.js and the pages never hear of it. Nothing connects until open, join or fetchFolder is called. Once a guest is
+// live on the relay, it and the host may try a direct connection through the transport (direct.ts), and both paths carry
+// the same sealed streams. No Electron, and nothing here writes a log line.
 import { randomBytes } from "node:crypto";
 import type { JsonValue } from "../../shared/library";
+import type { Signal, Transport } from "../host/transport";
 import type { Grants } from "../microapps/grants";
 import type { MicroappRegistry } from "../microapps/registry";
+import { directWords } from "../microapps/words";
+import { directPath, type DirectPath } from "./direct";
 import { relayAddressProblem, writeInvitation, type Invitation } from "./invitation";
 import { LOBBY_MAX_MESSAGE_BYTES, MAX_TEXT_BYTES, type openOnRelay, type RelayLink } from "./relay-client";
 import { newSessionKey, opener, SEAL_OVERHEAD, sealer, type Opener, type Sealer, type SessionKey } from "./seal";
@@ -24,15 +28,17 @@ export interface Person { participant: Participant; name: string }
 export type SessionEvent =
   | { t: "people"; people: Person[] } | { t: "joined"; person: Person } | { t: "left"; participant: Participant }
   | { t: "message"; from: Participant; data: JsonValue }
-  | { t: "state"; state: "live" | "reconnecting" } | { t: "ended"; reason: string };
+  | { t: "state"; state: "live" | "reconnecting" } | { t: "ended"; reason: string }
+  | { t: "path"; path: "direct" | "relay" };                     // to the pages only
 export interface HostRunner {
   start(microapp: string, session: SessionId): Promise<{ ok: true } | { ok: false; reason: string }>; stop(session: SessionId): void;
   onGone?(cb: (session: SessionId, reason: string) => void): () => void;   // host.js went by itself: the session ends with these words
 }
 export interface Sessions {
   open(microapp: string): Promise<{ ok: true; session: SessionId } | { ok: false; reason: string }>;
-  join(invitation: Invitation, name: string): Promise<{ ok: true; session: SessionId } | { ok: false; reason: string }>;
-  of(microapp: string): { session: SessionId; role: "host" | "guest"; you: Participant; state: "live" | "reconnecting"; people: Person[] } | undefined;
+  join(invitation: Invitation, name: string, opts: { sawAddressNotice: boolean }): Promise<{ ok: true; session: SessionId } | { ok: false; reason: string }>;
+  of(microapp: string): { session: SessionId; role: "host" | "guest"; you: Participant; state: "live" | "reconnecting"; people: Person[];
+    path: "direct" | "relay" } | undefined;
   inSession(microapp: string): boolean;
   invitation(session: SessionId): string | undefined;            // for Lobby's own pages; never for a microapp
   fromPage(microapp: string, data: JsonValue, kind: Kind): { ok: true } | { ok: false; reason: string };       // to the session's host.js
@@ -120,6 +126,8 @@ interface Pair {
   ackTimer?: Timer;
   gone: boolean;
   wake?: () => void;                                             // the host: a folder's sending, waiting for its turn
+  path: DirectPath;                                              // the relay, or a direct attempt through the transport
+  offered: boolean;                                              // the host: it sent this guest try
 }
 
 // A guest's Lobby fetching the host's copy: what arrives is written as it comes, one part at a time.
@@ -140,6 +148,7 @@ interface Live {
   timers: Set<Timer>;
   hostRunning: boolean;
   over: boolean;
+  path: "direct" | "relay";                                      // as the pages were last told
   opening: Promise<unknown>;                                     // the last frame handed to an opener, and what came of it
   joining?: { resolve(r: { ok: true; session: SessionId } | { ok: false; reason: string }): void; name: string; timer: Timer };
   visit?: Visit;                                                 // never listed: no page, no host.js and no other call sees it
@@ -182,6 +191,7 @@ export function createSessions(deps: {
   openOnRelay: typeof openOnRelay; digestOf(microapp: string): Promise<string>; removing(id: string): boolean; now(): number;
   importLimits: { maxFiles: number; maxBytes: number };
   allowLoopback?: boolean;                                       // tests only: a ws:// relay on 127.0.0.1
+  transport?: Transport;                                         // none: every session stays on the relay
 }): Sessions {
   const allowLoopback = deps.allowLoopback === true;
   const byMicroapp = new Map<string, Live>();
@@ -264,16 +274,20 @@ export function createSessions(deps: {
   // ---- the session's life
 
   // A visitor's fetch is not listed, so of, inSession and every call by microapp or session id never find it.
-  function begin(fields: Omit<Live, "you" | "state" | "people" | "pairs" | "rate" | "transferSent" | "timers" | "hostRunning" | "over" | "opening">,
+  function begin(fields: Omit<Live, "you" | "state" | "people" | "pairs" | "rate" | "transferSent" | "timers" | "hostRunning" | "over" | "path" | "opening">,
     listed = true): Live {
     const s: Live = { ...fields, you: fields.link.you, state: "live", people: [], pairs: new Map(), rate: { page: [], host: [] },
-      transferSent: [], timers: new Set(), hostRunning: false, over: false, opening: Promise.resolve() };
+      transferSent: [], timers: new Set(), hostRunning: false, over: false, path: "relay", opening: Promise.resolve() };
     if (listed) {
       byMicroapp.set(s.microapp, s);
       byId.set(s.id, s);
     }
     s.link.on({
-      data: (from, kind, sealed) => receive(s, from, kind, sealed),
+      data: (from, kind, sealed) => {
+        const p = s.pairs.get(from);
+        if (p?.path.relayed(deps.now())) fallBack(s, p);
+        receive(s, from, kind, sealed);
+      },
       arrived: (p) => arrived(s, p),
       left: (p) => {
         const pair = s.pairs.get(p);
@@ -302,6 +316,7 @@ export function createSessions(deps: {
       p.wake?.();
     }
     s.pairs.clear();
+    if (!s.visit) deps.transport?.close(s.id);
     if (byMicroapp.get(s.microapp) === s) byMicroapp.delete(s.microapp);
     if (byId.get(s.id) === s) byId.delete(s.id);
     visits.delete(s);
@@ -378,7 +393,11 @@ export function createSessions(deps: {
     const stream = (kind: Kind) => ({ session: s.id, kind, from: remote, to: s.you, fresh });
     const p: Pair = { remote, openers: { reliable: opener(s.key, stream("reliable")), fast: opener(s.key, stream("fast")) }, stage: "hello",
       next: 0, kept: [], keptBytes: 0, sendFrom: 0, pumping: false, sent: [], sealing: 0, fastWrites: Promise.resolve(), arrivals: [], accepted: -1, unacked: 0, ackDue: false,
-      gap: false, gone: false };
+      gap: false, gone: false, offered: false,
+      path: directPath({ now: deps.now, later: (ms, cb) => {
+        const t = later(s, ms, cb);
+        return () => cancel(s, t);
+      }, lost: () => fallBack(s, p) }) };
     s.pairs.set(remote, p);
     write(s, p, "reliable", fresh);
     return p;
@@ -389,6 +408,7 @@ export function createSessions(deps: {
     cancel(s, p.ackTimer);
     cancel(s, p.pumpTimer);
     cancel(s, p.resendTimer);
+    if (p.path.fall()) deps.transport?.close(s.id, p.remote);
     if (s.pairs.get(p.remote) === p) s.pairs.delete(p.remote);
     p.wake?.();
   }
@@ -399,6 +419,7 @@ export function createSessions(deps: {
     if (p.stage !== "accepted") return;
     s.people = s.people.filter((x) => x.participant !== p.remote);
     toBoth(s, { t: "left", participant: p.remote });
+    pathChanged(s);
     for (const other of [...s.pairs.values()]) {
       if (other.stage === "accepted") tellGuest(s, other, { t: "left", participant: p.remote });
     }
@@ -440,8 +461,16 @@ export function createSessions(deps: {
     return p.sent.length + p.sealing < MAX_MESSAGES_PER_SECOND;
   };
 
-  function write(s: Live, p: Pair, kind: Kind, bytes: Uint8Array): Result {
+  // Direct while the pair is direct; a send the transport will not take puts the pair back on the relay, this frame first.
+  function write(s: Live, p: Pair, kind: Kind, bytes: Uint8Array, counter?: number): Result {
     p.sent.push(deps.now());
+    if (p.path.state === "direct") {
+      if (deps.transport!.send(s.id, p.remote, kind, bytes)) {
+        if (counter !== undefined) p.path.sent(counter, deps.now());
+        return { ok: true };
+      }
+      fallBack(s, p);
+    }
     return s.link.send(p.remote, kind, bytes);
   }
 
@@ -499,7 +528,7 @@ export function createSessions(deps: {
           }
           return;
         }
-        if (!write(s, p, "reliable", sealed).ok) {
+        if (!write(s, p, "reliable", sealed, entry.counter).ok) {
           if (p.pumpTimer === undefined) {
             p.pumpTimer = later(s, RETRY_MS, () => {
               p.pumpTimer = undefined;
@@ -509,7 +538,8 @@ export function createSessions(deps: {
           return;
         }
         if (entry.transfer) s.transferSent.push({ at: deps.now(), bytes: sealed.length });
-        p.sendFrom = entry.counter + 1;
+        // A fall back to the relay in that write already chose where sending starts again.
+        if (p.sendFrom === from) p.sendFrom = entry.counter + 1;
         p.wake?.();
       }
     } finally {
@@ -593,6 +623,7 @@ export function createSessions(deps: {
       p.resendTimer = undefined;
     }
     while (p.kept.length > 0 && p.kept[0].counter <= n) p.keptBytes -= p.kept.shift()!.bytes;
+    p.path.acked(n);
     p.wake?.();
     if (!p.pumping && p.kept.every((k) => k.counter < p.sendFrom)) resendLater(s, p);
     if (m.gap) {
@@ -668,6 +699,7 @@ export function createSessions(deps: {
   function hostReads(s: Live, p: Pair, m: Envelope): void {
     if (p.stage === "accepted") {
       if (m.t === "m" && shaped(m, ["t", "d"])) return deliver(s, p, m.d as JsonValue);
+      if (m.t === "try" || m.t === "sig") return directReads(s, p, m);
       return broken(s, p);
     }
     // A visitor asks once, and sends nothing after that but acknowledgements.
@@ -701,6 +733,9 @@ export function createSessions(deps: {
     for (const x of s.people) keep(s, p, JSON.stringify({ t: "joined", person: x }));
     keep(s, p, JSON.stringify({ t: "welcome" }));
     toBoth(s, { t: "joined", person: { ...person } });
+    pathChanged(s);
+    // Live on the relay now: the guest is asked to try a direct connection, unless this end stays on the relay.
+    if (deps.transport && !deps.settings.relayOnly() && keep(s, p, JSON.stringify({ t: "try" }))) p.offered = true;
   }
 
   // ---- a visitor
@@ -766,6 +801,7 @@ export function createSessions(deps: {
       return broken(s, p);
     }
     if (m.t === "m" && shaped(m, ["t", "d"]) && p.stage === "accepted") return deliver(s, p, m.d as JsonValue);
+    if ((m.t === "try" || m.t === "sig") && p.stage === "accepted") return directReads(s, p, m);
     if (m.t === "joined" && shaped(m, ["t", "person"])) {
       const person = personOf(m.person);
       if (!person) return broken(s, p);
@@ -795,6 +831,83 @@ export function createSessions(deps: {
     }
     broken(s, p);
   }
+
+  // ---- the direct path
+
+  // The star: a guest tries only with the host, the host only with a guest it accepted and asked. Neither end with
+  // relay-only on ever connects, and the service never reads the discovery address: the transport does, at connect.
+  // try and sig are sealed reliable messages of the service's own, never told to host.js or a page.
+  function directReads(s: Live, p: Pair, m: Envelope): void {
+    const transport = deps.transport;
+    if (m.t === "try") {
+      if (!shaped(m, ["t"])) return broken(s, p);
+      if (!transport || deps.settings.relayOnly() || (s.role === "host" && !p.offered) || !p.path.begin()) return;
+      if (s.role === "host") return transport.connect(s.id, p.remote, "caller");
+      transport.connect(s.id, 0, "callee");
+      if (!keep(s, p, JSON.stringify({ t: "try" }))) fallBack(s, p);
+      return;
+    }
+    if (!shaped(m, ["t", "s"])) return broken(s, p);
+    if (!transport || p.path.state === "relay") return;
+    if (!p.path.signal("in")) return fallBack(s, p);
+    transport.signal(s.id, p.remote, m.s as Signal);
+  }
+
+  // A signal the transport gives for the other end goes to it sealed, on the relay. Past the cap, or one too large for
+  // the link, ends the attempt; so does one the other end's store cannot take.
+  function signalOut(s: Live, p: Pair, sig: Signal): void {
+    if (p.path.state === "relay") return;
+    const text = JSON.stringify({ t: "sig", s: sig });
+    if (!p.path.signal("out") || Buffer.byteLength(text, "utf8") > messageLimit(s) + ENVELOPE_BYTES || !keep(s, p, text)) fallBack(s, p);
+  }
+
+  // Back on the relay: the frame being sent and every one after it go there. What went direct and was not acknowledged
+  // is sent again, and the other end is told to do the same; the counters drop anything that arrives twice.
+  function fallBack(s: Live, p: Pair): void {
+    if (s.over || p.gone || !p.path.fall()) return;
+    deps.transport?.close(s.id, p.remote);
+    p.sendFrom = p.kept[0]?.counter ?? p.next;
+    p.ackDue = true;
+    p.gap = true;
+    sendAck(s, p);
+    void pump(s, p);
+    pathChanged(s);
+  }
+
+  // A guest's path is its pair's with the host. A host's is direct once every guest it accepted is direct.
+  function pathOf(s: Live): "direct" | "relay" {
+    const pairs = s.role === "guest" ? [s.pairs.get(0)] : [...s.pairs.values()].filter((p) => p.stage === "accepted");
+    return pairs.length > 0 && pairs.every((p) => p?.path.state === "direct") ? "direct" : "relay";
+  }
+
+  function pathChanged(s: Live): void {
+    const path = pathOf(s);
+    if (s.over || s.joining || s.path === path) return;
+    s.path = path;
+    toPage(s, { t: "path", path });
+  }
+
+  // What the transport reports, for a pair of a session here that is trying or direct: anything else is ignored. Data
+  // takes the same way in as the relay's, with the host's caps and the counters. Fresh bytes never travel direct.
+  deps.transport?.on({
+    signal: (session, peer, sig) => {
+      const s = byId.get(session);
+      const p = s?.pairs.get(peer);
+      if (s && p && p.stage === "accepted") signalOut(s, p, sig);
+    },
+    data: (session, peer, kind, sealed) => {
+      const s = byId.get(session);
+      const p = s?.pairs.get(peer);
+      if (s && p && p.path.state !== "relay" && sealed.length !== FRESH_BYTES) receive(s, peer, kind, sealed);
+    },
+    state: (session, peer, state) => {
+      const s = byId.get(session);
+      const p = s?.pairs.get(peer);
+      if (!s || !p) return;
+      if (state !== "direct") return fallBack(s, p);
+      if (p.path.reached()) pathChanged(s);
+    },
+  });
 
   // ---- messages from this Lobby's own surfaces
 
@@ -884,7 +997,7 @@ export function createSessions(deps: {
       }
     },
 
-    async join(invitation, name) {
+    async join(invitation, name, opts) {
       const microapp = invitation?.microapp?.id;
       const problem = problemWith(microapp);
       if (problem !== undefined) return refuse(problem);
@@ -892,6 +1005,8 @@ export function createSessions(deps: {
       if (trimmed === "") return refuse(NO_NAME);
       const relayProblem = relayAddressProblem(invitation.relay, { allowLoopback });
       if (relayProblem !== undefined) return refuse(relayProblem);
+      // No one's address is shown before they were told (design 6.8): nothing is contacted until then.
+      if (!deps.settings.relayOnly() && opts?.sawAddressNotice !== true) return refuse(directWords());
       const attempt = { cancelled: false };
       attempts.set(microapp, attempt);
       try {
@@ -926,7 +1041,7 @@ export function createSessions(deps: {
     of(microapp) {
       const s = byMicroapp.get(microapp);
       if (!s || s.joining) return undefined;
-      return { session: s.id, role: s.role, you: s.you, state: s.state, people: copyPeople(s.people) };
+      return { session: s.id, role: s.role, you: s.you, state: s.state, people: copyPeople(s.people), path: pathOf(s) };
     },
 
     inSession(microapp) {

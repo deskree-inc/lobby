@@ -47,12 +47,13 @@ contextBridge.exposeInMainWorld("lobbySettings", {
   launcherStatus: () => ipcRenderer.invoke("settings:launcher-status"),
   installLauncher: () => ipcRenderer.invoke("settings:install-launcher"),
   removeLauncher: () => ipcRenderer.invoke("settings:remove-launcher"),
-  // Shared sessions (stage 4 Task 93). copyInvitation resolves to nothing: the main process writes the clipboard.
+  // Shared sessions (stage 4 Task 93). copyInvitation resolves to nothing: the main process writes the clipboard. join's
+  // opts is { sawAddressNotice: true } once the person saw the address notice (Task 97); the main process checks it.
   sessions: {
     settings: () => ipcRenderer.invoke("settings:sessions-settings"),
     setSettings: (patch: unknown) => ipcRenderer.invoke("settings:sessions-set-settings", patch),
     readInvitation: (text: unknown) => ipcRenderer.invoke("settings:sessions-read-invitation", text),
-    join: (text: unknown, name: unknown) => ipcRenderer.invoke("settings:sessions-join", text, name),
+    join: (text: unknown, name: unknown, opts: unknown) => ipcRenderer.invoke("settings:sessions-join", text, name, opts),
     list: () => ipcRenderer.invoke("settings:sessions-list"),
     copyInvitation: (microapp: unknown) => ipcRenderer.invoke("settings:sessions-copy-invitation", microapp),
     remove: (microapp: unknown, participant: unknown) => ipcRenderer.invoke("settings:sessions-remove", microapp, participant),
