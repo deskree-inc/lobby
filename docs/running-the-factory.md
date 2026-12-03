@@ -24,9 +24,9 @@ It copies the `/factory` skill, the eight agents and the installer into `~/.clau
 
 1. **The global part, in `~/.claude`:** the `/factory` skill (`skills/factory/SKILL.md`), the eight agents (`agents/`: intake, spec-writer, builder, approver, reviewer-code, reviewer-security, reviewer-ui, reviewer-ux) and the installer (`factory/init.sh` with its `template/` and `README.md`). They are not Lobby-specific.
 2. **The per-repo part, in `lobby/factory/`:** `bin/`, `config.json`, `checks.sh`, `project.md`, `dashboard.html`. Do **not** rebuild it with `~/.claude/factory/init.sh`: that writes generic `checks.sh` and `project.md`, and Lobby's are customised (the relay's cargo step, the always-escalate files, the approved relay crates, the main-branch rule). Past job records (`jobs/`, 8 MB) are optional: the factory works without them, and a job you resume needs its own folder.
-3. **Check it:** `factory/bin/job queue` runs and `bash factory/checks.sh` passes on a clean `main` (it needs Rust 1.92.0, pnpm and Node; the relay's tests run inside it).
+3. **Check it:** `factory/bin/job queue` runs and `bash factory/checks.sh` passes on a clean `main` (it needs Rust 1.92.0, pnpm and Node; the relay's tests run inside it). Get the toolchain with `rustup toolchain install 1.92.0 --profile minimal -c rustfmt -c clippy`, and run `pnpm install --frozen-lockfile` once in a fresh clone.
 4. `gh auth status` must show an account that can push to the repo, comment on PRs and merge them. The factory finds issues by the `factory` label.
-5. Start the session **in the repo root** (not a parent folder), or the builder's hook and the cost lookup fail.
+5. Start the session **in the repo root**, or the builder's hook and the cost lookup fail. A session started in another folder files its subagents' transcripts there, and `job` only searches the repo and its parents, so a session started in a sibling folder (a second clone next to another checkout) shows $0 in every job's `cost` column. Moving the session into the repo afterwards does not fix it. The jobs still run.
 6. If you cannot get the kit or the previous machine's copy, ask the product owner before rebuilding `factory/project.md` and `checks.sh` from the repo's records. Do not improvise them.
 
 ## Read first, in this order
@@ -39,7 +39,10 @@ It copies the `/factory` skill, the eight agents and the installer into `~/.clau
 
 ## Standing orders from the product owner (follow them exactly)
 
-- **"Keep going, merge when it's ready", and keep 4 jobs running** whenever 4 tasks are ready.
+- **"Keep going, merge when it's ready", and keep 4 jobs running** whenever 4 tasks are ready, inside the weekly budget below.
+- **Weekly usage: stay under 80%** (set on 2026-12-03). The factory runs on the orchestrator's Claude subscription, not paid API, so there is no dollar cap; the `cost` column is an API-equivalent figure for comparison only. The limit is the plan's "Weekly · all models" usage (the desktop app's usage card, or `get_usage` in a session).
+  - Check it before every `job create`. At 70% or more, start nothing new; let running jobs finish.
+  - At 80%, stop before any job's next round, and tell the product owner what is running and when the week resets.
 - **You decide merge calls yourself.** When a job escalates only because it needs a merge decision (for example it edits the threat model), decide and merge it. Product or plan choices, anything the person must do by hand, and anything touching their machine or real settings still go to the product owner.
 - **Stay away from Lobby's own pages.** A colleague is doing the layout and frontend pages. Every task whose "Page" column says Yes waits for the stage 3 mockup (Task 70, #111). You can check their state through the colleague's Oby in Obysphere (ask the product owner for the name to use). A microapp's own page (the template, test fixtures) is not one of Lobby's pages.
 - **Never edit the person's real harness settings** (`~/.claude/settings.json`, `~/.cursor/hooks.json`, `~/.codex/hooks.json`, or the file that holds a harness's MCP servers) without the product owner's go-ahead in chat, a backup, a restore, and an empty `diff` against the backup. Tests use `LOBBY_CLAUDE_SETTINGS`, `LOBBY_USER_DATA` and a temp `CLAUDE_CONFIG_DIR`/`HOME`. A live test never runs against the person's own Claude Code configuration or login.
@@ -86,6 +89,8 @@ New plan tasks get their issue from `node scripts/tracking/track.mjs sync --writ
 ### Dashboard
 
 `python3 -m http.server 4870 --bind 127.0.0.1 --directory factory`, then open http://127.0.0.1:4870/dashboard.html.
+
+The dashboard reads `factory/jobs/` on the orchestrator's machine, so only that machine sees it. Everyone else follows through GitHub (the `factory` labels, the job PRs and their reviews) and the status reports below.
 
 ## Known quirks
 
@@ -164,4 +169,6 @@ Things to know:
 
 ## How to report
 
-The product owner often follows over Remote Control. After each step, report in plain words what merged, what is running and what waits on them. End with any question and its choices.
+The product owner often follows over Remote Control. After each step, report in plain words what merged, what is running, what waits on them and the week's usage against the 80% limit. End with any question and its choices.
+
+When the orchestrator runs on a different machine from the product owner's, send the same report to the product owner's Oby on Obysphere (`obysphere ask <handle> "<report>"`; ask for the handle) or to the team's chat. Ask there too before starting a job the standing orders don't cover.
