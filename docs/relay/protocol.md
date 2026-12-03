@@ -9,6 +9,8 @@ Each participant holds one WebSocket connection to the relay address the person 
 - A **control message** is one JSON text frame.
 - A **data message** is one binary frame.
 
+A connection that has not finished the WebSocket upgrade within 10 seconds is dropped.
+
 ### Control text
 
 A control message is written in one canonical form, so the same message is always the same text:
@@ -32,18 +34,36 @@ Nothing but `ping` may be sent on a connection before `open`, `join` or `resume`
 
 The relay reads the first five bytes and never looks past them. The sealed bytes are sealed by one Lobby for one other (Task 80), and the relay cannot read them.
 
-`reliable` and `fast` mean nothing to the relay: it forwards or drops both the same way. The kind matters only to the two Lobbys (Tasks 80 and 88).
+`reliable` and `fast` mean nothing to the relay's routing: it forwards both the same way, and drops both the same way when the receiver is away or not in the session. The one difference is a receiver whose queue is full (see [A receiver that does not read](#a-receiver-that-does-not-read)). Otherwise the kind matters only to the two Lobbys (Tasks 80 and 88).
+
+### A receiver that does not read
+
+The relay keeps a bounded queue of frames waiting for each connection, and a full queue never closes the host.
+
+- **Toward the host,** each guest has its own allowance: at most 64 of its frames and 1 MB (1,048,576 bytes, counting each whole frame, header included) waiting at once. A guest's frame over its own allowance is dropped if it is `fast`, and closes that guest if it is `reliable`, so no guest is ever closed for what another guest sent.
+- **A guest's place stays taken until the host has been sent its `left`.** When a guest leaves for good (its `leave`, the host's `drop`, a close by the relay, or the end of its 30 seconds away) while the host is connected, its place is gone at once for every other purpose: it has no connection, cannot be resumed, and its token matches nothing. But it stays taken until both of these hold: its `left` no longer waits in the host's queue (the host's connection has taken it off to write it, or it could not be queued), and none of that guest's data waits there either. `left` waits behind all of that guest's data, so normally both hold together; if `left` could not be queued, the place goes when the host's connection takes that guest's last frame. If the host's queue is thrown away first (its connection is lost, closed, or replaced by a resume), every such place goes with it. If the host is away when the guest leaves, the place goes at once.
+- **Toward a guest,** its queue holds at most 256 frames or 4 MB (4,194,304 bytes), of which data may fill 224 frames or 4,190,208 bytes, so control messages keep room. Past that, a `fast` frame for that guest is dropped, and a `reliable` frame or a control message for it closes that guest.
+- Control messages for the host are dropped once 256 of them wait unread, and the host is kept. Only these can wait there:
+  - `arrived` and `left`, one each per guest that joins and leaves;
+  - at most one `pong`;
+  - `opened` or `resumed`, the first frame on the host's connection.
+
+  `refused` is always the last frame and closes the connection anyway. So only joins and leaves can fill the 256. Until the relay's participants-per-session count is enforced (Task 83), enough of them against a host that does not read can do it, and a dropped `arrived` or `left` then leaves the host's list of participants wrong. A place whose `left` was dropped is still held until its data has been written. Once that count holds, with a held place counting as taken, at most two such frames per place can wait, with one `pong` and the first frame, so the 256 cannot fill.
+- WebSocket Ping frames are answered by the WebSocket layer, within a write buffer of at most 128 KiB plus one largest message plus 4 KiB per connection. Past that, one answer waits and the rest are not sent. These frames count toward a connection's rate once Task 83 enforces it.
+- A guest closed for a full queue gets no frame, and its place is gone at once, so the host gets `left`. A guest that is away keeps its place for its 30 seconds, whatever other guests send.
 
 ## Messages a client sends
 
 - `{"t":"open","v":1,"session":…,"token":…,"accessKey":…}`: the host opens a session. `session` is the session id, 32 lower-case hex characters chosen by the host's Lobby. `token` is 32 lower-case hex characters the client chose for resume. `accessKey` is a non-empty string, sent only when the relay asks for one, and only on `open`. Answered with `opened`.
 - `{"t":"join","v":1,"session":…,"token":…}`: a guest joins the session it was invited to, with a token of its own choosing. Answered with `joined`.
 - `{"t":"resume","v":1,"session":…,"token":…}`: a client whose connection was lost takes its place back with the token it chose in its `open` or `join`. Answered with `resumed`.
-- `{"t":"drop","participant":…}`: the host removes a guest. The host only.
+- `{"t":"drop","participant":…}`: the host removes a guest. The host only. `participant` is an integer from 0 to 4294967295.
 - `{"t":"leave"}`: the sender leaves the session for good.
-- `{"t":"ping"}`: keeps the connection from being silent. Answered with `pong`.
+- `{"t":"ping"}`: keeps the connection from being silent. Answered with `pong`. At most one `pong` waits for a connection at a time: a `ping` that arrives while one is still waiting gets no second one.
 
 `v` is the wire version. A relay that speaks version 1 refuses any other with `version`.
+
+The resume `token` is a secret. It is 128 bits from a cryptographic random source, chosen by the client, one per place, never put in an invitation and never logged. The relay keeps it only to match a `resume`, and compares it in constant time.
 
 ## Messages the relay sends
 
@@ -51,9 +71,9 @@ The relay reads the first five bytes and never looks past them. The sealed bytes
 - `{"t":"joined","you":…,"limits":{…}}`: to a guest, after `join`, with the guest's number.
 - `{"t":"resumed","you":…,"limits":{…}}`: after `resume`, with the number the participant already had.
 - `{"t":"arrived","participant":…}`: to the host, when a new guest is placed by `join`. Not sent on a resume.
-- `{"t":"left","participant":…}`: to the host, whenever a guest's place is gone: after its `leave`, after the host's `drop`, after 30 seconds away without a resume, after a refusal closed its connection, or after it was closed for silence.
+- `{"t":"left","participant":…}`: to the host, whenever a guest's place is gone: after its `leave`, after the host's `drop`, after 30 seconds away without a resume, after a refusal closed its connection, after the relay closed its connection for anything not in this specification or for a full queue, or after it was closed for silence.
 - `{"t":"ended","reason":…}`: to a guest, followed at once by the relay closing that connection. `reason` is one of:
-  - `host-left`: the session ended because the host sent `leave`, the host's place is gone, or the host's connection was closed by a refusal or for silence;
+  - `host-left`: the session ended because the host sent `leave`, the host's place is gone, or the host's connection was closed by a refusal, for anything not in this specification, or for silence;
   - `dropped`: the host dropped this guest;
   - `idle`: this connection was silent for the idle time. The relay sends it to the silent connection itself, host or guest, before closing it. When the silent connection is the host's, every guest gets `ended` `host-left`.
 - `{"t":"refused","code":…}`: the relay refuses what the connection sent. See [Refusals](#refusals).
@@ -63,7 +83,7 @@ The relay reads the first five bytes and never looks past them. The sealed bytes
 
 ## Participants
 
-The host is participant 0. Each guest that joins gets the next unused number: 1, 2, and so on. Numbers are not reused within a session, so a guest that joins after guest 1 left is still 2. A participant that resumes keeps its number.
+The host is participant 0. Each guest that joins gets the next unused number: 1, 2, and so on. Numbers are not reused within a session, so a guest that joins after guest 1 left is still 2. Guest numbers run up to 4294967295, and a session that has handed out the last one refuses the next `join` with `session-full`. A participant that resumes keeps its number.
 
 ## Data routing
 
@@ -78,11 +98,11 @@ The relay never keeps a frame. A frame whose receiver is away (its connection lo
 
 ## Resume
 
-A connection that is lost without `leave` keeps its place for 30 seconds. Frames sent to it meanwhile are dropped.
+Only a connection that ends by itself without `leave` keeps its place for 30 seconds: a WebSocket close from the client, the end of the stream, or a read error. A connection the relay closes itself, after a refusal, for anything not in this specification or for a full queue, loses its place at once. Frames sent to a place that is away are dropped.
 
-`resume` with that session and the token the participant chose in its `open` or `join` puts the new connection in the old place, keeps its number, and gets `resumed` with the limits. If the old connection still looks open to the relay, the relay closes it and the new one takes the place.
+`resume` with that session and the token the participant chose in its `open` or `join` puts the new connection in the old place, keeps its number, and gets `resumed` with the limits. If the old connection still looks open to the relay, the relay closes it with no frame and the new one takes the place. The host is sent nothing on a resume.
 
-A wrong token, an unknown session, or a place that is already gone gets `no-session`. A wrong token is treated like an unknown session, so a resume never reveals whether a session exists.
+A `resume` that is not well formed is closed without a word (see [Closed without a refusal](#closed-without-a-refusal)). A well-formed one with a wrong token, for an unknown session, or for a place that is already gone gets `no-session`. A wrong token is treated like an unknown session, so a resume never reveals whether a session exists.
 
 When the 30 seconds pass without a resume, the place is gone: for a guest the host gets `left`, and for the host the session ends and every guest gets `ended` `host-left`.
 
@@ -92,7 +112,7 @@ The client chooses its own resume token, so the relay needs no source of random 
 
 - `leave` from a guest: the relay closes that connection, its place is gone, and the host gets `left`.
 - `leave` from the host: the relay ends the session at once, sends every guest `ended` `host-left`, and closes all of the session's connections. The relay sends nothing back to the host.
-- `drop` from the host for a current guest: that guest gets `ended` `dropped` and is closed, and its place is gone, so it cannot resume. The host gets `left`. A `drop` that names no current guest is ignored.
+- `drop` from the host for a current guest: that guest gets `ended` `dropped` and is closed, and its place is gone, so it cannot resume. The host gets `left`. A `drop` that names no current guest is ignored: one naming `0`, a number never handed out, or a place already gone.
 - `drop` from a guest is refused with `not-host`.
 
 ## Refusals
@@ -100,12 +120,12 @@ The client chooses its own resume token, so the relay needs no source of random 
 | Code | Sent when |
 |---|---|
 | `no-session` | `join` or `resume` names a session the relay does not hold, or `resume` comes with a token that matches no place still kept. |
-| `session-full` | `join` when the session already holds the relay's participants-per-session count, the host included. |
+| `session-full` | `join` when the session already holds the relay's participants-per-session count, the host included, counting a place held until the host has been sent its `left`; or when the session has handed out every participant number, up to 4294967295. |
 | `address-limit` | `open` when the sender's address already holds its sessions-per-address count of sessions, or the first message on a connection beyond the address's connections-per-address count. |
 | `access-key` | `open` when the relay has an access key and the message's `accessKey` is missing or wrong. Both get the same refusal. `join` and `resume` never need one. |
 | `too-large` | any frame, text or binary, whose whole length, header included, is over `maxMessageBytes`. |
 | `too-fast` | a connection sends more than `bytesPerSecond` bytes within one second, counting every frame it sends. |
-| `version` | `open`, `join` or `resume` with `v` other than `1`. |
+| `version` | `open`, `join` or `resume` with `v` other than the integer `1`. It is checked first, whatever else the message holds or lacks: `"1"` and `1.0` are not `1`. A message with no `v` is not well formed, and is closed without a refusal. |
 | `not-host` | `drop` from a guest. |
 
 After a refusal, `refused` is always the last frame on that connection, and the relay closes the connection right after it. If the connection held a place, the place is gone at once, with no 30-second wait: for a guest the host gets `left`, and for the host every guest gets `ended` `host-left`.
@@ -114,12 +134,20 @@ After a refusal, `refused` is always the last frame on that connection, and the 
 
 The relay closes the connection without a word when it receives something that is not in this specification:
 
-- text that is not a valid client message;
-- `open` or `join` with a malformed `session` or `token`;
+- text that is not a valid client message, after the `v` check;
+- `open`, `join` or `resume` with a malformed `session` or `token`, after the `v` check;
+- a `resume` that is not well formed;
+- a `drop` whose `participant` is not an integer from 0 to 4294967295;
 - `open` naming a session the relay already holds;
+- `join` with a token already held in that session, by a place that is connected or away;
 - a second `open`, `join` or `resume` on a connection that already holds a place;
 - a data frame, `drop` or `leave` before the connection holds a place;
-- a binary frame shorter than 5 bytes or with an unknown kind byte.
+- a binary frame shorter than 5 bytes or with an unknown kind byte;
+- a text frame longer than 4,096 bytes, which the relay does not parse.
+
+A valid client message is a JSON object with exactly the keys this document lists for its `t`, each once, with the right types: strings, `session` and `token` of 32 lower-case hex characters, and integers. Key order and whitespace are not checked. A duplicate key, an unknown key, `null`, a number that is not an integer, or a wrong type makes it not valid.
+
+Such a close frees the connection's place at once, as after a refusal: for a guest the host gets `left`, and for the host every guest gets `ended` `host-left`.
 
 Lobby, for its part, closes the connection on any frame from the relay that is not in this specification (Task 86).
 
