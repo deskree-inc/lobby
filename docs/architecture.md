@@ -1,7 +1,7 @@
 # Lobby: software architecture
 
 - **Date:** 2026-11-26, brought into step with the widget board design on 2026-12-01
-- **State of the code:** stage 2 is being built; the empty Electron shell (plan Task 7) is in `apps/lobby`. The relay's sessions in memory (the stage 4 plan, Task 82) are in `relay/`. This document describes what the design and the two plans say will be built. On 2026-12-01 the home screen became a board of widgets ([the widget board design](superpowers/specs/2026-12-01-widget-board-design.md), [its plan](superpowers/plans/2026-12-01-widget-board.md), records 0019 to 0021).
+- **State of the code:** stage 2 is being built; the empty Electron shell (plan Task 7) is in `apps/lobby`. The relay's sessions in memory (the stage 4 plan, Task 82) and its limits and access key (Task 83) are in `relay/`; its container and TLS follow in Tasks 84 and 109. This document describes what the design and the two plans say will be built. On 2026-12-01 the home screen became a board of widgets ([the widget board design](superpowers/specs/2026-12-01-widget-board-design.md), [its plan](superpowers/plans/2026-12-01-widget-board.md), records 0019 to 0021).
 
 This is a map. It shows the parts, where they run, how they talk and who owns what. It decides nothing: every choice here comes from the [design](superpowers/specs/2026-11-25-lobby-design.md), the [plan for stages 1 and 2](superpowers/plans/2026-11-25-lobby-stage-1-2.md) or a [decision record](adr/README.md), cited by number, and those say why. Where something is not settled, this document says so and names what settles it.
 
@@ -182,7 +182,7 @@ All **Planned** in the [stage 3 plan](superpowers/plans/2026-12-02-stage-3-micro
 
 ### Stage 4: shared sessions
 
-The [stage 4 plan](superpowers/plans/2026-12-02-stage-4-shared-sessions.md) builds this stage. The relay's sessions in memory are built in `relay/` (Task 82); its limits, its container and its TLS follow in Tasks 83, 84 and 109.
+The [stage 4 plan](superpowers/plans/2026-12-02-stage-4-shared-sessions.md) builds this stage. The relay's sessions in memory (Task 82) and its limits and access key (Task 83) are built in `relay/`; its container and its TLS follow in Tasks 84 and 109.
 
 | Part | What it does | Decided in |
 |---|---|---|

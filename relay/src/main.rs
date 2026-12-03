@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
-//! `lobby-relay`: listens on `LOBBY_RELAY_LISTEN` (default `127.0.0.1:8787`) for plain WebSocket.
+//! `lobby-relay`: listens on `LOBBY_RELAY_LISTEN` (default `127.0.0.1:8787`) for plain WebSocket,
+//! with the limits of the other `LOBBY_RELAY_*` variables.
 
 use std::net::SocketAddr;
 use std::process::ExitCode;
@@ -20,6 +21,13 @@ async fn main() -> ExitCode {
         eprintln!("lobby-relay: LOBBY_RELAY_LISTEN is not an address and port: {listen:?}");
         return ExitCode::FAILURE;
     };
+    let limits = match Limits::from_vars(|name| std::env::var_os(name)) {
+        Ok(limits) => limits,
+        Err(e) => {
+            eprintln!("lobby-relay: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let listener = match TcpListener::bind(address).await {
         Ok(listener) => listener,
         Err(e) => {
@@ -35,7 +43,7 @@ async fn main() -> ExitCode {
         }
     };
     eprintln!("lobby-relay listening on {bound}");
-    match serve(listener, Limits::default()).await {
+    match serve(listener, limits).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,
     }
