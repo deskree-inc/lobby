@@ -84,3 +84,17 @@ export const SETTINGS_LAUNCHER_STATUS = "settings:launcher-status" as const;
 export const SETTINGS_INSTALL_LAUNCHER = "settings:install-launcher" as const;
 export const SETTINGS_REMOVE_LAUNCHER = "settings:remove-launcher" as const;
 export const SETTINGS_MICROAPPS_CHANGED = "settings:microapps-changed" as const;   // main to the settings view: a push, never registered
+// Shared sessions in Lobby's own pages (stage 4 Task 93): the settings view's, registered for the settings caller only,
+// and the board's, registered for the board caller only.
+export const SETTINGS_SESSIONS_SETTINGS = "settings:sessions-settings" as const;
+export const SETTINGS_SESSIONS_SET_SETTINGS = "settings:sessions-set-settings" as const;
+export const SETTINGS_SESSIONS_READ_INVITATION = "settings:sessions-read-invitation" as const;
+export const SETTINGS_SESSIONS_JOIN = "settings:sessions-join" as const;
+export const SETTINGS_SESSIONS_LIST = "settings:sessions-list" as const;
+export const SETTINGS_SESSIONS_COPY_INVITATION = "settings:sessions-copy-invitation" as const;
+export const SETTINGS_SESSIONS_REMOVE = "settings:sessions-remove" as const;
+export const SETTINGS_SESSIONS_LEAVE = "settings:sessions-leave" as const;
+export const BOARD_SESSION = "board:session" as const;
+export const BOARD_SESSION_COPY_INVITATION = "board:session-copy-invitation" as const;
+export const BOARD_SESSION_REMOVE = "board:session-remove" as const;
+export const BOARD_SESSION_LEAVE = "board:session-leave" as const;

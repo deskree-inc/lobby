@@ -22,6 +22,39 @@ interface HarnessStatus {
     lastHookEventAt?: number;
     reason?: string;
 }
+interface SharedSessionSettings {
+    relay: string | undefined;
+    accessKeySet: boolean;
+    relayOnly: boolean;
+    discovery: string | undefined;
+    name: string;
+}
+type InvitationRead = {
+    ok: true;
+    microapp: {
+        id: string;
+        /** Other people's words: the name the host's copy gives, to show as plain text only. */
+        name: string;
+    };
+    relayHost: string;
+    have: boolean;
+} | {
+    ok: false;
+    reason: string;
+};
+interface SharedPerson {
+    participant: number;
+    /** Other people's words: text they typed, to show as plain text only. */
+    name: string;
+}
+interface SharedSession {
+    role: "host" | "guest";
+    state: "live" | "reconnecting";
+    people: SharedPerson[];
+}
+interface SharedSessionEntry extends SharedSession {
+    microapp: string;
+}
 
 type JsonValue = null | boolean | number | string | JsonValue[] | {
     [k: string]: JsonValue;
