@@ -498,7 +498,7 @@ describe("boundedSocket and the names it looks up", () => {
     expect(connects).toEqual([]);
   });
 
-  it("a failed lookup is refused and never throws", async () => {
+  it("a failed lookup is a plain close and never throws", async () => {
     const lookups: (() => Promise<string[]>)[] = [
       async () => {
         throw new Error("no such name");
@@ -519,7 +519,8 @@ describe("boundedSocket and the names it looks up", () => {
       }).not.toThrow();
       expect(seen!.closes).toEqual([]);
       await until(() => seen!.closes[0]);
-      expect(seen!.closes).toEqual([["not-accepted"]]);
+      await pause(20);
+      expect(seen!.closes).toEqual([[]]);
       expect(connects).toEqual([]);
     }
   });

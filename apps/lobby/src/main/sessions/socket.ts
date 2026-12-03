@@ -254,7 +254,8 @@ export function boundedSocketWith(url: string, opts: { maxText: number; maxBinar
     };
     if (isIP(host) !== 0) connectTo(host, undefined);
     else {
-      // Looked up once; every address must be global unicast, and the connection goes to one that was checked.
+      // Looked up once; every address must be global unicast, and the connection goes to one that was checked. A lookup
+      // that fails or gives nothing is a plain close, like any relay that cannot be reached, so the link retries.
       let lookedUp: Promise<string[]>;
       try {
         lookedUp = network.lookup(host);
@@ -263,12 +264,11 @@ export function boundedSocketWith(url: string, opts: { maxText: number; maxBinar
       }
       lookedUp.then(
         (addresses) => {
-          if (!Array.isArray(addresses) || addresses.length === 0 || !addresses.every((a) => typeof a === "string" && isGlobalUnicast(a))) {
-            return later("not-accepted");
-          }
+          if (!Array.isArray(addresses) || addresses.length === 0) return later();
+          if (!addresses.every((a) => typeof a === "string" && isGlobalUnicast(a))) return later("not-accepted");
           connectTo(addresses[0], host);
         },
-        () => later("not-accepted"),
+        () => later(),
       );
     }
   } else {
