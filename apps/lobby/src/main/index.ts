@@ -51,6 +51,7 @@ import { createTaskService } from "./tasks/service";
 import { testHost } from "./test-host";
 import { testInstall } from "./test-install";
 import { testNetwork } from "./test-network";
+import { testQuiet } from "./test-quiet";
 import { testSessions } from "./test-sessions";
 import { testTools } from "./test-tools";
 import { testTransport } from "./test-transport";
@@ -129,6 +130,8 @@ const testAnswer = checking ? undefined : testCommandAnswer(app.isPackaged, proc
 // The end-to-end tests' stand-in for the first-open dialog, and their relay on loopback, never a packaged app's.
 const testSession = checking ? undefined : testSessionSettings(app.isPackaged, process.env);
 const allowLoopback = testSession?.allowLoopback === true;
+// The end-to-end tests' quiet mode, in check mode too, never a packaged app's: no window of Lobby's takes focus.
+const quiet = testQuiet(app.isPackaged, process.env);
 
 // Claude Code's own settings file, read to report the hook state. Tests always name a temp one.
 function claudeSettingsPath(): string {
@@ -310,7 +313,8 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   // The footprint script times the start up to this line; it is the only standard output.
   mainWindow.on("ready-to-show", () => {
     process.stdout.write("first-paint\n");
-    mainWindow.show();
+    if (quiet) mainWindow.showInactive();
+    else mainWindow.show();
   });
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -365,7 +369,7 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
     if (current === state) current = undefined;
   });
 
-  const pages = createSurfaces({ window: mainWindow, registry, headerHeight: bar.barHeight, run: (n, i) => commands.run(n, i) });
+  const pages = createSurfaces({ window: mainWindow, registry, headerHeight: bar.barHeight, run: (n, i) => commands.run(n, i), quiet });
   host = pages;
   // Electron grants every web permission by default; these handlers refuse them all but `media` to a full page's
   // main frame, and are set before any page loads.
@@ -709,7 +713,11 @@ const startCheckMode = () => runCheckMode({
   designDir: designDir(), waitMs: CHECK_WAIT_MS, quietMs: CHECK_QUIET_MS, maxNames: CHECK_MAX_NAMES,
 });
 
-app.whenReady().then(checking ? startCheckMode : start).catch((error: unknown) => {
+app.whenReady().then(() => {
+  // An accessory app never becomes the active app on its own, so no window opened below takes the front.
+  if (quiet) app.setActivationPolicy("accessory");
+  return checking ? startCheckMode() : start();
+}).catch((error: unknown) => {
   process.stderr.write(`lobby: could not start: ${(error as Error).message}\n`);
   app.quit();
 });
