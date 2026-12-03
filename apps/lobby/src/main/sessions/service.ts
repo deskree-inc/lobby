@@ -25,7 +25,10 @@ export type SessionEvent =
   | { t: "people"; people: Person[] } | { t: "joined"; person: Person } | { t: "left"; participant: Participant }
   | { t: "message"; from: Participant; data: JsonValue }
   | { t: "state"; state: "live" | "reconnecting" } | { t: "ended"; reason: string };
-export interface HostRunner { start(microapp: string, session: SessionId): Promise<{ ok: true } | { ok: false; reason: string }>; stop(session: SessionId): void }
+export interface HostRunner {
+  start(microapp: string, session: SessionId): Promise<{ ok: true } | { ok: false; reason: string }>; stop(session: SessionId): void;
+  onGone?(cb: (session: SessionId, reason: string) => void): () => void;   // host.js went by itself: the session ends with these words
+}
 export interface Sessions {
   open(microapp: string): Promise<{ ok: true; session: SessionId } | { ok: false; reason: string }>;
   join(invitation: Invitation, name: string): Promise<{ ok: true; session: SessionId } | { ok: false; reason: string }>;
@@ -335,6 +338,14 @@ export function createSessions(deps: {
     s.link.leave();
     end(s, reason, quiet);
   }
+
+  // A host.js that went by itself (it crashed, or its microapp was removed) is not stopped again; its session ends.
+  deps.host.onGone?.((session, reason) => {
+    const s = byId.get(session);
+    if (!s || s.role !== "host" || !s.hostRunning) return;
+    s.hostRunning = false;
+    close(s, reason);
+  });
 
   function changed(s: Live, state: "live" | "reconnecting"): void {
     if (s.over || s.state === state) return;

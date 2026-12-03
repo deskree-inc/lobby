@@ -236,12 +236,17 @@ function lobby(relay: FakeRelay, opts: { name?: string; digest?: string; microap
   const grants = { has: (id: string, p: string) => granted.has(id) && p === "shared-sessions" } as unknown as Grants;
   const values: { relay?: string; name?: string; accessKey?: string } = { relay: RELAY, name: opts.name ?? "Host" };
   const hostEvents: SessionEvent[] = [];
+  const gone = new Set<(session: string, reason: string) => void>();
   const host = {
     start: vi.fn(async (_microapp: string, session: string): Promise<{ ok: true } | { ok: false; reason: string }> => {
       sessions.onHost(session, (e) => hostEvents.push(e));
       return { ok: true };
     }),
     stop: vi.fn(),
+    onGone: (cb: (session: string, reason: string) => void) => {
+      gone.add(cb);
+      return () => gone.delete(cb);
+    },
   };
   const sessions = createSessions({
     registry, grants, settings: fakeSettings(values), host, openOnRelay: relay.openOnRelay, digestOf: async () => opts.digest ?? DIGEST,
@@ -253,7 +258,11 @@ function lobby(relay: FakeRelay, opts: { name?: string; digest?: string; microap
     pages.set(m.id, events);
     sessions.onPage(m.id, (e) => events.push(e));
   }
-  return { sessions, host, hostEvents, page: pages.get(apps[0].id)!, pages, granted, removing, values };
+  // The runner reporting that host.js went by itself.
+  const hostGone = (session: string, reason: string) => {
+    for (const cb of [...gone]) cb(session, reason);
+  };
+  return { sessions, host, hostEvents, hostGone, page: pages.get(apps[0].id)!, pages, granted, removing, values };
 }
 type Lobby = ReturnType<typeof lobby>;
 
@@ -966,6 +975,30 @@ describe("the session service", { timeout: 60_000 }, () => {
     expect(vi.getTimerCount()).toBe(0);
     // The microapp can open a new session afterwards.
     expect((await a.sessions.open("probe")).ok).toBe(true);
+  });
+
+  it("host.js going away ends the session with the runner's words", async () => {
+    const { relay, a, b, session, hostLink } = await pairUp();
+    const CRASHED = "This microapp's host.js stopped unexpectedly, so the session ended.";
+    a.hostGone(session, CRASHED);
+    expect(hostLink.leaves).toBe(1);
+    // It went by itself, so it is not stopped again.
+    expect(a.host.stop).not.toHaveBeenCalled();
+    expect(ofType(a.page, "ended")).toEqual([{ t: "ended", reason: CRASHED }]);
+    expect(ofType(a.hostEvents, "ended")).toEqual([{ t: "ended", reason: CRASHED }]);
+    expect(a.sessions.of("probe")).toBeUndefined();
+    await settle(relay);
+    expect(ofType(b.page, "ended")).toEqual([{ t: "ended", reason: "The host ended the session." }]);
+
+    // A report for a session that is over, an unknown one, or one this Lobby only joined does nothing.
+    a.hostGone(session, CRASHED);
+    a.hostGone("0".repeat(32), CRASHED);
+    b.hostGone(session, CRASHED);
+    expect(ofType(a.page, "ended")).toHaveLength(1);
+    expect(ofType(b.page, "ended")).toHaveLength(1);
+    expect(hostLink.leaves).toBe(1);
+    await settle(relay);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("a host leaving ends it for the guests", async () => {

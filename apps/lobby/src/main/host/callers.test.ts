@@ -15,11 +15,12 @@ const { callerCheck, handleFor, handleFrameFor } = await import("./callers");
 // Stand-in frames, told apart by object identity only.
 const boardFrame = { name: "board" } as unknown as WebFrameMain;
 const widgetFrame = { name: "widget" } as unknown as WebFrameMain;
+const hostPageFrame = { name: "host page" } as unknown as WebFrameMain;
 const strayFrame = { name: "stray" } as unknown as WebFrameMain;
 
 const check = callerCheck({
   isBoard: (f) => f === boardFrame,
-  microappOf: (f) => (f === widgetFrame ? "sessions-probe" : undefined),
+  microappOf: (f) => (f === widgetFrame ? "sessions-probe" : f === hostPageFrame ? "session-probe" : undefined),
   isSettings: () => false,
   isTasks: () => false,
 });
@@ -57,6 +58,16 @@ describe("callers", () => {
     await expect(call("test:microapp", null)).rejects.toThrow();
     expect(board).not.toHaveBeenCalled();
     expect(microapp).not.toHaveBeenCalled();
+  });
+
+  it("a host page's frame is its microapp's caller, like any frame of the microapp", async () => {
+    expect(check.of(hostPageFrame)).toEqual({ kind: "microapp", id: "session-probe" });
+    handleFor("microapp", "test:microapp", check, (caller) => caller.id);
+    await expect(call("test:microapp", hostPageFrame)).resolves.toBe("session-probe");
+    const board = vi.fn(() => "ran");
+    handleFor("board", "test:board", check, board);
+    await expect(call("test:board", hostPageFrame)).rejects.toThrow("This call is not allowed from this page.");
+    expect(board).not.toHaveBeenCalled();
   });
 
   it("a microapp caller is handed the id the check gave, never one from the arguments", async () => {

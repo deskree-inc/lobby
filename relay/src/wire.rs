@@ -32,10 +32,23 @@ impl Token {
 
 /// A valid message from a client.
 pub(crate) enum ClientMessage {
-    Open { session: SessionId, token: Token },
-    Join { session: SessionId, token: Token },
-    Resume { session: SessionId, token: Token },
-    Drop { participant: u32 },
+    /// `access_key` is the `accessKey` it carried, possibly empty.
+    Open {
+        session: SessionId,
+        token: Token,
+        access_key: Option<String>,
+    },
+    Join {
+        session: SessionId,
+        token: Token,
+    },
+    Resume {
+        session: SessionId,
+        token: Token,
+    },
+    Drop {
+        participant: u32,
+    },
     Leave,
     Ping,
 }
@@ -216,14 +229,17 @@ fn parse_checked(t: &str, m: &Fields) -> Option<ClientMessage> {
     };
     match t {
         "open" => {
-            // Accepted and ignored until the relay has an access key (Task 83).
-            if let Some(key) = &m.access_key
-                && !matches!(key, Scalar::Str(k) if !k.is_empty())
-            {
-                return None;
-            }
+            let access_key = match &m.access_key {
+                None => None,
+                Some(Scalar::Str(key)) => Some(key.clone()),
+                Some(_) => return None,
+            };
             let (session, token) = place(&["accessKey"])?;
-            Some(ClientMessage::Open { session, token })
+            Some(ClientMessage::Open {
+                session,
+                token,
+                access_key,
+            })
         }
         "join" => {
             let (session, token) = place(&[])?;
@@ -476,15 +492,41 @@ mod tests {
         );
         assert_eq!(
             kind(&format!(
-                r#"{{"t":"open","v":1,"session":"{S}","token":"{K}","accessKey":""}}"#
+                r#"{{"t":"open","v":1,"session":"{S}","token":"{K}","accessKey":null}}"#
             )),
             "invalid"
         );
         assert_eq!(
             kind(&format!(
-                r#"{{"t":"open","v":1,"session":"{S}","token":"{K}","accessKey":null}}"#
+                r#"{{"t":"open","v":1,"session":"{S}","token":"{K}","accessKey":1}}"#
             )),
             "invalid"
+        );
+    }
+
+    #[test]
+    fn open_carries_its_access_key_and_an_empty_one_is_valid() {
+        let key = |text: String| match parse(&text) {
+            Parsed::Message(ClientMessage::Open { access_key, .. }) => access_key,
+            _ => panic!("{text} is not an open"),
+        };
+        assert_eq!(
+            key(format!(
+                r#"{{"t":"open","v":1,"session":"{S}","token":"{K}","accessKey":"k"}}"#
+            )),
+            Some("k".to_string())
+        );
+        assert_eq!(
+            key(format!(
+                r#"{{"t":"open","v":1,"session":"{S}","token":"{K}","accessKey":""}}"#
+            )),
+            Some(String::new())
+        );
+        assert_eq!(
+            key(format!(
+                r#"{{"t":"open","v":1,"session":"{S}","token":"{K}"}}"#
+            )),
+            None
         );
     }
 
