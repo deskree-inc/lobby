@@ -61,7 +61,7 @@ function make() {
   const links = createLinks({ openJoinStep });
   const apps = ["notes", "other"].map((id) => ({ id, name: id, version: "1.0.0", description: "", permissions: [], dir: `apps/${id}` }) as Microapp);
   const registry: MicroappRegistry = { list: () => [...apps], get: (id) => apps.find((m) => m.id === id) };
-  const grants = { has: () => true } as unknown as Grants;
+  const grants = { has: () => true, onChange: () => () => {} } as unknown as Grants;
   const settings = {
     relay: () => RELAY, accessKey: () => undefined, relayOnly: () => false, discovery: () => undefined, name: () => "Ada",
     set: async () => ({ ok: true }), openAllowed: () => true, allowOpen: async () => ({ ok: true }), forgetOpen: async () => undefined,
