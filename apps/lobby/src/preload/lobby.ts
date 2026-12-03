@@ -124,6 +124,9 @@ async function toolCall(microapp: unknown, tool: unknown, input: unknown): Promi
 }
 
 const onBoard = window.top === window && location.href.startsWith("lobby-app://board/");
+// The page that runs a microapp's host.js is started with this argument (stage 4 Task 89). It only decides what the
+// page is given here: the main process accepts a host-only call only from a host page's own frame.
+const onHost = process.argv.includes("--lobby-surface=host");
 
 if (onBoard) {
   contextBridge.exposeInMainWorld("lobbyBoard", {
@@ -181,7 +184,29 @@ if (onBoard) {
   });
   ipcRenderer.on("lobby:tool-run", runTool);
 
-  contextBridge.exposeInMainWorld("lobby", {
+  // A host page says once, at its load, whether host.js ran without an error: one it threw, or a host.js that did not
+  // load. The listeners are in the page's own world, where its errors are seen, and are added before its scripts run.
+  if (onHost) {
+    contextBridge.executeInMainWorld({
+      func: (report: (ok: boolean) => void) => {
+        let failed = false;
+        let sent = false;
+        addEventListener("error", (e) => {
+          if (e.isTrusted) failed = true;
+        }, true);
+        addEventListener("load", (e) => {
+          if (!e.isTrusted || sent) return;
+          sent = true;
+          report(!failed);
+        });
+      },
+      args: [(ok: boolean) => {
+        ipcRenderer.invoke("lobby:host-started", ok === true).catch(() => undefined);
+      }],
+    });
+  }
+
+  const library = {
     sessions: {
       read: () => ipcRenderer.invoke("lobby:sessions-read"),
       onChange(cb: (feed: SessionsFeed) => void): () => void {
@@ -212,5 +237,7 @@ if (onBoard) {
     tools: {
       call: toolCall,
     },
-  } satisfies LobbyLibrary);
+  } satisfies LobbyLibrary;
+  // A host page's own calls come with Task 90; until then its member holds none.
+  contextBridge.exposeInMainWorld("lobby", onHost ? { ...library, host: {} } : library);
 }

@@ -12,7 +12,7 @@ import type { InstalledMicroapps } from "./installed";
 import type { Microapp, PermissionKey } from "./manifest";
 import { wordsFor, type PermissionWords } from "./words";
 
-export interface MicroappSettingsEntry { id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft";
+export interface MicroappSettingsEntry { id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft" | "session";
   changedOnDisk: boolean; permissions: (PermissionWords & { on: boolean })[]; cap: number | null; startsInWindow: number;
   folders: { index: number; purpose: string; write: boolean; path?: string; on: boolean }[];
   alwaysRun: RememberedCommand[]; removable: boolean }

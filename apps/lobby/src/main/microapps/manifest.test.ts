@@ -148,7 +148,7 @@ const REFUSED_DOMAINS = [
 ];
 
 describe("the full manifest", () => {
-  it("a manifest with every field is read, and permissionsOf lists sessions, agent-read, camera, domain:api.example.com, uses:other-app and folder:0 in that order", () => {
+  it("a manifest with every field is read, and permissionsOf lists sessions, agent-read, camera, shared-sessions, domain:api.example.com, uses:other-app and folder:0 in that order", () => {
     const dir = join(fixtures, "full-manifest");
     const m = parseManifest(readFixture("full-manifest"), dir);
     expect(m).toEqual({
@@ -158,7 +158,7 @@ describe("the full manifest", () => {
       description: "A fixture that uses every field of the manifest.",
       page: "page.html",
       permissions: ["sessions"],
-      declared: ["agent-read", "camera"],
+      declared: ["agent-read", "camera", "shared-sessions"],
       network: ["api.example.com"],
       tools: [{
         name: "add_note", description: "Adds a note.",
@@ -166,10 +166,10 @@ describe("the full manifest", () => {
       }],
       uses: [{ microapp: "other-app", tools: ["echo"] }],
       folders: [{ purpose: "the notes you want summarised", write: false }],
-      later: { sharedSessions: true, localProgram: "service/" },
+      later: { localProgram: "service/" },
       dir,
     });
-    expect(permissionsOf(m)).toEqual(["sessions", "agent-read", "camera", "domain:api.example.com", "uses:other-app", "folder:0"]);
+    expect(permissionsOf(m)).toEqual(["sessions", "agent-read", "camera", "shared-sessions", "domain:api.example.com", "uses:other-app", "folder:0"]);
     expect(exposedToolName("full-manifest", "add_note")).toBe("full-manifest__add_note");
   });
 
@@ -193,6 +193,34 @@ describe("the full manifest", () => {
     const none = parseManifest(with_({ permissions: ["camera"] }), DIR);
     expect(none.permissions).toEqual([]);
     expect(permissionsOf(none)).toEqual(["camera"]);
+  });
+
+  it("a manifest with sharedSessions true declares shared-sessions", () => {
+    const m = parseManifest(with_({ permissions: ["camera", "sessions"], sharedSessions: true }), DIR);
+    expect(m.declared).toEqual(["camera", "shared-sessions"]);
+    expect("later" in m).toBe(false);
+    const alone = parseManifest({ ...without("permissions"), sharedSessions: true }, DIR);
+    expect(alone.declared).toEqual(["shared-sessions"]);
+    expect(permissionsOf(alone)).toEqual(["shared-sessions"]);
+
+    // The permissions list never declares it: only the sharedSessions field does.
+    const listed = parseManifest(with_({ permissions: ["shared-sessions"] }), DIR);
+    expect("declared" in listed).toBe(false);
+    expect(permissionsOf(listed)).toEqual([]);
+    expect(parseManifest(with_({ permissions: ["shared-sessions", "camera"] }), DIR).declared).toEqual(["camera"]);
+    for (const sharedSessions of [false, "true", 1, null]) {
+      expect(() => parseManifest(with_({ sharedSessions }), DIR), String(sharedSessions)).toThrow("The sharedSessions may only be true.");
+    }
+  });
+
+  it("permissionsOf lists shared-sessions after microphone", () => {
+    const m = parseManifest(with_({
+      permissions: ["microphone", "sessions", "camera"], sharedSessions: true,
+      network: ["a.example.com"], uses: [{ microapp: "zeta", tools: ["x"] }], folders: [{ purpose: "a", write: false }],
+    }), DIR);
+    expect(permissionsOf(m)).toEqual([
+      "sessions", "camera", "microphone", "shared-sessions", "domain:a.example.com", "uses:zeta", "folder:0",
+    ]);
   });
 
   it("a tool without an inputSchema is refused", () => {
@@ -278,7 +306,9 @@ describe("the full manifest", () => {
       expect(() => parseManifest(with_({ folders }), DIR), JSON.stringify(folders)).toThrow(ManifestError);
     }
 
-    expect(parseManifest(with_({ sharedSessions: true }), DIR).later).toEqual({ sharedSessions: true });
+    const shared = parseManifest(with_({ sharedSessions: true }), DIR);
+    expect("later" in shared).toBe(false);
+    expect(shared.declared).toEqual(["shared-sessions"]);
     for (const service of ["service", "service/", "a/b/", "./service"]) {
       expect(parseManifest(with_({ service }), DIR).later, service).toEqual({ localProgram: service });
     }

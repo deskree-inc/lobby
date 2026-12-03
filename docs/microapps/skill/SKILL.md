@@ -45,7 +45,7 @@ An import is also refused when a microapp with the same `id` is already installe
 | `uses` | list of objects | no | Other microapps whose tools it calls: `microapp` and `tools` each, below. |
 | `network` | list of strings | no | The outside host names it connects to, below. |
 | `folders` | list of objects | no | At most 5 folders it asks the person to pick: `purpose` and `write` each, below. |
-| `sharedSessions` | `true` | no | Lobby says `<name> uses shared sessions, which arrive in a later version.` and does nothing more with it. |
+| `sharedSessions` | `true` | no | Declares the `shared-sessions` permission. Its weight is strong, and it is off until the person switches it on, for every microapp. Lobby says `<name> can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.` The folder must hold a `host.js` at its top, or `check` reports `host-js-missing`. |
 | `service` | string | no | Lobby says `<name> has a local program, which Lobby cannot run yet.` A `service` refuses the import. Leave it out. |
 
 A manifest needs a `page`, a `widget`, or both.
@@ -246,8 +246,8 @@ Each key's words, exactly as Lobby shows them:
 | `agent-act` | `permissions` | strong | `Ask your agent to change files and run commands in this microapp's own folder. Your harness still asks you before each change.` |
 | `commands` | `permissions` | strongest | `Run programs on this Mac without your agent. A program can do anything your account can. Lobby asks you before each one, unless you choose to always run it.` |
 | `outside-tools` | `permissions` | strong | `Offer its tools to agent sessions you run outside Lobby. What its tools say is written by its author.` |
-| `camera` | `permissions` | strong | `Use the camera.` |
-| `microphone` | `permissions` | strong | `Use the microphone.` |
+| `camera` | `permissions` | strong | `Use the camera, and it can send what it captures to other machines.` |
+| `microphone` | `permissions` | strong | `Use the microphone, and it can send what it captures to other machines.` |
 | `domain:<host>` | each of `network` | normal | `Connect to <host>.` |
 | `uses:<id>` | each of `uses` | normal | `Use the tools of "<that microapp's name>".` (its `id` when that microapp is not installed) |
 | `folder:<n>` | the n-th of `folders`, from 0 | strong | `Read a folder you choose: <purpose>.` when `write` is `false`, and `Read and change a folder you choose: <purpose>.` when it is `true` |
@@ -365,7 +365,7 @@ From a checkout of the Lobby repository they run as `pnpm --filter lobby cli cre
 | `too-large` | error | The folder holds more than 50 MB. |
 | `too-many-files` | error | The folder holds more than 2,000 files, or more than 2,000 folders. |
 | `local-program` | error | The manifest has a `service`. |
-| `shared-sessions-later` | warning | The manifest sets `sharedSessions` (see that field). |
+| `host-js-missing` | error | The manifest sets `sharedSessions` and the folder has no plain file `host.js` at its top. |
 | `unknown-field` | warning | The manifest has a top-level field Lobby does not read. |
 | `build-files` | warning | The folder holds a `package.json`, `node_modules` or a lock file. |
 | `tool-not-registered` | error | With `--tools`: the manifest lists a tool that neither the page nor the widget registered. |

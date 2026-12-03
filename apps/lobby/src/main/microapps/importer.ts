@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Commands } from "../commands";
+import { folderDigest } from "../sessions/digest";
 import type { AgentGate } from "./agent-gate";
 import { checkFolder, type CheckFinding, type CheckReport } from "./check";
 import { checkGitUrl } from "./git";
@@ -25,9 +26,12 @@ export interface Staged {
   update?: { fromVersion: string; added: PermissionKey[]; removed: PermissionKey[]; toolsChanged: string[]; needsApproval: boolean };
 }
 export interface Importer {
-  stageFolder(path: string, source?: Source): Promise<Staged>;   // source defaults to { kind: "folder", path }
+  // source defaults to { kind: "folder", path }; with updates, the review is an update of that id
+  stageFolder(path: string, source?: Source, opts?: { updates?: string }): Promise<Staged>;
   stageUpdate(id: string): Promise<Staged>;                      // from the recorded source
-  stageGit(url: string, subfolder?: string): Promise<Staged>;    // fetched with deps.fetchGit once the address is checked
+  // fetched with deps.fetchGit once the address is checked
+  stageGit(url: string, subfolder?: string, opts?: { updates?: string }): Promise<Staged>;
+  stagedDigest(token: string): Promise<string | undefined>;      // folderDigest of an open review's copy
   approve(token: string, on: PermissionKey[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
   discard(token: string): Promise<void>;
   remove(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
@@ -50,6 +54,7 @@ const NO_GIT_FETCH = "This version of Lobby cannot fetch a microapp from a git a
 const NOT_FETCHED = "The microapp could not be fetched from that git address.";
 const SUBFOLDER = "A subfolder must be a relative path of plain folder names inside the repository.";
 const DRAFT = "A draft is updated from its draft folder.";
+const SESSION = "This microapp came through a session, so it is updated by joining a session that has another version.";
 const OTHER_ID = "The folder now holds a microapp with another id.";
 const NO_REVIEW = "There is no open review with that token.";
 const NOT_ASKED = "One of those permissions is not one this microapp asks for.";
@@ -64,7 +69,7 @@ const NOT_FORGOTTEN = "The microapp is removed, but Lobby could not forget every
 // ignored when shown (a variation selector, a Hangul filler), which could hide inside a name that reads as Lobby.
 const SHOWN_NAME = /^[^\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]+$/u;
 const MAX_NAME = 60;
-const IMPORTED_KINDS: readonly string[] = ["folder", "git", "draft"];
+const IMPORTED_KINDS: readonly string[] = ["folder", "git", "draft", "session"];
 
 // An open review: its staged copy, and for an update the id it updates. A refused review keeps no copy.
 interface Review { staged: Staged; copy?: string; microapp?: Microapp; updates?: string }
@@ -296,9 +301,10 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
   }
 
   return {
-    stageFolder(path, source) {
+    stageFolder(path, source, opts) {
       const from: Source = source ?? { kind: "folder", path };
-      return stage(path, from, { inside: from.kind === "folder" });
+      const inside = from.kind === "folder";
+      return stage(path, from, opts?.updates === undefined ? { inside } : { updates: opts.updates, inside });
     },
 
     async stageUpdate(id) {
@@ -306,6 +312,7 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       const refused = (refusal: string): Staged => refusedReview(source ?? { kind: "folder", path: "" }, refusal);
       if (source === undefined || source.kind === "shipped") return refused(NO_UPDATE);
       if (source.kind === "draft") return refused(DRAFT);
+      if (source.kind === "session") return refused(SESSION);
       if (source.kind === "folder") return stage(source.path, source, { updates: id, inside: true });
       if (deps.fetchGit === undefined) return refused(NO_GIT);
       // installed.json is a file on disk, so what it recorded is checked again before git starts.
@@ -315,14 +322,24 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       return fetchAndStage(deps.fetchGit, checked.url.href, source.subfolder, NOT_COPIED, refused, id);
     },
 
-    async stageGit(url, subfolder) {
+    async stageGit(url, subfolder, opts) {
       // A refused review never holds the address it refused.
       const refused = (refusal: string): Staged => refusedReview({ kind: "git", url: "", commit: "" }, refusal);
       const checked = checkGitUrl(url);
       if (!checked.ok) return refused(checked.reason);
       if (subfolder !== undefined && !plainSubfolder(subfolder)) return refused(SUBFOLDER);
       if (deps.fetchGit === undefined) return refused(NO_GIT_FETCH);
-      return fetchAndStage(deps.fetchGit, checked.url.href, subfolder, NOT_FETCHED, refused);
+      return fetchAndStage(deps.fetchGit, checked.url.href, subfolder, NOT_FETCHED, refused, opts?.updates);
+    },
+
+    async stagedDigest(token) {
+      const copy = typeof token === "string" ? reviews.get(token)?.copy : undefined;
+      if (copy === undefined) return undefined;
+      try {
+        return await folderDigest(copy);
+      } catch {
+        return undefined;
+      }
     },
 
     approve(token, on) {

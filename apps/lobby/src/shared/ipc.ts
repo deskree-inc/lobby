@@ -44,6 +44,9 @@ export const LOBBY_TOOL_CALL = "lobby:tool-call" as const;
 export const LOBBY_TOOL_RUN = "lobby:tool-run" as const;      // main to the microapp's frame: run one tool
 export const LOBBY_TOOL_REPLY = "lobby:tool-reply" as const;
 
+// The host page's own calls (stage 4 Task 89), registered through handleForHost for a host page's frame only.
+export const LOBBY_HOST_STARTED = "lobby:host-started" as const;   // the host page to main: whether host.js ran without an error
+
 // The settings view's calls (widget board plan Task 28b), registered for the settings caller only. The
 // harness and config channels above are its too.
 export const HARNESS_PLAN = "harness:plan" as const;

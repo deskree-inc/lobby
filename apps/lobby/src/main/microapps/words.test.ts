@@ -18,12 +18,13 @@ describe("permission words", () => {
   it("every PermissionName has words", () => {
     const expected: Record<PermissionName, [string, string]> = {
       sessions: ["See your agent sessions: their folders, titles and status, and the name of a tool that is waiting. Never what a tool was asked to do.", "strong"],
+      "shared-sessions": ["Notes can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.", "strong"],
       "agent-read": ["Ask your agent to read and answer, in this microapp's own folder. Each task uses your plan.", "normal"],
       "agent-act": ["Ask your agent to change files and run commands in this microapp's own folder. Your harness still asks you before each change.", "strong"],
       commands: ["Run programs on this Mac without your agent. A program can do anything your account can. Lobby asks you before each one, unless you choose to always run it.", "strongest"],
       "outside-tools": ["Offer its tools to agent sessions you run outside Lobby. What its tools say is written by its author.", "strong"],
-      camera: ["Use the camera.", "strong"],
-      microphone: ["Use the microphone.", "strong"],
+      camera: ["Use the camera, and it can send what it captures to other machines.", "strong"],
+      microphone: ["Use the microphone, and it can send what it captures to other machines.", "strong"],
     };
     for (const [key, [text, weight]] of Object.entries(expected)) {
       expect(wordsFor(key as PermissionName, ctx())).toEqual({ key, text, weight });
@@ -96,13 +97,21 @@ describe("permission words", () => {
     expect(laterWords(app())).toEqual({});
   });
 
-  it("laterWords names shared sessions", () => {
-    expect(laterWords(app({ later: { sharedSessions: true } }))).toEqual({
-      sharedSessions: "Notes uses shared sessions, which arrive in a later version.",
-    });
-    expect(laterWords(app({ later: { sharedSessions: true, localProgram: "service" } }))).toEqual({
+  it("laterWords no longer mentions shared sessions", () => {
+    expect(laterWords(app({ declared: ["shared-sessions"] }))).toEqual({});
+    expect(laterWords(app({ declared: ["shared-sessions"], later: { localProgram: "service" } }))).toEqual({
       localProgram: "Notes has a local program, which Lobby cannot run yet.",
-      sharedSessions: "Notes uses shared sessions, which arrive in a later version.",
     });
+  });
+
+  it("shared-sessions has the strong weight and names the relay and other people", () => {
+    expect(wordsFor("shared-sessions", ctx())).toEqual({
+      key: "shared-sessions",
+      weight: "strong",
+      text: "Notes can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.",
+    });
+    expect(wordsFor("shared-sessions", ctx({ name: MARKUP })).text).toBe(
+      `<b>Notes</b> & "more" $& can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.`,
+    );
   });
 });

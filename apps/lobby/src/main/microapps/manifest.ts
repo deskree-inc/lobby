@@ -4,7 +4,7 @@ import { parseSchema, type JsonSchema } from "./schema";
 
 export type WidgetSize = "small" | "medium" | "large";
 export type PermissionName = "sessions" | "agent-read" | "agent-act" | "commands"
-  | "outside-tools" | "camera" | "microphone";
+  | "outside-tools" | "camera" | "microphone" | "shared-sessions";
 export type PermissionKey = PermissionName | `domain:${string}` | `uses:${string}` | `folder:${number}`;
 export interface ToolDef { name: string; description: string; inputSchema: JsonSchema }
 export interface FolderAsk { purpose: string; write: boolean }
@@ -13,12 +13,12 @@ export interface Microapp {
   icon?: string; page?: string;                    // files inside the folder
   widget?: { file: string; sizes: WidgetSize[] };
   permissions: PermissionName[];                   // only "sessions": the one name a grant can hold today
-  declared?: PermissionName[];                     // the known names beyond "sessions", in the manifest's order
+  declared?: PermissionName[];                     // the known names beyond "sessions", in the manifest's order; shared-sessions last
   tools?: ToolDef[];
   uses?: { microapp: string; tools: string[] }[];
   network?: string[];                              // host names that pass isAllowedDomain
   folders?: FolderAsk[];                           // the key of the n-th is folder:<n>
-  later?: { sharedSessions?: true; localProgram?: string };
+  later?: { localProgram?: string };
   dir: string;                                     // the folder, set by the registry
 }
 
@@ -27,8 +27,10 @@ export class ManifestError extends Error {}
 
 export const MICROAPP_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const SIZES: readonly string[] = ["small", "medium", "large"];
-// The fixed order of permissionsOf, and the names declared may hold.
+// The names the permissions list may hold, in permissionsOf's fixed order. shared-sessions comes only from the
+// sharedSessions field, never from that list, and is shown after them.
 const NAMES: readonly PermissionName[] = ["sessions", "agent-read", "agent-act", "commands", "outside-tools", "camera", "microphone"];
+const ORDER: readonly PermissionName[] = [...NAMES, "shared-sessions"];
 export const TOOL_NAME = /^[a-z][a-z0-9_]{0,31}$/;
 const LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
@@ -136,11 +138,8 @@ export function parseManifest(json: unknown, dir: string): Microapp {
   if (service !== undefined && !inside(service)) {
     throw new ManifestError("The service must be a relative path to a folder inside the microapp's folder.");
   }
-  if (sharedSessions === true || service !== undefined) {
-    m.later = {};
-    if (sharedSessions === true) m.later.sharedSessions = true;
-    if (typeof service === "string") m.later.localProgram = service;
-  }
+  if (sharedSessions === true) m.declared = [...(m.declared ?? []), "shared-sessions"];
+  if (typeof service === "string") m.later = { localProgram: service };
   return m;
 }
 
@@ -148,7 +147,7 @@ export function parseManifest(json: unknown, dir: string): Microapp {
 export function permissionsOf(m: Microapp): PermissionKey[] {
   const asked = [...m.permissions, ...(m.declared ?? [])];
   return [
-    ...NAMES.filter((p) => asked.includes(p)),
+    ...ORDER.filter((p) => asked.includes(p)),
     ...(m.network ?? []).map((host): PermissionKey => `domain:${host}`),
     ...(m.uses ?? []).map((u): PermissionKey => `uses:${u.microapp}`),
     ...(m.folders ?? []).map((_, n): PermissionKey => `folder:${n}`),

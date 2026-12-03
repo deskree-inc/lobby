@@ -1,0 +1,15 @@
+{
+  "id": "peer-probe",
+  "name": "Peer probe",
+  "version": "1.0.0",
+  "description": "A fixture whose pages try a peer connection and WebTransport when the test calls them.",
+  "page": "page.html",
+  "widget": { "file": "widget.html", "sizes": ["small"] },
+  "permissions": [],
+  "network": ["granted.example.com"],
+  "tools": [{
+    "name": "hold",
+    "description": "Keeps the page loaded until the test releases it.",
+    "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+  }]
+}
