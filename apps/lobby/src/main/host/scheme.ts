@@ -27,6 +27,10 @@ const TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 const ICON_TYPES: readonly string[] = [".png", ".svg"];
+// The page that runs a microapp's host.js (stage 4 Task 89): Lobby's own, served only on the site of a microapp that
+// declares shared sessions, one script tag and nothing else.
+export const HOST_PAGE = "/_lobby/host.html";
+const HOST_BODY = '<!doctype html><script src="/host.js"></script>\n';
 
 // The header on the host's own load of a full page. Each value is made for one load and is taken back by the first
 // request that carries it. Chromium sends a navigation entry's header again when the page goes back or forward to
@@ -143,11 +147,15 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
     const path = decode(url.pathname);
     const mark = request.headers.get(FULL_PAGE_HEADER);
     const marked = mark !== null && marks.delete(mark);
-    const ownOrigin = marked && m.page !== undefined && path === posix.join("/", m.page)
+    const ownOrigin = marked && m.page !== undefined && path === posix.join("/", m.page) && !path.startsWith("/_lobby/")
       && (m.declared ?? []).some((p) => p === "camera" || p === "microphone");
     const sandbox = ownOrigin ? "; sandbox allow-scripts allow-same-origin" : "; sandbox allow-scripts";
     const policy = policyFor(url.host, deps.domainsOf?.(m.id)) + sandbox;
     if (request.method !== "GET") return respond(405, policy);
+    if (path === HOST_PAGE) {
+      if (!(m.declared ?? []).includes("shared-sessions")) return respond(404, policy);
+      return new Response(HOST_BODY, { status: 200, headers: { "content-type": TYPES[".html"]!, "content-security-policy": policy } });
+    }
     let file: string | undefined;
     if (path === undefined || path.endsWith("/")) file = undefined;
     else if (path.startsWith("/_lobby/")) file = await designFile(path);

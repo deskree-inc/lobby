@@ -1,14 +1,16 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Grants } from "../microapps/grants";
 import type { Microapp } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
+import { folderDigest } from "./digest";
 import { readInvitation, relayAddressProblem, type Invitation } from "./invitation";
 import { LOBBY_MAX_MESSAGE_BYTES, MAX_TEXT_BYTES, type openOnRelay, type RelayLink } from "./relay-client";
 import { opener, sealer, type Sealer } from "./seal";
-import { createSessions, MAX_MESSAGE_BYTES, MAX_MESSAGES_PER_SECOND, type SessionEvent } from "./service";
+import { createSessions, MAX_MESSAGE_BYTES, MAX_MESSAGES_PER_SECOND, type SessionEvent, type Sessions } from "./service";
 import { loadSessionSettings, type SessionSettings } from "./settings";
 import { boundedSocket } from "./socket";
 import type { Kind, RelayLimits } from "./wire";
@@ -18,15 +20,18 @@ vi.mock("./socket", () => ({ boundedSocket: vi.fn(() => ({ send() {}, close() {}
 
 // The real sealing, with every seal and open counted while it runs on the engine's thread pool, so settle() can wait
 // for exactly that work to finish rather than for some amount of time.
-const work = vi.hoisted(() => ({ pending: 0 }));
-vi.mock("./seal", async (importOriginal) => {
-  const real = await importOriginal<typeof import("./seal")>();
-  const track = <T>(p: Promise<T>): Promise<T> => {
+const work = vi.hoisted(() => ({
+  pending: 0,
+  track<T>(p: Promise<T>): Promise<T> {
     work.pending++;
     return p.finally(() => {
       work.pending--;
     });
-  };
+  },
+}));
+vi.mock("./seal", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./seal")>();
+  const track = work.track;
   return {
     ...real,
     sealer: (key: import("./seal").SessionKey, stream: import("./seal").Stream) =>
@@ -38,7 +43,34 @@ vi.mock("./seal", async (importOriginal) => {
   };
 });
 
+// The real folder transfer, counted the same way: the host's reading of a folder while it runs, but not while it waits
+// for its turn to send, and each write of what a visitor receives.
+vi.mock("./transfer", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./transfer")>();
+  return {
+    ...real,
+    sendFolder: (dir: string, send: (chunk: Uint8Array) => Promise<void>) => {
+      work.pending++;
+      return real.sendFolder(dir, async (chunk) => {
+        work.pending--;
+        try {
+          await send(chunk);
+        } finally {
+          work.pending++;
+        }
+      }).finally(() => {
+        work.pending--;
+      });
+    },
+    receiveFolder: (intoDir: string, limits: { maxFiles: number; maxBytes: number }) => {
+      const writer = real.receiveFolder(intoDir, limits);
+      return { write: (chunk: Uint8Array) => work.track(writer.write(chunk)) };
+    },
+  };
+});
+
 const RELAY = "wss://relay.example.com/lobby";
+const IMPORT_LIMITS = { maxFiles: 2000, maxBytes: 50 * 1024 * 1024 };
 const DIGEST = "d".repeat(64);
 const OTHER_DIGEST = "e".repeat(64);
 const MAX_KEPT = 512;
@@ -47,6 +79,7 @@ const TOO_LARGE = "The message is larger than this session allows.";
 const TOO_FAST = "Messages were sent faster than this session allows.";
 const NAME_TAKEN = "Someone in this session already uses that name.";
 const OTHER_COPY = "Your copy of this microapp is not the same as the host's.";
+const NOT_FETCHED = "The microapp could not be fetched from the host.";
 
 type Events = Parameters<RelayLink["on"]>[0];
 interface Frame { link: FakeLink; from: number; to: number; target?: FakeLink; kind: Kind; sealed: Uint8Array; away: boolean; at: number }
@@ -193,25 +226,31 @@ function fakeSettings(values: { relay?: string; name?: string; accessKey?: strin
   };
 }
 
-function lobby(relay: FakeRelay, opts: { name?: string; digest?: string; microapps?: string[]; allowLoopback?: boolean } = {}) {
+function lobby(relay: FakeRelay, opts: { name?: string; digest?: string; microapps?: string[]; allowLoopback?: boolean; dirs?: Record<string, string>;
+  importLimits?: { maxFiles: number; maxBytes: number } } = {}) {
   const apps = (opts.microapps ?? ["probe"]).map((id) =>
-    ({ id, name: `The ${id} microapp`, version: "1.0.0", description: "", permissions: [], dir: `apps/${id}` }) as Microapp);
+    ({ id, name: `The ${id} microapp`, version: "1.0.0", description: "", permissions: [], dir: opts.dirs?.[id] ?? `apps/${id}` }) as Microapp);
   const registry: MicroappRegistry = { list: () => [...apps], get: (id) => apps.find((m) => m.id === id) };
   const granted = new Set(apps.map((m) => m.id));
   const removing = new Set<string>();
   const grants = { has: (id: string, p: string) => granted.has(id) && p === "shared-sessions" } as unknown as Grants;
   const values: { relay?: string; name?: string; accessKey?: string } = { relay: RELAY, name: opts.name ?? "Host" };
   const hostEvents: SessionEvent[] = [];
+  const gone = new Set<(session: string, reason: string) => void>();
   const host = {
     start: vi.fn(async (_microapp: string, session: string): Promise<{ ok: true } | { ok: false; reason: string }> => {
       sessions.onHost(session, (e) => hostEvents.push(e));
       return { ok: true };
     }),
     stop: vi.fn(),
+    onGone: (cb: (session: string, reason: string) => void) => {
+      gone.add(cb);
+      return () => gone.delete(cb);
+    },
   };
   const sessions = createSessions({
     registry, grants, settings: fakeSettings(values), host, openOnRelay: relay.openOnRelay, digestOf: async () => opts.digest ?? DIGEST,
-    removing: (id) => removing.has(id), now: () => Date.now(), ...(opts.allowLoopback === undefined ? {} : { allowLoopback: opts.allowLoopback }),
+    removing: (id) => removing.has(id), now: () => Date.now(), importLimits: opts.importLimits ?? IMPORT_LIMITS, ...(opts.allowLoopback === undefined ? {} : { allowLoopback: opts.allowLoopback }),
   });
   const pages = new Map<string, SessionEvent[]>();
   for (const m of apps) {
@@ -219,7 +258,11 @@ function lobby(relay: FakeRelay, opts: { name?: string; digest?: string; microap
     pages.set(m.id, events);
     sessions.onPage(m.id, (e) => events.push(e));
   }
-  return { sessions, host, hostEvents, page: pages.get(apps[0].id)!, pages, granted, removing, values };
+  // The runner reporting that host.js went by itself.
+  const hostGone = (session: string, reason: string) => {
+    for (const cb of [...gone]) cb(session, reason);
+  };
+  return { sessions, host, hostEvents, hostGone, page: pages.get(apps[0].id)!, pages, granted, removing, values };
 }
 type Lobby = ReturnType<typeof lobby>;
 
@@ -298,14 +341,49 @@ async function handMadeGuest(relay: FakeRelay, invitation: Invitation) {
   };
 }
 
+// Folders made for a test, removed after it.
+const temps: string[] = [];
+
+async function emptyDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "lobby-transfer-"));
+  temps.push(dir);
+  return dir;
+}
+
+// A microapp's folder of made-up files, at any depth.
+async function folder(files: Record<string, string | Uint8Array>): Promise<string> {
+  const dir = await emptyDir();
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(dir, path)), { recursive: true });
+    await writeFile(join(dir, path), content);
+  }
+  return dir;
+}
+
+// A fetch run to its end. Time moves only once every frame, seal and file write has settled, and then only to the next
+// timer, so a loaded machine makes it slower and never changes what it sees.
+async function fetched(relay: FakeRelay, b: Lobby, invitation: Invitation, intoDir: string) {
+  let result: Awaited<ReturnType<Sessions["fetchFolder"]>> | undefined;
+  void b.sessions.fetchFolder(invitation, intoDir).then((r) => {
+    result = r;
+  });
+  for (let turn = 0; ; turn++) {
+    if (turn > 100_000) throw new Error("the fetch never finished");
+    await settle(relay);
+    if (result !== undefined) return result;
+    vi.advanceTimersToNextTimer();
+  }
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   vi.mocked(boundedSocket).mockClear();
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  await Promise.all(temps.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 // A time budget only: no result here depends on how fast the machine is.
@@ -899,6 +977,30 @@ describe("the session service", { timeout: 60_000 }, () => {
     expect((await a.sessions.open("probe")).ok).toBe(true);
   });
 
+  it("host.js going away ends the session with the runner's words", async () => {
+    const { relay, a, b, session, hostLink } = await pairUp();
+    const CRASHED = "This microapp's host.js stopped unexpectedly, so the session ended.";
+    a.hostGone(session, CRASHED);
+    expect(hostLink.leaves).toBe(1);
+    // It went by itself, so it is not stopped again.
+    expect(a.host.stop).not.toHaveBeenCalled();
+    expect(ofType(a.page, "ended")).toEqual([{ t: "ended", reason: CRASHED }]);
+    expect(ofType(a.hostEvents, "ended")).toEqual([{ t: "ended", reason: CRASHED }]);
+    expect(a.sessions.of("probe")).toBeUndefined();
+    await settle(relay);
+    expect(ofType(b.page, "ended")).toEqual([{ t: "ended", reason: "The host ended the session." }]);
+
+    // A report for a session that is over, an unknown one, or one this Lobby only joined does nothing.
+    a.hostGone(session, CRASHED);
+    a.hostGone("0".repeat(32), CRASHED);
+    b.hostGone(session, CRASHED);
+    expect(ofType(a.page, "ended")).toHaveLength(1);
+    expect(ofType(b.page, "ended")).toHaveLength(1);
+    expect(hostLink.leaves).toBe(1);
+    await settle(relay);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("a host leaving ends it for the guests", async () => {
     const { relay, a, b, session, invitation, hostLink } = await pairUp();
     const c = lobby(relay);
@@ -969,7 +1071,7 @@ describe("the session service", { timeout: 60_000 }, () => {
         registry: { list: () => [app], get: (id) => (id === "probe" ? app : undefined) },
         grants: { has: () => true } as unknown as Grants,
         settings, host: { start: vi.fn(), stop: vi.fn() }, openOnRelay: openOn, digestOf: vi.fn(async () => DIGEST),
-        removing: () => false, now: () => Date.now(),
+        removing: () => false, now: () => Date.now(), importLimits: IMPORT_LIMITS,
       });
       expect(sessions.of("probe")).toBeUndefined();
       expect(sessions.inSession("probe")).toBe(false);
@@ -1009,5 +1111,150 @@ describe("the session service", { timeout: 60_000 }, () => {
     expect(opts.maxText).toBe(MAX_TEXT_BYTES);
     expect(opts.allowLoopback).toBe(true);
     expect(opts.maxBinary()).toBe(LOBBY_MAX_MESSAGE_BYTES);
+  });
+
+  it("the guest's Lobby fetches the folder as a visitor and leaves", async () => {
+    const relay = new FakeRelay();
+    const probe = await folder({ "lobby.json": '{"id":"probe"}', "page.html": "<p>probe</p>", "art/deep/big.bin": randomBytes(100_000) });
+    const a = lobby(relay, { dirs: { probe } });
+    const session = await opened(a);
+    // The guest holds neither the microapp nor any permission.
+    const b = lobby(relay, { microapps: ["other"] });
+    b.granted.clear();
+    const seen: SessionEvent[] = [];
+    b.sessions.onPage("probe", (e) => seen.push(e));
+    const into = await emptyDir();
+    expect(await fetched(relay, b, invite(a, session), into)).toEqual({ ok: true });
+    expect(await folderDigest(into)).toBe(await folderDigest(probe));
+    const visitor = relay.links[1];
+    expect(visitor.leaves).toBe(1);
+    expect(b.sessions.of("probe")).toBeUndefined();
+    expect(b.sessions.inSession("probe")).toBe(false);
+    expect(seen).toEqual([]);
+    expect(b.page).toEqual([]);
+
+    // It never blocks a join: the same Lobby joins the session afterwards as anyone does.
+    const c = lobby(relay);
+    expect(await joined(relay, c, invite(a, session), "Ada")).toEqual({ ok: true, session });
+    // A relay address relayAddressProblem refuses is refused before openOnRelay is called.
+    const calls = relay.openOnRelay.mock.calls.length;
+    const refusedRelay = { ...invite(a, session), relay: "ws://relay.example.com" };
+    expect(await b.sessions.fetchFolder(refusedRelay, into)).toEqual({ ok: false, reason: relayAddressProblem("ws://relay.example.com") });
+    expect(relay.openOnRelay.mock.calls.length).toBe(calls);
+  });
+
+  it("a fetch the host never answers ends after 30 seconds, and one past the import limits ends at once", async () => {
+    const relay = new FakeRelay();
+    const probe = await folder({ "a.txt": "a", "b.txt": "b", "c.txt": "c" });
+    const a = lobby(relay, { dirs: { probe } });
+    const invitation = invite(a, await opened(a));
+    relay.lose = (f) => f.from === 0;
+    const b = lobby(relay, { microapps: ["other"] });
+    const fetching = b.sessions.fetchFolder(invitation, await emptyDir());
+    await settle(relay);
+    vi.advanceTimersByTime(30_000);
+    expect(await fetching).toEqual({ ok: false, reason: NOT_FETCHED });
+    expect(relay.links[1].leaves).toBe(1);
+    relay.lose = undefined;
+
+    const small = lobby(relay, { microapps: ["other"], importLimits: { maxFiles: 2, maxBytes: 1_000 } });
+    const into = await emptyDir();
+    expect(await fetched(relay, small, invitation, into)).toEqual({ ok: false, reason: "The folder holds more files than the limit allows." });
+    expect(relay.links[2].leaves).toBe(1);
+    expect((await readdir(into)).sort()).toEqual(["a.txt", "b.txt"]);
+  });
+
+  it("the host sends only its session's own microapp, once to each visitor", async () => {
+    const relay = new FakeRelay();
+    const probe = await folder({ "lobby.json": '{"id":"probe"}', "page.html": "the probe's page" });
+    const other = await folder({ "lobby.json": '{"id":"other"}', "secret.txt": "the other microapp's own file" });
+    const a = lobby(relay, { microapps: ["probe", "other"], dirs: { probe, other } });
+    const session = await opened(a, "probe");
+    const invitation = invite(a, session);
+    // Each visitor gets the session's own microapp, whichever microapp its invitation names.
+    for (const named of [invitation, { ...invitation, microapp: { ...invitation.microapp, id: "other" } }]) {
+      const into = await emptyDir();
+      expect(await fetched(relay, lobby(relay, { microapps: ["unrelated"] }), named, into)).toEqual({ ok: true });
+      expect((await readdir(into)).sort()).toEqual(["lobby.json", "page.html"]);
+      expect(await folderDigest(into)).toBe(await folderDigest(probe));
+    }
+
+    // A second fetch from the same participant drops it, and so does a fetch that tries to name a microapp.
+    const twice = await handMadeGuest(relay, invitation);
+    await twice.send("reliable", { t: "fetch" });
+    await settle(relay);
+    expect(twice.got.some((m) => m.t === "part")).toBe(true);
+    expect(relay.links[0].drops).toEqual([]);
+    await twice.send("reliable", { t: "fetch" });
+    await settle(relay);
+    expect(relay.links[0].drops).toEqual([twice.link.you]);
+    const naming = await handMadeGuest(relay, invitation);
+    await naming.send("reliable", { t: "fetch", id: "other" });
+    await settle(relay);
+    expect(relay.links[0].drops).toEqual([twice.link.you, naming.link.you]);
+    expect(naming.got.filter((m) => m.t === "part")).toEqual([]);
+    expect(ofType(a.hostEvents, "joined")).toEqual([]);
+
+    // A folder that cannot be read drops the visitor.
+    const unread = new FakeRelay();
+    const c = lobby(unread);
+    const lost = await handMadeGuest(unread, invite(c, await opened(c)));
+    await lost.send("reliable", { t: "fetch" });
+    await settle(unread);
+    expect(unread.links[0].drops).toEqual([lost.link.you]);
+  });
+
+  it("a visitor is never announced to host.js", async () => {
+    const relay = new FakeRelay();
+    const probe = await folder({ "lobby.json": '{"id":"probe"}', "page.html": "the probe's page" });
+    const a = lobby(relay, { dirs: { probe } });
+    const session = await opened(a);
+    const invitation = invite(a, session);
+    const b = lobby(relay);
+    expect(await joined(relay, b, invitation, "Ada")).toEqual({ ok: true, session });
+    const before = { host: a.hostEvents.length, page: a.page.length, guest: b.page.length };
+
+    // One visitor that stays, and one that fetches and leaves.
+    const staying = await handMadeGuest(relay, invitation);
+    await staying.send("reliable", { t: "fetch" });
+    await settle(relay);
+    expect(await fetched(relay, lobby(relay, { microapps: ["other"] }), invitation, await emptyDir())).toEqual({ ok: true });
+    expect(a.sessions.fromHost(session, "all", { to: "everyone" }, "reliable")).toEqual({ ok: true });
+    await settle(relay);
+    staying.link.leave();
+    await settle(relay);
+    vi.advanceTimersByTime(1_000);
+    await settle(relay);
+
+    const people = [{ participant: 0, name: "Host" }, { participant: 1, name: "Ada" }];
+    expect(a.sessions.of("probe")!.people).toEqual(people);
+    expect(b.sessions.of("probe")!.people).toEqual(people);
+    for (const events of [a.hostEvents.slice(before.host), a.page.slice(before.page), b.page.slice(before.guest)]) {
+      expect(events.filter((e) => e.t === "joined" || e.t === "people" || e.t === "left")).toEqual([]);
+    }
+    expect(messages(b.page)).toEqual([{ to: "everyone" }]);
+    expect(staying.got.filter((m) => m.t !== "part" && m.t !== "ack")).toEqual([]);
+  });
+
+  it("the host sends a folder at no more than half the relay's rate", async () => {
+    const relay = new FakeRelay();
+    relay.limits = { maxMessageBytes: 65_536, bytesPerSecond: 8_192 };
+    const probe = await folder({ "lobby.json": '{"id":"probe"}', "data.bin": randomBytes(40_000) });
+    const a = lobby(relay, { dirs: { probe } });
+    const session = await opened(a);
+    const into = await emptyDir();
+    const start = Date.now();
+    expect(await fetched(relay, lobby(relay, { microapps: ["other"] }), invite(a, session), into)).toEqual({ ok: true });
+    expect(await folderDigest(into)).toBe(await folderDigest(probe));
+
+    // Every reliable frame to the visitor after its 16 fresh bytes is a part of the folder.
+    const parts = relay.framesFrom(relay.links[0]).filter((f) => f.to === 1 && f.kind === "reliable" && f.sealed.length > 16);
+    const total = parts.reduce((n, f) => n + f.sealed.length, 0);
+    expect(total).toBeGreaterThan(40_000);
+    for (const f of parts) {
+      const inWindow = parts.filter((g) => g.at >= f.at && g.at < f.at + 1_000).reduce((n, g) => n + g.sealed.length, 0);
+      expect(inWindow).toBeLessThanOrEqual(4_096);
+    }
+    expect(Date.now() - start).toBeGreaterThanOrEqual((Math.ceil(total / 4_096) - 1) * 1_000);
   });
 });
