@@ -833,7 +833,7 @@ async fn control_text_over_4_kb_closes_the_connection_without_being_parsed() {
 async fn serve_refuses_a_message_size_larger_than_a_queue_can_hold() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let limits = Limits {
-        max_message_bytes: 4_190_209,
+        max_message_bytes: 1_048_577,
         ..Limits::default()
     };
     let result = timeout(WAIT, serve_with(listener, limits, Tuning::default()))
@@ -842,54 +842,9 @@ async fn serve_refuses_a_message_size_larger_than_a_queue_can_hold() {
     assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
 }
 
-#[tokio::test]
-async fn a_quiet_guests_frame_closes_the_guest_flooding_the_host_and_is_delivered() {
-    let port = start_default().await;
-    let mut h = slow_connect(port).await;
-    send_text(&mut h, &open(SESSION, HOST_TOKEN)).await;
-    expect_text(&mut h, &opened()).await;
-    let mut flooder = guest(port, SESSION, &mut h, 1).await;
-    let mut quiet = guest(port, SESSION, &mut h, 2).await;
-
-    // The host stops reading while guest 1 fills its queue with fast frames, which are only
-    // dropped when they do not fit. They are small, so the queue fills by its frame count and no
-    // frame of any size fits. Guest 1's pong shows the relay has handled all of them.
-    const SIZE: usize = 4096;
-    let sent = (32 * 1024 * 1024usize).div_ceil(SIZE);
-    let body = vec![0xf2; SIZE - 5];
-    for _ in 0..sent {
-        send_bytes(&mut flooder, frame(2, 0, &body)).await;
-    }
-    ping_pong(&mut flooder).await;
-
-    // Guest 2's one small reliable frame does not fit: the guest holding most of the queue goes.
-    send_bytes(&mut quiet, frame(1, 0, &[0x51, 0x7e])).await;
-    expect_closed(&mut flooder).await;
-    ping_pong(&mut quiet).await;
-
-    // The host gets guest 2's frame and hears that guest 1 left, and is still open.
-    let (mut delivered, mut told) = (false, false);
-    while !(delivered && told) {
-        match recv(&mut h).await {
-            Got::Binary(b) if b == frame(1, 2, &[0x51, 0x7e]) => delivered = true,
-            Got::Binary(b) => assert_eq!(&b[..5], &frame(2, 1, &[])[..], "{:?}", &b[..5]),
-            Got::Text(t) => {
-                assert_eq!(t, left(1));
-                told = true;
-            }
-            Got::Closed => panic!("the host was closed"),
-        }
-    }
-    ping_pong(&mut h).await;
-    send_bytes(&mut h, frame(1, 2, &[7])).await;
-    assert_eq!(recv(&mut quiet).await, Got::Binary(frame(1, 0, &[7])));
-}
-
 /// A host with a small receive buffer that has stopped reading, and a session with `guests`
-/// guests (numbers 2 onwards). Guest 1 filled the host's socket buffers and queue with fast
-/// frames, then left, so that what the relay queues for the host from here on stays queued. Guest
-/// 2 then sent one large reliable frame, which did not fit: guest 1's frames left the queue to
-/// make room, so the queue holds only `left` for guest 1 and that one large frame.
+/// guests (numbers 2 onwards). Guest 1 filled the host's socket buffers with fast frames, then
+/// left, so that what the relay queues for the host from here on stays queued.
 async fn stalled_host(port: u16, guests: u32) -> (Ws, Vec<Ws>) {
     let mut h = slow_connect(port).await;
     send_text(&mut h, &open(SESSION, HOST_TOKEN)).await;
@@ -907,35 +862,25 @@ async fn stalled_host(port: u16, guests: u32) -> (Ws, Vec<Ws>) {
     ping_pong(&mut filler).await;
     send_text(&mut filler, r#"{"t":"leave"}"#).await;
     expect_closed(&mut filler).await;
-    send_bytes(&mut gs[0], frame(1, 0, &vec![0x1a; SIZE - 5])).await;
-    ping_pong(&mut gs[0]).await;
     (h, gs)
 }
 
-/// Sends `count` tiny fast frames, then waits for `pong`, so the relay has handled all of them.
-async fn tiny_fast_frames(ws: &mut Ws, count: usize) {
+/// Sends `count` tiny frames of `kind`, then waits for `pong`, so the relay has handled them all.
+async fn tiny_frames(ws: &mut Ws, kind: u8, count: usize) {
     for i in 0..count {
-        send_bytes(ws, frame(2, 0, &[i as u8])).await;
+        send_bytes(ws, frame(kind, 0, &[i as u8])).await;
     }
     ping_pong(ws).await;
 }
 
 /// Reads the host's backlog until `until` is true of what it has seen. Every text frame must be
-/// one of `allowed`, and no data frame may come from a guest in `never`.
-async fn read_backlog(
-    h: &mut Ws,
-    allowed: &[String],
-    never: &[u32],
-    mut until: impl FnMut(&Got) -> bool,
-) {
+/// one of `allowed`.
+async fn read_backlog(h: &mut Ws, allowed: &[String], mut until: impl FnMut(&Got) -> bool) {
     loop {
         let got = recv(h).await;
         match &got {
             Got::Text(t) => assert!(allowed.contains(t), "the host got {t}"),
-            Got::Binary(b) => {
-                let from = u32::from_be_bytes(b[1..5].try_into().unwrap());
-                assert!(!never.contains(&from), "the host got a frame from {from}");
-            }
+            Got::Binary(_) => {}
             Got::Closed => panic!("the host was closed"),
         }
         if until(&got) {
@@ -945,70 +890,82 @@ async fn read_backlog(
 }
 
 #[tokio::test]
-async fn a_guest_filling_the_frame_budget_with_tiny_frames_is_closed_not_one_with_a_large_frame() {
+async fn a_second_guests_frame_is_delivered_while_the_flooder_is_closed() {
     let port = start_default().await;
     let (mut h, mut gs) = stalled_host(port, 2).await;
-    let (large, tiny) = gs.split_at_mut(1);
-    let (large, tiny) = (&mut large[0], &mut tiny[0]);
+    let mut quiet = gs.pop().unwrap();
+    let mut flooder = gs.pop().unwrap();
 
-    // Guest 2 has one large frame queued; guest 3 queues as many tiny ones as fit.
-    tiny_fast_frames(tiny, 300).await;
+    // Guest 2 fills its own allowance with fast frames; the rest are dropped.
+    tiny_frames(&mut flooder, 2, 200).await;
+    // Guest 3's one reliable frame has room in its own allowance.
+    send_bytes(&mut quiet, frame(1, 0, &[0x51, 0x7e])).await;
+    ping_pong(&mut quiet).await;
+    // Guest 2's reliable frame is over its own allowance: guest 2 is closed.
+    send_bytes(&mut flooder, frame(1, 0, &[0xff])).await;
+    expect_closed(&mut flooder).await;
+    ping_pong(&mut quiet).await;
 
-    // Guest 2's next reliable frame does not fit: guest 3 holds most of the frame budget.
-    send_bytes(large, frame(1, 0, &[0x2b])).await;
-    expect_closed(tiny).await;
-    ping_pong(large).await;
-
-    let (mut small, mut told) = (false, false);
-    read_backlog(&mut h, &[left(1), left(3)], &[3], |got| {
-        small |= *got == Got::Binary(frame(1, 2, &[0x2b]));
-        told |= *got == Got::Text(left(3));
-        small && told
-    })
-    .await;
-    ping_pong(&mut h).await;
-}
-
-#[tokio::test]
-async fn one_incoming_frame_never_closes_two_guests() {
-    let port = start_default().await;
-    let (mut h, mut gs) = stalled_host(port, 4).await;
-    // Guest 3 holds most of the queue, guest 4 a good part of it.
-    tiny_fast_frames(&mut gs[1], 130).await;
-    tiny_fast_frames(&mut gs[2], 150).await;
-
-    // Guest 5's one reliable frame closes guest 3 only.
-    send_bytes(&mut gs[3], frame(1, 0, &[0x4d])).await;
-    expect_closed(&mut gs[1]).await;
-    for g in [0, 2, 3] {
-        ping_pong(&mut gs[g]).await;
-    }
-
-    let (mut delivered, mut told) = (false, false);
-    read_backlog(&mut h, &[left(1), left(3)], &[3], |got| {
-        delivered |= *got == Got::Binary(frame(1, 5, &[0x4d]));
-        told |= *got == Got::Text(left(3));
+    let (mut delivered, mut told, mut flooded) = (false, false, 0);
+    read_backlog(&mut h, &[left(1), left(2)], |got| {
+        if let Got::Binary(b) = got {
+            delivered |= *b == frame(1, 3, &[0x51, 0x7e]);
+            flooded += usize::from(b[1..5] == 2u32.to_be_bytes());
+        }
+        told |= *got == Got::Text(left(2));
         delivered && told
     })
     .await;
+    assert_eq!(flooded, 64, "guest 2's frames that reached the host");
     ping_pong(&mut h).await;
-    ping_pong(&mut gs[2]).await;
+    send_bytes(&mut h, frame(1, 3, &[7])).await;
+    assert_eq!(recv(&mut quiet).await, Got::Binary(frame(1, 0, &[7])));
+}
+
+#[tokio::test]
+async fn many_tiny_frames_reach_a_guests_frame_allowance() {
+    let port = start_default().await;
+    let (mut h, mut gs) = stalled_host(port, 2).await;
+    let mut tiny = gs.pop().unwrap();
+    let mut large = gs.pop().unwrap();
+
+    // Guest 2 queues one large frame. Guest 3 queues 64 tiny reliable frames and is still open.
+    send_bytes(&mut large, frame(1, 0, &vec![0x1a; 60_000 - 5])).await;
+    ping_pong(&mut large).await;
+    tiny_frames(&mut tiny, 1, 64).await;
+    // The 65th is over its frame allowance, though it holds only 64 bytes.
+    send_bytes(&mut tiny, frame(1, 0, &[0x41])).await;
+    expect_closed(&mut tiny).await;
+    ping_pong(&mut large).await;
+
+    let (mut big, mut from_tiny) = (false, 0);
+    read_backlog(&mut h, &[left(1), left(3)], |got| {
+        if let Got::Binary(b) = got {
+            big |= b.len() == 60_000 && b[1..5] == 2u32.to_be_bytes();
+            from_tiny += usize::from(b[1..5] == 3u32.to_be_bytes());
+        }
+        *got == Got::Text(left(3))
+    })
+    .await;
+    assert!(big, "guest 2's frame did not reach the host");
+    assert_eq!(from_tiny, 64);
+    ping_pong(&mut h).await;
 }
 
 #[tokio::test]
 async fn an_away_guest_keeps_its_place_through_another_guests_flood() {
     let port = start_default().await;
-    let (mut h, mut gs) = stalled_host(port, 3).await;
+    let (mut h, mut gs) = stalled_host(port, 2).await;
     let mut flooder = gs.pop().unwrap();
     let mut away = gs.pop().unwrap();
 
-    // Guest 3 queues tiny frames for the host, then closes its connection itself. The end of its
+    // Guest 2 queues tiny frames for the host, then closes its connection itself. The end of its
     // stream comes only once the relay has marked its place away.
-    tiny_fast_frames(&mut away, 150).await;
+    tiny_frames(&mut away, 2, 30).await;
     away.close(None).await.unwrap();
     while let Got::Text(_) | Got::Binary(_) = recv(&mut away).await {}
 
-    // Guest 4 floods the host with tiny reliable frames until it is closed itself.
+    // Guest 3 floods the host with tiny reliable frames until it is closed itself.
     for i in 0..2000u32 {
         if flooder
             .send(Message::binary(frame(1, 0, &i.to_be_bytes())))
@@ -1020,15 +977,15 @@ async fn an_away_guest_keeps_its_place_through_another_guests_flood() {
     }
     expect_closed(&mut flooder).await;
 
-    read_backlog(&mut h, &[left(1), left(4)], &[], |got| {
-        *got == Got::Text(left(4))
+    read_backlog(&mut h, &[left(1), left(3)], |got| {
+        *got == Got::Text(left(3))
     })
     .await;
     ping_pong(&mut h).await;
 
-    // Guest 3's place is still there.
+    // Guest 2's place is still there.
     let mut back = connect(port).await;
-    send_text(&mut back, &resume(SESSION, &guest_token(3))).await;
-    expect_text(&mut back, &resumed(3)).await;
+    send_text(&mut back, &resume(SESSION, &guest_token(2))).await;
+    expect_text(&mut back, &resumed(2)).await;
     ping_pong(&mut h).await;
 }

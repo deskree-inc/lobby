@@ -38,17 +38,12 @@ The relay reads the first five bytes and never looks past them. The sealed bytes
 
 ### A receiver that does not read
 
-The relay holds at most 256 frames or 4 MB (4,194,304 bytes, counting each whole frame, header included) waiting for one connection, whichever comes first. Data frames may fill only 224 frames or 4,190,208 bytes of that. The rest is kept for control messages, so a host whose queue is full of data can still be told `left`.
+The relay keeps a bounded queue of frames waiting for each connection, and a full queue never closes the host.
 
-When a data frame does not fit the receiver's queue:
-
-- a `fast` frame is dropped, and every connection is kept;
-- a `reliable` frame from a guest for the host takes out of the host's queue the frames of the guest holding the largest share of it (a guest's share being the larger of its fraction of the data frames and its fraction of the data bytes), closes that guest unless it is away, whose place is kept, and queues the frame; this happens only when that guest is not the sender and taking its frames out makes room, and otherwise the sender is closed and its frame dropped, so one frame closes at most one guest and never the host;
-- a `reliable` frame from the host for a guest closes that guest, the receiver.
-
-A control message that does not fit even in the room kept for control closes the connection it was for, host or guest: that connection has stopped reading altogether. This is the only way a full queue closes the host.
-
-A connection closed for a full queue gets no frame, and its place is gone at once: for a guest the host gets `left`, and for the host every guest gets `ended` `host-left`.
+- **Toward the host,** each guest has its own allowance: at most 64 of its frames and 1 MB (1,048,576 bytes, counting each whole frame, header included) waiting at once. A guest's frame over its own allowance is dropped if it is `fast`, and closes that guest if it is `reliable`, so no guest is ever closed for what another guest sent.
+- **Toward a guest,** its queue holds at most 256 frames or 4 MB (4,194,304 bytes), of which data may fill 224 frames or 4,190,208 bytes, so control messages keep room. Past that, a `fast` frame for that guest is dropped, and a `reliable` frame or a control message for it closes that guest.
+- Control messages for the host are dropped once 256 of them wait unread.
+- A guest closed for a full queue gets no frame, and its place is gone at once, so the host gets `left`. A guest that is away keeps its place for its 30 seconds, whatever other guests send.
 
 ## Messages a client sends
 
@@ -71,7 +66,7 @@ The resume `token` is a secret. It is 128 bits from a cryptographic random sourc
 - `{"t":"arrived","participant":…}`: to the host, when a new guest is placed by `join`. Not sent on a resume.
 - `{"t":"left","participant":…}`: to the host, whenever a guest's place is gone: after its `leave`, after the host's `drop`, after 30 seconds away without a resume, after a refusal closed its connection, after the relay closed its connection for anything not in this specification or for a full queue, or after it was closed for silence.
 - `{"t":"ended","reason":…}`: to a guest, followed at once by the relay closing that connection. `reason` is one of:
-  - `host-left`: the session ended because the host sent `leave`, the host's place is gone, or the host's connection was closed by a refusal, for anything not in this specification, for a full queue, or for silence;
+  - `host-left`: the session ended because the host sent `leave`, the host's place is gone, or the host's connection was closed by a refusal, for anything not in this specification, or for silence;
   - `dropped`: the host dropped this guest;
   - `idle`: this connection was silent for the idle time. The relay sends it to the silent connection itself, host or guest, before closing it. When the silent connection is the host's, every guest gets `ended` `host-left`.
 - `{"t":"refused","code":…}`: the relay refuses what the connection sent. See [Refusals](#refusals).

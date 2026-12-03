@@ -14,7 +14,8 @@ mod wire;
 
 /// The relay's message size and rate, told to each Lobby in `opened`, `joined` and `resumed`.
 /// A message over `max_message_bytes` is refused by the socket and closes its sender. It may be
-/// no more than 4,190,208, so one allowed message always fits a connection's queue. Task 83
+/// no more than 1,048,576, so one allowed message always fits a guest's allowance in the host's
+/// queue and a guest's own queue. Task 83
 /// enforces the rate and adds the other limits.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -51,7 +52,7 @@ impl Default for Tuning {
 }
 
 /// Accepts plain WebSocket connections on any path until the listener fails. It fails at once with
-/// `InvalidInput` when `limits.max_message_bytes` is over 4,190,208.
+/// `InvalidInput` when `limits.max_message_bytes` is over 1,048,576.
 pub fn serve(listener: TcpListener, limits: Limits) -> impl Future<Output = std::io::Result<()>> {
     serve_with(listener, limits, Tuning::default())
 }
@@ -64,7 +65,7 @@ pub fn serve_with(
 ) -> impl Future<Output = std::io::Result<()>> {
     let relay = Arc::new(session::Relay::new(limits, tuning));
     async move {
-        if limits.max_message_bytes > session::DATA_BYTES as u64 {
+        if limits.max_message_bytes > session::DATA_BYTES.min(session::GUEST_BYTES) as u64 {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 "max_message_bytes is larger than a connection's queue",
