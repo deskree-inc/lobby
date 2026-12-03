@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
 import { gateWords } from "../../src/main/microapps/words";
+import { launchLobby } from "./launch-lobby";
 
 // Every launch gets temp folders of its own: the profile, a copy of the fixture microapps, a Claude Code settings
 // path that does not exist, and a folder first on PATH whose `claude` runs the fake. The real program is never
@@ -50,7 +51,7 @@ function board(widgets: { id: string; size: string }[]): void {
 }
 
 async function launch(scenario: string): Promise<Page> {
-  app = await electron.launch({
+  app = await launchLobby({
     args: ["."],
     env: {
       ...process.env,

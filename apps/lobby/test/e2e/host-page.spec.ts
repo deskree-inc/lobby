@@ -4,8 +4,9 @@ import https from "node:https";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { gateWords } from "../../src/main/microapps/words";
+import { launchLobby } from "./launch-lobby";
 
 // Every launch gets temp folders of its own: the profile, a copy of the fixture microapps, a Claude Code settings
 // path that does not exist, a folder first on PATH whose `claude` runs the fake, and the file the command dialog's
@@ -70,7 +71,7 @@ function probe(fields: Record<string, unknown>, hostJs: string | null = RUNS): v
 
 async function launch(switches: Record<string, boolean>, opts: { args?: string[]; env?: Record<string, string> } = {}): Promise<Page> {
   fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify({ "session-probe": { "shared-sessions": true, ...switches } }));
-  app = await electron.launch({
+  app = await launchLobby({
     args: [...(opts.args ?? []), "."],
     env: {
       ...process.env,
@@ -94,9 +95,9 @@ async function launch(switches: Record<string, boolean>, opts: { args?: string[]
 type Started = { ok: true } | { ok: false; reason: string };
 type HostHook = { start(id: string, session: string): Promise<Started>; stop(session: string): void };
 const startHost = (session = SESSION) =>
-  app!.evaluate((_electron, s) => (globalThis as unknown as { lobbyE2eHost: HostHook }).lobbyE2eHost.start("session-probe", s), session);
+  app!.evaluate((_e, s) => (globalThis as unknown as { lobbyE2eHost: HostHook }).lobbyE2eHost.start("session-probe", s), session);
 const stopHost = (session = SESSION) =>
-  app!.evaluate((_electron, s) => (globalThis as unknown as { lobbyE2eHost: HostHook }).lobbyE2eHost.stop(s), session);
+  app!.evaluate((_e, s) => (globalThis as unknown as { lobbyE2eHost: HostHook }).lobbyE2eHost.stop(s), session);
 
 // The host page's contents, found by the address it loaded, and whether any window holds it.
 const hostContents = () => app!.evaluate(({ BrowserWindow, webContents }, url) => {
