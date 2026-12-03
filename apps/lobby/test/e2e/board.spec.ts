@@ -12,9 +12,14 @@ const fixtures = path.join(__dirname, "../fixtures/microapps");
 const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s looking up the claude program
 const CELL = 152;
 const GAP = 12;
-const DWELL = 250;                      // longer than the board's 90 ms pause before it answers a place
-const SETTLE = 400;                     // longer than a glide, so the next press lands on a widget at rest
 const MARKUP = "<img src=x onerror=alert(1)>";
+// How long the pointer rests on a place before the board answers it: the board's own DWELL_MS, read from its source
+// so the test's pause follows it without the board exporting it.
+const DWELL_MS = (() => {
+  const found = /const DWELL_MS = (\d+);/.exec(fs.readFileSync(path.join(__dirname, "../../src/renderer/board/board.ts"), "utf8"));
+  if (!found) throw new Error("board.spec.ts: no \"const DWELL_MS = <n>;\" in src/renderer/board/board.ts, which the drag tests time their pause from");
+  return Number(found[1]);
+})();
 
 let temps: string[] = [];
 let userData: string;
@@ -150,37 +155,50 @@ const centre = (g: Grid, column: number, row: number) => ({
   y: g.top + row * (g.cell + g.gap) + g.cell / 2,
 });
 
+// The board at rest: every glide, landing and edit-mode colour change is a CSS transition inside .x-board.
+const settled = (page: Page) =>
+  expect.poll(() => page.locator(".x-board").evaluate((b) => b.getAnimations({ subtree: true }).length)).toBe(0);
+
 async function edit(page: Page): Promise<void> {
   await page.locator(".edit").click();
   await expect(page.locator("html")).toHaveClass(/is-editing/);
-  await page.waitForTimeout(SETTLE);
+  await expect(page.locator(".edit")).toHaveText("Done");
+  for (const control of await page.locator(".x-widget .x-widget-edit").all()) await expect(control).toBeVisible();
+  await settled(page);
 }
 
 // Picks up the widget whose top-left cell is `from`, by the middle of that cell, so the pointer's cell is where its
-// top-left would land; and lifts it past the 4 px a click may move.
+// top-left would land; and lifts it past the 4 px a click may move. The board ignores a press while it saves the
+// previous drop, and the page shows nothing for that, so the press is tried again until the widget is lifted.
 async function pickUp(page: Page, g: Grid, from: [number, number]): Promise<void> {
   const a = centre(g, ...from);
-  await page.mouse.move(a.x, a.y);
-  await page.mouse.down();
-  await page.mouse.move(a.x + 10, a.y + 10, { steps: 2 });
-  await expect(page.locator("html")).toHaveClass(/is-arranging/);
+  await expect(async () => {
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(a.x + 10, a.y + 10, { steps: 2 });
+    try {
+      await expect(page.locator("html")).toHaveClass(/is-arranging/, { timeout: 1_000 });
+    } catch (e) {
+      await page.mouse.up();
+      throw e;
+    }
+  }).toPass({ timeout: 10_000 });
 }
 
 async function hold(page: Page, g: Grid, at: [number, number], dx = 0, dy = 0): Promise<void> {
   const b = centre(g, ...at);
   await page.mouse.move(b.x + dx, b.y + dy, { steps: 8 });
-  await page.waitForTimeout(DWELL);
 }
 
 async function drag(page: Page, g: Grid, from: [number, number], to: [number, number]): Promise<void> {
   await pickUp(page, g, from);
   await hold(page, g, to);
   await page.mouse.up();
-  // The drop is finished when nothing is lifted any more. Under load the glide takes longer than SETTLE, and the next
-  // press must not land on a widget still in motion.
+  // The drop is finished when nothing is lifted any more and the board is at rest: the next press must not land on a
+  // widget still in motion.
   await expect(page.locator(".x-widget.is-lifted")).toHaveCount(0);
   await expect(page.locator("html")).not.toHaveClass(/is-arranging/);
-  await page.waitForTimeout(SETTLE);
+  await settled(page);
 }
 
 const widgetFrame = (page: Page, id: string) => page.frameLocator(`iframe[data-microapp="${id}"]`);
@@ -380,36 +398,55 @@ test("dragging across widgets of different sizes never reverses a preview while 
   const seen = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen.splice(0));
 
   // Enters a cell, then wanders inside it for a while, the widgets gliding underneath: the preview may change once,
-  // when the place is answered, and never again while the pointer stays.
-  const dwellIn = async (at: [number, number], label: string) => {
+  // when the place is answered, and never again while the pointer stays. Where `certain`, it must change once.
+  const dwellIn = async (at: [number, number], label: string, certain: boolean) => {
     await seen();
-    await hold(page, g, at);
+    const c = centre(g, ...at);
+    // In one step, so the pointer is never in another cell on the way, where the board would rightly preview too.
+    await page.mouse.move(c.x, c.y);
     for (const [dx, dy] of [[30, 0], [30, 30], [-30, 30], [-30, -30], [0, -30], [20, 10], [0, 0]] as const) {
-      await page.mouse.move(centre(g, ...at).x + dx, centre(g, ...at).y + dy, { steps: 3 });
+      await page.mouse.move(c.x + dx, c.y + dy, { steps: 3 });
+      // Paces the wander, so the widgets glide under a pointer that keeps moving, which is what this test measures.
       await page.waitForTimeout(60);
     }
-    await page.waitForTimeout(DWELL);
-    expect((await seen()).length, label).toBeLessThanOrEqual(1);
+    const changes: string[] = [];
+    if (certain) {
+      await expect.poll(async () => {
+        changes.push(...(await seen()));
+        return changes.length;
+      }, { message: label }).toBeGreaterThanOrEqual(1);
+    }
+    // Sits out the board's pause (its own DWELL_MS), so a second, reversing preview would have had time to show: a
+    // check that nothing more happens has no state to wait on.
+    await page.waitForTimeout(DWELL_MS * 3);
+    changes.push(...(await seen()));
+    expect(changes.length, label).toBeLessThanOrEqual(1);
   };
 
+  // The first cell of each pass is on another widget, so the preview there is certain: targetAt in grid.ts finds
+  // that widget, and arranged swaps the two (small a over [1,0] is on m; medium m with its top-left on [0,0] is on a).
   // A small widget across a medium one, smalls, empty cells and a large one.
   await pickUp(page, g, [0, 0]);
-  for (const at of [[1, 0], [2, 0], [3, 0], [4, 0], [4, 1], [2, 1], [1, 1], [0, 2], [2, 2]] as [number, number][]) {
-    await dwellIn(at, `small over ${at}`);
+  for (const [i, at] of ([[1, 0], [2, 0], [3, 0], [4, 0], [4, 1], [2, 1], [1, 1], [0, 2], [2, 2]] as [number, number][]).entries()) {
+    await dwellIn(at, `small over ${at}`, i === 0);
   }
   await page.keyboard.press("Escape");
   await page.mouse.up();
-  await page.waitForTimeout(SETTLE);
+  await expect(page.locator("html")).not.toHaveClass(/is-arranging/);
+  await expect(page.locator(".x-widget.is-lifted")).toHaveCount(0);
+  await settled(page);
   expect(await positions(page)).toEqual({ a: "0,0", m: "1,0", b: "3,0", l: "0,1", c: "4,0" });
 
   // A medium widget across smalls, the large one and empty cells.
   await pickUp(page, g, [1, 0]);
-  for (const at of [[0, 0], [3, 0], [4, 0], [0, 1], [1, 2], [2, 1], [3, 2]] as [number, number][]) {
-    await dwellIn(at, `medium over ${at}`);
+  for (const [i, at] of ([[0, 0], [3, 0], [4, 0], [0, 1], [1, 2], [2, 1], [3, 2]] as [number, number][]).entries()) {
+    await dwellIn(at, `medium over ${at}`, i === 0);
   }
   await page.keyboard.press("Escape");
   await page.mouse.up();
-  await page.waitForTimeout(SETTLE);
+  await expect(page.locator("html")).not.toHaveClass(/is-arranging/);
+  await expect(page.locator(".x-widget.is-lifted")).toHaveCount(0);
+  await settled(page);
   expect(await positions(page)).toEqual({ a: "0,0", m: "1,0", b: "3,0", l: "0,1", c: "4,0" });
   expect(savedOrder()).toEqual(["a", "m", "b", "l", "c"]);
   expect(errors).toEqual([]);
@@ -432,13 +469,13 @@ test("Esc, dropping on the apps list, and the window losing focus each put a dra
     await expect.poll(() => positions(page)).toEqual({ c: "0,0", b: "1,0", a: "2,0" });
   };
   const putBack = async () => {
-    await page.waitForTimeout(SETTLE);
     await expect(page.locator("html")).not.toHaveClass(/is-arranging/);
     await expect(page.locator(".x-widget.is-lifted")).toHaveCount(0);
     await expect.poll(() => positions(page)).toEqual(base);
     expect(fs.readFileSync(path.join(userData, "board.json"), "utf8")).toBe(before);
     // Still editing: Esc ended the drag, not edit mode.
     await expect(page.locator("html")).toHaveClass(/is-editing/);
+    await settled(page);
   };
 
   await overC();
@@ -451,8 +488,8 @@ test("Esc, dropping on the apps list, and the window losing focus each put a dra
   await overC();
   const apps = await page.locator(".x-applist").boundingBox();
   await page.mouse.move(apps!.x + apps!.width / 2, apps!.y + 20, { steps: 8 });
-  await page.waitForTimeout(DWELL);
-  expect(await positions(page)).toEqual(base);
+  // Off the grid the board answers "outside" by drawing the order at pick-up.
+  await expect.poll(() => positions(page)).toEqual(base);
   await page.mouse.up();
   await putBack();
 
@@ -486,7 +523,9 @@ test("a remove_widget that runs while that widget is being dragged ends the drag
   // The drop that follows does nothing.
   await hold(page, g, [0, 0]);
   await page.mouse.up();
-  await page.waitForTimeout(SETTLE);
+  await expect(page.locator("html")).not.toHaveClass(/is-arranging/);
+  await expect(page.locator(".x-widget.is-lifted")).toHaveCount(0);
+  await settled(page);
   expect(await positions(page)).toEqual({ a: "0,0", c: "1,0" });
   expect(savedOrder()).toEqual(["a", "c"]);
 
@@ -528,8 +567,7 @@ test("a microapp whose name and description hold <img src=x onerror=alert(1)> sh
   await page.locator(".x-apps .c-input").fill(`${MARKUP}x`);
   await expect(page.locator(".x-applist-none")).toHaveText(`No app matches "${MARKUP}x".`);
 
-  await page.waitForTimeout(SETTLE);
-  expect(await page.locator("img").count()).toBe(0);
+  await expect(page.locator("img")).toHaveCount(0);
   expect(dialogs).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -729,11 +767,8 @@ test("every control is reachable and operable from the keyboard", async () => {
           .map((f) => f.evaluate(() => document.hasFocus()).catch(() => false)))).includes(true);
         return inWidget ? "(frame)" : name;
       };
-      let name = await read();
-      for (let wait = 0; name === "(page)" && wait < 10; wait++) {
-        await page.waitForTimeout(50);
-        name = await read();
-      }
+      let name = "(page)";
+      await expect.poll(async () => (name = await read())).not.toBe("(page)");
       names.push(name);
     }
     // A widget's frame takes stops of its own once its page has loaded; what is inside it is the microapp's.

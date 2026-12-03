@@ -306,10 +306,21 @@ test("switching shared-sessions off and on, an update, and a remove each make th
   const board = await launch("allow", {});
   const view = await settingsView(board);
 
+  // A change to the installed microapps reloads the board page (decision 22 of the stage 3 plan), so the board is
+  // driven again only once the new document's lobbyBoard is back.
+  const reloadsBoard = async <T>(change: () => Promise<T>): Promise<T> => {
+    await board.evaluate(() => { (window as unknown as { beforeReload: boolean }).beforeReload = true; });
+    const result = await change();
+    await expect.poll(() => board.evaluate(() => typeof (window as unknown as { beforeReload?: boolean }).beforeReload).catch(() => "loading"), LOADED)
+      .toBe("undefined");
+    await expect.poll(() => board.evaluate(() => typeof (window as unknown as { lobbyBoard?: unknown }).lobbyBoard).catch(() => "loading"), LOADED)
+      .toBe("object");
+    return result;
+  };
   const importProbe = async () => {
     const staged = await importDropped(view, source);
     expect(staged.refusal).toBeUndefined();
-    expect(await inSettings(view, `window.lobbySettings.approveImport(${JSON.stringify(staged.token)}, ["shared-sessions"])`))
+    expect(await reloadsBoard(() => inSettings(view, `window.lobbySettings.approveImport(${JSON.stringify(staged.token)}, ["shared-sessions"])`)))
       .toEqual({ ok: true, id: "session-probe" });
   };
   // One open and leave from the full page; how many times the person has been asked by then.
@@ -334,13 +345,13 @@ test("switching shared-sessions off and on, an update, and a remove each make th
   probe({ version: "1.0.1" }, { dir: source });
   const update = await inSettings<{ token?: string; refusal?: string }>(view, `window.lobbySettings.checkForUpdate("session-probe")`);
   expect(update.refusal).toBeUndefined();
-  expect(await inSettings(view, `window.lobbySettings.approveImport(${JSON.stringify(update.token)}, ["shared-sessions"])`))
+  expect(await reloadsBoard(() => inSettings(view, `window.lobbySettings.approveImport(${JSON.stringify(update.token)}, ["shared-sessions"])`)))
     .toEqual({ ok: true, id: "session-probe" });
   expect(await openAndLeave()).toBe(3);
   expect(await openAndLeave()).toBe(3);
 
   // Removed, then imported afresh.
-  expect(await inSettings(view, `window.lobbySettings.removeMicroapp("session-probe")`)).toEqual({ ok: true });
+  expect(await reloadsBoard(() => inSettings(view, `window.lobbySettings.removeMicroapp("session-probe")`))).toEqual({ ok: true });
   expect(JSON.parse(fs.readFileSync(path.join(userData, "sessions.json"), "utf8")).openAllowed).toEqual({});
   await importProbe();
   expect(await openAndLeave()).toBe(4);
