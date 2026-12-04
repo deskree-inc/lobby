@@ -516,7 +516,9 @@ test("dragging across widgets of different sizes never reverses a preview while 
     // check that nothing more happens has no state to wait on.
     await page.waitForTimeout(DWELL_MS * 3);
     changes.push(...(await seen()));
-    expect(changes.length, label).toBeLessThanOrEqual(1);
+    // A second change back to the start is the drag being put back (the window lost focus, or the board changed).
+    const still = await page.locator("html").evaluate((h) => h.classList.contains("is-arranging"));
+    expect(changes.length, `${label}: ${JSON.stringify(changes)}, still dragging: ${still}`).toBeLessThanOrEqual(1);
   };
 
   // The first cell of each pass is on another widget, so the preview there is certain: targetAt in grid.ts finds
