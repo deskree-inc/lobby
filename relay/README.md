@@ -47,6 +47,12 @@ cargo test
 
 The tests start their own relays on `127.0.0.1`, on ports the system picks, and contact nothing else. `cargo test` needs `openssl` on `PATH`: the TLS tests make their own certificates with it in a temp folder.
 
+One test is left out of a plain `cargo test`: `a_recorded_exchange_plays_back_exactly_against_a_running_relay` plays `fixtures/data.json` against a relay that is already running, such as the container, and then has the host leave, so it can be run again at once. Give it the relay's `ws://` address in `RELAY_UNDER_TEST`; without it the test fails and says so.
+
+```bash
+RELAY_UNDER_TEST=ws://127.0.0.1:8787/ cargo test --test fixtures -- --ignored
+```
+
 ## Load test
 
 ```bash
@@ -69,6 +75,25 @@ Everything goes to standard error, and nothing is written to disk:
 
 No line carries a session id, a token or any frame's bytes.
 
-## Not built yet
+## The container
 
-- The container and the guide to deploying it (Task 84).
+[`Dockerfile`](Dockerfile) builds an image that holds one file, the statically linked `lobby-relay` program, and runs it as user `65532:65532`, listening on `0.0.0.0:8787`. It leaves the `load` program out. How to run it with a certificate and an access key is in [deploying a relay](../docs/relay/deploy.md).
+
+The Dockerfile has not yet been built or run: the machine it was written on has no Docker. Whoever checks it runs these. From the repository root:
+
+```bash
+docker build -t lobby-relay relay/
+docker run --rm -p 127.0.0.1:8787:8787 lobby-relay
+```
+
+Then, from `relay/`, with the container running, this must pass:
+
+```bash
+RELAY_UNDER_TEST=ws://127.0.0.1:8787/ cargo test --test fixtures -- --ignored
+```
+
+And this must show `65532:65532` and a size under 20,000,000 bytes:
+
+```bash
+docker image inspect lobby-relay --format '{{.Config.User}} {{.Size}}'
+```
