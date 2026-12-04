@@ -6,14 +6,17 @@ import path from "node:path";
 import { expect, type ElectronApplication, type Page } from "@playwright/test";
 import { launchLobby } from "./launch-lobby";
 
-// Two Lobbys and the real relay on one machine, for sessions.spec.ts. The relay is the one LOBBY_RELAY_BIN names, on a
-// free loopback port, and a pass-through of the test's own (Node's net) sits in front of it on another, so a test can
-// cut every connection, swap the relay for one that remembers nothing, or stop it, while both apps keep one relay
-// address: the pass-through's. Each app gets temp folders of its own: the profile, a copy of the fixture microapps, a
-// Claude Code settings path that does not exist, the file the first-open dialog's stand-in writes to, and a folder first
-// on PATH whose `claude` runs the fake. The host has session-probe, with shared-sessions on; the guest does not have it.
-// Both have relay-only on, so the relay carries every session and a cut, restart or stop reaches it.
-// Everything binds 127.0.0.1, and nothing here reads or writes a real file or reaches a real host.
+// Two Lobbys and the real relay on one machine, for sessions.spec.ts, and any number of them for eight.ts. The relay is
+// the one LOBBY_RELAY_BIN names, on a free loopback port, and a pass-through of the test's own (Node's net) sits in front
+// of it on another, so a test can cut every connection, swap the relay for one that remembers nothing, or stop it, while
+// every app keeps one relay address: the pass-through's. Each app gets temp folders of its own: the profile, a copy of
+// the fixture microapps, a Claude Code settings path that does not exist, the file the first-open dialog's stand-in
+// writes to, and a folder first on PATH whose `claude` runs the fake. The host has session-probe, with shared-sessions
+// on; the guest does not have it. Both have relay-only on unless a test opts out for either, with
+// startTwoLobbys({ host: { relayOnly: false } }) or the same for guest; an app with it off may then go direct to the
+// other through its transport page. The discovery address is always empty, so a direct attempt offers only this
+// machine's own addresses. Everything binds 127.0.0.1, and nothing here reads or writes a real file or reaches a real
+// host.
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const FAKE_CLAUDE = path.join(__dirname, "../fakes/fake-claude.mjs");
 export const BIN = process.env.LOBBY_RELAY_BIN;
@@ -23,23 +26,30 @@ export const HOST_URL = "lobby-app://m-session-probe/_lobby/host.html";
 export const PAGE_URL = "lobby-app://m-session-probe/page.html";
 
 export interface Lobby {
-  name: "Host" | "Guest";
+  name: string;
   app: ElectronApplication;
   board: Page;
   userData: string;
   closed: boolean;
 }
 
-export interface TwoLobbys {
-  host: Lobby;
-  guest: Lobby;
-  relay: string;                                   // the pass-through's address, the only one either app is given
+export interface Lobbys {
+  lobbies: Lobby[];
+  relay: string;                                   // the pass-through's address, the only one any app is given
   cut(ms: number): Promise<void>;                  // resolves once it forwards again
   restartRelay(): Promise<void>;
   stopRelay(): Promise<void>;
   closeApp(lobby: Lobby): Promise<void>;
   close(): Promise<void>;
 }
+
+export interface TwoLobbys extends Omit<Lobbys, "lobbies"> {
+  host: Lobby;
+  guest: Lobby;
+}
+
+// One app to start: its name, whether it has session-probe with shared-sessions on, and whether relay-only is on.
+export interface LobbySpec { name: string; probe: boolean; relayOnly: boolean }
 
 // Asks the OS for a free loopback port.
 function freePort(): Promise<number> {
@@ -121,9 +131,9 @@ async function passThrough(): Promise<{ port: number; target(port: number | unde
   };
 }
 
-// The relay and its pass-through, then the two apps, one after the other: parallel launches raced Electron's first-run
+// The relay and its pass-through, then the apps, one after the other: parallel launches raced Electron's first-run
 // unpacking (playwright.config.ts).
-export async function startTwoLobbys(): Promise<TwoLobbys> {
+export async function startLobbys(specs: LobbySpec[]): Promise<Lobbys> {
   const temps: string[] = [];
   const lobbies: Lobby[] = [];
   const temp = (prefix: string) => {
@@ -148,7 +158,7 @@ export async function startTwoLobbys(): Promise<TwoLobbys> {
     for (const dir of temps) fs.rmSync(dir, { recursive: true, force: true });
   };
 
-  async function launch(name: Lobby["name"]): Promise<Lobby> {
+  async function launch({ name, probe, relayOnly }: LobbySpec): Promise<Lobby> {
     const userData = temp("lobby-e2e-");
     const microapps = path.join(temp("lobby-e2e-microapps-"), "microapps");
     fs.cpSync(fixtures, microapps, { recursive: true });
@@ -158,8 +168,8 @@ export async function startTwoLobbys(): Promise<TwoLobbys> {
     // exec, so the fake is the process Lobby starts and ends.
     fs.writeFileSync(path.join(bin, "claude"), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_CLAUDE}" "$@"\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(userData, "board.json"), JSON.stringify({ widgets: [] }));
-    fs.writeFileSync(path.join(userData, "sessions.json"), JSON.stringify({ relay, discovery: "", name, relayOnly: true }), { mode: 0o600 });
-    if (name === "Host") {
+    fs.writeFileSync(path.join(userData, "sessions.json"), JSON.stringify({ relay, discovery: "", name, relayOnly }), { mode: 0o600 });
+    if (probe) {
       fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify({ [PROBE]: { "shared-sessions": true } }));
     } else {
       fs.rmSync(path.join(microapps, PROBE), { recursive: true });
@@ -191,10 +201,9 @@ export async function startTwoLobbys(): Promise<TwoLobbys> {
     const first = await startRelay();
     relayProcess = first.child;
     pass.target(first.port);
-    const host = await launch("Host");
-    const guest = await launch("Guest");
+    for (const spec of specs) await launch(spec);
     return {
-      host, guest, relay,
+      lobbies: [...lobbies], relay,
       cut: (ms) => pass.cut(ms),
       // The old relay goes, and with it every connection through the pass-through; the new one knows no session.
       restartRelay: async () => {
@@ -216,6 +225,28 @@ export async function startTwoLobbys(): Promise<TwoLobbys> {
     throw e;
   }
 }
+
+// The host with session-probe and the guest without it, each with relay-only on unless the test turns it off.
+export async function startTwoLobbys(opts: { host?: { relayOnly?: boolean }; guest?: { relayOnly?: boolean } } = {}): Promise<TwoLobbys> {
+  const { lobbies: [host, guest], ...rest } = await startLobbys([
+    { name: "Host", probe: true, relayOnly: opts.host?.relayOnly ?? true },
+    { name: "Guest", probe: false, relayOnly: opts.guest?.relayOnly ?? true },
+  ]);
+  return { ...rest, host, guest };
+}
+
+// ---- the direct path's transport page (transport.ts), seen from one app's main process
+
+const TRANSPORT_URL = "lobby-app://transport/";
+
+// How many transport pages the app holds: one while any of its sessions has a peer, none otherwise.
+export const transportPages = (lobby: Lobby) => lobby.app.evaluate(({ webContents }, url) =>
+  webContents.getAllWebContents().filter((c) => !c.isDestroyed() && c.getURL().startsWith(url)).length, TRANSPORT_URL);
+
+// Stops the app's direct connections by closing its transport page's contents, the way a page that goes away does.
+export const stopDirect = (lobby: Lobby) => lobby.app.evaluate(({ webContents }, url) => {
+  for (const c of webContents.getAllWebContents()) if (!c.isDestroyed() && c.getURL().startsWith(url)) c.close();
+}, TRANSPORT_URL);
 
 // ---- the main process's test hook (test-sessions.ts)
 

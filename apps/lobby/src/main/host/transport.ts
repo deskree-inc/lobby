@@ -89,11 +89,12 @@ export function createTransport(deps: { preload: string; discovery(): string | u
     else page.held.push({ channel, args });
   }
 
-  // Ends the page: its contents and so its process. Removing it from no window is not needed; it was never in one.
+  // Ends the page: its contents and so its process. Removing it from no window is not needed; it was never in one. A
+  // view already torn down has no contents left to close.
   function destroy(): void {
-    const ending = page;
+    const contents = page?.view.webContents;
     page = undefined;
-    if (ending !== undefined && !ending.view.webContents.isDestroyed()) ending.view.webContents.close();
+    if (contents !== undefined && !contents.isDestroyed()) contents.close();
   }
 
   function forget(session: SessionId, peer: Participant): void {

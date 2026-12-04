@@ -1865,6 +1865,102 @@ describe("direct connections", { timeout: 60_000 }, () => {
     expect(a.sessions.fromHost(session, 1, { more: true }, "reliable")).toEqual({ ok: false, reason: WAITING });
   });
 
+  it("a direct pair keeps carrying messages while the relay link reconnects", async () => {
+    const { relay, a, b, ta, tb, session, hostLink, guestLink } = await directPair();
+    hostLink.goAway();
+    guestLink.goAway();
+    expect(a.sessions.of("probe")!.state).toBe("reconnecting");
+    expect(b.sessions.of("probe")!.state).toBe("reconnecting");
+    const before = relay.sent.length;
+    for (let i = 0; i < 5; i++) {
+      expect(b.sessions.fromPage("probe", { g: i }, "reliable")).toEqual({ ok: true });
+      expect(a.sessions.fromHost(session, 1, { h: i }, "reliable")).toEqual({ ok: true });
+    }
+    await afterAcks(relay);
+    expect(b.sessions.fromPage("probe", { f: 1 }, "fast")).toEqual({ ok: true });
+    expect(a.sessions.fromHost(session, 1, { f: 2 }, "fast")).toEqual({ ok: true });
+    await settle(relay);
+    const five = (k: string) => Array.from({ length: 5 }, (_, i) => ({ [k]: i }));
+    expect(messages(a.hostEvents)).toEqual([...five("g"), { f: 1 }]);
+    expect(messages(b.page)).toEqual([...five("h"), { f: 2 }]);
+    // The acknowledgements went direct too: past the three seconds, neither end fell back, and nothing went to the relay.
+    vi.advanceTimersByTime(5_000);
+    await settle(relay);
+    expect(ta.of("close")).toEqual([]);
+    expect(tb.of("close")).toEqual([]);
+    expect(a.sessions.of("probe")!.path).toBe("direct");
+    expect(b.sessions.of("probe")!.path).toBe("direct");
+    expect(relay.sent.slice(before)).toEqual([]);
+
+    // Back on the relay, each side sends what it keeps again and the counters drop what arrives twice.
+    hostLink.comeBack();
+    guestLink.comeBack();
+    expect(b.sessions.fromPage("probe", { g: 5 }, "reliable")).toEqual({ ok: true });
+    await afterAcks(relay);
+    expect(messages(a.hostEvents)).toEqual([...five("g"), { f: 1 }, { g: 5 }]);
+    expect(messages(b.page)).toEqual([...five("h"), { f: 2 }]);
+
+    // A pair on the relay still waits for live: nothing it sends while reconnecting arrives until the link is back.
+    const r = await tryingPair({ guestRelayOnly: true });
+    r.hostLink.goAway();
+    r.guestLink.goAway();
+    const relayBefore = r.relay.sent.length;
+    expect(r.b.sessions.fromPage("probe", { wait: 1 }, "reliable")).toEqual({ ok: true });
+    await afterAcks(r.relay);
+    expect(messages(r.a.hostEvents)).toEqual([]);
+    expect(r.relay.sent.slice(relayBefore)).toEqual([]);
+    r.hostLink.comeBack();
+    r.guestLink.comeBack();
+    await afterAcks(r.relay);
+    expect(messages(r.a.hostEvents)).toEqual([{ wait: 1 }]);
+
+    // The relay link ending still ends the session, direct or not.
+    const d = await directPair();
+    d.hostLink.goAway();
+    d.guestLink.goAway();
+    d.guestLink.end("The relay could not be reached.");
+    await settle(d.relay);
+    expect(d.b.sessions.inSession("probe")).toBe(false);
+    expect(ofType(d.b.page, "ended")).toEqual([{ t: "ended", reason: "The relay could not be reached." }]);
+    expect(d.tb.of("close").at(-1)).toEqual(["close", d.session, undefined]);
+  });
+
+  it("a peer that never reads while direct and the relay link reconnects fills only what this side keeps for it", async () => {
+    const { relay, a, ta, session, hostLink, guestLink } = await directPair();
+    hostLink.goAway();
+    guestLink.goAway();
+    // The guest takes nothing direct, and the relay is away.
+    ta.lose = () => true;
+    let oks = 0;
+    for (;;) {
+      const r = a.sessions.fromHost(session, 1, { i: oks }, "reliable");
+      if (r.ok) {
+        oks++;
+        continue;
+      }
+      if (r.reason === TOO_FAST) {
+        vi.advanceTimersByTime(1_000);
+        await settle(relay);
+        continue;
+      }
+      expect(r.reason).toBe(WAITING);
+      break;
+    }
+    expect(oks).toBeLessThanOrEqual(MAX_KEPT);
+    // It falls back three seconds after the first send that was not answered; on the relay, which is away, it waits.
+    vi.advanceTimersByTime(3_000);
+    await settle(relay);
+    expect(ta.of("close")).toEqual([["close", session, 1]]);
+    expect(a.sessions.of("probe")!.path).toBe("relay");
+    const sends = sendsOf(ta).length;
+    const frames = relay.framesFrom(hostLink).length;
+    vi.advanceTimersByTime(10_000);
+    await settle(relay);
+    expect(sendsOf(ta)).toHaveLength(sends);
+    expect(relay.framesFrom(hostLink)).toHaveLength(frames);
+    expect(a.sessions.fromHost(session, 1, { more: true }, "reliable")).toEqual({ ok: false, reason: WAITING });
+  });
+
   it("no transport peer outlives its pair or its session", async () => {
     const { relay, a, b, ta, tb, session, invitation } = await directPair();
     const tc = new FakeTransport(relay);

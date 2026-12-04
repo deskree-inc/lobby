@@ -456,6 +456,10 @@ export function createSessions(deps: {
 
   // ---- sending
 
+  // A pair sends while the relay link is live, or while it is direct, which needs no relay: a direct pair keeps carrying
+  // messages while the link reconnects. A pair on the relay waits for live.
+  const canSend = (s: Live, p: Pair) => s.state === "live" || p.path.state === "direct";
+
   const room = (p: Pair) => {
     trim(p.sent, deps.now());
     return p.sent.length + p.sealing < MAX_MESSAGES_PER_SECOND;
@@ -490,18 +494,18 @@ export function createSessions(deps: {
     return true;
   }
 
-  // Sends what is kept, in counter order, no faster than the rate. Only while live: after a resume it starts over.
+  // Sends what is kept, in counter order, no faster than the rate. Only while it can send: after a resume it starts over.
   async function pump(s: Live, p: Pair): Promise<void> {
     if (p.pumping) return;
     p.pumping = true;
     try {
       for (;;) {
-        if (s.over || p.gone || s.state !== "live") return;
+        if (s.over || p.gone || !canSend(s, p)) return;
         const from = p.sendFrom;
         const entry = p.kept.find((k) => k.counter >= from);
         if (!entry) return resendLater(s, p);
         const sealed = await entry.sealed;
-        if (s.over || p.gone || s.state !== "live") return;
+        if (s.over || p.gone || !canSend(s, p)) return;
         if (p.sendFrom !== from || !p.kept.includes(entry)) continue;
         if (entry.transfer) {
           // Sent again after a resume or a gap, a part still counts against the budget. One that no longer fits the
@@ -579,12 +583,12 @@ export function createSessions(deps: {
   // it actually goes. Seals may finish in any order, but frames are written in counter order, since the receiver takes a
   // lower counter after a higher one as a repeat.
   function sendFast(s: Live, p: Pair, text: string): void {
-    if (!p.sealers || s.state !== "live" || !room(p)) return;
+    if (!p.sealers || !canSend(s, p) || !room(p)) return;
     p.sealing++;
     const plain = encoder.encode(text);
     const sealed = p.sealers.fast.then((x) => x.seal(plain));
     p.fastWrites = p.fastWrites.then(() => sealed).then((bytes) => {
-      if (!s.over && !p.gone && s.state === "live") write(s, p, "fast", bytes);
+      if (!s.over && !p.gone && canSend(s, p)) write(s, p, "fast", bytes);
     }, () => undefined).finally(() => {
       p.sealing--;
     });
@@ -603,7 +607,7 @@ export function createSessions(deps: {
   }
 
   function sendAck(s: Live, p: Pair): void {
-    if (s.over || p.gone || !p.sealers || !p.ackDue || s.state !== "live") return;
+    if (s.over || p.gone || !p.sealers || !p.ackDue || !canSend(s, p)) return;
     if (!room(p)) return ackSoon(s, p, false);
     cancel(s, p.ackTimer);
     p.ackTimer = undefined;
