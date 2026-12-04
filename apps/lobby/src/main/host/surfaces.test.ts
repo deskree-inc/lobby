@@ -195,7 +195,7 @@ describe("surfaces", () => {
     host.swapSides("other");
     expect(host.current().tabs.map((t) => `${t.id}:${t.split}`)).toEqual(["keeps-state:left", "other:right"]);
     host.popUpMenu("other");
-    expect(built.at(-1)!.template.map((item) => item.label).filter(Boolean)).toEqual(["Swap sides", "Separate", "Open in its own window", "Close"]);
+    expect(built.at(-1)!.template.map((item) => item.label).filter(Boolean)).toEqual(["Swap sides", "Separate", "Close"]);
 
     host.separate("other");
     expect(host.current()).toEqual({ tabs: [{ id: "keeps-state", name: "Keeps state" }, { id: "other", name: "Other" }], front: "other" });
@@ -301,7 +301,7 @@ describe("surfaces", () => {
     expect(heard).toHaveBeenCalledTimes(2);
   });
 
-  it("the menu of an inside microapp offers Open in its own window and Close, and each runs its command", async () => {
+  it("the menu of an inside microapp offers only Close, and it runs its command", async () => {
     const { window, run, host } = setup();
     host.popUpMenu("keeps-state");
     expect(built.some((m) => labels(m.template).includes("Close"))).toBe(false);
@@ -309,12 +309,10 @@ describe("surfaces", () => {
     await host.open("keeps-state", "inside");
     host.popUpMenu("keeps-state");
     const menu = built.at(-1)!;
-    expect(menu.template.map((i) => i.label)).toEqual(["Open in its own window", "Close"]);
+    expect(menu.template.map((i) => i.label)).toEqual(["Close"]);
     expect(menu.popup).toHaveBeenCalledWith({ window });
 
     click(menu.template[0]);
-    expect(run).toHaveBeenLastCalledWith("open_microapp", { id: "keeps-state", where: "outside" });
-    click(menu.template[1]);
     expect(run).toHaveBeenLastCalledWith("close_microapp", { id: "keeps-state" });
     // The menu only asks for the commands; the page stays where it was.
     expect(host.where("keeps-state")).toBe("inside");

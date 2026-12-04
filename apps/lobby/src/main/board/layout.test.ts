@@ -22,7 +22,7 @@ afterEach(async () => {
 
 const file = () => join(dir, "board.json");
 const FIRST_START = ["both", "widget-only"];
-const FIRST_BOARD = { widgets: [{ id: "both", size: "medium" }, { id: "widget-only", size: "small" }] };
+const FIRST_BOARD = { widgets: [{ id: "both", size: "medium", column: 0, row: 0 }, { id: "widget-only", size: "small", column: 2, row: 0 }] };
 
 describe("layout", () => {
   it("a missing file gives the first-start board and writes no file", async () => {
@@ -32,7 +32,7 @@ describe("layout", () => {
 
   it("a first-start id that is not installed is left out", async () => {
     const layout = await loadLayout(dir, registry, ["nope", "widget-only", "page-only", "both", "widget-only", "escapes"]);
-    expect(layout).toEqual({ widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "medium" }] });
+    expect(layout).toEqual({ widgets: [{ id: "widget-only", size: "small", column: 0, row: 0 }, { id: "both", size: "medium", column: 1, row: 0 }] });
   });
 
   it("a file with no widgets gives an empty board, not the first-start one", async () => {
@@ -45,16 +45,16 @@ describe("layout", () => {
       { id: "gone", size: "small" }, { id: "page-only", size: "small" }, { id: "widget-only", size: "small" },
       { id: "both", size: "large" }, { id: "widget-only", size: "small" }, "both", null, { id: 3, size: "small" }, { size: "small" },
     ] }));
-    expect(await loadLayout(dir, registry, FIRST_START)).toEqual({ widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "large" }] });
+    expect(await loadLayout(dir, registry, FIRST_START)).toEqual({ widgets: [{ id: "widget-only", size: "small", column: 0, row: 0 }, { id: "both", size: "large", column: 1, row: 0 }] });
   });
 
   it("a saved size its manifest no longer lists becomes the first listed size", async () => {
     await writeFile(file(), JSON.stringify({ widgets: [
       { id: "both", size: "small" }, { id: "widget-only", size: 7 },
     ] }));
-    expect(await loadLayout(dir, registry, [])).toEqual({ widgets: [{ id: "both", size: "medium" }, { id: "widget-only", size: "small" }] });
+    expect(await loadLayout(dir, registry, [])).toEqual({ widgets: [{ id: "both", size: "medium", column: 0, row: 0 }, { id: "widget-only", size: "small", column: 2, row: 0 }] });
     await writeFile(file(), JSON.stringify({ widgets: [{ id: "both" }] }));
-    expect(await loadLayout(dir, registry, [])).toEqual({ widgets: [{ id: "both", size: "medium" }] });
+    expect(await loadLayout(dir, registry, [])).toEqual({ widgets: [{ id: "both", size: "medium", column: 0, row: 0 }] });
   });
 
   it("a file that is not valid JSON counts as missing", async () => {
@@ -63,8 +63,8 @@ describe("layout", () => {
     expect(await readFile(file(), "utf8")).toBe("{ not json");
   });
 
-  it("save then load gives the same order and sizes", async () => {
-    const layout = { widgets: [{ id: "widget-only", size: "small" as const }, { id: "both", size: "large" as const }] };
+  it("save then load gives the same order, sizes and places", async () => {
+    const layout = { widgets: [{ id: "widget-only", size: "small" as const, column: 4, row: 3 }, { id: "both", size: "large" as const, column: 0, row: 1 }] };
     await saveLayout(dir, layout);
     expect((await stat(file())).mode & 0o777).toBe(0o600);
     expect(await readdir(dir)).toEqual(["board.json"]);
@@ -86,8 +86,19 @@ describe("layout", () => {
     expect(await loadLayout(dir, registry, FIRST_START)).toEqual(FIRST_BOARD);
   });
 
-  it("saveLayout keeps only id and size of each entry", async () => {
-    await saveLayout(dir, { widgets: [{ id: "both", size: "large", extra: "x" } as never] });
-    expect(JSON.parse(await readFile(file(), "utf8"))).toEqual({ widgets: [{ id: "both", size: "large" }] });
+  it("saveLayout keeps only id, size and place of each entry", async () => {
+    await saveLayout(dir, { widgets: [{ id: "both", size: "large", column: 1, row: 2, extra: "x" } as never] });
+    expect(JSON.parse(await readFile(file(), "utf8"))).toEqual({ widgets: [{ id: "both", size: "large", column: 1, row: 2 }] });
+  });
+
+  it("a saved place is kept; one that is not a place, or overlaps an earlier widget, is settled to a free one", async () => {
+    await writeFile(file(), JSON.stringify({ widgets: [
+      { id: "both", size: "medium", column: 3, row: 2 }, { id: "widget-only", size: "small", column: 4, row: 2 },
+    ] }));
+    expect(await loadLayout(dir, registry, [])).toEqual({ widgets: [
+      { id: "both", size: "medium", column: 3, row: 2 }, { id: "widget-only", size: "small", column: 4, row: 1 },
+    ] });
+    await writeFile(file(), JSON.stringify({ widgets: [{ id: "both", size: "medium", column: -1, row: 1.5 }] }));
+    expect(await loadLayout(dir, registry, [])).toEqual({ widgets: [{ id: "both", size: "medium", column: 0, row: 0 }] });
   });
 });

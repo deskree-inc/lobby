@@ -168,7 +168,7 @@ describe("connector server", () => {
     const client = await connect(server.url());
     const reply = await client.callTool({ name: "add_widget", arguments: { id: "both" } }) as ToolReply;
     expect(reply.isError).toBeFalsy();
-    const layout = { widgets: [{ id: "both", size: "medium" }] };
+    const layout = { widgets: [{ id: "both", size: "medium", column: 0, row: 0 }] };
     expect(JSON.parse(reply.content[0]!.text)).toEqual({ ok: true, value: layout });
     expect(await commands.run("read_board", {})).toEqual({ ok: true, value: layout });
     expect(JSON.parse(await readFile(join(dir, "board.json"), "utf8"))).toEqual(layout);

@@ -152,7 +152,7 @@ test("openSettings from the board shows the view over the whole window, and Clos
   expect(placed.bounds).toEqual({ x: 0, y: 0, width: placed.size[0], height: placed.size[1] });
 
   // The page: the gear pressed in place of a Settings tab, its sidebar, and the design tokens from its own site.
-  await expect.poll(() => inView<string>(id, "document.querySelector('.s-side')?.innerText ?? ''")).toMatch(/^General\s+Agents\s+Microapps\s+Shared sessions\s+Privacy\s+Updates$/);
+  await expect.poll(() => inView<string>(id, "document.querySelector('.s-side')?.innerText ?? ''")).toMatch(/^General\s+Agents\s+Microapps\s+Privacy\s+Updates$/);
   expect(await inView(id, "document.querySelector('.c-tab.on')")).toBeNull();
   expect(await inView(id, "document.querySelector('button.settings.on').getAttribute('aria-label')")).toBe("Close settings");
   expect(await inView(id, "location.href")).toBe(SETTINGS_URL);

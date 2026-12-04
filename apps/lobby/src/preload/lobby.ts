@@ -125,6 +125,24 @@ async function toolCall(microapp: unknown, tool: unknown, input: unknown): Promi
 
 const onBoard = window.top === window && location.href.startsWith("lobby-app://board/");
 
+// A widget on Home (a frame whose parent is the board) is a tile, not a document (the product owner, 2026-12-04): its
+// text is not selected by a drag or a right-click, and nothing in it is dragged out. Its page's policy refuses inline
+// styles, so this is done here, in the capture phase before the page's own handlers; a text field still selects.
+const onHome = window.top !== window && location.ancestorOrigins?.[0] === "lobby-app://board";
+if (onHome) {
+  const editable = (target: EventTarget | null) =>
+    target instanceof Element && target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])") !== null;
+  window.addEventListener("selectstart", (event) => { if (!editable(event.target)) event.preventDefault(); }, true);
+  window.addEventListener("dragstart", (event) => event.preventDefault(), true);
+  // macOS selects the word under a right-click before the menu shows; that selection is cleared.
+  window.addEventListener("contextmenu", (event) => {
+    if (!editable(event.target)) window.getSelection()?.removeAllRanges();
+  }, true);
+  const unselectable = () => document.documentElement?.style.setProperty("user-select", "none");
+  if (document.documentElement) unselectable();
+  else document.addEventListener("DOMContentLoaded", unselectable, { once: true });
+}
+
 if (onBoard) {
   contextBridge.exposeInMainWorld("lobbyBoard", {
     run: (name: unknown, input?: unknown) => ipcRenderer.invoke("board:run", name, input),

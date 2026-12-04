@@ -700,7 +700,6 @@ export function createSurfaces(deps: {
         : [];
       Menu.buildFromTemplate([
         ...split,
-        { label: "Open in its own window", click: () => void run("open_microapp", { id, where: "outside" }) },
         { label: "Close", click: () => void run("close_microapp", { id }) },
       ]).popup({ window });
     },

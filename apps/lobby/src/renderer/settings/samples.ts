@@ -28,12 +28,12 @@ export const SAMPLES = {
   // Lobby, and the parts of a task's settings beyond its model.
   agents: {
     harnesses: [
-      { id: "codex", logo: "CX", name: "Codex", maker: "OpenAI", status: "Connected", cls: "wait", detail: "Waiting for its first session.", action: "Disconnect" },
-      { id: "cursor", logo: "CU", name: "Cursor", status: "Not connected", cls: "", detail: "Shows running and finished only. Cursor doesn't say when it waits for you.", action: "Connect…" },
-      { id: "gemini", logo: "GE", name: "Gemini CLI", status: "Not installed", cls: "", detail: "Install it on this Mac, then connect it here.", action: "Connect…", disabled: true },
+      { id: "codex", logo: "CX", name: "Codex", maker: "OpenAI", status: "Connected", cls: "on", detail: "", action: "Disconnect" },
+      { id: "cursor", logo: "CU", name: "Cursor", status: "", cls: "", detail: "", action: "Connect…" },
+      { id: "gemini", logo: "GE", name: "Gemini CLI", status: "", cls: "", detail: "", action: "Connect…", disabled: true },
     ] as SampleHarness[],
     operators: [
-      { key: "claude-code", name: "Claude Code", detail: "It can open microapps, arrange Home and see who needs you.", on: true },
+      { key: "claude-code", name: "Claude Code", on: true },
       { key: "codex", name: "Codex", on: false },
     ] as SampleOperator[],
     taskAgents: ["Claude Code", "Codex"],

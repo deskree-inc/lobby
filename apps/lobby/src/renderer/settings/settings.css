@@ -49,8 +49,14 @@ button { font: inherit; letter-spacing: inherit; }
 .x-unsplit .ic { width: 14px; height: 14px; }
 .is-full-screen .x-bar { padding-left: var(--lobby-space-12); }
 @media (prefers-reduced-motion: reduce) { .is-ready .x-bar { transition: none; } }
-/* Settings is no tab of its own: the gear where Home has it stays pressed, and pressing it again closes settings. */
-.c-ibtn.on { background: var(--lobby-icon-button-hover-bg); color: var(--lobby-color-text); }
+/* Settings is no tab of its own: the gear where Home has it stays pressed, and pressing it again closes settings.
+   Pressed, it is full white on the 10 % fill of a tab in front; the Home tab rests at 50 % white and is full white on a
+   6 % fill when pointed at, as on Home (board.css). */
+.c-ibtn.on { background: var(--lobby-tabs-on-bg); color: var(--lobby-color-text); }
+.x-bar .c-tab.home { color: var(--lobby-color-text); }
+.x-bar .c-tab.home > .ic { opacity: .5; transition: opacity .2s; }
+.x-bar .c-tab.home:hover > .ic { opacity: 1; }
+.x-bar .c-tab.home:hover { background: var(--lobby-icon-button-hover-bg); }
 
 /* The sidebar on the left, the section on the right. */
 .s-main { display: grid; grid-template-columns: var(--lobby-settings-side-width) minmax(0, 1fr); min-height: 0; }
@@ -74,6 +80,8 @@ button { font: inherit; letter-spacing: inherit; }
 
 /* A group of rows: its title above, its rows in one bordered list. */
 .s-group + .s-group { margin-top: var(--lobby-space-24); }
+/* A group with no title right under a heading with no lead: without this its card touches the heading. */
+.s-content h1 + .s-group:not(:has(> .c-sh)) { margin-top: var(--lobby-space-12); }
 .s-group > .c-sh { padding: 0; color: var(--lobby-color-text-faint); } /* sentence case and dim, as Home's "Available apps" */
 .x-setlist > .x-set:first-child { border-top: 0; }
 .x-set .grow { flex: 1; min-width: 0; }
@@ -114,10 +122,6 @@ button.c-switch { padding: 0; border: 0; }
 .s-danger { margin-top: var(--lobby-space-32); }
 .s-muted { color: var(--lobby-color-text-muted); }
 .s-faint { color: var(--lobby-color-text-faint); }
-
-/* The sidebar's icons. The slider's knobs are filled with the sidebar's own colour, so the line stops at them. */
-.s-side .c-row .ic { width: 15px; height: 15px; flex: none; }
-.s-side .ic .knob { fill: var(--lobby-color-surface); }
 
 /* A tile with two letters, for an agent or a microapp, and a small word beside a name. */
 .s-logo { display: grid; place-items: center; width: var(--lobby-size-28); height: var(--lobby-size-28); flex: none; border-radius: 7px; background: var(--lobby-color-hover); font-size: var(--lobby-text-11); line-height: 1; font-weight: var(--lobby-weight-550); color: var(--lobby-color-text-muted); }

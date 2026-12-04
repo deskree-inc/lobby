@@ -369,17 +369,6 @@ test("usage from a widget's frame is refused", async () => {
   expect(outcome).toEqual({ fromWidget: "This call is not allowed from this page.", fromBoard: true });
 });
 
-test("Reload in a widget's menu starts it in a new frame, and the new frame's calls are answered", async () => {
-  const { page } = await launch();
-  await firstFeed(page);
-  const before = await page.locator('iframe[data-microapp="sessions-probe"]').elementHandle();
-  await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.mainFrame.send("board:edit-layout"));
-  await page.getByRole("button", { name: "Sessions probe menu" }).click();
-  await page.getByRole("menuitem", { name: "Reload" }).click();
-  await expect.poll(() => before!.evaluate((f) => f.isConnected)).toBe(false);
-  await firstFeed(page);
-});
-
 test("board:chrome is refused from a widget's frame and answered for the board", async () => {
   const { page } = await launch();
   await firstFeed(page);

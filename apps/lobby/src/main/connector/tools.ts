@@ -7,7 +7,8 @@ import { markUntrusted } from "./microapp-tools";
 
 const ID = { type: "string" };
 const SIZE = { type: "string", enum: ["small", "medium", "large"] };
-const INDEX = { type: "integer", minimum: 0 };
+const COLUMN = { type: "integer", minimum: 0, maximum: 4 };
+const ROW = { type: "integer", minimum: 0 };
 const WHERE = { type: "string", enum: ["inside", "outside"] };
 
 const none = () => ({ type: "object", properties: {}, additionalProperties: false });
@@ -15,10 +16,10 @@ const withId = (properties: Record<string, unknown>) => ({ type: "object", prope
 
 const TOOLS: Record<CommandName, { description: string; inputSchema: Record<string, unknown> }> = {
   list_microapps: { description: "Lists the installed microapps, whether each is on the board, and whether each is open.", inputSchema: none() },
-  read_board: { description: "Reads the widgets on the board, in their order, with their sizes.", inputSchema: none() },
-  add_widget: { description: "Puts a microapp's widget at the end of the board, at the size given or its first listed size.", inputSchema: withId({ id: ID, size: SIZE }) },
+  read_board: { description: "Reads the widgets on the board, with their sizes and places. The board is 5 cells across; a place is the column (0 to 4) and row (0 or more) of a widget's top-left cell. A small widget takes 1 cell, a medium 2 side by side, a large 2 by 2.", inputSchema: none() },
+  add_widget: { description: "Puts a microapp's widget on the board at the size given or its first listed size, at the column and row given or the first free place. A widget already there moves to the free place nearest it.", inputSchema: withId({ id: ID, size: SIZE, column: COLUMN, row: ROW }) },
   remove_widget: { description: "Takes a microapp's widget off the board.", inputSchema: withId({ id: ID }) },
-  move_widget: { description: "Moves a widget on the board to a new index, gives it a new size, or both, and needs at least one of index and size.", inputSchema: withId({ id: ID, index: INDEX, size: SIZE }) },
+  move_widget: { description: "Moves a widget to a new place (a column and a row together), gives it a new size, or both. A widget it lands on alone swaps places with it; any other it covers moves to the free place nearest it.", inputSchema: withId({ id: ID, column: COLUMN, row: ROW, size: SIZE }) },
   open_microapp: { description: "Opens a microapp's page inside Lobby or in a window of its own outside it.", inputSchema: withId({ id: ID, where: WHERE }) },
   close_microapp: { description: "Closes a microapp's open page.", inputSchema: withId({ id: ID }) },
   bring_forward: { description: "Brings the Lobby window in front of the other windows.", inputSchema: none() },

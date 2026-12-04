@@ -1,13 +1,16 @@
 // Home: Lobby's bar over a grid of square cells, beside the list of available apps. Each widget is a microapp's
-// page in a sandboxed frame on its own site, taking 1, 2 or 4 cells. In edit mode the empty cells show, and widgets
-// can be moved, resized, added and removed; saved, the widgets sit on the page with nothing around them. The page
-// owns nothing: every change is a command, and it redraws from the layout the main process sends back.
-import { arranged, cellAt, emptyCells, fitting, movesBetween, orderIndexAt, place, rowsUsed, spread, targetAt, type Placed } from "./grid";
+// page in a sandboxed frame on its own site, taking 1, 2 or 4 cells, at the cell it was put on. In edit mode the empty
+// cells show, and widgets can be moved anywhere, resized, added and removed; saved, the widgets sit on the page with
+// nothing around them. The page owns nothing: every change is a command, and it redraws from the layout the main
+// process sends back.
+import { addAt, cellsFor, emptyCells, moveTo, rowsUsed, samePlaces, settle, type Placed } from "../../shared/board-places";
+import { iconSvg, type IconName } from "../../shared/icons";
+import { cellAt, fitting } from "./grid";
 import { matches } from "./microapps-view";
 import { dragTab, settleDraggedTab } from "./tab-drag";
 import { easeTabs, tabPlaces } from "./tab-join";
 
-interface Saved { id: string; size: string }
+interface Saved { id: string; size: string; column?: number; row?: number }
 interface BoardLayout { widgets: Saved[] }
 interface MicroappEntry { id: string; name: string; site: string; hasIcon: boolean; widgetFile?: string }
 interface MicroappInfo { id: string; name: string; description: string; hasWidget: boolean; hasPage: boolean; sizes: string[]; open: string }
@@ -39,6 +42,7 @@ const home = document.querySelector<HTMLElement>(".x-home")!;
 const board = document.querySelector<HTMLElement>(".x-board")!;
 const empty = document.querySelector<HTMLElement>(".x-empty")!;
 const editButton = document.querySelector<HTMLButtonElement>(".edit")!;
+const gearButton = document.querySelector<HTMLButtonElement>(".x-bar-end > .settings")!;
 const homeTab = document.querySelector<HTMLElement>(".c-tab.home")!;
 const tabStrip = homeTab.parentElement!;
 const main = document.querySelector<HTMLElement>(".x-main")!;
@@ -49,21 +53,10 @@ const tabTemplate = document.querySelector<HTMLTemplateElement>(".x-apptab-templ
 const appList = document.querySelector<HTMLElement>(".x-applist")!;
 const search = document.querySelector<HTMLInputElement>(".x-apps .c-input")!;
 
-// Lobby's own icons, from design/system.html. Constant markup: nothing a microapp says ever goes into it.
-const PATHS: Record<string, string> = {
-  plus: '<path d="M8 3.5v9M3.5 8h9"/>',
-  minus: '<path d="M4 8h8"/>',
-  more: '<circle cx="3.5" cy="8" r=".9" fill="currentColor"/><circle cx="8" cy="8" r=".9" fill="currentColor"/><circle cx="12.5" cy="8" r=".9" fill="currentColor"/>',
-  check: '<path d="M3.5 8.5l3 3 6-7"/>',
-  reload: '<path d="M13 8a5 5 0 11-1.46-3.54M13 2.5v3h-3"/>',
-  x: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
-  folder: '<path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/>',
-  link: '<path d="M7 9a2.5 2.5 0 003.5 0l2-2A2.5 2.5 0 009 3.5l-.75.75M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.75-.75"/>',
-  terminal: '<path d="M3 4.5l3 3-3 3M8 11h5"/>',
-};
-function icon(name: string): SVGSVGElement {
+// Lobby's own icons (src/shared/icons.ts). Constant markup: nothing a microapp says ever goes into it.
+function icon(name: IconName): SVGSVGElement {
   const template = document.createElement("template");
-  template.innerHTML = `<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
+  template.innerHTML = iconSvg(name);
   return template.content.firstElementChild as SVGSVGElement;
 }
 
@@ -74,7 +67,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text?
   return node;
 }
 
-function button(className: string, label: string, iconName: string): HTMLButtonElement {
+function button(className: string, label: string, iconName: IconName): HTMLButtonElement {
   const b = el("button", className);
   b.type = "button";
   b.title = label;
@@ -92,8 +85,10 @@ function onActivate(node: HTMLElement, act: (event: Event) => void): void {
   });
 }
 
-const SIZE_NAMES: Record<string, string> = { small: "Small, 1 cell", medium: "Medium, 2 cells", large: "Large, 4 cells" };
-const SIZE_RANK = Object.keys(SIZE_NAMES);
+// A widget's sizes, smallest first.
+const SIZE_RANK = ["small", "medium", "large"];
+const SIZE_WORDS: Record<string, string> = { small: "small, 1 cell", medium: "medium, 2 cells", large: "large, 4 cells" };
+const sizesOf = (id: string): string[] => [...(infos.get(id)?.sizes ?? [])].sort((a, b) => SIZE_RANK.indexOf(a) - SIZE_RANK.indexOf(b));
 
 let layout: BoardLayout = { widgets: [] };
 // What is installed. It changes only when a microapp is installed, updated or removed, and Lobby reloads this page
@@ -103,6 +98,7 @@ let infos = new Map<string, MicroappInfo>();
 let placed: Placed[] = [];
 let placedColumns = 1;
 let editing = false;
+let editStart: Saved[] | undefined;            // the layout when edit mode began, put back if Home is left mid-edit
 const cards = new Map<string, HTMLElement>();   // kept across redraws, so a widget's frame is not rebuilt
 let openMenu: (() => void) | undefined;
 interface OpenInside { tabs: { id: string; name: string; split?: "left" | "right"; ratio?: number }[]; front: string | null }
@@ -111,7 +107,7 @@ let heardOpen = false;                          // whether Lobby has said what i
 
 const shown = (): Saved[] => layout.widgets.filter((w) => entries.get(w.id)?.widgetFile !== undefined);
 // The order Home draws: the one being arranged, then the one being saved, then the saved one.
-const order = (): Saved[] => arranging?.preview ?? held ?? shown();
+const order = (): Saved[] => arranging?.preview ?? resizing?.preview ?? held ?? shown();
 const addable = (): MicroappInfo[] => [...infos.values()].filter((m) => m.hasWidget && !layout.widgets.some((w) => w.id === m.id));
 
 function closeMenu(): void {
@@ -141,12 +137,6 @@ function chooser(node: HTMLElement, role: string, onChoose: () => void): HTMLEle
   return node;
 }
 
-function menuItem(label: string, iconName: string | undefined, onChoose: () => void, className = ""): HTMLElement {
-  const item = el("div", `mi ${className}`.trim());
-  item.append(iconName ? icon(iconName) : el("span", "ic"), label);
-  return chooser(item, "menuitem", onChoose);
-}
-
 // The columns are fixed by the stylesheet; the rows that fit are worked out from Home's height.
 function metrics(): { columns: number; rows: number; cell: number; gap: number } {
   const style = getComputedStyle(board);
@@ -158,57 +148,26 @@ function metrics(): { columns: number; rows: number; cell: number; gap: number }
   return { columns, rows: fitting(height, cell, gap), cell, gap };
 }
 
-// Reload starts the widget again in a new frame: the main process knows a frame by its first page, so a frame
-// reloaded in place would no longer be recognised and its calls would be refused.
-function reloadWidget(card: HTMLElement): void {
-  const old = card.querySelector("iframe");
-  old?.replaceWith(old.cloneNode(false));
-}
-
-function widgetMenu(card: HTMLElement, saved: Saved): HTMLElement {
-  const menu = el("div", "c-menu");
-  menu.setAttribute("role", "menu");
-  const sizes = [...(infos.get(saved.id)?.sizes ?? [saved.size])].sort((a, b) => SIZE_RANK.indexOf(a) - SIZE_RANK.indexOf(b));
-  if (sizes.length > 1) {
-    menu.append(el("div", "c-sh", "Size"));
-    for (const size of sizes) {
-      const current = size === saved.size;
-      const item = menuItem(SIZE_NAMES[size] ?? size, current ? "check" : undefined, () => {
-        if (!current) void api.run("move_widget", { id: saved.id, size });
-      });
-      item.setAttribute("role", "menuitemradio");
-      item.setAttribute("aria-checked", String(current));
-      menu.append(item);
-    }
-    menu.append(el("hr"));
-  }
-  menu.append(
-    menuItem("Reload", "reload", () => reloadWidget(card)),
-    menuItem("Remove", "x", () => void api.run("remove_widget", { id: saved.id }), "danger"),
-  );
-  return menu;
-}
-
-// Arranging, in edit mode. The widget picked up follows the pointer above the others. Held over another widget, the
-// two swap: the other glides to where this one was picked up from. Held over an empty cell, this one's place in the
-// order moves there. Every other widget glides to its new place. Dropping saves the order; Esc, or dropping where
-// nothing changed, puts everything back.
+// Arranging, in edit mode. The widget picked up follows the pointer above the others, and can be put on any cell,
+// empty rows included. Held over another widget of its own, the two swap: the other glides to where this one was
+// picked up from. Any other widget it covers glides to the free place nearest its own (board-places.ts). Dropping
+// saves the place; Esc, or dropping where nothing changed, puts everything back.
 interface Arrange {
   id: string; card: HTMLElement; pointerId: number;
   startX: number; startY: number; grabX: number; grabY: number; x: number; y: number;
-  cell: number; gap: number;
-  lifted: boolean; base: Saved[]; basePlaced: Placed[]; preview: Saved[];
+  cell: number; gap: number; rows: number;
+  lifted: boolean; base: Saved[]; preview: Saved[];
   hovering: string | undefined; dwell: number | undefined;
 }
 let arranging: Arrange | undefined;
-let held: Saved[] | undefined;             // the order being saved, drawn until the main process has saved it
+let held: Saved[] | undefined;             // the places being saved, drawn until the main process has saved them
 let saving = false;
+let saved: Promise<void> = Promise.resolve(); // the save under way, which putting an edit back waits for
 let arrived: BoardLayout | undefined;      // a layout pushed while saving, drawn once the save is done
 const GLIDE = "transform .28s cubic-bezier(.2, .7, .2, 1), background-color .2s, border-color .2s";
 const LIFT_AFTER_PX = 4;                   // a press that moves less is a click
 const DWELL_MS = 90;                       // how long the pointer rests on a place before Home answers it
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-const sameOrder = (a: Saved[], b: Saved[]) => a.length === b.length && a.every((w, i) => w.id === b[i]!.id);
 
 // Where a node sits in the grid, ignoring any transform on it.
 function slotOf(node: HTMLElement): { left: number; top: number } {
@@ -262,32 +221,35 @@ function under(a: Arrange): string {
   return `${column},${row}`;
 }
 
-// The order a drop at that place makes, worked out from the layout at pick-up only (see targetAt). Off the grid,
-// everything goes back, as a drop there would leave it.
-function orderFor(a: Arrange, place: string): Saved[] {
+// The places a drop there makes, worked out from the layout at pick-up only, so a preview never feeds back into the
+// next answer. The widget stays inside the grid's rows; off the grid, everything goes back, as a drop there would
+// leave it.
+function placesFor(a: Arrange, place: string): Saved[] {
   if (place === "outside") return a.base;
   const [column, row] = place.split(",").map(Number);
-  return arranged(a.base, a.id, targetAt(a.basePlaced, a.id, column!, row!), placedColumns);
+  const span = cellsFor(a.base.find((w) => w.id === a.id)!.size, placedColumns);
+  return moveTo(a.base, a.id, { column: column!, row: Math.min(row!, Math.max(0, a.rows - span.rows)) }, placedColumns);
 }
 
 function answer(a: Arrange, place: string): void {
-  const next = orderFor(a, place);
-  if (sameOrder(next, a.preview)) return;
+  const next = placesFor(a, place);
+  if (samePlaces(next, a.preview)) return;
   a.preview = next;
   glide(() => layOut());
   follow(a);
 }
 
 function pressWidget(event: PointerEvent, card: HTMLElement, id: string): void {
-  if (!editing || event.button !== 0 || arranging || saving) return;
-  if ((event.target as Element).closest("button")) return;
+  if (!editing || event.button !== 0 || arranging || resizing || saving) return;
+  if ((event.target as Element).closest("button, .x-resize")) return;
   const rest = slotOf(card);
-  const base = shown();
-  const { cell, gap } = metrics();
+  const base = placedNow();
+  const { cell, gap, rows } = metrics();
   arranging = {
     id, card, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY,
     grabX: event.clientX - rest.left, grabY: event.clientY - rest.top, x: event.clientX, y: event.clientY, cell, gap,
-    lifted: false, base, basePlaced: place(base, placedColumns), preview: base, hovering: undefined, dwell: undefined,
+    rows: Math.max(rows, rowsUsed(placed) + 1),
+    lifted: false, base, preview: base, hovering: undefined, dwell: undefined,
   };
   (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
 }
@@ -352,46 +314,183 @@ async function dropWidget(cancel: boolean): Promise<void> {
   root.classList.remove("is-arranging");
   // Dropped off the grid, or cancelled: everything goes back. Otherwise the drop answers where the pointer is now,
   // even if it got there faster than the pause before a preview.
-  const final = cancel ? a.base : orderFor(a, under(a));
+  const final = cancel ? a.base : placesFor(a, under(a));
   held = final;
   glide(() => layOut(), a.card);
   land(a.card);
-  if (sameOrder(final, a.base)) {
+  if (samePlaces(final, a.base)) {
     held = undefined;
     return;
   }
-  await save(final);
+  const at = final.find((w) => w.id === a.id)!;
+  await save(final, () => api.run("move_widget", { id: a.id, column: at.column, row: at.row }));
 }
 
-// Saves an order Home has drawn: runs `first` if given (adding a widget), then the move_widget calls that turn the
-// saved order into it. Pushes that arrive meanwhile wait, so the page does not jump through the steps. If a move is
-// refused, the moves already made are undone, so the order is never left half changed.
-async function save(drawn: Saved[], first?: () => Promise<Result<unknown>>): Promise<void> {
-  saving = true;
-  held = drawn;
-  let now = layout.widgets.map((w) => w.id);
-  let go = true;
-  if (first) {
-    const result = await first();
-    go = result.ok;
-    if (result.ok) now = (result.value as BoardLayout).widgets.map((w) => w.id);
+// Saves places Home has drawn with one command, which settles them the same way in the main process. Pushes that
+// arrive meanwhile wait, so the page does not jump; the layout the main process saved is then drawn, refused or not.
+function save(drawn: Saved[], command: () => Promise<Result<unknown>>): Promise<void> {
+  const run = async () => {
+    saving = true;
+    held = drawn;
+    await command();
+    saving = false;
+    held = undefined;
+    if (arrived) layout = arrived;
+    arrived = undefined;
+    glide(() => draw());
+  };
+  saved = saved.then(run, run);
+  return saved;
+}
+
+// Every widget Home draws, at the place it is drawn now.
+function placedNow(): Saved[] {
+  const widgets = shown();
+  return settle(widgets, placedColumns).map((p, i) => ({ id: p.id, size: widgets[i]!.size, column: p.column, row: p.row }));
+}
+
+// Resizing, in edit mode (the product owner, 2026-12-04): an arc at the widget's bottom-right corner, a 4 px stroke
+// that follows the card's curve 2 px outside it, as iOS's Control Center has. Dragged, the card follows the pointer,
+// between its smallest and largest listed size and a little past them with resistance, its page reflowing as it goes;
+// the size nearest is previewed on the grid, the others gliding aside as a drop would leave them. Let go, the card
+// glides to that size and it is saved. Esc puts it back. From the keyboard, the arrows step through the sizes.
+interface Resize {
+  id: string; card: HTMLElement; pointerId: number; grabX: number; grabY: number;
+  cell: number; gap: number; sizes: string[]; base: Saved[]; preview: Saved[]; size: string;
+}
+let resizing: Resize | undefined;
+const STRETCH = 0.25;                       // how far the card follows past its largest or smallest size
+const SIZE_GLIDE = "width .3s cubic-bezier(.2, .7, .2, 1), height .3s cubic-bezier(.2, .7, .2, 1)";
+
+const HANDLE = '<svg viewBox="0 0 36 36" aria-hidden="true"><path class="hit" d="M34 6V14A20 20 0 0 1 14 34H6"/><path class="arc" d="M34 6V14A20 20 0 0 1 14 34H6"/></svg>';
+
+function resizeHandle(card: HTMLElement, m: MicroappEntry): HTMLElement {
+  const handle = el("span", "x-resize");
+  handle.tabIndex = 0;
+  handle.setAttribute("role", "button");
+  handle.setAttribute("aria-label", `Resize ${m.name}`);
+  handle.title = "Drag to resize";
+  const template = document.createElement("template");
+  template.innerHTML = HANDLE;
+  handle.append(template.content);
+  handle.addEventListener("pointerdown", (event) => pressHandle(event, card, m.id));
+  handle.addEventListener("pointermove", moveHandle);
+  handle.addEventListener("pointerup", () => void releaseHandle(false));
+  handle.addEventListener("pointercancel", () => void releaseHandle(true));
+  handle.addEventListener("lostpointercapture", () => { if (resizing?.card === card) void releaseHandle(true); });
+  handle.addEventListener("keydown", (event) => {
+    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    if (step === 0 || saving || arranging || resizing) return;
+    event.preventDefault();
+    const sizes = sizesOf(m.id);
+    const now = layout.widgets.find((w) => w.id === m.id)?.size;
+    const next = sizes[sizes.indexOf(now ?? "") + step];
+    if (!next) return;
+    const drawn = moveTo(placedNow(), m.id, { size: next }, placedColumns);
+    void save(drawn, () => api.run("move_widget", { id: m.id, size: next })).then(() => {
+      card.querySelector<HTMLElement>(".x-resize")?.focus();
+    });
+    handle.setAttribute("aria-description", `Now ${SIZE_WORDS[next] ?? next}`);
+  });
+  return handle;
+}
+
+// The width and height a size takes on the grid.
+function sizePx(size: string, cell: number, gap: number): { width: number; height: number } {
+  const span = cellsFor(size, placedColumns);
+  return { width: span.columns * cell + (span.columns - 1) * gap, height: span.rows * cell + (span.rows - 1) * gap };
+}
+
+// Follows the pointer inside [min, max], and past either end by only a quarter of the way.
+const resist = (value: number, min: number, max: number) =>
+  value > max ? max + (value - max) * STRETCH : value < min ? min - (min - value) * STRETCH : value;
+
+function pressHandle(event: PointerEvent, card: HTMLElement, id: string): void {
+  if (!editing || event.button !== 0 || arranging || resizing || saving) return;
+  event.stopPropagation();
+  event.preventDefault();
+  const sizes = sizesOf(id);
+  if (sizes.length < 2) return;
+  closeMenu();
+  const box = card.getBoundingClientRect();
+  const { cell, gap } = metrics();
+  const base = placedNow();
+  const size = base.find((w) => w.id === id)!.size;
+  resizing = { id, card, pointerId: event.pointerId, grabX: box.right - event.clientX, grabY: box.bottom - event.clientY, cell, gap, sizes, base, preview: base, size };
+  // The stroke the press landed on holds the pointer; its events reach the handle.
+  (event.target as Element).setPointerCapture(event.pointerId);
+  root.classList.add("is-resizing");
+  card.classList.add("is-resizing");
+  card.style.transition = "none";
+  card.style.width = `${box.width}px`;
+  card.style.height = `${box.height}px`;
+}
+
+function moveHandle(event: PointerEvent): void {
+  const r = resizing;
+  if (!r || event.pointerId !== r.pointerId) return;
+  const ends = r.sizes.map((s) => sizePx(s, r.cell, r.gap));
+  const slot = slotOf(r.card);
+  const width = resist(event.clientX + r.grabX - slot.left, Math.min(...ends.map((e) => e.width)), Math.max(...ends.map((e) => e.width)));
+  const height = resist(event.clientY + r.grabY - slot.top, Math.min(...ends.map((e) => e.height)), Math.max(...ends.map((e) => e.height)));
+  r.card.style.width = `${width}px`;
+  r.card.style.height = `${height}px`;
+  // The listed size whose cells are nearest the card's, the one shown now on a tie.
+  const across = (width + r.gap) / (r.cell + r.gap);
+  const down = (height + r.gap) / (r.cell + r.gap);
+  const distance = (s: string) => {
+    const span = cellsFor(s, placedColumns);
+    return Math.hypot(span.columns - across, span.rows - down) - (s === r.size ? 1e-6 : 0);
+  };
+  const nearest = [...r.sizes].sort((a, b) => distance(a) - distance(b))[0]!;
+  if (nearest === r.size) return;
+  r.size = nearest;
+  r.preview = moveTo(r.base, r.id, { size: nearest }, placedColumns);
+  glide(() => layOut(), r.card);
+}
+
+async function releaseHandle(cancel: boolean): Promise<void> {
+  const r = resizing;
+  if (!r) return;
+  resizing = undefined;
+  root.classList.remove("is-resizing");
+  const final = cancel ? r.base : r.preview;
+  held = final;
+  // From the size the pointer left it at to its cells' size, then back to the grid's own sizing.
+  const card = r.card;
+  const from = card.getBoundingClientRect();
+  card.style.width = "";
+  card.style.height = "";
+  glide(() => layOut(), card);
+  const to = card.getBoundingClientRect();
+  const done = () => {
+    card.style.width = "";
+    card.style.height = "";
+    card.style.transition = "";
+    card.classList.remove("is-resizing");
+  };
+  if (reduced.matches || (Math.abs(from.width - to.width) < 0.5 && Math.abs(from.height - to.height) < 0.5)) done();
+  else {
+    card.style.width = `${from.width}px`;
+    card.style.height = `${from.height}px`;
+    void card.offsetWidth;
+    card.style.transition = SIZE_GLIDE;
+    card.style.width = `${to.width}px`;
+    card.style.height = `${to.height}px`;
+    const end = (event: TransitionEvent) => {
+      if (event.target !== card || event.propertyName !== "width") return;
+      card.removeEventListener("transitionend", end);
+      card.removeEventListener("transitioncancel", end);
+      done();
+    };
+    card.addEventListener("transitionend", end);
+    card.addEventListener("transitioncancel", end);
   }
-  const before = [...now];
-  const target = spread(now, drawn.map((w) => w.id).filter((id) => now.includes(id)));
-  for (const move of go ? movesBetween(now, target) : []) {
-    const result = await api.run("move_widget", move);
-    if (!result.ok) {
-      for (const back of movesBetween(now, before)) await api.run("move_widget", back);
-      break;
-    }
-    now.splice(now.indexOf(move.id), 1);
-    now.splice(move.index, 0, move.id);
+  if (samePlaces(final, r.base)) {
+    held = undefined;
+    return;
   }
-  saving = false;
-  held = undefined;
-  if (arrived) layout = arrived;
-  arrived = undefined;
-  glide(() => draw());
+  await save(final, () => api.run("move_widget", { id: r.id, size: final.find((w) => w.id === r.id)!.size }));
 }
 
 function makeCard(m: MicroappEntry): HTMLElement {
@@ -403,22 +502,17 @@ function makeCard(m: MicroappEntry): HTMLElement {
   frame.title = m.name;
   frame.src = `lobby-app://${m.site}/${m.widgetFile}`;
 
-  // Edit mode lays this over the page: it takes the drag, and holds Remove and the menu.
+  // Edit mode lays this over the page: it takes the drag, and holds Remove and, for a widget with more than one size,
+  // the resize handle at its bottom-right corner.
   const cover = el("div", "x-widget-edit");
   const remove = button("x-remove", `Remove ${m.name}`, "minus");
-  const more = button("c-ibtn x-more", `${m.name} menu`, "more");
-  cover.append(remove, more);
+  cover.append(remove);
+  if (sizesOf(m.id).length > 1) cover.append(resizeHandle(card, m));
   card.append(frame, cover);
 
   remove.addEventListener("click", (event) => {
     event.stopPropagation();
     void api.run("remove_widget", { id: m.id });
-  });
-  more.addEventListener("click", (event) => {
-    event.stopPropagation();
-    if (card.querySelector(":scope > .c-menu")) return closeMenu();
-    const saved = layout.widgets.find((w) => w.id === m.id);
-    if (saved) showMenu(card, widgetMenu(card, saved));
   });
   cover.addEventListener("pointerdown", (event) => pressWidget(event, card, m.id));
   cover.addEventListener("pointermove", moveWidget);
@@ -438,10 +532,9 @@ function addList(column: number, row: number): HTMLElement {
     text.append(el("span", "t", m.name), el("span", "d", m.description));
     item.append(text);
     list.append(chooser(item, "menuitem", () => {
-      // Drawn in this cell at once; the widget is added, then moved to this place in the order.
-      const drawn = [...shown()];
-      drawn.splice(orderIndexAt(placed, column, row), 0, { id: m.id, size: m.sizes[0] ?? "small" });
-      void save(drawn, () => api.run("add_widget", { id: m.id }));
+      // Drawn in this cell at once, then added there.
+      const drawn = addAt(placedNow(), { id: m.id, size: m.sizes[0] ?? "small" }, { column, row }, placedColumns);
+      void save(drawn, () => api.run("add_widget", { id: m.id, column, row }));
     }));
   }
   if (addable().length === 0) list.append(el("div", "x-addlist-none", "Every widget is already on Home."));
@@ -472,7 +565,7 @@ function makeCell(column: number, row: number): HTMLElement {
 function layOut(): void {
   const fit = metrics();
   placedColumns = fit.columns;
-  placed = place(order(), fit.columns);
+  placed = settle(order(), fit.columns);
   for (const p of placed) {
     const card = cards.get(p.id);
     if (!card) continue;
@@ -582,6 +675,7 @@ void document.fonts.ready.then(markClippedTabs);
 function showOpenApps(next: OpenInside): void {
   open = next;
   heardOpen = true;
+  if (next.front !== null) cancelEdit();
   const key = (t: OpenInside["tabs"][number]) => `${t.id}\n${t.name}\n${t.split ?? ""}`;
   // The same tabs in the same order and pairs: only which is in front (or a divider) changed, so the tabs stay as they
   // are (a tab easing into its place after a drag keeps easing).
@@ -636,7 +730,7 @@ function showOpenApps(next: OpenInside): void {
 }
 
 // A window in two: the Separate button of a split's tabs.
-const UNSPLIT_ICON = '<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M8 2.75v10.5"/></svg>';
+const UNSPLIT_ICON = iconSvg("columns-2");
 
 function makeTab(t: OpenInside["tabs"][number]): HTMLElement {
   const tab = tabTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement;
@@ -724,13 +818,54 @@ divider.addEventListener("pointerdown", (event) => {
 divider.addEventListener("dblclick", () => api.splitRatio(0.5));
 const MIN_HALF = 320;
 
-// Edit mode starts from Home's menu (a right-click on Home or a widget) or from an empty Home's own button. Done
-// shows in the bar only while it lasts, so the bar is otherwise the tabs and Settings.
+// Edit mode starts from Home's menu (a right-click on Home or a widget) or from an empty Home's own button. While it
+// lasts, Done takes the gear's place in the bar (the product owner, 2026-12-04), so the tabs keep their room; the
+// stylesheet swaps the two. The bar's end glides to Done's width, measured as laid out.
 function setEditing(on: boolean): void {
+  editStart = on ? layout.widgets.map((w) => ({ ...w })) : undefined;
   editing = on;
+  if (on) {
+    const style = getComputedStyle(editButton);
+    const width = editButton.offsetWidth + parseFloat(style.marginLeft) + parseFloat(style.marginRight);
+    root.style.setProperty("--lobby-board-done-width", `${width}px`);
+  }
   root.classList.toggle("is-editing", on);
-  editButton.hidden = !on;
+  // Edit mode started from a right-click inside a widget leaves the keys with that widget's frame; Home takes them
+  // back, so Esc reaches it.
+  if (on && document.activeElement instanceof HTMLIFrameElement) {
+    document.activeElement.blur();
+    window.focus();
+  }
   draw();
+}
+
+// Esc, or leaving Home mid-edit (a tab, an app opened, Settings), ends edit mode and puts back the layout it began with:
+// moves, resizes, adds and removals alike (the product owner, 2026-12-04). The changes were saved as they were made, so
+// each is undone with the commands that made it. The edit's own saves finish
+// first. Widgets added meanwhile are removed, removed ones added back, and every other widget is put back at its
+// place and size, one at a time in the saved order; their old places never overlap, so none pushes another away.
+function cancelEdit(): void {
+  if (!editing) return;
+  const back = editStart ?? [];
+  if (arranging) void dropWidget(true);
+  if (resizing) void releaseHandle(true);
+  setEditing(false);
+  saved = saved.then(async () => {
+    // Each command answers with the board it saved, which the next step reads.
+    let now = layout.widgets;
+    const step = async (name: string, input: Record<string, unknown>) => {
+      const result = await api.run(name, input);
+      if (result.ok) now = (result.value as BoardLayout).widgets;
+    };
+    for (const w of [...now]) if (!back.some((b) => b.id === w.id)) await step("remove_widget", { id: w.id });
+    for (const b of back) {
+      const w = now.find((x) => x.id === b.id);
+      if (!w) await step("add_widget", { id: b.id, size: b.size, column: b.column, row: b.row });
+      else if (w.size !== b.size || w.column !== b.column || w.row !== b.row) {
+        await step("move_widget", { id: b.id, size: b.size, column: b.column, row: b.row });
+      }
+    }
+  });
 }
 
 // The apps list can be hidden; Home then has the window to itself, centred. The choice is kept on this Mac only
@@ -759,18 +894,28 @@ function collapsedBefore(): boolean {
   }
 }
 
-// Add: the ways a microapp comes to this Mac. Adding one is the settings view's to do (the board can install
-// nothing), so each opens Settings on Microapps.
+// Add: the ways a microapp comes to this Mac (the product owner, 2026-12-04). Adding one is the settings view's to do
+// (the board can install nothing), so the first two open Settings on Microapps. Community apps has no design yet: it
+// shows, says so, and does nothing. No icons; a line keeps Community apps apart from the two that add your own.
 function addMenu(): HTMLElement {
-  const menu = el("div", "c-menu");
+  const menu = el("div", "c-menu x-addmenu");
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", "Add apps");
-  const toSettings = () => api.openSettings("microapps");
-  menu.append(
-    menuItem("Add from a folder…", "folder", toSettings),
-    menuItem("Add from a git address…", "link", toSettings),
-    menuItem("Make one with your agent…", "terminal", toSettings),
-  );
+  const toSettings = () => {
+    cancelEdit();
+    api.openSettings("microapps");
+  };
+  const item = (label: string, onChoose: () => void) => {
+    const node = el("div", "mi");
+    node.append(label);
+    return chooser(node, "menuitem", onChoose);
+  };
+  const soon = el("div", "mi is-soon");
+  soon.setAttribute("role", "menuitem");
+  soon.setAttribute("aria-disabled", "true");
+  soon.tabIndex = 0;
+  soon.append("Community apps", el("span", "k", "Coming soon"));
+  menu.append(item("From a folder…", toSettings), item("From a Git URL…", toSettings), el("hr"), soon);
   return menu;
 }
 
@@ -792,7 +937,7 @@ async function chrome(): Promise<void> {
 
 async function start(): Promise<void> {
   // The pointer or the keyboard on the gear makes settings ahead, hidden, so the click shows it at once.
-  const gear = document.querySelector<HTMLElement>(".settings")!;
+  const gear = gearButton;
   gear.addEventListener("click", () => api.openSettings());
   gear.addEventListener("pointerenter", () => api.prepareSettings(true));
   gear.addEventListener("focus", () => api.prepareSettings(true));
@@ -828,13 +973,17 @@ async function start(): Promise<void> {
   document.addEventListener("keydown", (event) => {
     // Esc in the search box clears the search, and nothing else.
     if (event.key !== "Escape" || event.target instanceof HTMLInputElement) return;
-    if (arranging?.lifted) void dropWidget(true);
-    else if (openMenu) closeMenu();
-    else if (editing) setEditing(false);
+    // Esc closes an open menu first; otherwise, while editing, it cancels the whole edit, a drag in hand included
+    // (the product owner, 2026-12-04). Done is the only way to keep it.
+    if (openMenu && !arranging?.lifted && !resizing) closeMenu();
+    else if (editing) cancelEdit();
   });
   new ResizeObserver(() => layOut()).observe(home);
   // Lobby losing focus mid-drag (another app, a dialog) puts everything back.
-  window.addEventListener("blur", () => { if (arranging) void dropWidget(true); });
+  window.addEventListener("blur", () => {
+    if (arranging) void dropWidget(true);
+    if (resizing) void releaseHandle(true);
+  });
   api.onBoard(async (next) => {
     if (saving) {
       arrived = next;
@@ -842,6 +991,7 @@ async function start(): Promise<void> {
     }
     // A change from elsewhere (the agent, another command) mid-drag: the drag is put back, then the change drawn.
     if (arranging) await dropWidget(true);
+    if (resizing) await releaseHandle(true);
     layout = next;
     draw();
   });

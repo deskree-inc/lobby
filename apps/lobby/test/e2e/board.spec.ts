@@ -78,6 +78,9 @@ const savedBoard = (): { id: string; size: string }[] => {
   return fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as { widgets: { id: string; size: string }[] }).widgets : [];
 };
 const savedOrder = () => savedBoard().map((w) => w.id);
+// Where each saved widget is, as "column,row" of its top-left cell.
+const savedPlaces = (): Record<string, string> => Object.fromEntries(
+  (savedBoard() as { id: string; column?: number; row?: number }[]).map((w) => [w.id, `${w.column},${w.row}`]));
 
 interface Launched { page: Page; errors: string[]; dialogs: string[] }
 
@@ -230,10 +233,7 @@ test("Add lists the widgets that are not on Home, and choosing one from an empty
   await list.getByRole("menuitem", { name: /Extra/ }).click();
   await expect(list).toHaveCount(0);
   await expect.poll(() => positions(page)).toEqual({ s1: "0,0", s2: "1,0", s3: "2,0", s4: "3,0", extra: "4,0", wide: "0,1" });
-  await expect.poll(savedBoard).toEqual([
-    { id: "s1", size: "small" }, { id: "s2", size: "small" }, { id: "s3", size: "small" }, { id: "s4", size: "small" },
-    { id: "extra", size: "small" }, { id: "wide", size: "medium" },
-  ]);
+  await expect.poll(savedPlaces).toEqual({ s1: "0,0", s2: "1,0", s3: "2,0", s4: "3,0", extra: "4,0", wide: "0,1" });
 
   // The list now holds only what is left; a widget is added at its manifest's first size.
   const next = page.locator(".x-cell").first();
@@ -249,38 +249,82 @@ test("Add lists the widgets that are not on Home, and choosing one from an empty
   expect(errors).toEqual([]);
 });
 
-test("a widget's menu has Size, Reload and Remove, and Size offers only the sizes its manifest lists", async () => {
+test("a widget with more than one size has a resize handle at its bottom-right corner; dragging it grows and shrinks the widget, and Esc puts it back", async () => {
   tile("two", { name: "Two sizes", sizes: ["large", "small"] });
   tile("one", { name: "One size", sizes: ["medium"] });
   saveBoard([{ id: "two", size: "small" }, { id: "one", size: "medium" }]);
   const { page, errors } = await launch();
+  const handle = page.getByRole("button", { name: "Resize Two sizes" });
+  // Only in edit mode, and only on a widget with more than one size; no ⋯ menu.
+  await expect(handle).toBeHidden();
   await edit(page);
+  await expect(handle).toBeVisible();
+  await expect(page.getByRole("button", { name: "Resize One size" })).toHaveCount(0);
+  await expect(page.locator(".x-more")).toHaveCount(0);
+  const g = await grid(page);
 
-  await page.getByRole("button", { name: "Two sizes menu" }).click();
-  const menu = page.locator('.x-widget[data-id="two"] > .c-menu');
-  await expect(menu).toBeVisible();
-  // Smallest first, the one in use checked, and no Medium: the manifest does not list it.
-  await expect(menu.locator(".c-sh")).toHaveText("Size");
-  await expect(menu.getByRole("menuitemradio")).toHaveText(["Small, 1 cell", "Large, 4 cells"]);
-  await expect(menu.getByRole("menuitemradio", { name: "Small, 1 cell" })).toHaveAttribute("aria-checked", "true");
-  await expect(menu.getByRole("menuitemradio", { name: "Large, 4 cells" })).toHaveAttribute("aria-checked", "false");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Reload", "Remove"]);
+  // The arc sits on the card's corner: its box 6 px past the card's bottom-right.
+  const card = await page.locator('.x-widget[data-id="two"]').boundingBox();
+  const arc = await page.locator('.x-widget[data-id="two"] .x-resize').boundingBox();
+  expect(Math.round(arc!.x + arc!.width - (card!.x + card!.width))).toBe(6);
+  expect(Math.round(arc!.y + arc!.height - (card!.y + card!.height))).toBe(6);
 
-  await menu.getByRole("menuitemradio", { name: "Large, 4 cells" }).click();
-  await expect(menu).toHaveCount(0);
-  await expect.poll(savedBoard).toEqual([{ id: "two", size: "large" }, { id: "one", size: "medium" }]);
+  // Grab the arc at its middle and pull down and right by a cell: the card follows, the medium one moves aside.
+  const grab = { x: card!.x + card!.width + 2, y: card!.y + card!.height + 2 };
+  await page.mouse.move(grab.x, grab.y);
+  await page.mouse.down();
+  await page.mouse.move(grab.x + g.cell, grab.y + g.cell, { steps: 10 });
+  await expect(page.locator("html")).toHaveClass(/is-resizing/);
+  // The card follows the pointer (a cell wider and taller, less the 2 px grab past its edge); the medium one beside it
+  // already glides aside for the large size nearest.
+  await expect.poll(() => page.locator('.x-widget[data-id="two"]').evaluate((c) => Math.round(c.getBoundingClientRect().width))).toBe(2 * CELL);
+  await expect.poll(() => positions(page)).toMatchObject({ one: "2,0" });
+  await page.mouse.up();
+  await expect(page.locator("html")).not.toHaveClass(/is-resizing/);
+  await expect.poll(savedBoard).toEqual([{ id: "two", size: "large", column: 0, row: 0 }, { id: "one", size: "medium", column: 2, row: 0 }]);
   await expect.poll(() => spans(page, "two")).toMatchObject({ column: "1 / span 2", row: "1 / span 2", width: 2 * CELL + GAP, height: 2 * CELL + GAP });
 
-  // A widget with one size has no Size part.
-  await page.getByRole("button", { name: "One size menu" }).click();
-  const single = page.locator('.x-widget[data-id="one"] > .c-menu');
-  await expect(single.locator(".c-sh")).toHaveCount(0);
-  await expect(single.getByRole("menuitemradio")).toHaveCount(0);
-  await expect(single.getByRole("menuitem")).toHaveText(["Reload", "Remove"]);
-  // One menu open at a time, and a click elsewhere closes it.
-  await expect(page.locator(".x-widget > .c-menu")).toHaveCount(1);
-  await page.locator(".x-apps .c-sh").click();
-  await expect(page.locator(".c-menu")).toHaveCount(0);
+  // Pulled back up and Esc before letting go: the whole edit is cancelled, the resize saved before it too.
+  const big = await page.locator('.x-widget[data-id="two"]').boundingBox();
+  await page.mouse.move(big!.x + big!.width + 2, big!.y + big!.height + 2);
+  await page.mouse.down();
+  await page.mouse.move(big!.x + 40, big!.y + 40, { steps: 10 });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(page.locator("html")).not.toHaveClass(/is-editing/);
+  await expect.poll(savedBoard).toEqual([{ id: "two", size: "small", column: 0, row: 0 }, { id: "one", size: "medium", column: 1, row: 0 }]);
+  await expect.poll(() => spans(page, "two")).toMatchObject({ width: CELL, height: CELL });
+
+  // From the keyboard: the arrows step through the sizes.
+  await edit(page);
+  await handle.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => savedBoard()[0]!.size).toBe("large");
+  await expect(handle).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(() => savedBoard()[0]!.size).toBe("small");
+  expect(errors).toEqual([]);
+});
+
+test("a widget's text is not selected by a drag or a right-click, and nothing in it drags out", async () => {
+  tile("words", { name: "Words", page: true });
+  saveBoard([{ id: "words", size: "small" }]);
+  const { page, errors } = await launch();
+  const widget = widgetFrame(page, "words");
+  await expect(widget.getByText("words")).toBeVisible();
+  const box = await page.locator('.x-widget[data-id="words"]').boundingBox();
+  // A drag across the widget's text, then a right-click on it: nothing is selected.
+  await page.mouse.move(box!.x + 4, box!.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + box!.width - 4, box!.y + box!.height - 4, { steps: 6 });
+  await page.mouse.up();
+  const selected = () => widget.locator("body").evaluate(() => String(window.getSelection()));
+  expect(await selected()).toBe("");
+  expect(await widget.locator("p").evaluate((p) => {
+    const select = new Event("selectstart", { bubbles: true, cancelable: true });
+    const drag = new Event("dragstart", { bubbles: true, cancelable: true });
+    return [p.dispatchEvent(select), p.dispatchEvent(drag), getComputedStyle(p).userSelect];
+  })).toEqual([false, false, "none"]);
   expect(errors).toEqual([]);
 });
 
@@ -296,11 +340,11 @@ test("Remove takes the widget off, and the last one leaves Home empty with its s
   await page.getByRole("button", { name: "Remove First" }).click();
   await expect(page.locator(".x-widget")).toHaveCount(1);
   await expect.poll(savedOrder).toEqual(["second"]);
-  await expect.poll(() => positions(page)).toEqual({ second: "0,0" });
+  // The one left stays where it was.
+  await expect.poll(() => positions(page)).toEqual({ second: "1,0" });
 
-  // The menu's Remove. Still editing, Home keeps its grid of empty cells.
-  await page.getByRole("button", { name: "Second menu" }).click();
-  await page.getByRole("menuitem", { name: "Remove" }).click();
+  // The last one. Still editing, Home keeps its grid of empty cells.
+  await page.getByRole("button", { name: "Remove Second" }).click();
   await expect(page.locator(".x-widget")).toHaveCount(0);
   await expect.poll(savedOrder).toEqual([]);
   await expect(page.locator(".x-cell").first()).toBeVisible();
@@ -319,7 +363,7 @@ test("Remove takes the widget off, and the last one leaves Home empty with its s
   expect(errors).toEqual([]);
 });
 
-test("dragging a widget onto another swaps them, onto an empty cell moves it, and the order is the same after a restart", async () => {
+test("a widget dragged onto another of its size swaps with it, onto any empty cell goes exactly there, and the places are the same after a restart", async () => {
   for (const id of ["a", "b", "c"]) tile(id);
   saveBoard(["a", "b", "c"].map((id) => ({ id, size: "small" })));
   let { page, errors } = await launch();
@@ -328,13 +372,13 @@ test("dragging a widget onto another swaps them, onto an empty cell moves it, an
 
   // a onto c: the two swap.
   await drag(page, g, [0, 0], [2, 0]);
-  await expect.poll(savedOrder).toEqual(["c", "b", "a"]);
+  await expect.poll(savedPlaces).toEqual({ a: "2,0", b: "1,0", c: "0,0" });
   expect(await positions(page)).toEqual({ c: "0,0", b: "1,0", a: "2,0" });
 
-  // b onto the empty cell at the start of the second row: it moves to that cell's place in the order, the end.
-  await drag(page, g, [1, 0], [0, 1]);
-  await expect.poll(savedOrder).toEqual(["c", "a", "b"]);
-  expect(await positions(page)).toEqual({ c: "0,0", a: "1,0", b: "2,0" });
+  // b onto an empty cell lower down: it goes there, and the others stay put.
+  await drag(page, g, [1, 0], [3, 2]);
+  await expect.poll(savedPlaces).toEqual({ a: "2,0", b: "3,2", c: "0,0" });
+  expect(await positions(page)).toEqual({ c: "0,0", a: "2,0", b: "3,2" });
 
   // A press that moves less than 4 px is a click: nothing is lifted and nothing moves.
   const c = centre(g, 0, 0);
@@ -343,12 +387,58 @@ test("dragging a widget onto another swaps them, onto an empty cell moves it, an
   await page.mouse.move(c.x + 2, c.y + 2);
   await page.mouse.up();
   await expect(page.locator("html")).not.toHaveClass(/is-arranging/);
-  expect(await positions(page)).toEqual({ c: "0,0", a: "1,0", b: "2,0" });
+  expect(await positions(page)).toEqual({ c: "0,0", a: "2,0", b: "3,2" });
+  // Done keeps them.
+  await page.locator(".edit").click();
+  expect(await positions(page)).toEqual({ c: "0,0", a: "2,0", b: "3,2" });
   expect(errors).toEqual([]);
 
   ({ page, errors } = await restart());
-  expect(await positions(page)).toEqual({ c: "0,0", a: "1,0", b: "2,0" });
-  expect(savedOrder()).toEqual(["c", "a", "b"]);
+  expect(await positions(page)).toEqual({ c: "0,0", a: "2,0", b: "3,2" });
+  expect(savedPlaces()).toEqual({ a: "2,0", b: "3,2", c: "0,0" });
+  expect(errors).toEqual([]);
+});
+
+test("Esc, or leaving Home while editing, ends edit mode and puts back every move, resize, add and removal made in it", async () => {
+  for (const id of ["a", "b"]) tile(id, { sizes: ["small", "medium"] });
+  tile("extra");
+  tile("app", { name: "App", widget: false, page: true });
+  saveBoard([{ id: "a", size: "small" }, { id: "b", size: "small" }]);
+  const { page, errors } = await launch();
+  await edit(page);
+  const g = await grid(page);
+  const before = { a: "0,0", b: "1,0" };
+  expect(await positions(page)).toEqual(before);
+
+  await drag(page, g, [0, 0], [4, 3]);
+  await expect.poll(savedPlaces).toEqual({ a: "4,3", b: "1,0" });
+  expect((await run(page, "move_widget", { id: "b", size: "medium" })).ok).toBe(true);
+  expect((await run(page, "add_widget", { id: "extra", column: 0, row: 0 })).ok).toBe(true);
+  await expect.poll(savedOrder).toEqual(["a", "b", "extra"]);
+
+  // An app comes to the front: Home is left.
+  expect((await run(page, "open_microapp", { id: "app" })).ok).toBe(true);
+  await expect(page.locator("html")).not.toHaveClass(/is-editing/);
+  await expect.poll(savedBoard).toEqual([{ id: "a", size: "small", column: 0, row: 0 }, { id: "b", size: "small", column: 1, row: 0 }]);
+  await page.locator(".c-tab.home").click();
+  await expect.poll(() => positions(page)).toEqual(before);
+
+  // Esc does the same, wherever the focus is on Home.
+  await edit(page);
+  await drag(page, g, [1, 0], [3, 3]);
+  await expect.poll(savedPlaces).toEqual({ a: "0,0", b: "3,3" });
+  await page.locator(".x-apps .c-sh").click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("html")).not.toHaveClass(/is-editing/);
+  await expect.poll(savedPlaces).toEqual({ a: "0,0", b: "1,0" });
+
+  // A removal is put back too, at its place and size.
+  await edit(page);
+  await page.getByRole("button", { name: "Remove a" }).click();
+  await expect.poll(savedOrder).toEqual(["b"]);
+  await page.locator(".x-apptab").first().click();
+  await expect(page.locator("html")).not.toHaveClass(/is-editing/);
+  await expect.poll(savedPlaces).toEqual({ b: "1,0", a: "0,0" });
   expect(errors).toEqual([]);
 });
 
@@ -390,7 +480,8 @@ test("dragging across widgets of different sizes never reverses a preview while 
       await page.waitForTimeout(60);
     }
     await page.waitForTimeout(DWELL);
-    expect((await seen()).length, label).toBeLessThanOrEqual(1);
+    const got = await seen();
+    expect(got.length, `${label}: ${JSON.stringify(got)}`).toBeLessThanOrEqual(1);
   };
 
   // A small widget across a medium one, smalls, empty cells and a large one.
@@ -403,7 +494,8 @@ test("dragging across widgets of different sizes never reverses a preview while 
   await page.waitForTimeout(SETTLE);
   expect(await positions(page)).toEqual({ a: "0,0", m: "1,0", b: "3,0", l: "0,1", c: "4,0" });
 
-  // A medium widget across smalls, the large one and empty cells.
+  // A medium widget across smalls, the large one and empty cells. Esc ended edit mode, so it starts again.
+  await edit(page);
   await pickUp(page, g, [1, 0]);
   for (const at of [[0, 0], [3, 0], [4, 0], [0, 1], [1, 2], [2, 1], [3, 2]] as [number, number][]) {
     await dwellIn(at, `medium over ${at}`);
@@ -416,7 +508,7 @@ test("dragging across widgets of different sizes never reverses a preview while 
   expect(errors).toEqual([]);
 });
 
-test("Esc, dropping on the apps list, and the window losing focus each put a drag back", async () => {
+test("Esc puts a drag back and ends edit mode; dropping on the apps list and the window losing focus put a drag back and stay in it", async () => {
   for (const id of ["a", "b", "c"]) tile(id);
   tile("app", { name: "App", widget: false, page: true });
   saveBoard(["a", "b", "c"].map((id) => ({ id, size: "small" })));
@@ -432,21 +524,23 @@ test("Esc, dropping on the apps list, and the window losing focus each put a dra
     await hold(page, g, [2, 0]);
     expect(await positions(page)).toEqual({ c: "0,0", b: "1,0", a: "2,0" });
   };
-  const putBack = async () => {
+  const putBack = async (editing = true) => {
     await page.waitForTimeout(SETTLE);
     await expect(page.locator("html")).not.toHaveClass(/is-arranging/);
     await expect(page.locator(".x-widget.is-lifted")).toHaveCount(0);
     expect(await positions(page)).toEqual(base);
     expect(fs.readFileSync(path.join(userData, "board.json"), "utf8")).toBe(before);
-    // Still editing: Esc ended the drag, not edit mode.
-    await expect(page.locator("html")).toHaveClass(/is-editing/);
+    if (editing) await expect(page.locator("html")).toHaveClass(/is-editing/);
+    else await expect(page.locator("html")).not.toHaveClass(/is-editing/);
   };
 
+  // Esc cancels the edit, the drag in hand with it.
   await overC();
   await page.keyboard.press("Escape");
   expect(await positions(page)).toEqual(base);
   await page.mouse.up();
-  await putBack();
+  await putBack(false);
+  await edit(page);
 
   await overC();
   const apps = await page.locator(".x-applist").boundingBox();
@@ -482,18 +576,19 @@ test("a remove_widget that runs while that widget is being dragged ends the drag
   expect((await run(page, "remove_widget", { id: "b" })).ok).toBe(true);
   await expect(page.locator(".x-widget")).toHaveCount(2);
   await expect(page.locator("html")).not.toHaveClass(/is-arranging/);
-  expect(await positions(page)).toEqual({ a: "0,0", c: "1,0" });
+  // c goes back to its own place: the preview was never saved.
+  expect(await positions(page)).toEqual({ a: "0,0", c: "2,0" });
   // The drop that follows does nothing.
   await hold(page, g, [0, 0]);
   await page.mouse.up();
   await page.waitForTimeout(SETTLE);
-  expect(await positions(page)).toEqual({ a: "0,0", c: "1,0" });
+  expect(await positions(page)).toEqual({ a: "0,0", c: "2,0" });
   expect(savedOrder()).toEqual(["a", "c"]);
 
   // And the next drag works as ever.
-  await drag(page, g, [1, 0], [0, 0]);
-  await expect.poll(savedOrder).toEqual(["c", "a"]);
-  expect(await positions(page)).toEqual({ c: "0,0", a: "1,0" });
+  await drag(page, g, [2, 0], [0, 0]);
+  await expect.poll(savedPlaces).toEqual({ a: "2,0", c: "0,0" });
+  expect(await positions(page)).toEqual({ c: "0,0", a: "2,0" });
   expect(errors).toEqual([]);
 });
 
@@ -508,7 +603,7 @@ test("a microapp whose name and description hold <img src=x onerror=alert(1)> sh
   await expect(card.locator("iframe")).toHaveAttribute("title", MARKUP);
   await edit(page);
   await expect(card.locator(".x-remove")).toHaveAttribute("aria-label", `Remove ${MARKUP}`);
-  await expect(card.locator(".x-more")).toHaveAttribute("aria-label", `${MARKUP} menu`);
+  await expect(card.locator(".x-resize")).toHaveCount(0);
 
   // The apps list.
   const row = page.locator(".x-applist > .c-item");
@@ -605,19 +700,33 @@ test("the apps list shows only microapps with a page and filters as the person t
   expect(errors).toEqual([]);
 });
 
-test("the bar has no Edit button; Edit widget layout starts edit mode and Done, shown only then, ends it", async () => {
+test("the bar has no Edit button; Edit widget layout starts edit mode, and Done takes Settings' place until it ends it", async () => {
   saveBoard([]);
   const { page, errors } = await launch();
   const done = page.locator(".edit");
+  const gear = page.locator(".x-bar-end > .settings");
   await expect(done).toBeHidden();
   await expect(page.locator(".x-bar").getByRole("button")).toHaveText([""]);   // Settings, an icon, is the only one
+  const gearRight = await gear.evaluate((e) => Math.round(e.getBoundingClientRect().right));
   await editLayout();
   await expect(page.locator("html")).toHaveClass(/is-editing/);
   await expect(done).toBeVisible();
   await expect(done).toHaveText("Done");
+  await expect(gear).toBeHidden();
+  // In the gear's place, and small: 24 px tall, ending where the gear did, give or take its 4 px margin, once it has
+  // eased in.
+  const box = () => done.evaluate((e) => { const r = e.getBoundingClientRect(); return { right: Math.round(r.right), height: Math.round(r.height) }; });
+  await expect.poll(async () => (await box()).height).toBe(24);
+  expect(Math.abs((await box()).right - gearRight)).toBeLessThanOrEqual(4);
+  // Neither reaches past the bar's 12 px end padding.
+  expect(gearRight).toBeLessThanOrEqual(await page.evaluate(() => document.documentElement.clientWidth - 12));
+  // They cross: the gear eases out as Done eases in, and the bar's end glides to Done's width.
+  const swap = await page.locator(".x-bar-end").evaluate((e) => getComputedStyle(e).transitionProperty);
+  expect(swap).toContain("width");
   await done.click();
   await expect(page.locator("html")).not.toHaveClass(/is-editing/);
   await expect(done).toBeHidden();
+  await expect(gear).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -651,13 +760,21 @@ test("Hide apps slides the list closed to the right with its Show button at the 
   expect(errors).toEqual([]);
 });
 
-test("Add apps offers a folder, a git address and your agent, and each opens Settings on Microapps", async () => {
+test("Add apps offers a folder and a Git URL, which open Settings on Microapps, and Community apps, coming soon; its name stays while the menu is open", async () => {
   const { page, errors } = await launch();
-  await page.getByRole("button", { name: "Add apps" }).click();
+  const add = page.getByRole("button", { name: "Add apps" });
+  await add.click();
   const menu = page.getByRole("menu", { name: "Add apps" });
-  await expect(menu.getByRole("menuitem")).toHaveText(["Add from a folder…", "Add from a git address…", "Make one with your agent…"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["From a folder…", "From a Git URL…", "Community appsComing soon"]);
+  await expect(menu.locator(".ic")).toHaveCount(0);
+  await expect(menu.locator("hr")).toHaveCount(1);
   await expect(menu.getByRole("menuitem").first()).toBeFocused();
-  await menu.getByRole("menuitem", { name: "Make one with your agent…" }).click();
+  await expect(add.locator(".x-tip")).toHaveCSS("opacity", "1");
+  // Community apps does nothing yet; it is disabled, so the click is forced past Playwright's wait for it to enable.
+  await menu.getByRole("menuitem", { name: /Community apps/ }).click({ force: true });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /Community apps/ })).toHaveAttribute("aria-disabled", "true");
+  await menu.getByRole("menuitem", { name: "From a Git URL…" }).click();
   await expect(menu).toHaveCount(0);
   await expect.poll(() => app!.evaluate(({ webContents }) =>
     webContents.getAllWebContents().find((w) => w.getURL().startsWith("lobby-app://settings/"))?.getURL())).toBe("lobby-app://settings/#microapps");
@@ -823,7 +940,7 @@ test("a tab dragged down onto the right half of the page in front splits the win
   expect(errors).toEqual([]);
 });
 
-test("after a widget's process is killed, the other widget still updates, and Reload brings the first one back with its feed", async () => {
+test("after a widget's process is killed, the other widget still updates and the board still answers", async () => {
   install("sessions-probe");
   install("sessions-probe", { id: "second-probe", name: "Second probe" });
   saveBoard([{ id: "sessions-probe", size: "medium" }, { id: "second-probe", size: "medium" }]);
@@ -862,23 +979,13 @@ test("after a widget's process is killed, the other widget still updates, and Re
   await postHook("00000000-0000-4000-8000-000000000001");
   await expect.poll(() => text("m-second-probe")).toContain("claude-code:00000000-0000-4000-8000-000000000001 waiting");
 
-  // The board itself still answers, and the dead widget's menu still has Reload.
+  // The board itself still answers: edit mode starts, and the dead widget can be taken off.
   await editLayout();
   await expect.poll(() => inFrame("board", `document.documentElement.classList.contains("is-editing")`)).toBe(true);
-  expect(await inFrame("board", `(() => {
-    document.querySelector('[aria-label="Sessions probe menu"]').click();
-    return [...document.querySelectorAll('.x-widget[data-id="sessions-probe"] > .c-menu [role="menuitem"]')].map((e) => e.textContent);
-  })()`)).toEqual(["Reload", "Remove"]);
-  await inFrame("board", `[...document.querySelectorAll('[role="menuitem"]')].find((e) => e.textContent === "Reload").click()`);
-  await expect.poll(() => text("m-sessions-probe"), FIRST_FEED).toContain("claude-code:00000000-0000-4000-8000-000000000001 waiting");
-  const after = await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.mainFrame.frames
-    .find((f) => { try { return f.url.startsWith("lobby-app://m-sessions-probe/"); } catch { return false; } })!.osProcessId);
-  expect(after).not.toBe(pids.first);
-  // Both widgets now update.
+  await inFrame("board", `document.querySelector('[aria-label="Remove Sessions probe"]').click()`);
+  await expect.poll(savedOrder).toEqual(["second-probe"]);
   await postHook("00000000-0000-4000-8000-000000000002");
-  for (const site of ["m-sessions-probe", "m-second-probe"]) {
-    await expect.poll(() => text(site)).toContain("claude-code:00000000-0000-4000-8000-000000000002 waiting");
-  }
+  await expect.poll(() => text("m-second-probe")).toContain("claude-code:00000000-0000-4000-8000-000000000002 waiting");
 });
 
 test("every control is reachable and operable from the keyboard", async () => {
@@ -910,7 +1017,8 @@ test("every control is reachable and operable from the keyboard", async () => {
         return inWidget ? "(frame)" : name;
       };
       let name = await read();
-      for (let wait = 0; name === "(page)" && wait < 10; wait++) {
+      // Up to 2 s: under a full suite's load, focus can take that long to land in a widget's frame.
+      for (let wait = 0; name === "(page)" && wait < 40; wait++) {
         await page.waitForTimeout(50);
         name = await read();
       }
@@ -925,8 +1033,10 @@ test("every control is reachable and operable from the keyboard", async () => {
   await editLayout();
   await expect(page.locator("html")).toHaveClass(/is-editing/);
   await expect(edit).toHaveText("Done");
+  await expect(page.locator(".x-bar-end > .settings")).toBeHidden();
 
-  expect((await tabOrder(9)).slice(0, 7)).toEqual(["Done", "Settings", "Remove Alpha", "Alpha menu", "Remove Beta", "Beta menu", "Add a widget here"]);
+  // Done in Settings' place: Settings is hidden while editing.
+  expect((await tabOrder(8)).slice(0, 6)).toEqual(["Done", "Remove Alpha", "Resize Alpha", "Remove Beta", "Add a widget here", "Add a widget here"]);
 
   // An empty cell opens the add list with its first item focused; Enter adds it.
   await page.locator(".x-cell").first().focus();
@@ -937,37 +1047,23 @@ test("every control is reachable and operable from the keyboard", async () => {
   await page.keyboard.press("Enter");
   await expect.poll(savedOrder).toEqual(["a", "b", "c"]);
 
-  // The widget's menu: Space opens it on its first item, Tab walks it, Enter chooses.
-  await page.getByRole("button", { name: "Alpha menu" }).focus();
-  await page.keyboard.press(" ");
-  const menu = page.locator('.x-widget[data-id="a"] > .c-menu');
-  await expect(menu.getByRole("menuitemradio", { name: "Small, 1 cell" })).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(menu.getByRole("menuitemradio", { name: "Medium, 2 cells" })).toBeFocused();
-  await page.keyboard.press("Enter");
+  // The resize handle: the arrows step through the widget's sizes.
+  await page.getByRole("button", { name: "Resize Alpha" }).focus();
+  await page.keyboard.press("ArrowRight");
   await expect.poll(() => savedBoard().find((w) => w.id === "a")?.size).toBe("medium");
-  await page.getByRole("button", { name: "Alpha menu" }).focus();
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
-  await expect(menu.getByRole("menuitem", { name: "Reload" })).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(menu.getByRole("menuitem", { name: "Remove" })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(() => savedBoard().find((w) => w.id === "a")?.size).toBe("small");
+  await page.getByRole("button", { name: "Remove Alpha" }).focus();
   await page.keyboard.press("Enter");
   await expect.poll(savedOrder).toEqual(["b", "c"]);
-  // Esc closes an open menu first, then leaves edit mode.
-  await page.getByRole("button", { name: "Beta menu" }).focus();
-  await page.keyboard.press("Enter");
-  await expect(page.locator(".c-menu")).toHaveCount(1);
-  await page.keyboard.press("Escape");
-  await expect(page.locator(".c-menu")).toHaveCount(0);
-  await expect(page.locator("html")).toHaveClass(/is-editing/);
   // The corner badge.
   await page.getByRole("button", { name: "Remove Beta" }).focus();
   await page.keyboard.press("Enter");
   await expect.poll(savedOrder).toEqual(["c"]);
+  // Esc cancels the whole edit: Gamma comes off, Alpha and Beta come back as they were.
   await page.keyboard.press("Escape");
   await expect(page.locator("html")).not.toHaveClass(/is-editing/);
+  await expect.poll(savedPlaces).toEqual({ a: "0,0", b: "1,0" });
 
   // The apps list: search, then open a row; its tab's close button closes it, Home keeps it open behind the board,
   // and its tab brings it back.

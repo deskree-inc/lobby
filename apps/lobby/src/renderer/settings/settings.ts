@@ -1,8 +1,9 @@
-// The settings page: a sidebar on the left (General, Agents, Microapps, Shared sessions, Privacy, Updates) and the
+// The settings page: a sidebar on the left (General, Agents, Microapps, Privacy, Updates) and the
 // chosen section on the right. Every word that came from outside Lobby (a status reason, the plan, a microapp's name,
 // a path) is put on the page as text, never as markup. Nothing here decides anything: each change is a call the main
 // process checks. The parts with no backend yet show the sample values in samples.ts and change only this page.
 import type { HarnessStatus } from "../../shared/types";
+import { iconSvg, type IconName } from "../../shared/icons";
 import { SAMPLES, type SampleHarness, type StartAs, type Theme } from "./samples";
 
 type Weight = "normal" | "strong" | "strongest";
@@ -50,8 +51,6 @@ const content = document.querySelector<HTMLElement>(".s-content")!;
 const HARNESS_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor" };
 const HARNESS_LOGOS: Record<string, string> = { "claude-code": "CC", codex: "CX", cursor: "CU" };
 const HARNESS_MAKERS: Record<string, string> = { codex: "OpenAI" };
-// What a harness can't tell Lobby, said while it isn't connected.
-const HARNESS_NOTES: Record<string, string> = { cursor: "Shows running and finished only. Cursor doesn't say when it waits for you." };
 const SOURCES: Record<Microapp["source"], string> = {
   shipped: "Comes with Lobby", folder: "Added from a folder", git: "Added from git", draft: "Made with your agent",
 };
@@ -93,27 +92,16 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return node;
 }
 
-type Shape = [string, Record<string, string>];
-const SVG = "http://www.w3.org/2000/svg";
-
-function icon(shapes: Shape[], cls = "ic"): SVGSVGElement {
-  const svg = document.createElementNS(SVG, "svg");
-  const attrs: Record<string, string> = {
-    class: cls, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.5",
-    "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true",
-  };
-  for (const [k, v] of Object.entries(attrs)) svg.setAttribute(k, v);
-  for (const [tag, at] of shapes) {
-    const shape = document.createElementNS(SVG, tag);
-    for (const [k, v] of Object.entries(at)) shape.setAttribute(k, v);
-    svg.append(shape);
-  }
-  return svg;
+// Lobby's own icons (src/shared/icons.ts). Constant markup: nothing from outside Lobby ever goes into it.
+function icon(name: IconName, cls = "ic"): SVGSVGElement {
+  const template = document.createElement("template");
+  template.innerHTML = iconSvg(name, cls);
+  return template.content.firstElementChild as SVGSVGElement;
 }
 
-const CHEVRON_RIGHT: Shape[] = [["path", { d: "M6 3.5L10.5 8 6 12.5" }]];
-const CHEVRON_DOWN: Shape[] = [["path", { d: "M4 6l4 4 4-4" }]];
-const TICK: Shape[] = [["path", { d: "M3.5 8.5l3 3 6-7" }]];
+const CHEVRON_RIGHT: IconName = "chevron-right";
+const CHEVRON_DOWN: IconName = "chevron-down";
+const TICK: IconName = "check";
 
 function button(text: string, cls: string, key: string, onClick: (event: MouseEvent) => void): HTMLButtonElement {
   const b = el("button", `c-btn ${cls}`.trim(), text);
@@ -279,33 +267,14 @@ function ago(at: number): string {
 
 // ---- the sidebar ----
 
-const PAGES: { kind: Page; name: string; icon: Shape[] }[] = [
-  { kind: "general", name: "General", icon: [
-    ["path", { d: "M2.5 4.5h11M2.5 11.5h11" }],
-    ["circle", { cx: "5.5", cy: "4.5", r: "1.6", class: "knob" }],
-    ["circle", { cx: "10.5", cy: "11.5", r: "1.6", class: "knob" }],
-  ] },
-  { kind: "agents", name: "Agents", icon: [
-    ["rect", { x: "1.75", y: "2.75", width: "12.5", height: "10.5", rx: "2" }],
-    ["path", { d: "M4.75 6.5l2 1.75-2 1.75M8.75 10h2.5" }],
-  ] },
-  { kind: "microapps", name: "Microapps", icon: [
-    ["rect", { x: "2.25", y: "2.25", width: "4.75", height: "4.75", rx: "1" }],
-    ["rect", { x: "9", y: "2.25", width: "4.75", height: "4.75", rx: "1" }],
-    ["rect", { x: "2.25", y: "9", width: "4.75", height: "4.75", rx: "1" }],
-    ["rect", { x: "9", y: "9", width: "4.75", height: "4.75", rx: "1" }],
-  ] },
-  { kind: "shared", name: "Shared sessions", icon: [
-    ["circle", { cx: "6", cy: "5.5", r: "2.25" }],
-    ["path", { d: "M2 13.25c.5-2.25 2-3.5 4-3.5s3.5 1.25 4 3.5" }],
-    ["circle", { cx: "11.25", cy: "6", r: "1.75" }],
-    ["path", { d: "M11 9.75c1.6 0 2.6 1.1 3 3" }],
-  ] },
-  { kind: "privacy", name: "Privacy", icon: [
-    ["rect", { x: "3", y: "7", width: "10", height: "7", rx: "1.5" }],
-    ["path", { d: "M5.25 7V5a2.75 2.75 0 015.5 0v2" }],
-  ] },
-  { kind: "updates", name: "Updates", icon: [["path", { d: "M8 2.25v7.5M5 6.75l3 3 3-3M2.75 13.25h10.5" }]] },
+const PAGES: { kind: Page; name: string; icon: IconName }[] = [
+  { kind: "general", name: "General", icon: "sliders-horizontal" },
+  { kind: "agents", name: "Agents", icon: "square-terminal" },
+  { kind: "microapps", name: "Microapps", icon: "layout-grid" },
+  // Shared sessions is hidden until they are built (the product owner, 2026-12-04): every control on it is a sample.
+  // renderShared stays, to show again with its final name: { kind: "shared", name: …, icon: "users" }.
+  { kind: "privacy", name: "Privacy", icon: "lock" },
+  { kind: "updates", name: "Updates", icon: "arrow-down-to-line" },
 ];
 
 function renderSide(): void {
@@ -329,19 +298,19 @@ function renderGeneral(): Node[] {
   const command = el("span");
   command.append(el("span", "s-mono", "lobby"), " command");
   return [
-    ...heading("General", "How Lobby starts, looks and gets your attention."),
+    ...heading("General"),
     group("Startup",
       row("Open at login", undefined, sampleToggle("Open at login", g.openAtLogin, "open-at-login", (on) => (g.openAtLogin = on))),
-      row("Keep in the menu bar", "Shows who needs you while the window is closed.",
+      row("Keep in the menu bar", undefined,
         sampleToggle("Keep in the menu bar", g.menuBar, "menu-bar", (on) => (g.menuBar = on)))),
     group("Notifications",
       row("Play a sound", undefined, sampleToggle("Play a sound", g.sound, "sound", (on) => (g.sound = on))),
-      row("Badge on the Dock icon", "How many notifications are waiting for you.",
+      row("Badge on the Dock icon", undefined,
         sampleToggle("Badge on the Dock icon", g.dockBadge, "dock-badge", (on) => (g.dockBadge = on)))),
     group("Appearance",
       row("Theme", undefined, segmented<Theme>("Theme", ["System", "Light", "Dark"], g.theme, "theme", (t) => (g.theme = t)))),
     group("Terminal",
-      row(command, "Make and check microapps from your terminal.", inert("Install", "", "install-command"))),
+      row(command, "Make and check microapps from Terminal.", inert("Install", "", "install-command"))),
   ];
 }
 
@@ -352,9 +321,10 @@ function statusOf(h: HarnessStatus): { word: string; cls: string; detail: string
     const when = h.lastHookEventAt === undefined ? "" : ` Last update ${ago(h.lastHookEventAt)}.`;
     return { word: "Connected", cls: "on", detail: when.trim() };
   }
-  if (h.hooks === "installed-silent") return { word: "Connected", cls: "wait", detail: "Waiting for its first session." };
-  if (!h.installed) return { word: "Not installed", cls: "", detail: "Install it on this Mac, then connect it here." };
-  return { word: "Not connected", cls: "", detail: HARNESS_NOTES[h.id] ?? "" };
+  // Only "Connected" is shown, with a green dot, and once events arrive, when the last one came (the product owner,
+  // 2026-12-04). An agent that isn't connected shows no status: its Connect button says it.
+  if (h.hooks === "installed-silent") return { word: "Connected", cls: "on", detail: "" };
+  return { word: "", cls: "", detail: "" };
 }
 
 function harnessRows(h: HarnessStatus): Node[] {
@@ -381,7 +351,7 @@ function harnessRows(h: HarnessStatus): Node[] {
   } else if (!h.installed) {
     acts.push(inert("Connect…", "", `connect:${h.id}`, true));
   }
-  const r = row(words(name, maker, status(state.word, state.cls)), state.detail === "" ? undefined : state.detail, ...acts);
+  const r = row(words(name, maker, state.word === "" ? undefined : status(state.word, state.cls)), state.detail === "" ? undefined : state.detail, ...acts);
   r.dataset.harness = h.id;
   r.prepend(logo(HARNESS_LOGOS[h.id] ?? initials(name)));
   const reason = h.reason === undefined ? undefined : el("div", "d s-error", h.reason);
@@ -419,7 +389,7 @@ function harnessRows(h: HarnessStatus): Node[] {
 function sampleHarnessRow(s: SampleHarness): Node {
   const maker = s.maker === undefined ? undefined : el("span", "s-faint", s.maker);
   const action = inert(s.action, s.action === "Disconnect" ? "ghost" : "", `sample-harness:${s.id}`, s.disabled === true);
-  const r = row(words(s.name, maker, status(s.status, s.cls)), s.detail, action);
+  const r = row(words(s.name, maker, s.status === "" ? undefined : status(s.status, s.cls)), s.detail || undefined, action);
   r.prepend(logo(s.logo));
   return r;
 }
@@ -506,7 +476,7 @@ function pickRow(): Node {
     });
     wrap.append(menu);
   }
-  const r = row("Model and effort", "More effort thinks longer and costs more.", wrap);
+  const r = row("Model and effort", undefined, wrap);
   const failed = problemFor("model");
   if (failed) r.querySelector(".grow")!.append(failed);
   return r;
@@ -535,15 +505,15 @@ function agentSelect(): HTMLElement {
 function renderAgents(): Node[] {
   const a = mock.agents;
   return [
-    ...heading("Agents", "Which agents Lobby hears from, which can operate Lobby, and which one runs the tasks you start here."),
+    ...heading("Agents"),
     group("Connected agents", ...harnesses.flatMap(harnessRows),
       ...a.harnesses.filter((x) => !harnesses.some((h) => h.id === x.id)).map(sampleHarnessRow)),
-    group("Agents that can operate Lobby", ...a.operators.map((o) =>
-      row(o.name, o.detail, sampleToggle(o.name, o.on, `operate:${o.key}`, (on) => (o.on = on))))),
+    group("Agents that can open apps and arrange Home", ...a.operators.map((o) =>
+      row(o.name, undefined, sampleToggle(o.name, o.on, `operate:${o.key}`, (on) => (o.on = on))))),
     group("Tasks started in Lobby",
-      row("Agent", "Runs the tasks you and your microapps start.", agentSelect()),
+      row("Agent", undefined, agentSelect()),
       pickRow(),
-      row("New tasks start as", "You can change it for each task.",
+      row("New tasks start as", undefined,
         segmented<StartAs>("New tasks start as", ["Read-only", "Can change files"], a.startAs, "start-as", (v) => (a.startAs = v)))),
   ];
 }
@@ -584,13 +554,8 @@ function initials(name: string): string {
 }
 
 function renderMicroapps(): Node[] {
-  const out: Node[] = [
-    ...heading("Microapps", "The microapps installed on this Mac. Choose what each one can do. A change applies right away."),
-    group(undefined,
-      row("Add a microapp", "From a folder on this Mac or a public git address. You see what it asks for before anything runs.",
-        inert("Add…", "", "add-microapp")),
-      row("Make one with your agent", "Your agent gets a new folder, a template and the guide.", inert("Start…", "", "make-microapp"))),
-  ];
+  // Only the microapps installed (the product owner, 2026-12-04): adding one starts from Home's + menu.
+  const out: Node[] = [...heading("Microapps")];
   if (microapps.length === 0) return [...out, el("p", "s-empty", "No microapps are installed.")];
   const rows = microapps.map((m) => {
     const r = row(m.name, `${summary(m)} ${SOURCES[m.source]}.`, icon(CHEVRON_RIGHT, "chev"));
@@ -668,7 +633,7 @@ function renderMicroapp(m: Microapp): Node[] {
     return out;
   }
   out.push(m.permissions.length === 0
-    ? group("Permissions", row("Asks for nothing", "This microapp needs no permissions."))
+    ? group("Permissions", row("Needs no permissions"))
     : group("Permissions", ...m.permissions.map((p) => permissionRow(m, p))));
   if (m.permissions.some((p) => AGENT_KEYS.has(p.key))) out.push(group("Agent tasks", capRow(m)));
   if (m.alwaysRun.length > 0) {
@@ -684,7 +649,7 @@ function renderMicroapp(m: Microapp): Node[] {
   if (m.removable) {
     const at = `remove:${m.id}`;
     const r = removing === m.id
-      ? row(`Remove ${m.name}?`, "It leaves Home and this list.",
+      ? row(`Remove ${m.name}?`, "It comes off Home and out of Lobby.",
         button("Cancel", "ghost", `cancel-remove:${m.id}`, () => {
           removing = undefined;
           render();
@@ -696,7 +661,7 @@ function renderMicroapp(m: Microapp): Node[] {
           section = { kind: "microapps" };
           microapps = await api.microapps();
         })))
-      : row(`Remove ${m.name}`, "Takes it off Home and out of Lobby.",
+      : row(`Remove ${m.name}`, undefined,
         button("Remove…", "danger", at, () => {
           removing = m.id;
           render();
@@ -747,8 +712,8 @@ function renderShared(): Node[] {
   choices.setAttribute("role", "radiogroup");
   choices.setAttribute("aria-label", "Relay");
   choices.append(
-    choice("Main relay", "Run by the Lobby project. Free, with limits per address.", s.relay === "main", "relay:main", () => (s.relay = "main")),
-    choice("My own relay", "One you or your team runs.", s.relay === "own", "relay:own", () => (s.relay = "own")),
+    choice("Main relay", "Run by the Lobby project. Free, with usage limits.", s.relay === "main", "relay:main", () => (s.relay = "main")),
+    choice("My own relay", "Run by you or your team.", s.relay === "own", "relay:own", () => (s.relay = "own")),
   );
   if (s.relay === "own") {
     const sub = el("div", "s-sub");
@@ -760,17 +725,17 @@ function renderShared(): Node[] {
   }
   relay.append(choices);
   return [
-    ...heading("Shared sessions", "Use a microapp together with other people. Lobby contacts the relay only when you start or join a session."),
+    ...heading("Shared sessions", "Lobby contacts the relay only when you start or join a session."),
     group(undefined,
-      row("Your name", "What others see. There are no accounts.", sampleInput("Your name", s.name, "is-name", "your-name", (v) => (s.name = v)))),
+      row("Your name", "Shown to others in a session.", sampleInput("Your name", s.name, "is-name", "your-name", (v) => (s.name = v)))),
     group("Relay", relay, row(status("Reachable", "on"), s.reachable.checked, inert("Check again", "ghost", "check-relay"))),
     group("Connection",
-      row("Stay on the relay", "A direct connection is faster, but the others can see your network address.",
+      row("Stay on the relay", "Slower, but others never see your IP address.",
         sampleToggle("Stay on the relay", s.stayOnRelay, "stay-on-relay", (on) => (s.stayOnRelay = on))),
-      row("Address discovery", "Helps two Macs connect directly. The default is Google's public service. Leave it empty to use none.",
+      row("Address discovery", "A STUN server that helps Macs connect directly. Leave empty to use none.",
         sampleInput("Address discovery", s.discovery, "is-wide s-mono", "discovery", (v) => (s.discovery = v)))),
     group("Invitations",
-      row("Join with an invitation", "Paste the link someone sent you.", inert("Paste invitation…", "", "paste-invitation")),
+      row("Join with an invitation", undefined, inert("Paste invitation…", "", "paste-invitation")),
       row("Open invitation links in Lobby", undefined,
         sampleToggle("Open invitation links in Lobby", s.openLinks, "open-links", (on) => (s.openLinks = on)))),
     group("Open now", ...s.open.map((o) =>
@@ -782,14 +747,14 @@ function renderShared(): Node[] {
 
 function renderPrivacy(): Node[] {
   const days = opened === undefined ? "Opened on … of the last 14 days" : `Opened on ${opened} of the last 14 days`;
-  const opens = row(days, "A count of the days you opened Lobby, to see if it earns its place.", inert("Clear", "ghost", "clear-opens"));
+  const opens = row(days, "Only the count, nothing else. It shows whether Lobby is worth keeping.", inert("Clear", "ghost", "clear-opens"));
   opens.dataset.key = "opened";
   return [
-    ...heading("Privacy", "Everything Lobby keeps stays on this Mac. Lobby sends no usage data."),
+    ...heading("Privacy", "Everything stays on this Mac. Lobby sends no usage data."),
     group("What Lobby keeps",
-      row("Session list", "Each session's folder, state and the tool it asked for. Never your prompts.", inert("Clear", "ghost", "clear-sessions")),
+      row("Session list", "Each session's folder, status and waiting tool. Never your prompts.", inert("Clear", "ghost", "clear-sessions")),
       opens,
-      row("Agent settings backups", "Each agent's settings file as it was before Lobby connected.", inert("Show in Finder", "ghost", "show-backups"))),
+      row("Agent settings backups", "Each agent's settings file from before Lobby connected.", inert("Show in Finder", "ghost", "show-backups"))),
     group("Where it lives", row(el("span", "s-mono", mock.privacy.folder), undefined, inert("Show in Finder", "ghost", "show-folder"))),
   ];
 }
@@ -799,7 +764,7 @@ function renderPrivacy(): Node[] {
 function renderUpdates(): Node[] {
   const u = mock.updates;
   return [
-    ...heading("Updates", "The version of Lobby on this Mac, and how it stays current."),
+    ...heading("Updates"),
     group(undefined,
       row(words(`Lobby ${u.version}`, status("Up to date", "on")), u.checked, inert("Check now", "", "check-update")),
       row("Check for updates automatically", undefined,
@@ -907,7 +872,7 @@ async function showTabs(): Promise<void> {
       apart.type = "button";
       apart.setAttribute("aria-label", `Separate ${t.name} and ${next.name}`);
       apart.title = "Separate";
-      apart.innerHTML = '<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M8 2.75v10.5"/></svg>';
+      apart.innerHTML = iconSvg("columns-2");
       apart.addEventListener("click", () => api.separate(t.id));
       pair.append(make(t), make(next), apart);
       tabStrip.append(pair);

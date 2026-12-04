@@ -48,9 +48,9 @@ const WHERE = ["inside", "outside"];
 const INPUTS: Record<string, { fields: string[]; required: string[]; enums: Record<string, string[]> }> = {
   list_microapps: { fields: [], required: [], enums: {} },
   read_board: { fields: [], required: [], enums: {} },
-  add_widget: { fields: ["id", "size"], required: ["id"], enums: { size: SIZES } },
+  add_widget: { fields: ["id", "size", "column", "row"], required: ["id"], enums: { size: SIZES } },
   remove_widget: { fields: ["id"], required: ["id"], enums: {} },
-  move_widget: { fields: ["id", "index", "size"], required: ["id"], enums: { size: SIZES } },
+  move_widget: { fields: ["id", "column", "row", "size"], required: ["id"], enums: { size: SIZES } },
   open_microapp: { fields: ["id", "where"], required: ["id"], enums: { where: WHERE } },
   close_microapp: { fields: ["id"], required: ["id"], enums: {} },
   bring_forward: { fields: [], required: [], enums: {} },
@@ -94,11 +94,12 @@ describe("connector tools", () => {
       expect("anyOf" in schema, tool.name).toBe(false);
       for (const [field, prop] of Object.entries(schema.properties)) {
         expect(prop.enum, `${tool.name}.${field}`).toEqual(want.enums[field]);
-        if (field === "index") expect(prop, `${tool.name}.${field}`).toEqual({ type: "integer", minimum: 0 });
+        if (field === "column") expect(prop, `${tool.name}.${field}`).toEqual({ type: "integer", minimum: 0, maximum: 4 });
+        else if (field === "row") expect(prop, `${tool.name}.${field}`).toEqual({ type: "integer", minimum: 0 });
         else expect(prop.type, `${tool.name}.${field}`).toBe("string");
       }
     }
-    expect(tools.find((t) => t.name === "move_widget")!.description).toMatch(/at least one/i);
+    expect(tools.find((t) => t.name === "move_widget")!.description).toMatch(/or both/i);
   });
 
   it("a refused command comes back with isError and its reason", async () => {
@@ -113,7 +114,7 @@ describe("connector tools", () => {
 
     const accepted = await callConnectorTool(commands, "add_widget", { id: "both" });
     expect("isError" in accepted).toBe(false);
-    expect(JSON.parse(textOf(accepted))).toEqual({ ok: true, value: { widgets: [{ id: "both", size: "medium" }] } });
+    expect(JSON.parse(textOf(accepted))).toEqual({ ok: true, value: { widgets: [{ id: "both", size: "medium", column: 0, row: 0 }] } });
   });
 
   it("a name outside COMMAND_NAMES is refused without reaching a command", async () => {

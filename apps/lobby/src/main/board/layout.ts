@@ -1,12 +1,14 @@
-// The board, saved in the config folder's board.json. A widget's place is its position in the list.
+// The board, saved in the config folder's board.json. Each widget keeps the cell it was put on (column and row, from
+// the top-left); a file from before places existed, or a place that overlaps another, is settled on load.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { BOARD_COLUMNS, isSpot, settle, withPlaces } from "../../shared/board-places";
 import type { WidgetSize } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
 import { writePrivate } from "../private-file";
 
-export interface Placed { id: string; size: WidgetSize }
-export interface BoardLayout { widgets: Placed[] }             // the array's order is the order on the board
+export interface Placed { id: string; size: WidgetSize; column: number; row: number }
+export interface BoardLayout { widgets: Placed[] }             // the array's order settles clashes: earlier wins
 
 const FILE = "board.json";
 
@@ -15,19 +17,19 @@ export async function loadLayout(dir: string, registry: MicroappRegistry, firstS
   const saved = await read(dir);
   // A file that is missing or broken counts as no layout: the first-start board.
   const entries = saved ?? firstStart.map((id) => ({ id }));
-  const widgets: Placed[] = [];
+  const widgets: { id: string; size: WidgetSize; column?: number; row?: number }[] = [];
   for (const entry of entries) {
     if (!isPlainObject(entry) || typeof entry.id !== "string") continue;
     const sizes = registry.get(entry.id)?.widget?.sizes;
     if (!sizes || widgets.some((w) => w.id === entry.id)) continue;
     const size = sizes.find((s) => s === entry.size) ?? sizes[0]!;
-    widgets.push({ id: entry.id, size });
+    widgets.push(isSpot(entry.column, entry.row) ? { id: entry.id, size, column: entry.column as number, row: entry.row as number } : { id: entry.id, size });
   }
-  return { widgets };
+  return { widgets: withPlaces(widgets, settle(widgets, BOARD_COLUMNS)) as Placed[] };
 }
 
 export async function saveLayout(dir: string, layout: BoardLayout): Promise<void> {
-  const widgets = layout.widgets.map(({ id, size }) => ({ id, size }));
+  const widgets = layout.widgets.map(({ id, size, column, row }) => ({ id, size, column, row }));
   await writePrivate(dir, FILE, `${JSON.stringify({ widgets }, null, 2)}\n`);
 }
 

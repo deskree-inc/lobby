@@ -40,7 +40,7 @@ export function createSettingsView(deps: {
   tabs?: {
     current(): { tabs: { id: string; name: string; split?: "left" | "right" }[]; front: string | null };
     onChange(cb: () => void): () => void;
-    open(id: string): void;
+    open(id: string): void | Promise<void>;
     close(id: string): void;
     separate(id: string): void;
   };
@@ -247,10 +247,15 @@ export function createSettingsView(deps: {
     const now = deps.tabs?.current() ?? { tabs: [] };
     return now.tabs.map((t) => (t.split ? { id: t.id, name: t.name, split: t.split } : { id: t.id, name: t.name }));
   });
-  handle(SETTINGS_OPEN_TAB, (id) => {
+  // The app comes to the front under settings first, then settings closes over it, so Home is never shown in front
+  // between the two and its tab never lights for a moment.
+  handle(SETTINGS_OPEN_TAB, async (id) => {
     if (typeof id !== "string") throw new Error("Not an app id");
-    close();
-    deps.tabs?.open(id);
+    try {
+      await deps.tabs?.open(id);
+    } finally {
+      close();
+    }
   });
   handle(SETTINGS_CLOSE_TAB, (id) => {
     if (typeof id !== "string") throw new Error("Not an app id");

@@ -7,19 +7,19 @@ export interface PermissionWords { key: PermissionKey; text: string; weight: Wei
 
 const NAMED: Record<PermissionName, { text: string; weight: Weight }> = {
   sessions: {
-    text: "See your agent sessions: their folders, titles and status, and the name of a tool that is waiting. Never what a tool was asked to do.",
+    text: "See each agent session's folder, title and status, and which tool is waiting. Never your prompts or what a tool was asked to do.",
     weight: "strong",
   },
-  "agent-read": { text: "Ask your agent to read and answer, in this microapp's own folder. Each task uses your plan.", weight: "normal" },
+  "agent-read": { text: "Ask your agent to read files in its own folder and answer. Each task uses your plan.", weight: "normal" },
   "agent-act": {
-    text: "Ask your agent to change files and run commands in this microapp's own folder. Your harness still asks you before each change.",
+    text: "Ask your agent to change files and run commands in its own folder. Your agent still asks you before each change.",
     weight: "strong",
   },
   commands: {
-    text: "Run programs on this Mac without your agent. A program can do anything your account can. Lobby asks you before each one, unless you choose to always run it.",
+    text: "Run programs on this Mac without your agent. They can do anything you can. Lobby asks you first, unless you chose to always allow one.",
     weight: "strongest",
   },
-  "outside-tools": { text: "Offer its tools to agent sessions you run outside Lobby. What its tools say is written by its author.", weight: "strong" },
+  "outside-tools": { text: "Let your agent sessions outside Lobby use its tools. Its author writes what the tools say.", weight: "strong" },
   camera: { text: "Use the camera.", weight: "strong" },
   microphone: { text: "Use the microphone.", weight: "strong" },
 };

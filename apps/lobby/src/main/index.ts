@@ -674,7 +674,7 @@ async function start(): Promise<void> {
         const own = host;
         return own?.onChange(cb) ?? (() => {});
       },
-      open: (id) => void commands.run("open_microapp", { id, where: "inside" }),
+      open: async (id) => { await commands.run("open_microapp", { id, where: "inside" }); },
       close: (id) => void commands.run("close_microapp", { id }),
       separate: (id) => host?.separate(id),
     },

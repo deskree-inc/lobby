@@ -41,6 +41,24 @@ body {
 /* The slide is on only once the page has its first values (is-ready), so it does not play at load. */
 .is-ready .x-bar { transition: padding-left .35s cubic-bezier(.2, .7, .2, 1); }
 .x-bar button, .x-bar .c-tab { -webkit-app-region: no-drag; }
+/* The bar's end: Settings, or Done in its place while editing (the product owner, 2026-12-04). The two share one
+   cell, right-aligned, and swap with a crossfade: the one leaving goes first (the gear turns a little and shrinks, Done
+   eases back), the one coming eases in 80 ms later, and the end's width glides between the two so the tabs follow
+   without a jump. Done is small, 24 px tall, so the tabs keep their room. The one not shown is hidden only once it has
+   faded, so neither takes a click or the keyboard while out. Its one column is exactly its width: the wider one, out,
+   hangs past its left edge instead of pushing the other right. */
+.x-bar-end { --swap: 320ms cubic-bezier(.2, .8, .2, 1); display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; justify-items: end; flex: none; width: var(--lobby-icon-button-size); height: 100%; -webkit-app-region: no-drag; }
+.is-editing .x-bar-end { width: var(--lobby-board-done-width, 56px); }
+.x-bar-end > * { grid-area: 1 / 1; }
+.x-bar-end > .edit { height: var(--lobby-size-24); padding: 0 var(--lobby-space-8); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); letter-spacing: var(--lobby-tracking-12); margin-inline: var(--lobby-space-4); }
+.x-bar-end > .edit { opacity: 0; transform: scale(.9); filter: blur(2px); visibility: hidden; }
+.is-editing .x-bar-end > .edit { opacity: 1; transform: none; filter: none; visibility: visible; }
+.is-editing .x-bar-end > .settings { opacity: 0; transform: rotate(-60deg) scale(.6); filter: blur(2px); visibility: hidden; }
+.is-ready .x-bar-end { transition: width var(--swap); }
+/* Leaving: at once, hidden at the end. Coming: 80 ms later, shown at once. */
+.is-ready .x-bar-end > * { transition: opacity 200ms ease 80ms, transform var(--swap) 80ms, filter var(--swap) 80ms, visibility 0s; }
+.is-ready:not(.is-editing) .x-bar-end > .edit, .is-ready.is-editing .x-bar-end > .settings { transition: opacity 160ms ease, transform var(--swap), filter var(--swap), visibility 0s 320ms; }
+@media (prefers-reduced-motion: reduce) { .is-ready .x-bar-end, .is-ready .x-bar-end > * { transition: none !important; } }
 /* Full screen: the lights are gone, so the content eases to 12 px from the edge, as in the IDE. */
 .is-full-screen .x-bar { padding-left: var(--lobby-space-12); }
 @media (prefers-reduced-motion: reduce) { .is-ready .x-bar { transition: none; } }
@@ -49,6 +67,7 @@ body {
    is a fixed 5 columns of square cells; a wider window adds space around the block, not columns. */
 .x-home { justify-self: center; width: calc(var(--lobby-board-columns) * var(--lobby-board-cell) + (var(--lobby-board-columns) - 1) * var(--lobby-board-gap) + 2 * var(--lobby-board-side)); min-height: 0; overflow: auto; padding: var(--lobby-board-padding-top) var(--lobby-board-side) var(--lobby-board-padding); }
 .x-board {
+  user-select: none;      /* nothing on Home is selected by a drag or a right-click, editing or not */
   display: grid;
   grid-template-columns: repeat(var(--lobby-board-columns), var(--lobby-board-cell));
   grid-auto-rows: var(--lobby-board-cell);
@@ -60,13 +79,13 @@ body {
 }
 
 /* A widget. Saved, it is the microapp's page with a faint edge; in edit mode it is filled and can be handled. */
-.x-widget { position: relative; min-width: 0; border-radius: var(--lobby-board-radius); border: var(--lobby-border-1) solid var(--lobby-color-border); background: transparent; transition: background-color .2s, border-color .2s; }
+.x-widget { position: relative; min-width: 0; user-select: none; -webkit-user-drag: none; border-radius: var(--lobby-board-radius); border: var(--lobby-border-1) solid var(--lobby-color-border); background: transparent; transition: background-color .2s, border-color .2s; }
 .x-widget > iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: inherit; }
 .is-editing .x-widget { background: var(--lobby-color-popover); border-color: var(--lobby-color-border-strong); }
 /* Arranging: the lifted widget follows the pointer above the others, which glide to their new places. */
 .x-widget.is-lifted { z-index: 3; box-shadow: var(--lobby-shadow-modal); border-color: var(--lobby-color-border-hover); }
 .x-widget.is-lifted .x-widget-edit { cursor: grabbing; }
-.x-widget.is-lifted .x-remove, .x-widget.is-lifted .x-more { opacity: 0; transition: opacity .15s; }
+.x-widget.is-lifted .x-remove, .x-widget.is-lifted .x-resize { opacity: 0; transition: opacity .15s; }
 .is-arranging .x-widget-edit { cursor: grabbing; }
 
 .x-widget-edit { display: none; position: absolute; inset: 0; border-radius: inherit; cursor: grab; }
@@ -74,8 +93,19 @@ body {
 .x-remove { position: absolute; top: calc(-1 * var(--lobby-space-6)); left: calc(-1 * var(--lobby-space-6)); display: grid; place-items: center; width: var(--lobby-size-20); height: var(--lobby-size-20); padding: 0; border: var(--lobby-border-1) solid var(--lobby-color-border-strong); border-radius: var(--lobby-radius-full); background: var(--lobby-color-surface-raised); color: var(--lobby-color-text); cursor: pointer; }
 .x-remove .ic { width: var(--lobby-size-12); height: var(--lobby-size-12); }
 .x-remove:hover { background: var(--lobby-color-danger); border-color: var(--lobby-color-danger); }
-.x-more { position: absolute; top: var(--lobby-space-6); right: var(--lobby-space-6); width: var(--lobby-size-28); height: var(--lobby-size-28); }
-.x-widget > .c-menu { position: absolute; z-index: 2; top: var(--lobby-size-36); right: var(--lobby-space-6); }
+/* The resize handle: a 4 px arc 2 px outside the card's 16 px corner, with 8 px of each edge, round ends. Its box is
+   36 px, 6 past the card's outer corner (the cover it sits in is inside the card's 1 px border); only the stroke and a wider clear band along it take the pointer. */
+.x-resize { position: absolute; right: calc(-6px - var(--lobby-border-1)); bottom: calc(-6px - var(--lobby-border-1)); width: 36px; height: 36px; border-radius: 0 0 22px 0; pointer-events: none; outline: none; }
+.x-resize > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.x-resize path { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: stroke; cursor: nwse-resize; }
+.x-resize .hit { stroke: transparent; stroke-width: 16px; }
+.x-resize .arc { stroke: var(--lobby-color-text); stroke-width: 4px; opacity: .55; transition: opacity .15s; }
+.x-resize:hover .arc, .x-widget.is-resizing .x-resize .arc { opacity: 1; }
+.x-resize:focus-visible .arc { opacity: 1; stroke: var(--lobby-color-link); }
+/* Being resized: above the others, and its page keeps its own pointer events off so the drag never stalls in it. */
+.x-widget.is-resizing { z-index: 3; }
+.is-resizing, .is-resizing * { cursor: nwse-resize !important; }
+.is-resizing .x-widget > iframe { pointer-events: none; }
 .c-menu .c-sh { height: var(--lobby-size-28); }
 .c-menu .mi { cursor: default; }
 .c-menu .mi:hover { background: var(--lobby-color-hover); }
@@ -112,16 +142,26 @@ body {
 /* The icons, not their 32 px buttons, line up with the panel's padding: the row reaches out by the gap round each icon
    on top and at the sides, and gives it back below so the title stays put. */
 .x-apps-tools { --inset: calc((var(--lobby-icon-button-size) - var(--lobby-icon-button-icon-size)) / 2); position: relative; display: flex; justify-content: space-between; margin: calc(-1 * var(--inset)) calc(-1 * var(--inset)) var(--inset); }
-/* 50 % on the whole icon, so strokes that cross don't add up to brighter spots. The gear in the bar rests the same. */
-.x-apps-tools > .c-ibtn, .x-bar > .settings { color: var(--lobby-color-text); }
-.x-apps-tools > .c-ibtn > .ic, .x-bar > .settings > .ic { opacity: .5; }
-.x-apps-tools > .c-ibtn:hover > .ic, .x-bar > .settings:hover > .ic { opacity: 1; }
-/* The +'s name as plain text in the app names' style, 8 px past its button, beside it while it is pointed at or has the keyboard, as the IDE's side buttons do; gone while its menu
-   is open. */
+/* Home's four icons, the Home tab, Settings, Add and Hide, look alike (the product owner, 2026-12-04): 16 px at a 1.5
+   stroke, white at 50 % resting, full white on a 6 % fill when pointed at, and full white on the 10 % fill of a tab in
+   front while active (Home showing, or Add's menu open). The 50 % is on the whole icon, so strokes that cross don't add
+   up to brighter spots. Settings' page has the same rules for its Home tab and its pressed gear. */
+.x-apps-tools > .c-ibtn, .x-bar-end > .settings, .x-bar .c-tab.home { color: var(--lobby-color-text); }
+.x-apps-tools > .c-ibtn > .ic, .x-bar-end > .settings > .ic, .x-bar .c-tab.home > .ic { opacity: .5; transition: opacity .2s; }
+.x-apps-tools > .c-ibtn:hover > .ic, .x-bar-end > .settings:hover > .ic, .x-bar .c-tab.home:hover > .ic, .x-bar .c-tab.home.on > .ic,
+.x-apps-tools:has(> .c-menu) > .x-add > .ic { opacity: 1; }
+.x-bar .c-tab.home:hover:not(.on) { background: var(--lobby-icon-button-hover-bg); }
+.x-apps-tools:has(> .c-menu) > .x-add { background: var(--lobby-tabs-on-bg); }
+/* The +'s name as plain text in the app names' style, 8 px past its button, beside it while it is pointed at, has the
+   keyboard or has its menu open, as the IDE's side buttons do. */
 .x-add { position: relative; }
 .x-add > .x-tip { position: absolute; z-index: 1; top: 50%; left: calc(100% + var(--lobby-space-8)); color: var(--lobby-color-text); font-size: var(--lobby-item-title-size); line-height: var(--lobby-item-title-size-leading); font-weight: var(--lobby-weight-475); white-space: nowrap; opacity: 0; transform: translate(calc(-1 * var(--lobby-space-4)), -50%); pointer-events: none; transition: opacity 160ms cubic-bezier(.22, 1, .36, 1), transform 160ms cubic-bezier(.22, 1, .36, 1); }
 .x-add:hover > .x-tip, .x-add:focus-visible > .x-tip { opacity: 1; transform: translate(0, -50%); }
-.x-apps-tools:has(> .c-menu) > .x-add > .x-tip { opacity: 0; transition: none; }
+/* While its menu is open the name stays, so the menu reads as Add apps. */
+.x-apps-tools:has(> .c-menu) > .x-add > .x-tip { opacity: 1; transform: translate(0, -50%); }
+/* Community apps: shown, not chosen yet. */
+.x-addmenu .mi.is-soon { color: var(--lobby-color-text-muted); }
+.x-addmenu .mi.is-soon:hover { background: transparent; }
 @media (prefers-reduced-motion: reduce) { .x-add > .x-tip { transition: none; } }
 .x-apps-tools > .c-menu { position: absolute; z-index: 2; top: calc(100% + var(--lobby-space-4)); left: 0; min-width: 240px; }
 .x-main.is-collapsed > .x-apps { width: var(--lobby-apps-closed-width); border-left-color: transparent; }

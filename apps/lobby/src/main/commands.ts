@@ -1,6 +1,7 @@
 // The eight commands the person's board and the agent share. Each checks its own input, and anything wrong or
 // impossible comes back as a fixed plain sentence that never echoes the input or an underlying error.
-import { saveLayout, type BoardLayout } from "./board/layout";
+import { addAt, BOARD_COLUMNS, isSpot, moveTo } from "../shared/board-places";
+import { saveLayout, type BoardLayout, type Placed } from "./board/layout";
 import type { Microapp, WidgetSize } from "./microapps/manifest";
 import type { MicroappRegistry } from "./microapps/registry";
 
@@ -37,8 +38,8 @@ const REASONS = {
   onBoard: "That widget is already on the board.",
   notOnBoard: "That widget is not on the board.",
   badSize: "That size is not one the microapp's widget lists.",
-  nothingToMove: "Give a new index, a new size, or both.",
-  badIndex: "The index must be a whole number of 0 or more.",
+  nothingToMove: "Give a new place, a new size, or both.",
+  badPlace: "A place is a column and a row, each a whole number of 0 or more, and the column less than 5.",
   badWhere: "The place to open it must be inside or outside.",
   notOpen: "That microapp is not open.",
   surface: "The window could not do that.",
@@ -47,7 +48,7 @@ const REASONS = {
   removing: "That microapp is being removed.",
 } as const;
 
-const copy = (layout: BoardLayout): BoardLayout => ({ widgets: layout.widgets.map(({ id, size }) => ({ id, size })) });
+const copy = (layout: BoardLayout): BoardLayout => ({ widgets: layout.widgets.map(({ id, size, column, row }) => ({ id, size, column, row })) });
 
 // removing is the importer's (Task 41): while it says true, the microapp is being removed and is neither opened nor
 // added to the board.
@@ -99,6 +100,13 @@ export function createCommands(deps: { registry: MicroappRegistry; dir: string; 
     return copy(board);
   };
 
+  // The place given, if any: both a column and a row, or neither.
+  const spot = (input: Record<string, unknown>): { column: number; row: number } | undefined => {
+    if (input.column === undefined && input.row === undefined) return undefined;
+    if (!isSpot(input.column, input.row) || (input.column as number) >= BOARD_COLUMNS) throw new Refusal(REASONS.badPlace);
+    return { column: input.column as number, row: input.row as number };
+  };
+
   const indexOnBoard = (id: string): number => {
     const i = board.widgets.findIndex((w) => w.id === id);
     if (i < 0) throw new Refusal(REASONS.notOnBoard);
@@ -123,8 +131,8 @@ export function createCommands(deps: { registry: MicroappRegistry; dir: string; 
       if (deps.removing?.(m.id) === true) throw new Refusal(REASONS.removing);
       if (!m.widget) throw new Refusal(REASONS.noWidget);
       if (board.widgets.some((w) => w.id === m.id)) throw new Refusal(REASONS.onBoard);
-      const placed = { id: m.id, size: size(m, input.size) ?? m.widget.sizes[0]! };
-      return change({ widgets: [...copy(board).widgets, placed] });
+      const added = { id: m.id, size: size(m, input.size) ?? m.widget.sizes[0]! };
+      return change({ widgets: addAt(copy(board).widgets, added, spot(input), BOARD_COLUMNS) as Placed[] });
     }],
     ["remove_widget", async (raw) => {
       const { m } = target(raw);
@@ -133,15 +141,11 @@ export function createCommands(deps: { registry: MicroappRegistry; dir: string; 
     }],
     ["move_widget", async (raw) => {
       const { m, input } = target(raw);
-      const at = indexOnBoard(m.id);
-      if (input.index === undefined && input.size === undefined) throw new Refusal(REASONS.nothingToMove);
-      const index = input.index;
-      if (index !== undefined && (typeof index !== "number" || !Number.isInteger(index) || index < 0)) throw new Refusal(REASONS.badIndex);
-      const widgets = copy(board).widgets;
-      const [moved] = widgets.splice(at, 1);
-      moved!.size = size(m, input.size) ?? moved!.size;
-      widgets.splice(index === undefined ? at : Math.min(index, widgets.length), 0, moved!);
-      return change({ widgets });
+      indexOnBoard(m.id);
+      const place = spot(input);
+      if (place === undefined && input.size === undefined) throw new Refusal(REASONS.nothingToMove);
+      const resized = size(m, input.size);
+      return change({ widgets: moveTo(copy(board).widgets, m.id, { ...place, ...(resized ? { size: resized } : {}) }, BOARD_COLUMNS) as Placed[] });
     }],
     ["open_microapp", async (raw) => {
       const { m, input } = target(raw);

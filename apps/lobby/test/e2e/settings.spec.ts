@@ -195,7 +195,7 @@ test("Connect shows the plan as text and changes nothing until the person confir
   const page = await launch();
   const id = await openFromGear(page);
   await toAgents(id);
-  await expect.poll(() => text(id, CLAUDE_ROW)).toContain("Not connected");
+  await expect.poll(() => text(id, CLAUDE_ROW)).not.toContain("Connected");
 
   await click(id, '[data-key="connect:claude-code"]');
   await expect.poll(() => text(id, ".s-confirm pre")).toContain(claudeSettings);
@@ -216,24 +216,24 @@ test("Connect shows the plan as text and changes nothing until the person confir
   await new Promise((r) => setTimeout(r, 400));
   await click(id, '[data-key="confirm:claude-code"]');
   await expect.poll(() => fs.readFileSync(claudeSettings, "utf8")).not.toBe(before);
-  await expect.poll(() => text(id, CLAUDE_ROW)).toContain("Waiting for its first session.");
+  await expect.poll(() => text(id, CLAUDE_ROW)).toMatch(/Connected(?!.*Last update)/);
 
   await click(id, '[data-key="disconnect:claude-code"]');
-  await expect.poll(() => text(id, CLAUDE_ROW)).toContain("Not connected");
+  await expect.poll(() => text(id, CLAUDE_ROW)).not.toContain("Connected");
   expect(JSON.parse(fs.readFileSync(claudeSettings, "utf8"))).toEqual(original);
 });
 
-test("the Claude Code row reads not connected, then waiting for its first session, then its last update after one posted event, without reopening settings", async () => {
+test("the Claude Code row shows no status, then connected, then its last update after one posted event, without reopening settings", async () => {
   test.setTimeout(60_000);
   const page = await launch();
   const id = await openFromGear(page);
   await toAgents(id);
-  await expect.poll(() => text(id, CLAUDE_ROW)).toContain("Not connected");
+  await expect.poll(() => text(id, CLAUDE_ROW)).not.toContain("Connected");
   await click(id, '[data-key="connect:claude-code"]');
   await expect.poll(() => inView(id, `!!document.querySelector('[data-key="confirm:claude-code"]')`)).toBe(true);
   await new Promise((r) => setTimeout(r, 500));
   await click(id, '[data-key="confirm:claude-code"]');
-  await expect.poll(() => text(id, CLAUDE_ROW)).toContain("Waiting for its first session.");
+  await expect.poll(() => text(id, CLAUDE_ROW)).toMatch(/Connected(?!.*Last update)/);
 
   await postHook("00000000-0000-4000-8000-000000000001");
   await expect.poll(() => text(id, CLAUDE_ROW), { timeout: 5_000 }).toContain("Last update");
@@ -330,11 +330,11 @@ test("every control is reachable and operable from the keyboard", async () => {
 
   // Tab order: the Home tab, Close, the sidebar, then the section's controls.
   const seen: string[] = [];
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 8; i++) {
     await press(id, "Tab");
     seen.push(await focusedKey(id));
   }
-  expect(seen).toEqual(["c-tab home", "c-ibtn settings close on", "side:general", "side:agents", "side:microapps", "side:shared", "side:privacy",
+  expect(seen).toEqual(["c-tab home", "c-ibtn settings close on", "side:general", "side:agents", "side:microapps", "side:privacy",
     "side:updates", "open-at-login"]);
 
   // Agents from the sidebar, then Tab to its first control.
@@ -342,7 +342,7 @@ test("every control is reachable and operable from the keyboard", async () => {
   await press(id, "Return");
   await expect.poll(() => text(id, ".s-content h1")).toBe("Agents");
   expect(await focusedKey(id)).toBe("side:agents");
-  for (let i = 0; i < 5; i++) await press(id, "Tab"); // past Microapps, Shared sessions, Privacy and Updates
+  for (let i = 0; i < 4; i++) await press(id, "Tab"); // past Microapps, Privacy and Updates
   expect(await focusedKey(id)).toBe("connect:claude-code");
 
   // The Model and effort menu: Enter opens it on the saved model, the arrows move, Enter chooses, Esc puts it away.
