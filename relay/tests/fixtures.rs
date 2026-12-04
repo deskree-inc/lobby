@@ -70,8 +70,11 @@ async fn start_default() -> u16 {
 }
 
 async fn connect(port: u16) -> Ws {
-    let url = format!("ws://127.0.0.1:{port}/");
-    timeout(WAIT, connect_async(url.as_str()))
+    connect_to(&format!("ws://127.0.0.1:{port}/")).await
+}
+
+async fn connect_to(url: &str) -> Ws {
+    timeout(WAIT, connect_async(url))
         .await
         .expect("connecting timed out")
         .expect("connecting failed")
@@ -226,9 +229,18 @@ async fn guest(port: u16, session: &str, h: &mut Ws, you: u32) -> Ws {
 // ---------------------------------------------------------------------------
 // The fixture player
 
+type Conns = HashMap<(String, u64), Ws>;
+
 async fn play(file: &str, steps: &[serde_json::Value], limits: Limits) -> Result<(), String> {
     let port = start_with(limits, Tuning::default()).await;
-    let mut conns: HashMap<(String, u64), Ws> = HashMap::new();
+    play_at(&format!("ws://127.0.0.1:{port}/"), file, steps)
+        .await
+        .map(|_| ())
+}
+
+/// Plays a recording against the relay at `url`, and hands back the connections still open.
+async fn play_at(url: &str, file: &str, steps: &[serde_json::Value]) -> Result<Conns, String> {
+    let mut conns = Conns::new();
     for (i, step) in steps.iter().enumerate() {
         let fail = |m: String| format!("{file} step {i}: {m}");
         let n = step.get("n").and_then(|n| n.as_u64()).unwrap_or(1);
@@ -262,7 +274,7 @@ async fn play(file: &str, steps: &[serde_json::Value], limits: Limits) -> Result
                 continue;
             }
             if !conns.contains_key(&key) {
-                conns.insert(key.clone(), connect(port).await);
+                conns.insert(key.clone(), connect_to(url).await);
             }
             let ws = conns.get_mut(&key).unwrap();
             let sent = if let Some(t) = step.get("text") {
@@ -284,7 +296,7 @@ async fn play(file: &str, steps: &[serde_json::Value], limits: Limits) -> Result
             return Err(fail(format!("expected pong, got {got:?}")));
         }
     }
-    Ok(())
+    Ok(conns)
 }
 
 #[tokio::test]
@@ -312,6 +324,28 @@ async fn every_recorded_exchange_plays_back_exactly() {
         played += 1;
     }
     assert!(played >= 12, "only {played} recordings played");
+}
+
+/// The one test that contacts a relay it did not start, such as the container (relay/README.md).
+#[tokio::test]
+#[ignore = "needs a running relay at RELAY_UNDER_TEST"]
+async fn a_recorded_exchange_plays_back_exactly_against_a_running_relay() {
+    let url = std::env::var("RELAY_UNDER_TEST")
+        .expect("set RELAY_UNDER_TEST to the ws:// address of a running relay");
+    let file = "fixtures/data.json";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+    let recording: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let steps = recording["steps"].as_array().unwrap();
+    let mut conns = play_at(&url, file, steps)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    // The host leaves, so the relay holds no session and the test can run again at once.
+    let h = conns
+        .get_mut(&("host".to_string(), 1))
+        .expect("the host's connection");
+    send_text(h, r#"{"t":"leave"}"#).await;
+    expect_closed(h).await;
 }
 
 /// The limits a recording's `relay` object names, each by its name in the specification.
