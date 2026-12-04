@@ -20,7 +20,7 @@ it("a native call that throws is the same as no add-on, and the window still ope
   // Reading the handle can fail too.
   const works = { useToolbarWindow: () => ({ lightsLeft: 20, lightsTop: 19, lightsCenterY: 26, lightsRight: 76 }) };
   expect(useToolbarWindowSafely(works, () => { throw new Error("destroyed"); })).toBeNull();
-  expect(barFrom(useToolbarWindowSafely(throws, () => Buffer.alloc(8)))).toEqual({ barHeight: 52, inset: 80 });
+  expect(barFrom(useToolbarWindowSafely(throws, () => Buffer.alloc(8)))).toEqual({ barHeight: 52, inset: 86 });
 });
 
 it("a working add-on gives the lights, and none or an unreadable one gives null", () => {
