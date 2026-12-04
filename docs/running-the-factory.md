@@ -98,27 +98,34 @@ The dashboard reads `factory/jobs/` on the orchestrator's machine, so only that 
   - `git.test.ts` "a clone that takes longer than its timeout…"
   - `run-command.test.ts` "the time limit ends the command…"
   - `background.spec.ts` "…refused after the wait…" (it measured 9,965 ms against a 10,000 ms floor).
-
+- **Fixed on 2026-12-03 (#217):** `board.spec.ts` "never reverses a preview" and `shared.spec.ts:299` ("…each make the next open ask again") failed at random under load. If either comes back, rerun the gate once, then look at the test, not the branch.
+- **End-to-end runs are quiet (#215).** Every launch goes through `apps/lobby/test/e2e/launch-lobby.ts`, which sets `LOBBY_E2E_QUIET=1`: Lobby runs as an accessory app, shows windows without activating, and an uncaught main-process error exits with code 1 instead of opening a dialog. The local `factory/checks.sh` exports the variable too. Tell every builder: no direct `electron.launch`.
+- **Run at most two `checks.sh` at once.** Each takes 5–7 minutes; more than two at a time makes timing tests fail. Wait with `while [ "$(pgrep -f factory/checks.sh | wc -l)" -ge 2 ]; do sleep 30; done` before a gate. Give builders a log file name of their own; several jobs writing to one scratch log confused two builders.
+- **A fresh worktree may lack the Electron binary** (pnpm 10 skips Electron's postinstall). Run its `install.js` from the local cache if `electron` is missing.
+- **Force-push is refused** by the permission settings. Builders add commits; the squash merge carries the task's commit message.
+- **The orchestrator's own PRs** (docs, ADRs) can't be merged by the orchestrator; the product owner merges them.
 - `factory/bin/job queue` has shown running jobs as "issue is closed or no longer labeled factory" while the issue was open and labeled. `track.mjs check` once said "T34b has no issue" while #145 carried its marker. Both look like a list-size limit. Verify with `gh issue view` before acting.
 - Automated "security review" notices from a plugin show up after pushes. Read them, and fold any real finding into the running builder's round. They often attribute a commit to the wrong job.
+- A job whose gate passed on an old `main` can't be sent back to build (`job advance` refuses). Run its reviews, then have the approver escalate for the merge fix and use `job feedback`.
 
 ## What is done (stage 3, all on `main` now)
 
 Every stage 3 task the factory can build: Tasks 33–60, 62, 63, 71–75 and 77, plus 34b (PRs #134–#154). Their issues are closed with evidence. The README line pointing at the guide is in.
 
-## What is running when you take over (as of 2026-12-02, end of day)
+## What is running when you take over (as of 2026-12-03, evening)
 
-**Nothing.** The product owner ran low on usage and said: finish the three running tasks, start nothing new, keep this file current. All three are merged (81, 82, 110), `job queue` shows no job, and `main` is at 236e2a2 with the full checks green on that tree.
+**Nothing.** `job queue` shows no running job; `main` is at 8846382 with the full checks green on that tree. Weekly usage was about 20% of the plan's limit.
 
-So when you take over, **check with the product owner before starting new jobs** (they may want to wait for their usage to reset). Then the two tasks ready to start are **83 (the relay's limits, #160)** and **88 (the session service, #165)**: label each issue `factory` and run `factory/bin/job create <n>`. Both issues carry notes from the security reviews; read the comments.
+Merged on 2026-12-03, all through the factory with both reviews: Tasks 83, 85 (recorded FAIL, see below), 88, 89, 90, 91, 92, 93, 95, 96, 97, 98, 103, 108 and 109 (#199–#213, #218), plus quiet mode (#215) and the flaky-test fix (#217). The colleague's #190 (the board, Tasks 11, 25, 25b) was merged by the product owner.
 
-`checks.sh` now builds the relay on every run (`relay/Cargo.toml` exists), which adds a few minutes, and Task 86's and Task 110's integration tests run against the real relay there. They pass on `main`.
+**Waiting on the product owner:**
+- **Task 84 (#161):** Docker isn't installed on the build machine. The question on the issue: build the Dockerfile and `deploy.md` without Docker and leave the image checks to the product owner, or install Docker first. Job 007 is parked in `needs-info`.
+- **Task 61 (#102):** run it or not (it spends plan allowance).
+- **The address notice:** with relay-only off (the default), a host shows its network address to guests and to the discovery service with no notice, and the `shared-sessions` permission words and the guide still say only the relay sees it. Both are on #184. The wording needs a small task once the product owner decides.
+- **Grants on a session-brought update (#170):** an update keeps the guest's existing grants; only new permissions start off. Merged as built.
+- PRs #198 and #208 (docs, orchestrator-written).
 
-### The colleague's pull request #190
-
-The product owner asked: "use sonnet to review my colleague's PRs until approved and merged". #190 is the board (Tasks 11, 25 and 25b). Round 1 was posted on 2026-12-02 against `6996ec7` and asks for two changes: a flaky keyboard test in `board.spec.ts`, and an unguarded `useToolbarWindow` call in `createWindow`. Nothing has been pushed since.
-
-On each new push: `git worktree add --detach .worktrees/pr-190-<n> <new head>` (a worktree `.worktrees/pr-190` at the old head exists; remove it), run `bash factory/checks.sh` there twice, spawn an agent with `model: sonnet` to review the diff against `AGENTS.md`, the plan tasks and ADRs 0019, 0020 and 0028, check its blocking findings against the code yourself, and post the result with `gh pr review 190 --request-changes` or `--approve`. When it passes and the checks pass, squash-merge it. Until it merges, `track.mjs check` reports two problems from issue #191 (Task 25b), which exists only on that branch. Review any other pull request the colleague opens the same way.
+**Task 85, the relay load test, is a recorded FAIL** (the product owner's call): 10,000 connections all held with nothing lost, but p99 was 199.7 ms against 100 ms; 7,000 passes. The target stays 10,000. ADR 0027's numbers are in #208.
 
 ## What is left in stage 3
 
@@ -135,13 +142,9 @@ On each new push: `git worktree add --detach .worktrees/pr-190-<n> <new head>` (
 
 `docs/superpowers/plans/2026-12-02-stage-4-shared-sessions.md` holds Tasks 78 to 110: the relay in Rust, sealing, invitations and links, `host.js`, session calls, direct connections, the proof game. The product owner reviewed it on 2026-12-02 and answered every question; read its "Decisions" first. **Nine answers go against the planner's suggestion and are final unless the product owner says otherwise:** clickable `lobby:` links (4), `host.js` with the same permissions as the page (5), acting tasks and commands allowed during a session (7), a public address-discovery default (9), microapp pages keep their own peer connections (11), TLS inside the relay (13), unique names (14), direct connections built before experiment 5 (15), and asking to open a session only the first time (17). On the same day they also left WebTransport's reach to local addresses open ("Leave it open").
 
-**Merged on `main`:** 78 (the records), 79 (the wire, #187), 87 (the permission, #188), 94 (the peer-connection probe, #189), 80 (sealing, #192), 86 (Lobby's relay client, #193), 81 (the invitation, #195), 82 (the relay, #196), 110 (the bounded WebSocket client, #197). That is 10 of stage 4's 34 issues.
+**Merged on `main`:** 78, 79, 80, 81, 82, 83, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 103, 108, 109 and 110.
 
-**What starts next, as each dependency merges** (the plan's "Waits for" column is the authority; keep four jobs running):
-
-- **83 (the relay's limits) is ready now**: 82 is merged. Its plan step has a test for the held-place rule under the participants limit; read the plan's note under Task 82 first. Then 109 (TLS, after 83), 84 and 85. Until 83 and 109 are in, the relay must not face the internet
-- **88 (the session service) is ready now**: 80, 81, 86 and 87 are all merged. After it: 89–93 and 95, then 96–98, 103 and 108. Two notes from Task 81's security review are on issues #178 (Task 101: show the parsed relay address, or refuse a backslash) and #170 (Task 93: show an invitation's microapp name as plain text only)
-- Tasks 99 to 102 (pages) wait for the colleague's mockup (#176). Tasks 104, 105, 106 and 107 need the product owner. Task 106 also needs a named operator for the main relay (decision 1).
+**What is left:** 84 (Docker question), 99–102 (pages: wait for the colleague's mockup, #176), 104–106 (the product owner's: the proof game and the main relay's operator), 107 (the security review and stage check; its issue #184 collects the reviews' open notes). Tasks 26 and 28 of the widget-board plan are ready but are Lobby's own pages, so they wait for the colleague too.
 
 Things to know:
 
