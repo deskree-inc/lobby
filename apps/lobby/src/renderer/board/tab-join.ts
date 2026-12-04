@@ -126,7 +126,7 @@ function liquid(strip: HTMLElement, joining: HTMLElement[]): Liquid {
 // A tab's fill: a group at the tab's place holding its rounded body and, for a pair's right tab, the pill's end under
 // it, which reaches `reach` px past the body (the room the Separate button takes) or is drawn back under it.
 function drop(goo: Liquid, rect: DOMRect, radius: number, end?: { reach: number; out: boolean }): { group: HTMLElement; end?: HTMLElement } {
-  const group = box(goo.layer, "span", "drop", goo.x(rect.left), goo.y(rect.top), rect.width, rect.height);
+  const group = box(goo.layer, "span", "", goo.x(rect.left), goo.y(rect.top), rect.width, rect.height);
   let tail: HTMLElement | undefined;
   if (end !== undefined && end.reach > 0) {
     const width = Math.min(rect.width, end.reach + 3 * radius);
@@ -156,10 +156,10 @@ function ring(goo: Liquid, pill: DOMRect, seam: number): HTMLElement {
 }
 
 // A pair in front come apart. Its two tabs are in their new places already; the layer starts as the whole pill.
-function comeApart(strip: HTMLElement, left: HTMLElement, right: HTMLElement, leftWas: number, rightWas: number, pill: DOMRect): Timing {
-  const l = left.getBoundingClientRect();
-  const r = right.getBoundingClientRect();
-  const radius = parseFloat(getComputedStyle(left).borderTopLeftRadius) || 0;
+function comeApart(strip: HTMLElement, at: Places, left: HTMLElement, right: HTMLElement, leftWas: number, rightWas: number, pill: DOMRect): Timing {
+  const l = at.rect(left);
+  const r = at.rect(right);
+  const radius = at.radius;
   const dl = leftWas - l.left;
   const dr = rightWas - r.left;
   const reach = Math.max(0, pill.right - (rightWas + r.width));
@@ -191,11 +191,11 @@ function comeApart(strip: HTMLElement, left: HTMLElement, right: HTMLElement, le
 
 // A new pair. Its two tabs, neighbours or far apart, are in their places in it already; each fill starts where its tab
 // was and the neck fills once they touch.
-function comeTogether(strip: HTMLElement, pair: HTMLElement, left: HTMLElement, right: HTMLElement, leftWas: TabPlace, rightWas: TabPlace): Timing {
-  const l = left.getBoundingClientRect();
-  const r = right.getBoundingClientRect();
-  const p = pair.getBoundingClientRect();
-  const radius = parseFloat(getComputedStyle(pair).borderTopLeftRadius) || 0;
+function comeTogether(strip: HTMLElement, at: Places, pair: HTMLElement, left: HTMLElement, right: HTMLElement, leftWas: TabPlace, rightWas: TabPlace): Timing {
+  const l = at.rect(left);
+  const r = at.rect(right);
+  const p = at.rect(pair);
+  const radius = at.radius;
   const dl = leftWas.left - l.left;
   const dr = rightWas.left - r.left;
   const reach = Math.max(0, p.right - r.right);
@@ -238,10 +238,24 @@ function comeTogether(strip: HTMLElement, pair: HTMLElement, left: HTMLElement, 
   return travel;
 }
 
+// Where every tab and pair is now, and the tabs' corner radius, read once before anything is drawn over them: drawing
+// the liquid layer changes the strip, and reading after that would lay it out again.
+interface Places { rect(node: Element): DOMRect; radius: number }
+function measure(strip: HTMLElement): Places {
+  const rects = new Map<Element, DOMRect>();
+  for (const node of strip.querySelectorAll(".x-apptab, .x-pair")) rects.set(node, node.getBoundingClientRect());
+  const any = strip.querySelector(".x-apptab");
+  return {
+    rect: (node) => rects.get(node) ?? node.getBoundingClientRect(),
+    radius: any === null ? 0 : parseFloat(getComputedStyle(any).borderTopLeftRadius) || 0,
+  };
+}
+
 // Called once the tabs are drawn again. A tab settling after a drag eases on its own (tab-drag.ts).
 export function easeTabs(strip: HTMLElement, before: TabPlaces): void {
   clear(strip);
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const at = measure(strip);
   const tab = (id: string) => strip.querySelector<HTMLElement>(`:scope > .x-apptab[data-id="${CSS.escape(id)}"]`);
   const joined = new Set<HTMLElement>();
   // The tabs round a pair coming apart or together move with it, in its time and on its curve.
@@ -253,7 +267,7 @@ export function easeTabs(strip: HTMLElement, before: TabPlaces): void {
     const a = before.tabs.get(id);
     const b = before.tabs.get(was.right);
     if (left && right && a && b && was.lit) {
-      timing = comeApart(strip, left, right, a.left, b.left, was.rect);
+      timing = comeApart(strip, at, left, right, a.left, b.left, was.rect);
       joined.add(left).add(right);
     } else {
       // Not in front, or one half closed: only the outline to let go of.
@@ -270,26 +284,23 @@ export function easeTabs(strip: HTMLElement, before: TabPlaces): void {
     const a = left && before.tabs.get(left.dataset.id ?? "");
     const b = right && before.tabs.get(right.dataset.id ?? "");
     if (left && right && a && b && pair.classList.contains("on")) {
-      timing = comeTogether(strip, pair, left, right, a, b);
+      timing = comeTogether(strip, at, pair, left, right, a, b);
     } else {
       // Not in front, or a half new to the strip: its outline fades in round its tabs as they slide to their places.
       const look = getComputedStyle(pair);
       pair.animate([{ boxShadow: "inset 0 0 0 1px transparent", backgroundColor: "transparent" }, { boxShadow: look.boxShadow, backgroundColor: look.backgroundColor }], SOFT);
-      if (left && a) slide(left, a.left - left.getBoundingClientRect().left, EASE);
-      if (right && b) slide(right, b.left - right.getBoundingClientRect().left, EASE);
+      if (left && a) slide(left, a.left - at.rect(left).left, EASE);
+      if (right && b) slide(right, b.left - at.rect(right).left, EASE);
     }
     joined.add(pair);
   }
   // Every other tab, and every pair as one piece, eases from where it was to where it is now; one new to the strip
-  // fades in. Measured first, moved after, so the strip is laid out once.
-  const moves: [HTMLElement, number | undefined][] = [];
+  // fades in.
   for (const entry of strip.querySelectorAll<HTMLElement>(ENTRIES)) {
     if (entry.classList.contains("is-dragged") || joined.has(entry)) continue;
     const id = entry.dataset.id ?? "";
     const was = entry.classList.contains("x-pair") ? before.pairs.get(id)?.rect.left : before.tabs.get(id)?.left;
-    moves.push([entry, was === undefined ? undefined : was - entry.getBoundingClientRect().left]);
-  }
-  for (const [entry, dx] of moves) {
+    const dx = was === undefined ? undefined : was - at.rect(entry).left;
     if (dx === undefined) entry.animate([{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "ease-out" });
     else slide(entry, dx, timing);
   }

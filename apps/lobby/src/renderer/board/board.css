@@ -115,7 +115,7 @@ body {
 /* 50 % on the whole icon, so strokes that cross don't add up to brighter spots. The gear in the bar rests the same. */
 .x-apps-tools > .c-ibtn, .x-bar > .settings { color: var(--lobby-color-text); }
 .x-apps-tools > .c-ibtn > .ic, .x-bar > .settings > .ic { opacity: .5; }
-.x-apps-tools > .c-ibtn:hover > .ic, .x-bar > .settings:hover > .ic, .x-bar > .settings.on > .ic { opacity: 1; }
+.x-apps-tools > .c-ibtn:hover > .ic, .x-bar > .settings:hover > .ic { opacity: 1; }
 /* The +'s name as plain text in the app names' style, 8 px past its button, beside it while it is pointed at or has the keyboard, as the IDE's side buttons do; gone while its menu
    is open. */
 .x-add { position: relative; }
@@ -149,17 +149,15 @@ body {
 .x-applist-none { padding: var(--lobby-space-8); color: var(--lobby-color-text-muted); }
 
 /* The tabs, after Home: they scroll sideways once they no longer fit, and the bar's own buttons stay where they are.
-   The padding keeps a tab's focus ring inside the scrolling strip. */
-/* The strip pads 2 px round its tabs so the scroller doesn't clip their focus rings, and pulls back by 2 on the left so
+   The strip pads 2 px round its tabs so the scroller doesn't clip their focus rings, and pulls back by 2 on the left so
    Home sits 16 past the lights, where the settings page has it. */
-.x-bar > .c-tabs { flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: var(--lobby-space-4) var(--lobby-space-2); margin-left: calc(-1 * var(--lobby-space-2)); scrollbar-width: none; -webkit-app-region: no-drag; }
+.x-bar > .c-tabs { flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: var(--lobby-space-4) var(--lobby-space-2); margin-left: calc(-1 * var(--lobby-space-2)); scrollbar-width: none; -webkit-app-region: no-drag; position: relative; }
 .x-bar > .c-tabs::-webkit-scrollbar { display: none; }
 /* While a tab is dragged past the ends (tab-drag.ts) it shows past the strip, which has nothing to scroll then. */
 .x-bar > .c-tabs.is-free { overflow: visible; }
 /* A split: its two tabs joined into one rounded piece, a hairline between them, lit whole while it is in front. */
 .x-pair { position: relative; display: flex; flex: none; border-radius: var(--lobby-tabs-radius); box-shadow: inset 0 0 0 var(--lobby-border-1) var(--lobby-color-border-strong); }
-.x-pair > .x-apptab { background: transparent; }
-.x-pair > .x-apptab { border-radius: 0; }
+.x-pair > .x-apptab { background: transparent; border-radius: 0; }
 .x-pair > .x-apptab:first-child { border-radius: var(--lobby-tabs-radius) 0 0 var(--lobby-tabs-radius); }
 .x-pair > .x-apptab + .x-apptab { box-shadow: inset var(--lobby-border-1) 0 0 var(--lobby-color-border-strong); }
 .x-pair.on { background: var(--lobby-tabs-on-bg); }
@@ -168,7 +166,6 @@ body {
 /* The liquid layer (tab-join.ts): while a pair comes apart or together, its tabs' fills as plain boxes under the tabs,
    moved by transform and opacity alone. The tabs' own fills and the pair's outline are off meanwhile, with no easing
    of their colour. It lies over the other tabs and under the ones it draws (is-joining), whose labels ride above it. */
-.x-bar > .c-tabs { position: relative; }
 .x-goo { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 .x-goo span, .x-goo i, .x-goo b { position: absolute; }
 /* A fill, as the tab in front has it: its colour laid over the bar's, so two that overlap do not add up. */
@@ -188,7 +185,7 @@ body {
 .c-tabs.is-liquid .x-apptab, .c-tabs.is-liquid .x-pair { background: transparent; }
 .c-tabs.is-liquid .x-pair, .c-tabs.is-liquid .x-pair > .x-apptab { box-shadow: none; }
 /* The fills go to the layer and come back from it in one step (is-still, for the frame they come back in). */
-.c-tabs.is-liquid .x-apptab, .c-tabs.is-liquid .x-pair, .c-tabs.is-still .x-apptab, .c-tabs.is-still .x-pair { transition: none; }
+.c-tabs.is-liquid .x-apptab, .c-tabs.is-still .x-apptab { transition: none; }
 
 /* The outline of a pair that was not in front, fading out where it was as its tabs come apart (tab-join.ts). */
 .x-pair-gone { position: fixed; z-index: 1; border-radius: var(--lobby-tabs-radius); box-shadow: inset 0 0 0 var(--lobby-border-1) var(--lobby-color-border-strong); pointer-events: none; }
@@ -198,7 +195,7 @@ body {
 .x-unsplit { flex: none; display: grid; place-items: center; align-self: center; width: 24px; height: 24px; margin: 0 var(--lobby-space-6) 0 var(--lobby-space-2); padding: 0; border: 0; border-radius: 6px; background: transparent; color: color-mix(in srgb, var(--lobby-color-text) 50%, transparent); cursor: pointer; transition: color .2s, background-color .2s; }
 .x-unsplit:hover { background: var(--lobby-color-hover); color: var(--lobby-color-text); }
 .x-unsplit .ic { width: 14px; height: 14px; }
-.x-pair.is-dragged { z-index: 2; cursor: grabbing; background: linear-gradient(var(--lobby-tabs-on-bg), var(--lobby-tabs-on-bg)), var(--lobby-color-bg); }
+.x-pair.is-dragged { z-index: 2; cursor: grabbing; will-change: transform; background: linear-gradient(var(--lobby-tabs-on-bg), var(--lobby-tabs-on-bg)), var(--lobby-color-bg); }
 
 /* Home under an app in front: hidden, so a split's gap and a resizing half show only the ground. */
 .has-front .x-main { visibility: hidden; }
@@ -208,9 +205,10 @@ body {
 .x-divider:hover, .x-divider.is-dragging { background: var(--lobby-color-border-hover); }
 
 /* A tab being dragged to another place (tab-drag.ts): over the others, lit as the tab in front is, as the IDE's are.
+   Its own layer while it moves, so following the pointer paints nothing. */
 .x-apptab { user-select: none; }
 /* Its fill laid over the bar's own ground, so the tabs it passes do not show through it. */
-.x-apptab.is-dragged { position: relative; z-index: 2; cursor: grabbing; background: linear-gradient(var(--lobby-tabs-on-bg), var(--lobby-tabs-on-bg)), var(--lobby-color-bg); color: var(--lobby-color-text); }
+.x-apptab.is-dragged { position: relative; z-index: 2; cursor: grabbing; will-change: transform; background: linear-gradient(var(--lobby-tabs-on-bg), var(--lobby-tabs-on-bg)), var(--lobby-color-bg); color: var(--lobby-color-text); }
 
 /* Home with no widget and not editing: says so. */
 .x-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--lobby-space-12); padding: var(--lobby-space-48) var(--lobby-board-padding); text-align: center; }

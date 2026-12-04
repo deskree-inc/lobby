@@ -570,9 +570,10 @@ function drawApps(): void {
 // A tab grows with its app's name up to the widest a tab may be; a name cut off there fades out. Measured again once
 // the fonts are in, since they change how wide a name is.
 function markClippedTabs(): void {
-  for (const label of tabStrip.querySelectorAll<HTMLElement>(".x-apptab > .t")) {
-    label.classList.toggle("is-clipped", label.scrollWidth > label.clientWidth);
-  }
+  // Every width read before any class is set, so the strip is laid out once, not once per tab.
+  const labels = [...tabStrip.querySelectorAll<HTMLElement>(".x-apptab > .t")];
+  const clipped = labels.map((label) => label.scrollWidth > label.clientWidth);
+  labels.forEach((label, k) => label.classList.toggle("is-clipped", clipped[k]!));
 }
 void document.fonts.ready.then(markClippedTabs);
 
