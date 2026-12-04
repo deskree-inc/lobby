@@ -3,8 +3,8 @@ import { realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
-import { app, BrowserWindow, dialog, protocol, session, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_USAGE, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { app, BrowserWindow, dialog, Menu, protocol, session, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
+import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDIT_LAYOUT, BOARD_USAGE, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -178,6 +178,19 @@ function isBoard(frame: WebFrameMain): boolean {
     && frame.frameTreeNodeId === main.frameTreeNodeId && frame.frameToken === current.boardToken;
 }
 
+// Home's menu, shown where the person right-clicks on Home or on a widget. Its one item puts Home in edit mode; more
+// may follow, by widget. It asks the board, which owns edit mode, and acts on nothing itself.
+function popHomeMenu(): void {
+  if (!current || current.window.isDestroyed()) return;
+  Menu.buildFromTemplate([{
+    label: "Edit widget layout",
+    click: () => {
+      const main = mainFrame();
+      if (main && isBoard(main)) main.send(BOARD_EDIT_LAYOUT);
+    },
+  }]).popup({ window: current.window });
+}
+
 // Lobby's own reload of the board, never a page's (decision 22), and only while the main frame is the board. The
 // token is cleared first, so the document that commits from lobby-app://board/ is recorded as the board and the old
 // one is answered no more.
@@ -337,9 +350,32 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   // Electron grants every web permission by default; these handlers refuse them all but `media` to a full page's
   // main frame, and are set before any page loads.
   installMediaHandlers({ session: mainWindow.webContents.session, surfaces: pages, grants });
-  pages.onChange(() => {
+  // Sent only when it differs from what the board was last told (a page opened outside changes nothing inside). A board
+  // page just loaded knows nothing is open, so it is told only when something is.
+  const NOTHING_OPEN = JSON.stringify({ tabs: [], front: null });
+  let toldSurface = NOTHING_OPEN;
+  const sendSurface = () => {
     const main = mainFrame();
-    if (main && isBoard(main)) main.send(BOARD_SURFACE, pages.current());
+    if (!main || !isBoard(main)) return;
+    const now = pages.current();
+    const said = JSON.stringify(now);
+    if (said === toldSurface) return;
+    toldSurface = said;
+    main.send(BOARD_SURFACE, now);
+  };
+  pages.onChange(sendSurface);
+  // A board page that loads again learns what is open inside, and whether Home is in front of it.
+  mainWindow.webContents.on("did-finish-load", () => {
+    toldSurface = NOTHING_OPEN;
+    sendSurface();
+  });
+  // A right-click inside a widget reaches only the widget's own page, so Lobby shows Home's menu from here. The
+  // board's own frame asks for it itself (BOARD_HOME_MENU), knowing whether the click was on Home.
+  contents.on("context-menu", (_event, params) => {
+    const frame = params.frame;
+    const main = mainFrame();
+    if (!frame || !main || frame.frameTreeNodeId === main.frameTreeNodeId) return;
+    popHomeMenu();
   });
   mainWindow.on("closed", () => {
     if (host === pages) host = undefined;
@@ -546,11 +582,45 @@ async function start(): Promise<void> {
     if (m.widget) entry.widgetFile = m.widget.file;
     return entry;
   }));
-  handleFor("board", BOARD_OPEN_SETTINGS, check, () => {
-    settings?.open();
+  // Settings, on its first section or on Microapps: the board can ask for that page, never for anything on it.
+  handleFor("board", BOARD_OPEN_SETTINGS, check, (_caller, section) => {
+    settings?.open(section === "microapps" ? "microapps" : undefined);
   });
-  handleFor("board", BOARD_SURFACE_MENU, check, () => {
-    host?.popUpMenu();
+  // The pointer or the keyboard is on the gear: settings is made, hidden, so a click shows it at once (ADR 0030).
+  handleFor("board", BOARD_PREPARE_SETTINGS, check, (_caller, on) => {
+    settings?.prepare(on === true);
+  });
+  handleFor("board", BOARD_HOME_MENU, check, () => popHomeMenu());
+  // The menu of a tab: only a page open inside has one, so any other id shows nothing.
+  handleFor("board", BOARD_SURFACE_MENU, check, (_caller, id) => {
+    if (typeof id === "string") host?.popUpMenu(id);
+  });
+  // Home in front of the open pages: it hides them and closes nothing.
+  handleFor("board", BOARD_SHOW_HOME, check, () => {
+    host?.showHome();
+  });
+  // Cmd-click on an app in Home's list: its tab opens behind, and Home stays in front.
+  handleFor("board", BOARD_OPEN_BEHIND, check, async (_caller, id) => {
+    if (typeof id === "string") await host?.openBehind(id);
+  });
+  // A tab dragged down over the page: which half it would take, then letting go there; and the split's divider.
+  // Where things sit in the window, nothing else.
+  handleFor("board", BOARD_SPLIT_HOVER, check, (_caller, id, x, y) => {
+    if (typeof id !== "string" || (x !== null && typeof x !== "number") || typeof y !== "number") return null;
+    return host?.splitHover(id, x, y) ?? null;
+  });
+  handleFor("board", BOARD_SPLIT_DROP, check, (_caller, id) => {
+    if (typeof id === "string") host?.splitDrop(id);
+  });
+  handleFor("board", BOARD_SEPARATE, check, (_caller, id) => {
+    if (typeof id === "string") host?.separate(id);
+  });
+  handleFor("board", BOARD_SPLIT_RATIO, check, (_caller, ratio) => {
+    if (typeof ratio === "number") host?.setSplitRatio(ratio);
+  });
+  // A tab dragged to another place: the order of the tabs, nothing else.
+  handleFor("board", BOARD_MOVE_TAB, check, (_caller, id, to) => {
+    if (typeof id === "string" && typeof to === "number") host?.moveTab(id, to);
   });
   // The bar's size and whether the window is full screen: how the board lays out its title bar, nothing more.
   handleFor("board", BOARD_CHROME, check, () => ({ ...bar, fullScreen: current?.window.isFullScreen() ?? false }));
@@ -598,6 +668,16 @@ async function start(): Promise<void> {
   });
   const settingsFor = (window: BrowserWindow) => createSettingsView({
     window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, chrome: () => bar,
+    tabs: {
+      current: () => host?.current() ?? { tabs: [], front: null },
+      onChange: (cb) => {
+        const own = host;
+        return own?.onChange(cb) ?? (() => {});
+      },
+      open: (id) => void commands.run("open_microapp", { id, where: "inside" }),
+      close: (id) => void commands.run("close_microapp", { id }),
+      separate: (id) => host?.separate(id),
+    },
     // The system's folder dialog, opened here: the page never names a folder it was not given by the person.
     chooseFolder: async () => {
       const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });

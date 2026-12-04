@@ -4,6 +4,7 @@
 // owns nothing: every change is a command, and it redraws from the layout the main process sends back.
 import { arranged, cellAt, emptyCells, fitting, movesBetween, orderIndexAt, place, rowsUsed, spread, targetAt, type Placed } from "./grid";
 import { matches } from "./microapps-view";
+import { dragTab, settleDraggedTab } from "./tab-drag";
 
 interface Saved { id: string; size: string }
 interface BoardLayout { widgets: Saved[] }
@@ -14,11 +15,21 @@ interface BoardApi {
   run(name: string, input?: unknown): Promise<Result<unknown>>;
   onBoard(cb: (layout: BoardLayout) => void): () => void;
   microapps(): Promise<MicroappEntry[]>;
-  openSettings(): void;
+  openSettings(section?: "microapps"): void;
+  prepareSettings(on: boolean): void;
+  homeMenu(): void;
+  onEditLayout(cb: () => void): () => void;
   chrome(): Promise<{ barHeight: number; inset: number; fullScreen: boolean }>;
   onFullScreen(cb: (full: boolean) => void): () => void;
-  onSurface(cb: (open: { id: string; name: string } | null) => void): () => void;
-  surfaceMenu(): void;
+  onSurface(cb: (open: OpenInside) => void): () => void;
+  surfaceMenu(id: string): void;
+  showHome(): void;
+  moveTab(id: string, to: number): void;
+  openBehind(id: string): void;
+  splitHover(id: string, x: number | null, y: number): Promise<{ x: number; y: number; width: number; height: number } | null>;
+  splitDrop(id: string): void;
+  splitRatio(ratio: number): void;
+  separate(id: string): void;
 }
 
 const api = (window as unknown as { lobbyBoard: BoardApi }).lobbyBoard;
@@ -28,8 +39,12 @@ const board = document.querySelector<HTMLElement>(".x-board")!;
 const empty = document.querySelector<HTMLElement>(".x-empty")!;
 const editButton = document.querySelector<HTMLButtonElement>(".edit")!;
 const homeTab = document.querySelector<HTMLElement>(".c-tab.home")!;
-const appTab = document.querySelector<HTMLElement>(".x-apptab")!;
-const appTabClose = appTab.querySelector<HTMLElement>(".x")!;
+const tabStrip = homeTab.parentElement!;
+const main = document.querySelector<HTMLElement>(".x-main")!;
+const addButton = document.querySelector<HTMLButtonElement>(".x-add")!;
+const collapseButton = document.querySelector<HTMLButtonElement>(".x-collapse")!;
+// One app's tab, copied for each app open inside. Its name is set as text.
+const tabTemplate = document.querySelector<HTMLTemplateElement>(".x-apptab-template")!;
 const appList = document.querySelector<HTMLElement>(".x-applist")!;
 const search = document.querySelector<HTMLInputElement>(".x-apps .c-input")!;
 
@@ -41,6 +56,9 @@ const PATHS: Record<string, string> = {
   check: '<path d="M3.5 8.5l3 3 6-7"/>',
   reload: '<path d="M13 8a5 5 0 11-1.46-3.54M13 2.5v3h-3"/>',
   x: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
+  folder: '<path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/>',
+  link: '<path d="M7 9a2.5 2.5 0 003.5 0l2-2A2.5 2.5 0 009 3.5l-.75.75M9 7a2.5 2.5 0 00-3.5 0l-2 2A2.5 2.5 0 007 12.5l.75-.75"/>',
+  terminal: '<path d="M3 4.5l3 3-3 3M8 11h5"/>',
 };
 function icon(name: string): SVGSVGElement {
   const template = document.createElement("template");
@@ -86,7 +104,9 @@ let placedColumns = 1;
 let editing = false;
 const cards = new Map<string, HTMLElement>();   // kept across redraws, so a widget's frame is not rebuilt
 let openMenu: (() => void) | undefined;
-let openApp: { id: string; name: string } | null = null;
+interface OpenInside { tabs: { id: string; name: string; split?: "left" | "right"; ratio?: number }[]; front: string | null }
+let open: OpenInside = { tabs: [], front: null };
+let heardOpen = false;                          // whether Lobby has said what is open since this page loaded
 
 const shown = (): Saved[] => layout.widgets.filter((w) => entries.get(w.id)?.widgetFile !== undefined);
 // The order Home draws: the one being arranged, then the one being saved, then the saved one.
@@ -530,7 +550,11 @@ function drawApps(): void {
     row.append(lead, text);
     row.tabIndex = 0;
     row.title = `Open ${m.name}`;
-    const open = () => void api.run("open_microapp", { id: m.id });
+    // Cmd-click (or Cmd-Enter) opens its tab behind and stays on Home, as a browser's Cmd-click does.
+    const open = (event: Event) => {
+      if ((event as MouseEvent | KeyboardEvent).metaKey) api.openBehind(m.id);
+      else void api.run("open_microapp", { id: m.id });
+    };
     row.addEventListener("click", open);
     onActivate(row, open);
     return row;
@@ -542,22 +566,369 @@ function drawApps(): void {
   }
 }
 
-// An open microapp gets a tab beside Home; Home, or the tab's close button, closes it.
-function showOpenApp(open: { id: string; name: string } | null): void {
-  openApp = open;
-  appTab.hidden = open === null;
-  appTab.querySelector(".t")!.textContent = open?.name ?? "";
-  homeTab.classList.toggle("on", open === null);
-  homeTab.setAttribute("aria-selected", String(open === null));
+// A tab grows with its app's name up to the widest a tab may be; a name cut off there fades out. Measured again once
+// the fonts are in, since they change how wide a name is.
+function markClippedTabs(): void {
+  for (const label of tabStrip.querySelectorAll<HTMLElement>(".x-apptab > .t")) {
+    label.classList.toggle("is-clipped", label.scrollWidth > label.clientWidth);
+  }
+}
+void document.fonts.ready.then(markClippedTabs);
+
+// Each app open inside gets a tab after Home, in the order they were opened. Home puts the board in front and keeps
+// every app open behind it; an app's tab brings it to the front, and its close button closes it.
+function showOpenApps(next: OpenInside): void {
+  open = next;
+  heardOpen = true;
+  const key = (t: OpenInside["tabs"][number]) => `${t.id}\n${t.name}\n${t.split ?? ""}`;
+  // The same tabs in the same order and pairs: only which is in front (or a divider) changed, so the tabs stay as they
+  // are (a tab easing into its place after a drag keeps easing).
+  const drawn = [...tabStrip.querySelectorAll<HTMLElement>(".x-apptab")];
+  if (drawn.length === next.tabs.length && drawn.every((tab, k) => tab.dataset.key === key(next.tabs[k]!))) {
+    markFront(next);
+    return;
+  }
+  const focusedId = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(".x-apptab")?.dataset.id;
+  const before = tabPlaces();
+  for (const old of tabStrip.querySelectorAll(":scope > .x-apptab, :scope > .x-pair")) old.remove();
+  const drag = (event: PointerEvent) => dragTab(event, {
+    move: (id, to) => api.moveTab(id, to),
+    hover: (id, x, y) => void api.splitHover(id, x, y),
+    drop: (id) => api.splitDrop(id),
+  });
+  for (let k = 0; k < next.tabs.length; k++) {
+    const t = next.tabs[k]!;
+    const tab = makeTab(t);
+    tab.dataset.key = key(t);
+    const partner = next.tabs[k + 1];
+    if (t.split === "left" && partner?.split === "right") {
+      // A split: its two tabs joined into one, dragged as one.
+      const other = makeTab(partner);
+      other.dataset.key = key(partner);
+      const pair = el("span", "x-pair");
+      pair.dataset.id = t.id;
+      // At its right end, the button that separates the two again; the half in front stays in front.
+      const apart = el("button", "x-unsplit");
+      apart.setAttribute("type", "button");
+      apart.setAttribute("aria-label", `Separate ${t.name} and ${partner.name}`);
+      apart.title = "Separate";
+      apart.innerHTML = UNSPLIT_ICON;
+      apart.addEventListener("click", (event) => {
+        event.stopPropagation();
+        api.separate(open.front === partner.id ? partner.id : t.id);
+      });
+      pair.append(tab, other, apart);
+      pair.addEventListener("pointerdown", drag);
+      tabStrip.append(pair);
+      k++;
+    } else {
+      tab.addEventListener("pointerdown", drag);
+      tabStrip.append(tab);
+    }
+  }
+  if (focusedId !== undefined) tabStrip.querySelector<HTMLElement>(`.x-apptab[data-id="${CSS.escape(focusedId)}"]`)?.focus();
+  markClippedTabs();
+  settleDraggedTab(tabStrip);
+  markFront(next);
+  easeTabs(before);
 }
 
+// Where each tab and each pair's outline was, before the tabs are drawn again.
+interface TabPlace { left: number; paired: boolean; background: string; radius: string }
+interface TabPlaces { tabs: Map<string, TabPlace>; pairs: Map<string, { rect: DOMRect; right: string; lit: boolean }> }
+function tabPlaces(): TabPlaces {
+  const tabs = new Map<string, TabPlace>();
+  for (const tab of tabStrip.querySelectorAll<HTMLElement>(".x-apptab")) {
+    const pair = tab.parentElement?.classList.contains("x-pair") ? tab.parentElement : null;
+    // A half of a pair looks like its share of the pair's fill, with square corners at the seam.
+    const look = getComputedStyle(tab);
+    const background = pair && look.backgroundColor === "rgba(0, 0, 0, 0)" ? getComputedStyle(pair).backgroundColor : look.backgroundColor;
+    tabs.set(tab.dataset.id ?? "", { left: tab.getBoundingClientRect().left, paired: pair !== null, background, radius: look.borderRadius });
+  }
+  const pairs = new Map<string, { rect: DOMRect; right: string; lit: boolean }>();
+  for (const pair of tabStrip.querySelectorAll<HTMLElement>(".x-pair")) {
+    const halves = pair.querySelectorAll<HTMLElement>(":scope > .x-apptab");
+    pairs.set(pair.dataset.id ?? "", { rect: pair.getBoundingClientRect(), right: halves[1]?.dataset.id ?? "", lit: pair.classList.contains("on") });
+  }
+  return { tabs, pairs };
+}
+
+// After the tabs are drawn again, each eases from where it was to where it is now (a tab new to the strip fades in),
+// so a pair coming apart or together reads as one movement: a pair's outline that is gone fades out where it was, and
+// one that is new fades in round its tabs as they slide together. A tab settling after a drag eases on its own.
+const EASE = { duration: 280, easing: "cubic-bezier(.16, 1, .3, 1)" };
+// A pair coming apart or together eases in and out, slower, so its fills and corners can cross over softly.
+const SOFT = { duration: 360, easing: "cubic-bezier(.4, 0, .2, 1)" };
+const APART = 3;
+function easeTabs(before: TabPlaces): void {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const liquid = new Set<HTMLElement>();
+  // A pair come apart: its two tabs pull away from each other like two drops of one, a neck between them thinning
+  // until it snaps, then settle into their places.
+  for (const [id, was] of before.pairs) {
+    if (tabStrip.querySelector(`.x-pair[data-id="${CSS.escape(id)}"]`)) continue;
+    const left = tabStrip.querySelector<HTMLElement>(`:scope > .x-apptab[data-id="${CSS.escape(id)}"]`);
+    const right = tabStrip.querySelector<HTMLElement>(`:scope > .x-apptab[data-id="${CSS.escape(was.right)}"]`);
+    const a = before.tabs.get(id);
+    const b = before.tabs.get(was.right);
+    if (left && right && a && b && was.lit) {
+      pullApart(left, right, a.left, b.left, was.rect);
+      liquid.add(left).add(right);
+    } else {
+      const outline = el("span", "x-pair-gone");
+      Object.assign(outline.style, { left: `${was.rect.left}px`, top: `${was.rect.top}px`, width: `${was.rect.width}px`, height: `${was.rect.height}px` });
+      document.body.append(outline);
+      outline.animate([{ opacity: 1 }, { opacity: 0 }], SOFT).finished.then(() => outline.remove(), () => outline.remove());
+    }
+  }
+  // A new pair: its two tabs, adjacent or far apart, travel to each other and flow together into one.
+  for (const pair of tabStrip.querySelectorAll<HTMLElement>(".x-pair")) {
+    const id = pair.dataset.id ?? "";
+    if (before.pairs.has(id)) continue;
+    const [left, right] = pair.querySelectorAll<HTMLElement>(":scope > .x-apptab");
+    const a = left && before.tabs.get(left.dataset.id ?? "");
+    const b = right && before.tabs.get(right.dataset.id ?? "");
+    if (left && right && a && b) {
+      flowTogether(pair, left, right, a, b);
+      liquid.add(left).add(right);
+    } else {
+      pair.animate([{ boxShadow: "inset 0 0 0 1px transparent", backgroundColor: "transparent" }, { boxShadow: getComputedStyle(pair).boxShadow, backgroundColor: getComputedStyle(pair).backgroundColor }], SOFT);
+    }
+  }
+  // Every other tab eases from where it was to where it is now; a tab new to the strip fades in.
+  for (const tab of tabStrip.querySelectorAll<HTMLElement>(".x-apptab")) {
+    if (tab.classList.contains("is-dragged") || liquid.has(tab)) continue;
+    const was = before.tabs.get(tab.dataset.id ?? "");
+    if (was === undefined) {
+      tab.animate([{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "ease-out" });
+      continue;
+    }
+    const dx = was.left - tab.getBoundingClientRect().left;
+    if (Math.abs(dx) >= 0.5) tab.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], EASE);
+  }
+}
+
+// The liquid layer: the tabs' fills drawn as plain shapes under a filter (blur, then a sharp cut of the alpha) that
+// melts shapes that come near into one and stretches a neck between shapes that part. While it shows, the tabs' own
+// fills and the pair's outline are off and their labels ride on top of it.
+const SPREAD = 7;          // how far past their places the two tabs of a pair coming apart pull before settling
+function liquidLayer(): { layer: HTMLElement; shape(rect: DOMRect | { left: number; top: number; width: number; height: number }): HTMLElement; end(): void } {
+  tabStrip.querySelector(":scope > .x-goo")?.remove();
+  const layer = el("span", "x-goo");
+  tabStrip.prepend(layer);
+  tabStrip.classList.add("is-liquid");
+  const base = tabStrip.getBoundingClientRect();
+  return {
+    layer,
+    shape(rect) {
+      const s = el("span");
+      Object.assign(s.style, { left: `${rect.left - base.left + tabStrip.scrollLeft}px`, top: `${rect.top - base.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+      layer.append(s);
+      return s;
+    },
+    end() {
+      layer.remove();
+      tabStrip.classList.remove("is-liquid");
+    },
+  };
+}
+
+function pullApart(left: HTMLElement, right: HTMLElement, leftWas: number, rightWas: number, pill: DOMRect): void {
+  const duration = 520;
+  const l = left.getBoundingClientRect();
+  const r = right.getBoundingClientRect();
+  const goo = liquidLayer();
+  // Each shape is its tab's place now; the right one starts as the rest of the pill, its Separate button too.
+  const sl = goo.shape(l);
+  const sr = goo.shape({ left: r.left, top: r.top, width: Math.max(r.width, pill.right - rightWas), height: r.height });
+  const frames = (from: number, out: number): Keyframe[] => [
+    { transform: `translateX(${from}px)`, easing: "cubic-bezier(.45, 0, .55, 1)" },
+    { transform: `translateX(${out}px)`, offset: 0.55, easing: "cubic-bezier(.2, .9, .3, 1)" },
+    { transform: "none" },
+  ];
+  const fl = frames(leftWas - l.left, -SPREAD);
+  const fr = frames(rightWas - r.left, SPREAD);
+  for (const [node, f] of [[left, fl], [sl, fl], [right, fr], [sr, fr]] as const) node.animate(f, { duration });
+  // Once the neck has snapped, the shapes are plain again; the one whose tab is not in front fades as they settle.
+  setTimeout(() => {
+    goo.layer.classList.add("is-plain");
+    sr.style.width = `${r.width}px`;
+    for (const [tab, shape] of [[left, sl], [right, sr]] as const) {
+      if (!tab.classList.contains("on")) shape.animate([{ opacity: 1 }, { opacity: 0 }], { duration: duration * 0.45, fill: "forwards", easing: "ease-out" });
+    }
+  }, duration * 0.55);
+  setTimeout(() => goo.end(), duration);
+}
+
+function flowTogether(pair: HTMLElement, left: HTMLElement, right: HTMLElement, leftWas: TabPlace, rightWas: TabPlace): void {
+  const l = left.getBoundingClientRect();
+  const r = right.getBoundingClientRect();
+  const p = pair.getBoundingClientRect();
+  const dl = leftWas.left - l.left;
+  const dr = rightWas.left - r.left;
+  // The farther they come, the longer they take.
+  const duration = Math.min(700, 380 + Math.max(Math.abs(dl), Math.abs(dr)) * 0.5);
+  const goo = liquidLayer();
+  const sl = goo.shape(l);
+  const sr = goo.shape({ left: r.left, top: r.top, width: p.right - r.left, height: r.height });
+  const easing = "cubic-bezier(.5, 0, .2, 1)";
+  tabStrip.classList.remove("is-liquid");
+  const outline = getComputedStyle(pair).boxShadow;
+  tabStrip.classList.add("is-liquid");
+  for (const [node, d] of [[left, dl], [sl, dl], [right, dr], [sr, dr]] as const) {
+    node.animate([{ transform: `translateX(${d}px)` }, { transform: "none" }], { duration, easing });
+  }
+  // A tab that has to pass its partner to reach its side lets its name go while it crosses, so the two names never
+  // run over each other; its fill still carries it across.
+  if (leftWas.left > rightWas.left) {
+    const crossing = Math.abs(dl) > Math.abs(dr) ? left : right;
+    crossing.querySelector<HTMLElement>(".t")?.animate([{ opacity: 1 }, { opacity: 0, offset: 0.2 }, { opacity: 0, offset: 0.75 }, { opacity: 1 }], { duration });
+  }
+  // A tab that was not lit fills in on the way.
+  for (const [shape, was] of [[sl, leftWas], [sr, rightWas]] as const) {
+    if (was.background === "rgba(0, 0, 0, 0)") shape.animate([{ opacity: 0 }, { opacity: 1 }], { duration: duration * 0.6, easing: "ease-out" });
+  }
+  pair.animate([{ boxShadow: "inset 0 0 0 1px transparent" }, { boxShadow: "inset 0 0 0 1px transparent", offset: 0.8 }, { boxShadow: outline }], { duration });
+  setTimeout(() => goo.end(), duration);
+}
+
+// A window in two: the Separate button of a split's tabs.
+const UNSPLIT_ICON = '<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M8 2.75v10.5"/></svg>';
+
+function makeTab(t: OpenInside["tabs"][number]): HTMLElement {
+  const tab = tabTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement;
+  tab.dataset.id = t.id;
+  tab.title = t.name;
+  tab.querySelector(".t")!.textContent = t.name;
+  const close = tab.querySelector<HTMLElement>(".x")!;
+  close.setAttribute("aria-label", `Close ${t.name}`);
+  const toFront = () => { if (open.front !== t.id) void api.run("open_microapp", { id: t.id, where: "inside" }); };
+  const closeIt = (event: Event) => {
+    event.stopPropagation();
+    void api.run("close_microapp", { id: t.id });
+  };
+  tab.addEventListener("click", toFront);
+  onActivate(tab, toFront);
+  close.addEventListener("click", closeIt);
+  onActivate(close, closeIt);
+  tab.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    api.surfaceMenu(t.id);
+  });
+  return tab;
+}
+
+// The tab in front lit (a pair lit whole when either half is), Home's tab lit when nothing is, the tab in front
+// scrolled into view when the tabs no longer fit, and the divider where the split in front has it.
+function markFront(next: OpenInside): void {
+  for (const tab of tabStrip.querySelectorAll<HTMLElement>(".x-apptab")) {
+    const inFront = next.front === tab.dataset.id;
+    tab.classList.toggle("on", inFront);
+    tab.setAttribute("aria-selected", String(inFront));
+  }
+  for (const pair of tabStrip.querySelectorAll<HTMLElement>(".x-pair")) {
+    pair.classList.toggle("on", pair.querySelector(".x-apptab.on") !== null);
+  }
+  tabStrip.querySelector<HTMLElement>(".x-apptab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  homeTab.classList.toggle("on", next.front === null);
+  homeTab.setAttribute("aria-selected", String(next.front === null));
+  // Home is hidden under an app in front, so the gaps round a split show the plain ground, not Home's widgets.
+  document.body.classList.toggle("has-front", next.front !== null);
+  placeDivider();
+}
+
+// The split in front's divider: a handle in the gap between its two halves, where the board shows through. Dragged, it
+// tells the main process the left half's new share; double-clicked, it goes back to the middle.
+const divider = document.querySelector<HTMLElement>(".x-divider")!;
+let dividerRatio: number | undefined;
+function placeDivider(ratio = open.tabs.find((t) => t.id === open.front)?.ratio, dragged = false): void {
+  // While it is dragged, only the pointer moves it: the main process's answers trail the pointer and would pull it back.
+  if (divider.classList.contains("is-dragging") && !dragged) return;
+  dividerRatio = ratio;
+  divider.hidden = ratio === undefined;
+  if (ratio !== undefined) divider.style.left = `${Math.round(innerWidth * ratio) - Math.floor(divider.offsetWidth / 2)}px`;
+}
+addEventListener("resize", () => placeDivider(dividerRatio));
+divider.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  divider.setPointerCapture(event.pointerId);
+  divider.classList.add("is-dragging");
+  let asked = false;
+  let latest = dividerRatio ?? 0.5;
+  const move = (ev: PointerEvent) => {
+    const lo = Math.min(0.5, (MIN_HALF + divider.offsetWidth / 2) / innerWidth);
+    latest = Math.min(1 - lo, Math.max(lo, ev.clientX / innerWidth));
+    placeDivider(latest, true);
+    if (asked) return;
+    asked = true;
+    requestAnimationFrame(() => {
+      asked = false;
+      api.splitRatio(latest);
+    });
+  };
+  const up = () => {
+    divider.removeEventListener("pointermove", move);
+    divider.removeEventListener("pointerup", up);
+    divider.removeEventListener("pointercancel", up);
+    divider.classList.remove("is-dragging");
+    api.splitRatio(latest);
+  };
+  divider.addEventListener("pointermove", move);
+  divider.addEventListener("pointerup", up);
+  divider.addEventListener("pointercancel", up);
+});
+divider.addEventListener("dblclick", () => api.splitRatio(0.5));
+const MIN_HALF = 320;
+
+// Edit mode starts from Home's menu (a right-click on Home or a widget) or from an empty Home's own button. Done
+// shows in the bar only while it lasts, so the bar is otherwise the tabs and Settings.
 function setEditing(on: boolean): void {
   editing = on;
   root.classList.toggle("is-editing", on);
-  editButton.textContent = on ? "Done" : "Edit";
-  editButton.classList.toggle("primary", on);
-  editButton.classList.toggle("ghost", !on);
+  editButton.hidden = !on;
   draw();
+}
+
+// The apps list can be hidden; Home then has the window to itself, centred. The choice is kept on this Mac only
+// where the page may keep it, and the list shows when it cannot be read.
+const COLLAPSED_KEY = "lobby.apps-hidden";
+function setCollapsed(on: boolean, focus = false): void {
+  closeMenu();
+  main.classList.toggle("is-collapsed", on);
+  const label = on ? "Show apps" : "Hide apps";
+  collapseButton.setAttribute("aria-label", label);
+  collapseButton.title = label;
+  collapseButton.setAttribute("aria-expanded", String(!on));
+  try {
+    if (on) localStorage.setItem(COLLAPSED_KEY, "1");
+    else localStorage.removeItem(COLLAPSED_KEY);
+  } catch {
+    // A page that may not keep it shows the list next time.
+  }
+  if (focus) collapseButton.focus();
+}
+function collapsedBefore(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+// Add: the ways a microapp comes to this Mac. Adding one is the settings view's to do (the board can install
+// nothing), so each opens Settings on Microapps.
+function addMenu(): HTMLElement {
+  const menu = el("div", "c-menu");
+  menu.setAttribute("role", "menu");
+  menu.setAttribute("aria-label", "Add apps");
+  const toSettings = () => api.openSettings("microapps");
+  menu.append(
+    menuItem("Add from a folder…", "folder", toSettings),
+    menuItem("Add from a git address…", "link", toSettings),
+    menuItem("Make one with your agent…", "terminal", toSettings),
+  );
+  return menu;
 }
 
 // The bar is the window's title bar: as tall as macOS's title bar for this window, its content past the lights,
@@ -577,24 +948,39 @@ async function chrome(): Promise<void> {
 }
 
 async function start(): Promise<void> {
-  document.querySelector(".settings")!.addEventListener("click", () => api.openSettings());
-  editButton.addEventListener("click", () => setEditing(!editing));
-  search.addEventListener("input", drawApps);
-  const closeApp = () => { if (openApp) void api.run("close_microapp", { id: openApp.id }); };
-  homeTab.addEventListener("click", closeApp);
-  onActivate(homeTab, closeApp);
-  appTabClose.tabIndex = 0;
-  const closeFromTab = (event: Event) => {
-    event.stopPropagation();
-    closeApp();
-  };
-  appTabClose.addEventListener("click", closeFromTab);
-  onActivate(appTabClose, closeFromTab);
-  appTab.addEventListener("contextmenu", (event) => {
+  // The pointer or the keyboard on the gear makes settings ahead, hidden, so the click shows it at once.
+  const gear = document.querySelector<HTMLElement>(".settings")!;
+  gear.addEventListener("click", () => api.openSettings());
+  gear.addEventListener("pointerenter", () => api.prepareSettings(true));
+  gear.addEventListener("focus", () => api.prepareSettings(true));
+  gear.addEventListener("pointerleave", () => api.prepareSettings(false));
+  gear.addEventListener("blur", () => api.prepareSettings(false));
+  editButton.addEventListener("click", () => setEditing(false));
+  api.onEditLayout(() => { if (!editing) setEditing(true); });
+  // A right-click on Home asks Lobby for Home's menu; one inside a widget reaches Lobby without the board.
+  home.addEventListener("contextmenu", (event) => {
     event.preventDefault();
-    api.surfaceMenu();
+    api.homeMenu();
   });
-  api.onSurface(showOpenApp);
+  addButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (addButton.parentElement!.querySelector(":scope > .c-menu")) return closeMenu();
+    showMenu(addButton.parentElement!, addMenu());
+  });
+  collapseButton.addEventListener("click", () => setCollapsed(!main.classList.contains("is-collapsed"), true));
+  if (collapsedBefore()) setCollapsed(true);
+  // A mouse wheel scrolls the tabs sideways once they no longer fit.
+  tabStrip.addEventListener("wheel", (event) => {
+    if (tabStrip.scrollWidth <= tabStrip.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    tabStrip.scrollLeft += event.deltaY;
+    event.preventDefault();
+  }, { passive: false });
+  search.addEventListener("input", drawApps);
+  // Lobby ignores it when Home is already in front, so the tab never has to be sure which is.
+  const goHome = () => api.showHome();
+  homeTab.addEventListener("click", goHome);
+  onActivate(homeTab, goHome);
+  api.onSurface(showOpenApps);
   document.addEventListener("click", closeMenu);
   document.addEventListener("keydown", (event) => {
     // Esc in the search box clears the search, and nothing else.
@@ -621,9 +1007,11 @@ async function start(): Promise<void> {
   entries = new Map(microapps.map((m) => [m.id, m]));
   if (listed.ok) infos = new Map((listed.value as MicroappInfo[]).map((m) => [m.id, m]));
   if (first.ok) layout = first.value as BoardLayout;
-  // A page left open inside Lobby across a reload of this page keeps its tab.
-  const inside = [...infos.values()].find((m) => m.open === "inside");
-  if (inside && !openApp) showOpenApp({ id: inside.id, name: inside.name });
+  // Pages left open inside Lobby across a reload of this page keep their tabs, until Lobby says which is in front.
+  if (!heardOpen) {
+    const tabs = [...infos.values()].filter((m) => m.open === "inside").map((m) => ({ id: m.id, name: m.name }));
+    if (tabs.length > 0) showOpenApps({ tabs, front: null });
+  }
   draw();
   drawApps();
 }

@@ -127,6 +127,14 @@ async function click(id: number, selector: string): Promise<void> {
   }, [id, at.x, at.y] as const);
 }
 
+// The Agents section, from the sidebar.
+async function toAgents(id: number): Promise<void> {
+  await click(id, '[data-key="side:agents"]');
+  await expect.poll(() => text(id, ".s-content h1")).toBe("Agents");
+}
+
+const CLAUDE_ROW = '[data-harness="claude-code"]';
+
 // A key press, as the keyboard sends it.
 async function press(id: number, key: string, modifiers: string[] = []): Promise<void> {
   await app!.evaluate(({ webContents }, [wcId, keyCode, mods]) => {
@@ -159,13 +167,15 @@ function localDate(daysAgo: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-test("the gear opens settings on Agents, and the Settings tab's close, the Home tab and Esc each close it", async () => {
+test("the gear opens settings on General and stays pressed there; pressing it again, the Home tab and Esc each close it", async () => {
   const page = await launch();
   let id = await openFromGear(page);
-  expect(await text(id, ".s-content h1")).toBe("Agents");
-  expect(await inView(id, "document.querySelector('.s-side .c-row.on').innerText")).toBe("Agents");
+  expect(await text(id, ".s-content h1")).toBe("General");
+  expect(await inView(id, "document.querySelector('.s-side .c-row.on').innerText")).toBe("General");
+  expect(await inView(id, "document.querySelectorAll('.c-tab').length")).toBe(1);
+  expect(await inView(id, "document.querySelector('button.settings').getAttribute('aria-pressed')")).toBe("true");
 
-  await click(id, "button.close");
+  await click(id, "button.settings");
   await closed();
 
   id = await openFromGear(page);
@@ -184,7 +194,8 @@ test("Connect shows the plan as text and changes nothing until the person confir
   const before = fs.readFileSync(claudeSettings, "utf8");
   const page = await launch();
   const id = await openFromGear(page);
-  await expect.poll(() => text(id, ".x-set")).toContain("Not connected");
+  await toAgents(id);
+  await expect.poll(() => text(id, CLAUDE_ROW)).toContain("Not connected");
 
   await click(id, '[data-key="connect:claude-code"]');
   await expect.poll(() => text(id, ".s-confirm pre")).toContain(claudeSettings);
@@ -205,10 +216,10 @@ test("Connect shows the plan as text and changes nothing until the person confir
   await new Promise((r) => setTimeout(r, 400));
   await click(id, '[data-key="confirm:claude-code"]');
   await expect.poll(() => fs.readFileSync(claudeSettings, "utf8")).not.toBe(before);
-  await expect.poll(() => text(id, ".x-set")).toContain("Waiting for its first session.");
+  await expect.poll(() => text(id, CLAUDE_ROW)).toContain("Waiting for its first session.");
 
   await click(id, '[data-key="disconnect:claude-code"]');
-  await expect.poll(() => text(id, ".x-set")).toContain("Not connected");
+  await expect.poll(() => text(id, CLAUDE_ROW)).toContain("Not connected");
   expect(JSON.parse(fs.readFileSync(claudeSettings, "utf8"))).toEqual(original);
 });
 
@@ -216,56 +227,62 @@ test("the Claude Code row reads not connected, then waiting for its first sessio
   test.setTimeout(60_000);
   const page = await launch();
   const id = await openFromGear(page);
-  await expect.poll(() => text(id, ".x-set")).toContain("Not connected");
+  await toAgents(id);
+  await expect.poll(() => text(id, CLAUDE_ROW)).toContain("Not connected");
   await click(id, '[data-key="connect:claude-code"]');
   await expect.poll(() => inView(id, `!!document.querySelector('[data-key="confirm:claude-code"]')`)).toBe(true);
   await new Promise((r) => setTimeout(r, 500));
   await click(id, '[data-key="confirm:claude-code"]');
-  await expect.poll(() => text(id, ".x-set")).toContain("Waiting for its first session.");
+  await expect.poll(() => text(id, CLAUDE_ROW)).toContain("Waiting for its first session.");
 
   await postHook("00000000-0000-4000-8000-000000000001");
-  await expect.poll(() => text(id, ".x-set"), { timeout: 5_000 }).toContain("Last update");
-  expect(await text(id, ".x-set")).toContain("Connected");
+  await expect.poll(() => text(id, CLAUDE_ROW), { timeout: 5_000 }).toContain("Last update");
+  expect(await text(id, CLAUDE_ROW)).toContain("Connected");
 });
 
-test("the model field shows the saved task model, and a change typed into it is in config.json after a restart", async () => {
+test("the Model and effort menu shows the saved task model, and choosing Opus from it is in config.json after a restart", async () => {
   test.setTimeout(60_000);
   let id = await openFromGear(await launch());
-  expect(await inView(id, `document.querySelector('[data-key="model"]').value`)).toBe("sonnet");
+  await toAgents(id);
+  expect(await text(id, '[data-key="pick"]')).toBe("Sonnet · Medium");
 
-  await click(id, '[data-key="model"]');
-  // The field's text selected, as a triple-click leaves it, so what is typed replaces it.
-  await inView(id, `document.querySelector('[data-key="model"]').select(); true`);
-  await type(id, "opus");
-  await press(id, "Return");
+  await click(id, '[data-key="pick"]');
+  await expect.poll(() => inView(id, "[...document.querySelectorAll('.s-pick .mi')].map((m) => m.innerText)")).toEqual(
+    ["Sonnet", "Opus", "Haiku", "Low", "Medium", "High"]);
+  await click(id, '[data-key="model:opus"]');
   await expect.poll(() => {
     const file = path.join(userData, "config.json");
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).taskModel : undefined;
   }).toBe("opus");
+  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("Opus · Medium");
+
+  // Effort is a sample: it changes the label and closes the menu, and nothing is saved.
+  await click(id, '[data-key="effort:High"]');
+  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("Opus · High");
+  expect(await inView(id, "!!document.querySelector('.s-pick .c-menu')")).toBe(false);
 
   id = await openFromGear(await restart());
-  expect(await inView(id, `document.querySelector('[data-key="model"]').value`)).toBe("opus");
+  await toAgents(id);
+  expect(await text(id, '[data-key="pick"]')).toBe("Opus · Medium");
 });
 
-test("a model name Lobby refuses shows why, and nothing is saved", async () => {
-  const id = await openFromGear(await launch());
-  const file = path.join(userData, "config.json");
-  const saved = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).taskModel : undefined);
-  const before = saved();
-  await click(id, '[data-key="model"]');
-  await inView(id, `document.querySelector('[data-key="model"]').select(); true`);
-  await type(id, "no spaces allowed");
-  await press(id, "Return");
-  await expect.poll(() => text(id, ".s-error")).toBe("The model name is not valid");
-  expect(saved()).toBe(before);
+test("a saved task model the menu doesn't list shows by its own name, with no model ticked", async () => {
+  let id = await openFromGear(await launch());
+  await inView(id, `window.lobbySettings.setTaskModel("claude-sonnet-4-5")`);
+  id = await openFromGear(await restart());
+  await toAgents(id);
+  expect(await text(id, '[data-key="pick"]')).toBe("claude-sonnet-4-5 · Medium");
+  await click(id, '[data-key="pick"]');
+  await expect.poll(() => inView(id, "document.querySelectorAll('.s-pick .mi[data-key^=\"model:\"].on').length")).toBe(0);
 });
 
-test("the sidebar's last line reads Opened on N of the last 14 days", async () => {
+test("Privacy reads Opened on N of the last 14 days", async () => {
   const lines = [localDate(20), localDate(3), localDate(1), localDate(1), localDate(13)];
   fs.writeFileSync(path.join(userData, "opens.log"), `${lines.join("\n")}\n`);
   const id = await openFromGear(await launch());
+  await click(id, '[data-key="side:privacy"]');
   // Today's start is logged too: 3, 1, 13 and today.
-  await expect.poll(() => text(id, ".s-side .foot")).toBe("Opened on 4 of the last 14 days");
+  await expect.poll(() => text(id, '[data-key="opened"] .l')).toBe("Opened on 4 of the last 14 days");
 });
 
 test("switching the probe's sessions permission off on its page sends its widget a feed that is not granted at once, and the switch is still off after a restart", async () => {
@@ -313,16 +330,37 @@ test("every control is reachable and operable from the keyboard", async () => {
 
   // Tab order: the Home tab, Close, the sidebar, then the section's controls.
   const seen: string[] = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 9; i++) {
     await press(id, "Tab");
     seen.push(await focusedKey(id));
   }
-  expect(seen.slice(0, 5)).toEqual(["c-tab home", "x close", "side:agents", "side:microapps", "connect:claude-code"]);
-  expect(seen[5]).toBe("model");
+  expect(seen).toEqual(["c-tab home", "c-ibtn settings close on", "side:general", "side:agents", "side:microapps", "side:shared", "side:privacy",
+    "side:updates", "open-at-login"]);
 
-  // Enter on Connect shows the plan; Esc puts it away and settings stays open.
-  await press(id, "Tab", ["shift"]);
+  // Agents from the sidebar, then Tab to its first control.
+  await inView(id, `document.querySelector('[data-key="side:agents"]').focus(); true`);
+  await press(id, "Return");
+  await expect.poll(() => text(id, ".s-content h1")).toBe("Agents");
+  expect(await focusedKey(id)).toBe("side:agents");
+  for (let i = 0; i < 5; i++) await press(id, "Tab"); // past Microapps, Shared sessions, Privacy and Updates
   expect(await focusedKey(id)).toBe("connect:claude-code");
+
+  // The Model and effort menu: Enter opens it on the saved model, the arrows move, Enter chooses, Esc puts it away.
+  for (let i = 0; i < 12 && (await focusedKey(id)) !== "pick"; i++) await press(id, "Tab");
+  expect(await focusedKey(id)).toBe("pick");
+  await press(id, "Return");
+  await expect.poll(() => focusedKey(id)).toBe("model:sonnet");
+  await press(id, "Down");
+  expect(await focusedKey(id)).toBe("model:opus");
+  await press(id, "Return");
+  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("Opus · Medium");
+  await press(id, "Escape");
+  await expect.poll(() => inView(id, "!!document.querySelector('.s-pick .c-menu')")).toBe(false);
+  expect(await focusedKey(id)).toBe("pick");
+  expect(await settingsId()).toBe(id);
+
+  await inView(id, `document.querySelector('[data-key="connect:claude-code"]').focus(); true`);
+  // Enter on Connect shows the plan; Esc puts it away and settings stays open.
   await press(id, "Return");
   await expect.poll(() => inView(id, "!!document.querySelector('.s-confirm')")).toBe(true);
   await press(id, "Escape");

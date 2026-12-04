@@ -149,8 +149,14 @@ const centre = (g: Grid, column: number, row: number) => ({
   y: g.top + row * (g.cell + g.gap) + g.cell / 2,
 });
 
+// Edit widget layout, as Home's menu sends it: the menu is macOS's own, which a test cannot click.
+const editLayout = () => app!.evaluate(({ BrowserWindow }) => {
+  const lobby = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("lobby-app://board/"))!;
+  lobby.webContents.mainFrame.send("board:edit-layout");
+});
+
 async function edit(page: Page): Promise<void> {
-  await page.locator(".edit").click();
+  await editLayout();
   await expect(page.locator("html")).toHaveClass(/is-editing/);
   await page.waitForTimeout(SETTLE);
 }
@@ -599,6 +605,65 @@ test("the apps list shows only microapps with a page and filters as the person t
   expect(errors).toEqual([]);
 });
 
+test("the bar has no Edit button; Edit widget layout starts edit mode and Done, shown only then, ends it", async () => {
+  saveBoard([]);
+  const { page, errors } = await launch();
+  const done = page.locator(".edit");
+  await expect(done).toBeHidden();
+  await expect(page.locator(".x-bar").getByRole("button")).toHaveText([""]);   // Settings, an icon, is the only one
+  await editLayout();
+  await expect(page.locator("html")).toHaveClass(/is-editing/);
+  await expect(done).toBeVisible();
+  await expect(done).toHaveText("Done");
+  await done.click();
+  await expect(page.locator("html")).not.toHaveClass(/is-editing/);
+  await expect(done).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test("Hide apps slides the list closed to the right with its Show button at the edge, Home ends centred in the window, and the choice is kept after a restart", async () => {
+  const { page, errors } = await launch();
+  const list = page.locator(".x-applist");
+  const panelWidth = () => page.locator(".x-apps").evaluate((e) => Math.round(e.getBoundingClientRect().width));
+  const showRight = () => page.locator(".x-collapse .ic").evaluate((e) => Math.round(document.documentElement.clientWidth - e.getBoundingClientRect().right));
+  const centre = () => page.evaluate(() => {
+    const r = document.querySelector(".x-home")!.getBoundingClientRect();
+    return Math.round(r.left + r.width / 2 - document.documentElement.clientWidth / 2);
+  });
+  const top = () => page.locator(".x-board").evaluate((e) => Math.round(e.getBoundingClientRect().top));
+  const boardTop = await top();
+  await expect(list).toBeVisible();
+  expect(await panelWidth()).toBe(332);
+  await page.getByRole("button", { name: "Hide apps" }).click();
+  await expect(list).toBeHidden();
+  await expect(page.getByRole("button", { name: "Add apps" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Show apps" })).toBeFocused();
+  await expect.poll(panelWidth).toBe(65);
+  expect(await showRight()).toBe(24);
+  await expect.poll(async () => Math.abs(await centre())).toBeLessThanOrEqual(1);
+  expect(await top()).toBe(boardTop);
+
+  const again = await restart();
+  await expect(again.page.locator(".x-applist")).toBeHidden();
+  await again.page.getByRole("button", { name: "Show apps" }).click();
+  await expect(again.page.locator(".x-applist")).toBeVisible();
+  await expect(again.page.getByRole("button", { name: "Hide apps" })).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test("Add apps offers a folder, a git address and your agent, and each opens Settings on Microapps", async () => {
+  const { page, errors } = await launch();
+  await page.getByRole("button", { name: "Add apps" }).click();
+  const menu = page.getByRole("menu", { name: "Add apps" });
+  await expect(menu.getByRole("menuitem")).toHaveText(["Add from a folder…", "Add from a git address…", "Make one with your agent…"]);
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await menu.getByRole("menuitem", { name: "Make one with your agent…" }).click();
+  await expect(menu).toHaveCount(0);
+  await expect.poll(() => app!.evaluate(({ webContents }) =>
+    webContents.getAllWebContents().find((w) => w.getURL().startsWith("lobby-app://settings/"))?.getURL())).toBe("lobby-app://settings/#microapps");
+  expect(errors).toEqual([]);
+});
+
 test("an app opened from the list gets a tab beside Home, and the tab is still there after the board page reloads", async () => {
   install("keeps-state");
   install("page-only");
@@ -626,12 +691,135 @@ test("an app opened from the list gets a tab beside Home, and the tab is still t
   await expect(tab.locator(".t")).toHaveText("Keeps state");
   await expect(home).toHaveAttribute("aria-selected", "false");
 
+  // Home puts the board in front and keeps the tab; the tab brings the app back.
+  await home.click();
+  await expect(home).toHaveAttribute("aria-selected", "true");
+  await expect(tab).toBeVisible();
+  await expect(tab).toHaveAttribute("aria-selected", "false");
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(home).toHaveAttribute("aria-selected", "false");
+
+  // A second app gets a tab of its own after the first, which stays open; closing it brings the first back.
+  await home.click();
+  await page.locator(".x-applist > .c-item").filter({ hasText: "Page only" }).click();
+  await expect(page.locator(".x-apptab")).toHaveCount(2);
+  await expect(page.locator(".x-apptab .t")).toHaveText(["Keeps state", "Page only"]);
+  const second = page.locator(".x-apptab").nth(1);
+  await expect(second).toHaveAttribute("aria-selected", "true");
+  await second.locator(".x").click();
+  await expect(page.locator(".x-apptab")).toHaveCount(1);
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+
   // Its close button closes it, and Home is the tab again.
   await tab.locator(".x").click();
   await expect(tab).toBeHidden();
   await expect(home).toHaveAttribute("aria-selected", "true");
   const open = ((await run(page, "list_microapps")).value as { id: string; open: string }[]).find((m) => m.id === "keeps-state")!.open;
   expect(open).not.toBe("inside");
+  expect(errors).toEqual([]);
+});
+
+test("Cmd-click on an app in the list opens its tab behind and Home stays in front", async () => {
+  install("keeps-state");
+  install("page-only");
+  saveBoard([]);
+  const { page, errors } = await launch();
+  const home = page.locator(".c-tab.home");
+  await page.locator(".x-applist > .c-item").filter({ hasText: "Keeps state" }).click({ modifiers: ["Meta"] });
+  const tab = page.locator(".x-apptab");
+  await expect(tab).toHaveCount(1);
+  await expect(tab).toHaveAttribute("aria-selected", "false");
+  await expect(home).toHaveAttribute("aria-selected", "true");
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  expect(errors).toEqual([]);
+});
+
+test("a tab dragged past another changes places with it, and Esc puts a drag back", async () => {
+  install("keeps-state");
+  install("page-only");
+  saveBoard([]);
+  const { page, errors } = await launch();
+  const home = page.locator(".c-tab.home");
+  for (const name of ["Keeps state", "Page only"]) {
+    await page.locator(".x-applist > .c-item").filter({ hasText: name }).click();
+    await expect(page.locator(".x-apptab").filter({ hasText: name })).toBeVisible();
+    await home.click();
+  }
+  const names = page.locator(".x-apptab .t");
+  await expect(names).toHaveText(["Keeps state", "Page only"]);
+  const drag = async (dx: number, cancel = false) => {
+    const box = (await page.locator(".x-apptab").first().boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    for (let k = 1; k <= 10; k++) await page.mouse.move(box.x + box.width / 2 + (dx * k) / 10, box.y + box.height / 2);
+    if (cancel) await page.keyboard.press("Escape");
+    await page.mouse.up();
+  };
+
+  await drag(140, true);
+  await expect(names).toHaveText(["Keeps state", "Page only"]);
+  await drag(140);
+  await expect(names).toHaveText(["Page only", "Keeps state"]);
+  const tabs = ((await run(page, "list_microapps")).value as { id: string; open: string }[]).filter((m) => m.open === "inside").length;
+  expect(tabs).toBe(2);
+  expect(errors).toEqual([]);
+});
+
+// The tabs at rest: a pair coming together or apart moves its tabs for up to 0.7 s, and a press measured mid-move lands
+// beside the tab.
+const still = (page: Page) => page.waitForFunction(() => document.getAnimations().length === 0);
+
+test("a tab dragged down onto the right half of the page in front splits the window with it; a half dragged down leaves it, and closing a half ends it", async () => {
+  install("keeps-state");
+  install("page-only");
+  saveBoard([]);
+  const { page, errors } = await launch();
+  for (const name of ["Keeps state", "Page only"]) {
+    await page.locator(".x-applist > .c-item").filter({ hasText: name }).click({ modifiers: ["Meta"] });
+  }
+  await page.locator(".x-apptab").filter({ hasText: "Page only" }).click();
+  const box = (await still(page).then(() => page.locator(".x-apptab").first().boundingBox()))!;
+  const width = await page.evaluate(() => innerWidth);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  for (let k = 1; k <= 12; k++) await page.mouse.move(box.x + (width * 0.75 - box.x) * k / 12, box.y + 300 * k / 12);
+  await page.mouse.up();
+  const pair = page.locator(".x-pair");
+  await expect(pair.locator(".t")).toHaveText(["Page only", "Keeps state"]);
+  await expect(pair).toHaveClass(/\bon\b/);
+  await expect(page.locator(".x-divider")).toBeVisible();
+
+  // A half dragged down onto the page leaves the split; split again for the close below.
+  const half = (await still(page).then(() => pair.locator(".x-apptab").nth(1).boundingBox()))!;
+  await page.mouse.move(half.x + half.width / 2, half.y + half.height / 2);
+  await page.mouse.down();
+  for (let k = 1; k <= 10; k++) await page.mouse.move(half.x + half.width / 2, half.y + (300 * k) / 10);
+  await page.mouse.up();
+  await expect(pair).toHaveCount(0);
+  await expect(page.locator(".x-apptab .t")).toHaveText(["Page only", "Keeps state"]);
+  const again = (await still(page).then(() => page.locator(".x-apptab").nth(1).boundingBox()))!;
+  await page.mouse.move(again.x + again.width / 2, again.y + again.height / 2);
+  await page.mouse.down();
+  for (let k = 1; k <= 12; k++) await page.mouse.move(again.x + (width * 0.75 - again.x) * k / 12, again.y + 300 * k / 12);
+  await page.mouse.up();
+  await expect(pair).toHaveCount(1);
+  // The Separate button at the pair's right end separates them too; split again for the close below.
+  await pair.locator(".x-unsplit").click();
+  await expect(pair).toHaveCount(0);
+  // The tab not in front splits with the one that is.
+  const third = (await still(page).then(() => page.locator(".x-apptab:not(.on)").boundingBox()))!;
+  await page.mouse.move(third.x + third.width / 2, third.y + third.height / 2);
+  await page.mouse.down();
+  for (let k = 1; k <= 12; k++) await page.mouse.move(third.x + (width * 0.75 - third.x) * k / 12, third.y + 300 * k / 12);
+  await page.mouse.up();
+  await expect(pair).toHaveCount(1);
+
+  await pair.locator(".x-apptab").nth(1).locator(".x").click();
+  await expect(pair).toHaveCount(0);
+  await expect(page.locator(".x-apptab")).toHaveCount(1);
+  await expect(page.locator(".x-divider")).toBeHidden();
   expect(errors).toEqual([]);
 });
 
@@ -675,8 +863,9 @@ test("after a widget's process is killed, the other widget still updates, and Re
   await expect.poll(() => text("m-second-probe")).toContain("claude-code:00000000-0000-4000-8000-000000000001 waiting");
 
   // The board itself still answers, and the dead widget's menu still has Reload.
+  await editLayout();
+  await expect.poll(() => inFrame("board", `document.documentElement.classList.contains("is-editing")`)).toBe(true);
   expect(await inFrame("board", `(() => {
-    document.querySelector(".edit").click();
     document.querySelector('[aria-label="Sessions probe menu"]').click();
     return [...document.querySelectorAll('.x-widget[data-id="sessions-probe"] > .c-menu [role="menuitem"]')].map((e) => e.textContent);
   })()`)).toEqual(["Reload", "Remove"]);
@@ -730,10 +919,10 @@ test("every control is reachable and operable from the keyboard", async () => {
     // A widget's frame takes stops of its own once its page has loaded; what is inside it is the microapp's.
     return names.filter((n) => n !== "(frame)");
   };
-  expect((await tabOrder(8)).slice(0, 5)).toEqual(["Edit", "Settings", "Search apps", "Open Keeps state", "Home"]);
+  expect((await tabOrder(8)).slice(0, 6)).toEqual(["Settings", "Add apps", "Hide apps", "Search apps", "Open Keeps state", "Home"]);
   const edit = page.locator(".edit");
-  await edit.focus();
-  await page.keyboard.press("Enter");
+  await expect(edit).toBeHidden();
+  await editLayout();
   await expect(page.locator("html")).toHaveClass(/is-editing/);
   await expect(edit).toHaveText("Done");
 
@@ -780,7 +969,8 @@ test("every control is reachable and operable from the keyboard", async () => {
   await page.keyboard.press("Escape");
   await expect(page.locator("html")).not.toHaveClass(/is-editing/);
 
-  // The apps list: search, then open a row; its tab's close button and Home close it.
+  // The apps list: search, then open a row; its tab's close button closes it, Home keeps it open behind the board,
+  // and its tab brings it back.
   await page.getByRole("searchbox", { name: "Search apps" }).focus();
   await page.keyboard.type("keeps");
   await page.keyboard.press("Tab");
@@ -795,6 +985,13 @@ test("every control is reachable and operable from the keyboard", async () => {
   await page.keyboard.press(" ");
   await expect(tab).toBeVisible();
   await page.getByRole("tab", { name: "Home" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("tab", { name: "Home" })).toHaveAttribute("aria-selected", "true");
+  await expect(tab).toBeVisible();
+  await tab.focus();
+  await page.keyboard.press("Enter");
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await tab.locator(".x").focus();
   await page.keyboard.press("Enter");
   await expect(tab).toBeHidden();
 

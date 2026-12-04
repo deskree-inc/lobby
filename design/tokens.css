@@ -212,6 +212,7 @@
   --lobby-tabs-icon-size: var(--lobby-size-16);
   --lobby-tabs-close-size: var(--lobby-size-16);
   --lobby-tabs-on-bg: var(--lobby-color-selected);
+  --lobby-tabs-gap: var(--lobby-space-8);
   --lobby-pill-height: var(--lobby-size-24);
   --lobby-pill-padding-x: var(--lobby-space-10);
   --lobby-pill-radius: var(--lobby-radius-full);
@@ -413,6 +414,7 @@
   --lobby-settings-row-desc-size: var(--lobby-text-12);
   --lobby-settings-row-desc-size-leading: var(--lobby-leading-12);
   --lobby-settings-row-desc-size-tracking: var(--lobby-tracking-12);
+  --lobby-settings-row-list-radius: var(--lobby-radius-12);
   --lobby-command-palette-width: 520px;
   --lobby-command-palette-radius: var(--lobby-radius-12);
   --lobby-command-palette-input-height: var(--lobby-size-40);

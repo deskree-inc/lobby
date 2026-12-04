@@ -136,18 +136,50 @@ if (onBoard) {
       };
     },
     microapps: () => ipcRenderer.invoke("board:microapps"),
-    openSettings(): void {
-      ipcRenderer.invoke("board:open-settings").catch(() => undefined);
+    openSettings(section?: "microapps"): void {
+      ipcRenderer.invoke("board:open-settings", section).catch(() => undefined);
     },
-    onSurface(cb: (open: { id: string; name: string } | null) => void): () => void {
-      const listener = (_event: IpcRendererEvent, open: { id: string; name: string } | null) => cb(open);
+    prepareSettings(on: boolean): void {
+      ipcRenderer.invoke("board:prepare-settings", on === true).catch(() => undefined);
+    },
+    homeMenu(): void {
+      ipcRenderer.invoke("board:home-menu").catch(() => undefined);
+    },
+    onEditLayout(cb: () => void): () => void {
+      const listener = () => cb();
+      ipcRenderer.on("board:edit-layout", listener);
+      return () => {
+        ipcRenderer.removeListener("board:edit-layout", listener);
+      };
+    },
+    onSurface(cb: (open: { tabs: { id: string; name: string }[]; front: string | null }) => void): () => void {
+      const listener = (_event: IpcRendererEvent, open: { tabs: { id: string; name: string }[]; front: string | null }) => cb(open);
       ipcRenderer.on("board:surface", listener);
       return () => {
         ipcRenderer.removeListener("board:surface", listener);
       };
     },
-    surfaceMenu(): void {
-      ipcRenderer.invoke("board:surface-menu").catch(() => undefined);
+    surfaceMenu(id: string): void {
+      ipcRenderer.invoke("board:surface-menu", id).catch(() => undefined);
+    },
+    showHome(): void {
+      ipcRenderer.invoke("board:show-home").catch(() => undefined);
+    },
+    openBehind(id: string): void {
+      ipcRenderer.invoke("board:open-behind", id).catch(() => undefined);
+    },
+    splitHover: (id: string, x: number | null, y: number) => ipcRenderer.invoke("board:split-hover", id, x, y).catch(() => null),
+    splitDrop(id: string): void {
+      ipcRenderer.invoke("board:split-drop", id).catch(() => undefined);
+    },
+    separate(id: string): void {
+      ipcRenderer.invoke("board:separate", id).catch(() => undefined);
+    },
+    splitRatio(ratio: number): void {
+      ipcRenderer.invoke("board:split-ratio", ratio).catch(() => undefined);
+    },
+    moveTab(id: string, to: number): void {
+      ipcRenderer.invoke("board:move-tab", id, to).catch(() => undefined);
     },
     usage: () => ipcRenderer.invoke("board:usage"),
     chrome: () => ipcRenderer.invoke("board:chrome"),

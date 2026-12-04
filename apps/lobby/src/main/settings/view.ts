@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { ipcMain, WebContentsView, type BrowserWindow, type Event, type WebFrameMain } from "electron";
 import {
   CONFIG_OPENED_DAYS, CONFIG_SET_TASK_MODEL, CONFIG_TASK_MODEL, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
-  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_FULL_SCREEN, SETTINGS_MICROAPPS_CHANGED,
+  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_FULL_SCREEN, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED,
 } from "../../shared/ipc";
 import type { HarnessId } from "../../shared/types";
 import { callerCheck, handleFor } from "../host/callers";
@@ -18,7 +18,9 @@ import type { SessionsService } from "../sessions";
 import { barFrom } from "../window-chrome";
 import { registerMicroappChannels } from "./microapps";
 
-export interface SettingsView { open(): void; close(): void; isOpen(): boolean }
+// `prepare` makes the view ahead of a likely open (the pointer or the keyboard on the gear), hidden; `open` then shows
+// it at once. Prepared and never opened, it goes again soon after the gear is left.
+export interface SettingsView { open(section?: "microapps"): void; prepare(on: boolean): void; close(): void; isOpen(): boolean }
 export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean }
 
 const SETTINGS_URL = "lobby-app://settings/";
@@ -34,11 +36,25 @@ export function createSettingsView(deps: {
   launcher: Launcher; chooseFolder: () => Promise<string | null>; dir: string; today(): string;
   // The window's bar, as the board gets it: the page draws its own bar the same height, past the traffic lights.
   chrome?: () => { barHeight: number; inset: number };
+  // The apps open inside, so the page's bar shows their tabs as Home's does, none of them in front while settings is.
+  tabs?: {
+    current(): { tabs: { id: string; name: string; split?: "left" | "right" }[]; front: string | null };
+    onChange(cb: () => void): () => void;
+    open(id: string): void;
+    close(id: string): void;
+    separate(id: string): void;
+  };
 }): SettingsHost {
   const { window, sessions, microapps } = deps;
 
-  // The view while it is open, and the token of its first settings document once that has committed.
-  let open: { view: WebContentsView; token: string | undefined; stop(): void } | undefined;
+  // The view while it exists (prepared or open), and the token of its first settings document once that has committed.
+  // `wanted` once the person has opened it; `ready` once its page has laid itself out; `shown` once on screen.
+  interface State {
+    view: WebContentsView; token: string | undefined; stop(): void; section: "microapps" | undefined;
+    wanted: boolean; ready: boolean; failed: boolean; shown: boolean;
+    reveal?: ReturnType<typeof setTimeout>; discard?: ReturnType<typeof setTimeout>;
+  }
+  let open: State | undefined;
 
   function isSettings(frame: WebFrameMain): boolean {
     if (open === undefined || open.token === undefined) return false;
@@ -61,8 +77,49 @@ export function createSettingsView(deps: {
     if (!view.webContents.isDestroyed()) view.webContents.close();
   }
 
-  function show(): void {
-    if (window.isDestroyed() || open !== undefined) return;
+  // On screen, and the page told so it fades in. A page that never said it was ready is shown as it is, faded in or not.
+  function reveal(state: State, unready: boolean): void {
+    const contents = state.view.webContents;
+    if (open !== state || state.shown || contents.isDestroyed()) return;
+    state.shown = true;
+    clearTimeout(state.reveal);
+    if (unready) void contents.insertCSS("body { opacity: 1 !important; }").catch(() => undefined);
+    state.view.setVisible(true);
+    contents.focus();
+    const main = contents.mainFrame;
+    if (isSettings(main)) main.send(SETTINGS_SHOWN);
+  }
+
+  // Opens on its first section, or on Microapps when asked (from Home's add menu); the page reads which from its address.
+  // A view prepared for the same section is shown at once; one for another section is replaced.
+  function show(section?: "microapps"): void {
+    if (window.isDestroyed()) return;
+    if (open !== undefined && open.wanted) return;
+    if (open !== undefined && open.section !== section) close();
+    const state = open ?? make(section);
+    state.wanted = true;
+    clearTimeout(state.discard);
+    // Shown when its page is laid out, or after a second whatever happens.
+    if (state.ready || state.failed) reveal(state, state.failed);
+    else state.reveal = setTimeout(() => reveal(state, true), 1000);
+  }
+
+  function prepare(on: boolean): void {
+    if (window.isDestroyed()) return;
+    if (on) {
+      if (open !== undefined) clearTimeout(open.discard);
+      else make(undefined);
+      return;
+    }
+    const state = open;
+    if (state === undefined || state.wanted) return;
+    clearTimeout(state.discard);
+    state.discard = setTimeout(() => {
+      if (open === state && !state.wanted) close();
+    }, 1500);
+  }
+
+  function make(section: "microapps" | undefined): State {
     const view = new WebContentsView({
       webPreferences: {
         preload: join(__dirname, "../preload/settings.js"),
@@ -71,7 +128,7 @@ export function createSettingsView(deps: {
         nodeIntegration: false,
       },
     });
-    const state: { view: WebContentsView; token: string | undefined; stop(): void } = { view, token: undefined, stop: () => {} };
+    const state: State = { view, token: undefined, stop: () => {}, section, wanted: false, ready: false, failed: false, shown: false };
     const contents = view.webContents;
 
     contents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -103,6 +160,12 @@ export function createSettingsView(deps: {
         if (isSettings(main)) main.send(HARNESS_STATUS_CHANGED, harnesses);
       }).catch(() => undefined);
     });
+    // The open apps' tabs changed (one was closed from here, say): pushed with nothing in it; the page asks again.
+    const unsubscribeTabs = deps.tabs?.onChange(() => {
+      if (contents.isDestroyed()) return;
+      const main = contents.mainFrame;
+      if (isSettings(main)) main.send(SETTINGS_TABS_CHANGED);
+    }) ?? (() => {});
     // A change to the microapps' settings, pushed to the same frame with nothing in it: the page asks again.
     const unsubscribeMicroapps = microapps.onChange(() => {
       if (contents.isDestroyed()) return;
@@ -119,6 +182,7 @@ export function createSettingsView(deps: {
     window.on("leave-full-screen", fullScreen);
     state.stop = () => {
       unsubscribe();
+      unsubscribeTabs();
       unsubscribeMicroapps();
       window.off("resize", fit);
       window.off("enter-full-screen", fullScreen);
@@ -126,9 +190,32 @@ export function createSettingsView(deps: {
     };
 
     open = state;
+    // Hidden until opened and its page has laid itself out: its first frames would otherwise show the bar before its
+    // real inset arrives, and Home would jump.
+    view.setVisible(false);
+    // Clear, so Home shows through while the page fades in over it.
+    view.setBackgroundColor("#00000000");
+    contents.once("did-fail-load", () => {
+      state.failed = true;
+      if (state.wanted) reveal(state, true);
+    });
+    const stopState = state.stop;
+    state.stop = () => {
+      clearTimeout(state.reveal);
+      clearTimeout(state.discard);
+      stopState();
+    };
+    // Made ahead, it must not take the keyboard from the board, where the gear that made it still has focus.
+    const boardHadFocus = window.webContents.isFocused();
     window.contentView.addChildView(view);
+    const keepBoardFocus = () => {
+      if (!state.wanted && boardHadFocus && !window.isDestroyed()) window.webContents.focus();
+    };
+    keepBoardFocus();
+    contents.once("did-finish-load", keepBoardFocus);
     fit();
-    void contents.loadURL(SETTINGS_URL).catch(() => undefined);
+    void contents.loadURL(section === "microapps" ? `${SETTINGS_URL}#microapps` : SETTINGS_URL).catch(() => undefined);
+    return state;
   }
 
   // Only this view's frame is a caller of these channels.
@@ -154,6 +241,30 @@ export function createSettingsView(deps: {
   }));
   // The bar's size and whether the window is full screen: how the page lays out its bar, nothing more.
   handle(SETTINGS_CHROME, () => ({ ...(deps.chrome?.() ?? barFrom(null)), fullScreen: window.isFullScreen() }));
+  // The open apps' tabs, and a tab clicked in the page's bar: settings closes and that app comes to the front; its
+  // close button closes the app and settings stays.
+  handle(SETTINGS_TABS, () => {
+    const now = deps.tabs?.current() ?? { tabs: [] };
+    return now.tabs.map((t) => (t.split ? { id: t.id, name: t.name, split: t.split } : { id: t.id, name: t.name }));
+  });
+  handle(SETTINGS_OPEN_TAB, (id) => {
+    if (typeof id !== "string") throw new Error("Not an app id");
+    close();
+    deps.tabs?.open(id);
+  });
+  handle(SETTINGS_CLOSE_TAB, (id) => {
+    if (typeof id !== "string") throw new Error("Not an app id");
+    deps.tabs?.close(id);
+  });
+  handle(SETTINGS_SEPARATE, (id) => {
+    if (typeof id !== "string") throw new Error("Not an app id");
+    deps.tabs?.separate(id);
+  });
+  handle(SETTINGS_READY, () => {
+    if (open === undefined) return;
+    open.ready = true;
+    if (open.wanted) reveal(open, false);
+  });
   // Closed after the reply has gone, so the call that asks for it still resolves.
   handle(SETTINGS_CLOSE, () => {
     setImmediate(close);
@@ -165,5 +276,5 @@ export function createSettingsView(deps: {
     for (const channel of channels) ipcMain.removeHandler(channel);
   });
 
-  return { open: show, close, isOpen: () => open !== undefined, isSettings };
+  return { open: show, prepare, close, isOpen: () => open?.wanted === true, isSettings };
 }

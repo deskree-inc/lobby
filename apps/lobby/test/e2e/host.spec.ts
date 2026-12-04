@@ -313,7 +313,7 @@ test("the board page has no harness, config or settings call on any of its globa
   const { page } = await launch();
   await firstFeed(page);
   const keys = await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort());
-  expect(keys).toEqual(["chrome", "microapps", "onBoard", "onFullScreen", "onSurface", "openSettings", "run", "surfaceMenu", "usage"]);
+  expect(keys).toEqual(["chrome", "homeMenu", "microapps", "moveTab", "onBoard", "onEditLayout", "onFullScreen", "onSurface", "openBehind", "openSettings", "prepareSettings", "run", "separate", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu", "usage"]);
   const globals = await page.evaluate(() =>
     Object.getOwnPropertyNames(window).filter((name) => {
       if (name === "lobby" || name === "lobbySkeleton") return true;
@@ -373,7 +373,7 @@ test("Reload in a widget's menu starts it in a new frame, and the new frame's ca
   const { page } = await launch();
   await firstFeed(page);
   const before = await page.locator('iframe[data-microapp="sessions-probe"]').elementHandle();
-  await page.locator(".edit").click();
+  await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.mainFrame.send("board:edit-layout"));
   await page.getByRole("button", { name: "Sessions probe menu" }).click();
   await page.getByRole("menuitem", { name: "Reload" }).click();
   await expect.poll(() => before!.evaluate((f) => f.isConnected)).toBe(false);

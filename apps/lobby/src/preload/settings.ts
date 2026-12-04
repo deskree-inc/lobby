@@ -55,6 +55,33 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     };
   },
   chrome: () => ipcRenderer.invoke("settings:chrome"),
+  tabs: () => ipcRenderer.invoke("settings:tabs"),
+  onTabs(cb: () => void): () => void {
+    const listener = () => cb();
+    ipcRenderer.on("settings:tabs-changed", listener);
+    return () => {
+      ipcRenderer.removeListener("settings:tabs-changed", listener);
+    };
+  },
+  openTab(id: unknown): void {
+    ipcRenderer.invoke("settings:open-tab", id).catch(() => undefined);
+  },
+  separate(id: unknown): void {
+    ipcRenderer.invoke("settings:separate", id).catch(() => undefined);
+  },
+  closeTab(id: unknown): void {
+    ipcRenderer.invoke("settings:close-tab", id).catch(() => undefined);
+  },
+  ready(): void {
+    ipcRenderer.invoke("settings:ready").catch(() => undefined);
+  },
+  onShown(cb: () => void): () => void {
+    const listener = () => cb();
+    ipcRenderer.on("settings:shown", listener);
+    return () => {
+      ipcRenderer.removeListener("settings:shown", listener);
+    };
+  },
   onFullScreen(cb: (full: boolean) => void): () => void {
     const listener = (_event: IpcRendererEvent, full: boolean) => cb(full === true);
     ipcRenderer.on("settings:full-screen", listener);

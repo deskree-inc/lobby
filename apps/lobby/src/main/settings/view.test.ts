@@ -21,13 +21,15 @@ class FakeContents extends EventEmitter {
     this.emit("did-frame-navigate", {}, url, 200, "OK", true, 1, 1);
   });
   isDestroyed = () => this.destroyed;
+  insertCSS = vi.fn(async () => "key");
+  focus = vi.fn();
   close = vi.fn(() => {
     this.destroyed = true;
     this.emit("destroyed");
   });
 }
 
-const views: { options: unknown; webContents: FakeContents; setBounds: ReturnType<typeof vi.fn> }[] = [];
+const views: { options: unknown; webContents: FakeContents; setBounds: ReturnType<typeof vi.fn>; visible: boolean }[] = [];
 
 vi.mock("electron", () => ({
   ipcMain: {
@@ -44,6 +46,11 @@ vi.mock("electron", () => ({
   WebContentsView: vi.fn(function (this: Record<string, unknown>, options: unknown) {
     this.webContents = new FakeContents();
     this.setBounds = vi.fn();
+    this.visible = true;
+    this.setBackgroundColor = vi.fn();
+    this.setVisible = vi.fn((on: boolean) => {
+      this.visible = on;
+    });
     views.push(this as unknown as (typeof views)[number]);
     (this as { options: unknown }).options = options;
   }),
@@ -54,6 +61,7 @@ const { createSettingsView } = await import("./view");
 
 class FakeWindow extends EventEmitter {
   destroyed = false;
+  webContents = { isFocused: vi.fn(() => true), focus: vi.fn() };
   contentView = { addChildView: vi.fn(), removeChildView: vi.fn() };
   isDestroyed = () => this.destroyed;
   getContentSize = () => [900, 670];
@@ -167,6 +175,83 @@ describe("settings view", () => {
     expect(host.isSettings(main as unknown as WebFrameMain)).toBe(true);
     await expect(call("harness:status", main)).resolves.toEqual([{ id: "claude-code", installed: true, hooks: "not-installed" }]);
     expect(sessions.state).toHaveBeenCalled();
+  });
+
+  it("the view stays hidden until its page says it is laid out, or a second has passed", async () => {
+    vi.useFakeTimers();
+    try {
+      const { host } = make();
+      host.open();
+      const view = views[0]!;
+      expect(view.visible).toBe(false);
+      await call("settings:ready", view.webContents.mainFrame);
+      expect(view.visible).toBe(true);
+      host.close();
+
+      host.open();
+      const late = views[1]!;
+      expect(late.visible).toBe(false);
+      vi.advanceTimersByTime(1000);
+      expect(late.visible).toBe(true);
+      // Never laid out: shown as it is, its fade-in skipped.
+      expect(late.webContents.insertCSS).toHaveBeenCalled();
+      expect(view.webContents.insertCSS).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a view prepared from the gear is made hidden, shown at once on open, and told it is on screen", async () => {
+    const { host, window } = make();
+    host.prepare(true);
+    // The gear that made it keeps the keyboard.
+    expect(window.webContents.focus).toHaveBeenCalled();
+    expect(views).toHaveLength(1);
+    const view = views[0]!;
+    expect(view.visible).toBe(false);
+    expect(host.isOpen()).toBe(false);
+    await call("settings:ready", view.webContents.mainFrame);
+    expect(view.visible).toBe(false);
+    expect(view.webContents.mainFrame.send).not.toHaveBeenCalledWith("settings:shown");
+    host.open();
+    expect(views).toHaveLength(1);
+    expect(view.visible).toBe(true);
+    expect(host.isOpen()).toBe(true);
+    expect(view.webContents.focus).toHaveBeenCalled();
+    expect(view.webContents.mainFrame.send).toHaveBeenCalledWith("settings:shown");
+    // Leaving the gear once it is open closes nothing.
+    host.prepare(false);
+    expect(host.isOpen()).toBe(true);
+  });
+
+  it("a prepared view never opened goes again a moment after the gear is left, unless the gear is come back to", () => {
+    vi.useFakeTimers();
+    try {
+      const { host } = make();
+      host.prepare(true);
+      const view = views[0]!;
+      host.prepare(false);
+      vi.advanceTimersByTime(1000);
+      host.prepare(true);
+      vi.advanceTimersByTime(1000);
+      expect(view.webContents.close).not.toHaveBeenCalled();
+      host.prepare(false);
+      vi.advanceTimersByTime(1500);
+      expect(view.webContents.close).toHaveBeenCalled();
+      expect(views).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a view prepared on the first section is replaced when Microapps is asked for", () => {
+    const { host } = make();
+    host.prepare(true);
+    const first = views[0]!;
+    host.open("microapps");
+    expect(first.webContents.close).toHaveBeenCalled();
+    expect(views).toHaveLength(2);
+    expect(views[1]!.webContents.loadURL).toHaveBeenCalledWith("lobby-app://settings/#microapps");
   });
 
   it("a frame at the recorded place with another token is refused", async () => {

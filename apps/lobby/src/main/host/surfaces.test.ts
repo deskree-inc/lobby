@@ -14,8 +14,11 @@ class FakeContents extends EventEmitter {
   id = nextId++;
   destroyed = false;
   mainFrame = { frameTreeNodeId: 100 + this.id, frameToken: "first" };
-  loadURL = vi.fn(async () => undefined);
+  loadURL = vi.fn(async (_url?: string) => undefined);
+  executeJavaScript = vi.fn(async (_code?: string) => undefined);
+  getURL = vi.fn(() => "");
   setWindowOpenHandler = vi.fn();
+  focus = vi.fn();
   close(): void {
     this.destroyed = true;
     this.emit("destroyed");
@@ -43,13 +46,17 @@ class FakeView {
   webContents = new FakeContents();
   bounds = { x: 0, y: 0, width: 0, height: 0 };
   setBounds(b: { x: number; y: number; width: number; height: number }): void { this.bounds = b; }
+  getBounds(): { x: number; y: number; width: number; height: number } { return this.bounds; }
+  visible = true;
+  setVisible(on: boolean): void { this.visible = on; }
+  setBackgroundColor = vi.fn();
 }
 
 const windows: FakeWindow[] = [];
 
 class FakeWindow extends EventEmitter {
   contentView = new FakeContentView();
-  webContents = { setWindowOpenHandler: vi.fn() };
+  webContents = { setWindowOpenHandler: vi.fn(), focus: vi.fn() };
   destroyed = false;
   focused = false;
   constructor(public options: Record<string, unknown> = {}) {
@@ -89,12 +96,13 @@ const { createSurfaces } = await import("./surfaces");
 const { FULL_PAGE_HEADER } = await import("./scheme");
 
 const keepsState = { id: "keeps-state", name: "Keeps state", version: "1.0.0", description: "", page: "page.html", permissions: [], dir: "keeps-state" } as Microapp;
-const registry: MicroappRegistry = { list: () => [keepsState], get: (id) => (id === keepsState.id ? keepsState : undefined) };
+const other = { ...keepsState, id: "other", name: "Other", dir: "other" } as Microapp;
+const registry: MicroappRegistry = { list: () => [keepsState, other], get: (id) => [keepsState, other].find((m) => m.id === id) };
 
 function setup() {
   const window = new FakeWindow();
   const run = vi.fn(async () => ({ ok: true as const, value: null }));
-  const host = createSurfaces({ window: window as never, registry, headerHeight: 44, run });
+  const host = createSurfaces({ window: window as never, registry, headerHeight: 44, run, animate: false });
   return { window, run, host };
 }
 
@@ -120,13 +128,186 @@ beforeEach(() => {
 });
 
 describe("surfaces", () => {
+  it("each microapp opened inside keeps its tab; only the one in front is visible, Home hides them all, and closing the one in front brings its neighbour", async () => {
+    const { window, host } = setup();
+    await host.open("keeps-state", "inside");
+    await host.open("other", "inside");
+    expect(host.where("keeps-state")).toBe("inside");
+    expect(host.where("other")).toBe("inside");
+    expect(host.current()).toEqual({ tabs: [{ id: "keeps-state", name: "Keeps state" }, { id: "other", name: "Other" }], front: "other" });
+    const [b, a] = window.contentView.children;     // each new page goes in lowest, just above the board
+    expect([a!.visible, b!.visible]).toEqual([false, true]);
+
+    await host.open("keeps-state", "inside");
+    expect(host.current().front).toBe("keeps-state");
+    expect([a!.visible, b!.visible]).toEqual([true, false]);
+    expect(window.contentView.children).toHaveLength(2);
+
+    host.showHome();
+    expect(host.current().front).toBeNull();
+    expect([a!.visible, b!.visible]).toEqual([false, false]);
+    expect(host.where("keeps-state")).toBe("inside");
+
+    await host.open("other", "inside");
+    await host.close("other");
+    expect(host.current()).toEqual({ tabs: [{ id: "keeps-state", name: "Keeps state" }], front: "keeps-state" });
+    expect(a!.visible).toBe(true);
+    await host.close("keeps-state");
+    expect(host.current()).toEqual({ tabs: [], front: null });
+  });
+
+  it("a tab dragged over the page in front tints the half it would take, the pages staying put, and let go there shares the window with it", async () => {
+    const { window, host } = setup();
+    await host.open("keeps-state", "inside");
+    await host.open("other", "inside");
+    const [b, a] = window.contentView.children as FakeView[];   // a: keeps-state, b: other (in front)
+    // The tint: a clear page of its own over the pages, told where to draw its box.
+    const isTint = (v: FakeView) => v.webContents.loadURL.mock.calls.some(([url]) => decodeURIComponent(String(url)).includes("window.place"));
+    const zone = () => (window.contentView.children as FakeView[]).find(isTint);
+    const told = () => String(zone()!.webContents.executeJavaScript.mock.calls.at(-1)?.[0]);
+
+    expect(host.splitHover("keeps-state", 700, 30)).toBeNull();   // above the pages: nothing
+    expect(host.splitHover("other", 700, 300)).toBeNull();        // the page in front itself: nothing
+    expect(zone()).toBeUndefined();
+    // Over the right half of a 900 px window: that half tinted, inset 8, over the pages, which have not moved.
+    expect(host.splitHover("keeps-state", 700, 300)).toEqual({ x: 459, y: 52, width: 433, height: 610 });
+    expect(zone()?.bounds).toEqual({ x: 0, y: 44, width: 900, height: 626 });
+    expect(window.contentView.children.at(-1)).toBe(zone());
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(told()).toBe("place(459, 8, 433, 610, true)");
+    expect(b!.bounds.width).toBe(900);
+    host.splitDrop("keeps-state");
+    expect(zone()).toBeUndefined();
+    expect(host.current()).toEqual({
+      tabs: [{ id: "other", name: "Other", split: "left", ratio: 0.5 }, { id: "keeps-state", name: "Keeps state", split: "right", ratio: 0.5 }],
+      front: "keeps-state",
+    });
+    expect(b!.bounds).toEqual({ x: 0, y: 44, width: 450, height: 626 });
+    expect(a!.bounds).toEqual({ x: 451, y: 44, width: 449, height: 626 });
+    expect([a!.visible, b!.visible]).toEqual([true, true]);
+
+    // The divider: each half at least 320 px.
+    host.setSplitRatio(0.1);
+    expect(host.current().tabs[0]!.ratio).toBeCloseTo(320.5 / 900);
+    expect(b!.bounds.width).toBeGreaterThanOrEqual(320);
+
+    host.swapSides("other");
+    expect(host.current().tabs.map((t) => `${t.id}:${t.split}`)).toEqual(["keeps-state:left", "other:right"]);
+    host.popUpMenu("other");
+    expect(built.at(-1)!.template.map((item) => item.label).filter(Boolean)).toEqual(["Swap sides", "Separate", "Open in its own window", "Close"]);
+
+    host.separate("other");
+    expect(host.current()).toEqual({ tabs: [{ id: "keeps-state", name: "Keeps state" }, { id: "other", name: "Other" }], front: "other" });
+    expect(a!.visible).toBe(false);
+    expect(b!.bounds.width).toBe(900);
+  });
+
+  it("a split in front has an 8 px grab strip over its divider, just above the pages; dragging in it moves the divider, a double-click puts it back, and it goes with the split", async () => {
+    const { window, host } = setup();
+    await host.open("keeps-state", "inside");
+    await host.open("other", "inside");
+    const isGrip = (v: FakeView) => v.webContents.loadURL.mock.calls.some(([url]) => decodeURIComponent(String(url)).includes("col-resize"));
+    const grip = () => (window.contentView.children as FakeView[]).find(isGrip);
+    expect(grip()).toBeUndefined();
+    host.splitHover("keeps-state", 700, 300);
+    host.splitDrop("keeps-state");
+    const g = grip()!;
+    expect(g.bounds).toEqual({ x: 447, y: 44, width: 8, height: 626 });
+    expect(window.contentView.children.indexOf(g)).toBe(2);
+    const [b] = window.contentView.children as FakeView[];
+
+    g.webContents.emit("input-event", {}, { type: "mouseDown", x: 3, clickCount: 1 });
+    g.webContents.emit("input-event", {}, { type: "mouseMove", x: 103 });   // the pointer 100 px to the right
+    expect(host.current().tabs[0]!.ratio).toBeCloseTo(550 / 900);
+    expect(b!.bounds.width).toBe(550);
+    expect(g.bounds.x).toBe(547);
+    g.webContents.emit("input-event", {}, { type: "mouseUp", x: 3 });
+    g.webContents.emit("input-event", {}, { type: "mouseMove", x: 50 });    // not pressed: nothing
+    expect(b!.bounds.width).toBe(550);
+    g.webContents.emit("input-event", {}, { type: "mouseDown", x: 3, clickCount: 2 });
+    expect(b!.bounds.width).toBe(450);
+
+    host.separate("keeps-state");
+    expect(grip()).toBeUndefined();
+    expect(g.webContents.destroyed).toBe(true);
+  });
+
+  it("a half of the split in front dragged down tints the whole window, and let go leaves the split; dragged back up, nothing changes", async () => {
+    const { window, host } = setup();
+    await host.open("keeps-state", "inside");
+    await host.open("other", "inside");
+    const [b, a] = window.contentView.children as FakeView[];
+    host.splitHover("keeps-state", 700, 300);
+    host.splitDrop("keeps-state");                            // other | keeps-state, keeps-state in front
+
+    expect(host.splitHover("keeps-state", 700, 300)).toEqual({ x: 8, y: 52, width: 884, height: 610 });   // all of it tinted
+    expect(b!.bounds.width).toBe(450);
+    host.splitHover("keeps-state", null, 0);                  // back up over the tabs
+    expect((window.contentView.children as FakeView[]).some((v) => v.webContents.loadURL.mock.calls.some(([url]) => decodeURIComponent(String(url)).includes("window.place")))).toBe(false);
+    expect(a!.visible).toBe(true);
+
+    host.splitHover("keeps-state", 700, 300);
+    host.splitDrop("keeps-state");
+    expect(host.current()).toEqual({ tabs: [{ id: "other", name: "Other" }, { id: "keeps-state", name: "Keeps state" }], front: "other" });
+    expect(b!.bounds.width).toBe(900);
+    expect(a!.visible).toBe(false);
+  });
+
+  it("closing one half of a split leaves the other as a tab of its own, in front, full width; nothing splits with Home", async () => {
+    const { window, host } = setup();
+    await host.open("keeps-state", "inside");
+    await host.open("other", "inside");
+    host.splitHover("keeps-state", 100, 300);
+    host.splitDrop("keeps-state");
+    expect(host.current().tabs.map((t) => `${t.id}:${t.split}`)).toEqual(["keeps-state:left", "other:right"]);
+    await host.close("keeps-state");
+    expect(host.current()).toEqual({ tabs: [{ id: "other", name: "Other" }], front: "other" });
+    expect((window.contentView.children[0] as FakeView).bounds.width).toBe(900);
+
+    host.showHome();
+    await host.openBehind("keeps-state");
+    host.splitHover("keeps-state", 100, 300);
+    host.splitDrop("keeps-state");
+    expect(host.current().tabs.every((t) => t.split === undefined)).toBe(true);
+  });
+
+  it("an app opened behind gets a tab after the others, hidden, and whatever was in front stays in front", async () => {
+    const { window, host } = setup();
+    await host.openBehind("keeps-state");
+    expect(host.current()).toEqual({ tabs: [{ id: "keeps-state", name: "Keeps state" }], front: null });
+    expect(window.contentView.children[0]!.visible).toBe(false);
+    await host.open("other", "inside");
+    await host.openBehind("keeps-state");
+    expect(host.current().front).toBe("other");
+    expect(window.contentView.children).toHaveLength(2);
+  });
+
+  it("a tab dragged to another place moves only the order: the one in front stays in front, and a stray id or place changes nothing", async () => {
+    const { host } = setup();
+    await host.open("keeps-state", "inside");
+    await host.open("other", "inside");
+    const heard = vi.fn();
+    host.onChange(heard);
+    host.moveTab("other", 0);
+    expect(host.current()).toEqual({ tabs: [{ id: "other", name: "Other" }, { id: "keeps-state", name: "Keeps state" }], front: "other" });
+    expect(heard).toHaveBeenCalledTimes(1);
+    host.moveTab("other", 99);
+    expect(host.current().tabs.map((t) => t.id)).toEqual(["keeps-state", "other"]);
+    host.moveTab("not-open", 0);
+    host.moveTab("other", 1.5);
+    host.moveTab("other", 1);
+    expect(host.current().tabs.map((t) => t.id)).toEqual(["keeps-state", "other"]);
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+
   it("the menu of an inside microapp offers Open in its own window and Close, and each runs its command", async () => {
     const { window, run, host } = setup();
-    host.popUpMenu();
+    host.popUpMenu("keeps-state");
     expect(built.some((m) => labels(m.template).includes("Close"))).toBe(false);
 
     await host.open("keeps-state", "inside");
-    host.popUpMenu();
+    host.popUpMenu("keeps-state");
     const menu = built.at(-1)!;
     expect(menu.template.map((i) => i.label)).toEqual(["Open in its own window", "Close"]);
     expect(menu.popup).toHaveBeenCalledWith({ window });

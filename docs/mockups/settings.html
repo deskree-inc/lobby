@@ -70,9 +70,19 @@
     background: var(--lobby-color-hover); color: var(--lobby-color-text-muted); border: 1px solid var(--lobby-color-bg); margin-left: -6px; }
   .people i:first-child { margin-left: 0; }
   .c-switch { border: 0; padding: 0; }
-  .hero { display: flex; align-items: center; gap: 14px; margin-bottom: 24px; }
-  .hero .mark { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: var(--lobby-color-text); color: var(--lobby-color-bg);
-    font-weight: var(--lobby-weight-550); font-size: 20px; }
+  /* Microapps: a row opens that microapp's page. */
+  .x-set.is-link { cursor: pointer; } .x-set.is-link:hover { background: var(--lobby-color-hover); }
+  .x-set .chev { width: 14px; height: 14px; flex: none; color: var(--lobby-color-text-faint); }
+  .c-crumbs { margin-bottom: 16px; }
+  .c-callout { margin-bottom: 24px; }
+  .group.danger { margin-top: 32px; }
+  .c-input.num { width: 96px; }
+
+  /* Model and effort: one selector, its menu opening upward so the last group's row never clips it. */
+  .pick { position: relative; flex: none; }
+  .pick .c-menu { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 2; min-width: 200px; }
+  .pick .mh { padding: 6px var(--lobby-menu-item-padding-x) 2px; font-size: var(--lobby-text-11); color: var(--lobby-color-text-faint); }
+  .pick .mi { cursor: pointer; } .pick .mi .ic { width: 14px; height: 14px; flex: none; }
 
   /* Home, shown when another tab is clicked: settings has closed. */
   .home { display: grid; place-items: center; color: var(--lobby-color-text-faint); }
@@ -97,9 +107,10 @@
     <nav class="x-side side" aria-label="Settings">
       <button class="c-row" data-s="general"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4.5h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.6" fill="var(--lobby-color-surface)"/><circle cx="10.5" cy="11.5" r="1.6" fill="var(--lobby-color-surface)"/></svg><span class="grow">General</span></button>
       <button class="c-row" data-s="agents"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M4.75 6.5l2 1.75-2 1.75M8.75 10h2.5"/></svg><span class="grow">Agents</span></button>
-      <button class="c-row" data-s="sessions"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="6" cy="5.5" r="2.25"/><path d="M2 13.25c.5-2.25 2-3.5 4-3.5s3.5 1.25 4 3.5"/><circle cx="11.25" cy="6" r="1.75"/><path d="M11 9.75c1.6 0 2.6 1.1 3 3"/></svg><span class="grow">Sessions</span></button>
+      <button class="c-row" data-s="microapps"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2.25" y="2.25" width="4.75" height="4.75" rx="1"/><rect x="9" y="2.25" width="4.75" height="4.75" rx="1"/><rect x="2.25" y="9" width="4.75" height="4.75" rx="1"/><rect x="9" y="9" width="4.75" height="4.75" rx="1"/></svg><span class="grow">Microapps</span></button>
+      <button class="c-row" data-s="shared"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="6" cy="5.5" r="2.25"/><path d="M2 13.25c.5-2.25 2-3.5 4-3.5s3.5 1.25 4 3.5"/><circle cx="11.25" cy="6" r="1.75"/><path d="M11 9.75c1.6 0 2.6 1.1 3 3"/></svg><span class="grow">Shared sessions</span></button>
       <button class="c-row" data-s="privacy"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.25 7V5a2.75 2.75 0 015.5 0v2"/></svg><span class="grow">Privacy</span></button>
-      <button class="c-row" data-s="about"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v4M8 4.9v.1"/></svg><span class="grow">About</span></button>
+      <button class="c-row" data-s="updates"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.25v7.5M5 6.75l3 3 3-3M2.75 13.25h10.5"/></svg><span class="grow">Updates</span></button>
     </nav>
 
     <main class="content">
@@ -112,16 +123,13 @@
           <div class="x-setlist">
             <div class="x-set"><div class="grow"><div class="l">Open at login</div></div><button class="c-switch on"></button></div>
             <div class="x-set"><div class="grow"><div class="l">Keep in the menu bar</div><div class="d">Shows who needs you while the window is closed.</div></div><button class="c-switch on"></button></div>
-            <div class="x-set"><div class="grow"><div class="l">Show Lobby</div><div class="d">From anywhere on this Mac.</div></div><div class="acts"><span class="c-kbd">⌥</span><span class="c-kbd">⌘</span><span class="c-kbd">L</span><button class="c-btn ghost">Change…</button></div></div>
           </div>
         </div>
         <div class="group">
           <div class="c-sh">Notifications</div>
           <div class="x-setlist">
-            <div class="x-set"><div class="grow"><div class="l">A session needs you</div><div class="d">It's waiting for approval or for your next message.</div></div><button class="c-switch on"></button></div>
-            <div class="x-set"><div class="grow"><div class="l">A session finishes</div></div><button class="c-switch"></button></div>
             <div class="x-set"><div class="grow"><div class="l">Play a sound</div></div><button class="c-switch on"></button></div>
-            <div class="x-set"><div class="grow"><div class="l">Badge on the Dock icon</div><div class="d">How many sessions need you.</div></div><button class="c-switch on"></button></div>
+            <div class="x-set"><div class="grow"><div class="l">Badge on the Dock icon</div><div class="d">How many notifications are waiting for you.</div></div><button class="c-switch on"></button></div>
           </div>
         </div>
         <div class="group">
@@ -141,8 +149,9 @@
       <!-- Agents -->
       <section data-s="agents">
         <h1>Agents</h1>
-        <p class="lead">Connect an agent and Lobby shows you when one of its sessions needs you.</p>
+        <p class="lead">Which agents Lobby hears from, which can operate Lobby, and which one runs the tasks you start here.</p>
         <div class="group">
+          <div class="c-sh">Connected agents</div>
           <div class="x-setlist">
             <div class="x-set"><span class="logo">CC</span><div class="grow"><div class="l">Claude Code <span class="status on"><span class="c-dot"></span>Connected</span></div><div class="d">Last update 2 min ago.</div></div><button class="c-btn ghost">Disconnect</button></div>
             <div class="x-set"><span class="logo">CX</span><div class="grow"><div class="l">Codex <span class="faint">OpenAI</span> <span class="status wait"><span class="c-dot"></span>Connected</span></div><div class="d">Waiting for its first session.</div></div><button class="c-btn ghost">Disconnect</button></div>
@@ -151,25 +160,50 @@
           </div>
         </div>
         <div class="group">
-          <div class="c-sh">Let your agent use Lobby</div>
+          <div class="c-sh">Agents that can operate Lobby</div>
           <div class="x-setlist">
             <div class="x-set"><div class="grow"><div class="l">Claude Code</div><div class="d">It can open microapps, arrange Home and see who needs you.</div></div><button class="c-switch on"></button></div>
             <div class="x-set"><div class="grow"><div class="l">Codex</div></div><button class="c-switch"></button></div>
           </div>
         </div>
         <div class="group">
-          <div class="c-sh">Tasks you start in Lobby</div>
+          <div class="c-sh">Tasks started in Lobby</div>
           <div class="x-setlist">
-            <div class="x-set"><div class="grow"><div class="l">Agent</div></div><select class="c-select"><option>Claude Code</option><option>Codex</option></select></div>
-            <div class="x-set"><div class="grow"><div class="l">Model</div></div><input class="c-input" value="sonnet"></div>
-            <div class="x-set"><div class="grow"><div class="l">New tasks start</div><div class="d">You can change it for each task.</div></div><div class="c-seg"><span class="on">Read-only</span><span>Can change files</span></div></div>
+            <div class="x-set"><div class="grow"><div class="l">Agent</div><div class="d">Runs the tasks you and your microapps start.</div></div><select class="c-select" id="task-agent"><option>Claude Code</option><option>Codex</option></select></div>
+            <div class="x-set"><div class="grow"><div class="l">Model and effort</div><div class="d">More effort thinks longer and costs more.</div></div>
+              <div class="pick" id="pick">
+                <button class="c-selector outline" id="pick-btn" aria-haspopup="menu" aria-expanded="false"><span id="pick-label"></span><svg class="ic chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg></button>
+                <div class="c-menu" id="pick-menu" role="menu" hidden></div>
+              </div>
+            </div>
+            <div class="x-set"><div class="grow"><div class="l">New tasks start as</div><div class="d">You can change it for each task.</div></div><div class="c-seg"><span class="on">Read-only</span><span>Can change files</span></div></div>
           </div>
         </div>
       </section>
 
-      <!-- Sessions -->
-      <section data-s="sessions">
-        <h1>Sessions</h1>
+      <!-- Microapps: the ones installed on this Mac, as the built settings view lists them, and a page for each.
+           There is no catalogue: a microapp comes with Lobby, or the person adds it from a folder or a git address. -->
+      <section data-s="microapps">
+        <div id="ma-list">
+          <h1>Microapps</h1>
+          <p class="lead">The microapps installed on this Mac. Choose what each one can do. A change applies right away.</p>
+          <div class="group">
+            <div class="x-setlist">
+              <div class="x-set"><div class="grow"><div class="l">Add a microapp</div><div class="d">From a folder on this Mac or a public git address. You see what it asks for before anything runs.</div></div><button class="c-btn">Add…</button></div>
+              <div class="x-set"><div class="grow"><div class="l">Make one with your agent</div><div class="d">Your agent gets a new folder, a template and the guide.</div></div><button class="c-btn">Start…</button></div>
+            </div>
+          </div>
+          <div class="group">
+            <div class="c-sh" id="ma-count"></div>
+            <div class="x-setlist" id="ma-rows"></div>
+          </div>
+        </div>
+        <div id="ma-page" hidden></div>
+      </section>
+
+      <!-- Shared sessions: Lobby's own settings for the relay (sessions.json), one set for every microapp. -->
+      <section data-s="shared">
+        <h1>Shared sessions</h1>
         <p class="lead">Use a microapp together with other people. Lobby contacts the relay only when you start or join a session.</p>
         <div class="group">
           <div class="x-setlist">
@@ -183,7 +217,7 @@
               <label class="choice" data-radio="relay"><span class="c-radio on"></span><span><span class="l">Main relay</span><div class="d muted">Run by the Lobby project. Free, with limits per address.</div></span></label>
               <label class="choice" data-radio="relay"><span class="c-radio"></span><span><span class="l">My own relay</span><div class="d muted">One you or your team runs.</div></span></label>
               <div class="sub" id="own" hidden>
-                <div class="line"><span>Address</span><input class="c-input wide mono" value="relay.example.com"></div>
+                <div class="line"><span>Address</span><input class="c-input wide mono" value="wss://relay.example.com"></div>
                 <div class="line"><span>Access key</span><span class="muted">Set</span><button class="c-btn ghost">Change…</button></div>
               </div>
             </div></div>
@@ -193,8 +227,8 @@
         <div class="group">
           <div class="c-sh">Connection</div>
           <div class="x-setlist">
-            <div class="x-set"><div class="grow"><div class="l">Always use the relay</div><div class="d">A direct connection is faster, but the others can see your network address.</div></div><button class="c-switch"></button></div>
-            <div class="x-set"><div class="grow"><div class="l">Address discovery</div><div class="d">Helps two Macs connect directly. A team can run its own.</div></div><input class="c-input mono" value="stun.example.com"></div>
+            <div class="x-set"><div class="grow"><div class="l">Stay on the relay</div><div class="d">A direct connection is faster, but the others can see your network address.</div></div><button class="c-switch"></button></div>
+            <div class="x-set"><div class="grow"><div class="l">Address discovery</div><div class="d">Helps two Macs connect directly. The default is Google's public service. Leave it empty to use none.</div></div><input class="c-input wide mono" value="stun:stun.l.google.com:19302"></div>
           </div>
         </div>
         <div class="group">
@@ -233,20 +267,22 @@
         </div>
       </section>
 
-      <!-- About -->
-      <section data-s="about">
-        <div class="hero"><span class="mark">L</span><div><h1>Lobby</h1><div class="muted">Version 0.4.0 · Up to date</div></div></div>
+      <!-- Updates -->
+      <section data-s="updates">
+        <h1>Updates</h1>
+        <p class="lead">The version of Lobby on this Mac, and how it stays current.</p>
         <div class="group">
           <div class="x-setlist">
-            <div class="x-set"><div class="grow"><div class="l">Updates</div><div class="d">Checked today at 9:12.</div></div><button class="c-btn">Check now</button></div>
+            <div class="x-set"><div class="grow"><div class="l">Lobby 0.4.0 <span class="status on"><span class="c-dot"></span>Up to date</span></div><div class="d">Checked today at 9:12.</div></div><button class="c-btn">Check now</button></div>
             <div class="x-set"><div class="grow"><div class="l">Check for updates automatically</div></div><button class="c-switch on"></button></div>
           </div>
         </div>
         <div class="group">
+          <div class="c-sh">What's new</div>
           <div class="x-setlist">
-            <div class="x-set"><div class="grow"><div class="l">What's new</div></div><button class="c-btn ghost">Open</button></div>
-            <div class="x-set"><div class="grow"><div class="l">Licence</div><div class="d">Apache-2.0</div></div><button class="c-btn ghost">View</button></div>
-            <div class="x-set"><div class="grow"><div class="l">Fonts</div><div class="d">Space Grotesk and Space Mono, SIL Open Font License.</div></div><button class="c-btn ghost">View</button></div>
+            <div class="x-set"><div class="grow"><div class="l">0.4.0 <span class="badge">On this Mac</span></div><div class="d">1 December. Settings, with a page for every microapp.</div></div><button class="c-btn ghost">Read</button></div>
+            <div class="x-set"><div class="grow"><div class="l">0.3.0</div><div class="d">24 November. Home is a board of widgets you arrange.</div></div><button class="c-btn ghost">Read</button></div>
+            <div class="x-set"><div class="grow"><div class="l">0.2.0</div><div class="d">17 November. Claude Code sessions that need you, on Home.</div></div><button class="c-btn ghost">Read</button></div>
           </div>
         </div>
       </section>
@@ -273,7 +309,74 @@
   };
   document.querySelectorAll(".side .c-row").forEach((r) => r.addEventListener("click", () => { location.hash = r.dataset.s; }));
   document.querySelectorAll("[data-go]").forEach((t) => t.addEventListener("click", () => go(t.dataset.go)));
-  document.querySelectorAll(".c-switch").forEach((b) => b.addEventListener("click", () => b.classList.toggle("on")));
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest(".c-switch");
+    if (!b || b.disabled) return;
+    b.classList.toggle("on");
+    if (b.dataset.perm) { APPS.find((a) => a.id === b.dataset.app).perms[b.dataset.perm].on = b.classList.contains("on"); drawApps(); }
+  });
+
+  // Microapps: sample microapps, with the labels and words the built settings view uses for each permission.
+  const WORDS = {
+    sessions: ["Your agent sessions", "See your agent sessions: their folders, titles and status, and the name of a tool that is waiting. Never what a tool was asked to do."],
+    read: ["Agent tasks that read", "Ask your agent to read and answer, in this microapp's own folder. Each task uses your plan."],
+    act: ["Agent tasks that change files", "Ask your agent to change files and run commands in this microapp's own folder. Your harness still asks you before each change."],
+    commands: ["Run programs", "Run programs on this Mac without your agent. A program can do anything your account can. Lobby asks you before each one, unless you choose to always run it."],
+    outside: ["Tools for outside sessions", "Offer its tools to agent sessions you run outside Lobby. What its tools say is written by its author."],
+    shared: ["Shared sessions", "Be in a session with other people. What they send reaches this microapp."],
+  };
+  const p = (key, on) => ({ label: WORDS[key][0], text: WORDS[key][1], on, agent: key === "read" || key === "act" });
+  const SOURCES = { shipped: "Comes with Lobby", folder: "Added from a folder", git: "Added from git", draft: "Made with your agent" };
+  const APPS = [
+    { id: "glance", name: "Session glance", version: "1.0.0", source: "shipped", perms: [p("sessions", true)] },
+    { id: "month", name: "Month", version: "1.0.0", source: "shipped", perms: [] },
+    { id: "notes", name: "Notes", version: "1.0.0", source: "shipped", perms: [] },
+    { id: "sketch", name: "Sketch", version: "0.3.1", source: "git", update: "0.4.0", cap: 10, starts: 3, perms: [
+      p("read", true), p("act", false),
+      { label: "Folder: where your drawings are saved", path: "~/Documents/Sketches", on: true },
+      { label: "Connect to fonts.example.com", on: true }, { label: "Use the camera", on: false } ] },
+    { id: "proof", name: "Proof game", version: "1.2.0", source: "folder", perms: [p("shared", true), p("commands", true), p("outside", false)],
+      runs: [["lake build", "~/Library/Application Support/Lobby/microapp-data/proof-game/work"]] },
+    { id: "standup", name: "Standup notes", version: "0.1.0", source: "draft", changed: true, perms: [p("read", false)] },
+  ];
+  const summary = (m) => {
+    if (m.changed) return "Changed on disk. Review it before it runs again.";
+    const total = m.perms.length, on = m.perms.filter((x) => x.on).length;
+    if (total === 0) return "Asks for nothing.";
+    if (on === total) return total === 1 ? "Its one permission is on." : `All ${total} permissions on.`;
+    if (on === 0) return total === 1 ? "Its one permission is off." : `All ${total} permissions off.`;
+    return `${on} of ${total} permissions on.`;
+  };
+  const chev = '<svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg>';
+  const initials = (name) => name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase().padEnd(2, name[1].toUpperCase());
+  const set = (label, desc, acts) => `<div class="x-set"><div class="grow"><div class="l">${label}</div>${desc ? `<div class="d">${desc}</div>` : ""}</div>${acts}</div>`;
+  const grp = (title, rows, cls = "") => `<div class="group ${cls}">${title ? `<div class="c-sh">${title}</div>` : ""}<div class="x-setlist">${rows}</div></div>`;
+  const pageFor = (m) => {
+    let out = `<nav class="c-crumbs" aria-label="Breadcrumb"><a href="#microapps">Microapps</a><span class="sep">/</span><span class="cur">${m.name}</span></nav>`
+      + `<h1>${m.name}</h1><p class="lead">${m.version} · ${SOURCES[m.source]}</p>`;
+    if (m.changed) return out + `<div class="c-callout warning">This microapp changed on disk. Lobby won't run it until you review it again.</div>`;
+    if (m.update) out += grp("", set(`Version ${m.update} is ready`, "It asks for one more permission: use the microphone. Nothing changes until you review it.", '<button class="c-btn">Review…</button>'));
+    out += grp("Permissions", m.perms.length === 0 ? set("Asks for nothing", "This microapp needs no permissions.", "") : m.perms.map((x, i) =>
+      set(x.label, x.path ? `<span class="mono">${x.path}</span>` : x.text, `<div class="acts">${x.path ? '<button class="c-btn ghost">Change…</button>' : ""}<button class="c-switch${x.on ? " on" : ""}" data-app="${m.id}" data-perm="${i}"></button></div>`)).join(""));
+    if (m.perms.some((x) => x.agent)) out += grp("Agent tasks", set("Tasks an hour", `Leave empty for no limit. ${m.starts ?? 0} started in the last hour.`, `<input class="c-input num" type="number" min="1" max="100" placeholder="No limit" value="${m.cap ?? ""}">`));
+    if (m.runs) out += grp("Programs it runs without asking", m.runs.map(([cmd, cwd]) => set(`<span class="mono">${cmd}</span>`, `In ${cwd}`, '<button class="c-btn ghost">Forget</button>')).join(""));
+    if (m.source !== "shipped") out += grp("", set(`Remove ${m.name}`, "Takes it off Home and out of Lobby.", '<button class="c-btn danger">Remove…</button>'), "danger");
+    return out;
+  };
+  const drawApps = () => {
+    document.getElementById("ma-count").textContent = `Installed · ${APPS.length}`;
+    document.getElementById("ma-rows").innerHTML = APPS.map((m) => `<div class="x-set is-link" role="link" tabindex="0" data-open="${m.id}"><span class="logo">${initials(m.name)}</span>`
+      + `<div class="grow"><div class="l">${m.name}${m.update ? ' <span class="badge">Update ready</span>' : ""}</div><div class="d">${summary(m)} ${SOURCES[m.source]}.</div></div>${chev}</div>`).join("");
+  };
+  const showApp = (id) => {
+    const m = APPS.find((a) => a.id === id);
+    document.getElementById("ma-list").hidden = m !== undefined;
+    document.getElementById("ma-page").hidden = m === undefined;
+    if (m) document.getElementById("ma-page").innerHTML = pageFor(m);
+  };
+  document.getElementById("ma-rows").addEventListener("click", (e) => { const r = e.target.closest("[data-open]"); if (r) location.hash = `microapps/${r.dataset.open}`; });
+  document.getElementById("ma-rows").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset.open) location.hash = `microapps/${e.target.dataset.open}`; });
+  drawApps();
   document.querySelectorAll(".c-seg").forEach((g) => g.addEventListener("click", (e) => {
     if (e.target.parentElement !== g) return;
     g.querySelectorAll("span").forEach((s) => s.classList.toggle("on", s === e.target));
@@ -282,8 +385,38 @@
     all.forEach((o) => o.querySelector(".c-radio").classList.toggle("on", o === c));
     document.getElementById("own").hidden = i === 0;
   }));
-  addEventListener("keydown", (e) => { if (e.key === "Escape") go("Home"); });
-  const route = () => { go("settings"); show(location.hash.slice(1) || "general"); };
+  // Model and effort: one menu, its models those of the agent chosen above. Sample names.
+  const MODELS = { "Claude Code": ["Sonnet", "Opus", "Haiku"], "Codex": ["GPT-5 Codex", "GPT-5 Codex Mini"] };
+  const EFFORTS = ["Low", "Medium", "High"];
+  const agentSel = document.getElementById("task-agent"), pickBtn = document.getElementById("pick-btn"), pickMenu = document.getElementById("pick-menu");
+  let model = "Sonnet", effort = "Medium";
+  const tick = '<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+  const item = (kind, name, on) => `<div class="mi${on ? " on" : ""}" role="menuitemradio" aria-checked="${on}" data-${kind}="${name}">${on ? tick : '<span style="width:14px"></span>'}${name}</div>`;
+  const drawPick = () => {
+    document.getElementById("pick-label").textContent = `${model} · ${effort}`;
+    pickMenu.innerHTML = '<div class="mh">Model</div>' + MODELS[agentSel.value].map((m) => item("model", m, m === model)).join("")
+      + '<hr><div class="mh">Effort</div>' + EFFORTS.map((x) => item("effort", x, x === effort)).join("");
+  };
+  const openPick = (open) => { pickMenu.hidden = !open; pickBtn.classList.toggle("on", open); pickBtn.setAttribute("aria-expanded", open); };
+  pickBtn.addEventListener("click", (e) => { e.stopPropagation(); openPick(pickMenu.hidden); });
+  pickMenu.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const mi = e.target.closest(".mi"); if (!mi) return;
+    if (mi.dataset.model) model = mi.dataset.model; else { effort = mi.dataset.effort; openPick(false); }
+    drawPick();
+  });
+  agentSel.addEventListener("change", () => { model = MODELS[agentSel.value][0]; drawPick(); });
+  addEventListener("click", () => openPick(false));
+  drawPick();
+
+  addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (!pickMenu.hidden) openPick(false); else go("Home");
+  });
+  const route = () => {
+    const [s, id] = (location.hash.slice(1) || "general").split("/");
+    go("settings"); show(s); showApp(s === "microapps" ? id : undefined);
+  };
   addEventListener("hashchange", route);
   route();
 </script>

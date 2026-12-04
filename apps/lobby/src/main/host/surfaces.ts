@@ -11,11 +11,62 @@ import { FULL_PAGE_HEADER, fullPageMark, SCHEME } from "./scheme";
 
 export interface SurfaceHost extends Surfaces {
   microappOf(frame: WebFrameMain | null): string | undefined;   // a full page's main frame, by its recorded token
-  current(): { id: string; name: string } | null;               // the one open inside
+  current(): OpenInside;                                        // the pages open inside, in tab order, and which is in front
+  showHome(): void;                                             // puts Home in front, keeping every page open
+  moveTab(id: string, to: number): void;                        // a tab (or a split pair, by either id) dragged to another place
+  splitHover(id: string, x: number | null, y: number): Electron.Rectangle | null;   // a tab dragged over the page: shown as it would leave it
+  splitDrop(id: string): void;                                  // let go there: it and the page in front share the window
+  separate(id: string): void;                                   // a split pair back to two tabs
+  swapSides(id: string): void;                                  // a split pair's two halves change sides
+  setSplitRatio(ratio: number): void;                           // the divider of the pair in front, dragged
+  openBehind(id: string): Promise<void>;                        // opens a page inside with its tab, leaving the front as it is
   onChange(cb: () => void): () => void;
-  popUpMenu(): void;                                            // the macOS menu of the one open inside
+  popUpMenu(id: string): void;                                  // the macOS menu of a page open inside
   processes(): Map<number, string>;                             // operating-system process id to microapp id, for Task 30
 }
+
+// What the board's tabs show: every page open inside, in tab order, and the one in front of the board, or null while
+// Home is in front. Two pages that share the window are a pair: next to each other, marked left and right, with the
+// left one's share of the width; in front together whenever either is.
+export interface OpenInside {
+  tabs: { id: string; name: string; split?: "left" | "right"; ratio?: number }[];
+  front: string | null;
+}
+
+// A split: two pages side by side, the left one's tab just before the right one's. The divider is a gap between them
+// where the board shows through, and the board's handle for it sits in that gap.
+interface Pair { left: string; right: string; ratio: number }
+const DIVIDER = 1;          // the gap between the two halves, in px: the board draws the divider line in it
+const MIN_HALF = 320;       // the narrowest either half may be
+const ZONE_INSET = 8;       // the drop highlight's inset from the half it shows
+// The divider's grab strip: 8 px wide, its line 3 px from its left edge, over the 1 px gap between the halves.
+const GRIP = 8;
+const GRIP_LINE = 3;
+const GRIP_PAGE = `<!doctype html><meta charset="utf-8"><style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; cursor: col-resize; user-select: none; }
+.l { position: absolute; top: 0; bottom: 0; left: ${GRIP_LINE}px; width: 1px; background: rgba(255, 255, 255, .2); opacity: 0; transition: opacity .2s; }
+html:hover .l, html:active .l { opacity: 1; }
+</style><div class="l"></div>`;
+
+// The tint's page: a clear page holding one box, placed by the main process. Its blue is --lobby-color-info.
+const TINT_PAGE = `<!doctype html><meta charset="utf-8"><style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+.z { position: absolute; box-sizing: border-box; border: 1px solid rgba(116, 147, 255, .7); border-radius: 12px;
+  background: rgba(116, 147, 255, .2); opacity: 0; transform: scale(.97);
+  transition: left 280ms cubic-bezier(.16, 1, .3, 1), top 280ms cubic-bezier(.16, 1, .3, 1), width 280ms cubic-bezier(.16, 1, .3, 1),
+    height 280ms cubic-bezier(.16, 1, .3, 1), transform 280ms cubic-bezier(.16, 1, .3, 1), opacity 180ms; }
+.z.on { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .z { transition: none; } }
+</style><div class="z"></div><script>
+const z = document.querySelector(".z");
+window.place = (x, y, w, h, arriving) => {
+  if (arriving) { z.classList.remove("on"); z.style.transition = "none"; }
+  Object.assign(z.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
+  if (arriving) { void z.offsetWidth; z.style.transition = ""; }
+  z.classList.add("on");
+};
+window.clear = () => z.classList.remove("on");
+</script>`;
 
 // An open page. Its main frame is recorded at its first document only.
 interface Page {
@@ -33,20 +84,216 @@ export function createSurfaces(deps: {
   registry: MicroappRegistry;
   headerHeight: number;
   run: (name: CommandName, input?: unknown) => Promise<Result<unknown>>;
+  animate?: boolean;                                       // pages glide when a drag rearranges them; off in unit tests
 }): SurfaceHost {
   const { window, registry, headerHeight, run } = deps;
   const pages = new Map<string, Page>();
-  let inside: string | undefined;
+  const inside: string[] = [];                             // pages open inside, in tab order
+  const pairs: Pair[] = [];                                // split pairs among them
+  let front: string | undefined;                           // the one in front of the board; none while Home is
   const outsideOrder: string[] = [];                       // pages outside, the most recently moved or opened last
   const listeners = new Set<() => void>();
 
-  const fitInside = () => {
-    const page = inside === undefined ? undefined : pages.get(inside);
-    if (!page || window.isDestroyed()) return;
+  const pairOf = (id: string | undefined) => (id === undefined ? undefined : pairs.find((p) => p.left === id || p.right === id));
+  // The tabs as the strip holds them: a single page, or a pair as one entry, left then right.
+  const entries = (): string[][] => {
+    const out: string[][] = [];
+    for (let k = 0; k < inside.length; k++) {
+      const pair = pairOf(inside[k]);
+      if (pair && pair.left === inside[k] && inside[k + 1] === pair.right) {
+        out.push([pair.left, pair.right]);
+        k++;
+      } else out.push([inside[k]!]);
+    }
+    return out;
+  };
+  const unpair = (pair: Pair) => {
+    const at = pairs.indexOf(pair);
+    if (at >= 0) pairs.splice(at, 1);
+  };
+  const clampRatio = (ratio: number) => {
+    const [width = 0] = window.isDestroyed() ? [] : window.getContentSize();
+    if (width < MIN_HALF * 2 + DIVIDER) return 0.5;
+    const lo = (MIN_HALF + DIVIDER / 2) / width;
+    return Math.min(1 - lo, Math.max(lo, ratio));
+  };
+  // Where the two halves of a pair sit, in the window's content.
+  const halves = (pair: Pair) => {
     const [width = 0, height = 0] = window.getContentSize();
-    page.view.setBounds({ x: 0, y: headerHeight, width, height: Math.max(0, height - headerHeight) });
+    const h = Math.max(0, height - headerHeight);
+    const split = Math.round(width * clampRatio(pair.ratio));
+    return {
+      left: { x: 0, y: headerHeight, width: Math.max(0, split - Math.floor(DIVIDER / 2)), height: h },
+      right: { x: split - Math.floor(DIVIDER / 2) + DIVIDER, y: headerHeight, width: Math.max(0, width - split + Math.floor(DIVIDER / 2) - DIVIDER), height: h },
+    };
+  };
+
+  // A page put in its place. When a drag rearranges the pages, a page already showing glides there on one curve (expo
+  // out, 280 ms, the board's drop area moves on the same); the window's resizing and the divider set it at once.
+  const MOVE_MS = 280;
+  const gliding = new Map<WebContentsView, ReturnType<typeof setTimeout>>();
+  const place = (view: WebContentsView, to: Electron.Rectangle, glide: boolean) => {
+    const was = gliding.get(view);
+    if (was !== undefined) {
+      clearTimeout(was);
+      gliding.delete(view);
+    }
+    if (!glide || deps.animate === false || !view.getVisible()) {
+      view.setBounds(to);
+      return;
+    }
+    const from = view.getBounds();
+    const start = Date.now();
+    const step = () => {
+      const k = Math.min(1, (Date.now() - start) / MOVE_MS);
+      const e = k === 1 ? 1 : 1 - Math.pow(2, -10 * k);
+      const at = (a: number, b: number) => Math.round(a + (b - a) * e);
+      view.setBounds({ x: at(from.x, to.x), y: at(from.y, to.y), width: at(from.width, to.width), height: at(from.height, to.height) });
+      if (k < 1) gliding.set(view, setTimeout(step, 16));
+      else gliding.delete(view);
+    };
+    step();
+  };
+
+  const fitInside = (glide = false) => {
+    if (window.isDestroyed()) return;
+    const [width = 0, height = 0] = window.getContentSize();
+    const full = { x: 0, y: headerHeight, width, height: Math.max(0, height - headerHeight) };
+    for (const id of inside) {
+      const pair = pairOf(id);
+      const view = pages.get(id)?.view;
+      if (!view) continue;
+      place(view, pair ? halves(pair)[pair.left === id ? "left" : "right"] : full, glide);
+    }
+    placeGrip();
+  };
+
+  // Only the page in front is visible, with its other half if it is one of a pair; the others stay open, hidden.
+  const showVisible = () => {
+    const pair = pairOf(front);
+    for (const id of inside) pages.get(id)?.view.setVisible(id === front || (pair !== undefined && (pair.left === id || pair.right === id)));
+    placeGrip();
+  };
+  const showFront = () => {
+    showVisible();
+    const page = front === undefined ? undefined : pages.get(front);
+    if (page) page.view.webContents.focus();
+    else if (!window.isDestroyed()) window.webContents.focus();
   };
   window.on("resize", fitInside);
+
+  // A tab dragged down over the pages: what letting go would do, shown by a tinted box over the part of the window it
+  // would take; the pages themselves stay put until it is let go, so nothing has to lay itself out while it moves.
+  // macOS draws pages above any plain view, so the box lives in a page of its own: a clear view over the pages, made
+  // when a tab starts being dragged and closed a few seconds after the drag ends. Its own CSS fades the box in where
+  // it lands (180 ms) and glides it between halves (280 ms, expo out), so moving it costs nothing of the pages.
+  type Preview = { kind: "split"; id: string; side: "left" | "right" } | { kind: "out"; id: string };
+  let preview: Preview | undefined;
+  let tint: { view: WebContentsView; ready: Promise<unknown>; shown: boolean; closing?: ReturnType<typeof setTimeout> } | undefined;
+  const ensureTint = () => {
+    if (tint !== undefined) {
+      clearTimeout(tint.closing);
+      return tint;
+    }
+    const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    view.setBackgroundColor("#00000000");
+    view.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    view.webContents.on("will-navigate", (event) => event.preventDefault());
+    const ready = view.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(TINT_PAGE)}`).catch(() => undefined);
+    tint = { view, ready, shown: false };
+    return tint;
+  };
+  const showZone = (rect: Electron.Rectangle) => {
+    if (window.isDestroyed()) return;
+    const t = ensureTint();
+    const arriving = !t.shown;
+    if (arriving) {
+      const [width = 0, height = 0] = window.getContentSize();
+      t.view.setBounds({ x: 0, y: headerHeight, width, height: Math.max(0, height - headerHeight) });
+      window.contentView.addChildView(t.view);
+      t.shown = true;
+    }
+    const call = `place(${rect.x}, ${rect.y - headerHeight}, ${rect.width}, ${rect.height}, ${arriving})`;
+    void t.ready.then(() => t.view.webContents.isDestroyed() ? undefined : t.view.webContents.executeJavaScript(call)).catch(() => undefined);
+  };
+  const hideZone = () => {
+    const t = tint;
+    if (t === undefined) return;
+    if (t.shown) {
+      t.shown = false;
+      if (!window.isDestroyed()) window.contentView.removeChildView(t.view);
+      void t.ready.then(() => t.view.webContents.isDestroyed() ? undefined : t.view.webContents.executeJavaScript("clear()")).catch(() => undefined);
+    }
+    clearTimeout(t.closing);
+    t.closing = setTimeout(() => {
+      if (tint !== t || t.shown) return;
+      tint = undefined;
+      if (!t.view.webContents.isDestroyed()) t.view.webContents.close();
+    }, 3000);
+  };
+  // The divider's grab area. The line is 1 px, the gap the board shows between the halves, and the pages cover the rest,
+  // so a clear strip 8 px wide sits over it, in a page of its own, while a split is in front: the resize cursor across
+  // it, a brighter line while pointed at, and its presses and drags read here, from the page's input events, so the
+  // halves follow the pointer with no call through the board. Double-click puts the line back in the middle.
+  let grip: { view: WebContentsView; dragging: boolean; offset: number } | undefined;
+  const placeGrip = () => {
+    const pair = pairOf(front);
+    if (pair === undefined || window.isDestroyed() || pages.get(pair.left)?.view === undefined) {
+      if (grip !== undefined) {
+        const g = grip;
+        grip = undefined;
+        if (!window.isDestroyed()) window.contentView.removeChildView(g.view);
+        if (!g.view.webContents.isDestroyed()) g.view.webContents.close();
+      }
+      return;
+    }
+    if (grip === undefined) {
+      const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+      view.setBackgroundColor("#00000000");
+      view.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+      view.webContents.on("will-navigate", (event) => event.preventDefault());
+      const g = { view, dragging: false, offset: 0 };
+      view.webContents.on("input-event", (_event, input) => {
+        const p = pairOf(front);
+        if (p === undefined || grip !== g) return;
+        const at = (input as { x?: number }).x;
+        if (input.type === "mouseDown") {
+          if ((input as { clickCount?: number }).clickCount === 2) {
+            p.ratio = 0.5;
+            fitInside();
+            changed();
+            return;
+          }
+          // Where in the strip it was pressed, kept as it moves, so the line does not jump to the pointer.
+          g.dragging = true;
+          g.offset = typeof at === "number" ? GRIP_LINE - at : 0;
+        } else if (input.type === "mouseUp") {
+          g.dragging = false;
+        } else if (input.type === "mouseMove" && g.dragging && typeof at === "number") {
+          const [width = 0] = window.getContentSize();
+          const next = clampRatio((view.getBounds().x + at + g.offset) / Math.max(1, width));
+          if (next === p.ratio) return;
+          p.ratio = next;
+          fitInside();
+          changed();
+        }
+      });
+      void view.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(GRIP_PAGE)}`).catch(() => undefined);
+      grip = g;
+    }
+    // Just above the pages, so a view Lobby shows over everything (settings, the drag's tint) stays above it.
+    const h = halves(pair);
+    grip.view.setBounds({ x: h.left.width - GRIP_LINE, y: headerHeight, width: GRIP, height: h.left.height });
+    const pageViews = window.contentView.children.filter((c) => [...pages.values()].some((pg) => pg.view === c));
+    const last = pageViews.at(-1);
+    const index = last === undefined ? 0 : window.contentView.children.indexOf(last) + 1;
+    if (window.contentView.children[index] !== grip.view) window.contentView.addChildView(grip.view, index);
+  };
+
+  const endPreview = () => {
+    preview = undefined;
+    hideZone();
+  };
 
   const fitOutside = (page: Page) => {
     const win = page.outside;
@@ -101,10 +348,25 @@ export function createSurfaces(deps: {
 
   // Takes the view out of whatever holds it. An outside window is closed without closing the page: its
   // `closed` handler acts only while the page still names that window.
+  // A page in front that leaves puts its neighbour in front, as a browser's tabs do: the one before it, or the one
+  // after it if it was first, or Home if it was the last.
+  // One half of a pair that leaves leaves the other as a tab of its own, in front if the pair was.
   const detach = (page: Page) => {
-    if (inside === page.id) {
-      inside = undefined;
+    const at = inside.indexOf(page.id);
+    if (at >= 0) {
+      const pair = pairOf(page.id);
+      inside.splice(at, 1);
       if (!window.isDestroyed()) window.contentView.removeChildView(page.view);
+      if (pair) {
+        unpair(pair);
+        const other = pair.left === page.id ? pair.right : pair.left;
+        if (front === page.id || front === other) front = other;
+        fitInside(true);
+        showFront();
+      } else if (front === page.id) {
+        front = inside[Math.max(0, at - 1)];
+        showFront();
+      }
     }
     const win = page.outside;
     if (win) {
@@ -127,14 +389,17 @@ export function createSurfaces(deps: {
     if (!contents.isDestroyed()) contents.close();
   };
 
-  const placeInside = (page: Page) => {
-    if (inside !== undefined && inside !== page.id) destroy(inside);
+  // A new page inside gets a tab after the others and comes to the front, unless it was opened behind; the pages
+  // already open stay open.
+  const placeInside = (page: Page, toFront = true) => {
     detach(page);
-    inside = page.id;
+    inside.push(page.id);
+    if (toFront) front = page.id;
     // Lowest of the window's views, just above the board: a view Lobby shows over everything, such as the
     // settings view, stays above it whichever opened first.
     window.contentView.addChildView(page.view, 0);
     fitInside();
+    showFront();
   };
 
   const placeOutside = (page: Page, name: string) => {
@@ -201,7 +466,7 @@ export function createSurfaces(deps: {
 
   const where = (id: string): "no" | Where => {
     if (!pages.has(id)) return "no";
-    return inside === id ? "inside" : "outside";
+    return inside.includes(id) ? "inside" : "outside";
   };
 
   setApplicationMenu();
@@ -214,7 +479,15 @@ export function createSurfaces(deps: {
       if (!m || m.page === undefined) throw new Error("That microapp has no page.");
       const page = pages.get(id);
       if (page) {
-        if (where(id) === to) return;
+        if (where(id) === to) {
+          // Opening a page that is already inside brings it to the front, as it was.
+          if (to === "inside" && front !== id) {
+            front = id;
+            showFront();
+            changed();
+          }
+          return;
+        }
         if (to === "inside") placeInside(page);
         else placeOutside(page, m.name);
       } else {
@@ -222,6 +495,16 @@ export function createSurfaces(deps: {
         if (to === "inside") placeInside(created);
         else placeOutside(created, m.name);
       }
+      changed();
+    },
+
+    // Cmd-click on Home's apps list: a tab after the others, the page loading hidden behind whatever is in front. A page
+    // already open, inside or out, is left where it is.
+    async openBehind(id) {
+      const m = registry.get(id);
+      if (!m || m.page === undefined) throw new Error("That microapp has no page.");
+      if (pages.has(id)) return;
+      placeInside(create(id, m.page), false);
       changed();
     },
 
@@ -252,9 +535,155 @@ export function createSurfaces(deps: {
     },
 
     current() {
-      if (inside === undefined) return null;
-      const m = registry.get(inside);
-      return m ? { id: m.id, name: m.name } : null;
+      const tabs: OpenInside["tabs"] = [];
+      for (const id of inside) {
+        const m = registry.get(id);
+        if (!m) continue;
+        const pair = pairOf(id);
+        tabs.push(pair ? { id: m.id, name: m.name, split: pair.left === id ? "left" : "right", ratio: clampRatio(pair.ratio) } : { id: m.id, name: m.name });
+      }
+      return { tabs, front: front ?? null };
+    },
+
+    // Home in front: every page inside stays open, hidden, with its tab; opening one again shows it.
+    showHome() {
+      if (front === undefined || window.isDestroyed()) return;
+      front = undefined;
+      showFront();
+      changed();
+    },
+
+    // The tab of a page open inside, dragged to another place among the tabs. Only the order changes.
+    // `to` counts the strip's entries, a pair as one, and a pair moves whole.
+    moveTab(id, to) {
+      const list = entries();
+      const from = list.findIndex((e) => e.includes(id));
+      if (from < 0 || !Number.isInteger(to)) return;
+      const place = Math.max(0, Math.min(list.length - 1, to));
+      if (place === from) return;
+      const [entry] = list.splice(from, 1);
+      list.splice(place, 0, entry!);
+      inside.splice(0, inside.length, ...list.flat());
+      changed();
+    },
+
+    // A tab dragged down over the page in front. A single tab: the half it would take beside that page is tinted (over
+    // a split, the half it would replace). A half of the split in front: the whole window is tinted, which the other
+    // half would fill. Nothing happens over Home, over the dragged tab's own page, or above the pages. The board is
+    // told nothing back: the tint is over the pages, where the board cannot draw.
+    splitHover(id, x, y) {
+      const own = pairOf(id);
+      const target = front;
+      if (x !== null && y < headerHeight && !window.isDestroyed()) {
+        // Still over the tabs: the tint's page is made now, so it is ready by the time the pointer reaches a page.
+        endPreview();
+        ensureTint();
+        return null;
+      }
+      if (x === null || window.isDestroyed() || !inside.includes(id)) {
+        endPreview();
+        return null;
+      }
+      const inset = (r: Electron.Rectangle) => ({ x: r.x + ZONE_INSET, y: r.y + ZONE_INSET, width: Math.max(0, r.width - ZONE_INSET * 2), height: Math.max(0, r.height - ZONE_INSET * 2) });
+      const [width = 0, height = 0] = window.getContentSize();
+      if (own) {
+        if (target !== own.left && target !== own.right) {
+          endPreview();
+          return null;
+        }
+        preview = { kind: "out", id };
+        const rect = inset({ x: 0, y: headerHeight, width, height: Math.max(0, height - headerHeight) });
+        showZone(rect);
+        return rect;
+      }
+      if (target === undefined || target === id) {
+        endPreview();
+        return null;
+      }
+      const pair = pairOf(target);
+      const h = halves(pair ?? { left: "", right: "", ratio: 0.5 });
+      const side: "left" | "right" = x < h.right.x ? "left" : "right";
+      preview = { kind: "split", id, side };
+      const rect = inset(h[side]);
+      showZone(rect);
+      return rect;
+    },
+
+    // Let go where the preview showed. A single tab takes the half beside the page in front (over a split, the half it
+    // was let go on, whose page becomes a tab of its own just after the pair). A half of a split leaves it: the other
+    // half stays in front, full width.
+    splitDrop(id) {
+      const p = preview;
+      endPreview();
+      const target = front;
+      if (p === undefined || p.id !== id || !inside.includes(id)) return;
+      if (p.kind === "out") {
+        const pair = pairOf(id);
+        if (pair) {
+          unpair(pair);
+          front = pair.left === id ? pair.right : pair.left;
+        }
+        fitInside(true);
+        showFront();
+        changed();
+        return;
+      }
+      if (target === undefined || target === id) return;
+      const side = p.side;
+      const own = pairOf(id);
+      if (own) unpair(own);
+      inside.splice(inside.indexOf(id), 1);
+      const pair = pairOf(target);
+      if (pair) {
+        // The pair stays together, left then right, where it was, and the page it replaced follows it.
+        const replaced = pair[side];
+        pair[side] = id;
+        const at = Math.min(...[pair.left === id ? pair.right : pair.left, replaced].map((x) => inside.indexOf(x)));
+        for (const x of [pair.left, pair.right, replaced]) {
+          const k = inside.indexOf(x);
+          if (k >= 0) inside.splice(k, 1);
+        }
+        inside.splice(at, 0, pair.left, pair.right, replaced);
+      } else {
+        pairs.push(side === "left" ? { left: id, right: target, ratio: 0.5 } : { left: target, right: id, ratio: 0.5 });
+        const at = inside.indexOf(target);
+        inside.splice(side === "left" ? at : at + 1, 0, id);
+      }
+      front = id;
+      fitInside();
+      showFront();
+      changed();
+    },
+
+    separate(id) {
+      const pair = pairOf(id);
+      if (!pair) return;
+      unpair(pair);
+      if (front === pair.left || front === pair.right) front = id;
+      fitInside(true);
+      showFront();
+      changed();
+    },
+
+    swapSides(id) {
+      const pair = pairOf(id);
+      if (!pair) return;
+      const at = inside.indexOf(pair.left);
+      [pair.left, pair.right] = [pair.right, pair.left];
+      pair.ratio = 1 - pair.ratio;
+      inside.splice(at, 2, pair.left, pair.right);
+      fitInside(true);
+      changed();
+    },
+
+    setSplitRatio(ratio) {
+      const pair = pairOf(front);
+      if (!pair || !Number.isFinite(ratio)) return;
+      const next = clampRatio(ratio);
+      if (next === pair.ratio) return;
+      pair.ratio = next;
+      fitInside();
+      changed();
     },
 
     onChange(cb) {
@@ -263,10 +692,14 @@ export function createSurfaces(deps: {
       return () => { listeners.delete(own); };
     },
 
-    popUpMenu() {
-      const id = inside;
-      if (id === undefined || window.isDestroyed()) return;
+    popUpMenu(id) {
+      if (!inside.includes(id) || window.isDestroyed()) return;
+      // A half of a split also offers to change sides with the other half, or to go back to a tab of its own.
+      const split: MenuItemConstructorOptions[] = pairOf(id)
+        ? [{ label: "Swap sides", click: () => this.swapSides(id) }, { label: "Separate", click: () => this.separate(id) }, { type: "separator" }]
+        : [];
       Menu.buildFromTemplate([
+        ...split,
         { label: "Open in its own window", click: () => void run("open_microapp", { id, where: "outside" }) },
         { label: "Close", click: () => void run("close_microapp", { id }) },
       ]).popup({ window });

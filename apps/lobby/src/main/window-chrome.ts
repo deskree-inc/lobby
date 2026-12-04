@@ -10,12 +10,13 @@ interface WindowStyle { useToolbarWindow(handle: Buffer): Lights | undefined }  
 
 // Electron's hidden title bar, with the lights where the fallback puts them.
 export const FALLBACK_LIGHTS = { x: 18, y: 19 } as const;
-const FALLBACK: BarChrome = { barHeight: 52, inset: 80 };
+const FALLBACK: BarChrome = { barHeight: 52, inset: 86 };
 
-// The IDE's rule: the bar is twice the lights' middle, and its content starts 10 px past them.
+// The bar is twice the lights' middle (the IDE's rule), and its content starts 16 px past them: ADR 0029; 0028 said 10, the
+// product owner asked for more room before the Home tab on 2026-12-03.
 export function barFrom(lights: Lights | null): BarChrome {
   if (!lights) return FALLBACK;
-  return { barHeight: Math.round(lights.lightsCenterY * 2), inset: Math.round(lights.lightsRight + 10) };
+  return { barHeight: Math.round(lights.lightsCenterY * 2), inset: Math.round(lights.lightsRight + 16) };
 }
 
 export function loadWindowStyle(appDir: string, platform: string): WindowStyle | null {

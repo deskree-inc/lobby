@@ -69,8 +69,10 @@
 
 /* Tabs live in the title bar, as in the IDE: rounded, lit when in front, close on hover. */
 .c-tabs{display:flex;align-items:center;gap:2px;min-width:0}
-.c-tab{display:flex;align-items:center;gap:var(--lobby-space-8);flex:0 1 var(--lobby-tabs-max-width);min-width:var(--lobby-tabs-min-width);height:var(--lobby-tabs-height);padding:0 var(--lobby-space-4) 0 var(--lobby-tabs-padding-x);border-radius:var(--lobby-tabs-radius);font-size:var(--lobby-tabs-font-size);line-height:var(--lobby-tabs-font-size-leading);letter-spacing:var(--lobby-tabs-font-size-tracking);color:var(--lobby-color-text-faint);cursor:pointer;white-space:nowrap;transition:color .28s,background-color .28s}
-.c-tab>span{flex:1;min-width:0;overflow:hidden;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
+.c-tab{display:flex;align-items:center;gap:var(--lobby-tabs-gap);flex:none;min-width:var(--lobby-tabs-min-width);max-width:var(--lobby-tabs-max-width);height:var(--lobby-tabs-height);padding:0 var(--lobby-space-4) 0 var(--lobby-tabs-padding-x);border-radius:var(--lobby-tabs-radius);font-size:var(--lobby-tabs-font-size);line-height:var(--lobby-tabs-font-size-leading);letter-spacing:var(--lobby-tabs-font-size-tracking);color:var(--lobby-color-text-faint);cursor:pointer;white-space:nowrap;transition:color .28s,background-color .28s}
+.c-tab>.t{flex:0 1 auto;min-width:0;overflow:hidden}
+.c-tab>.t.is-clipped{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
+.c-tab>.x{margin-left:auto}
 .c-tab:hover,.c-tab.is-hover{color:var(--lobby-color-text-muted);background:var(--lobby-color-hover)}
 .c-tab.on{color:var(--lobby-color-text);background:var(--lobby-tabs-on-bg)}
 .c-tab .x{flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:5px;color:var(--lobby-color-text-faint);opacity:0}
@@ -189,7 +191,7 @@
 .app-ic{--tc:var(--lobby-color-link);display:grid;place-items:center;flex:none;width:var(--lobby-microapp-tile-icon-size);height:var(--lobby-microapp-tile-icon-size);border-radius:var(--lobby-microapp-tile-icon-radius);color:var(--tc);background:color-mix(in srgb,var(--tc) 16%,transparent)}
 .app-ic .ic{width:var(--lobby-microapp-tile-glyph-size);height:var(--lobby-microapp-tile-glyph-size)}
 
-.x-setlist{border:var(--lobby-border-1) solid var(--lobby-color-border);border-radius:var(--lobby-radius-6);background:var(--lobby-color-surface)}
+.x-setlist{border:var(--lobby-border-1) solid var(--lobby-color-border);border-radius:var(--lobby-settings-row-list-radius);background:var(--lobby-color-surface)}
 .x-set{display:flex;align-items:center;gap:var(--lobby-settings-row-gap);padding:var(--lobby-settings-row-padding-y) var(--lobby-space-12);border-top:var(--lobby-border-1) solid var(--lobby-color-border)}
 .x-set .l{display:flex;align-items:center;gap:var(--lobby-space-6);font-size:var(--lobby-settings-row-label-size);line-height:var(--lobby-settings-row-label-size-leading);letter-spacing:var(--lobby-settings-row-label-size-tracking)}
 .x-set .d{margin-top:2px;font-size:var(--lobby-settings-row-desc-size);line-height:var(--lobby-settings-row-desc-size-leading);letter-spacing:var(--lobby-settings-row-desc-size-tracking);color:var(--lobby-color-text-muted)}
@@ -632,7 +634,7 @@ const av = (l, c, presence = '') => `<span class="c-avatar" data-c="avatar" styl
 const A1 = '#5b7cfa', A2 = '#d0674f', A3 = '#2f9e8f';
 const sh = (t, a = '', cls = '') => `<div class="c-sh ${cls}" data-c="section-header"><span>${t}</span>${a ? `<a>${a}</a>` : ''}</div>`;
 const lrow = (inner, cls = '') => `<div class="c-row ${cls}" data-c="list-row">${inner}</div>`;
-const tab = (ic, name, cls = '') => `<span class="c-tab ${cls}">${icon(ic)}<span>${name}</span><span class="x">${icon('x')}</span></span>`;
+const tab = (ic, name, cls = '', clipped = false) => `<span class="c-tab ${cls}">${icon(ic)}<span class="t${clipped ? ' is-clipped' : ''}">${name}</span><span class="x">${icon('x')}</span></span>`;
 const spin = () => `<svg class="c-spin" data-c="spinner" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="8" cy="8" r="6" opacity=".25"/><path d="M14 8a6 6 0 00-6-6"/></svg>`;
 const SESSIONS = [['lobby', 'Claude Code', 'waiting', 'Waiting', '1m'], ['proof-game', 'Cursor', 'running', 'Running', 'now'], ['relay', 'Codex', 'finished', 'Finished', '6m'], ['docs', 'Claude Code', 'idle', 'Idle', '22m'], ['sketch', 'Claude Code', 'stale', 'Stale', '2h']];
 const it = (ic, t, d, cls = '') => `<div class="c-item ${cls}" data-c="item">${icon(ic)}<div class="body"><span class="t">${t}</span>${d ? `<span class="d">${d}</span>` : ''}</div></div>`;
@@ -640,7 +642,7 @@ const tok = t => `<span class="tok">${t}</span>`;
 const PIC = ['linear-gradient(135deg,#2b3a55,#0b0b0b)', 'linear-gradient(135deg,#3d2f22,#0b0b0b)'];
 const composer = ({ ph = '', text = '', stacked = false, pics = false, stop = false }) => `<form class="x-composer${stacked ? ' stacked' : ''}${pics ? ' has-pics' : ''}" data-c="chat-input" onsubmit="return false"><div class="grid">${pics ? `<div class="pics">${PIC.map(p => `<span class="pic" style="--p:${p}"></span>`).join('')}</div>` : ''}<button type="button" class="cb" title="Add files or photos" aria-label="Add files or photos">${icon('plus')}</button><div class="ed" contenteditable="true" data-ph="${ph}">${text}</div>${stop ? `<button type="button" class="cb send stop" title="Stop" aria-label="Stop">${icon('stop')}</button>` : `<button type="submit" class="cb send${text ? ' ready' : ''}" title="Send" aria-label="Send">${icon('arrowUp')}</button>`}</div></form>`;
 const acts = (time, mine = false) => `<div class="x-acts${mine ? ' mine' : ''}"><time>${time}</time><button title="Copy" aria-label="Copy">${icon('copy')}</button></div>`;
-const tabBar = () => `<div class="c-tabs" data-c="tabs" style="flex:1"><span class="c-tab home on">${icon('grid')}</span>${tab('mic', 'Meeting')}${tab('game', 'Proof game')}${tab('pen', 'Sketch')}</div>`;
+const tabBar = () => `<div class="c-tabs" data-c="tabs" style="flex:1"><span class="c-tab home on">${icon('grid')}</span>${tab('mic', 'Meeting')}${tab('game', 'Proof game')}${tab('pen', 'Sketch')}${tab('grid', 'A microapp with a long name', '', true)}</div>`;
 
 const COMPONENTS = [
   { id: 'button', label: 'Button', desc: 'Actions. Primary for the one main action on a surface.',
@@ -666,7 +668,7 @@ const COMPONENTS = [
     props: [['height', 'Height', 'size', '30'], ['paddingX', 'Padding x', 'space', '8'], ['radius', 'Radius', 'radius', '8'], ['fontSize', 'Font size', 'fontSize', '12'], ['onBg', 'Selected bg', 'color', 'tab']],
     demo: () => sec('Examples', cell('filter', '<div class="c-seg" data-c="segmented"><span class="on">All</span><span>Waiting</span><span>Running</span><span>Done</span></div>') + cell('theme', '<div class="c-seg" data-c="segmented"><span>Dark</span><span class="on">Light</span></div>')) },
   { id: 'tabs', label: 'Tabs', desc: 'Open microapps, in the title bar as in the IDE. The first is home and can\'t be closed.',
-    props: [['height', 'Height', 'size', '30'], ['minWidth', 'Min width', 'px', 96], ['maxWidth', 'Max width', 'px', 200], ['paddingX', 'Padding x', 'space', '12'], ['radius', 'Radius', 'radius', '8'], ['fontSize', 'Font size', 'fontSize', '12'], ['iconSize', 'Icon size', 'size', '14'], ['closeSize', 'Close icon size', 'size', '12'], ['onBg', 'In front bg', 'color', 'selected']],
+    props: [['height', 'Height', 'size', '30'], ['minWidth', 'Min width', 'px', 96], ['maxWidth', 'Max width', 'px', 200], ['paddingX', 'Padding x', 'space', '12'], ['radius', 'Radius', 'radius', '8'], ['fontSize', 'Font size', 'fontSize', '12'], ['iconSize', 'Icon size', 'size', '14'], ['closeSize', 'Close icon size', 'size', '12'], ['onBg', 'In front bg', 'color', 'selected'], ['gap', 'Label to close', 'space', '8']],
     demo: () => sec('Tab bar', tabBar(), 'block') + sec('States', cell('in front', `<div class="c-tabs" data-c="tabs" style="width:200px">${tab('mic', 'Meeting', 'on')}</div>`) + cell('hover', `<div class="c-tabs" data-c="tabs" style="width:200px">${tab('pen', 'Sketch', 'is-hover')}</div>`) + cell('rest', `<div class="c-tabs" data-c="tabs" style="width:200px">${tab('game', 'Proof game')}</div>`)) },
   { id: 'pill', label: 'Status pill', desc: 'The five session states. The dot alone works in tight rows.',
     props: [['height', 'Height', 'size', '20'], ['paddingX', 'Padding x', 'space', '8'], ['radius', 'Radius', 'radius', 'full'], ['fontSize', 'Font size', 'fontSize', '11'], ['fontWeight', 'Weight', 'fontWeight', '475'], ['dotSize', 'Dot size', 'px', 6]],
@@ -814,7 +816,7 @@ const COMPOSED = [
       return sec('Tiles', `<div class="x-tiles" style="width:100%">${t('mic', '#e8a23a', 'Meeting', 'Live notes and actions')}${t('game', '#34b3a5', 'Proof game', 'Shared map game', tag(icon('link') + '3', 'accent'))}${t('pen', '#9d8cf2', 'Sketch', 'Draw with your agent')}<div class="x-tile add" data-c="microapp-tile">${icon('plus')}New microapp</div></div>`, 'block');
     } },
   { id: 'settings-row', label: 'Settings row', desc: 'One setting: what it is, what it means, and its switch.',
-    props: [['paddingY', 'Padding y', 'space', '12'], ['gap', 'Gap', 'space', '12'], ['labelSize', 'Label size', 'fontSize', '13'], ['descSize', 'Detail size', 'fontSize', '12']],
+    props: [['paddingY', 'Padding y', 'space', '12'], ['gap', 'Gap', 'space', '12'], ['labelSize', 'Label size', 'fontSize', '13'], ['descSize', 'Detail size', 'fontSize', '12'], ['listRadius', 'List radius', 'radius', '12']],
     demo: () => {
       const r = (l, d, on, extra = '', dis = '') => `<div class="x-set" data-c="settings-row"><div class="grow"><div class="l">${l}${extra}</div><div class="d">${d}</div></div>${sw(on, dis)}</div>`;
       return sec('Microapp permissions', `<div class="x-setlist" style="width:100%;max-width:620px">${sh('Sketch · Permissions')}`

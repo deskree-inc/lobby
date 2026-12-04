@@ -1,7 +1,9 @@
-// The settings page: a sidebar on the left (Agents, Microapps) and the chosen section on the
-// right. Every word that came from outside Lobby (a status reason, the plan, a microapp's name, a path) is put on
-// the page as text, never as markup. Nothing here decides anything: each change is a call the main process checks.
+// The settings page: a sidebar on the left (General, Agents, Microapps, Shared sessions, Privacy, Updates) and the
+// chosen section on the right. Every word that came from outside Lobby (a status reason, the plan, a microapp's name,
+// a path) is put on the page as text, never as markup. Nothing here decides anything: each change is a call the main
+// process checks. The parts with no backend yet show the sample values in samples.ts and change only this page.
 import type { HarnessStatus } from "../../shared/types";
+import { SAMPLES, type SampleHarness, type StartAs, type Theme } from "./samples";
 
 type Weight = "normal" | "strong" | "strongest";
 interface Permission { key: string; text: string; weight: Weight; on: boolean }
@@ -30,6 +32,13 @@ interface SettingsApi {
   onMicroappsChange(cb: () => void): () => void;
   chrome(): Promise<{ barHeight: number; inset: number; fullScreen: boolean }>;
   onFullScreen(cb: (full: boolean) => void): () => void;
+  ready(): void;
+  tabs(): Promise<{ id: string; name: string; split?: "left" | "right" }[]>;
+  onTabs(cb: () => void): () => void;
+  openTab(id: string): void;
+  closeTab(id: string): void;
+  separate(id: string): void;
+  onShown(cb: () => void): () => void;
   close(): void;
 }
 
@@ -39,17 +48,26 @@ const side = document.querySelector<HTMLElement>(".s-side")!;
 const content = document.querySelector<HTMLElement>(".s-content")!;
 
 const HARNESS_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor" };
+const HARNESS_LOGOS: Record<string, string> = { "claude-code": "CC", codex: "CX", cursor: "CU" };
+const HARNESS_MAKERS: Record<string, string> = { codex: "OpenAI" };
+// What a harness can't tell Lobby, said while it isn't connected.
+const HARNESS_NOTES: Record<string, string> = { cursor: "Shows running and finished only. Cursor doesn't say when it waits for you." };
 const SOURCES: Record<Microapp["source"], string> = {
   shipped: "Comes with Lobby", folder: "Added from a folder", git: "Added from git", draft: "Made with your agent",
 };
 const AGENT_KEYS = new Set(["agent-read", "agent-act"]);
+// Claude Code's models as the menu names them, and the id each is saved as.
+const CLAUDE_MODELS: Record<string, string> = { Sonnet: "sonnet", Opus: "opus", Haiku: "haiku" };
+const TASK_HARNESS = "Claude Code"; // the one agent tasks really run on; the others in the menu are samples
 // Permissions whose words are short enough to be the row's only line.
 const ONE_LINE = (key: string) => key === "camera" || key === "microphone" || key.startsWith("domain:") || key.startsWith("uses:");
 // A confirm button ignores a click this soon after it appears: a click meant for something else lands on nothing.
 const SETTLE_MS = 400;
 
-type Section = { kind: "agents" } | { kind: "microapps" } | { kind: "microapp"; id: string };
-let section: Section = { kind: "agents" };
+type Page = "general" | "agents" | "microapps" | "shared" | "privacy" | "updates";
+type Section = { kind: Page } | { kind: "microapp"; id: string };
+// Settings opens on General, or on Microapps when Home's add menu asked for it (lobby-app://settings/#microapps).
+let section: Section = { kind: location.hash === "#microapps" ? "microapps" : "general" };
 let harnesses: HarnessStatus[] = [];
 let model = "";
 let microapps: Microapp[] = [];
@@ -59,6 +77,12 @@ let confirming: { id: string; plan: string; shownAt: number } | undefined;
 let removing: string | undefined;
 // A refusal or failure to show beside the row it belongs to, until the next change.
 let problem: { at: string; text: string } | undefined;
+// Whether the Model and effort menu is open.
+let picking = false;
+// The sample values, as this page has changed them. A copy, so samples.ts stays as written.
+const mock = structuredClone(SAMPLES);
+// The model chosen for each sample agent; Claude Code's is the saved one, in `model`.
+const sampleModels: Record<string, string> = {};
 
 // ---- building blocks ----
 
@@ -69,11 +93,40 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return node;
 }
 
+type Shape = [string, Record<string, string>];
+const SVG = "http://www.w3.org/2000/svg";
+
+function icon(shapes: Shape[], cls = "ic"): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  const attrs: Record<string, string> = {
+    class: cls, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": "1.5",
+    "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true",
+  };
+  for (const [k, v] of Object.entries(attrs)) svg.setAttribute(k, v);
+  for (const [tag, at] of shapes) {
+    const shape = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(at)) shape.setAttribute(k, v);
+    svg.append(shape);
+  }
+  return svg;
+}
+
+const CHEVRON_RIGHT: Shape[] = [["path", { d: "M6 3.5L10.5 8 6 12.5" }]];
+const CHEVRON_DOWN: Shape[] = [["path", { d: "M4 6l4 4 4-4" }]];
+const TICK: Shape[] = [["path", { d: "M3.5 8.5l3 3 6-7" }]];
+
 function button(text: string, cls: string, key: string, onClick: (event: MouseEvent) => void): HTMLButtonElement {
   const b = el("button", `c-btn ${cls}`.trim(), text);
   b.type = "button";
   b.dataset.key = key;
   b.addEventListener("click", onClick);
+  return b;
+}
+
+// A button with no backend yet: it is there to be seen, and does nothing.
+function inert(text: string, cls: string, key: string, disabled = false): HTMLButtonElement {
+  const b = button(text, cls, key, () => undefined);
+  b.disabled = disabled;
   return b;
 }
 
@@ -87,6 +140,58 @@ function toggle(label: string, on: boolean, key: string, onChange: (on: boolean)
   b.disabled = disabled;
   b.addEventListener("click", () => onChange(!on));
   return b;
+}
+
+// A switch over a sample value: it changes the value on this page and draws again.
+function sampleToggle(label: string, on: boolean, key: string, set: (on: boolean) => void): HTMLButtonElement {
+  return toggle(label, on, key, (next) => {
+    set(next);
+    render();
+  });
+}
+
+// Choosing with Enter or Space, as a button does, for an element that is not one.
+function activates(node: HTMLElement, go: () => void): void {
+  node.addEventListener("click", go);
+  node.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      go();
+    }
+  });
+}
+
+function segmented<T extends string>(label: string, options: readonly T[], value: T, key: string, choose: (v: T) => void): HTMLElement {
+  const seg = el("div", "c-seg");
+  seg.setAttribute("role", "radiogroup");
+  seg.setAttribute("aria-label", label);
+  for (const option of options) {
+    const s = el("span", option === value ? "on" : undefined, option);
+    s.setAttribute("role", "radio");
+    s.setAttribute("aria-checked", String(option === value));
+    s.tabIndex = 0;
+    s.dataset.key = `${key}:${option}`;
+    activates(s, () => {
+      choose(option);
+      render();
+    });
+    seg.append(s);
+  }
+  return seg;
+}
+
+function sampleInput(label: string, value: string, cls: string, key: string, set: (v: string) => void): HTMLInputElement {
+  const input = el("input", `c-input s-input ${cls}`.trim());
+  input.type = "text";
+  input.value = value;
+  input.spellcheck = false;
+  input.setAttribute("aria-label", label);
+  input.dataset.key = key;
+  input.addEventListener("input", () => set(input.value));
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") input.blur();
+  });
+  return input;
 }
 
 function row(label: string | Node, detail?: string | Node, ...acts: Node[]): HTMLDivElement {
@@ -109,9 +214,29 @@ function row(label: string | Node, detail?: string | Node, ...acts: Node[]): HTM
   return r;
 }
 
+// A label made of several pieces: a name, then a status or a badge beside it.
+function words(...parts: (string | Node | undefined)[]): DocumentFragment {
+  const f = document.createDocumentFragment();
+  parts.filter((p) => p !== undefined).forEach((p, i) => {
+    if (i > 0) f.append(" ");
+    f.append(p!);
+  });
+  return f;
+}
+
+function status(word: string, cls: string): HTMLElement {
+  const s = el("span", `s-status ${cls}`.trim());
+  s.append(el("span", "c-dot"), word);
+  return s;
+}
+
+function logo(text: string): HTMLElement {
+  return el("span", "s-logo", text);
+}
+
 function group(title: string | undefined, ...rows: Node[]): HTMLElement {
   const g = el("section", "s-group");
-  if (title !== undefined) g.append(el("div", "c-sh", title));
+  if (title !== undefined) g.append(el("div", "c-sh normal", title));
   const list = el("div", "x-setlist");
   list.append(...rows);
   g.append(list);
@@ -154,23 +279,70 @@ function ago(at: number): string {
 
 // ---- the sidebar ----
 
-function sideRow(text: string, current: boolean, key: string, go: () => void): HTMLButtonElement {
-  const b = el("button", `c-row${current ? " on" : ""}`);
-  b.type = "button";
-  b.dataset.key = key;
-  if (current) b.setAttribute("aria-current", "page");
-  b.append(el("span", "grow", text));
-  b.addEventListener("click", go);
-  return b;
-}
+const PAGES: { kind: Page; name: string; icon: Shape[] }[] = [
+  { kind: "general", name: "General", icon: [
+    ["path", { d: "M2.5 4.5h11M2.5 11.5h11" }],
+    ["circle", { cx: "5.5", cy: "4.5", r: "1.6", class: "knob" }],
+    ["circle", { cx: "10.5", cy: "11.5", r: "1.6", class: "knob" }],
+  ] },
+  { kind: "agents", name: "Agents", icon: [
+    ["rect", { x: "1.75", y: "2.75", width: "12.5", height: "10.5", rx: "2" }],
+    ["path", { d: "M4.75 6.5l2 1.75-2 1.75M8.75 10h2.5" }],
+  ] },
+  { kind: "microapps", name: "Microapps", icon: [
+    ["rect", { x: "2.25", y: "2.25", width: "4.75", height: "4.75", rx: "1" }],
+    ["rect", { x: "9", y: "2.25", width: "4.75", height: "4.75", rx: "1" }],
+    ["rect", { x: "2.25", y: "9", width: "4.75", height: "4.75", rx: "1" }],
+    ["rect", { x: "9", y: "9", width: "4.75", height: "4.75", rx: "1" }],
+  ] },
+  { kind: "shared", name: "Shared sessions", icon: [
+    ["circle", { cx: "6", cy: "5.5", r: "2.25" }],
+    ["path", { d: "M2 13.25c.5-2.25 2-3.5 4-3.5s3.5 1.25 4 3.5" }],
+    ["circle", { cx: "11.25", cy: "6", r: "1.75" }],
+    ["path", { d: "M11 9.75c1.6 0 2.6 1.1 3 3" }],
+  ] },
+  { kind: "privacy", name: "Privacy", icon: [
+    ["rect", { x: "3", y: "7", width: "10", height: "7", rx: "1.5" }],
+    ["path", { d: "M5.25 7V5a2.75 2.75 0 015.5 0v2" }],
+  ] },
+  { kind: "updates", name: "Updates", icon: [["path", { d: "M8 2.25v7.5M5 6.75l3 3 3-3M2.75 13.25h10.5" }]] },
+];
 
 function renderSide(): void {
-  const items: Node[] = [
-    sideRow("Agents", section.kind === "agents", "side:agents", () => show({ kind: "agents" })),
-    sideRow("Microapps", section.kind !== "agents", "side:microapps", () => show({ kind: "microapps" })),
+  const here: Page = section.kind === "microapp" ? "microapps" : section.kind;
+  side.replaceChildren(...PAGES.map((p) => {
+    const current = p.kind === here;
+    const b = el("button", `c-row${current ? " on" : ""}`);
+    b.type = "button";
+    b.dataset.key = `side:${p.kind}`;
+    if (current) b.setAttribute("aria-current", "page");
+    b.append(icon(p.icon), el("span", "grow", p.name));
+    b.addEventListener("click", () => show({ kind: p.kind }));
+    return b;
+  }));
+}
+
+// ---- General ----
+
+function renderGeneral(): Node[] {
+  const g = mock.general;
+  const command = el("span");
+  command.append(el("span", "s-mono", "lobby"), " command");
+  return [
+    ...heading("General", "How Lobby starts, looks and gets your attention."),
+    group("Startup",
+      row("Open at login", undefined, sampleToggle("Open at login", g.openAtLogin, "open-at-login", (on) => (g.openAtLogin = on))),
+      row("Keep in the menu bar", "Shows who needs you while the window is closed.",
+        sampleToggle("Keep in the menu bar", g.menuBar, "menu-bar", (on) => (g.menuBar = on)))),
+    group("Notifications",
+      row("Play a sound", undefined, sampleToggle("Play a sound", g.sound, "sound", (on) => (g.sound = on))),
+      row("Badge on the Dock icon", "How many notifications are waiting for you.",
+        sampleToggle("Badge on the Dock icon", g.dockBadge, "dock-badge", (on) => (g.dockBadge = on)))),
+    group("Appearance",
+      row("Theme", undefined, segmented<Theme>("Theme", ["System", "Light", "Dark"], g.theme, "theme", (t) => (g.theme = t)))),
+    group("Terminal",
+      row(command, "Make and check microapps from your terminal.", inert("Install", "", "install-command"))),
   ];
-  if (opened !== undefined) items.push(el("div", "foot", `Opened on ${opened} of the last 14 days`));
-  side.replaceChildren(...items);
 }
 
 // ---- Agents ----
@@ -182,18 +354,14 @@ function statusOf(h: HarnessStatus): { word: string; cls: string; detail: string
   }
   if (h.hooks === "installed-silent") return { word: "Connected", cls: "wait", detail: "Waiting for its first session." };
   if (!h.installed) return { word: "Not installed", cls: "", detail: "Install it on this Mac, then connect it here." };
-  return { word: "Not connected", cls: "", detail: "" };
+  return { word: "Not connected", cls: "", detail: HARNESS_NOTES[h.id] ?? "" };
 }
 
 function harnessRows(h: HarnessStatus): Node[] {
   const name = HARNESS_NAMES[h.id] ?? h.id;
-  const status = statusOf(h);
-  const label = el("span", undefined, name);
-  const badge = el("span", `s-status ${status.cls}`.trim());
-  badge.append(el("span", "c-dot"), status.word);
-  const words = [h.version, status.detail].filter((w) => w !== undefined && w !== "");
-  const detail = words.length === 0 ? undefined : words.join(" · ");
-  const acts: Node[] = [badge];
+  const state = statusOf(h);
+  const maker = HARNESS_MAKERS[h.id] === undefined ? undefined : el("span", "s-faint", HARNESS_MAKERS[h.id]);
+  const acts: Node[] = [];
   const connected = h.hooks !== "not-installed";
   if (connected) {
     acts.push(button("Disconnect", "ghost", `disconnect:${h.id}`, () => {
@@ -210,8 +378,12 @@ function harnessRows(h: HarnessStatus): Node[] {
         confirming = { id: h.id, plan, shownAt: performance.now() };
       });
     }));
+  } else if (!h.installed) {
+    acts.push(inert("Connect…", "", `connect:${h.id}`, true));
   }
-  const r = row(label, detail, ...acts);
+  const r = row(words(name, maker, status(state.word, state.cls)), state.detail === "" ? undefined : state.detail, ...acts);
+  r.dataset.harness = h.id;
+  r.prepend(logo(HARNESS_LOGOS[h.id] ?? initials(name)));
   const reason = h.reason === undefined ? undefined : el("div", "d s-error", h.reason);
   const failed = problemFor(`harness:${h.id}`);
   for (const extra of [reason, failed]) if (extra) r.querySelector(".grow")!.append(extra);
@@ -243,42 +415,136 @@ function harnessRows(h: HarnessStatus): Node[] {
   return out;
 }
 
-function modelRow(): Node {
-  const input = el("input", "c-input s-input");
-  input.type = "text";
-  input.value = model;
-  input.spellcheck = false;
-  input.setAttribute("aria-label", "Task model");
-  input.dataset.key = "model";
-  const save = () => {
-    const next = input.value.trim();
-    if (next === model) return;
-    void attempt("model", async () => {
-      await api.setTaskModel(next);
-      model = await api.taskModel();
-    });
-  };
-  input.addEventListener("change", save);
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") input.blur();
-    if (event.key === "Escape") {
-      input.value = model;
-      input.blur();
-      event.stopPropagation();
-    }
+// A harness Lobby can't connect yet, as the mockup shows it. Its button does nothing.
+function sampleHarnessRow(s: SampleHarness): Node {
+  const maker = s.maker === undefined ? undefined : el("span", "s-faint", s.maker);
+  const action = inert(s.action, s.action === "Disconnect" ? "ghost" : "", `sample-harness:${s.id}`, s.disabled === true);
+  const r = row(words(s.name, maker, status(s.status, s.cls)), s.detail, action);
+  r.prepend(logo(s.logo));
+  return r;
+}
+
+// The model the menu shows for the chosen agent: Claude Code's saved one by its menu name, or a sample agent's.
+function modelName(): string {
+  const agent = mock.agents.taskAgent;
+  if (agent === TASK_HARNESS) return Object.keys(CLAUDE_MODELS).find((n) => CLAUDE_MODELS[n] === model) ?? model;
+  return sampleModels[agent] ?? mock.agents.models[agent]?.[0] ?? "";
+}
+
+function chooseModel(name: string): void {
+  const agent = mock.agents.taskAgent;
+  if (agent !== TASK_HARNESS) {
+    sampleModels[agent] = name;
+    render();
+    return;
+  }
+  const id = CLAUDE_MODELS[name]!;
+  if (id === model) return;
+  void attempt("model", async () => {
+    await api.setTaskModel(id);
+    model = await api.taskModel();
   });
-  const r = row("Task model", "The Claude model a microapp's tasks use, such as sonnet or opus.", input);
+}
+
+function closePick(): void {
+  picking = false;
+  render();
+  document.querySelector<HTMLElement>('[data-key="pick"]')?.focus();
+}
+
+function menuItem(kind: "model" | "effort", name: string, on: boolean, choose: () => void): HTMLButtonElement {
+  const mi = el("button", `mi${on ? " on" : ""}`);
+  mi.type = "button";
+  mi.setAttribute("role", "menuitemradio");
+  mi.setAttribute("aria-checked", String(on));
+  mi.dataset.key = `${kind}:${kind === "model" ? (CLAUDE_MODELS[name] ?? name) : name}`;
+  mi.append(on ? icon(TICK) : el("span", "s-tick-space"), el("span", undefined, name));
+  mi.addEventListener("click", choose);
+  return mi;
+}
+
+function pickRow(): Node {
+  const wrap = el("div", "s-pick");
+  const b = el("button", `c-selector outline${picking ? " on" : ""}`);
+  b.type = "button";
+  b.dataset.key = "pick";
+  b.setAttribute("aria-haspopup", "menu");
+  b.setAttribute("aria-expanded", String(picking));
+  b.setAttribute("aria-label", "Model and effort");
+  b.append(el("span", undefined, `${modelName()} · ${mock.agents.effort}`), icon(CHEVRON_DOWN, "ic chev"));
+  b.addEventListener("click", (event) => {
+    event.stopPropagation();
+    picking = !picking;
+    render();
+    if (picking) document.querySelector<HTMLElement>(".s-pick .mi.on")?.focus();
+  });
+  wrap.append(b);
+  if (picking) {
+    const menu = el("div", "c-menu");
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", "Model and effort");
+    const current = modelName();
+    menu.append(
+      el("div", "mh", "Model"),
+      ...(mock.agents.models[mock.agents.taskAgent] ?? []).map((name) => menuItem("model", name, name === current, () => chooseModel(name))),
+      el("hr"),
+      el("div", "mh", "Effort"),
+      ...mock.agents.efforts.map((e) => menuItem("effort", e, e === mock.agents.effort, () => {
+        mock.agents.effort = e;
+        closePick();
+      })),
+    );
+    menu.addEventListener("click", (event) => event.stopPropagation());
+    menu.addEventListener("keydown", (event) => {
+      const items = [...menu.querySelectorAll<HTMLElement>(".mi")];
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      const moves: Record<string, number> = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 };
+      const to = moves[event.key];
+      if (to === undefined) return;
+      event.preventDefault();
+      items[(to + items.length) % items.length]?.focus();
+    });
+    wrap.append(menu);
+  }
+  const r = row("Model and effort", "More effort thinks longer and costs more.", wrap);
   const failed = problemFor("model");
   if (failed) r.querySelector(".grow")!.append(failed);
   return r;
 }
 
+// A native select, with its chevron drawn here: the page's policy refuses the data: image components.css uses.
+function agentSelect(): HTMLElement {
+  const select = el("select", "c-select s-select");
+  select.setAttribute("aria-label", "Agent");
+  select.dataset.key = "task-agent";
+  for (const name of mock.agents.taskAgents) {
+    const o = el("option", undefined, name);
+    o.value = name;
+    select.append(o);
+  }
+  select.value = mock.agents.taskAgent;
+  select.addEventListener("change", () => {
+    mock.agents.taskAgent = select.value;
+    render();
+  });
+  const wrap = el("span", "s-select-wrap");
+  wrap.append(select, icon(CHEVRON_DOWN, "ic chev"));
+  return wrap;
+}
+
 function renderAgents(): Node[] {
-  const rows = harnesses.flatMap(harnessRows);
+  const a = mock.agents;
   return [
-    ...heading("Agents", "Connect an agent and Lobby shows you when one of its sessions needs you."),
-    group(undefined, ...rows),
-    group("Tasks", modelRow()),
+    ...heading("Agents", "Which agents Lobby hears from, which can operate Lobby, and which one runs the tasks you start here."),
+    group("Connected agents", ...harnesses.flatMap(harnessRows),
+      ...a.harnesses.filter((x) => !harnesses.some((h) => h.id === x.id)).map(sampleHarnessRow)),
+    group("Agents that can operate Lobby", ...a.operators.map((o) =>
+      row(o.name, o.detail, sampleToggle(o.name, o.on, `operate:${o.key}`, (on) => (o.on = on))))),
+    group("Tasks started in Lobby",
+      row("Agent", "Runs the tasks you and your microapps start.", agentSelect()),
+      pickRow(),
+      row("New tasks start as", "You can change it for each task.",
+        segmented<StartAs>("New tasks start as", ["Read-only", "Can change files"], a.startAs, "start-as", (v) => (a.startAs = v)))),
   ];
 }
 
@@ -309,42 +575,34 @@ function summary(m: Microapp): string {
   return `${on} of ${total} permissions on.`;
 }
 
-function chevron(): SVGSVGElement {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("class", "chev");
-  svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.5");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", "M6 3.5L10.5 8 6 12.5");
-  svg.append(path);
-  return svg;
+// Two letters for a microapp's tile: its first two words' first letters, or its first two letters.
+function initials(name: string): string {
+  const first = name.trim().split(/\s+/).map((w) => Array.from(w)[0] ?? "").join("");
+  const letters = Array.from(first);
+  if (letters.length < 2) letters.push(Array.from(name.trim())[1] ?? "");
+  return letters.slice(0, 2).join("").toUpperCase() || "?";
 }
 
 function renderMicroapps(): Node[] {
-  const head = heading("Microapps", "Choose what each microapp can do. A change applies right away.");
-  if (microapps.length === 0) return [...head, el("p", "s-empty", "No microapps are installed.")];
+  const out: Node[] = [
+    ...heading("Microapps", "The microapps installed on this Mac. Choose what each one can do. A change applies right away."),
+    group(undefined,
+      row("Add a microapp", "From a folder on this Mac or a public git address. You see what it asks for before anything runs.",
+        inert("Add…", "", "add-microapp")),
+      row("Make one with your agent", "Your agent gets a new folder, a template and the guide.", inert("Start…", "", "make-microapp"))),
+  ];
+  if (microapps.length === 0) return [...out, el("p", "s-empty", "No microapps are installed.")];
   const rows = microapps.map((m) => {
-    const r = row(m.name, summary(m), chevron());
+    const r = row(m.name, `${summary(m)} ${SOURCES[m.source]}.`, icon(CHEVRON_RIGHT, "chev"));
+    r.prepend(logo(initials(m.name)));
     r.classList.add("is-link");
     r.tabIndex = 0;
     r.setAttribute("role", "link");
     r.dataset.key = `open:${m.id}`;
-    const go = () => show({ kind: "microapp", id: m.id });
-    r.addEventListener("click", go);
-    r.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        go();
-      }
-    });
+    activates(r, () => show({ kind: "microapp", id: m.id }));
     return r;
   });
-  return [...head, group(undefined, ...rows)];
+  return [...out, group(`Installed · ${microapps.length}`, ...rows)];
 }
 
 function permissionRow(m: Microapp, p: Permission): Node {
@@ -452,6 +710,105 @@ function renderMicroapp(m: Microapp): Node[] {
   return out;
 }
 
+// ---- Shared sessions ----
+
+function choice(label: string, detail: string, on: boolean, key: string, choose: () => void): HTMLElement {
+  const c = el("div", "choice");
+  c.setAttribute("role", "radio");
+  c.setAttribute("aria-checked", String(on));
+  c.tabIndex = 0;
+  c.dataset.key = key;
+  const text = el("span");
+  text.append(el("span", "l", label), el("div", "d", detail));
+  c.append(el("span", `c-radio${on ? " on" : ""}`), text);
+  activates(c, () => {
+    choose();
+    render();
+  });
+  return c;
+}
+
+function subLine(label: string, ...acts: Node[]): HTMLElement {
+  const line = el("div", "line");
+  line.append(el("span", "s-sub-label", label), ...acts);
+  return line;
+}
+
+function people(letters: string[]): HTMLElement {
+  const p = el("span", "s-people");
+  p.append(...letters.map((x) => el("span", undefined, x)));
+  return p;
+}
+
+function renderShared(): Node[] {
+  const s = mock.shared;
+  const relay = el("div", "x-set top");
+  const choices = el("div", "grow choices s-choices");
+  choices.setAttribute("role", "radiogroup");
+  choices.setAttribute("aria-label", "Relay");
+  choices.append(
+    choice("Main relay", "Run by the Lobby project. Free, with limits per address.", s.relay === "main", "relay:main", () => (s.relay = "main")),
+    choice("My own relay", "One you or your team runs.", s.relay === "own", "relay:own", () => (s.relay = "own")),
+  );
+  if (s.relay === "own") {
+    const sub = el("div", "s-sub");
+    sub.append(
+      subLine("Address", sampleInput("Relay address", s.ownAddress, "is-wide s-mono", "relay-address", (v) => (s.ownAddress = v))),
+      subLine("Access key", el("span", "s-muted", "Set"), inert("Change…", "ghost", "relay-key")),
+    );
+    choices.append(sub);
+  }
+  relay.append(choices);
+  return [
+    ...heading("Shared sessions", "Use a microapp together with other people. Lobby contacts the relay only when you start or join a session."),
+    group(undefined,
+      row("Your name", "What others see. There are no accounts.", sampleInput("Your name", s.name, "is-name", "your-name", (v) => (s.name = v)))),
+    group("Relay", relay, row(status("Reachable", "on"), s.reachable.checked, inert("Check again", "ghost", "check-relay"))),
+    group("Connection",
+      row("Stay on the relay", "A direct connection is faster, but the others can see your network address.",
+        sampleToggle("Stay on the relay", s.stayOnRelay, "stay-on-relay", (on) => (s.stayOnRelay = on))),
+      row("Address discovery", "Helps two Macs connect directly. The default is Google's public service. Leave it empty to use none.",
+        sampleInput("Address discovery", s.discovery, "is-wide s-mono", "discovery", (v) => (s.discovery = v)))),
+    group("Invitations",
+      row("Join with an invitation", "Paste the link someone sent you.", inert("Paste invitation…", "", "paste-invitation")),
+      row("Open invitation links in Lobby", undefined,
+        sampleToggle("Open invitation links in Lobby", s.openLinks, "open-links", (on) => (s.openLinks = on)))),
+    group("Open now", ...s.open.map((o) =>
+      row(words(o.name, el("span", "s-badge", o.role)), o.detail, people(o.people), inert(o.action, "ghost", `shared:${o.name}`)))),
+  ];
+}
+
+// ---- Privacy ----
+
+function renderPrivacy(): Node[] {
+  const days = opened === undefined ? "Opened on … of the last 14 days" : `Opened on ${opened} of the last 14 days`;
+  const opens = row(days, "A count of the days you opened Lobby, to see if it earns its place.", inert("Clear", "ghost", "clear-opens"));
+  opens.dataset.key = "opened";
+  return [
+    ...heading("Privacy", "Everything Lobby keeps stays on this Mac. Lobby sends no usage data."),
+    group("What Lobby keeps",
+      row("Session list", "Each session's folder, state and the tool it asked for. Never your prompts.", inert("Clear", "ghost", "clear-sessions")),
+      opens,
+      row("Agent settings backups", "Each agent's settings file as it was before Lobby connected.", inert("Show in Finder", "ghost", "show-backups"))),
+    group("Where it lives", row(el("span", "s-mono", mock.privacy.folder), undefined, inert("Show in Finder", "ghost", "show-folder"))),
+  ];
+}
+
+// ---- Updates ----
+
+function renderUpdates(): Node[] {
+  const u = mock.updates;
+  return [
+    ...heading("Updates", "The version of Lobby on this Mac, and how it stays current."),
+    group(undefined,
+      row(words(`Lobby ${u.version}`, status("Up to date", "on")), u.checked, inert("Check now", "", "check-update")),
+      row("Check for updates automatically", undefined,
+        sampleToggle("Check for updates automatically", u.automatic, "auto-update", (on) => (u.automatic = on)))),
+    group("What's new", ...u.releases.map((r) =>
+      row(words(r.version, r.onThisMac ? el("span", "s-badge", "On this Mac") : undefined), r.detail, inert("Read", "ghost", `read:${r.version}`)))),
+  ];
+}
+
 // ---- drawing ----
 
 function render(): void {
@@ -463,8 +820,11 @@ function render(): void {
     if (m === undefined) section = { kind: "microapps" };
     else content.replaceChildren(...renderMicroapp(m));
   }
-  if (section.kind === "agents") content.replaceChildren(...renderAgents());
-  if (section.kind === "microapps") content.replaceChildren(...renderMicroapps());
+  if (section.kind !== "agents") picking = false;
+  const pages: Record<Page, () => Node[]> = {
+    general: renderGeneral, agents: renderAgents, microapps: renderMicroapps, shared: renderShared, privacy: renderPrivacy, updates: renderUpdates,
+  };
+  if (section.kind !== "microapp") content.replaceChildren(...pages[section.kind]());
   if (focused !== undefined) {
     const again = document.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`);
     again?.focus();
@@ -476,6 +836,7 @@ function show(next: Section): void {
   confirming = undefined;
   removing = undefined;
   problem = undefined;
+  picking = false;
   render();
   content.scrollTop = 0;
 }
@@ -505,6 +866,56 @@ async function chrome(): Promise<void> {
 const close = () => api.close();
 document.querySelector<HTMLButtonElement>(".close")!.addEventListener("click", close);
 const home = document.querySelector<HTMLElement>(".c-tab.home")!;
+
+// The open apps' tabs, after Home, as Home's bar shows them and none in front: settings is. A tab brings its app to the
+// front and closes settings; its close button closes the app and settings stays.
+const tabStrip = home.parentElement!;
+const tabTemplate = document.querySelector<HTMLTemplateElement>(".x-apptab-template")!;
+async function showTabs(): Promise<void> {
+  const tabs = await api.tabs().catch(() => []);
+  for (const old of tabStrip.querySelectorAll(":scope > .x-apptab, :scope > .x-pair")) old.remove();
+  const make = (t: { id: string; name: string }) => {
+    const tab = tabTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement;
+    tab.dataset.id = t.id;
+    tab.title = t.name;
+    tab.querySelector(".t")!.textContent = t.name;
+    const x = tab.querySelector<HTMLElement>(".x")!;
+    x.setAttribute("aria-label", `Close ${t.name}`);
+    const openIt = () => api.openTab(t.id);
+    const closeIt = (event: Event) => {
+      event.stopPropagation();
+      api.closeTab(t.id);
+    };
+    tab.addEventListener("click", openIt);
+    x.addEventListener("click", closeIt);
+    for (const [node, act] of [[tab, openIt], [x, closeIt]] as const) {
+      node.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        act(event);
+      });
+    }
+    return tab;
+  };
+  for (let k = 0; k < tabs.length; k++) {
+    const t = tabs[k]!;
+    const next = tabs[k + 1];
+    if (t.split === "left" && next?.split === "right") {
+      const pair = el("span", "x-pair");
+      // The Separate button, as Home's bar has it.
+      const apart = el("button", "x-unsplit");
+      apart.type = "button";
+      apart.setAttribute("aria-label", `Separate ${t.name} and ${next.name}`);
+      apart.title = "Separate";
+      apart.innerHTML = '<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M8 2.75v10.5"/></svg>';
+      apart.addEventListener("click", () => api.separate(t.id));
+      pair.append(make(t), make(next), apart);
+      tabStrip.append(pair);
+      k++;
+    } else tabStrip.append(make(t));
+  }
+}
+api.onTabs(() => void showTabs());
 home.addEventListener("click", close);
 home.addEventListener("keydown", (event) => {
   if (event.key === "Enter" || event.key === " ") {
@@ -514,6 +925,10 @@ home.addEventListener("keydown", (event) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || event.defaultPrevented) return;
+  if (picking) {
+    closePick();
+    return;
+  }
   if (confirming !== undefined || removing !== undefined) {
     confirming = undefined;
     removing = undefined;
@@ -522,8 +937,21 @@ document.addEventListener("keydown", (event) => {
   }
   close();
 });
+// A click anywhere but the menu puts the Model and effort menu away.
+document.addEventListener("click", () => {
+  if (!picking) return;
+  picking = false;
+  render();
+});
 
 // ---- start ----
+
+// On screen (it may have been made ahead, hidden): it fades in from here (settings.css). The style is read first so the
+// fade starts from nothing.
+api.onShown(() => {
+  void getComputedStyle(document.body).opacity;
+  root.classList.add("is-shown");
+});
 
 async function start(): Promise<void> {
   const [h, m] = await Promise.all([
@@ -535,6 +963,9 @@ async function start(): Promise<void> {
   harnesses = h;
   model = m;
   render();
+  await showTabs();
+  // Laid out with the real bar and every section filled: the view may be shown now, so nothing moves as it opens.
+  api.ready();
   api.onHarnessStatus((all) => {
     harnesses = all;
     render();
@@ -544,7 +975,7 @@ async function start(): Promise<void> {
   });
   api.openedDays().then(({ last14 }) => {
     opened = last14;
-    renderSide();
+    render();
   }).catch(() => undefined);
 }
 

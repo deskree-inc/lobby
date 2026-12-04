@@ -9,14 +9,25 @@
     <script type="module" src="./board.ts"></script>
   </head>
   <body class="x-lobby">
-    <header class="x-title x-bar"><nav class="c-tabs" role="tablist" aria-label="Lobby"><span class="c-tab home on" role="tab" aria-selected="true" tabindex="0" title="Home" aria-label="Home"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 7.25L8 1.75l6.5 5.5"/><path d="M3.25 5.9v8.35h3.5v-4.25h2.5v4.25h3.5V5.9"/></svg></span><span class="c-tab on x-apptab" role="tab" aria-selected="true" hidden><span class="t"></span><span class="x" role="button" aria-label="Close" title="Close"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></span></span></nav><span class="grow"></span><button type="button" class="c-btn ghost edit">Edit</button><button type="button" class="c-ibtn settings" title="Settings" aria-label="Settings"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.85 6.79L14.54 7.08L14.54 8.92L12.85 9.21L12.29 10.58L13.27 11.97L11.97 13.27L10.58 12.29L9.21 12.85L8.92 14.54L7.08 14.54L6.79 12.85L5.42 12.29L4.03 13.27L2.73 11.97L3.71 10.58L3.15 9.21L1.46 8.92L1.46 7.08L3.15 6.79L3.71 5.42L2.73 4.03L4.03 2.73L5.42 3.71L6.79 3.15L7.08 1.46L8.92 1.46L9.21 3.15L10.58 3.71L11.97 2.73L13.27 4.03L12.29 5.42Z"/><circle cx="8" cy="8" r="2"/></svg></button></header>
+    <header class="x-title x-bar"><nav class="c-tabs" role="tablist" aria-label="Lobby"><span class="c-tab home on" role="tab" aria-selected="true" tabindex="0" title="Home" aria-label="Home"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 7.25L8 1.75l6.5 5.5"/><path d="M3.25 5.9v8.35h3.5v-4.25h2.5v4.25h3.5V5.9"/></svg></span></nav><span class="grow"></span><button type="button" class="c-btn primary edit" hidden>Done</button><button type="button" class="c-ibtn settings" title="Settings" aria-label="Settings"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.85 6.79L14.54 7.08L14.54 8.92L12.85 9.21L12.29 10.58L13.27 11.97L11.97 13.27L10.58 12.29L9.21 12.85L8.92 14.54L7.08 14.54L6.79 12.85L5.42 12.29L4.03 13.27L2.73 11.97L3.71 10.58L3.15 9.21L1.46 8.92L1.46 7.08L3.15 6.79L3.71 5.42L2.73 4.03L4.03 2.73L5.42 3.71L6.79 3.15L7.08 1.46L8.92 1.46L9.21 3.15L10.58 3.71L11.97 2.73L13.27 4.03L12.29 5.42Z"/><circle cx="8" cy="8" r="2"/></svg></button></header>
+    <template class="x-apptab-template"><span class="c-tab x-apptab" role="tab" aria-selected="false" tabindex="0"><span class="t"></span><span class="x" role="button" tabindex="0" aria-label="Close" title="Close"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></span></span></template>
     <div class="x-main">
       <main class="x-home"><div class="x-board"></div><div class="x-empty" hidden></div></main>
       <aside class="x-apps" aria-label="Available apps">
+        <div class="x-apps-in">
+        <div class="x-apps-tools"><button type="button" class="c-ibtn x-add" aria-label="Add apps" aria-haspopup="menu"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg><span class="x-tip" aria-hidden="true">Add apps</span></button><button type="button" class="c-ibtn x-collapse" title="Hide apps" aria-label="Hide apps" aria-expanded="true"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M10 2.75v10.5"/></svg></button></div>
         <div class="c-sh normal">Available apps</div>
         <label class="c-input-wrap"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25L13.5 13.5"/></svg><input class="c-input" type="search" placeholder="Search" aria-label="Search apps" /></label>
         <div class="x-applist" role="list"></div>
+        </div>
       </aside>
     </div>
+    <div class="x-divider" hidden></div>
+    <svg class="x-goo-defs" width="0" height="0" aria-hidden="true" focusable="false">
+      <filter id="x-goo" color-interpolation-filters="sRGB">
+        <feGaussianBlur in="SourceGraphic" stdDeviation="5" result="blur"/>
+        <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9"/>
+      </filter>
+    </svg>
   </body>
 </html>
