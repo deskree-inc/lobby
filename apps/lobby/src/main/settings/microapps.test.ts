@@ -87,6 +87,7 @@ function make() {
     microappOf: (f) => (f === widgetFrame ? "sessions-probe" : undefined),
     isSettings: (f) => f === settingsFrame,
     isTasks: () => false,
+    isTransport: () => false,
   });
   const names = registerMicroappChannels({
     check,

@@ -4,7 +4,8 @@ import https from "node:https";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
+import { launchLobby } from "./launch-lobby";
 
 // Every test gets temp folders of its own, as state.spec.ts does, and a certificate made for it with the system
 // openssl. Made-up names are mapped by a test-only resolver rule, either to a local HTTPS server that the one
@@ -77,7 +78,7 @@ test.afterEach(async () => {
 // for either that got out would be recorded there.
 async function launch(granted = PUBLIC): Promise<Page> {
   const address: Record<string, string> = { "granted.example.com": granted, "off.example.com": LOOPBACK, "undeclared.example.com": LOOPBACK };
-  app = await electron.launch({
+  app = await launchLobby({
     args: ["."],
     env: {
       ...process.env, LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings,

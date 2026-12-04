@@ -5,7 +5,7 @@ import type { Microapp, PermissionKey, PermissionName } from "./manifest";
 export type Weight = "normal" | "strong" | "strongest";
 export interface PermissionWords { key: PermissionKey; text: string; weight: Weight }
 
-const NAMED: Record<PermissionName, { text: string; weight: Weight }> = {
+const NAMED: Record<Exclude<PermissionName, "shared-sessions">, { text: string; weight: Weight }> = {
   sessions: {
     text: "See each agent session's folder, title and status, and which tool is waiting. Never your prompts or what a tool was asked to do.",
     weight: "strong",
@@ -20,14 +20,18 @@ const NAMED: Record<PermissionName, { text: string; weight: Weight }> = {
     weight: "strongest",
   },
   "outside-tools": { text: "Let your agent sessions outside Lobby use its tools. Its author writes what the tools say.", weight: "strong" },
-  camera: { text: "Use the camera.", weight: "strong" },
-  microphone: { text: "Use the microphone.", weight: "strong" },
+  camera: { text: "Use the camera, and it can send what it captures to other machines.", weight: "strong" },
+  microphone: { text: "Use the microphone, and it can send what it captures to other machines.", weight: "strong" },
 };
 
 export function wordsFor(
   key: PermissionKey,
   ctx: { microapp: Microapp; lookup(id: string): { name: string } | undefined; cap?: number },
 ): PermissionWords {
+  if (key === "shared-sessions") {
+    const text = `${ctx.microapp.name} can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.`;
+    return { key, text, weight: "strong" };
+  }
   if (key.startsWith("domain:")) return { key, text: `Connect to ${key.slice("domain:".length)}.`, weight: "normal" };
   if (key.startsWith("uses:")) {
     const id = key.slice("uses:".length);
@@ -38,7 +42,7 @@ export function wordsFor(
     if (folder === undefined) throw new Error("The microapp declares no folder for this key.");
     return { key, text: `${folder.write ? "Read and change" : "Read"} a folder you choose: ${folder.purpose}.`, weight: "strong" };
   }
-  const { text, weight } = NAMED[key as PermissionName];
+  const { text, weight } = NAMED[key as keyof typeof NAMED];
   if (key === "agent-read" && ctx.cap !== undefined) return { key, text: `${text} Up to ${ctx.cap} an hour.`, weight };
   return { key, text, weight };
 }
@@ -47,6 +51,14 @@ export function importHeading(m: Pick<Microapp, "name">, asks: PermissionKey[]):
   return asks.length === 0
     ? `${m.name} asks for nothing. It can show its page and keep its own notes.`
     : `${m.name} was written by someone else. It asks for:`;
+}
+
+// Decision 7: a microapp in a session keeps its acting tasks and commands, so this says so. These words carry the
+// strongest weight ("strongest"), and the import review and a microapp's settings show them above the switches whenever
+// they apply (stage 3 Tasks 64 and 65, stage 4 Task 101).
+export function mixWords(m: Pick<Microapp, "name">, asks: PermissionKey[]): string | undefined {
+  if (!asks.includes("shared-sessions") || !(asks.includes("agent-act") || asks.includes("commands"))) return undefined;
+  return `${m.name} can be in a session with other people while it runs tasks that change files, or commands. What those people send it could steer that work.`;
 }
 
 export function gateWords(code: "switched-off" | "cap-reached" | "unreadable", cap?: number): string {
@@ -62,9 +74,13 @@ export function gateWords(code: "switched-off" | "cap-reached" | "unreadable", c
 }
 
 // The sentences for what a manifest declares that this version does not run yet; each only when declared.
-export function laterWords(m: Microapp): { localProgram?: string; sharedSessions?: string } {
-  const words: { localProgram?: string; sharedSessions?: string } = {};
+export function laterWords(m: Microapp): { localProgram?: string } {
+  const words: { localProgram?: string } = {};
   if (m.later?.localProgram !== undefined) words.localProgram = `${m.name} has a local program, which Lobby cannot run yet.`;
-  if (m.later?.sharedSessions === true) words.sharedSessions = `${m.name} uses shared sessions, which arrive in a later version.`;
   return words;
+}
+
+// Design 6.8: said before a person joins a session that may go direct (stage 4 Task 97), unless they stay on the relay.
+export function directWords(): string {
+  return "If you connect directly, the other people in this session, and the service that helps machines find each other, can see your network address. You can stay on the relay in settings.";
 }

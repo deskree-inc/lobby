@@ -2,9 +2,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
 import type { Session } from "electron";
 import { clearPageStorage } from "../../src/main/host/scheme";
+import { launchLobby } from "./launch-lobby";
 
 // Every test gets temp folders of its own, as surfaces.spec.ts does. Chromium's fake media device stands in for
 // the camera and the microphone, so nothing here touches a real one; its permission prompt is never skipped, so
@@ -43,7 +44,7 @@ test.afterEach(async () => {
 
 async function launch(switches: Record<string, boolean>, env: Record<string, string> = {}): Promise<Page> {
   fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify({ "media-probe": switches }));
-  app = await electron.launch({
+  app = await launchLobby({
     args: ["--use-fake-device-for-media-stream", "."],
     env: {
       ...process.env,

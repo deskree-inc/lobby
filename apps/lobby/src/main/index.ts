@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
-import { app, BrowserWindow, dialog, Menu, protocol, session, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
+import { app, BrowserWindow, clipboard, dialog, Menu, protocol, session, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
 import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDIT_LAYOUT, BOARD_USAGE, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
@@ -12,13 +12,15 @@ import { claudeCodeConnector } from "./connectors/claude-code";
 import { createBackgroundPages } from "./host/background";
 import { callerCheck, handleFor } from "./host/callers";
 import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host/frames";
+import { createHostPages, handleHostCalls } from "./host/host-page";
 import { startLibrary } from "./host/library";
 import { installMediaHandlers } from "./host/media";
 import { networkGuard } from "./host/network-guard";
 import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme";
 import { createSurfaces, type SurfaceHost } from "./host/surfaces";
-import { commandDialog, createDirectCommands, testCommandAnswer, type CommandAnswer } from "./host/run-command";
+import { commandDialog, createDirectCommands, shown, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { frameToolRunner } from "./host/tool-runner";
+import { createTransport } from "./host/transport";
 import { processIds, usageByMicroapp } from "./host/usage";
 import { launcher } from "./launcher";
 import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
@@ -37,12 +39,24 @@ import { recordOpen } from "./opens";
 import { PermissionBroker } from "./permissions/broker";
 import { startPermissionEndpoint } from "./permissions/mcp-endpoint";
 import { startSessions } from "./sessions";
+import { folderDigest } from "./sessions/digest";
+import type { Invitation } from "./sessions/invitation";
+import { createLinks, linkIn, registerForLinks } from "./sessions/links";
+import { openOnRelay } from "./sessions/relay-client";
+import { createSessions } from "./sessions/service";
+import { loadSessionSettings, testSessionSettings } from "./sessions/settings";
+import { prepareJoin } from "./sessions/transfer";
+import { endSessionsOnRemove, registerBoardSessionChannels } from "./settings/sessions";
 import { createSettingsView, type SettingsHost } from "./settings/view";
 import { createTaskService } from "./tasks/service";
+import { testHost } from "./test-host";
 import { testInstall } from "./test-install";
 import { testNetwork } from "./test-network";
+import { quietCrashes, testQuiet } from "./test-quiet";
+import { testSessions } from "./test-sessions";
 import { testTools } from "./test-tools";
-import { barFrom, FALLBACK_LIGHTS, loadWindowStyle, type BarChrome } from "./window-chrome";
+import { testTransport } from "./test-transport";
+import { barFrom, FALLBACK_LIGHTS, loadWindowStyle, useToolbarWindowSafely, type BarChrome } from "./window-chrome";
 
 const BOARD_URL = "lobby-app://board/";
 
@@ -64,6 +78,8 @@ const TOOL_RESULT_MAX_BYTES = 100 * 1024;
 const TOOL_CALL_TIMEOUT_MS = 30_000;
 // A closed microapp's page, loaded for a tool call, has 10 s to register a tool (decision 27).
 const TOOL_REGISTER_TIMEOUT_MS = 10_000;
+// A session's host.js has 10 s to load and run (stage 4 Task 89).
+const HOST_LOAD_TIMEOUT_MS = 10_000;
 
 // An imported folder is at most 2,000 files and 50 MB, and a git clone at most 120 s (decision 27).
 const IMPORT_MAX_FILES = 2000;
@@ -102,6 +118,38 @@ if (!checking && process.env.LOBBY_USER_DATA) {
   app.setPath("userData", process.env.LOBBY_USER_DATA);
 }
 
+// Invitation links (stage 4 Task 108). Lobby runs as one instance, so a lobby: link opened while it runs reaches the
+// running one. The lock is keyed on the profile, so it is asked for once LOBBY_USER_DATA is applied, and a second start
+// hands its command line to the first and exits before it does any work. Check mode never asks and never takes a link.
+// A link that comes before start has made the window is held, the command line's first, and taken in arrival order
+// once it exists. A link only fills in the join step, and its text is never written anywhere.
+if (!checking && !app.requestSingleInstanceLock()) app.exit(0);
+let showWindow: () => void = () => undefined;
+const links = createLinks({
+  openJoinStep: () => {
+    showWindow();
+    settings?.open();
+  },
+});
+let heldLinks: string[] | undefined = [];
+const takeLink = (url: string) => {
+  if (heldLinks) heldLinks.push(url);
+  else links.take(url);
+};
+if (!checking) {
+  const fromCommandLine = linkIn(process.argv);
+  if (fromCommandLine !== undefined) heldLinks.push(fromCommandLine);
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    takeLink(url);
+  });
+  app.on("second-instance", (_event, argv) => {
+    showWindow();
+    const url = linkIn(argv);
+    if (url !== undefined) takeLink(url);
+  });
+}
+
 // The scheme's privileges can only be set before the app is ready.
 registerScheme();
 
@@ -112,6 +160,12 @@ if (testNet) app.commandLine.appendSwitch("host-resolver-rules", testNet.hostRul
 
 // The end-to-end tests' stand-in for the command dialog, never a packaged app's.
 const testAnswer = checking ? undefined : testCommandAnswer(app.isPackaged, process.env);
+// The end-to-end tests' stand-in for the first-open dialog, and their relay on loopback, never a packaged app's.
+const testSession = checking ? undefined : testSessionSettings(app.isPackaged, process.env);
+const allowLoopback = testSession?.allowLoopback === true;
+// The end-to-end tests' quiet mode, in check mode too, never a packaged app's: no window of Lobby's takes focus.
+const quiet = testQuiet(app.isPackaged, process.env);
+quietCrashes(quiet);
 
 // Claude Code's own settings file, read to report the hook state. Tests always name a temp one.
 function claudeSettingsPath(): string {
@@ -164,6 +218,22 @@ async function askToRun(name: string, argv: string[], cwd: string, noAlways: str
   const parent = current && !current.window.isDestroyed() ? current.window : undefined;
   const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
   return response === 1 ? "run-once" : response === 2 && noAlways === undefined ? "always" : "dont-run";
+}
+
+// Asks the person the first time a microapp opens a session (decision 17). "Not now" is the default, and Escape or
+// closing the dialog is "Not now" too.
+async function askToOpen(name: string): Promise<"allow" | "not-now"> {
+  if (testSession?.answer) {
+    if (testSession.askedFile) await appendFile(testSession.askedFile, "asked\n");
+    return testSession.answer;
+  }
+  const options: MessageBoxOptions = {
+    type: "question", buttons: ["Not now", "Allow"], defaultId: 0, cancelId: 0, noLink: true,
+    message: `${shown(name)} wants to open sessions that other people can join.`,
+  };
+  const parent = current && !current.window.isDestroyed() ? current.window : undefined;
+  const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
+  return response === 1 ? "allow" : "not-now";
 }
 
 function mainFrame(): WebFrameMain | undefined {
@@ -266,7 +336,7 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
 
   // The IDE's window (ADR 0028): macOS draws the corners of the window type Safari uses and places the traffic
   // lights; Electron would move them back, so they are put where macOS chose, and the size set again.
-  const lights = windowStyle?.useToolbarWindow(mainWindow.getNativeWindowHandle()) ?? null;
+  const lights = useToolbarWindowSafely(windowStyle, () => mainWindow.getNativeWindowHandle());
   if (lights) {
     mainWindow.setWindowButtonPosition({ x: Math.round(lights.lightsLeft), y: Math.round(lights.lightsTop) });
     mainWindow.setSize(WINDOW_WIDTH, WINDOW_HEIGHT);
@@ -290,7 +360,8 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   // The footprint script times the start up to this line; it is the only standard output.
   mainWindow.on("ready-to-show", () => {
     process.stdout.write("first-paint\n");
-    mainWindow.show();
+    if (quiet) mainWindow.showInactive();
+    else mainWindow.show();
   });
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -345,7 +416,7 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
     if (current === state) current = undefined;
   });
 
-  const pages = createSurfaces({ window: mainWindow, registry, headerHeight: bar.barHeight, run: (n, i) => commands.run(n, i) });
+  const pages = createSurfaces({ window: mainWindow, registry, headerHeight: bar.barHeight, run: (n, i) => commands.run(n, i), quiet });
   host = pages;
   // Electron grants every web permission by default; these handlers refuse them all but `media` to a full page's
   // main frame, and are set before any page loads.
@@ -409,6 +480,8 @@ async function start(): Promise<void> {
   let stopCommands: () => void = () => undefined;
   // Set once the importer exists: the open reviews' staged copies go at quit (decision 21).
   let discardStaged: () => Promise<unknown> = async () => undefined;
+  // Set once the shared session service exists: every session it holds ends at quit.
+  let closeShared: () => Promise<unknown> = async () => undefined;
   let quitting = false;
   app.on("will-quit", (event) => {
     stopCommands();
@@ -416,7 +489,7 @@ async function start(): Promise<void> {
     quitting = true;
     event.preventDefault();
     const waited = new Promise((resolve) => setTimeout(resolve, QUIT_WAIT_MS));
-    const closing = Promise.all([closeTasks().catch(() => undefined), discardStaged().catch(() => undefined)]);
+    const closing = Promise.all([closeTasks().catch(() => undefined), discardStaged().catch(() => undefined), closeShared().catch(() => undefined)]);
     void Promise.race([closing, waited])
       .then(() => sessions.close().catch(() => undefined))
       .finally(() => app.quit());
@@ -462,21 +535,24 @@ async function start(): Promise<void> {
   const agent = createMicroappTasks({ tasks, gate, registry, workDir: (id) => join(userData, "microapp-data", id, "work"), folders, removing });
   cancelOnSwitchOff(grants, agent);
 
+  // One install of a microapp: a shipped microapp's folder, or an imported one's record, which an update changes.
+  const installOf = (id: string): string | undefined => {
+    const m = registry.get(id);
+    if (m === undefined) return undefined;
+    if (registry.sourceOf(id)?.kind === "shipped") return `shipped:${m.dir}`;
+    const record = registry.recordOf(id);
+    return record === undefined ? undefined : `imported:${record.approvedAt}:${record.manifestDigest}`;
+  };
+
   // The direct commands a microapp runs (Task 54): each asked in a dialog, in the microapp's own work folder and
   // under its switch. Always is not offered in this build (OFFER_ALWAYS). Were it on, a remembered command would
-  // belong to one install: a shipped microapp's folder, or an imported one's record, and Always would not be offered
-  // for a file in the microapp's own data folder or in a folder granted to it for writing.
+  // belong to one install, and Always would not be offered for a file in the microapp's own data folder or in a
+  // folder granted to it for writing.
   const directCommands = createDirectCommands({
     dir: userData, grants, registry, workDir: (id) => join(userData, "microapp-data", id, "work"),
     env: ["HOME", "PATH", "USER", "LANG"], ask: askToRun,
     maxOutputBytes: COMMAND_MAX_OUTPUT_BYTES, maxTimeoutMs: COMMAND_MAX_TIMEOUT_MS,
-    installOf: (id) => {
-      const m = registry.get(id);
-      if (m === undefined) return undefined;
-      if (registry.sourceOf(id)?.kind === "shipped") return `shipped:${m.dir}`;
-      const record = registry.recordOf(id);
-      return record === undefined ? undefined : `imported:${record.approvedAt}:${record.manifestDigest}`;
-    },
+    installOf,
     writableFolders: (id) => [join(userData, "microapp-data", id), ...folders.forTask(id).filter((f) => f.write).map((f) => f.path)],
     removing,
   });
@@ -498,6 +574,38 @@ async function start(): Promise<void> {
   importer = imports;
   await imports.discardAll();
   discardStaged = () => imports.discardAll();
+  // The pages nobody sees that run a session's host.js (stage 4 Task 89).
+  const hostPages = createHostPages({ registry, preload: join(__dirname, "../preload/lobby.js"), loadTimeoutMs: HOST_LOAD_TIMEOUT_MS });
+  // Shared sessions (stage 4 Tasks 88, 90 and 93), over the relay the person set: Lobby ships with none (decision 1).
+  // Nothing contacts a relay until a session is opened. A removal ends the microapp's session before anything else.
+  const sessionSettings = await loadSessionSettings(userData, { allowLoopback });
+  const digestOf = (id: string) => {
+    const m = registry.get(id);
+    return m === undefined ? Promise.reject(new Error("That microapp is not installed.")) : folderDigest(m.dir);
+  };
+  // A process has one transport (Task 97): the end-to-end hook's when it is on, and then the sessions stay on the relay.
+  const transportHook = testTransport(app.isPackaged, process.env);
+  const sharedSessions = createSessions({
+    registry, grants, settings: sessionSettings, host: hostPages, openOnRelay, digestOf,
+    removing, now: Date.now, importLimits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES }, allowLoopback,
+    ...(transportHook ? {} : { transport: createTransport({ preload: join(__dirname, "../preload/transport.js"), discovery: () => sessionSettings.discovery() }) }),
+  });
+  closeShared = () => sharedSessions.closeAll();
+  endSessionsOnRemove(imports, sharedSessions);
+  // What Lobby's own pages reach for shared sessions: an invitation is read before it reaches prepare or join.
+  const shared = {
+    sessions: sharedSessions, settings: sessionSettings, digestOf, allowLoopback,
+    installed: () => registry.list().map((m) => m.id),
+    prepare: (invitation: Invitation) =>
+      prepareJoin({ installed: registry, importer: imports, digestOf, fetch: sharedSessions.fetchFolder, stagingDir }, invitation),
+    clipboard,
+    pending: () => links.pending(),
+  };
+  // The person's yes to opening sessions goes when the switch goes off and when the microapp is removed; an update
+  // gives it a new install, which the yes does not match.
+  grants.onChange((id, p, on) => {
+    if (p === "shared-sessions" && !on) void sessionSettings.forgetOpen(id);
+  });
   // A removal cancels the microapp's tasks, ends and forgets its commands, forgets its folders and clears its page's
   // web storage.
   forgetOnRemove(imports, { tasks: agent, commands: directCommands, folders,
@@ -517,9 +625,13 @@ async function start(): Promise<void> {
   const identity = createFrameIdentity(registry);
   // The pages loaded unseen for tool calls (decision 12), one set for the app, whatever window is open.
   const background = createBackgroundPages({ registry, preload: join(__dirname, "../preload/lobby.js"), registerTimeoutMs: TOOL_REGISTER_TIMEOUT_MS });
-  // A frame's microapp: a widget's frame, an open full page's main frame or a background page's main frame.
+  // The pages nobody sees that run a session's host.js (stage 4 Task 89). A removal ends each of its microapp's.
+  imports.onRemove(async (id) => hostPages.removed(id));
+  // The person's yes to opening sessions also goes when the microapp is removed.
+  imports.onRemove((id) => sessionSettings.forgetOpen(id));
+  // A frame's microapp: a widget's frame, or the main frame of an open full page, a background page or a host page.
   const microappOf = (frame: WebFrameMain | null): string | undefined =>
-    identity.microappOf(frame) ?? host?.microappOf(frame) ?? background.microappOf(frame);
+    identity.microappOf(frame) ?? host?.microappOf(frame) ?? background.microappOf(frame) ?? hostPages.microappOf(frame);
   // A microapp's widget: the board's direct child the widget identity names, by node and token.
   const widgetOf = (id: string): WebFrameMain | undefined => (mainFrame()?.frames ?? []).find((f) => identity.microappOf(f) === id);
   const pageOf = (id: string): WebFrameMain | undefined => pageFrames().find((f) => host?.microappOf(f) === id);
@@ -572,6 +684,8 @@ async function start(): Promise<void> {
     microappOf,
     isSettings: (frame) => settings?.isSettings(frame) ?? false,
     isTasks: () => false,
+    // The transport checks its own page: it registers its calls with a check of its own.
+    isTransport: () => false,
   });
 
   // The board's calls: the eight commands, the list of microapps, and opening settings. Nothing that reaches
@@ -626,7 +740,8 @@ async function start(): Promise<void> {
   handleFor("board", BOARD_CHROME, check, () => ({ ...bar, fullScreen: current?.window.isFullScreen() ?? false }));
   // What each microapp is using, read only when the board asks (Task 30b). Nothing here acts on a number.
   handleFor("board", BOARD_USAGE, check, () =>
-    usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes())));
+    usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes(), hostPages.processes())));
+  registerBoardSessionChannels({ check, ...shared });
   commands.onBoardChange((next) => {
     const main = mainFrame();
     if (main && isBoard(main)) main.send(BOARD_CHANGED, next);
@@ -635,7 +750,7 @@ async function start(): Promise<void> {
   startLibrary({
     check, grants, sessions,
     identity: { microappOf },
-    widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames()],
+    widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames(), ...hostPages.frames()],
     openSettings: () => settings?.open(),
     state,
     agent,
@@ -650,7 +765,12 @@ async function start(): Promise<void> {
       registered: (frame) => background.registered(frame),
       reply: (from, requestId, outcome) => runner.reply(from, requestId, outcome),
     },
+    shared: {
+      sessions: sharedSessions, settings: sessionSettings, hostPages, background, removing, installOf,
+      ask: (id) => askToOpen(registry.get(id)?.name ?? id),
+    },
   });
+  handleHostCalls(check, hostPages);
 
   // A microapp's outside addresses: the domains it declared that are switched on now, and nothing else.
   const domainsOf = (id: string) => (registry.get(id)?.network ?? []).filter((host) => grants.has(id, `domain:${host}`));
@@ -667,7 +787,8 @@ async function start(): Promise<void> {
     void cancels(details).then((cancel) => callback({ cancel }), () => callback({ cancel: true }));
   });
   const settingsFor = (window: BrowserWindow) => createSettingsView({
-    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, chrome: () => bar,
+    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared,
+    chrome: () => bar,
     tabs: {
       current: () => host?.current() ?? { tabs: [], front: null },
       onChange: (cb) => {
@@ -691,6 +812,32 @@ async function start(): Promise<void> {
   if (hook) (globalThis as { lobbyE2eInstalled?: typeof hook }).lobbyE2eInstalled = hook;
   const toolsHook = testTools(app.isPackaged, process.env, tools);
   if (toolsHook) (globalThis as { lobbyE2eTools?: typeof toolsHook }).lobbyE2eTools = toolsHook;
+  const hostHook = testHost(app.isPackaged, process.env, hostPages);
+  if (hostHook) (globalThis as { lobbyE2eHost?: typeof hostHook }).lobbyE2eHost = hostHook;
+  if (transportHook) (globalThis as { lobbyE2eTransport?: typeof transportHook }).lobbyE2eTransport = transportHook;
+  const sessionsHook = testSessions(app.isPackaged, process.env, sharedSessions);
+  if (sessionsHook) (globalThis as { lobbyE2eSessions?: typeof sessionsHook }).lobbyE2eSessions = sessionsHook;
+
+  // Lobby's window comes forward for a link or a second start, made again if none is open. Only a packaged app asks
+  // macOS to open lobby: links with it. The links held until now are taken.
+  showWindow = () => {
+    if (current === undefined) {
+      createWindow(identity, registry, commands, settingsFor, tools, grants);
+      return;
+    }
+    if (current.window.isMinimized()) current.window.restore();
+    // In the end-to-end tests' quiet mode it is shown without taking focus.
+    if (quiet) {
+      current.window.showInactive();
+      return;
+    }
+    current.window.show();
+    current.window.focus();
+  };
+  registerForLinks(app);
+  const held = heldLinks ?? [];
+  heldLinks = undefined;
+  for (const url of held) links.take(url);
 
   app.on("activate", () => {
     // On macOS the app stays open with no window of Lobby's own; clicking the dock icon opens one again.
@@ -703,7 +850,11 @@ const startCheckMode = () => runCheckMode({
   designDir: designDir(), waitMs: CHECK_WAIT_MS, quietMs: CHECK_QUIET_MS, maxNames: CHECK_MAX_NAMES,
 });
 
-app.whenReady().then(checking ? startCheckMode : start).catch((error: unknown) => {
+app.whenReady().then(() => {
+  // An accessory app never becomes the active app on its own, so no window opened below takes the front.
+  if (quiet) app.setActivationPolicy("accessory");
+  return checking ? startCheckMode() : start();
+}).catch((error: unknown) => {
   process.stderr.write(`lobby: could not start: ${(error as Error).message}\n`);
   app.quit();
 });

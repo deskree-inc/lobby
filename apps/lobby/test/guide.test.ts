@@ -1,6 +1,9 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
+import { checkFolder } from "../src/main/microapps/check";
 import { parseManifest } from "../src/main/microapps/manifest";
 
 const GUIDE = fileURLToPath(new URL("../../../docs/microapps/guide.md", import.meta.url));
@@ -8,6 +11,13 @@ const SKILL = fileURLToPath(new URL("../../../docs/microapps/skill/SKILL.md", im
 const TYPES = fileURLToPath(new URL("../../../templates/microapp/lobby.d.ts", import.meta.url));
 
 const guide = () => readFileSync(GUIDE, "utf8");
+
+let dir: string | undefined;
+
+afterEach(() => {
+  if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+  dir = undefined;
+});
 
 // The lines of the body of `interface <name> {`, found by brace depth, each with its depth inside the body.
 function body(text: string, name: string): { line: string; depth: number }[] {
@@ -31,11 +41,11 @@ function body(text: string, name: string): { line: string; depth: number }[] {
 it("every call in lobby.d.ts is named in the guide", () => {
   const types = readFileSync(TYPES, "utf8");
 
-  // A `name: {` line at the body's depth opens a group; a `name(` line is a call in the open group, or a top-level one.
+  // A `name: {` or `name?: {` line at the body's depth opens a group; a `name(` line is a call in the open group, or a top-level one.
   const calls: string[] = [];
   let group: string | undefined;
   for (const { line, depth } of body(types, "LobbyLibrary")) {
-    const opens = /^\s*([A-Za-z_$][\w$]*)\s*:\s*\{\s*$/.exec(line);
+    const opens = /^\s*([A-Za-z_$][\w$]*)\??\s*:\s*\{\s*$/.exec(line);
     const call = /^\s*([A-Za-z_$][\w$]*)\s*\(/.exec(line);
     if (depth === 1) {
       if (opens) group = opens[1];
@@ -51,7 +61,9 @@ it("every call in lobby.d.ts is named in the guide", () => {
     .map(({ line }) => /^\s*([A-Za-z_$][\w$]*)\s*\(/.exec(line)?.[1])
     .filter((m): m is string => m !== undefined);
 
-  expect(calls.length).toBeGreaterThan(0);
+  // A group the parser dropped would check nothing, so the optional host group is asked for by name.
+  expect(calls).toContain("shared.open");
+  expect(calls).toEqual(expect.arrayContaining(["people", "onJoin", "onLeave", "onMessage", "send", "remove", "end"].map((c) => `host.${c}`)));
   expect(methods.length).toBeGreaterThan(0);
   const text = guide();
   for (const call of calls) expect(text, call).toContain(`\`window.lobby.${call}\``);
@@ -119,6 +131,37 @@ it("every code block marked as lobby.json in the guide passes parseManifest", ()
   for (const block of blocks) {
     expect(() => parseManifest(JSON.parse(block), "/microapp"), block).not.toThrow();
   }
+});
+
+it("the guide's host.js and page example pass check as a microapp", async () => {
+  const lines = guide().split("\n");
+  const start = lines.indexOf("## Shared sessions");
+  expect(start, "the Shared sessions heading").toBeGreaterThanOrEqual(0);
+  const end = lines.findIndex((line, i) => i > start && line.startsWith("## "));
+  const section = lines.slice(start + 1, end < 0 ? undefined : end);
+
+  // Every block whose info string is `<lang> <file>` is one of the example's files.
+  dir = mkdtempSync(join(tmpdir(), "lobby-guide-"));
+  const files: string[] = [];
+  let open: { file: string; lines: string[] } | undefined;
+  for (const line of section) {
+    if (open === undefined) {
+      const fence = /^```\w+ (\S+)$/.exec(line);
+      if (fence) open = { file: fence[1]!, lines: [] };
+    } else if (line.startsWith("```")) {
+      writeFileSync(join(dir, open.file), `${open.lines.join("\n")}\n`);
+      files.push(open.file);
+      open = undefined;
+    } else {
+      open.lines.push(line);
+    }
+  }
+
+  expect(files).toEqual(expect.arrayContaining(["lobby.json", "host.js", "page.html", "page.js"]));
+  expect(JSON.parse(readFileSync(join(dir, "lobby.json"), "utf8")).sharedSessions).toBe(true);
+  const report = await checkFolder(dir, { maxFiles: 2000, maxBytes: 50 * 1024 * 1024 });
+  expect(report.findings).toEqual([]);
+  expect(report.ok).toBe(true);
 });
 
 it("SKILL.md's body equals the guide's", () => {

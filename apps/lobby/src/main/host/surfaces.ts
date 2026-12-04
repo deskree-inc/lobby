@@ -84,9 +84,10 @@ export function createSurfaces(deps: {
   registry: MicroappRegistry;
   headerHeight: number;
   run: (name: CommandName, input?: unknown) => Promise<Result<unknown>>;
+  quiet: boolean;                                          // the end-to-end tests' quiet mode: windows show without focus
   animate?: boolean;                                       // pages glide when a drag rearranges them; off in unit tests
 }): SurfaceHost {
-  const { window, registry, headerHeight, run } = deps;
+  const { window, registry, headerHeight, run, quiet } = deps;
   const pages = new Map<string, Page>();
   const inside: string[] = [];                             // pages open inside, in tab order
   const pairs: Pair[] = [];                                // split pairs among them
@@ -409,6 +410,7 @@ export function createSurfaces(deps: {
       useContentSize: true,
       title: name,
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+      ...(quiet ? { show: false } : {}),
     });
     // The title is the microapp's name as plain text; the page's own <title> never changes it.
     win.on("page-title-updated", (event) => event.preventDefault());
@@ -417,6 +419,7 @@ export function createSurfaces(deps: {
     outsideOrder.push(page.id);
     win.contentView.addChildView(page.view);
     fitOutside(page);
+    if (quiet) win.showInactive();
     win.on("resize", () => fitOutside(page));
     // Its close button closes the microapp. A move back inside has already let go of this window.
     win.on("closed", () => {
@@ -516,9 +519,12 @@ export function createSurfaces(deps: {
 
     bringForward() {
       if (window.isDestroyed()) return;
-      if (!window.isVisible()) window.show();
+      if (!window.isVisible()) {
+        if (quiet) window.showInactive();
+        else window.show();
+      }
       if (window.isMinimized()) window.restore();
-      window.focus();
+      if (!quiet) window.focus();
     },
 
     microappOf(frame) {

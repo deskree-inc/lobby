@@ -17,6 +17,7 @@ import { openedDays } from "../opens";
 import type { SessionsService } from "../sessions";
 import { barFrom } from "../window-chrome";
 import { registerMicroappChannels } from "./microapps";
+import { registerSessionChannels, type SessionChannelDeps } from "./sessions";
 
 // `prepare` makes the view ahead of a likely open (the pointer or the keyboard on the gear), hidden; `open` then shows
 // it at once. Prepared and never opened, it goes again soon after the gear is left.
@@ -34,6 +35,7 @@ function harnessId(id: unknown): HarnessId {
 export function createSettingsView(deps: {
   window: BrowserWindow; sessions: SessionsService; microapps: MicroappSettings; drafts: Pick<Drafts, "start" | "stage">;
   launcher: Launcher; chooseFolder: () => Promise<string | null>; dir: string; today(): string;
+  shared: Omit<SessionChannelDeps, "check">;
   // The window's bar, as the board gets it: the page draws its own bar the same height, past the traffic lights.
   chrome?: () => { barHeight: number; inset: number };
   // The apps open inside, so the page's bar shows their tabs as Home's does, none of them in front while settings is.
@@ -219,7 +221,8 @@ export function createSettingsView(deps: {
   }
 
   // Only this view's frame is a caller of these channels.
-  const check = callerCheck({ isBoard: () => false, microappOf: () => undefined, isSettings, isTasks: () => false });
+  const check = callerCheck({ isBoard: () => false, microappOf: () => undefined, isSettings, isTasks: () => false,
+    isTransport: () => false });
   const channels: string[] = [];
   const handle = (channel: string, fn: (...args: unknown[]) => unknown) => {
     handleFor("settings", channel, check, (_caller, ...args) => fn(...args));
@@ -239,6 +242,7 @@ export function createSettingsView(deps: {
   channels.push(...registerMicroappChannels({
     check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder,
   }));
+  channels.push(...registerSessionChannels({ check, ...deps.shared }));
   // The bar's size and whether the window is full screen: how the page lays out its bar, nothing more.
   handle(SETTINGS_CHROME, () => ({ ...(deps.chrome?.() ?? barFrom(null)), fullScreen: window.isFullScreen() }));
   // The open apps' tabs, and a tab clicked in the page's bar: settings closes and that app comes to the front; its

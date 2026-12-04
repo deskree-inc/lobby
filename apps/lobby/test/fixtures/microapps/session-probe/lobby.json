@@ -1,0 +1,8 @@
+{
+  "id": "session-probe",
+  "name": "Session probe",
+  "version": "1.0.0",
+  "description": "A fixture that declares shared sessions and holds a host.js.",
+  "page": "page.html",
+  "sharedSessions": true
+}

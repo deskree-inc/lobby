@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { launchLobby } from "./launch-lobby";
 
 // Every test gets temp folders of its own: the profile, a copy of the fixture microapps, and a Claude Code
 // settings path. A restart launches again on the same folders. Nothing here reads or writes a real one. The
@@ -9,10 +10,15 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const SETTINGS_URL = "lobby-app://settings/";
 const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s looking up the claude program
-const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeTab", "discardImport",
-  "forgetAlwaysRun", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus", "importDroppedFolder", "importGit",
-  "installLauncher", "launcherStatus", "microapps", "onFullScreen", "onHarnessStatus", "onMicroappsChange", "onShown", "onTabs", "openTab", "openedDays", "ready", "removeLauncher",
-  "removeMicroapp", "separate", "setCap", "setPermission", "setTaskModel", "stageDraft", "startDraft", "tabs", "taskModel"];
+const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeTab",
+  "discardImport", "forgetAlwaysRun", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus",
+  "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "microapps", "onFullScreen",
+  "onHarnessStatus", "onMicroappsChange", "onShown", "onTabs", "openTab", "openedDays", "ready", "removeLauncher",
+  "removeMicroapp", "separate", "sessions", "setCap", "setPermission", "setTaskModel", "stageDraft", "startDraft",
+  "tabs", "taskModel"];
+// window.lobbySettings.sessions's keys (stage 4 Task 93).
+const SESSION_NAMES = ["copyInvitation", "join", "leave", "list", "pendingInvitation", "readInvitation", "remove", "setSettings",
+  "settings"];
 const POLICY = "default-src 'none'; script-src lobby-app://settings; style-src lobby-app://settings; img-src lobby-app://settings; font-src lobby-app://settings; connect-src lobby-app://settings; frame-src 'none'; form-action 'none'; base-uri 'none'";
 
 let temps: string[] = [];
@@ -44,7 +50,7 @@ test.afterEach(async () => {
 });
 
 async function launch(): Promise<Page> {
-  app = await electron.launch({
+  app = await launchLobby({
     args: ["."],
     env: { ...process.env, LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings },
   });
@@ -233,6 +239,7 @@ test("window.lobbySettings is undefined in the board's frame and in a widget's f
   expect(await inView(id, "typeof window.lobbyBoard")).toBe("undefined");
   expect(await inView(id, "typeof window.lobby")).toBe("undefined");
   expect(await inView(id, "Object.keys(window.lobbySettings).sort()")).toEqual(NAMES);
+  expect(await inView(id, "Object.keys(window.lobbySettings.sessions).sort()")).toEqual(SESSION_NAMES);
 });
 
 test("the board's globals and window.lobby hold none of the new calls", async () => {
@@ -241,7 +248,9 @@ test("the board's globals and window.lobby hold none of the new calls", async ()
     "approveImport", "discardImport", "checkForUpdate", "removeMicroapp", "startDraft", "stageDraft", "launcherStatus",
     "installLauncher", "removeLauncher", "onMicroappsChange"];
   // window.lobbyBoard's keys, as host.spec.ts pins them.
-  const boardKeys = ["chrome", "homeMenu", "microapps", "moveTab", "onBoard", "onEditLayout", "onFullScreen", "onSurface", "openBehind", "openSettings", "prepareSettings", "run", "separate", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu", "usage"];
+  const boardKeys = ["chrome", "copyInvitation", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
+    "onEditLayout", "onFullScreen", "onSurface", "openBehind", "openSettings", "prepareSettings", "removeFromSession",
+    "run", "separate", "session", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu", "usage"];
   const page = await launch();
   await firstFeed(page);
   expect(await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort())).toEqual(boardKeys);
@@ -342,14 +351,14 @@ test("microapps lists each installed microapp with the permissions it declares a
   const listed = await value<{ id: string; name: string; permissions: { key: string; on: boolean }[] }[]>(id, "microapps()");
   const shown = listed.map((m) => ({ id: m.id, name: m.name, permissions: m.permissions.map(({ key, on }) => ({ key, on })) }));
   // Every key each fixture declares. At first sight a shipped microapp holds each one but commands, agent-act,
-  // outside-tools and every folder (decision 6); both's sessions is off from the grants.json written above.
+  // outside-tools, shared-sessions and every folder (decision 6); both's sessions is off from the grants.json written above.
   expect(shown.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
     { id: "agent-probe", name: "Agent probe", permissions: [{ key: "agent-read", on: true }] },
     { id: "both", name: "Both", permissions: [{ key: "sessions", on: false }] },
     { id: "builds-at-import", name: "Builds at import", permissions: [] },
     { id: "command-probe", name: "Command probe", permissions: [{ key: "commands", on: false }] },
     { id: "full-manifest", name: "Full manifest", permissions: [
-      { key: "sessions", on: true }, { key: "agent-read", on: true }, { key: "camera", on: true },
+      { key: "sessions", on: true }, { key: "agent-read", on: true }, { key: "camera", on: true }, { key: "shared-sessions", on: false },
       { key: "domain:api.example.com", on: true }, { key: "uses:other-app", on: true }, { key: "folder:0", on: false },
     ] },
     { id: "glance", name: "Collides with glance", permissions: [] },
@@ -362,6 +371,8 @@ test("microapps lists each installed microapp with the permissions it declares a
       { key: "domain:granted.example.com", on: true }, { key: "domain:off.example.com", on: true },
     ] },
     { id: "page-only", name: "Page only", permissions: [{ key: "sessions", on: true }] },
+    { id: "peer-probe", name: "Peer probe", permissions: [{ key: "domain:granted.example.com", on: true }] },
+    { id: "session-probe", name: "Session probe", permissions: [{ key: "shared-sessions", on: false }] },
     { id: "sessions-probe", name: "Sessions probe", permissions: [{ key: "sessions", on: true }] },
     { id: "state-probe", name: "State probe", permissions: [] },
     { id: "tool-probe", name: "Tool probe", permissions: [] },

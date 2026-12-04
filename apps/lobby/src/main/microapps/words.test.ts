@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Microapp, PermissionKey, PermissionName } from "./manifest";
-import { gateWords, importHeading, laterWords, wordsFor } from "./words";
+import { gateWords, importHeading, laterWords, mixWords, wordsFor } from "./words";
 
 const MARKUP = `<b>Notes</b> & "more" $&`;
+const MIX = " can be in a session with other people while it runs tasks that change files, or commands. What those people send it could steer that work.";
 
 const app = (patch: Partial<Microapp> = {}): Microapp => ({
   id: "notes", name: "Notes", version: "1.0.0", description: "A fixture.", page: "page.html",
@@ -18,12 +19,13 @@ describe("permission words", () => {
   it("every PermissionName has words", () => {
     const expected: Record<PermissionName, [string, string]> = {
       sessions: ["See each agent session's folder, title and status, and which tool is waiting. Never your prompts or what a tool was asked to do.", "strong"],
+      "shared-sessions": ["Notes can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.", "strong"],
       "agent-read": ["Ask your agent to read files in its own folder and answer. Each task uses your plan.", "normal"],
       "agent-act": ["Ask your agent to change files and run commands in its own folder. Your agent still asks you before each change.", "strong"],
       commands: ["Run programs on this Mac without your agent. They can do anything you can. Lobby asks you first, unless you chose to always allow one.", "strongest"],
       "outside-tools": ["Let your agent sessions outside Lobby use its tools. Its author writes what the tools say.", "strong"],
-      camera: ["Use the camera.", "strong"],
-      microphone: ["Use the microphone.", "strong"],
+      camera: ["Use the camera, and it can send what it captures to other machines.", "strong"],
+      microphone: ["Use the microphone, and it can send what it captures to other machines.", "strong"],
     };
     for (const [key, [text, weight]] of Object.entries(expected)) {
       expect(wordsFor(key as PermissionName, ctx())).toEqual({ key, text, weight });
@@ -96,13 +98,34 @@ describe("permission words", () => {
     expect(laterWords(app())).toEqual({});
   });
 
-  it("laterWords names shared sessions", () => {
-    expect(laterWords(app({ later: { sharedSessions: true } }))).toEqual({
-      sharedSessions: "Notes uses shared sessions, which arrive in a later version.",
-    });
-    expect(laterWords(app({ later: { sharedSessions: true, localProgram: "service" } }))).toEqual({
+  it("laterWords no longer mentions shared sessions", () => {
+    expect(laterWords(app({ declared: ["shared-sessions"] }))).toEqual({});
+    expect(laterWords(app({ declared: ["shared-sessions"], later: { localProgram: "service" } }))).toEqual({
       localProgram: "Notes has a local program, which Lobby cannot run yet.",
-      sharedSessions: "Notes uses shared sessions, which arrive in a later version.",
     });
+  });
+
+  it("shared-sessions has the strong weight and names the relay and other people", () => {
+    expect(wordsFor("shared-sessions", ctx())).toEqual({
+      key: "shared-sessions",
+      weight: "strong",
+      text: "Notes can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.",
+    });
+    expect(wordsFor("shared-sessions", ctx({ name: MARKUP })).text).toBe(
+      `<b>Notes</b> & "more" $& can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.`,
+    );
+  });
+
+  it("a microapp asking for shared sessions with acting tasks or commands gets the combined warning", () => {
+    const sentence = "Notes can be in a session with other people while it runs tasks that change files, or commands. What those people send it could steer that work.";
+    expect(mixWords({ name: "Notes" }, ["agent-act", "shared-sessions"])).toBe(sentence);
+    expect(mixWords({ name: "Notes" }, ["commands", "shared-sessions"])).toBe(sentence);
+    expect(mixWords({ name: "Notes" }, ["agent-read", "agent-act", "commands", "shared-sessions", "domain:example.com"])).toBe(sentence);
+    expect(mixWords({ name: MARKUP }, ["agent-act", "shared-sessions"])).toBe(`<b>Notes</b> & "more" $&${MIX}`);
+  });
+
+  it("shared sessions with agent-read alone gets none", () => {
+    expect(mixWords({ name: "Notes" }, ["shared-sessions", "agent-read"])).toBeUndefined();
+    expect(mixWords({ name: "Notes" }, ["agent-act", "commands"])).toBeUndefined();
   });
 });

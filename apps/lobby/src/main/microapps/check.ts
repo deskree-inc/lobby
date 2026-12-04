@@ -3,11 +3,13 @@
 import type { Stats } from "node:fs";
 import { lstat, readFile, readdir, realpath, stat } from "node:fs/promises";
 import { join, sep } from "node:path";
-import { ManifestError, parseManifest, TOOL_NAME, type Microapp } from "./manifest";
+import { ManifestError, parseManifest, permissionsOf, TOOL_NAME, type Microapp } from "./manifest";
+import { mixWords } from "./words";
 
 export type CheckCode = "manifest" | "missing-file" | "link-outside" | "link-loop" | "special-file" | "too-large" | "too-many-files"
-  | "local-program" | "shared-sessions-later" | "unknown-field" | "build-files" | "tool-not-registered" | "tool-not-listed";
-export interface CheckFinding { level: "error" | "warning"; code: CheckCode; message: string }   // message names at most a path inside the folder
+  | "local-program" | "host-js-missing" | "unknown-field" | "build-files" | "tool-not-registered" | "tool-not-listed"
+  | "sessions-with-acting";
+export interface CheckFinding { level: "error" | "warning"; code: CheckCode; message: string }   // message names at most a path inside the folder or the microapp's name
 export interface CheckReport { ok: boolean; microapp?: Microapp; findings: CheckFinding[]; files: number; bytes: number }
 // What check mode saw: one hidden view each for the page and the widget, whether it finished loading within the wait,
 // and the names it registered. Printed by the app as one line of JSON and read by `lobby check --tools`.
@@ -22,7 +24,8 @@ const SHOWN_KEY = /^[A-Za-z0-9_$-]{1,64}$/;
 const SHOWN_PATH = /^[^\p{C}\p{Zl}\p{Zp}]+$/u;
 const shown = (path: string) => SHOWN_PATH.test(path) ? path : "a file whose name is not shown";
 
-// Every message is fixed words plus paths inside the folder or field names: never `dir`, a link's target or a Node error.
+// Every message is fixed words plus paths inside the folder, field names or the microapp's name: never `dir`, a link's
+// target or a Node error.
 const error = (code: CheckCode, message: string): CheckFinding => ({ level: "error", code, message });
 const warning = (code: CheckCode, message: string): CheckFinding => ({ level: "warning", code, message });
 
@@ -148,7 +151,11 @@ export async function checkFolder(dir: string, limits: { maxFiles: number; maxBy
       }
     }
     if (microapp.later?.localProgram !== undefined) findings.push(error("local-program", "This microapp has a local program, which Lobby cannot run yet."));
-    if (microapp.later?.sharedSessions) findings.push(warning("shared-sessions-later", "This microapp uses shared sessions, which arrive in a later version."));
+    if (microapp.declared?.includes("shared-sessions") && !(await isPlainFileInside(join(root, "host.js"), isInside))) {
+      findings.push(error("host-js-missing", "This microapp declares shared sessions, and its folder has no host.js at its top."));
+    }
+    const mixed = mixWords({ name: SHOWN_PATH.test(microapp.name) ? microapp.name : "This microapp" }, permissionsOf(microapp));
+    if (mixed !== undefined) findings.push(warning("sessions-with-acting", mixed));
     for (const key of Object.keys(json as object)) {
       if (KNOWN.includes(key)) continue;
       findings.push(warning("unknown-field", SHOWN_KEY.test(key)

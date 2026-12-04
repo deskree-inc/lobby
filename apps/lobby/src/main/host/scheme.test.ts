@@ -86,6 +86,30 @@ describe("handler", () => {
     expect(asked).toHaveLength(4);
   });
 
+  it("the transport site serves its page and built assets under its own policy, and nothing else", async () => {
+    const registry = await folderRegistry(fixtures);
+    await mkdir(join(empty, "transport"));
+    await writeFile(join(empty, "transport", "index.html"), "<!doctype html><title>Transport</title>");
+    await mkdir(join(empty, "assets"));
+    await writeFile(join(empty, "assets", "transport-1.js"), "export {};");
+    await mkdir(join(empty, "design"));
+    await writeFile(join(empty, "design", "tokens.css"), ":root {}");
+    const serve = handler({ registry, pagesDir: empty, designDir: join(empty, "design"), domainsOf: () => ["granted.example.com"] });
+    const TRANSPORT = policyFor("transport");
+    expect(TRANSPORT).toBe(SETTINGS.replaceAll("lobby-app://settings", "lobby-app://transport"));
+
+    expect(await get(serve, "lobby-app://transport/")).toEqual({ status: 200, policy: TRANSPORT });
+    expect(await get(serve, "lobby-app://transport/assets/transport-1.js")).toEqual({ status: 200, policy: TRANSPORT });
+    // No design files, no icons, no other page and no folder listing; and only GET.
+    for (const path of ["_lobby/tokens.css", "_icons/net-probe", "index.html", "transport/index.html", "assets/", "assets/missing.js",
+      "settings/", "../transport/index.html"]) {
+      expect(await get(serve, `lobby-app://transport/${path}`), path).toEqual({ status: 404, policy: TRANSPORT });
+    }
+    for (const method of ["POST", "PUT", "DELETE"]) {
+      expect(await get(serve, "lobby-app://transport/", method), method).toEqual({ status: 405, policy: TRANSPORT });
+    }
+  });
+
   it("an icon that is not a png or an svg gets 404 from the board's /_icons/, and a png and an svg are served as image/png and image/svg+xml", async () => {
     // One microapp per icon file, each in its own folder under `empty`.
     const icons: Record<string, string> = { "as-png": "icon.png", "as-svg": "icon.svg", "as-upper": "ICON.PNG", "as-html": "icon.html",
@@ -137,6 +161,53 @@ describe("handler", () => {
     // A microapp that declares neither, even with a mark.
     expect(await policy("lobby-app://m-keeps-state/page.html", fullPageMark())).toBe(opaque("m-keeps-state"));
     expect(await policy("lobby-app://m-page-only/page.html", fullPageMark())).toBe(opaque("m-page-only"));
+  });
+
+  it("host.html is one script tag for host.js under the microapp's sandboxed policy", async () => {
+    // A microapp of the test's own that declares shared sessions and the camera, granted one domain, and holds a
+    // _lobby/host.html file of its own.
+    const dir = join(empty, "both-probe");
+    await mkdir(join(dir, "_lobby"), { recursive: true });
+    await writeFile(join(dir, "lobby.json"), JSON.stringify({ id: "both-probe", name: "Both probe", version: "1.0.0", description: "",
+      page: "page.html", permissions: ["camera"], network: ["granted.example.com"], sharedSessions: true }));
+    await writeFile(join(dir, "page.html"), "<p>page</p>");
+    await writeFile(join(dir, "host.js"), "");
+    await writeFile(join(dir, "_lobby", "host.html"), "<p>the microapp's own</p>");
+    const registry = await folderRegistry(empty);
+    expect(registry.get("both-probe")?.declared).toEqual(["camera", "shared-sessions"]);
+    const serve = handler({ registry, pagesDir: empty, designDir: empty, domainsOf: () => ["granted.example.com"] });
+    const opaque = `${policyFor("m-both-probe", ["granted.example.com"])}; sandbox allow-scripts`;
+
+    for (const headers of [{}, { [FULL_PAGE_HEADER]: fullPageMark() }] as Record<string, string>[]) {
+      const response = await serve(new Request("lobby-app://m-both-probe/_lobby/host.html", { headers }));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
+      const policy = response.headers.get("content-security-policy")!;
+      expect(policy).toBe(opaque);
+      expect(policy.endsWith("; sandbox allow-scripts")).toBe(true);
+      expect(policy).not.toContain("allow-same-origin");
+      const body = await response.text();
+      expect(body).toBe('<!doctype html><script src="/host.js"></script>\n');
+      expect(body.match(/<script/g)).toHaveLength(1);
+    }
+    expect(await get(serve, "lobby-app://m-both-probe/_lobby/host.html", "POST")).toEqual({ status: 405, policy: opaque });
+    // The fixture that holds a host.js gets the same document.
+    const fixtureServe = handler({ registry: await folderRegistry(fixtures), pagesDir: empty, designDir: empty });
+    const probe = await fixtureServe(new Request("lobby-app://m-session-probe/_lobby/host.html"));
+    expect(probe.status).toBe(200);
+    expect(probe.headers.get("content-security-policy")).toBe(`${policyFor("m-session-probe")}; sandbox allow-scripts`);
+    expect(await probe.text()).toBe('<!doctype html><script src="/host.js"></script>\n');
+    expect((await fixtureServe(new Request("lobby-app://m-session-probe/host.js"))).status).toBe(200);
+  });
+
+  it("host.html is not served for a microapp that does not declare shared sessions", async () => {
+    const registry = await folderRegistry(fixtures);
+    const serve = handler({ registry, pagesDir: empty, designDir: empty });
+    for (const id of ["page-only", "media-probe", "tool-probe"]) {
+      expect(await get(serve, `lobby-app://m-${id}/_lobby/host.html`), id).toEqual({ status: 404, policy: `${policyFor(`m-${id}`)}; sandbox allow-scripts` });
+    }
+    // Lobby's other files inside a site are as before.
+    expect((await get(serve, "lobby-app://m-page-only/_lobby/nothing.html")).status).toBe(404);
   });
 
   it("without domainsOf a microapp's site gets Task 24's policy, as before", async () => {

@@ -1,6 +1,7 @@
-// The lobby-app scheme. The board is lobby-app://board/, the settings view is lobby-app://settings/, and each
-// microapp is served from a site of its own, lobby-app://m-<id>/, under a policy that lets it load its own files
-// and nothing else. Lobby's own pages are built to pagesDir/<site>/index.html, beside their shared assets/.
+// The lobby-app scheme. The board is lobby-app://board/, the settings view is lobby-app://settings/, the page that
+// holds direct connections is lobby-app://transport/, and each microapp is served from a site of its own,
+// lobby-app://m-<id>/, under a policy that lets it load its own files and nothing else. Lobby's own pages are built
+// to pagesDir/<site>/index.html, beside their shared assets/.
 import { randomBytes } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { extname, join, posix, sep } from "node:path";
@@ -12,6 +13,7 @@ export const SCHEME = "lobby-app";
 
 const BOARD = "board";
 const SETTINGS = "settings";
+const TRANSPORT = "transport";
 const BOARD_POLICY = "default-src 'none'; script-src lobby-app://board; style-src lobby-app://board; img-src lobby-app://board; font-src lobby-app://board; frame-src ";
 
 const TYPES: Record<string, string> = {
@@ -25,6 +27,10 @@ const TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 const ICON_TYPES: readonly string[] = [".png", ".svg"];
+// The page that runs a microapp's host.js (stage 4 Task 89): Lobby's own, served only on the site of a microapp that
+// declares shared sessions, one script tag and nothing else.
+export const HOST_PAGE = "/_lobby/host.html";
+const HOST_BODY = '<!doctype html><script src="/host.js"></script>\n';
 
 // The header on the host's own load of a full page. Each value is made for one load and is taken back by the first
 // request that carries it. Chromium sends a navigation entry's header again when the page goes back or forward to
@@ -119,6 +125,17 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
       return serve(file, policy);
     }
 
+    // The page that holds direct connections: its page and the built assets, and nothing else.
+    if (url.host === TRANSPORT) {
+      const policy = policyFor(TRANSPORT);
+      if (request.method !== "GET") return respond(405, policy);
+      const path = decode(url.pathname);
+      let file: string | undefined;
+      if (path === "/") file = await inside(pagesDir, "transport/index.html");
+      else if (path !== undefined && !path.endsWith("/") && path.startsWith("/assets/")) file = await inside(pagesDir, path);
+      return serve(file, policy);
+    }
+
     const id = idOfSite(url.host);
     const m = id === undefined ? undefined : registry.get(id);
     if (!m) return respond(404, "default-src 'none'");
@@ -130,11 +147,15 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
     const path = decode(url.pathname);
     const mark = request.headers.get(FULL_PAGE_HEADER);
     const marked = mark !== null && marks.delete(mark);
-    const ownOrigin = marked && m.page !== undefined && path === posix.join("/", m.page)
+    const ownOrigin = marked && m.page !== undefined && path === posix.join("/", m.page) && !path.startsWith("/_lobby/")
       && (m.declared ?? []).some((p) => p === "camera" || p === "microphone");
     const sandbox = ownOrigin ? "; sandbox allow-scripts allow-same-origin" : "; sandbox allow-scripts";
     const policy = policyFor(url.host, deps.domainsOf?.(m.id)) + sandbox;
     if (request.method !== "GET") return respond(405, policy);
+    if (path === HOST_PAGE) {
+      if (!(m.declared ?? []).includes("shared-sessions")) return respond(404, policy);
+      return new Response(HOST_BODY, { status: 200, headers: { "content-type": TYPES[".html"]!, "content-security-policy": policy } });
+    }
     let file: string | undefined;
     if (path === undefined || path.endsWith("/")) file = undefined;
     else if (path.startsWith("/_lobby/")) file = await designFile(path);

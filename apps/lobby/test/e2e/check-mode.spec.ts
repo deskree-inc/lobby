@@ -2,7 +2,8 @@ import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { launchLobby } from "./launch-lobby";
 
 // `lobby check --tools` starts the built app in check mode. Every test works on temp copies of tool-probe, and every
 // launch names temp folders for the profile and the Claude Code settings. Nothing here reads or writes a real one.
@@ -200,7 +201,7 @@ test("check mode keeps Chromium's profile in a new temp folder", async () => {
   // Where the profile is, read during the wait.
   const env = launchEnv();
   const dir = profile();
-  const app = await electron.launch({ args: [".", `--user-data-dir=${dir}`, "--lobby-check", copy(HANGS)], env });
+  const app = await launchLobby({ args: [".", `--user-data-dir=${dir}`, "--lobby-check", copy(HANGS)], env });
   const exited = new Promise((resolve) => app.process().once("exit", resolve));
   try {
     const paths = await app.evaluate(({ app: a }) => ({

@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
 import { policyFor } from "../../src/main/host/scheme";
+import { launchLobby } from "./launch-lobby";
 
 // Every launch gets temp folders of its own: the profile, a copy of the fixture microapps, and a Claude Code
 // settings path that does not exist. Nothing here reads or writes a real one. Each test changes only its own copy
@@ -61,7 +62,7 @@ function neverRegisters(): void {
 }
 
 async function launch(): Promise<Page> {
-  app = await electron.launch({
+  app = await launchLobby({
     args: ["."],
     env: { ...process.env, LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings, LOBBY_E2E_TOOLS: "1" },
   });
@@ -82,7 +83,7 @@ async function frameOf(page: Page, id: string): Promise<Frame> {
 }
 
 type Tools = { registered(id: string): string[] };
-const registered = (id: string) => app!.evaluate((_electron, i) => (globalThis as unknown as { lobbyE2eTools: Tools }).lobbyE2eTools.registered(i), id);
+const registered = (id: string) => app!.evaluate((_e, i) => (globalThis as unknown as { lobbyE2eTools: Tools }).lobbyE2eTools.registered(i), id);
 
 // One tool call made in the frame. A rejection's message is read inside the page.
 type Outcome = { resolved: unknown } | { rejected: string };

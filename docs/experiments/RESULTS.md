@@ -13,6 +13,7 @@ Plan Task 6, written 2026-11-30. Part B (stage 2) needs experiments 3 and 4. Tas
 | 7 | A board of live, sandboxed widgets ([07](07-widget-board.md)) | **PASS**, run on 2026-12-01 during the widget board design. About 91 MB for each microapp with a widget; every isolation claim held with two extra scheme privileges | None | 6.1 to 6.4; the widget board design |
 | 8 | Lobby's tools in the person's own harness sessions ([08](08-agent-tools.md)) | Terminal half **PASS** (both forms work; the command form leaks least; the entry should be added by the harness's own command, which was not run). Desktop half not run yet (needs the product owner) | None yet. Blocks the Lobby connector (Task 29) only | 6.5 |
 | 9 | How each harness takes an extra folder ([09](09-extra-folders.md)) | **FAIL for Cursor.** Claude Code: `--add-dir` works, an ungranted folder stays out of reach with `--restricted`. Cursor: no way found in protocol mode, and nothing confines its file tools, so an ungranted folder is readable (no permission request) | Stopped for the product owner before Task 73 | Decision 15 |
+| 10 | What a microapp's own peer connection can reach ([10](10-peer-connections.md)) | **RECORDED**. From a widget, a full page, a camera page and a page loaded unseen, a peer connection, a data channel and a media track all work and never reach `webRequest` or the guard; `WebTransport` to a granted name reaches a loopback port the guard would refuse, and the guard never sees it | None. Not defended by decision 11 | 6.8 |
 
 ## Scrubbing check (step 2)
 
@@ -86,3 +87,13 @@ So the guard looks every outside name it would let through up with `session.reso
 **Workers.** The probe also tried `new Worker("worker.js")`, a file on the page's own site, from the widget and from the full page, with `worker-src` allowing it. Both times the constructor threw a `SecurityError`, since an opaque-origin page cannot start a worker, so no request from a worker was seen. The guard refuses any outside request that carries neither a frame nor a contents id, as a worker's would.
 
 **What this does not show:** the five kinds above were probed from a widget's own frame and from a full page's main frame, and nothing else. A request from a nested frame inside a widget is not named, so the guard refuses any outside request from it, as it does for the board and the settings view (an end-to-end test shows the nested frame). A request the probe never made, from a worker that some later Electron lets a page start for example, is refused unless it carries the named frame of its microapp.
+
+## Task 61: the guide's test
+
+Result: PASS
+
+**Question (design 6.12):** can a fresh agent that has only `docs/microapps/guide.md` make a working microapp? Details: [10-guide-test.md](10-guide-test.md).
+
+- One run, on 2026-12-04, with `claude` 2.1.332 and its default model, file tools only and every customization off. Asked for a read-later microapp, it made a seven-file folder with a widget, a page and one tool, `add_item`, asking for no permission.
+- `check --tools` reported no finding, the folder imported and approved, and `add_item` called from `tool-user` resolved with `{ "count": 1 }`; the widget then showed 1 and the page listed the item. The guide was not changed.
+- Seen about the app: there is no state-change event, so a widget that follows the page's changes polls state.

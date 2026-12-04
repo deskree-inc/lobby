@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
+import { launchLobby } from "./launch-lobby";
 
 // Every launch gets temp folders of its own: the profile, a copy of the fixture microapps, and a Claude Code
 // settings path that does not exist. Nothing here reads or writes a real one.
@@ -43,7 +44,7 @@ test.afterEach(async () => {
 interface Launched { page: Page; problems: string[] }
 
 async function launch(): Promise<Launched> {
-  app = await electron.launch({
+  app = await launchLobby({
     args: ["."],
     env: {
       ...process.env,
@@ -313,7 +314,9 @@ test("the board page has no harness, config or settings call on any of its globa
   const { page } = await launch();
   await firstFeed(page);
   const keys = await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort());
-  expect(keys).toEqual(["chrome", "homeMenu", "microapps", "moveTab", "onBoard", "onEditLayout", "onFullScreen", "onSurface", "openBehind", "openSettings", "prepareSettings", "run", "separate", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu", "usage"]);
+  expect(keys).toEqual(["chrome", "copyInvitation", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
+    "onEditLayout", "onFullScreen", "onSurface", "openBehind", "openSettings", "prepareSettings", "removeFromSession",
+    "run", "separate", "session", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu", "usage"]);
   const globals = await page.evaluate(() =>
     Object.getOwnPropertyNames(window).filter((name) => {
       if (name === "lobby" || name === "lobbySkeleton") return true;

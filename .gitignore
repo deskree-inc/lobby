@@ -2,5 +2,6 @@ node_modules
 out
 dist
 experiments/*/captured/
+relay/target
 apps/lobby/.samples-profile
 apps/lobby/samples/
