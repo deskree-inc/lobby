@@ -41,6 +41,7 @@ import { startPermissionEndpoint } from "./permissions/mcp-endpoint";
 import { startSessions } from "./sessions";
 import { folderDigest } from "./sessions/digest";
 import type { Invitation } from "./sessions/invitation";
+import { createLinks, linkIn, registerForLinks } from "./sessions/links";
 import { openOnRelay } from "./sessions/relay-client";
 import { createSessions } from "./sessions/service";
 import { loadSessionSettings, testSessionSettings } from "./sessions/settings";
@@ -115,6 +116,38 @@ function isTempProfile(dir: string): boolean {
 // Tests and measurements keep the profile in a temp folder of their own.
 if (!checking && process.env.LOBBY_USER_DATA) {
   app.setPath("userData", process.env.LOBBY_USER_DATA);
+}
+
+// Invitation links (stage 4 Task 108). Lobby runs as one instance, so a lobby: link opened while it runs reaches the
+// running one. The lock is keyed on the profile, so it is asked for once LOBBY_USER_DATA is applied, and a second start
+// hands its command line to the first and exits before it does any work. Check mode never asks and never takes a link.
+// A link that comes before start has made the window is held, the command line's first, and taken in arrival order
+// once it exists. A link only fills in the join step, and its text is never written anywhere.
+if (!checking && !app.requestSingleInstanceLock()) app.exit(0);
+let showWindow: () => void = () => undefined;
+const links = createLinks({
+  openJoinStep: () => {
+    showWindow();
+    settings?.open();
+  },
+});
+let heldLinks: string[] | undefined = [];
+const takeLink = (url: string) => {
+  if (heldLinks) heldLinks.push(url);
+  else links.take(url);
+};
+if (!checking) {
+  const fromCommandLine = linkIn(process.argv);
+  if (fromCommandLine !== undefined) heldLinks.push(fromCommandLine);
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    takeLink(url);
+  });
+  app.on("second-instance", (_event, argv) => {
+    showWindow();
+    const url = linkIn(argv);
+    if (url !== undefined) takeLink(url);
+  });
 }
 
 // The scheme's privileges can only be set before the app is ready.
@@ -530,6 +563,7 @@ async function start(): Promise<void> {
     prepare: (invitation: Invitation) =>
       prepareJoin({ installed: registry, importer: imports, digestOf, fetch: sharedSessions.fetchFolder, stagingDir }, invitation),
     clipboard,
+    pending: () => links.pending(),
   };
   // The person's yes to opening sessions goes when the switch goes off and when the microapp is removed; an update
   // gives it a new install, which the yes does not match.
@@ -702,6 +736,27 @@ async function start(): Promise<void> {
   if (transportHook) (globalThis as { lobbyE2eTransport?: typeof transportHook }).lobbyE2eTransport = transportHook;
   const sessionsHook = testSessions(app.isPackaged, process.env, sharedSessions);
   if (sessionsHook) (globalThis as { lobbyE2eSessions?: typeof sessionsHook }).lobbyE2eSessions = sessionsHook;
+
+  // Lobby's window comes forward for a link or a second start, made again if none is open. Only a packaged app asks
+  // macOS to open lobby: links with it. The links held until now are taken.
+  showWindow = () => {
+    if (current === undefined) {
+      createWindow(identity, registry, commands, settingsFor, tools, grants);
+      return;
+    }
+    if (current.window.isMinimized()) current.window.restore();
+    // In the end-to-end tests' quiet mode it is shown without taking focus.
+    if (quiet) {
+      current.window.showInactive();
+      return;
+    }
+    current.window.show();
+    current.window.focus();
+  };
+  registerForLinks(app);
+  const held = heldLinks ?? [];
+  heldLinks = undefined;
+  for (const url of held) links.take(url);
 
   app.on("activate", () => {
     // On macOS the app stays open with no window of Lobby's own; clicking the dock icon opens one again.

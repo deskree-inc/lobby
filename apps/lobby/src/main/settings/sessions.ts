@@ -6,8 +6,8 @@
 // Lobby's words. The names in an answer are other people's words, passed on as plain strings.
 import {
   BOARD_SESSION, BOARD_SESSION_COPY_INVITATION, BOARD_SESSION_LEAVE, BOARD_SESSION_REMOVE, SETTINGS_SESSIONS_COPY_INVITATION,
-  SETTINGS_SESSIONS_JOIN, SETTINGS_SESSIONS_LEAVE, SETTINGS_SESSIONS_LIST, SETTINGS_SESSIONS_READ_INVITATION,
-  SETTINGS_SESSIONS_REMOVE, SETTINGS_SESSIONS_SET_SETTINGS, SETTINGS_SESSIONS_SETTINGS,
+  SETTINGS_SESSIONS_JOIN, SETTINGS_SESSIONS_LEAVE, SETTINGS_SESSIONS_LIST, SETTINGS_SESSIONS_PENDING_INVITATION,
+  SETTINGS_SESSIONS_READ_INVITATION, SETTINGS_SESSIONS_REMOVE, SETTINGS_SESSIONS_SET_SETTINGS, SETTINGS_SESSIONS_SETTINGS,
 } from "../../shared/ipc";
 import type { InvitationRead, SharedSession, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { handleFor, type Caller, type CallerCheck } from "../host/callers";
@@ -25,6 +25,7 @@ export interface SessionChannelDeps {
   installed(): string[];
   clipboard: { writeText(text: string): void };
   allowLoopback: boolean;
+  pending(): string | undefined;                  // the invitation a lobby: link brought (Task 108), if any
 }
 
 // Fixed words: none names an argument, an invitation or an error.
@@ -100,8 +101,24 @@ function registerAll(kind: Caller["kind"], check: CallerCheck, calls: Record<str
 }
 
 export function registerSessionChannels(deps: SessionChannelDeps): string[] {
-  const { check, sessions, settings, prepare, digestOf, installed, allowLoopback } = deps;
+  const { check, sessions, settings, prepare, digestOf, installed, allowLoopback, pending } = deps;
   const shared = callsOf(deps);
+  // The microapp's id and name, the relay's host and whether the person has it at that version: never the key, the
+  // session's id, the relay's full address or the text.
+  const summaryOf = async (text: string): Promise<InvitationRead> => {
+    const read = readInvitation(text, { allowLoopback });
+    if (!read.ok) return { ok: false, reason: read.reason };
+    const { id, name, digest } = read.invitation.microapp;
+    let have = false;
+    if (installed().includes(id)) {
+      try {
+        have = (await digestOf(id)) === digest;
+      } catch {
+        have = false;
+      }
+    }
+    return { ok: true, microapp: { id, name }, relayHost: new URL(read.invitation.relay).host, have };
+  };
   return registerAll("settings", check, {
     [SETTINGS_SESSIONS_SETTINGS]: (): Promise<SharedSessionSettings> => ask(() => ({
       relay: settings.relay(), accessKeySet: settings.accessKey() !== undefined, relayOnly: settings.relayOnly(),
@@ -112,22 +129,14 @@ export function registerSessionChannels(deps: SessionChannelDeps): string[] {
       const answer = await ask(() => settings.set(patch as Parameters<SessionSettings["set"]>[0]));
       return answer.ok ? { ok: true } : { ok: false, reason: answer.reason };
     },
-    // The microapp's id and name, the relay's host and whether the person has it at that version: never the key, the
-    // session's id, the relay's full address or the text.
     [SETTINGS_SESSIONS_READ_INVITATION]: async (text): Promise<InvitationRead> => {
       valid(isString(text));
-      const read = readInvitation(text as string, { allowLoopback });
-      if (!read.ok) return { ok: false, reason: read.reason };
-      const { id, name, digest } = read.invitation.microapp;
-      let have = false;
-      if (installed().includes(id)) {
-        try {
-          have = (await digestOf(id)) === digest;
-        } catch {
-          have = false;
-        }
-      }
-      return { ok: true, microapp: { id, name }, relayHost: new URL(read.invitation.relay).host, have };
+      return summaryOf(text as string);
+    },
+    // The invitation a link brought, as the same summary, or nothing; reading it leaves it pending for the join step.
+    [SETTINGS_SESSIONS_PENDING_INVITATION]: async (): Promise<InvitationRead | undefined> => {
+      const text = await ask(() => pending());
+      return text === undefined ? undefined : summaryOf(text);
     },
     // The session's id is not given back; a microapp the person lacks goes to the normal review and joins nothing. The
     // address notice counts as seen only when opts is exactly { sawAddressNotice: true }.
