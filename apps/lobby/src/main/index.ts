@@ -51,7 +51,7 @@ import { createTaskService } from "./tasks/service";
 import { testHost } from "./test-host";
 import { testInstall } from "./test-install";
 import { testNetwork } from "./test-network";
-import { testQuiet } from "./test-quiet";
+import { quietCrashes, testQuiet } from "./test-quiet";
 import { testSessions } from "./test-sessions";
 import { testTools } from "./test-tools";
 import { testTransport } from "./test-transport";
@@ -132,6 +132,7 @@ const testSession = checking ? undefined : testSessionSettings(app.isPackaged, p
 const allowLoopback = testSession?.allowLoopback === true;
 // The end-to-end tests' quiet mode, in check mode too, never a packaged app's: no window of Lobby's takes focus.
 const quiet = testQuiet(app.isPackaged, process.env);
+quietCrashes(quiet);
 
 // Claude Code's own settings file, read to report the hook state. Tests always name a temp one.
 function claudeSettingsPath(): string {
