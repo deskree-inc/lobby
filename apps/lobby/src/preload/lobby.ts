@@ -151,6 +151,24 @@ const onBoard = window.top === window && location.href.startsWith("lobby-app://b
 // page is given here: the main process accepts a host-only call only from a host page's own frame.
 const onHost = process.argv.includes("--lobby-surface=host");
 
+// A widget on Home (a frame whose parent is the board) is a tile, not a document (the product owner, 2026-12-04): its
+// text is not selected by a drag or a right-click, and nothing in it is dragged out. Its page's policy refuses inline
+// styles, so this is done here, in the capture phase before the page's own handlers; a text field still selects.
+const onHome = window.top !== window && location.ancestorOrigins?.[0] === "lobby-app://board";
+if (onHome) {
+  const editable = (target: EventTarget | null) =>
+    target instanceof Element && target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])") !== null;
+  window.addEventListener("selectstart", (event) => { if (!editable(event.target)) event.preventDefault(); }, true);
+  window.addEventListener("dragstart", (event) => event.preventDefault(), true);
+  // macOS selects the word under a right-click before the menu shows; that selection is cleared.
+  window.addEventListener("contextmenu", (event) => {
+    if (!editable(event.target)) window.getSelection()?.removeAllRanges();
+  }, true);
+  const unselectable = () => document.documentElement?.style.setProperty("user-select", "none");
+  if (document.documentElement) unselectable();
+  else document.addEventListener("DOMContentLoaded", unselectable, { once: true });
+}
+
 if (onBoard) {
   contextBridge.exposeInMainWorld("lobbyBoard", {
     run: (name: unknown, input?: unknown) => ipcRenderer.invoke("board:run", name, input),
@@ -162,18 +180,50 @@ if (onBoard) {
       };
     },
     microapps: () => ipcRenderer.invoke("board:microapps"),
-    openSettings(): void {
-      ipcRenderer.invoke("board:open-settings").catch(() => undefined);
+    openSettings(section?: "microapps"): void {
+      ipcRenderer.invoke("board:open-settings", section).catch(() => undefined);
     },
-    onSurface(cb: (open: { id: string; name: string } | null) => void): () => void {
-      const listener = (_event: IpcRendererEvent, open: { id: string; name: string } | null) => cb(open);
+    prepareSettings(on: boolean): void {
+      ipcRenderer.invoke("board:prepare-settings", on === true).catch(() => undefined);
+    },
+    homeMenu(): void {
+      ipcRenderer.invoke("board:home-menu").catch(() => undefined);
+    },
+    onEditLayout(cb: () => void): () => void {
+      const listener = () => cb();
+      ipcRenderer.on("board:edit-layout", listener);
+      return () => {
+        ipcRenderer.removeListener("board:edit-layout", listener);
+      };
+    },
+    onSurface(cb: (open: { tabs: { id: string; name: string }[]; front: string | null }) => void): () => void {
+      const listener = (_event: IpcRendererEvent, open: { tabs: { id: string; name: string }[]; front: string | null }) => cb(open);
       ipcRenderer.on("board:surface", listener);
       return () => {
         ipcRenderer.removeListener("board:surface", listener);
       };
     },
-    surfaceMenu(): void {
-      ipcRenderer.invoke("board:surface-menu").catch(() => undefined);
+    surfaceMenu(id: string): void {
+      ipcRenderer.invoke("board:surface-menu", id).catch(() => undefined);
+    },
+    showHome(): void {
+      ipcRenderer.invoke("board:show-home").catch(() => undefined);
+    },
+    openBehind(id: string): void {
+      ipcRenderer.invoke("board:open-behind", id).catch(() => undefined);
+    },
+    splitHover: (id: string, x: number | null, y: number) => ipcRenderer.invoke("board:split-hover", id, x, y).catch(() => null),
+    splitDrop(id: string): void {
+      ipcRenderer.invoke("board:split-drop", id).catch(() => undefined);
+    },
+    separate(id: string): void {
+      ipcRenderer.invoke("board:separate", id).catch(() => undefined);
+    },
+    splitRatio(ratio: number): void {
+      ipcRenderer.invoke("board:split-ratio", ratio).catch(() => undefined);
+    },
+    moveTab(id: string, to: number): void {
+      ipcRenderer.invoke("board:move-tab", id, to).catch(() => undefined);
     },
     usage: () => ipcRenderer.invoke("board:usage"),
     chrome: () => ipcRenderer.invoke("board:chrome"),

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import fc from "fast-check";
+import { BOARD_COLUMNS, cellsFor } from "../shared/board-places";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BoardLayout } from "./board/layout";
 import { COMMAND_NAMES, createCommands, type Result, type Surfaces, type Where } from "./commands";
@@ -69,7 +70,7 @@ describe("commands", () => {
   it("list_microapps reports onBoard and open for each", async () => {
     const surfaces = fakeSurfaces();
     surfaces.opened.set("page-only", "outside");
-    const { commands } = setup({ widgets: [{ id: "widget-only", size: "small" }] }, surfaces);
+    const { commands } = setup({ widgets: [{ id: "widget-only", size: "small", column: 0, row: 0 }] }, surfaces);
     expect(value(await commands.run("list_microapps", undefined))).toEqual([
       { id: "agent-probe", name: "Agent probe", description: "A fixture that starts a read-only agent task and shows what comes back.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: false, open: "no" },
       { id: "both", name: "Both", description: "A fixture with a page and a widget.", hasWidget: true, hasPage: true, sizes: ["medium", "large"], onBoard: false, open: "no" },
@@ -92,12 +93,28 @@ describe("commands", () => {
     ]);
   });
 
-  it("add_widget without a size uses the first listed size and puts the widget last", async () => {
-    const { commands } = setup({ widgets: [{ id: "widget-only", size: "small" }] });
-    expect(value(await commands.run("add_widget", { id: "both" }))).toEqual({ widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "medium" }] });
-    expect(await savedBoard()).toEqual({ widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "medium" }] });
+  it("add_widget without a size uses the first listed size, and without a place takes the first free one", async () => {
+    const { commands } = setup({ widgets: [{ id: "widget-only", size: "small", column: 0, row: 0 }] });
+    const both = { widgets: [{ id: "widget-only", size: "small", column: 0, row: 0 }, { id: "both", size: "medium", column: 1, row: 0 }] };
+    expect(value(await commands.run("add_widget", { id: "both" }))).toEqual(both);
+    expect(await savedBoard()).toEqual(both);
     const { commands: other } = setup();
-    expect(value(await other.run("add_widget", { id: "both", size: "large", extra: 1, unused: undefined }))).toEqual({ widgets: [{ id: "both", size: "large" }] });
+    expect(value(await other.run("add_widget", { id: "both", size: "large", extra: 1, unused: undefined }))).toEqual({ widgets: [{ id: "both", size: "large", column: 0, row: 0 }] });
+  });
+
+  it("add_widget at a place puts it there, and a widget it lands on moves to the free place nearest it", async () => {
+    const { commands } = setup({ widgets: [{ id: "widget-only", size: "small", column: 3, row: 2 }] });
+    expect(value(await commands.run("add_widget", { id: "both", column: 3, row: 2 }))).toEqual({ widgets: [
+      { id: "widget-only", size: "small", column: 3, row: 1 }, { id: "both", size: "medium", column: 3, row: 2 },
+    ] });
+  });
+
+  it("add_widget refuses a place that is not a whole column under 5 and a whole row, or only half of one", async () => {
+    const { commands, changes } = setup();
+    for (const place of [{ column: -1, row: 0 }, { column: 5, row: 0 }, { column: 0.5, row: 0 }, { column: 0, row: "1" }, { column: 0 }, { row: 2 }]) {
+      refused(await commands.run("add_widget", { id: "both", ...place }));
+    }
+    expect(changes).toEqual([]);
   });
 
   it("add_widget at a size the manifest does not list is refused", async () => {
@@ -109,9 +126,9 @@ describe("commands", () => {
   });
 
   it("adding a widget that is already on the board is refused", async () => {
-    const { commands } = setup({ widgets: [{ id: "both", size: "large" }] });
+    const { commands } = setup({ widgets: [{ id: "both", size: "large", column: 0, row: 0 }] });
     refused(await commands.run("add_widget", { id: "both" }));
-    expect(value(await commands.run("read_board", undefined))).toEqual({ widgets: [{ id: "both", size: "large" }] });
+    expect(value(await commands.run("read_board", undefined))).toEqual({ widgets: [{ id: "both", size: "large", column: 0, row: 0 }] });
   });
 
   it("add_widget for a microapp with no widget is refused", async () => {
@@ -123,7 +140,7 @@ describe("commands", () => {
   });
 
   it("remove_widget of one not on the board is refused", async () => {
-    const { commands, changes } = setup({ widgets: [{ id: "both", size: "medium" }] });
+    const { commands, changes } = setup({ widgets: [{ id: "both", size: "medium", column: 0, row: 0 }] });
     refused(await commands.run("remove_widget", { id: "widget-only" }));
     refused(await commands.run("remove_widget", { id: "nope" }));
     expect(changes).toEqual([]);
@@ -131,19 +148,35 @@ describe("commands", () => {
     expect(await savedBoard()).toEqual(EMPTY);
   });
 
-  it("move_widget to index 0 puts it first, and an index past the end puts it last", async () => {
-    const { commands } = setup({ widgets: [{ id: "both", size: "medium" }, { id: "widget-only", size: "small" }] });
-    expect(value(await commands.run("move_widget", { id: "widget-only", index: 0 }))).toEqual({ widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "medium" }] });
-    expect(value(await commands.run("move_widget", { id: "widget-only", index: 99 }))).toEqual({ widgets: [{ id: "both", size: "medium" }, { id: "widget-only", size: "small" }] });
-    expect(value(await commands.run("move_widget", { id: "both", size: "large" }))).toEqual({ widgets: [{ id: "both", size: "large" }, { id: "widget-only", size: "small" }] });
-    expect(value(await commands.run("move_widget", { id: "both", index: 1, size: "medium" }))).toEqual({ widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "medium" }] });
-    expect(await savedBoard()).toEqual({ widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "medium" }] });
+  it("move_widget puts a widget on any cell, held inside the columns, and resizes it in place", async () => {
+    const { commands } = setup({ widgets: [{ id: "both", size: "medium", column: 0, row: 0 }, { id: "widget-only", size: "small", column: 2, row: 0 }] });
+    expect(value(await commands.run("move_widget", { id: "widget-only", column: 4, row: 3 }))).toEqual({ widgets: [
+      { id: "both", size: "medium", column: 0, row: 0 }, { id: "widget-only", size: "small", column: 4, row: 3 },
+    ] });
+    expect(value(await commands.run("move_widget", { id: "both", column: 4, row: 1 }))).toEqual({ widgets: [
+      { id: "both", size: "medium", column: 3, row: 1 }, { id: "widget-only", size: "small", column: 4, row: 3 },
+    ] });
+    expect(value(await commands.run("move_widget", { id: "both", size: "large" }))).toEqual({ widgets: [
+      { id: "both", size: "large", column: 3, row: 1 }, { id: "widget-only", size: "small", column: 4, row: 3 },
+    ] });
+    // Grown over the small one, which moves to the free place nearest it.
+    const grown = value<BoardLayout>(await commands.run("move_widget", { id: "both", column: 3, row: 2 }));
+    expect(grown.widgets[0]).toEqual({ id: "both", size: "large", column: 3, row: 2 });
+    expect(grown.widgets[1]).not.toMatchObject({ column: 4, row: 3 });
+    expect(await savedBoard()).toEqual(grown);
   });
 
-  it("move_widget with neither index nor size is refused", async () => {
-    const { commands, changes } = setup({ widgets: [{ id: "both", size: "medium" }] });
+  it("move_widget onto a widget of its size swaps the two", async () => {
+    const { commands: two } = setup({ widgets: [{ id: "widget-only", size: "small", column: 0, row: 0 }, { id: "command-probe", size: "small", column: 4, row: 2 }] });
+    expect(value(await two.run("move_widget", { id: "widget-only", column: 4, row: 2 }))).toEqual({ widgets: [
+      { id: "widget-only", size: "small", column: 4, row: 2 }, { id: "command-probe", size: "small", column: 0, row: 0 },
+    ] });
+  });
+
+  it("move_widget with neither place nor size is refused", async () => {
+    const { commands, changes } = setup({ widgets: [{ id: "both", size: "medium", column: 0, row: 0 }] });
     refused(await commands.run("move_widget", { id: "both" }));
-    refused(await commands.run("move_widget", { id: "both", index: undefined, size: undefined }));
+    refused(await commands.run("move_widget", { id: "both", column: undefined, row: undefined, size: undefined }));
     expect(changes).toEqual([]);
   });
 
@@ -166,7 +199,7 @@ describe("commands", () => {
   it("a microapp being removed is neither opened nor added, while closing it and taking its widget off still work", async () => {
     const surfaces = fakeSurfaces();
     const removing = new Set<string>();
-    const commands = createCommands({ registry, dir, layout: { widgets: [{ id: "both", size: "medium" }] }, surfaces,
+    const commands = createCommands({ registry, dir, layout: { widgets: [{ id: "both", size: "medium", column: 0, row: 0 }] }, surfaces,
       removing: (id) => removing.has(id) });
     await surfaces.open("both", "inside");
     removing.add("both");
@@ -196,7 +229,7 @@ describe("commands", () => {
   });
 
   it("an input that is a string, an array or null is refused for every command that takes one", async () => {
-    const { commands, changes } = setup({ widgets: [{ id: "both", size: "medium" }] });
+    const { commands, changes } = setup({ widgets: [{ id: "both", size: "medium", column: 0, row: 0 }] });
     for (const name of TAKES_INPUT) {
       for (const input of ["both", ["both"], null, undefined, 3, true, { id: 3 }, {}]) {
         refused(await commands.run(name, input));
@@ -211,10 +244,10 @@ describe("commands", () => {
   it("each change is in board.json before run resolves, and onBoardChange fired once", async () => {
     const { commands, changes } = setup();
     const steps: [string, unknown, BoardLayout][] = [
-      ["add_widget", { id: "both" }, { widgets: [{ id: "both", size: "medium" }] }],
-      ["add_widget", { id: "widget-only" }, { widgets: [{ id: "both", size: "medium" }, { id: "widget-only", size: "small" }] }],
-      ["move_widget", { id: "widget-only", index: 0 }, { widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "medium" }] }],
-      ["remove_widget", { id: "both" }, { widgets: [{ id: "widget-only", size: "small" }] }],
+      ["add_widget", { id: "both" }, { widgets: [{ id: "both", size: "medium", column: 0, row: 0 }] }],
+      ["add_widget", { id: "widget-only" }, { widgets: [{ id: "both", size: "medium", column: 0, row: 0 }, { id: "widget-only", size: "small", column: 2, row: 0 }] }],
+      ["move_widget", { id: "widget-only", column: 1, row: 2 }, { widgets: [{ id: "both", size: "medium", column: 0, row: 0 }, { id: "widget-only", size: "small", column: 1, row: 2 }] }],
+      ["remove_widget", { id: "both" }, { widgets: [{ id: "widget-only", size: "small", column: 1, row: 2 }] }],
     ];
     for (const [i, [name, input, expected]] of steps.entries()) {
       const result = await commands.run(name, input);
@@ -230,7 +263,7 @@ describe("commands", () => {
     commands.onBoardChange(() => { throw new Error("listener failed"); });
     const after: BoardLayout[] = [];
     commands.onBoardChange((l) => after.push(l));
-    const expected = { widgets: [{ id: "both", size: "medium" }] };
+    const expected = { widgets: [{ id: "both", size: "medium", column: 0, row: 0 }] };
     expect(value(await commands.run("add_widget", { id: "both" }))).toEqual(expected);
     expect(await savedBoard()).toEqual(expected);
     expect(changes).toEqual([expected]);
@@ -253,7 +286,7 @@ describe("commands", () => {
     const [opened, added] = await Promise.all([opening, adding]);
     expect(order).toEqual(["open", "add"]);
     expect(value(opened)).toEqual({ id: "both", where: "inside" });
-    expect(value(added)).toEqual({ widgets: [{ id: "both", size: "medium" }] });
+    expect(value(added)).toEqual({ widgets: [{ id: "both", size: "medium", column: 0, row: 0 }] });
     expect(changes).toHaveLength(1);
   });
 
@@ -289,12 +322,12 @@ describe("commands", () => {
     const openThenClose: Surfaces = { ...fakeSurfaces(), where: () => "inside", close: async () => { throw new Error(secret); } };
     refused(await setup(EMPTY, openThenClose).commands.run("close_microapp", { id: "both" }));
     // A command that failed does not stop the next one.
-    expect(value(await commands.run("add_widget", { id: "both" }))).toEqual({ widgets: [{ id: "both", size: "medium" }] });
+    expect(value(await commands.run("add_widget", { id: "both" }))).toEqual({ widgets: [{ id: "both", size: "medium", column: 0, row: 0 }] });
   });
 
   it("open, close, bring forward, list and read neither write board.json nor fire onBoardChange", async () => {
     const surfaces = fakeSurfaces();
-    const { commands, changes } = setup({ widgets: [{ id: "both", size: "medium" }] }, surfaces);
+    const { commands, changes } = setup({ widgets: [{ id: "both", size: "medium", column: 0, row: 0 }] }, surfaces);
     expect(value(await commands.run("open_microapp", { id: "both", where: "outside" }))).toEqual({ id: "both", where: "outside" });
     expect(value(await commands.run("close_microapp", { id: "both" }))).toEqual({ id: "both" });
     refused(await commands.run("close_microapp", { id: "both" }));
@@ -310,7 +343,7 @@ describe("commands", () => {
   it("a failed save is refused with no path, and the board stays as it was", async () => {
     const notAFolder = join(dir, "config-file");
     await writeFile(notAFolder, "");
-    const start = { widgets: [{ id: "both", size: "medium" as const }] };
+    const start = { widgets: [{ id: "both", size: "medium" as const, column: 0, row: 0 }] };
     const { commands, changes } = setup(start, fakeSurfaces(), notAFolder);
     for (const [name, input] of [["add_widget", { id: "widget-only" }], ["remove_widget", { id: "both" }], ["move_widget", { id: "both", size: "large" }]] as const) {
       const reason = refused(await commands.run(name, input));
@@ -321,43 +354,46 @@ describe("commands", () => {
   });
 
   it("the board returned, read or sent to listeners is a copy", async () => {
-    const start = { widgets: [{ id: "both", size: "medium" as const }] };
+    const start = { widgets: [{ id: "both", size: "medium" as const, column: 0, row: 0 }] };
     const { commands, changes } = setup(start);
     start.widgets.push({ id: "widget-only", size: "small" } as never);
     const read = value<BoardLayout>(await commands.run("read_board", undefined));
-    expect(read).toEqual({ widgets: [{ id: "both", size: "medium" }] });
+    expect(read).toEqual({ widgets: [{ id: "both", size: "medium", column: 0, row: 0 }] });
     read.widgets.length = 0;
     const moved = value<BoardLayout>(await commands.run("move_widget", { id: "both", size: "large" }));
     moved.widgets[0]!.size = "small";
     changes[0]!.widgets.pop();
-    expect(value(await commands.run("read_board", undefined))).toEqual({ widgets: [{ id: "both", size: "large" }] });
+    expect(value(await commands.run("read_board", undefined))).toEqual({ widgets: [{ id: "both", size: "large", column: 0, row: 0 }] });
   });
 
-  it("move_widget refuses a negative, fractional or wrong-typed index and an unlisted size, and onBoardChange can unsubscribe", async () => {
-    const { commands } = setup({ widgets: [{ id: "both", size: "medium" }, { id: "widget-only", size: "small" }] });
+  it("move_widget refuses a place that is negative, fractional, wrong-typed, past column 4 or half given, and an unlisted size, and onBoardChange can unsubscribe", async () => {
+    const { commands } = setup({ widgets: [{ id: "both", size: "medium", column: 0, row: 0 }, { id: "widget-only", size: "small", column: 2, row: 0 }] });
     const seen: BoardLayout[] = [];
     const off = commands.onBoardChange((l) => seen.push(l));
-    for (const input of [{ index: -1 }, { index: 0.5 }, { index: "0" }, { index: Number.NaN }, { index: Number.POSITIVE_INFINITY }, { size: "small" }, { size: 2 }, { index: 0, size: "huge" }]) {
+    for (const input of [{ column: -1, row: 0 }, { column: 0.5, row: 0 }, { column: "0", row: 0 }, { column: Number.NaN, row: 0 }, { column: 0, row: Number.POSITIVE_INFINITY },
+      { column: 5, row: 0 }, { column: 1 }, { row: 1 }, { size: "small" }, { size: 2 }, { column: 0, row: 0, size: "huge" }]) {
       refused(await commands.run("move_widget", { id: "both", ...input }));
     }
-    refused(await commands.run("move_widget", { id: "page-only", index: 0 }));
+    refused(await commands.run("move_widget", { id: "page-only", column: 0, row: 0 }));
     expect(seen).toEqual([]);
-    expect(value(await commands.run("move_widget", { id: "both", index: Number.MAX_SAFE_INTEGER }))).toEqual({ widgets: [{ id: "widget-only", size: "small" }, { id: "both", size: "medium" }] });
+    expect(value(await commands.run("move_widget", { id: "both", column: 0, row: 4 }))).toEqual({ widgets: [
+      { id: "both", size: "medium", column: 0, row: 4 }, { id: "widget-only", size: "small", column: 2, row: 0 },
+    ] });
     expect(seen).toHaveLength(1);
     off();
-    value(await commands.run("move_widget", { id: "both", index: 0 }));
+    value(await commands.run("move_widget", { id: "both", column: 0, row: 0 }));
     expect(seen).toHaveLength(1);
   });
 
-  it("after any sequence of commands with any inputs, the board holds no id twice, every id is installed and has a widget, and every size is one its manifest lists", async () => {
+  it("after any sequence of commands with any inputs, the board holds no id twice, every id is installed and has a widget, and every size is one its manifest lists, and no two overlap", async () => {
     const ids = fc.constantFrom("both", "widget-only", "page-only", "neither", "escapes", "nope", "constructor", "__proto__");
     const sizes = fc.oneof(fc.constantFrom("small", "medium", "large", "huge", ""), fc.anything());
     const index = fc.oneof(fc.integer({ min: -5, max: 5 }), fc.double(), fc.constant(Number.MAX_SAFE_INTEGER), fc.constant(1e300), fc.anything());
     // Weighted toward well-formed calls, so the board actually changes often enough to test.
     const input = fc.oneof(
       { arbitrary: fc.record({ id: fc.constantFrom("both", "widget-only") }), weight: 4 },
-      { arbitrary: fc.record({ id: fc.constantFrom("both", "widget-only"), size: fc.constantFrom("small", "medium", "large"), index: fc.nat({ max: 3 }) }, { requiredKeys: ["id"] }), weight: 4 },
-      { arbitrary: fc.record({ id: ids, size: sizes, index, where: fc.oneof(fc.constantFrom("inside", "outside", "elsewhere"), fc.anything()) }, { requiredKeys: ["id"] }), weight: 2 },
+      { arbitrary: fc.record({ id: fc.constantFrom("both", "widget-only"), size: fc.constantFrom("small", "medium", "large"), column: fc.nat({ max: 4 }), row: fc.nat({ max: 4 }) }, { requiredKeys: ["id"] }), weight: 4 },
+      { arbitrary: fc.record({ id: ids, size: sizes, column: index, row: index, where: fc.oneof(fc.constantFrom("inside", "outside", "elsewhere"), fc.anything()) }, { requiredKeys: ["id"] }), weight: 2 },
       { arbitrary: fc.record({ id: fc.anything() }), weight: 1 },
       { arbitrary: fc.anything(), weight: 1 },
       { arbitrary: fc.constant(null), weight: 1 },
@@ -374,11 +410,21 @@ describe("commands", () => {
     const check = (board: unknown) => {
       const widgets = (board as BoardLayout).widgets;
       const seen = new Set<string>();
+      const cells = new Set<string>();
       for (const w of widgets) {
         expect(seen.has(w.id)).toBe(false);
         seen.add(w.id);
         const m = registry.get(w.id);
         expect(m?.widget?.sizes).toContain(w.size);
+        // Every widget has a place inside the 5 columns, and no two share a cell.
+        const span = cellsFor(w.size, BOARD_COLUMNS);
+        expect(w.column + span.columns).toBeLessThanOrEqual(BOARD_COLUMNS);
+        for (let r = w.row; r < w.row + span.rows; r++) {
+          for (let c = w.column; c < w.column + span.columns; c++) {
+            expect(cells.has(`${c},${r}`)).toBe(false);
+            cells.add(`${c},${r}`);
+          }
+        }
       }
     };
 

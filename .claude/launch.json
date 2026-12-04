@@ -12,6 +12,18 @@
       "runtimeExecutable": "node",
       "runtimeArgs": ["design/serve.mjs"],
       "port": 4310
+    },
+    {
+      "name": "lobby-samples",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "lobby", "samples"]
+    },
+    {
+      "name": "mockups",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "4320", "--bind", "127.0.0.1"],
+      "port": 4320,
+      "url": "http://localhost:4320/docs/mockups/settings.html"
     }
   ]
 }

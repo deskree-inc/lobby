@@ -27,9 +27,9 @@ const NO_REVIEW = "There is no open review with that token.";
 const ENDED = { ok: false, reason: "The command was ended before it finished." };
 
 // The words of each permission the tests use, as words.ts gives them.
-const SESSIONS = "See your agent sessions: their folders, titles and status, and the name of a tool that is waiting. Never what a tool was asked to do.";
-const AGENT_READ = "Ask your agent to read and answer, in this microapp's own folder. Each task uses your plan.";
-const COMMANDS = "Run programs on this Mac without your agent. A program can do anything your account can. Lobby asks you before each one, unless you choose to always run it.";
+const SESSIONS = "See each agent session's folder, title and status, and which tool is waiting. Never your prompts or what a tool was asked to do.";
+const AGENT_READ = "Ask your agent to read files in its own folder and answer. Each task uses your plan.";
+const COMMANDS = "Run programs on this Mac without your agent. They can do anything you can. Lobby asks you first, unless you chose to always allow one.";
 
 // Small programs written into the test's own folder, outside every folder a microapp can write, each started by its
 // first line with this node; the one that waits ends itself within 20 s. A file they are given is a plain name in

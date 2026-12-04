@@ -18,12 +18,12 @@ const ctx = (patch: Partial<Microapp> = {}, cap?: number) => ({
 describe("permission words", () => {
   it("every PermissionName has words", () => {
     const expected: Record<PermissionName, [string, string]> = {
-      sessions: ["See your agent sessions: their folders, titles and status, and the name of a tool that is waiting. Never what a tool was asked to do.", "strong"],
+      sessions: ["See each agent session's folder, title and status, and which tool is waiting. Never your prompts or what a tool was asked to do.", "strong"],
       "shared-sessions": ["Notes can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.", "strong"],
-      "agent-read": ["Ask your agent to read and answer, in this microapp's own folder. Each task uses your plan.", "normal"],
-      "agent-act": ["Ask your agent to change files and run commands in this microapp's own folder. Your harness still asks you before each change.", "strong"],
-      commands: ["Run programs on this Mac without your agent. A program can do anything your account can. Lobby asks you before each one, unless you choose to always run it.", "strongest"],
-      "outside-tools": ["Offer its tools to agent sessions you run outside Lobby. What its tools say is written by its author.", "strong"],
+      "agent-read": ["Ask your agent to read files in its own folder and answer. Each task uses your plan.", "normal"],
+      "agent-act": ["Ask your agent to change files and run commands in its own folder. Your agent still asks you before each change.", "strong"],
+      commands: ["Run programs on this Mac without your agent. They can do anything you can. Lobby asks you first, unless you chose to always allow one.", "strongest"],
+      "outside-tools": ["Let your agent sessions outside Lobby use its tools. Its author writes what the tools say.", "strong"],
       camera: ["Use the camera, and it can send what it captures to other machines.", "strong"],
       microphone: ["Use the microphone, and it can send what it captures to other machines.", "strong"],
     };
@@ -61,11 +61,11 @@ describe("permission words", () => {
   });
 
   it("agent-read's words name the cap only when one is set", () => {
-    expect(wordsFor("agent-read", ctx()).text).toBe("Ask your agent to read and answer, in this microapp's own folder. Each task uses your plan.");
+    expect(wordsFor("agent-read", ctx()).text).toBe("Ask your agent to read files in its own folder and answer. Each task uses your plan.");
     expect(wordsFor("agent-read", ctx({}, 20)).text)
-      .toBe("Ask your agent to read and answer, in this microapp's own folder. Each task uses your plan. Up to 20 an hour.");
+      .toBe("Ask your agent to read files in its own folder and answer. Each task uses your plan. Up to 20 an hour.");
     expect(wordsFor("agent-act", ctx({}, 20)).text)
-      .toBe("Ask your agent to change files and run commands in this microapp's own folder. Your harness still asks you before each change.");
+      .toBe("Ask your agent to change files and run commands in its own folder. Your agent still asks you before each change.");
   });
 
   it("the heading for a microapp that asks for nothing is the sentence of decision 4", () => {

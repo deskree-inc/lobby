@@ -1,13 +1,19 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <title>Lobby settings</title>
     <link rel="stylesheet" href="lobby-app://settings/_lobby/tokens.css" vite-ignore />
+    <link rel="stylesheet" href="lobby-app://settings/_lobby/components.css" vite-ignore />
+    <link rel="stylesheet" href="./settings.css" />
     <script type="module" src="./settings.ts"></script>
   </head>
-  <body>
-    <h1>Settings</h1>
-    <button type="button" class="close">Close</button>
+  <body class="x-lobby">
+    <header class="x-title x-bar"><nav class="c-tabs" role="tablist" aria-label="Lobby"><span class="c-tab home" role="tab" aria-selected="false" tabindex="0" title="Home" aria-label="Home"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/> <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span></nav><span class="grow"></span><button type="button" class="c-ibtn settings close on" aria-pressed="true" title="Close settings" aria-label="Close settings"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/> <circle cx="12" cy="12" r="3"/></svg></button></header>
+    <template class="x-apptab-template"><span class="c-tab x-apptab" role="tab" aria-selected="false" tabindex="0"><span class="t"></span><span class="x" role="button" tabindex="0" aria-label="Close" title="Close"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/> <path d="m6 6 12 12"/></svg></span></span></template>
+    <div class="s-main">
+      <nav class="x-side s-side" aria-label="Settings"></nav>
+      <main class="s-content" tabindex="-1"></main>
+    </div>
   </body>
 </html>

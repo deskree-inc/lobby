@@ -23,6 +23,7 @@ These exist once plan Task 7 has landed:
 
 ```bash
 pnpm --filter lobby dev                        # run the app
+pnpm --filter lobby samples                    # run the app on your own sample microapps in apps/lobby/samples (not in git); --fresh starts over
 pnpm --filter lobby test                       # unit tests
 pnpm --filter lobby test state                 # one test file, by name
 pnpm --filter lobby e2e                        # end-to-end tests of the built app

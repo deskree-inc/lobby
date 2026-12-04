@@ -4,6 +4,7 @@
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite build && electron .",
+    "samples": "node scripts/samples.mjs",
     "test": "vitest run --passWithNoTests --exclude \"test/e2e/**\"",
     "e2e": "electron-vite build && playwright test",
     "typecheck": "tsc --noEmit -p tsconfig.json",

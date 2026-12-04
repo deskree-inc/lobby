@@ -1,0 +1,161 @@
+@import "../fonts.css";
+
+/* Settings. The pieces come from components.css (the bar, tabs, sidebar rows, settings rows, switches, buttons);
+   these rules only place them, from --lobby-* values, in the same window Home uses. */
+:root {
+  --lobby-board-bar-height: var(--lobby-window-frame-titlebar-height); /* the page sets both from where macOS */
+  --lobby-board-bar-inset: calc(var(--lobby-size-40) * 2 + var(--lobby-space-6));             /* put the traffic lights, as Home does */
+  --lobby-settings-side-width: 232px;
+  --lobby-settings-content-width: 640px;
+}
+
+[hidden] { display: none !important; }
+
+html, body { height: 100%; margin: var(--lobby-space-0); }
+/* Settings fades in over Home, which shows through until it lands: the view itself is clear, and the page's ground is
+   a layer of the body's own, so the body's opacity takes the ground with it (a background on the body would be
+   lifted to the canvas and stay solid). Faded in once on screen (settings.ts), on the same soft curve as the IDE's fades. */
+body {
+  opacity: 0;
+  color: var(--lobby-color-text);
+  font-family: var(--lobby-font-ui);
+  font-size: var(--lobby-text-13);
+  line-height: var(--lobby-leading-13);
+  letter-spacing: var(--lobby-tracking-13);
+  -webkit-font-smoothing: antialiased;
+}
+body::before { content: ""; position: fixed; z-index: -1; inset: 0; background: var(--lobby-color-bg); }
+.is-shown body { opacity: 1; transition: opacity 240ms cubic-bezier(.22, .61, .36, 1); }
+@media (prefers-reduced-motion: reduce) { .is-shown body { transition: none; } }
+button { font: inherit; letter-spacing: inherit; }
+
+/* The bar: Home's bar, with the Home tab and the gear. It is the window's title bar, so it drags the window. */
+.x-lobby { display: grid; grid-template-rows: var(--lobby-board-bar-height) minmax(0, 1fr); overflow: hidden; }
+.x-bar { height: var(--lobby-board-bar-height); padding-left: var(--lobby-board-bar-inset); -webkit-app-region: drag; }
+.is-ready .x-bar { transition: padding-left .35s cubic-bezier(.2, .7, .2, 1); }
+.x-bar button, .x-bar .c-tab { -webkit-app-region: no-drag; }
+/* The open apps' tabs after Home, laid out as Home's bar lays them out (board.css), so nothing moves as settings opens
+   or closes; a split's two tabs joined as there, none of them lit. */
+.x-bar > .c-tabs { flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: var(--lobby-space-4) var(--lobby-space-2); margin-left: calc(-1 * var(--lobby-space-2)); scrollbar-width: none; -webkit-app-region: no-drag; }
+.x-bar > .c-tabs::-webkit-scrollbar { display: none; }
+.x-apptab { user-select: none; }
+.x-pair { position: relative; display: flex; flex: none; border-radius: var(--lobby-tabs-radius); box-shadow: inset 0 0 0 var(--lobby-border-1) var(--lobby-color-border-strong); }
+.x-pair > .x-apptab { border-radius: 0; background: transparent; }
+.x-pair > .x-apptab:first-child { border-radius: var(--lobby-tabs-radius) 0 0 var(--lobby-tabs-radius); }
+.x-pair > .x-apptab + .x-apptab { box-shadow: inset var(--lobby-border-1) 0 0 var(--lobby-color-border-strong); }
+.x-pair > .x-apptab:hover { background: var(--lobby-color-hover); }
+.x-unsplit { flex: none; display: grid; place-items: center; align-self: center; width: 24px; height: 24px; margin: 0 var(--lobby-space-6) 0 var(--lobby-space-2); padding: 0; border: 0; border-radius: 6px; background: transparent; color: color-mix(in srgb, var(--lobby-color-text) 50%, transparent); cursor: pointer; transition: color .2s, background-color .2s; }
+.x-unsplit:hover { background: var(--lobby-color-hover); color: var(--lobby-color-text); }
+.x-unsplit .ic { width: 14px; height: 14px; }
+.is-full-screen .x-bar { padding-left: var(--lobby-space-12); }
+@media (prefers-reduced-motion: reduce) { .is-ready .x-bar { transition: none; } }
+/* Settings is no tab of its own: the gear where Home has it stays pressed, and pressing it again closes settings.
+   Pressed, it is full white on the 10 % fill of a tab in front; the Home tab rests at 50 % white and is full white on a
+   6 % fill when pointed at, as on Home (board.css). */
+.c-ibtn.on { background: var(--lobby-tabs-on-bg); color: var(--lobby-color-text); }
+.x-bar .c-tab.home { color: var(--lobby-color-text); }
+.x-bar .c-tab.home > .ic { opacity: .5; transition: opacity .2s; }
+.x-bar .c-tab.home:hover > .ic { opacity: 1; }
+.x-bar .c-tab.home:hover { background: var(--lobby-icon-button-hover-bg); }
+
+/* The sidebar on the left, the section on the right. */
+.s-main { display: grid; grid-template-columns: var(--lobby-settings-side-width) minmax(0, 1fr); min-height: 0; }
+.s-side { display: flex; flex-direction: column; gap: var(--lobby-space-2); padding: var(--lobby-space-12); }
+.s-side .c-row { width: 100%; border: 0; background: transparent; color: var(--lobby-color-text-muted); text-align: left; cursor: pointer; }
+.s-side .c-row:hover { background: var(--lobby-list-row-hover-bg); color: var(--lobby-color-text); }
+.s-side .c-row.on { background: var(--lobby-list-row-selected-bg); color: var(--lobby-color-text); }
+.s-side .c-row .grow { flex: 1; min-width: 0; white-space: nowrap; }
+
+/* The column sits in the middle of the space beside the sidebar, never closer than 40px to either edge. */
+.s-content {
+  min-height: 0; overflow: auto; outline: none;
+  padding: var(--lobby-space-32) max(var(--lobby-space-40), calc((100% - var(--lobby-settings-content-width)) / 2)) var(--lobby-space-48);
+}
+.s-content > * { max-width: var(--lobby-settings-content-width); }
+.s-content h1 { margin: 0; font-size: var(--lobby-text-18); line-height: var(--lobby-leading-18); letter-spacing: var(--lobby-tracking-18); font-weight: var(--lobby-weight-550); }
+.s-lead { margin: var(--lobby-space-6) 0 var(--lobby-space-24); color: var(--lobby-color-text-muted); }
+.s-content .c-crumbs { margin-bottom: var(--lobby-space-12); }
+.s-content .c-crumbs button { padding: 0; border: 0; background: transparent; color: color-mix(in srgb, var(--lobby-color-text) 50%, transparent); cursor: pointer; }
+.s-content .c-crumbs button:hover { color: var(--lobby-color-text); }
+
+/* A group of rows: its title above, its rows in one bordered list. */
+.s-group + .s-group { margin-top: var(--lobby-space-24); }
+/* A group with no title right under a heading with no lead: without this its card touches the heading. */
+.s-content h1 + .s-group:not(:has(> .c-sh)) { margin-top: var(--lobby-space-12); }
+.s-group > .c-sh { padding: 0; color: var(--lobby-color-text-faint); } /* sentence case and dim, as Home's "Available apps" */
+.x-setlist > .x-set:first-child { border-top: 0; }
+.x-set .grow { flex: 1; min-width: 0; }
+.x-set .d { overflow-wrap: anywhere; }
+.x-set .acts { display: flex; align-items: center; gap: var(--lobby-space-8); flex: none; }
+.x-set.is-link { cursor: pointer; }
+.x-set.is-link:hover { background: var(--lobby-color-hover); }
+.x-set .chev { width: var(--lobby-size-14); height: var(--lobby-size-14); color: var(--lobby-color-text-faint); flex: none; }
+.s-mono { font-family: var(--lobby-font-mono); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); }
+.s-empty { color: var(--lobby-color-text-muted); }
+.s-error { color: var(--lobby-color-danger); }
+
+/* A switch is a button, so it is reached and toggled from the keyboard. */
+button.c-switch { padding: 0; border: 0; }
+.c-switch:focus-visible, .c-btn:focus-visible, .c-ibtn:focus-visible, .c-row:focus-visible, .c-tab:focus-visible, .x-set.is-link:focus-visible {
+  outline: 2px solid var(--lobby-input-focus-color); outline-offset: 2px;
+}
+.c-switch:disabled { opacity: .5; cursor: default; }
+
+/* The status of an agent: a dot and a word. */
+.s-status { display: inline-flex; align-items: center; gap: var(--lobby-space-6); color: var(--lobby-color-text-muted); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); }
+.s-status .c-dot { width: 6px; height: 6px; background: var(--lobby-color-text-faint); }
+.s-status.on .c-dot { background: var(--lobby-color-success); }
+.s-status.wait .c-dot { background: var(--lobby-color-warning); }
+
+/* Connecting: what Lobby will change, shown before the person agrees. */
+.s-confirm { display: flex; flex-direction: column; gap: var(--lobby-space-12); padding: var(--lobby-space-12); border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
+.s-confirm pre { margin: 0; padding: var(--lobby-space-12); max-height: 220px; overflow: auto; border-radius: var(--lobby-radius-6); background: var(--lobby-color-bg); color: var(--lobby-color-text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.s-confirm .acts { display: flex; justify-content: flex-end; gap: var(--lobby-space-8); }
+
+.s-input { width: 160px; }
+.s-input.is-number { width: 96px; }
+.s-input.is-name { width: 200px; }
+.s-input.is-wide { width: 260px; }
+.s-select { width: 160px; background-image: none; }
+.s-select-wrap { position: relative; display: inline-flex; }
+.s-select-wrap .chev { position: absolute; right: var(--lobby-space-8); top: 50%; width: 12px; height: 12px; transform: translateY(-50%); color: var(--lobby-color-text-faint); pointer-events: none; }
+.s-danger { margin-top: var(--lobby-space-32); }
+.s-muted { color: var(--lobby-color-text-muted); }
+.s-faint { color: var(--lobby-color-text-faint); }
+
+/* A tile with two letters, for an agent or a microapp, and a small word beside a name. */
+.s-logo { display: grid; place-items: center; width: var(--lobby-size-28); height: var(--lobby-size-28); flex: none; border-radius: 7px; background: var(--lobby-color-hover); font-size: var(--lobby-text-11); line-height: 1; font-weight: var(--lobby-weight-550); color: var(--lobby-color-text-muted); }
+.s-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 var(--lobby-space-6); border-radius: 4px; font-size: var(--lobby-text-11); line-height: 1; color: var(--lobby-color-text-muted); background: var(--lobby-color-hover); }
+
+/* A choice of two, as radios, with what the chosen one needs beneath it. */
+.x-set.top { align-items: flex-start; }
+.s-choices { padding: var(--lobby-space-4) 0; }
+.choice { align-items: flex-start; }
+.choice .c-radio { margin-top: var(--lobby-space-2); }
+.choice .d { margin-top: var(--lobby-space-2); color: var(--lobby-color-text-muted); }
+.s-sub { display: flex; flex-direction: column; gap: var(--lobby-space-8); margin-top: var(--lobby-space-10); padding-left: var(--lobby-space-24); }
+.s-sub .line { display: flex; align-items: center; gap: var(--lobby-space-8); }
+.s-sub .s-sub-label { width: 88px; color: var(--lobby-color-text-muted); }
+
+/* The people in a shared session, their letters overlapping. */
+.s-people { display: flex; }
+.s-people > span { display: grid; place-items: center; width: 20px; height: 20px; margin-left: -6px; border-radius: 50%; border: var(--lobby-border-1) solid var(--lobby-color-bg); background: var(--lobby-color-hover); color: var(--lobby-color-text-muted); font-size: 10px; }
+.s-people > span:first-child { margin-left: 0; }
+
+/* Model and effort: one selector, its menu opening upward so the last group's row never clips it. */
+.s-pick { position: relative; flex: none; }
+.s-pick .c-menu { position: absolute; right: 0; bottom: calc(100% + var(--lobby-space-4)); z-index: 2; min-width: 200px; }
+.s-pick .mh { padding: var(--lobby-space-6) var(--lobby-menu-item-padding-x) var(--lobby-space-2); font-size: var(--lobby-text-11); line-height: var(--lobby-leading-11); color: var(--lobby-color-text-faint); }
+.s-pick .mi { width: 100%; border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; }
+.s-pick .mi:hover { background: var(--lobby-color-hover); }
+.s-pick .mi .ic { width: var(--lobby-size-14); height: var(--lobby-size-14); flex: none; }
+.s-tick-space { width: var(--lobby-size-14); flex: none; }
+
+.c-selector:focus-visible, .c-select:focus-visible, .c-seg > span:focus-visible, .choice:focus-visible, .s-pick .mi:focus-visible {
+  outline: 2px solid var(--lobby-input-focus-color); outline-offset: 2px;
+}
+.choice:focus-visible { border-radius: var(--lobby-radius-6); }
+
+/* A row that lights up on hover keeps the list's rounded corners at the top and bottom. */
+.x-setlist > .x-set:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
+.x-setlist > .x-set:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }

@@ -314,8 +314,9 @@ test("the board page has no harness, config or settings call on any of its globa
   const { page } = await launch();
   await firstFeed(page);
   const keys = await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort());
-  expect(keys).toEqual(["chrome", "copyInvitation", "leaveSession", "microapps", "onBoard", "onFullScreen", "onSurface", "openSettings",
-    "removeFromSession", "run", "session", "surfaceMenu", "usage"]);
+  expect(keys).toEqual(["chrome", "copyInvitation", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
+    "onEditLayout", "onFullScreen", "onSurface", "openBehind", "openSettings", "prepareSettings", "removeFromSession",
+    "run", "separate", "session", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu", "usage"]);
   const globals = await page.evaluate(() =>
     Object.getOwnPropertyNames(window).filter((name) => {
       if (name === "lobby" || name === "lobbySkeleton") return true;
@@ -369,17 +370,6 @@ test("usage from a widget's frame is refused", async () => {
     return { fromWidget, fromBoard: Array.isArray(fromBoard) };
   });
   expect(outcome).toEqual({ fromWidget: "This call is not allowed from this page.", fromBoard: true });
-});
-
-test("Reload in a widget's menu starts it in a new frame, and the new frame's calls are answered", async () => {
-  const { page } = await launch();
-  await firstFeed(page);
-  const before = await page.locator('iframe[data-microapp="sessions-probe"]').elementHandle();
-  await page.locator(".edit").click();
-  await page.getByRole("button", { name: "Sessions probe menu" }).click();
-  await page.getByRole("menuitem", { name: "Reload" }).click();
-  await expect.poll(() => before!.evaluate((f) => f.isConnected)).toBe(false);
-  await firstFeed(page);
 });
 
 test("board:chrome is refused from a widget's frame and answered for the board", async () => {

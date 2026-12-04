@@ -1,6 +1,7 @@
 # 0028. Lobby's window is built like the IDE's
 
 - **Status:** Accepted
+- **Amended by:** 0029 (the bar starts 16 px past the lights, not 10)
 - **Date:** 2026-12-02
 - **Decided by:** the product owner, 2026-12-02: the window's corners as in the IDE, the title bar's content easing into place in full screen when the traffic lights are hidden, and taking the IDE's compiled add-on into the core to do it (accepted in chat the same day). The fallback without the add-on is the writer's call.
 - **Amends:** 0020 (the core ships no runtime package beyond Electron)

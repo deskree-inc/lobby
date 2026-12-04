@@ -10,10 +10,12 @@ import { launchLobby } from "./launch-lobby";
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const SETTINGS_URL = "lobby-app://settings/";
 const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s looking up the claude program
-const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "close", "discardImport",
-  "forgetAlwaysRun", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus", "importDroppedFolder", "importGit",
-  "installLauncher", "launcherStatus", "microapps", "onHarnessStatus", "onMicroappsChange", "openedDays", "removeLauncher",
-  "removeMicroapp", "sessions", "setCap", "setPermission", "setTaskModel", "stageDraft", "startDraft", "taskModel"];
+const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeTab",
+  "discardImport", "forgetAlwaysRun", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus",
+  "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "microapps", "onFullScreen",
+  "onHarnessStatus", "onMicroappsChange", "onShown", "onTabs", "openTab", "openedDays", "ready", "removeLauncher",
+  "removeMicroapp", "separate", "sessions", "setCap", "setPermission", "setTaskModel", "stageDraft", "startDraft",
+  "tabs", "taskModel"];
 // window.lobbySettings.sessions's keys (stage 4 Task 93).
 const SESSION_NAMES = ["copyInvitation", "join", "leave", "list", "pendingInvitation", "readInvitation", "remove", "setSettings",
   "settings"];
@@ -155,8 +157,10 @@ test("openSettings from the board shows the view over the whole window, and Clos
   }, id);
   expect(placed.bounds).toEqual({ x: 0, y: 0, width: placed.size[0], height: placed.size[1] });
 
-  // The bare page: its name, a Close button, and the design tokens from its own site.
-  expect(await inView(id, "document.body.innerText")).toMatch(/^Settings\s+Close$/);
+  // The page: the gear pressed in place of a Settings tab, its sidebar, and the design tokens from its own site.
+  await expect.poll(() => inView<string>(id, "document.querySelector('.s-side')?.innerText ?? ''")).toMatch(/^General\s+Agents\s+Microapps\s+Privacy\s+Updates$/);
+  expect(await inView(id, "document.querySelector('.c-tab.on')")).toBeNull();
+  expect(await inView(id, "document.querySelector('button.settings.on').getAttribute('aria-label')")).toBe("Close settings");
   expect(await inView(id, "location.href")).toBe(SETTINGS_URL);
   expect(await inView(id, `getComputedStyle(document.documentElement).getPropertyValue("--lobby-space-16").trim()`)).toBe("16px");
   // The default session's refusals hold for the view too.
@@ -170,7 +174,7 @@ test("openSettings from the board shows the view over the whole window, and Clos
 
   const pid = await app!.evaluate(({ webContents }, wcId) => webContents.fromId(wcId)!.getOSProcessId(), id);
   expect(pid).toBeGreaterThan(0);
-  await inView(id, `document.querySelector("button").click(); true`);
+  await inView(id, `document.querySelector("button.close").click(); true`);
   await expect.poll(() => {
     try {
       process.kill(pid, 0);
@@ -202,7 +206,7 @@ test("the settings site serves its own page under its own policy, and neither si
   });
   expect(fetched.settings.status).toBe(200);
   expect(fetched.settings.policy).toBe(POLICY);
-  expect(fetched.settings.text).toContain("<h1>Settings</h1>");
+  expect(fetched.settings.text).toContain('class="x-side s-side"');
   expect(fetched.board.text).toContain('x-bar');
   expect(fetched.board.policy).not.toContain("lobby-app://settings");
   expect(fetched.tokens.status).toBe(200);
@@ -244,8 +248,9 @@ test("the board's globals and window.lobby hold none of the new calls", async ()
     "approveImport", "discardImport", "checkForUpdate", "removeMicroapp", "startDraft", "stageDraft", "launcherStatus",
     "installLauncher", "removeLauncher", "onMicroappsChange"];
   // window.lobbyBoard's keys, as host.spec.ts pins them.
-  const boardKeys = ["chrome", "copyInvitation", "leaveSession", "microapps", "onBoard", "onFullScreen", "onSurface", "openSettings",
-    "removeFromSession", "run", "session", "surfaceMenu", "usage"];
+  const boardKeys = ["chrome", "copyInvitation", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
+    "onEditLayout", "onFullScreen", "onSurface", "openBehind", "openSettings", "prepareSettings", "removeFromSession",
+    "run", "separate", "session", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu", "usage"];
   const page = await launch();
   await firstFeed(page);
   expect(await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort())).toEqual(boardKeys);

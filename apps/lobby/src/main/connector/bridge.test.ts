@@ -224,7 +224,7 @@ describe("the bridge", () => {
     ]);
     expect(code).toBe(0);
     expect(out).toHaveLength(2);
-    const layout = { widgets: [{ id: "both", size: "medium" }] };
+    const layout = { widgets: [{ id: "both", size: "medium", column: 0, row: 0 }] };
     expect(JSON.parse(out[0]!)).toEqual({ jsonrpc: "2.0", id: 11, result: { content: [{ type: "text", text: JSON.stringify({ ok: true, value: layout }) }] } });
     expect(JSON.parse(out[1]!)).toEqual({ jsonrpc: "2.0", id: "twelve", result: { content: [{ type: "text", text: "There is no tool of that name." }], isError: true } });
     expect(await commands.run("read_board", {})).toEqual({ ok: true, value: layout });

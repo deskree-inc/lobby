@@ -1,65 +1,21 @@
-/* The design system's fonts, as design/system.html declares them, served on the board's own site at
-   lobby-app://board/_lobby/fonts/. The address is root-relative so the build leaves it to be resolved at runtime. */
-@font-face {
-  font-family: "Space Grotesk";
-  src: url("/_lobby/fonts/space-grotesk-latin.woff2") format("woff2");
-  font-weight: 300 700;
-  font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-@font-face {
-  font-family: "Space Grotesk";
-  src: url("/_lobby/fonts/space-grotesk-latin-ext.woff2") format("woff2");
-  font-weight: 300 700;
-  font-display: swap;
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-
-@font-face {
-  font-family: "Space Mono";
-  src: url("/_lobby/fonts/space-mono-latin-400-normal.woff2") format("woff2");
-  font-weight: 400;
-  font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-@font-face {
-  font-family: "Space Mono";
-  src: url("/_lobby/fonts/space-mono-latin-ext-400-normal.woff2") format("woff2");
-  font-weight: 400;
-  font-display: swap;
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-
-@font-face {
-  font-family: "Space Mono";
-  src: url("/_lobby/fonts/space-mono-latin-700-normal.woff2") format("woff2");
-  font-weight: 700;
-  font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-@font-face {
-  font-family: "Space Mono";
-  src: url("/_lobby/fonts/space-mono-latin-ext-700-normal.woff2") format("woff2");
-  font-weight: 700;
-  font-display: swap;
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
+@import "../fonts.css";
 
 /* Home. The pieces the design system has come from components.css; these are the ones it does not have yet,
    built from --lobby-* values only, and checked in the running app (plan Task 11). */
 :root {
   --lobby-board-bar-height: var(--lobby-window-frame-titlebar-height); /* the page sets both from where macOS */
-  --lobby-board-bar-inset: calc(var(--lobby-size-40) * 2);             /* put the traffic lights */
+  --lobby-board-bar-inset: calc(var(--lobby-size-40) * 2 + var(--lobby-space-6));             /* put the traffic lights */
   --lobby-board-padding: var(--lobby-space-16);
   --lobby-board-gap: var(--lobby-space-12);
   --lobby-board-cell: calc(var(--lobby-size-48) * 3 + var(--lobby-space-8)); /* 152, square */
   --lobby-board-columns: 5;                                            /* fixed: 808 px wide, whatever the window */
   --lobby-board-padding-top: var(--lobby-space-24);
   --lobby-board-side: var(--lobby-space-40);                           /* each side of the grid; the list sits 24 past the line */
-  --lobby-apps-width: 332px;                                           /* 24 inside the line, 268 of list, 40 to the window */
+  --lobby-apps-width: 332px;                                           /* 24 inside the line, 282 of list, 24 to the window */
+  --lobby-apps-closed-width: calc(var(--lobby-border-1) + var(--lobby-space-24) + var(--lobby-icon-button-icon-size) + var(--lobby-space-24)); /* 65: the line, then the Show icon 24 from the edge, as on the open panel */
+  /* The apps panel opening and closing, as the IDE's side panel: one curve both ways, away at once and a long soft
+     landing (expo out), so closing never feels faster or slower than opening. */
+  --lobby-apps-slide: 640ms cubic-bezier(.16, 1, .3, 1);
   --lobby-board-radius: var(--lobby-radius-16);
 }
 
@@ -77,21 +33,41 @@ body {
 }
 
 /* The window: the bar over Home and the list of available apps. The bar is the window's title bar, so it drags the window. */
-.x-lobby { display: grid; grid-template-rows: var(--lobby-board-bar-height) minmax(0, 1fr); overflow: hidden; }
-/* Home and the list are one fixed-width block, centred: a wider window adds space on both sides, never between them. */
-.x-main { display: flex; justify-content: center; min-height: 0; }
+/* One column, the window's width: many tabs scroll inside the bar instead of widening the window's content. */
+.x-lobby { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--lobby-board-bar-height) minmax(0, 1fr); overflow: hidden; }
+/* Home in the middle of the space the list leaves; the list keeps to the window's right edge. */
+.x-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 0; }
 .x-bar { height: var(--lobby-board-bar-height); padding-left: var(--lobby-board-bar-inset); -webkit-app-region: drag; }
 /* The slide is on only once the page has its first values (is-ready), so it does not play at load. */
 .is-ready .x-bar { transition: padding-left .35s cubic-bezier(.2, .7, .2, 1); }
 .x-bar button, .x-bar .c-tab { -webkit-app-region: no-drag; }
+/* The bar's end: Settings, or Done in its place while editing (the product owner, 2026-12-04). The two share one
+   cell, right-aligned, and swap with a crossfade: the one leaving goes first (the gear turns a little and shrinks, Done
+   eases back), the one coming eases in 80 ms later, and the end's width glides between the two so the tabs follow
+   without a jump. Done is small, 24 px tall, so the tabs keep their room. The one not shown is hidden only once it has
+   faded, so neither takes a click or the keyboard while out. Its one column is exactly its width: the wider one, out,
+   hangs past its left edge instead of pushing the other right. */
+.x-bar-end { --swap: 320ms cubic-bezier(.2, .8, .2, 1); display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; justify-items: end; flex: none; width: var(--lobby-icon-button-size); height: 100%; -webkit-app-region: no-drag; }
+.is-editing .x-bar-end { width: var(--lobby-board-done-width, 56px); }
+.x-bar-end > * { grid-area: 1 / 1; }
+.x-bar-end > .edit { height: var(--lobby-size-24); padding: 0 var(--lobby-space-8); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); letter-spacing: var(--lobby-tracking-12); margin-inline: var(--lobby-space-4); }
+.x-bar-end > .edit { opacity: 0; transform: scale(.9); filter: blur(2px); visibility: hidden; }
+.is-editing .x-bar-end > .edit { opacity: 1; transform: none; filter: none; visibility: visible; }
+.is-editing .x-bar-end > .settings { opacity: 0; transform: rotate(-60deg) scale(.6); filter: blur(2px); visibility: hidden; }
+.is-ready .x-bar-end { transition: width var(--swap); }
+/* Leaving: at once, hidden at the end. Coming: 80 ms later, shown at once. */
+.is-ready .x-bar-end > * { transition: opacity 200ms ease 80ms, transform var(--swap) 80ms, filter var(--swap) 80ms, visibility 0s; }
+.is-ready:not(.is-editing) .x-bar-end > .edit, .is-ready.is-editing .x-bar-end > .settings { transition: opacity 160ms ease, transform var(--swap), filter var(--swap), visibility 0s 320ms; }
+@media (prefers-reduced-motion: reduce) { .is-ready .x-bar-end, .is-ready .x-bar-end > * { transition: none !important; } }
 /* Full screen: the lights are gone, so the content eases to 12 px from the edge, as in the IDE. */
 .is-full-screen .x-bar { padding-left: var(--lobby-space-12); }
 @media (prefers-reduced-motion: reduce) { .is-ready .x-bar { transition: none; } }
 
 /* Home is exactly the grid's width and its padding, so the block keeps its size even when Home is empty. The grid
    is a fixed 5 columns of square cells; a wider window adds space around the block, not columns. */
-.x-home { flex: none; width: calc(var(--lobby-board-columns) * var(--lobby-board-cell) + (var(--lobby-board-columns) - 1) * var(--lobby-board-gap) + 2 * var(--lobby-board-side)); min-height: 0; overflow: auto; padding: var(--lobby-board-padding-top) var(--lobby-board-side) var(--lobby-board-padding); }
+.x-home { justify-self: center; width: calc(var(--lobby-board-columns) * var(--lobby-board-cell) + (var(--lobby-board-columns) - 1) * var(--lobby-board-gap) + 2 * var(--lobby-board-side)); min-height: 0; overflow: auto; padding: var(--lobby-board-padding-top) var(--lobby-board-side) var(--lobby-board-padding); }
 .x-board {
+  user-select: none;      /* nothing on Home is selected by a drag or a right-click, editing or not */
   display: grid;
   grid-template-columns: repeat(var(--lobby-board-columns), var(--lobby-board-cell));
   grid-auto-rows: var(--lobby-board-cell);
@@ -103,13 +79,13 @@ body {
 }
 
 /* A widget. Saved, it is the microapp's page with a faint edge; in edit mode it is filled and can be handled. */
-.x-widget { position: relative; min-width: 0; border-radius: var(--lobby-board-radius); border: var(--lobby-border-1) solid var(--lobby-color-border); background: transparent; transition: background-color .2s, border-color .2s; }
+.x-widget { position: relative; min-width: 0; user-select: none; -webkit-user-drag: none; border-radius: var(--lobby-board-radius); border: var(--lobby-border-1) solid var(--lobby-color-border); background: transparent; transition: background-color .2s, border-color .2s; }
 .x-widget > iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: inherit; }
 .is-editing .x-widget { background: var(--lobby-color-popover); border-color: var(--lobby-color-border-strong); }
 /* Arranging: the lifted widget follows the pointer above the others, which glide to their new places. */
 .x-widget.is-lifted { z-index: 3; box-shadow: var(--lobby-shadow-modal); border-color: var(--lobby-color-border-hover); }
 .x-widget.is-lifted .x-widget-edit { cursor: grabbing; }
-.x-widget.is-lifted .x-remove, .x-widget.is-lifted .x-more { opacity: 0; transition: opacity .15s; }
+.x-widget.is-lifted .x-remove, .x-widget.is-lifted .x-resize { opacity: 0; transition: opacity .15s; }
 .is-arranging .x-widget-edit { cursor: grabbing; }
 
 .x-widget-edit { display: none; position: absolute; inset: 0; border-radius: inherit; cursor: grab; }
@@ -117,8 +93,19 @@ body {
 .x-remove { position: absolute; top: calc(-1 * var(--lobby-space-6)); left: calc(-1 * var(--lobby-space-6)); display: grid; place-items: center; width: var(--lobby-size-20); height: var(--lobby-size-20); padding: 0; border: var(--lobby-border-1) solid var(--lobby-color-border-strong); border-radius: var(--lobby-radius-full); background: var(--lobby-color-surface-raised); color: var(--lobby-color-text); cursor: pointer; }
 .x-remove .ic { width: var(--lobby-size-12); height: var(--lobby-size-12); }
 .x-remove:hover { background: var(--lobby-color-danger); border-color: var(--lobby-color-danger); }
-.x-more { position: absolute; top: var(--lobby-space-6); right: var(--lobby-space-6); width: var(--lobby-size-28); height: var(--lobby-size-28); }
-.x-widget > .c-menu { position: absolute; z-index: 2; top: var(--lobby-size-36); right: var(--lobby-space-6); }
+/* The resize handle: a 4 px arc 2 px outside the card's 16 px corner, with 8 px of each edge, round ends. Its box is
+   36 px, 6 past the card's outer corner (the cover it sits in is inside the card's 1 px border); only the stroke and a wider clear band along it take the pointer. */
+.x-resize { position: absolute; right: calc(-6px - var(--lobby-border-1)); bottom: calc(-6px - var(--lobby-border-1)); width: 36px; height: 36px; border-radius: 0 0 22px 0; pointer-events: none; outline: none; }
+.x-resize > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.x-resize path { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: stroke; cursor: nwse-resize; }
+.x-resize .hit { stroke: transparent; stroke-width: 16px; }
+.x-resize .arc { stroke: var(--lobby-color-text); stroke-width: 4px; opacity: .55; transition: opacity .15s; }
+.x-resize:hover .arc, .x-widget.is-resizing .x-resize .arc { opacity: 1; }
+.x-resize:focus-visible .arc { opacity: 1; stroke: var(--lobby-color-link); }
+/* Being resized: above the others, and its page keeps its own pointer events off so the drag never stalls in it. */
+.x-widget.is-resizing { z-index: 3; }
+.is-resizing, .is-resizing * { cursor: nwse-resize !important; }
+.is-resizing .x-widget > iframe { pointer-events: none; }
 .c-menu .c-sh { height: var(--lobby-size-28); }
 .c-menu .mi { cursor: default; }
 .c-menu .mi:hover { background: var(--lobby-color-hover); }
@@ -141,21 +128,127 @@ body {
 .x-addlist .c-item { color: var(--lobby-color-text); }
 .x-addlist-none { padding: var(--lobby-space-8); color: var(--lobby-color-text-muted); }
 
-/* The available apps: a dim title, a search box, and the list. A separator keeps it apart from Home. */
-.x-apps { display: flex; flex-direction: column; gap: var(--lobby-space-8); flex: none; width: var(--lobby-apps-width); min-height: 0; padding: var(--lobby-board-padding-top) var(--lobby-space-40) var(--lobby-space-12) var(--lobby-space-24); border-left: var(--lobby-border-1) solid var(--lobby-color-border); }
-.x-apps > .c-sh { height: auto; padding: 0; color: var(--lobby-color-text-faint); } /* sentence case, dim */
-.x-apps > .c-input-wrap { width: 100%; }
+/* The available apps: Hide and Add, a dim title, a search box, and the list. A separator keeps it apart from Home.
+   Hidden, the panel slides closed to the right: it narrows to the Show icon, 40 px from the window's edge. Its content
+   keeps its width and is clipped, so the icon rides the panel's left edge across, and Home, held in the middle of the
+   window by a margin as wide as what is left of the panel, glides to the centre with it. */
+/* The content keeps its full width and holds to the right edge, so as the panel narrows it is cut away from the left
+   and the hide button, on the right, stays where it is. */
+.x-apps { display: flex; justify-content: flex-end; flex: none; width: var(--lobby-apps-width); min-height: 0; overflow: hidden; border-left: var(--lobby-border-1) solid var(--lobby-color-border); }
+.x-apps-in { flex: none; display: flex; flex-direction: column; gap: var(--lobby-space-8); width: calc(var(--lobby-apps-width) - var(--lobby-border-1)); height: 100%; padding: var(--lobby-board-padding-top) var(--lobby-space-24) var(--lobby-space-12); }
+.x-apps-in > * { flex: none; }
+.x-apps-in > .c-sh { height: auto; padding: 0; color: var(--lobby-color-text-faint); } /* sentence case, dim */
+/* Hide on the left, Add on the right; each icon lines up with the list's edge below it. */
+/* The icons, not their 32 px buttons, line up with the panel's padding: the row reaches out by the gap round each icon
+   on top and at the sides, and gives it back below so the title stays put. */
+.x-apps-tools { --inset: calc((var(--lobby-icon-button-size) - var(--lobby-icon-button-icon-size)) / 2); position: relative; display: flex; justify-content: space-between; margin: calc(-1 * var(--inset)) calc(-1 * var(--inset)) var(--inset); }
+/* Home's four icons, the Home tab, Settings, Add and Hide, look alike (the product owner, 2026-12-04): 16 px at a 1.5
+   stroke, white at 50 % resting, full white on a 6 % fill when pointed at, and full white on the 10 % fill of a tab in
+   front while active (Home showing, or Add's menu open). The 50 % is on the whole icon, so strokes that cross don't add
+   up to brighter spots. Settings' page has the same rules for its Home tab and its pressed gear. */
+.x-apps-tools > .c-ibtn, .x-bar-end > .settings, .x-bar .c-tab.home { color: var(--lobby-color-text); }
+.x-apps-tools > .c-ibtn > .ic, .x-bar-end > .settings > .ic, .x-bar .c-tab.home > .ic { opacity: .5; transition: opacity .2s; }
+.x-apps-tools > .c-ibtn:hover > .ic, .x-bar-end > .settings:hover > .ic, .x-bar .c-tab.home:hover > .ic, .x-bar .c-tab.home.on > .ic,
+.x-apps-tools:has(> .c-menu) > .x-add > .ic { opacity: 1; }
+.x-bar .c-tab.home:hover:not(.on) { background: var(--lobby-icon-button-hover-bg); }
+.x-apps-tools:has(> .c-menu) > .x-add { background: var(--lobby-tabs-on-bg); }
+/* The +'s name as plain text in the app names' style, 8 px past its button, beside it while it is pointed at, has the
+   keyboard or has its menu open, as the IDE's side buttons do. */
+.x-add { position: relative; }
+.x-add > .x-tip { position: absolute; z-index: 1; top: 50%; left: calc(100% + var(--lobby-space-8)); color: var(--lobby-color-text); font-size: var(--lobby-item-title-size); line-height: var(--lobby-item-title-size-leading); font-weight: var(--lobby-weight-475); white-space: nowrap; opacity: 0; transform: translate(calc(-1 * var(--lobby-space-4)), -50%); pointer-events: none; transition: opacity 160ms cubic-bezier(.22, 1, .36, 1), transform 160ms cubic-bezier(.22, 1, .36, 1); }
+.x-add:hover > .x-tip, .x-add:focus-visible > .x-tip { opacity: 1; transform: translate(0, -50%); }
+/* While its menu is open the name stays, so the menu reads as Add apps. */
+.x-apps-tools:has(> .c-menu) > .x-add > .x-tip { opacity: 1; transform: translate(0, -50%); }
+/* Community apps: shown, not chosen yet. */
+.x-addmenu .mi.is-soon { color: var(--lobby-color-text-muted); }
+.x-addmenu .mi.is-soon:hover { background: transparent; }
+@media (prefers-reduced-motion: reduce) { .x-add > .x-tip { transition: none; } }
+.x-apps-tools > .c-menu { position: absolute; z-index: 2; top: calc(100% + var(--lobby-space-4)); left: 0; min-width: 240px; }
+.x-main.is-collapsed > .x-apps { width: var(--lobby-apps-closed-width); border-left-color: transparent; }
+.x-main.is-collapsed > .x-home { margin-left: var(--lobby-apps-closed-width); }
+.x-main.is-collapsed .x-apps-in > :not(.x-apps-tools), .x-main.is-collapsed .x-add { opacity: 0; visibility: hidden; }
+/* The slide plays only once the page is ready, so a list hidden last time is simply hidden at start. */
+.is-ready .x-apps { transition: width var(--lobby-apps-slide), border-left-color var(--lobby-apps-slide); }
+.is-ready .x-home { transition: margin-left var(--lobby-apps-slide); }
+/* The list fades on the panel's own curve and time, so the slide and the fade read as one movement; hidden only once
+   the panel has closed, so nothing in it takes a click or the keyboard while shut. */
+.is-ready .x-apps-in > :not(.x-apps-tools), .is-ready .x-add { transition: opacity var(--lobby-apps-slide), visibility 0s; }
+.is-ready .x-main.is-collapsed .x-apps-in > :not(.x-apps-tools), .is-ready .x-main.is-collapsed .x-add { transition: opacity var(--lobby-apps-slide), visibility 0s 640ms; }
+@media (prefers-reduced-motion: reduce) {
+  .is-ready .x-apps, .is-ready .x-home, .is-ready .x-apps-in > *, .is-ready .x-add { transition: none !important; }
+}
+.x-apps-in > .c-input-wrap { width: 100%; }
 .x-applist { display: flex; flex-direction: column; gap: var(--lobby-item-list-gap); min-height: 0; overflow: auto; margin: 0 calc(-1 * var(--lobby-space-4)); }
 /* Rows keep their height and the list scrolls; flex items would otherwise shrink to fit a short window. */
-.x-apps > * { flex: none; }
-.x-apps > .x-applist { flex: 1; padding-bottom: calc(var(--lobby-size-40) * 2); } /* 80 px after the last row, so the end reads as the end */
+.x-apps-in > .x-applist { flex: 1; padding-bottom: calc(var(--lobby-size-40) * 2); } /* 80 px after the last row, so the end reads as the end */
 .x-applist > * { flex: none; }
+/* The hover fill as far round the icon at the sides as above and below it: 8 all round, not the list piece's 12 by 8. */
+.x-applist > .c-item { padding: var(--lobby-item-padding-y); }
 .x-appicon { display: grid; place-items: center; width: var(--lobby-size-28); height: var(--lobby-size-28); border-radius: var(--lobby-radius-6); background: var(--lobby-color-hover); color: var(--lobby-color-text-muted); font-size: var(--lobby-text-12); font-weight: var(--lobby-weight-550); overflow: hidden; }
 .x-appicon > img { width: var(--lobby-size-18); height: var(--lobby-size-18); }
 .x-applist-none { padding: var(--lobby-space-8); color: var(--lobby-color-text-muted); }
 
-/* An open microapp's tab, beside Home. */
-.x-apptab { flex-basis: var(--lobby-tabs-max-width); }
+/* The tabs, after Home: they scroll sideways once they no longer fit, and the bar's own buttons stay where they are.
+   The strip pads 2 px round its tabs so the scroller doesn't clip their focus rings, and pulls back by 2 on the left so
+   Home sits 16 past the lights, where the settings page has it. */
+.x-bar > .c-tabs { flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: var(--lobby-space-4) var(--lobby-space-2); margin-left: calc(-1 * var(--lobby-space-2)); scrollbar-width: none; -webkit-app-region: no-drag; position: relative; }
+.x-bar > .c-tabs::-webkit-scrollbar { display: none; }
+/* While a tab is dragged past the ends (tab-drag.ts) it shows past the strip, which has nothing to scroll then. */
+.x-bar > .c-tabs.is-free { overflow: visible; }
+/* A split: its two tabs joined into one rounded piece, a hairline between them, lit whole while it is in front. */
+.x-pair { position: relative; display: flex; flex: none; border-radius: var(--lobby-tabs-radius); box-shadow: inset 0 0 0 var(--lobby-border-1) var(--lobby-color-border-strong); }
+.x-pair > .x-apptab { background: transparent; border-radius: 0; }
+.x-pair > .x-apptab:first-child { border-radius: var(--lobby-tabs-radius) 0 0 var(--lobby-tabs-radius); }
+.x-pair > .x-apptab + .x-apptab { box-shadow: inset var(--lobby-border-1) 0 0 var(--lobby-color-border-strong); }
+.x-pair.on { background: var(--lobby-tabs-on-bg); }
+.x-pair.on > .x-apptab { color: var(--lobby-color-text); }
+.x-pair:not(.on) > .x-apptab:hover { background: var(--lobby-color-hover); }
+/* The liquid layer (tab-join.ts): while a pair comes apart or together, its tabs' fills as plain boxes under the tabs,
+   moved by transform and opacity alone. The tabs' own fills and the pair's outline are off meanwhile, with no easing
+   of their colour. It lies over the other tabs and under the ones it draws (is-joining), whose labels ride above it. */
+.x-goo { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.x-goo span, .x-goo i, .x-goo b { position: absolute; }
+/* A fill, as the tab in front has it: its colour laid over the bar's, so two that overlap do not add up. */
+.x-goo i { border-radius: var(--lobby-tabs-radius); background: linear-gradient(var(--lobby-tabs-on-bg), var(--lobby-tabs-on-bg)), var(--lobby-color-bg); }
+/* The seam: a square band of fill, and the two ovals in the bar's colour that bite into it. Cut off at the band, so
+   the ovals growing past the tabs never change how far the strip scrolls, which would paint every tab again. */
+.x-goo .neck { overflow: hidden; }
+.x-goo .neck > i { border-radius: 0; }
+.x-goo b { border-radius: 50%; background: var(--lobby-color-bg); }
+.x-goo .ring { border-radius: var(--lobby-tabs-radius); box-shadow: inset 0 0 0 var(--lobby-border-1) var(--lobby-color-border-strong); }
+.x-goo .ring::after { content: ""; position: absolute; top: 0; bottom: 0; left: var(--seam); width: var(--lobby-border-1); background: var(--lobby-color-border-strong); }
+/* Room past the last tab while it shows: the strip has already shrunk to its new tabs, and would cut off the pill's
+   end. */
+.x-bar > .c-tabs.is-liquid { padding-right: var(--lobby-space-48); }
+.c-tabs.is-liquid > .x-apptab, .c-tabs.is-liquid > .x-pair { position: relative; z-index: 0; }
+.c-tabs.is-liquid > .is-joining { z-index: 2; }
+.c-tabs.is-liquid .x-apptab, .c-tabs.is-liquid .x-pair { background: transparent; }
+.c-tabs.is-liquid .x-pair, .c-tabs.is-liquid .x-pair > .x-apptab { box-shadow: none; }
+/* The fills go to the layer and come back from it in one step (is-still, for the frame they come back in). */
+.c-tabs.is-liquid .x-apptab, .c-tabs.is-still .x-apptab { transition: none; }
+
+/* The outline of a pair that was not in front, fading out where it was as its tabs come apart (tab-join.ts). */
+.x-pair-gone { position: fixed; z-index: 1; border-radius: var(--lobby-tabs-radius); box-shadow: inset 0 0 0 var(--lobby-border-1) var(--lobby-color-border-strong); pointer-events: none; }
+/* A split's tabs show their close button only while pointed at, the one in front too; the Separate button at the
+   pair's right end is always there, half white until pointed at. */
+.x-pair > .x-apptab.on:not(:hover) .x { opacity: 0; }
+.x-unsplit { flex: none; display: grid; place-items: center; align-self: center; width: 24px; height: 24px; margin: 0 var(--lobby-space-6) 0 var(--lobby-space-2); padding: 0; border: 0; border-radius: 6px; background: transparent; color: color-mix(in srgb, var(--lobby-color-text) 50%, transparent); cursor: pointer; transition: color .2s, background-color .2s; }
+.x-unsplit:hover { background: var(--lobby-color-hover); color: var(--lobby-color-text); }
+.x-unsplit .ic { width: 14px; height: 14px; }
+.x-pair.is-dragged { z-index: 2; cursor: grabbing; will-change: transform; background: linear-gradient(var(--lobby-tabs-on-bg), var(--lobby-tabs-on-bg)), var(--lobby-color-bg); }
+
+/* Home under an app in front: hidden, so a split's gap and a resizing half show only the ground. */
+.has-front .x-main { visibility: hidden; }
+/* The split in front's divider: the 1 px gap the main process leaves between its halves, drawn in the colour of the
+   line under the bar, brighter while it is pointed at or dragged. */
+.x-divider { position: fixed; z-index: 3; top: var(--lobby-board-bar-height); bottom: 0; width: var(--lobby-border-1); cursor: col-resize; background: var(--lobby-color-border); transition: background-color .2s; -webkit-app-region: no-drag; }
+.x-divider:hover, .x-divider.is-dragging { background: var(--lobby-color-border-hover); }
+
+/* A tab being dragged to another place (tab-drag.ts): over the others, lit as the tab in front is, as the IDE's are.
+   Its own layer while it moves, so following the pointer paints nothing. */
+.x-apptab { user-select: none; }
+/* Its fill laid over the bar's own ground, so the tabs it passes do not show through it. */
+.x-apptab.is-dragged { position: relative; z-index: 2; cursor: grabbing; will-change: transform; background: linear-gradient(var(--lobby-tabs-on-bg), var(--lobby-tabs-on-bg)), var(--lobby-color-bg); color: var(--lobby-color-text); }
 
 /* Home with no widget and not editing: says so. */
 .x-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--lobby-space-12); padding: var(--lobby-space-48) var(--lobby-board-padding); text-align: center; }

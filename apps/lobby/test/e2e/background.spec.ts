@@ -175,7 +175,8 @@ test("a call while the page is open is answered by the page, not the widget", as
   await expect(full.locator("body[data-done=yes]")).toBeAttached(LOADED);
   expect(await call(await frameOf(page, "tool-user"), "tool-probe", "echo", { text: "page" })).toEqual({ resolved: { echo: "page" } });
   await expect(full.getByText("echo runs: 1")).toBeVisible();
-  await expect(widget(page, "tool-probe").getByText("echo runs: 0")).toBeVisible();
+  // The widget is on Home, hidden under the page in front: its count is read, not seen.
+  await expect(widget(page, "tool-probe").getByText("echo runs: 0")).toBeAttached();
   // The only contents made for the site is the page Lobby opened: no page was loaded for the call.
   expect((await created()).map((c) => c.url)).toEqual([`${SITE}page.html`]);
 
@@ -309,12 +310,14 @@ test("a widget whose document is replaced loses its registrations and is never s
   await expect.poll(registrations, LOADED).toBe(2);
   expect(await registered("tool-probe")).toEqual([]);
   await done(page, "tool-probe");
-  await expect(widget(page, "tool-probe").getByText("echo runs: 0")).toBeVisible();
+  // The widget is on Home, hidden under the page in front: its count is read, not seen.
+  await expect(widget(page, "tool-probe").getByText("echo runs: 0")).toBeAttached();
 
   expect(await call(await frameOf(page, "tool-user"), "tool-probe", "echo", { text: "elsewhere" })).toEqual({ resolved: { echo: "elsewhere" } });
   const made = await created();
   expect(made.map((c) => c.url)).toEqual([`${SITE}widget.html`]);
-  await expect(widget(page, "tool-probe").getByText("echo runs: 0")).toBeVisible();
+  // The widget is on Home, hidden under the page in front: its count is read, not seen.
+  await expect(widget(page, "tool-probe").getByText("echo runs: 0")).toBeAttached();
   await expect.poll(() => alive(made[0]!.pid)).toBe(false);
   expect(await registered("tool-probe")).toEqual([]);
 });
@@ -389,5 +392,6 @@ test("a reply from a frame other than the one called is dropped", async () => {
   expect(await call(await frameOf(page, "tool-user"), "tool-probe", "echo", { text: "real" })).toEqual({ resolved: { echo: "real" } });
   expect(await app!.evaluate(() => (globalThis as unknown as { forged: string[] }).forged)).toEqual(["m-tool-probe answered", "m-intruder answered"]);
   await expect(full.getByText("echo runs: 1")).toBeVisible();
-  await expect(widget(page, "tool-probe").getByText("echo runs: 0")).toBeVisible();
+  // The widget is on Home, hidden under the page in front: its count is read, not seen.
+  await expect(widget(page, "tool-probe").getByText("echo runs: 0")).toBeAttached();
 });
