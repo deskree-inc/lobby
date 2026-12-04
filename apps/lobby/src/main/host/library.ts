@@ -2,21 +2,29 @@
 // permission is checked on every call and every push. State needs no permission: each call reads and writes
 // only the caller's own. An agent task is started and cancelled as the caller, and its events go to its frames only.
 // A direct command is run as the caller. A tool is registered by name only, from the caller's own widget, open full
-// page or background page, and a call to another microapp's tool is the registry's to allow.
+// page or background page, and a call to another microapp's tool is the registry's to allow. Shared sessions are the
+// caller's own: shared is refused from a host page's frame and host from any other, a host call acts only on the
+// session of the frame that sent it, and nothing that crosses holds the session's id, key, invitation or relay.
 import { clipboard, type WebFrameMain } from "electron";
 import {
-  LOBBY_AGENT_CANCEL, LOBBY_AGENT_EVENT, LOBBY_AGENT_RUN, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_OPEN_SETTINGS, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_READ,
-  LOBBY_STATE_GET, LOBBY_STATE_KEYS, LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL, LOBBY_TOOL_REGISTER, LOBBY_TOOL_REPLY, LOBBY_TOOL_UNREGISTER,
+  LOBBY_AGENT_CANCEL, LOBBY_AGENT_EVENT, LOBBY_AGENT_RUN, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_HOST_END, LOBBY_HOST_EVENT, LOBBY_HOST_PEOPLE,
+  LOBBY_HOST_REMOVE, LOBBY_HOST_SEND, LOBBY_OPEN_SETTINGS, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_READ, LOBBY_SHARED_CURRENT, LOBBY_SHARED_EVENT,
+  LOBBY_SHARED_LEAVE, LOBBY_SHARED_OPEN, LOBBY_SHARED_SEND, LOBBY_STATE_GET, LOBBY_STATE_KEYS, LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL,
+  LOBBY_TOOL_REGISTER, LOBBY_TOOL_REPLY, LOBBY_TOOL_UNREGISTER,
 } from "../../shared/ipc";
-import type { JsonValue, MicroappTaskEvent, SessionsFeed } from "../../shared/library";
+import type { JsonValue, MicroappTaskEvent, SessionsFeed, SharedNow } from "../../shared/library";
 import type { SessionRecord } from "../../shared/types";
 import type { MicroappTasks } from "../microapps/agent";
 import type { Grants } from "../microapps/grants";
 import type { MicroappState, StateResult } from "../microapps/state";
 import type { ToolRegistry } from "../microapps/tools";
 import type { SessionsService, SessionsState } from "../sessions";
+import type { Person, SessionEvent, Sessions } from "../sessions/service";
+import type { SessionSettings } from "../sessions/settings";
+import type { Kind, SessionId } from "../sessions/wire";
 import { handleFor, handleFrameFor, type CallerCheck } from "./callers";
 import type { FrameIdentity } from "./frames";
+import { handleForHost, type HostPages } from "./host-page";
 import type { DirectCommands } from "./run-command";
 
 // The resume command's one argument is a plain id, so pasting it into a terminal runs nothing else.
@@ -26,6 +34,11 @@ const BAD_KEY = "The key is not valid.";
 const NOT_JSON = "The value is not JSON.";
 const NOT_SERVING = "Only the microapp's own widget or page can serve a tool.";
 const BAD_NAME = "The tool's name is not valid.";
+const NOT_ALLOWED = "This call is not allowed from this page.";
+const BAD_OPTIONS = "The options are not valid.";
+const BAD_PARTICIPANT = "A message goes to a participant's number or to \"all\".";
+const DECLINED = "Opening a session was not allowed.";
+const ASKING = "Lobby is already asking the person about opening a session.";
 
 // JSON: null, a boolean, a finite number, a string, an array of JSON, or a plain object of JSON with no cycle.
 // The same rule is written out again in the preload, which may require nothing but electron.
@@ -60,6 +73,22 @@ function feedOf(state: SessionsState): SessionsFeed {
   };
 }
 
+// Built field by field: nothing else the service holds is copied, the session's id least of all.
+const personOf = (p: Person) => ({ participant: p.participant, name: p.name });
+const resultOf = (r: { ok: true } | { ok: false; reason: string }): { ok: true } | { ok: false; reason: string } =>
+  r.ok ? { ok: true } : { ok: false, reason: r.reason };
+
+// A message's options: none, or a plain object whose fast is a boolean or missing.
+function kindOf(opts: unknown): Kind | undefined {
+  if (opts === undefined) return "reliable";
+  if (typeof opts !== "object" || opts === null || Array.isArray(opts)) return undefined;
+  const { fast } = opts as { fast?: unknown };
+  if (fast !== undefined && typeof fast !== "boolean") return undefined;
+  return fast === true ? "fast" : "reliable";
+}
+
+const isParticipant = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
+
 export function startLibrary(deps: {
   check: CallerCheck;
   grants: Grants;
@@ -75,6 +104,15 @@ export function startLibrary(deps: {
     servesTools(frame: WebFrameMain, id: string): boolean;  // this microapp's widget, open full page or background page, by node and token
     registered(frame: WebFrameMain, id: string): void;      // a name from that frame was accepted
     reply(from: WebFrameMain, requestId: string, outcome: { ok: true; value: unknown } | { ok: false }): void;
+  };
+  shared?: {
+    sessions: Sessions;
+    settings: Pick<SessionSettings, "relay" | "openAllowed" | "allowOpen">;
+    hostPages: Pick<HostPages, "sessionOf" | "frames">;
+    background: { microappOf(frame: WebFrameMain | null): string | undefined };   // pages loaded unseen for tool calls
+    removing(id: string): boolean;
+    installOf(id: string): string | undefined;               // changes with each update, so a yes is for one install
+    ask(id: string): Promise<"allow" | "not-now">;           // the first-open dialog
   };
 }): () => void {
   const { check, grants, sessions, identity } = deps;
@@ -174,6 +212,127 @@ export function startLibrary(deps: {
       if (typeof requestId !== "string") return;
       const ok = typeof outcome === "object" && outcome !== null && (outcome as { ok?: unknown }).ok === true;
       tools.reply(frame, requestId, ok ? { ok: true, value: (outcome as { value?: unknown }).value } : { ok: false });
+    });
+  }
+
+  if (deps.shared) {
+    const { sessions, settings, hostPages, background } = deps.shared;
+    const shared = deps.shared;
+    // Refused from a host page's frame: host.js has the host calls instead. Any other call starts the microapp's pushes,
+    // so a page whose session was joined from settings, and never opened here, hears it too.
+    const handleShared = (channel: string, fn: (id: string, frame: WebFrameMain, ...args: unknown[]) => unknown) =>
+      handleFrameFor("microapp", channel, check, (caller, frame, ...args) => {
+        if (hostPages.sessionOf(frame) !== undefined) throw new Error(NOT_ALLOWED);
+        watch(caller.id);
+        return fn(caller.id, frame, ...args);
+      });
+
+    const nowOf = (id: string): SharedNow | undefined => {
+      const s = sessions.of(id);
+      return s === undefined ? undefined : { role: s.role, you: s.you, state: s.state, people: s.people.map(personOf), path: s.path };
+    };
+
+    // To the microapp's own widget and full-page frames, never a host page's, each checked again just before the send.
+    const toPages = (id: string, message: { t: "message"; data: JsonValue } | { t: "change"; now?: SharedNow }) => {
+      for (const frame of deps.widgets()) {
+        try {
+          if (hostPages.sessionOf(frame) === undefined && identity.microappOf(frame) === id) frame.send(LOBBY_SHARED_EVENT, message);
+        } catch {
+          // A frame that went away never stops the send to the others.
+        }
+      }
+    };
+    // One listener for each microapp that ever made a shared call, for as long as Lobby runs.
+    const watched = new Set<string>();
+    const watch = (id: string) => {
+      if (watched.has(id)) return;
+      watched.add(id);
+      sessions.onPage(id, (e: SessionEvent) => {
+        if (e.t === "message") toPages(id, { t: "message", data: e.data });
+        else if (e.t === "ended") toPages(id, { t: "change" });
+        else toPages(id, { t: "change", now: nowOf(id) });
+      });
+    };
+
+    // To the session's own host page only, checked again just before the send.
+    const toHost = (session: SessionId, message: { t: "join"; person: Person } | { t: "leave"; participant: number } | { t: "message"; from: number; data: JsonValue }) => {
+      for (const frame of hostPages.frames()) {
+        try {
+          if (hostPages.sessionOf(frame) === session) frame.send(LOBBY_HOST_EVENT, message);
+        } catch {
+          // A host page that went away gets nothing.
+        }
+      }
+    };
+    // From the moment open resolves: anyone already in the session is in host.people().
+    const watchHost = (session: SessionId) => {
+      sessions.onHost(session, (e: SessionEvent) => {
+        if (e.t === "joined") toHost(session, { t: "join", person: personOf(e.person) });
+        else if (e.t === "left") toHost(session, { t: "leave", participant: e.participant });
+        else if (e.t === "message") toHost(session, { t: "message", from: e.from, data: e.data });
+      });
+    };
+
+    const open = async (id: string): Promise<{ ok: true } | { ok: false; reason: string }> => {
+      watch(id);
+      const opened = await sessions.open(id);
+      if (!opened.ok) return { ok: false, reason: opened.reason };
+      watchHost(opened.session);
+      return { ok: true };
+    };
+
+    // Asked once per install (decision 17). Refusals that need no dialog come first, in the service's own words: open
+    // refuses each of them before it awaits anything, so it is asked in the same tick they are checked in.
+    const asking = new Set<string>();
+    handleShared(LOBBY_SHARED_OPEN, async (id, frame) => {
+      if (background.microappOf(frame) !== undefined) throw new Error(NOT_ALLOWED);
+      if (!grants.has(id, "shared-sessions") || shared.removing(id) || sessions.inSession(id) || settings.relay() === undefined) {
+        return resultOf(await sessions.open(id));
+      }
+      const install = shared.installOf(id);
+      if (install !== undefined && settings.openAllowed(id, install)) return open(id);
+      if (asking.has(id)) return { ok: false, reason: ASKING };
+      asking.add(id);
+      let answer: "allow" | "not-now";
+      try {
+        answer = await shared.ask(id);
+      } catch {
+        answer = "not-now";
+      } finally {
+        asking.delete(id);
+      }
+      if (answer !== "allow") return { ok: false, reason: DECLINED };
+      // Kept only for the install the person was asked about, and only while it may still open sessions.
+      if (install !== undefined && grants.has(id, "shared-sessions") && !shared.removing(id)) await settings.allowOpen(id, install);
+      return open(id);
+    });
+    handleShared(LOBBY_SHARED_CURRENT, (id) => nowOf(id));
+    handleShared(LOBBY_SHARED_SEND, (id, _frame, data, opts) => {
+      const kind = kindOf(opts);
+      if (!isJson(data)) return { ok: false, reason: NOT_JSON };
+      if (kind === undefined) return { ok: false, reason: BAD_OPTIONS };
+      return resultOf(sessions.fromPage(id, data, kind));
+    });
+    handleShared(LOBBY_SHARED_LEAVE, async (id) => {
+      await sessions.leave(id);
+    });
+
+    // Each acts on the session of the host page that sent it, and on nothing its arguments name.
+    const ownSession = (id: string, session: SessionId) => sessions.of(id)?.session === session;
+    handleForHost(LOBBY_HOST_PEOPLE, check, hostPages, (session, caller) =>
+      ownSession(caller.id, session) ? sessions.of(caller.id)!.people.map(personOf) : []);
+    handleForHost(LOBBY_HOST_SEND, check, hostPages, (session, _caller, to, data, opts) => {
+      const kind = kindOf(opts);
+      if (to !== "all" && !isParticipant(to)) return { ok: false, reason: BAD_PARTICIPANT };
+      if (!isJson(data)) return { ok: false, reason: NOT_JSON };
+      if (kind === undefined) return { ok: false, reason: BAD_OPTIONS };
+      return resultOf(sessions.fromHost(session, to, data, kind));
+    });
+    handleForHost(LOBBY_HOST_REMOVE, check, hostPages, (session, _caller, participant) => {
+      if (isParticipant(participant)) sessions.remove(session, participant);
+    });
+    handleForHost(LOBBY_HOST_END, check, hostPages, async (session, caller) => {
+      if (ownSession(caller.id, session)) await sessions.leave(caller.id);
     });
   }
 

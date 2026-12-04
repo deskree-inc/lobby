@@ -16,6 +16,7 @@ import type { MicroappSettings } from "../microapps/settings";
 import { openedDays } from "../opens";
 import type { SessionsService } from "../sessions";
 import { registerMicroappChannels } from "./microapps";
+import { registerSessionChannels, type SessionChannelDeps } from "./sessions";
 
 export interface SettingsView { open(): void; close(): void; isOpen(): boolean }
 export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean }
@@ -31,6 +32,7 @@ function harnessId(id: unknown): HarnessId {
 export function createSettingsView(deps: {
   window: BrowserWindow; sessions: SessionsService; microapps: MicroappSettings; drafts: Pick<Drafts, "start" | "stage">;
   launcher: Launcher; chooseFolder: () => Promise<string | null>; dir: string; today(): string;
+  shared: Omit<SessionChannelDeps, "check">;
 }): SettingsHost {
   const { window, sessions, microapps } = deps;
 
@@ -119,7 +121,8 @@ export function createSettingsView(deps: {
   }
 
   // Only this view's frame is a caller of these channels.
-  const check = callerCheck({ isBoard: () => false, microappOf: () => undefined, isSettings, isTasks: () => false });
+  const check = callerCheck({ isBoard: () => false, microappOf: () => undefined, isSettings, isTasks: () => false,
+    isTransport: () => false });
   const channels: string[] = [];
   const handle = (channel: string, fn: (...args: unknown[]) => unknown) => {
     handleFor("settings", channel, check, (_caller, ...args) => fn(...args));
@@ -139,6 +142,7 @@ export function createSettingsView(deps: {
   channels.push(...registerMicroappChannels({
     check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder,
   }));
+  channels.push(...registerSessionChannels({ check, ...deps.shared }));
   // Closed after the reply has gone, so the call that asks for it still resolves.
   handle(SETTINGS_CLOSE, () => {
     setImmediate(close);

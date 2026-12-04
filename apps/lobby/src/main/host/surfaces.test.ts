@@ -59,11 +59,13 @@ class FakeWindow extends EventEmitter {
   getContentSize(): number[] { return [900, 670]; }
   isDestroyed(): boolean { return this.destroyed; }
   isFocused(): boolean { return this.focused; }
-  isVisible(): boolean { return true; }
+  visible = true;
+  isVisible(): boolean { return this.visible; }
   isMinimized(): boolean { return false; }
-  show(): void {}
+  show = vi.fn();
+  showInactive = vi.fn();
   restore(): void {}
-  focus(): void {}
+  focus = vi.fn();
   close(): void {
     if (this.destroyed) return;
     this.destroyed = true;
@@ -91,10 +93,10 @@ const { FULL_PAGE_HEADER } = await import("./scheme");
 const keepsState = { id: "keeps-state", name: "Keeps state", version: "1.0.0", description: "", page: "page.html", permissions: [], dir: "keeps-state" } as Microapp;
 const registry: MicroappRegistry = { list: () => [keepsState], get: (id) => (id === keepsState.id ? keepsState : undefined) };
 
-function setup() {
+function setup(quiet = false) {
   const window = new FakeWindow();
   const run = vi.fn(async () => ({ ok: true as const, value: null }));
-  const host = createSurfaces({ window: window as never, registry, headerHeight: 44, run });
+  const host = createSurfaces({ window: window as never, registry, headerHeight: 44, run, quiet });
   return { window, run, host };
 }
 
@@ -201,5 +203,37 @@ describe("surfaces", () => {
     expect(outside.options).toMatchObject({ width: 900, height: 670, useContentSize: true, title: "Keeps state" });
     expect(outside.options.webPreferences).toEqual({ sandbox: true, contextIsolation: true, nodeIntegration: false });
     expect(outside.webContents.setWindowOpenHandler.mock.calls[0]![0]()).toEqual({ action: "deny" });
+  });
+
+  it("in quiet mode a hidden window is shown inactive and never focused, and an outside window shows itself inactive once", async () => {
+    const { window, host } = setup(true);
+    window.visible = false;
+    host.bringForward();
+    expect(window.showInactive).toHaveBeenCalledTimes(1);
+    expect(window.show).not.toHaveBeenCalled();
+    expect(window.focus).not.toHaveBeenCalled();
+
+    await host.open("keeps-state", "outside");
+    const outside = windows.at(-1)!;
+    expect(outside).not.toBe(window);
+    expect(outside.options).toMatchObject({ show: false });
+    expect(outside.showInactive).toHaveBeenCalledTimes(1);
+    expect(outside.show).not.toHaveBeenCalled();
+    expect(outside.focus).not.toHaveBeenCalled();
+  });
+
+  it("out of quiet mode a hidden window is shown and focused, and an outside window keeps its options", async () => {
+    const { window, host } = setup();
+    window.visible = false;
+    host.bringForward();
+    expect(window.show).toHaveBeenCalledTimes(1);
+    expect(window.focus).toHaveBeenCalledTimes(1);
+    expect(window.showInactive).not.toHaveBeenCalled();
+
+    await host.open("keeps-state", "outside");
+    const outside = windows.at(-1)!;
+    expect(outside).not.toBe(window);
+    expect(outside.options).not.toHaveProperty("show");
+    expect(outside.showInactive).not.toHaveBeenCalled();
   });
 });

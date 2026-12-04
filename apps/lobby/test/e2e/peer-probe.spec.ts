@@ -4,7 +4,8 @@ import fs from "node:fs";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
+import { launchLobby } from "./launch-lobby";
 
 // Task 94's probe: what a microapp's own peer connection can reach (decision 11). It records and never fails on what
 // it finds; only its own setup can fail it. Each test is one kind of page: a widget, a full page, a camera page with
@@ -74,7 +75,7 @@ function manifest(id: string, change: (m: Record<string, unknown>) => Record<str
 async function launch(opts: { board: string[]; grants: Record<string, Record<string, boolean>>; camera?: boolean }): Promise<Page> {
   fs.writeFileSync(path.join(userData, "board.json"), JSON.stringify({ widgets: opts.board.map((id) => ({ id, size: "small" })) }));
   fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify(opts.grants));
-  app = await electron.launch({
+  app = await launchLobby({
     args: [...(opts.camera ? ["--use-fake-device-for-media-stream"] : []), "."],
     env: {
       ...process.env,

@@ -53,6 +53,14 @@ export function importHeading(m: Pick<Microapp, "name">, asks: PermissionKey[]):
     : `${m.name} was written by someone else. It asks for:`;
 }
 
+// Decision 7: a microapp in a session keeps its acting tasks and commands, so this says so. These words carry the
+// strongest weight ("strongest"), and the import review and a microapp's settings show them above the switches whenever
+// they apply (stage 3 Tasks 64 and 65, stage 4 Task 101).
+export function mixWords(m: Pick<Microapp, "name">, asks: PermissionKey[]): string | undefined {
+  if (!asks.includes("shared-sessions") || !(asks.includes("agent-act") || asks.includes("commands"))) return undefined;
+  return `${m.name} can be in a session with other people while it runs tasks that change files, or commands. What those people send it could steer that work.`;
+}
+
 export function gateWords(code: "switched-off" | "cap-reached" | "unreadable", cap?: number): string {
   switch (code) {
     case "switched-off":
@@ -70,4 +78,9 @@ export function laterWords(m: Microapp): { localProgram?: string } {
   const words: { localProgram?: string } = {};
   if (m.later?.localProgram !== undefined) words.localProgram = `${m.name} has a local program, which Lobby cannot run yet.`;
   return words;
+}
+
+// Design 6.8: said before a person joins a session that may go direct (stage 4 Task 97), unless they stay on the relay.
+export function directWords(): string {
+  return "If you connect directly, the other people in this session, and the service that helps machines find each other, can see your network address. You can stay on the relay in settings.";
 }

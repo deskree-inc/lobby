@@ -7,6 +7,7 @@ import type { Launcher } from "../launcher";
 import type { Drafts } from "../microapps/drafts";
 import type { MicroappSettings } from "../microapps/settings";
 import type { SessionsService } from "../sessions";
+import type { SessionChannelDeps } from "./sessions";
 
 type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
 const handlers = new Map<string, Handler>();
@@ -87,7 +88,19 @@ function standIns() {
   const drafts = { start: vi.fn(async () => ({ ok: true, draft: "1", sessionId: "s" })), stage: vi.fn(async () => ({})) };
   const launcher = { status: vi.fn(async () => ({})), install: vi.fn(async () => ({})), remove: vi.fn(async () => ({})) };
   const chooseFolder = vi.fn(async (): Promise<string | null> => "/made-up/chosen");
-  return { sessions, microapps, unsubscribeMicroapps, drafts, launcher, chooseFolder };
+  // The shared sessions' deps (stage 4 Task 93), every one a spy.
+  const shared = {
+    sessions: { of: vi.fn(() => undefined), invitation: vi.fn(() => undefined), join: vi.fn(async () => ({ ok: true })), remove: vi.fn(),
+      leave: vi.fn(async () => {}) },
+    settings: { relay: vi.fn(() => undefined), accessKey: vi.fn(() => undefined), relayOnly: vi.fn(() => false),
+      discovery: vi.fn(() => undefined), name: vi.fn(() => ""), set: vi.fn(async () => ({ ok: true })) },
+    prepare: vi.fn(async () => ({ step: "ready" })),
+    digestOf: vi.fn(async () => "d".repeat(64)),
+    installed: vi.fn(() => ["notes"]),
+    clipboard: { writeText: vi.fn() },
+    pending: vi.fn(() => undefined),
+  };
+  return { sessions, microapps, unsubscribeMicroapps, drafts, launcher, chooseFolder, shared };
 }
 
 function make() {
@@ -102,6 +115,7 @@ function make() {
     chooseFolder: s.chooseFolder,
     dir: "/nonexistent",
     today: () => "2026-12-01",
+    shared: { ...s.shared, allowLoopback: false } as unknown as Omit<SessionChannelDeps, "check">,
   });
   return { window, host, ...s };
 }
@@ -122,7 +136,7 @@ beforeEach(() => {
 
 describe("settings view", () => {
   it("every settings channel is registered for the settings caller only", async () => {
-    const { host, sessions, microapps, drafts, launcher, chooseFolder } = make();
+    const { host, sessions, microapps, drafts, launcher, chooseFolder, shared } = make();
     // Open, so a settings frame exists while the others call; opening adds its two listeners, cleared here.
     host.open();
     sessions.onChange.mockClear();
@@ -137,7 +151,8 @@ describe("settings view", () => {
     }
     const used = [sessions.state, sessions.onChange, sessions.harnessPlan, sessions.harnessConnect, sessions.harnessDisconnect,
       sessions.taskModel, sessions.setTaskModel, ...Object.values(microapps), ...Object.values(drafts), ...Object.values(launcher),
-      chooseFolder];
+      chooseFolder, ...Object.values(shared.sessions), ...Object.values(shared.settings), shared.prepare, shared.digestOf, shared.installed,
+      shared.clipboard.writeText, shared.pending];
     for (const fn of used) expect(fn).not.toHaveBeenCalled();
 
     // Every channel the preload invokes is among those registered here, and the new ones are all there.
@@ -149,7 +164,9 @@ describe("settings view", () => {
       "settings:forget-always-run", "settings:choose-folder-to-import", "settings:import-dropped-folder", "settings:import-git",
       "settings:approve-import", "settings:discard-import", "settings:check-for-update", "settings:remove-microapp",
       "settings:start-draft", "settings:stage-draft", "settings:launcher-status", "settings:install-launcher",
-      "settings:remove-launcher"]) {
+      "settings:remove-launcher", "settings:sessions-settings", "settings:sessions-set-settings", "settings:sessions-read-invitation",
+      "settings:sessions-pending-invitation", "settings:sessions-join", "settings:sessions-list", "settings:sessions-copy-invitation",
+      "settings:sessions-remove", "settings:sessions-leave"]) {
       expect(invoked).toContain(channel);
       expect(channels).toContain(channel);
     }

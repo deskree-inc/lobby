@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-01
 - **Decided by:** the product owner (the core as light as possible and without dependencies where possible; microapps not limited; Lobby may show what each uses; replace the MCP library if that is doable). The details the writer proposed are listed apart below.
+- **Amended by:** 0028 (the window's add-on)
 - **Amends:** 0018
 - **Design section:** 4 of the Lobby design; sections 1, 3, 6.8 and 6.9 of [the widget board design](../superpowers/specs/2026-12-01-widget-board-design.md)
 
@@ -52,3 +53,7 @@ The core misses a limit with an empty board, people are put off by what a full b
 ## Applied to the protocol connector (2026-12-01)
 
 The stage 1-2 plan's Task 14 was going to add `@agentclientprotocol/sdk` to the app. The product owner decided on 2026-12-01 that its client is written by hand as well: JSON-RPC, one object per line, over the agent program's standard input and output, built against the exchange experiment 6 recorded with Cursor. The SDK stays as a tool for tests only, in the fake agent. Task 17's adapter for Codex, `@agentclientprotocol/codex-acp`, is a package the app would ship, so that task needs a record of its own or another route before it runs.
+
+## Amended by 0028 (2026-12-02)
+
+The core also ships one compiled add-on of Lobby's own, `apps/lobby/native/window-style`, which gives the window the IDE's window type so that macOS draws its corners and places the traffic lights. It is Lobby's own code, not a package: `dependencies` stays empty and `node-gyp` is a build tool only. Lobby opens without it, with Electron's plain title bar. See [0028](0028-lobbys-window-is-built-like-the-ides.md).

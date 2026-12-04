@@ -3,7 +3,7 @@
 // checks the sending frame of every call. A sandboxed preload cannot import src/shared/ipc.ts, so the channel
 // names are repeated here as literals. The shared/library import is type-only, so the build erases it.
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { JsonValue, LobbyLibrary, MicroappTaskEvent, SessionsFeed } from "../shared/library";
+import type { JsonValue, LobbyLibrary, MicroappTaskEvent, SessionsFeed, SharedNow } from "../shared/library";
 
 const NOT_JSON = "The value is not JSON.";
 
@@ -26,6 +26,29 @@ async function stateCall<T>(channel: string, ...args: unknown[]): Promise<T> {
   if (!result.ok) throw new Error(result.reason);
   return result.value;
 }
+
+// A push channel's listener for one callback. A callback that throws stops neither the others nor later pushes.
+function listen<T>(channel: string, deliver: (message: T) => void): () => void {
+  const listener = (_event: IpcRendererEvent, message: T) => {
+    try {
+      deliver(message);
+    } catch {
+      // The page's own error is the page's.
+    }
+  };
+  ipcRenderer.on(channel, listener);
+  return () => {
+    ipcRenderer.removeListener(channel, listener);
+  };
+}
+
+type Sent = { ok: true } | { ok: false; reason: string };
+type Person = { participant: number; name: string };
+type SharedEvent = { t: "message"; data: JsonValue } | { t: "change"; now?: SharedNow };
+type HostEvent = { t: "join"; person: Person } | { t: "leave"; participant: number } | { t: "message"; from: number; data: JsonValue };
+
+// A message that is not JSON is refused here, before it is sent, as the main process would refuse it.
+const notJson = (): Promise<Sent> => Promise.resolve({ ok: false, reason: NOT_JSON });
 
 type AgentResult = { ok: true; taskId: string } | { ok: false; reason: string };
 type AgentMessage = { taskId: string; event: MicroappTaskEvent };
@@ -124,6 +147,9 @@ async function toolCall(microapp: unknown, tool: unknown, input: unknown): Promi
 }
 
 const onBoard = window.top === window && location.href.startsWith("lobby-app://board/");
+// The page that runs a microapp's host.js is started with this argument (stage 4 Task 89). It only decides what the
+// page is given here: the main process accepts a host-only call only from a host page's own frame.
+const onHost = process.argv.includes("--lobby-surface=host");
 
 if (onBoard) {
   contextBridge.exposeInMainWorld("lobbyBoard", {
@@ -150,6 +176,20 @@ if (onBoard) {
       ipcRenderer.invoke("board:surface-menu").catch(() => undefined);
     },
     usage: () => ipcRenderer.invoke("board:usage"),
+    chrome: () => ipcRenderer.invoke("board:chrome"),
+    onFullScreen(cb: (full: boolean) => void): () => void {
+      const listener = (_event: IpcRendererEvent, full: boolean) => cb(full === true);
+      ipcRenderer.on("board:full-screen", listener);
+      return () => {
+        ipcRenderer.removeListener("board:full-screen", listener);
+      };
+    },
+    // An open microapp's shared session (stage 4 Task 93). copyInvitation resolves to nothing: the main process writes
+    // the clipboard.
+    session: (microapp: unknown) => ipcRenderer.invoke("board:session", microapp),
+    copyInvitation: (microapp: unknown) => ipcRenderer.invoke("board:session-copy-invitation", microapp),
+    removeFromSession: (microapp: unknown, participant: unknown) => ipcRenderer.invoke("board:session-remove", microapp, participant),
+    leaveSession: (microapp: unknown) => ipcRenderer.invoke("board:session-leave", microapp),
   });
 } else {
   // Defined in the page's own world before its scripts run. The function runs from its source text there, so it
@@ -173,7 +213,29 @@ if (onBoard) {
   });
   ipcRenderer.on("lobby:tool-run", runTool);
 
-  contextBridge.exposeInMainWorld("lobby", {
+  // A host page says once, at its load, whether host.js ran without an error: one it threw, or a host.js that did not
+  // load. The listeners are in the page's own world, where its errors are seen, and are added before its scripts run.
+  if (onHost) {
+    contextBridge.executeInMainWorld({
+      func: (report: (ok: boolean) => void) => {
+        let failed = false;
+        let sent = false;
+        addEventListener("error", (e) => {
+          if (e.isTrusted) failed = true;
+        }, true);
+        addEventListener("load", (e) => {
+          if (!e.isTrusted || sent) return;
+          sent = true;
+          report(!failed);
+        });
+      },
+      args: [(ok: boolean) => {
+        ipcRenderer.invoke("lobby:host-started", ok === true).catch(() => undefined);
+      }],
+    });
+  }
+
+  const library = {
     sessions: {
       read: () => ipcRenderer.invoke("lobby:sessions-read"),
       onChange(cb: (feed: SessionsFeed) => void): () => void {
@@ -204,5 +266,35 @@ if (onBoard) {
     tools: {
       call: toolCall,
     },
-  } satisfies LobbyLibrary);
+    // In every frame; the main process refuses it from a host page.
+    shared: {
+      open: () => ipcRenderer.invoke("lobby:shared-open") as Promise<Sent>,
+      current: () => ipcRenderer.invoke("lobby:shared-current") as Promise<SharedNow | undefined>,
+      send: (data: unknown, opts?: unknown) => isJson(data) ? ipcRenderer.invoke("lobby:shared-send", data, opts) as Promise<Sent> : notJson(),
+      onMessage: (cb: (data: JsonValue) => void) => listen<SharedEvent>("lobby:shared-event", (m) => {
+        if (m.t === "message") cb(m.data);
+      }),
+      onChange: (cb: (now: SharedNow | undefined) => void) => listen<SharedEvent>("lobby:shared-event", (m) => {
+        if (m.t === "change") cb(m.now);
+      }),
+      leave: () => ipcRenderer.invoke("lobby:shared-leave").then(() => undefined),
+    },
+  } satisfies LobbyLibrary;
+  // A host page's own calls. The main process answers them only from a host page's own frame, for its own session.
+  const host = {
+    people: () => ipcRenderer.invoke("lobby:host-people") as Promise<Person[]>,
+    onJoin: (cb: (person: Person) => void) => listen<HostEvent>("lobby:host-event", (m) => {
+      if (m.t === "join") cb(m.person);
+    }),
+    onLeave: (cb: (participant: number) => void) => listen<HostEvent>("lobby:host-event", (m) => {
+      if (m.t === "leave") cb(m.participant);
+    }),
+    onMessage: (cb: (from: number, data: JsonValue) => void) => listen<HostEvent>("lobby:host-event", (m) => {
+      if (m.t === "message") cb(m.from, m.data);
+    }),
+    send: (to: unknown, data: unknown, opts?: unknown) => isJson(data) ? ipcRenderer.invoke("lobby:host-send", to, data, opts) as Promise<Sent> : notJson(),
+    remove: (participant: unknown) => ipcRenderer.invoke("lobby:host-remove", participant).then(() => undefined),
+    end: () => ipcRenderer.invoke("lobby:host-end").then(() => undefined),
+  } satisfies NonNullable<LobbyLibrary["host"]>;
+  contextBridge.exposeInMainWorld("lobby", onHost ? { ...library, host } : library);
 }

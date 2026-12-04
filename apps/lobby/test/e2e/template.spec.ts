@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
 import { createCommands, type Surfaces, type Where } from "../../src/main/commands";
 import { loadAgentGate } from "../../src/main/microapps/agent-gate";
 import { loadFolderGrants } from "../../src/main/microapps/folders";
@@ -10,6 +10,7 @@ import { loadGrants } from "../../src/main/microapps/grants";
 import { createImporter, type Importer } from "../../src/main/microapps/importer";
 import { loadInstalled } from "../../src/main/microapps/installed";
 import { stateStore } from "../../src/main/microapps/state";
+import { launchLobby } from "./launch-lobby";
 
 // The template, made into a microapp by `lobby create` and imported through the importer with agent-read approved,
 // as a person would. Every launch gets temp folders of its own: the profile, a copy of the fixture microapps as the
@@ -130,7 +131,7 @@ async function imported(): Promise<void> {
 async function launch(): Promise<Page> {
   await imported();
   fs.writeFileSync(path.join(userData, "board.json"), JSON.stringify({ widgets: [{ id: "my-notes", size: "small" }, { id: "tool-user", size: "small" }] }));
-  app = await electron.launch({
+  app = await launchLobby({
     args: ["."],
     env: {
       ...process.env,
@@ -157,7 +158,7 @@ async function frameOf(page: Page, id: string): Promise<Frame> {
 }
 
 type Tools = { registered(id: string): string[] };
-const registered = (id: string) => app!.evaluate((_electron, i) => (globalThis as unknown as { lobbyE2eTools: Tools }).lobbyE2eTools.registered(i), id);
+const registered = (id: string) => app!.evaluate((_e, i) => (globalThis as unknown as { lobbyE2eTools: Tools }).lobbyE2eTools.registered(i), id);
 
 // One tool call made in the frame. A rejection's message is read inside the page.
 type Outcome = { resolved: unknown } | { rejected: string };

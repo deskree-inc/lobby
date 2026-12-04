@@ -1,7 +1,7 @@
 # Lobby: software architecture
 
 - **Date:** 2026-11-26, brought into step with the widget board design on 2026-12-01
-- **State of the code:** stage 2 is being built; the empty Electron shell (plan Task 7) is in `apps/lobby`. The relay's sessions in memory (the stage 4 plan, Task 82) are in `relay/`. This document describes what the design and the two plans say will be built. On 2026-12-01 the home screen became a board of widgets ([the widget board design](superpowers/specs/2026-12-01-widget-board-design.md), [its plan](superpowers/plans/2026-12-01-widget-board.md), records 0019 to 0021).
+- **State of the code:** stage 2 is being built; the empty Electron shell (plan Task 7) is in `apps/lobby`. The relay's sessions in memory (the stage 4 plan, Task 82), its limits and access key (Task 83), its TLS (Task 109) and its load test (Task 85) are in `relay/`; its container follows in Task 84. This document describes what the design and the two plans say will be built. On 2026-12-01 the home screen became a board of widgets ([the widget board design](superpowers/specs/2026-12-01-widget-board-design.md), [its plan](superpowers/plans/2026-12-01-widget-board.md), records 0019 to 0021).
 
 This is a map. It shows the parts, where they run, how they talk and who owns what. It decides nothing: every choice here comes from the [design](superpowers/specs/2026-11-25-lobby-design.md), the [plan for stages 1 and 2](superpowers/plans/2026-11-25-lobby-stage-1-2.md) or a [decision record](adr/README.md), cited by number, and those say why. Where something is not settled, this document says so and names what settles it.
 
@@ -93,6 +93,7 @@ flowchart TB
 | Main process | Lobby's own logic, in TypeScript on Node | Files, child processes, the network |
 | Board page | The window's own page: the board, the microapps view and the header of an open microapp. It owns no state and redraws what the main process says | Only the eight commands and the list of installed microapps. No call that touches a harness, a setting or a permission (0019). |
 | Settings view, task view | Lobby's own pages for connecting harnesses and for running a task. Each is a view over the board that exists only while open, with a preload of its own | Its own fixed list of calls, answered only for that view's main frame |
+| Transport page | Lobby's own page for direct connections, in a view attached to no window that nobody sees. It exists only while some session has a peer to connect to, and holds one peer connection for each, with a `reliable` and a `fast` data channel | Only its own `transport:` calls, answered only for its main frame, and its peer connections. It has no `window.lobby` and only ever handles signals and sealed bytes, never a key, an invitation or a plain message |
 | Microapp page | A microapp's widget, as a sandboxed frame on the board, or its full page, as a view inside Lobby or in a window of its own. Each microapp is served from its own site under the `lobby-app` scheme and runs in a process of its own | Only the library, and only its own site's files. Its origin is opaque and it has no storage, except the full page of a microapp that declares the camera or the microphone, whose origin is its own site, with storage of its own (stage 3 plan, decision 16). The main process answers a call only when the sending frame's place in the tree and its document's token are the ones it recorded (experiment 7, plan Task 24) |
 | Harness program Lobby started | The vendor's unmodified program, as a child process | Whatever the harness reaches, in the task's one working folder |
 | Forwarding script | Four lines of shell, started by the harness for each hook event | One local address, read from a file in Lobby's own folder |
@@ -182,14 +183,14 @@ All **Planned** in the [stage 3 plan](superpowers/plans/2026-12-02-stage-3-micro
 
 ### Stage 4: shared sessions
 
-The [stage 4 plan](superpowers/plans/2026-12-02-stage-4-shared-sessions.md) builds this stage. The relay's sessions in memory are built in `relay/` (Task 82); its limits, its container and its TLS follow in Tasks 83, 84 and 109.
+The [stage 4 plan](superpowers/plans/2026-12-02-stage-4-shared-sessions.md) builds this stage. The relay's sessions in memory (Task 82), its limits and access key (Task 83) and its TLS (Task 109) are built in `relay/`; its container follows in Task 84. The page that holds direct connections is built in `src/main/host/transport.ts` (Task 96), with its page in `src/renderer/transport/` and its preload in `src/preload/transport.ts`; choosing a direct connection over the relay, and falling back to it, is built in `src/main/sessions/direct.ts` and `src/main/sessions/service.ts` (Task 97). The shape is a star: once a guest is live on the relay, it and the host try a direct connection for up to 10 seconds, and guests never connect to each other. With relay-only on at either end, that end makes no peer connection and never contacts the discovery service. An invitation is also a `lobby:` link, handled in `src/main/sessions/links.ts` (Task 108): a link only fills in the join step and joins, imports or connects nothing by itself. Lobby runs as a single instance, so a link opened while it runs reaches the running one, and it registers for the scheme only as a packaged app. Declaring the scheme in the app's description waits for the task that adds packaging. A direct pair keeps carrying messages while the relay link reconnects, and the session still ends when the link ends. Task 98's end-to-end tests (`apps/lobby/test/e2e/sessions.spec.ts`) cover the direct path and both kinds of fallback on one machine, and its measurement of eight players is in [eight-players](experiments/eight-players.md): `Result: PASS`, with a 95th percentile delay of 15.1 ms direct on one machine.
 
 | Part | What it does | Decided in |
 |---|---|---|
 | Relay | A Rust server speaking WebSockets, in one container. It connects people, forwards messages and stores nothing | 0005, 0017 |
 | Session client | Lobby's side: connects outward to a relay, reconnects by itself, encrypts every message | 0005 |
-| Session host | Runs the microapp's `host.js`, which holds the session's state. Where in Lobby it runs is **Open** (experiment 5) | 0005 |
-| Invitation | A link carrying the relay's address, the session, the microapp and its version, and the session key | 0005 |
+| Session host | Runs the microapp's `host.js`, which holds the session's state, in a page of the microapp's own that nobody sees, with the microapp's sandbox and switches and nothing more (`src/main/host/host-page.ts`, Task 89; stage 4 decision 5) | 0005 |
+| Invitation | A link carrying the relay's address, the session, the microapp and its version, and the session key. Opened as a `lobby:` link it only fills in the join step (`src/main/sessions/links.ts`, Task 108) | 0005 |
 | Direct connection | A peer-to-peer data connection from each participant to the host, in a star, with the relay as meeting point and fallback | 0006 |
 
 ### Stage 5: the meeting microapp
@@ -353,6 +354,7 @@ Stage 3's files and folders in Lobby's own folder are written through a temp fil
 | Part | Built with | Decided in |
 |---|---|---|
 | The app | Electron and TypeScript, with no runtime package and no framework. macOS only in v1 | 0010, 0020 |
+| The window | The IDE's window type, through one small add-on of Lobby's own, so macOS draws the corners and places the traffic lights. Lobby opens without it | 0028 |
 | Microapps and the toolkit | Ordinary web pages and JavaScript | 0001 |
 | Tools | The WebMCP way of declaring tools, with a call Lobby supplies itself | 0004 |
 | Reaching Claude Code | Starting the installed, unmodified program | 0003 |
@@ -373,7 +375,8 @@ Exact versions are in the plans' headers.
 | Do the "needs you" hooks fire in the desktop app as well as the terminal? | Experiment 3 (Task 2) |
 | How is a microapp's page isolated: its own view, or a sandboxed frame? | Settled on 2026-12-01: a sandboxed frame for a widget and a view for a full page (experiments 2 and 7, record 0019) |
 | Does a session started outside Lobby load Lobby's tools from the person's own harness configuration, in the terminal and in the desktop app, and how should the entry be added? | Experiment 8 (widget board plan Task 21) |
-| Where in Lobby does `host.js` run, and do direct connections open across two networks? | Experiment 5 (Task 4) |
+| Where in Lobby `host.js` runs | Settled on 2026-12-02 by stage 4 decision 5, built in Task 89: a page of the microapp's own that nobody sees |
+| Do direct connections open across two networks? | Experiment 5 (Task 4) |
 | Can a started `claude` program follow a meeting transcript, and at what cost? | Experiment 1 (Task 5) |
 | Which Cursor hook events may Lobby listen to, and does a Cursor task run on the existing login? | Experiment 6 (Task 5b) |
 | Is a task one prompt and one result, or a session with several turns? | The results gate (Task 6, step 2a) |

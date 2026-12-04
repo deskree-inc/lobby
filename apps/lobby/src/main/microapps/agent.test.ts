@@ -16,6 +16,9 @@ import type { PermissionAsk, SessionRequest, TaskEvent } from "../connectors/typ
 import { GlanceStore } from "../glance/store";
 import { PermissionBroker } from "../permissions/broker";
 import { startPermissionEndpoint } from "../permissions/mcp-endpoint";
+import type { RelayLink } from "../sessions/relay-client";
+import { createSessions } from "../sessions/service";
+import type { SessionSettings } from "../sessions/settings";
 import { createTaskService, type TaskService } from "../tasks/service";
 import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks, type MicroappTaskEvent, type MicroappTasks } from "./agent";
 import { loadAgentGate, type AgentGate } from "./agent-gate";
@@ -167,6 +170,26 @@ async function folderApp(asks: FolderAsk[], over: TaskService = tasks): Promise<
   return { grants: held, folders };
 }
 
+// A session service over the same registry, with shared-sessions held by probe, a relay address set, a host runner
+// that starts nothing and a scripted relay whose link is inert: no socket is made.
+function inSessions() {
+  const settings: SessionSettings = {
+    relay: () => "wss://relay.example.com/lobby", accessKey: () => undefined, relayOnly: () => false, discovery: () => undefined,
+    name: () => "Host", set: async () => ({ ok: true }),
+    openAllowed: () => false, allowOpen: async () => ({ ok: true }), forgetOpen: async () => undefined,
+  };
+  const link: RelayLink = {
+    you: 0, limits: { maxMessageBytes: 65_536, bytesPerSecond: 1_048_576 },
+    send: () => ({ ok: true }), drop() {}, leave() {}, on() {},
+  };
+  const held = fakeGrants({ probe: ["shared-sessions"] }) as unknown as Grants;
+  return createSessions({
+    registry, grants: held, settings, host: { start: async () => ({ ok: true }), stop() {} },
+    openOnRelay: async () => ({ ok: true, link }), digestOf: async () => "d".repeat(64),
+    removing: () => false, now: Date.now, importLimits: { maxFiles: 2000, maxBytes: 50 * 1024 * 1024 },
+  });
+}
+
 // Everything onEvent was called with, for one start.
 function heard(): { events: MicroappTaskEvent[]; onEvent(e: MicroappTaskEvent): void } {
   const events: MicroappTaskEvent[] = [];
@@ -236,6 +259,22 @@ describe("agent tasks a microapp starts", () => {
     expect(result).toEqual({ ok: false, reason: "A task that can act cannot be given data." });
     expect(tasks.opened).toEqual([]);
     expect(gate.startsInWindow("probe")).toBe(0);
+  });
+
+  it("data still never reaches an acting task, in a session or out", async () => {
+    grants.set("probe", "agent-act", true);
+    const refused = { ok: false, reason: "A task that can act cannot be given data." };
+    expect(await agent.start("probe", { prompt: PROMPT, data: DATA, mode: "acting" }, heard().onEvent)).toEqual(refused);
+
+    const sessions = inSessions();
+    expect(await sessions.open("probe")).toMatchObject({ ok: true });
+    expect(sessions.inSession("probe")).toBe(true);
+    expect(await agent.start("probe", { prompt: PROMPT, data: DATA, mode: "acting" }, heard().onEvent)).toEqual(refused);
+
+    expect(tasks.opened).toEqual([]);
+    expect(tasks.prompted.some((p) => p.text.includes("data-marker-not-kept"))).toBe(false);
+    expect(gate.startsInWindow("probe")).toBe(0);
+    await sessions.closeAll();
   });
 
   it("a request that is not valid is refused before the gate", async () => {

@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { launchLobby } from "./launch-lobby";
 
 // Every test gets temp folders of its own: the profile, a copy of the fixture microapps, and a Claude Code
 // settings path. A restart launches again on the same folders. Nothing here reads or writes a real one. The
@@ -12,7 +13,10 @@ const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s
 const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "close", "discardImport",
   "forgetAlwaysRun", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus", "importDroppedFolder", "importGit",
   "installLauncher", "launcherStatus", "microapps", "onHarnessStatus", "onMicroappsChange", "openedDays", "removeLauncher",
-  "removeMicroapp", "setCap", "setPermission", "setTaskModel", "stageDraft", "startDraft", "taskModel"];
+  "removeMicroapp", "sessions", "setCap", "setPermission", "setTaskModel", "stageDraft", "startDraft", "taskModel"];
+// window.lobbySettings.sessions's keys (stage 4 Task 93).
+const SESSION_NAMES = ["copyInvitation", "join", "leave", "list", "pendingInvitation", "readInvitation", "remove", "setSettings",
+  "settings"];
 const POLICY = "default-src 'none'; script-src lobby-app://settings; style-src lobby-app://settings; img-src lobby-app://settings; font-src lobby-app://settings; connect-src lobby-app://settings; frame-src 'none'; form-action 'none'; base-uri 'none'";
 
 let temps: string[] = [];
@@ -44,7 +48,7 @@ test.afterEach(async () => {
 });
 
 async function launch(): Promise<Page> {
-  app = await electron.launch({
+  app = await launchLobby({
     args: ["."],
     env: { ...process.env, LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings },
   });
@@ -199,7 +203,7 @@ test("the settings site serves its own page under its own policy, and neither si
   expect(fetched.settings.status).toBe(200);
   expect(fetched.settings.policy).toBe(POLICY);
   expect(fetched.settings.text).toContain("<h1>Settings</h1>");
-  expect(fetched.board.text).toContain('class="bar"');
+  expect(fetched.board.text).toContain('x-bar');
   expect(fetched.board.policy).not.toContain("lobby-app://settings");
   expect(fetched.tokens.status).toBe(200);
   expect(fetched.tokens.policy).toBe(POLICY);
@@ -231,6 +235,7 @@ test("window.lobbySettings is undefined in the board's frame and in a widget's f
   expect(await inView(id, "typeof window.lobbyBoard")).toBe("undefined");
   expect(await inView(id, "typeof window.lobby")).toBe("undefined");
   expect(await inView(id, "Object.keys(window.lobbySettings).sort()")).toEqual(NAMES);
+  expect(await inView(id, "Object.keys(window.lobbySettings.sessions).sort()")).toEqual(SESSION_NAMES);
 });
 
 test("the board's globals and window.lobby hold none of the new calls", async () => {
@@ -239,7 +244,8 @@ test("the board's globals and window.lobby hold none of the new calls", async ()
     "approveImport", "discardImport", "checkForUpdate", "removeMicroapp", "startDraft", "stageDraft", "launcherStatus",
     "installLauncher", "removeLauncher", "onMicroappsChange"];
   // window.lobbyBoard's keys, as host.spec.ts pins them.
-  const boardKeys = ["microapps", "onBoard", "onSurface", "openSettings", "run", "surfaceMenu", "usage"];
+  const boardKeys = ["chrome", "copyInvitation", "leaveSession", "microapps", "onBoard", "onFullScreen", "onSurface", "openSettings",
+    "removeFromSession", "run", "session", "surfaceMenu", "usage"];
   const page = await launch();
   await firstFeed(page);
   expect(await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort())).toEqual(boardKeys);

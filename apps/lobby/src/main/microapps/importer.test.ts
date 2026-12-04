@@ -12,6 +12,7 @@ import { createMicroappTasks, type MicroappTaskEvent } from "./agent";
 import { loadAgentGate } from "./agent-gate";
 import { loadFolderGrants } from "./folders";
 import { loadGrants } from "./grants";
+import { folderDigest } from "../sessions/digest";
 import { createImporter, type Importer, type Staged } from "./importer";
 import { loadInstalled, type Source } from "./installed";
 import { parseManifest, permissionsOf, type PermissionKey } from "./manifest";
@@ -261,6 +262,67 @@ describe("importer", () => {
     expect(w.installed.sourceOf("drafted")).toEqual(draft);
     const records = JSON.parse(await readFile(join(userData, "installed.json"), "utf8")) as { id: string; source: Source }[];
     expect(records.find((r) => r.id === "drafted")?.source).toEqual(draft);
+  });
+
+  it("a session source is staged, approved, recorded, loaded back and removable", async () => {
+    const w = await world();
+    const session: Source = { kind: "session", digest: "d".repeat(64) };
+    // A session's copy arrives in Lobby's own staging folder, which a session source may be staged from.
+    const arrived = await app(join(stagingDir, "session-made-up"), { id: "arrived" });
+    const staged = await w.importer.stageFolder(arrived, session);
+    expect(staged.refusal).toBeUndefined();
+    expect(staged.source).toEqual(session);
+    expect(await w.importer.approve(staged.token, [])).toEqual({ ok: true, id: "arrived" });
+    expect(w.installed.sourceOf("arrived")).toEqual(session);
+    const records = JSON.parse(await readFile(join(userData, "installed.json"), "utf8")) as { id: string; source: Source }[];
+    expect(records.find((r) => r.id === "arrived")?.source).toEqual(session);
+    const again = await loadInstalled({ shippedDir, importedDir, recordsFile: join(userData, "installed.json") });
+    expect(again.get("arrived")?.id).toBe("arrived");
+    expect(again.sourceOf("arrived")).toEqual(session);
+    expect(await w.importer.remove("arrived")).toEqual({ ok: true });
+    expect(w.installed.get("arrived")).toBeUndefined();
+    expect(await exists(join(importedDir, "arrived"))).toBe(false);
+  });
+
+  it("stageFolder with updates builds an update review, and refuses another id", async () => {
+    const w = await world();
+    await imported(w, await app(join(sources, "mine"), { id: "mine", permissions: ["agent-read"] }), ["agent-read"]);
+    const session: Source = { kind: "session", digest: "d".repeat(64) };
+    const newer = await app(join(stagingDir, "session-newer"), { id: "mine", version: "2.0.0", permissions: ["agent-read", "camera"] });
+    const staged = await w.importer.stageFolder(newer, session, { updates: "mine" });
+    expect(staged.refusal).toBeUndefined();
+    expect(staged.update).toEqual({ fromVersion: "1.0.0", added: ["camera"], removed: [], toolsChanged: [], needsApproval: true });
+    expect(staged.asks.map((a) => [a.key, a.startOn])).toEqual([["agent-read", true], ["camera", false]]);
+    expect(await w.importer.approve(staged.token, ["agent-read"])).toEqual({ ok: true, id: "mine" });
+    expect(w.installed.get("mine")?.version).toBe("2.0.0");
+    expect(on(w, "mine")).toEqual(["agent-read"]);
+
+    const another = await app(join(stagingDir, "session-another"), { id: "another" });
+    expect((await w.importer.stageFolder(another, session, { updates: "mine" })).refusal).toBe("The folder now holds a microapp with another id.");
+    // Without updates, an id already installed is refused as before.
+    expect((await w.importer.stageFolder(newer, session)).refusal).toBe(ALREADY);
+  });
+
+  it("stagedDigest is the folderDigest of the staged copy, and undefined for an unknown or refused token", async () => {
+    const w = await world();
+    const from = await app(join(sources, "digested"), { id: "digested" });
+    await mkdir(join(from, "lib"));
+    await writeFile(join(from, "lib", "a.js"), "export {};");
+    const staged = await w.importer.stageFolder(from);
+    expect(await w.importer.stagedDigest(staged.token)).toBe(await folderDigest(from));
+    expect(await w.importer.stagedDigest("0".repeat(64))).toBeUndefined();
+    const refused = await w.importer.stageFolder(join(sources, "missing"));
+    expect(refused.refusal).toBeTruthy();
+    expect(await w.importer.stagedDigest(refused.token)).toBeUndefined();
+    await w.importer.discard(staged.token);
+    expect(await w.importer.stagedDigest(staged.token)).toBeUndefined();
+  });
+
+  it("stageUpdate of a microapp that came through a session is refused with fixed words", async () => {
+    const w = await world();
+    await imported(w, await app(join(stagingDir, "session-came"), { id: "came" }), [], { kind: "session", digest: "d".repeat(64) });
+    expect((await w.importer.stageUpdate("came")).refusal)
+      .toBe("This microapp came through a session, so it is updated by joining a session that has another version.");
   });
 
   it("an update that adds a permission holds it off until approved", async () => {

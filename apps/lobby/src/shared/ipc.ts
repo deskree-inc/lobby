@@ -22,6 +22,8 @@ export const BOARD_OPEN_SETTINGS = "board:open-settings" as const;
 export const BOARD_SURFACE = "board:surface" as const;
 export const BOARD_SURFACE_MENU = "board:surface-menu" as const;
 export const BOARD_USAGE = "board:usage" as const;
+export const BOARD_CHROME = "board:chrome" as const;
+export const BOARD_FULL_SCREEN = "board:full-screen" as const;
 
 // The library in a microapp's frame, registered for microapp callers only.
 export const LOBBY_SESSIONS_READ = "lobby:sessions-read" as const;
@@ -41,6 +43,20 @@ export const LOBBY_TOOL_UNREGISTER = "lobby:tool-unregister" as const;
 export const LOBBY_TOOL_CALL = "lobby:tool-call" as const;
 export const LOBBY_TOOL_RUN = "lobby:tool-run" as const;      // main to the microapp's frame: run one tool
 export const LOBBY_TOOL_REPLY = "lobby:tool-reply" as const;
+// Shared sessions (stage 4 Task 90), refused from a host page's frame.
+export const LOBBY_SHARED_OPEN = "lobby:shared-open" as const;
+export const LOBBY_SHARED_CURRENT = "lobby:shared-current" as const;
+export const LOBBY_SHARED_SEND = "lobby:shared-send" as const;
+export const LOBBY_SHARED_LEAVE = "lobby:shared-leave" as const;
+export const LOBBY_SHARED_EVENT = "lobby:shared-event" as const;  // main to the microapp's widget and page frames: a push
+
+// The host page's own calls (stage 4 Task 89), registered through handleForHost for a host page's frame only.
+export const LOBBY_HOST_STARTED = "lobby:host-started" as const;   // the host page to main: whether host.js ran without an error
+export const LOBBY_HOST_PEOPLE = "lobby:host-people" as const;
+export const LOBBY_HOST_SEND = "lobby:host-send" as const;
+export const LOBBY_HOST_REMOVE = "lobby:host-remove" as const;
+export const LOBBY_HOST_END = "lobby:host-end" as const;
+export const LOBBY_HOST_EVENT = "lobby:host-event" as const;       // main to the session's host page: a push
 
 // The settings view's calls (widget board plan Task 28b), registered for the settings caller only. The
 // harness and config channels above are its too.
@@ -68,3 +84,18 @@ export const SETTINGS_LAUNCHER_STATUS = "settings:launcher-status" as const;
 export const SETTINGS_INSTALL_LAUNCHER = "settings:install-launcher" as const;
 export const SETTINGS_REMOVE_LAUNCHER = "settings:remove-launcher" as const;
 export const SETTINGS_MICROAPPS_CHANGED = "settings:microapps-changed" as const;   // main to the settings view: a push, never registered
+// Shared sessions in Lobby's own pages (stage 4 Task 93): the settings view's, registered for the settings caller only,
+// and the board's, registered for the board caller only.
+export const SETTINGS_SESSIONS_SETTINGS = "settings:sessions-settings" as const;
+export const SETTINGS_SESSIONS_SET_SETTINGS = "settings:sessions-set-settings" as const;
+export const SETTINGS_SESSIONS_READ_INVITATION = "settings:sessions-read-invitation" as const;
+export const SETTINGS_SESSIONS_PENDING_INVITATION = "settings:sessions-pending-invitation" as const;   // Task 108
+export const SETTINGS_SESSIONS_JOIN = "settings:sessions-join" as const;
+export const SETTINGS_SESSIONS_LIST = "settings:sessions-list" as const;
+export const SETTINGS_SESSIONS_COPY_INVITATION = "settings:sessions-copy-invitation" as const;
+export const SETTINGS_SESSIONS_REMOVE = "settings:sessions-remove" as const;
+export const SETTINGS_SESSIONS_LEAVE = "settings:sessions-leave" as const;
+export const BOARD_SESSION = "board:session" as const;
+export const BOARD_SESSION_COPY_INVITATION = "board:session-copy-invitation" as const;
+export const BOARD_SESSION_REMOVE = "board:session-remove" as const;
+export const BOARD_SESSION_LEAVE = "board:session-leave" as const;

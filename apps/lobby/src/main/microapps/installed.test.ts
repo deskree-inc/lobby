@@ -312,6 +312,21 @@ describe("installed", () => {
     expect(heard).toHaveBeenCalledTimes(1);
   });
 
+  it("a session source is recorded, listed, loaded back at start and uninstalled like any import", async () => {
+    const installed = await load();
+    const session = { kind: "session", digest: "d".repeat(64) } as const;
+    await installed.install(await app(join(tmp, "arrived"), { id: "arrived" }), session);
+    expect(ids(installed)).toEqual(["arrived"]);
+    expect(installed.sourceOf("arrived")).toEqual(session);
+    expect((await readRecords()).map((r) => r.source)).toEqual([session]);
+    const again = await load();
+    expect(ids(again)).toEqual(["arrived"]);
+    expect(again.sourceOf("arrived")).toEqual(session);
+    await again.uninstall("arrived");
+    expect(ids(again)).toEqual([]);
+    expect(await entries(importedDir)).toEqual([]);
+  });
+
   it("uninstall of a shipped id is refused and removes nothing", async () => {
     await app(join(shippedDir, "glance"), { id: "glance" });
     const installed = await load();

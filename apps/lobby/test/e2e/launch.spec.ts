@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { launchLobby } from "./launch-lobby";
 
 // Each launch gets fresh temp folders: the profile, an empty microapps folder and a Claude Code settings path
 // that does not exist. Nothing here reads or writes a real one.
@@ -19,8 +20,8 @@ test.afterEach(() => {
   temps = [];
 });
 
-test("window opens on the board with Lobby's name in its bar", async () => {
-  const app = await electron.launch({
+test("window opens on the board with the Home tab in its bar", async () => {
+  const app = await launchLobby({
     args: ["."],
     env: {
       ...process.env,
@@ -31,6 +32,6 @@ test("window opens on the board with Lobby's name in its bar", async () => {
   });
   const page = await app.firstWindow();
   expect(page.url()).toBe("lobby-app://board/");
-  await expect(page.getByRole("banner")).toHaveText("Lobby");
+  await expect(page.getByRole("banner").getByRole("tab", { name: "Home", selected: true })).toBeVisible();
   await app.close();
 });

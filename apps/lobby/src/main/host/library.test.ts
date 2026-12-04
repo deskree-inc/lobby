@@ -1,0 +1,250 @@
+import type { IpcMainInvokeEvent, WebFrameMain } from "electron";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { SessionEvent, Sessions } from "../sessions/service";
+
+// Electron's ipcMain stood in for: each registered channel's handler is kept, so a test can send a call from a chosen
+// frame. The session service, its settings and the dialog are fakes, so what open does before and after the person's
+// answer can be held still and looked at.
+const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
+vi.mock("electron", () => ({
+  clipboard: { writeText: vi.fn() },
+  ipcMain: {
+    handle: vi.fn((channel: string, fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => {
+      handlers.set(channel, fn);
+    }),
+  },
+}));
+
+const { startLibrary } = await import("./library");
+
+const SESSION = "a".repeat(32);
+const DECLINED = { ok: false, reason: "Opening a session was not allowed." };
+const ASKING = { ok: false, reason: "Lobby is already asking the person about opening a session." };
+const NOT_ALLOWED = "This call is not allowed from this page.";
+
+interface Frame { frameTreeNodeId: number; frameToken: string; sent: [string, unknown][]; send(channel: string, message: unknown): void }
+const frameOf = (node: number): Frame => {
+  const f: Frame = { frameTreeNodeId: node, frameToken: "t", sent: [], send: (channel, message) => f.sent.push([channel, message]) };
+  return f;
+};
+
+function setup() {
+  handlers.clear();
+  const widget = frameOf(1);
+  const page = frameOf(2);
+  const hostFrame = frameOf(3);
+  const backgroundFrame = frameOf(4);
+  const otherWidget = frameOf(5);
+  const microappOf = new Map<Frame, string>([[widget, "probe"], [page, "probe"], [hostFrame, "probe"], [backgroundFrame, "probe"], [otherWidget, "other"]]);
+
+  const switches = new Set(["probe", "other"]);
+  const removing = new Set<string>();
+  let relay: string | undefined = "wss://relay.example.com";
+  let live: { session: string } | undefined;
+  const pageListeners: ((e: SessionEvent) => void)[] = [];
+  const hostListeners: ((e: SessionEvent) => void)[] = [];
+  const sessions = {
+    open: vi.fn(async (id: string) => {
+      if (removing.has(id)) return { ok: false as const, reason: "That microapp is being removed." };
+      if (!switches.has(id)) return { ok: false as const, reason: "That microapp is not allowed to use shared sessions." };
+      if (live) return { ok: false as const, reason: "That microapp is already in a session." };
+      if (relay === undefined) return { ok: false as const, reason: "Set a relay in settings first." };
+      live = { session: SESSION };
+      return { ok: true as const, session: SESSION };
+    }),
+    of: vi.fn(() => (live ? { session: live.session, role: "host" as const, you: 0, state: "live" as const, people: [{ participant: 0, name: "Ada" }], path: "relay" as const } : undefined)),
+    inSession: vi.fn(() => live !== undefined),
+    fromPage: vi.fn(() => ({ ok: true as const })),
+    fromHost: vi.fn(() => ({ ok: true as const })),
+    onPage: vi.fn((_id: string, cb: (e: SessionEvent) => void) => {
+      pageListeners.push(cb);
+      return () => undefined;
+    }),
+    onHost: vi.fn((_session: string, cb: (e: SessionEvent) => void) => {
+      hostListeners.push(cb);
+      return () => undefined;
+    }),
+    remove: vi.fn(),
+    leave: vi.fn(async () => {
+      live = undefined;
+    }),
+  };
+  const allowed = new Map<string, string>();
+  const settings = {
+    relay: () => relay,
+    openAllowed: (id: string, install: string) => allowed.get(id) === install,
+    allowOpen: vi.fn(async (id: string, install: string) => {
+      allowed.set(id, install);
+      return { ok: true as const };
+    }),
+  };
+  let install = "shipped:probe";
+  let answer: (a: "allow" | "not-now") => void = () => undefined;
+  const ask = vi.fn(() => new Promise<"allow" | "not-now">((resolve) => {
+    answer = resolve;
+  }));
+
+  startLibrary({
+    check: { of: (f) => (f !== null && microappOf.has(f as unknown as Frame) ? { kind: "microapp", id: microappOf.get(f as unknown as Frame)! } : null) },
+    grants: { has: (id: string, p: string) => p === "shared-sessions" && switches.has(id), onChange: () => () => undefined } as never,
+    sessions: { state: async () => ({ records: [], harnesses: [] }), onChange: () => () => undefined } as never,
+    identity: { microappOf: (f) => microappOf.get(f as unknown as Frame) },
+    widgets: () => [widget, page, hostFrame, otherWidget] as unknown as WebFrameMain[],
+    openSettings: () => undefined,
+    state: {} as never,
+    shared: {
+      sessions: sessions as unknown as Sessions,
+      settings,
+      hostPages: {
+        sessionOf: (f) => (f === (hostFrame as unknown as WebFrameMain) && live ? live.session : undefined),
+        frames: () => [hostFrame] as unknown as WebFrameMain[],
+      },
+      background: { microappOf: (f) => (f === (backgroundFrame as unknown as WebFrameMain) ? "probe" : undefined) },
+      removing: (id) => removing.has(id),
+      installOf: () => install,
+      ask,
+    },
+  });
+
+  const call = (channel: string, from: Frame, ...args: unknown[]) =>
+    Promise.resolve().then(() => handlers.get(channel)!({ senderFrame: from } as unknown as IpcMainInvokeEvent, ...args));
+  return {
+    widget, page, hostFrame, backgroundFrame, otherWidget, sessions, settings, ask, switches, removing, allowed, call, pageListeners, hostListeners,
+    answer: (a: "allow" | "not-now") => answer(a),
+    noRelay: () => { relay = undefined; },
+    update: () => { install = "imported:2:new"; },
+  };
+}
+
+// Lets every promise that is ready run.
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+describe("the library's shared sessions", () => {
+  let t: ReturnType<typeof setup>;
+  beforeEach(() => {
+    t = setup();
+  });
+
+  it("Not now, Escape and closing the dialog open nothing, and nothing is kept", async () => {
+    const opening = t.call("lobby:shared-open", t.page);
+    await flush();
+    expect(t.ask).toHaveBeenCalledWith("probe");
+    t.answer("not-now");
+    expect(await opening).toEqual(DECLINED);
+    expect(t.sessions.open).not.toHaveBeenCalled();
+    expect(t.settings.allowOpen).not.toHaveBeenCalled();
+  });
+
+  it("while the dialog shows, another open from that microapp is refused without a second dialog", async () => {
+    const first = t.call("lobby:shared-open", t.page);
+    await flush();
+    expect(await t.call("lobby:shared-open", t.widget)).toEqual(ASKING);
+    expect(await t.call("lobby:shared-open", t.page)).toEqual(ASKING);
+    expect(t.ask).toHaveBeenCalledTimes(1);
+    t.answer("allow");
+    expect(await first).toEqual({ ok: true });
+    expect(t.sessions.open).toHaveBeenCalledTimes(1);
+    expect(t.allowed.get("probe")).toBe("shipped:probe");
+  });
+
+  it("refusals that need no dialog skip it and give the service's words", async () => {
+    t.switches.delete("probe");
+    expect(await t.call("lobby:shared-open", t.page)).toEqual({ ok: false, reason: "That microapp is not allowed to use shared sessions." });
+    t.switches.add("probe");
+    t.removing.add("probe");
+    expect(await t.call("lobby:shared-open", t.page)).toEqual({ ok: false, reason: "That microapp is being removed." });
+    t.removing.delete("probe");
+    t.noRelay();
+    expect(await t.call("lobby:shared-open", t.page)).toEqual({ ok: false, reason: "Set a relay in settings first." });
+    expect(t.ask).not.toHaveBeenCalled();
+  });
+
+  it("an open while in a session skips the dialog", async () => {
+    t.allowed.set("probe", "shipped:probe");
+    expect(await t.call("lobby:shared-open", t.page)).toEqual({ ok: true });
+    t.allowed.clear();
+    expect(await t.call("lobby:shared-open", t.page)).toEqual({ ok: false, reason: "That microapp is already in a session." });
+    expect(t.ask).not.toHaveBeenCalled();
+  });
+
+  it("after Allow the yes is kept only if the switch is still on and the microapp is not being removed", async () => {
+    const opening = t.call("lobby:shared-open", t.page);
+    await flush();
+    t.switches.delete("probe");
+    t.answer("allow");
+    expect(await opening).toEqual({ ok: false, reason: "That microapp is not allowed to use shared sessions." });
+    expect(t.settings.allowOpen).not.toHaveBeenCalled();
+
+    t.switches.add("probe");
+    const again = t.call("lobby:shared-open", t.page);
+    await flush();
+    t.removing.add("probe");
+    t.answer("allow");
+    expect(await again).toEqual({ ok: false, reason: "That microapp is being removed." });
+    expect(t.settings.allowOpen).not.toHaveBeenCalled();
+  });
+
+  it("a kept yes opens without asking until the install changes", async () => {
+    t.allowed.set("probe", "shipped:probe");
+    expect(await t.call("lobby:shared-open", t.page)).toEqual({ ok: true });
+    await t.call("lobby:shared-leave", t.page);
+    t.update();
+    const opening = t.call("lobby:shared-open", t.page);
+    await flush();
+    expect(t.ask).toHaveBeenCalledTimes(1);
+    t.answer("allow");
+    expect(await opening).toEqual({ ok: true });
+    expect(t.allowed.get("probe")).toBe("imported:2:new");
+  });
+
+  it("open is refused from a page loaded for a tool call, and nobody is asked", async () => {
+    await expect(t.call("lobby:shared-open", t.backgroundFrame)).rejects.toThrow(NOT_ALLOWED);
+    expect(t.ask).not.toHaveBeenCalled();
+    expect(t.sessions.open).not.toHaveBeenCalled();
+  });
+
+  it("the open's result carries no session id, and pushes reach only the frames they are for", async () => {
+    t.allowed.set("probe", "shipped:probe");
+    expect(await t.call("lobby:shared-open", t.page)).toEqual({ ok: true });
+    const page = t.pageListeners[0];
+    const host = t.hostListeners[0];
+
+    page({ t: "message", from: 0, data: { n: 1 } });
+    page({ t: "joined", person: { participant: 1, name: "Bo" } });
+    page({ t: "path", path: "direct" });
+    host({ t: "joined", person: { participant: 1, name: "Bo" } });
+    host({ t: "message", from: 1, data: "hi" });
+    host({ t: "left", participant: 1 });
+    host({ t: "people", people: [] });
+    page({ t: "ended", reason: "You ended the session." });
+
+    const change = { t: "change", now: { role: "host", you: 0, state: "live", people: [{ participant: 0, name: "Ada" }], path: "relay" } };
+    for (const f of [t.widget, t.page]) {
+      expect(f.sent).toEqual([["lobby:shared-event", { t: "message", data: { n: 1 } }], ["lobby:shared-event", change], ["lobby:shared-event", change],
+        ["lobby:shared-event", { t: "change" }]]);
+    }
+    expect(t.hostFrame.sent).toEqual([
+      ["lobby:host-event", { t: "join", person: { participant: 1, name: "Bo" } }],
+      ["lobby:host-event", { t: "message", from: 1, data: "hi" }],
+      ["lobby:host-event", { t: "leave", participant: 1 }],
+    ]);
+    expect(t.otherWidget.sent).toEqual([]);
+  });
+
+  it("a page that never opened hears its session's pushes once it makes any shared call", async () => {
+    // A guest's session is joined from settings, so its page never calls open: its first call starts the pushes.
+    expect(t.sessions.onPage).not.toHaveBeenCalled();
+    expect(await t.call("lobby:shared-current", t.page)).toBeUndefined();
+    await t.call("lobby:shared-current", t.widget);
+    await t.call("lobby:shared-send", t.page, { n: 1 });
+    expect(t.sessions.onPage).toHaveBeenCalledTimes(1);
+    expect(t.sessions.onPage).toHaveBeenCalledWith("probe", expect.any(Function));
+
+    t.pageListeners[0]({ t: "message", from: 0, data: { count: 1 } });
+    t.pageListeners[0]({ t: "ended", reason: "The host removed you from the session." });
+    for (const f of [t.widget, t.page]) {
+      expect(f.sent).toEqual([["lobby:shared-event", { t: "message", data: { count: 1 } }], ["lobby:shared-event", { t: "change" }]]);
+    }
+    expect(t.otherWidget.sent).toEqual([]);
+  });
+});
