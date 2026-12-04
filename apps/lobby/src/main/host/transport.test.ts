@@ -134,6 +134,27 @@ describe("transport", () => {
     expect(views).toHaveLength(4);
   });
 
+  it("a page whose process dies after its view is torn down fails every peer it held and throws nothing", async () => {
+    const { transport, events } = setup();
+    transport.connect(SESSION, 1, "caller");
+    transport.connect(OTHER, 2, "callee");
+    const view = views[0]!;
+    await load(view);
+    const contents = view.webContents;
+    // The view no longer has its contents, as Electron leaves it once the view is gone, and then the process goes.
+    (view as unknown as { webContents: FakeContents | undefined }).webContents = undefined;
+    expect(() => contents.emit("render-process-gone", {}, { reason: "crashed" })).not.toThrow();
+    expect(events.state.mock.calls).toEqual([[SESSION, 1, "failed"], [OTHER, 2, "failed"]]);
+    // So does its destroyed event, which comes after, and reports nothing again.
+    expect(() => contents.close()).not.toThrow();
+    expect(events.state).toHaveBeenCalledTimes(2);
+    expect(transport.send(SESSION, 1, "reliable", new Uint8Array([1]))).toBe(false);
+    // Nothing more is handed to it, and the next connect makes a fresh page.
+    expect(() => transport.signal(SESSION, 1, OFFER)).not.toThrow();
+    transport.connect(SESSION, 1, "caller");
+    expect(views).toHaveLength(2);
+  });
+
   it("the page is a transport caller and every other channel refuses it", async () => {
     const { transport, events } = setup();
     transport.connect(SESSION, 1, "caller");
