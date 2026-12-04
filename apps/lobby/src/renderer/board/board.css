@@ -112,10 +112,10 @@ body {
 /* The icons, not their 32 px buttons, line up with the panel's padding: the row reaches out by the gap round each icon
    on top and at the sides, and gives it back below so the title stays put. */
 .x-apps-tools { --inset: calc((var(--lobby-icon-button-size) - var(--lobby-icon-button-icon-size)) / 2); position: relative; display: flex; justify-content: space-between; margin: calc(-1 * var(--inset)) calc(-1 * var(--inset)) var(--inset); }
-/* 50 % on the whole icon, so strokes that cross don't add up to brighter spots. */
-.x-apps-tools > .c-ibtn { color: var(--lobby-color-text); }
-.x-apps-tools > .c-ibtn > .ic { opacity: .5; }
-.x-apps-tools > .c-ibtn:hover > .ic { opacity: 1; }
+/* 50 % on the whole icon, so strokes that cross don't add up to brighter spots. The gear in the bar rests the same. */
+.x-apps-tools > .c-ibtn, .x-bar > .settings { color: var(--lobby-color-text); }
+.x-apps-tools > .c-ibtn > .ic, .x-bar > .settings > .ic { opacity: .5; }
+.x-apps-tools > .c-ibtn:hover > .ic, .x-bar > .settings:hover > .ic, .x-bar > .settings.on > .ic { opacity: 1; }
 /* The +'s name as plain text in the app names' style, 8 px past its button, beside it while it is pointed at or has the keyboard, as the IDE's side buttons do; gone while its menu
    is open. */
 .x-add { position: relative; }
@@ -154,6 +154,8 @@ body {
    Home sits 16 past the lights, where the settings page has it. */
 .x-bar > .c-tabs { flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: var(--lobby-space-4) var(--lobby-space-2); margin-left: calc(-1 * var(--lobby-space-2)); scrollbar-width: none; -webkit-app-region: no-drag; }
 .x-bar > .c-tabs::-webkit-scrollbar { display: none; }
+/* While a tab is dragged past the ends (tab-drag.ts) it shows past the strip, which has nothing to scroll then. */
+.x-bar > .c-tabs.is-free { overflow: visible; }
 /* A split: its two tabs joined into one rounded piece, a hairline between them, lit whole while it is in front. */
 .x-pair { position: relative; display: flex; flex: none; border-radius: var(--lobby-tabs-radius); box-shadow: inset 0 0 0 var(--lobby-border-1) var(--lobby-color-border-strong); }
 .x-pair > .x-apptab { background: transparent; }
@@ -163,22 +165,32 @@ body {
 .x-pair.on { background: var(--lobby-tabs-on-bg); }
 .x-pair.on > .x-apptab { color: var(--lobby-color-text); }
 .x-pair:not(.on) > .x-apptab:hover { background: var(--lobby-color-hover); }
-/* The liquid layer (board.ts): the fills of a pair's tabs as plain shapes under the #x-goo filter (index.html), which
-   melts shapes that meet and stretches a neck between shapes that part; the tabs' own fills are off meanwhile and their
-   labels ride above it. */
+/* The liquid layer (tab-join.ts): while a pair comes apart or together, its tabs' fills as plain boxes under the tabs,
+   moved by transform and opacity alone. The tabs' own fills and the pair's outline are off meanwhile, with no easing
+   of their colour. It lies over the other tabs and under the ones it draws (is-joining), whose labels ride above it. */
 .x-bar > .c-tabs { position: relative; }
-.x-goo-defs { position: absolute; width: 0; height: 0; }
-.x-goo { position: absolute; inset: 0; z-index: 0; pointer-events: none; filter: url(#x-goo); }
-.x-goo.is-plain { filter: none; }
-.x-goo > span { position: absolute; border-radius: var(--lobby-tabs-radius); background: color-mix(in srgb, #fff 10%, var(--lobby-color-bg)); }
-/* Room past the last tab while it shows: the strip has already shrunk to its new tabs, and would cut off the pill's end
-   and the blur round it. */
+.x-goo { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.x-goo span, .x-goo i, .x-goo b { position: absolute; }
+/* A fill, as the tab in front has it: its colour laid over the bar's, so two that overlap do not add up. */
+.x-goo i { border-radius: var(--lobby-tabs-radius); background: linear-gradient(var(--lobby-tabs-on-bg), var(--lobby-tabs-on-bg)), var(--lobby-color-bg); }
+/* The seam: a square band of fill, and the two ovals in the bar's colour that bite into it. Cut off at the band, so
+   the ovals growing past the tabs never change how far the strip scrolls, which would paint every tab again. */
+.x-goo .neck { overflow: hidden; }
+.x-goo .neck > i { border-radius: 0; }
+.x-goo b { border-radius: 50%; background: var(--lobby-color-bg); }
+.x-goo .ring { border-radius: var(--lobby-tabs-radius); box-shadow: inset 0 0 0 var(--lobby-border-1) var(--lobby-color-border-strong); }
+.x-goo .ring::after { content: ""; position: absolute; top: 0; bottom: 0; left: var(--seam); width: var(--lobby-border-1); background: var(--lobby-color-border-strong); }
+/* Room past the last tab while it shows: the strip has already shrunk to its new tabs, and would cut off the pill's
+   end. */
 .x-bar > .c-tabs.is-liquid { padding-right: var(--lobby-space-48); }
-.c-tabs.is-liquid > .x-apptab, .c-tabs.is-liquid > .x-pair { position: relative; z-index: 1; }
+.c-tabs.is-liquid > .x-apptab, .c-tabs.is-liquid > .x-pair { position: relative; z-index: 0; }
+.c-tabs.is-liquid > .is-joining { z-index: 2; }
 .c-tabs.is-liquid .x-apptab, .c-tabs.is-liquid .x-pair { background: transparent; }
 .c-tabs.is-liquid .x-pair, .c-tabs.is-liquid .x-pair > .x-apptab { box-shadow: none; }
+/* The fills go to the layer and come back from it in one step (is-still, for the frame they come back in). */
+.c-tabs.is-liquid .x-apptab, .c-tabs.is-liquid .x-pair, .c-tabs.is-still .x-apptab, .c-tabs.is-still .x-pair { transition: none; }
 
-/* A pair's outline where it was, fading out as its tabs come apart (board.ts). */
+/* The outline of a pair that was not in front, fading out where it was as its tabs come apart (tab-join.ts). */
 .x-pair-gone { position: fixed; z-index: 1; border-radius: var(--lobby-tabs-radius); box-shadow: inset 0 0 0 var(--lobby-border-1) var(--lobby-color-border-strong); pointer-events: none; }
 /* A split's tabs show their close button only while pointed at, the one in front too; the Separate button at the
    pair's right end is always there, half white until pointed at. */

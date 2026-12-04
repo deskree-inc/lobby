@@ -5,6 +5,7 @@
 import { arranged, cellAt, emptyCells, fitting, movesBetween, orderIndexAt, place, rowsUsed, spread, targetAt, type Placed } from "./grid";
 import { matches } from "./microapps-view";
 import { dragTab, settleDraggedTab } from "./tab-drag";
+import { easeTabs, tabPlaces } from "./tab-join";
 
 interface Saved { id: string; size: string }
 interface BoardLayout { widgets: Saved[] }
@@ -589,7 +590,7 @@ function showOpenApps(next: OpenInside): void {
     return;
   }
   const focusedId = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(".x-apptab")?.dataset.id;
-  const before = tabPlaces();
+  const before = tabPlaces(tabStrip);
   for (const old of tabStrip.querySelectorAll(":scope > .x-apptab, :scope > .x-pair")) old.remove();
   const drag = (event: PointerEvent) => dragTab(event, {
     move: (id, to) => api.moveTab(id, to),
@@ -630,166 +631,7 @@ function showOpenApps(next: OpenInside): void {
   markClippedTabs();
   settleDraggedTab(tabStrip);
   markFront(next);
-  easeTabs(before);
-}
-
-// Where each tab and each pair's outline was, before the tabs are drawn again.
-interface TabPlace { left: number; paired: boolean; background: string; radius: string }
-interface TabPlaces { tabs: Map<string, TabPlace>; pairs: Map<string, { rect: DOMRect; right: string; lit: boolean }> }
-function tabPlaces(): TabPlaces {
-  const tabs = new Map<string, TabPlace>();
-  for (const tab of tabStrip.querySelectorAll<HTMLElement>(".x-apptab")) {
-    const pair = tab.parentElement?.classList.contains("x-pair") ? tab.parentElement : null;
-    // A half of a pair looks like its share of the pair's fill, with square corners at the seam.
-    const look = getComputedStyle(tab);
-    const background = pair && look.backgroundColor === "rgba(0, 0, 0, 0)" ? getComputedStyle(pair).backgroundColor : look.backgroundColor;
-    tabs.set(tab.dataset.id ?? "", { left: tab.getBoundingClientRect().left, paired: pair !== null, background, radius: look.borderRadius });
-  }
-  const pairs = new Map<string, { rect: DOMRect; right: string; lit: boolean }>();
-  for (const pair of tabStrip.querySelectorAll<HTMLElement>(".x-pair")) {
-    const halves = pair.querySelectorAll<HTMLElement>(":scope > .x-apptab");
-    pairs.set(pair.dataset.id ?? "", { rect: pair.getBoundingClientRect(), right: halves[1]?.dataset.id ?? "", lit: pair.classList.contains("on") });
-  }
-  return { tabs, pairs };
-}
-
-// After the tabs are drawn again, each eases from where it was to where it is now (a tab new to the strip fades in),
-// so a pair coming apart or together reads as one movement: a pair's outline that is gone fades out where it was, and
-// one that is new fades in round its tabs as they slide together. A tab settling after a drag eases on its own.
-const EASE = { duration: 280, easing: "cubic-bezier(.16, 1, .3, 1)" };
-// A pair coming apart or together eases in and out, slower, so its fills and corners can cross over softly.
-const SOFT = { duration: 360, easing: "cubic-bezier(.4, 0, .2, 1)" };
-const APART = 3;
-function easeTabs(before: TabPlaces): void {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const liquid = new Set<HTMLElement>();
-  // A pair come apart: its two tabs pull away from each other like two drops of one, a neck between them thinning
-  // until it snaps, then settle into their places.
-  for (const [id, was] of before.pairs) {
-    if (tabStrip.querySelector(`.x-pair[data-id="${CSS.escape(id)}"]`)) continue;
-    const left = tabStrip.querySelector<HTMLElement>(`:scope > .x-apptab[data-id="${CSS.escape(id)}"]`);
-    const right = tabStrip.querySelector<HTMLElement>(`:scope > .x-apptab[data-id="${CSS.escape(was.right)}"]`);
-    const a = before.tabs.get(id);
-    const b = before.tabs.get(was.right);
-    if (left && right && a && b && was.lit) {
-      pullApart(left, right, a.left, b.left, was.rect);
-      liquid.add(left).add(right);
-    } else {
-      const outline = el("span", "x-pair-gone");
-      Object.assign(outline.style, { left: `${was.rect.left}px`, top: `${was.rect.top}px`, width: `${was.rect.width}px`, height: `${was.rect.height}px` });
-      document.body.append(outline);
-      outline.animate([{ opacity: 1 }, { opacity: 0 }], SOFT).finished.then(() => outline.remove(), () => outline.remove());
-    }
-  }
-  // A new pair: its two tabs, adjacent or far apart, travel to each other and flow together into one.
-  for (const pair of tabStrip.querySelectorAll<HTMLElement>(".x-pair")) {
-    const id = pair.dataset.id ?? "";
-    if (before.pairs.has(id)) continue;
-    const [left, right] = pair.querySelectorAll<HTMLElement>(":scope > .x-apptab");
-    const a = left && before.tabs.get(left.dataset.id ?? "");
-    const b = right && before.tabs.get(right.dataset.id ?? "");
-    if (left && right && a && b) {
-      flowTogether(pair, left, right, a, b);
-      liquid.add(left).add(right);
-    } else {
-      pair.animate([{ boxShadow: "inset 0 0 0 1px transparent", backgroundColor: "transparent" }, { boxShadow: getComputedStyle(pair).boxShadow, backgroundColor: getComputedStyle(pair).backgroundColor }], SOFT);
-    }
-  }
-  // Every other tab eases from where it was to where it is now; a tab new to the strip fades in.
-  for (const tab of tabStrip.querySelectorAll<HTMLElement>(".x-apptab")) {
-    if (tab.classList.contains("is-dragged") || liquid.has(tab)) continue;
-    const was = before.tabs.get(tab.dataset.id ?? "");
-    if (was === undefined) {
-      tab.animate([{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "ease-out" });
-      continue;
-    }
-    const dx = was.left - tab.getBoundingClientRect().left;
-    if (Math.abs(dx) >= 0.5) tab.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], EASE);
-  }
-}
-
-// The liquid layer: the tabs' fills drawn as plain shapes under a filter (blur, then a sharp cut of the alpha) that
-// melts shapes that come near into one and stretches a neck between shapes that part. While it shows, the tabs' own
-// fills and the pair's outline are off and their labels ride on top of it.
-const SPREAD = 7;          // how far past their places the two tabs of a pair coming apart pull before settling
-function liquidLayer(): { layer: HTMLElement; shape(rect: DOMRect | { left: number; top: number; width: number; height: number }): HTMLElement; end(): void } {
-  tabStrip.querySelector(":scope > .x-goo")?.remove();
-  const layer = el("span", "x-goo");
-  tabStrip.prepend(layer);
-  tabStrip.classList.add("is-liquid");
-  const base = tabStrip.getBoundingClientRect();
-  return {
-    layer,
-    shape(rect) {
-      const s = el("span");
-      Object.assign(s.style, { left: `${rect.left - base.left + tabStrip.scrollLeft}px`, top: `${rect.top - base.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
-      layer.append(s);
-      return s;
-    },
-    end() {
-      layer.remove();
-      tabStrip.classList.remove("is-liquid");
-    },
-  };
-}
-
-function pullApart(left: HTMLElement, right: HTMLElement, leftWas: number, rightWas: number, pill: DOMRect): void {
-  const duration = 520;
-  const l = left.getBoundingClientRect();
-  const r = right.getBoundingClientRect();
-  const goo = liquidLayer();
-  // Each shape is its tab's place now; the right one starts as the rest of the pill, its Separate button too.
-  const sl = goo.shape(l);
-  const sr = goo.shape({ left: r.left, top: r.top, width: Math.max(r.width, pill.right - rightWas), height: r.height });
-  const frames = (from: number, out: number): Keyframe[] => [
-    { transform: `translateX(${from}px)`, easing: "cubic-bezier(.45, 0, .55, 1)" },
-    { transform: `translateX(${out}px)`, offset: 0.55, easing: "cubic-bezier(.2, .9, .3, 1)" },
-    { transform: "none" },
-  ];
-  const fl = frames(leftWas - l.left, -SPREAD);
-  const fr = frames(rightWas - r.left, SPREAD);
-  for (const [node, f] of [[left, fl], [sl, fl], [right, fr], [sr, fr]] as const) node.animate(f, { duration });
-  // Once the neck has snapped, the shapes are plain again; the one whose tab is not in front fades as they settle.
-  setTimeout(() => {
-    goo.layer.classList.add("is-plain");
-    sr.style.width = `${r.width}px`;
-    for (const [tab, shape] of [[left, sl], [right, sr]] as const) {
-      if (!tab.classList.contains("on")) shape.animate([{ opacity: 1 }, { opacity: 0 }], { duration: duration * 0.45, fill: "forwards", easing: "ease-out" });
-    }
-  }, duration * 0.55);
-  setTimeout(() => goo.end(), duration);
-}
-
-function flowTogether(pair: HTMLElement, left: HTMLElement, right: HTMLElement, leftWas: TabPlace, rightWas: TabPlace): void {
-  const l = left.getBoundingClientRect();
-  const r = right.getBoundingClientRect();
-  const p = pair.getBoundingClientRect();
-  const dl = leftWas.left - l.left;
-  const dr = rightWas.left - r.left;
-  // The farther they come, the longer they take.
-  const duration = Math.min(700, 380 + Math.max(Math.abs(dl), Math.abs(dr)) * 0.5);
-  const goo = liquidLayer();
-  const sl = goo.shape(l);
-  const sr = goo.shape({ left: r.left, top: r.top, width: p.right - r.left, height: r.height });
-  const easing = "cubic-bezier(.5, 0, .2, 1)";
-  tabStrip.classList.remove("is-liquid");
-  const outline = getComputedStyle(pair).boxShadow;
-  tabStrip.classList.add("is-liquid");
-  for (const [node, d] of [[left, dl], [sl, dl], [right, dr], [sr, dr]] as const) {
-    node.animate([{ transform: `translateX(${d}px)` }, { transform: "none" }], { duration, easing });
-  }
-  // A tab that has to pass its partner to reach its side lets its name go while it crosses, so the two names never
-  // run over each other; its fill still carries it across.
-  if (leftWas.left > rightWas.left) {
-    const crossing = Math.abs(dl) > Math.abs(dr) ? left : right;
-    crossing.querySelector<HTMLElement>(".t")?.animate([{ opacity: 1 }, { opacity: 0, offset: 0.2 }, { opacity: 0, offset: 0.75 }, { opacity: 1 }], { duration });
-  }
-  // A tab that was not lit fills in on the way.
-  for (const [shape, was] of [[sl, leftWas], [sr, rightWas]] as const) {
-    if (was.background === "rgba(0, 0, 0, 0)") shape.animate([{ opacity: 0 }, { opacity: 1 }], { duration: duration * 0.6, easing: "ease-out" });
-  }
-  pair.animate([{ boxShadow: "inset 0 0 0 1px transparent" }, { boxShadow: "inset 0 0 0 1px transparent", offset: 0.8 }, { boxShadow: outline }], { duration });
-  setTimeout(() => goo.end(), duration);
+  easeTabs(tabStrip, before);
 }
 
 // A window in two: the Separate button of a split's tabs.

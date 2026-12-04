@@ -6,6 +6,10 @@
 // are already where the new order puts them, so nothing jumps. Esc while dragging undoes it: every tab eases back
 // (260 ms). A press on a tab's close button, or with any button but the first, is left alone.
 //
+// Past the first or the last place the tab still follows the pointer, less and less the farther it goes, with no end
+// (stretch); let go there, it eases back in a time that grows with how far it has to come. While it is dragged the
+// strip lets it show past its own edge (is-free), unless the tabs already scroll.
+//
 // A split pair is one entry and moves whole. A tab dragged down below the tabs goes over the page instead: the tabs go
 // back to their places and the main process lays the pages out as letting go would leave them (hover): a single tab
 // splits with the page in front, one half of a pair leaves it (drop). Dragged back up, it is put in order again.
@@ -15,6 +19,29 @@ const SLIDE = "transform 180ms cubic-bezier(0.2, 0, 0, 1)";
 const BACK = "transform 260ms cubic-bezier(0.2, 0, 0, 1)";
 const TABS = ":scope > .x-apptab, :scope > .x-pair";
 const BELOW = 16;   // how far under the tabs the pointer goes before the page takes the drag
+const GIVE = 7.5;// px: the smaller, the stiffer the stretch past the ends
+
+// How far the tab goes for a pointer `over` px past the end: one for one at first, then less and less, never stopping.
+function stretch(over: number): number {
+  return Math.sign(over) * GIVE * Math.log1p(Math.abs(over) / GIVE);
+}
+
+// Easing back from `px` away: 180 ms from close by, up to 360 ms from far.
+function back(px: number): { how: string; ms: number } {
+  const ms = Math.round(180 + Math.min(180, Math.abs(px) * 1.2));
+  return { how: `transform ${ms}ms cubic-bezier(0.2, 0, 0, 1)`, ms };
+}
+
+// The strip lets a dragged tab show past its edge, and stops once no tab is dragged or settling.
+let freed = 0;
+function free(strip: HTMLElement): void {
+  freed++;
+  if (strip.scrollWidth <= strip.clientWidth) strip.classList.add("is-free");
+}
+function unfree(strip: HTMLElement | null, after: number): void {
+  const mine = freed;
+  setTimeout(() => { if (freed === mine) strip?.classList.remove("is-free"); }, after);
+}
 
 export interface TabDrag {
   move(id: string, to: number): void;
@@ -25,14 +52,15 @@ export interface TabDrag {
 // A tab let go in a new place: which, and where its left edge was, until the tabs are drawn again.
 let settling: { id: string; left: number } | undefined;
 
-function ease(tab: HTMLElement, how = SLIDE): void {
+function ease(tab: HTMLElement, how = SLIDE, ms = 260): void {
   void tab.offsetWidth;
   tab.style.transition = how;
   tab.style.transform = "";
   setTimeout(() => {
     tab.style.transition = "";
     tab.classList.remove("is-dragged");
-  }, 300);
+  }, ms + 40);
+  unfree(tab.closest<HTMLElement>(".c-tabs"), ms + 40);
 }
 
 // Called once the tabs are drawn again: the tab just let go eases from where it was let go into its new place.
@@ -45,8 +73,10 @@ export function settleDraggedTab(strip: HTMLElement): void {
   if (tab === undefined) return;
   tab.classList.add("is-dragged");
   tab.style.transition = "none";
-  tab.style.transform = `translateX(${s.left - tab.getBoundingClientRect().left}px)`;
-  ease(tab);
+  const dx = s.left - tab.getBoundingClientRect().left;
+  tab.style.transform = `translateX(${dx}px)`;
+  const b = back(dx);
+  ease(tab, b.how, b.ms);
 }
 
 export function dragTab(event: PointerEvent, said: TabDrag): void {
@@ -78,7 +108,8 @@ export function dragTab(event: PointerEvent, said: TabDrag): void {
 
   const move = (ev: PointerEvent) => {
     if (ev.pointerId !== pointer) return;
-    dx = Math.min(hi, Math.max(lo, ev.clientX - x0));
+    const raw = ev.clientX - x0;
+    dx = raw > hi ? hi + stretch(raw - hi) : raw < lo ? lo + stretch(raw - lo) : raw;
     if (!dragging) {
       if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
       dragging = true;
@@ -90,12 +121,15 @@ export function dragTab(event: PointerEvent, said: TabDrag): void {
       // Over the tabs still: the main process gets the tint's page ready before the pointer reaches a page.
       if (canSplit) said.hover(half!, ev.clientX, ev.clientY);
       me.classList.add("is-dragged");
+      free(strip);
       for (const t of tabs) if (t !== me) t.style.transition = SLIDE;
     }
     if (canSplit && ev.clientY > floor) {
       if (!splitting) {
         splitting = true;
         to = i;
+        // Its own tab slides back with the others, not in one jump.
+        me.style.transition = SLIDE;
         for (const t of tabs) t.style.transform = "";
       }
       said.hover(half!, ev.clientX, ev.clientY);
@@ -140,7 +174,8 @@ export function dragTab(event: PointerEvent, said: TabDrag): void {
       t.style.transition = BACK;
       t.style.transform = "";
     }
-    ease(me, BACK);
+    const ms = Math.max(260, back(dx).ms);
+    ease(me, `transform ${ms}ms cubic-bezier(0.2, 0, 0, 1)`, ms);
   };
   const up = (ev: PointerEvent) => {
     if (ev.pointerId !== pointer) return;
@@ -155,11 +190,14 @@ export function dragTab(event: PointerEvent, said: TabDrag): void {
     // Its click, after, brings it to the front, as a browser's dragged tab comes to the front.
     if (to === i || ev.type === "pointercancel") {
       for (const t of tabs) if (t !== me) t.style.transform = "";
-      ease(me);
+      const b = back(dx);
+      ease(me, b.how, b.ms);
       return;
     }
     settling = { id, left: rects[i]!.left + dx };
     said.move(id, to);
+    // Should the tabs not be drawn again, the strip goes back to clipping anyway.
+    unfree(strip, 1000);
   };
   addEventListener("pointermove", move);
   addEventListener("pointerup", up);
