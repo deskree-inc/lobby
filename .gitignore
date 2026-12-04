@@ -3,3 +3,4 @@ out
 dist
 experiments/*/captured/
 apps/lobby/.samples-profile
+apps/lobby/samples/
