@@ -174,6 +174,10 @@ function claudeSettingsPath(): string {
   return join(homedir(), ".claude", "settings.json");
 }
 
+// Home on a new profile: the shipped calendar card (the day, the time, the date and the month), so Home never opens
+// empty (the product owner, 2026-12-04). More cards join it later.
+const FIRST_HOME = ["calendar"];
+
 // A packaged app never reads microapps from a folder named in the environment.
 function microappsDir(): string {
   if (!app.isPackaged && process.env.LOBBY_MICROAPPS_DIR) return process.env.LOBBY_MICROAPPS_DIR;
@@ -504,7 +508,7 @@ async function start(): Promise<void> {
   const registry = await loadInstalled({ shippedDir, importedDir, recordsFile: join(userData, "installed.json") });
   // Decision 6: the first-sight grant is keyed on the folder a microapp was loaded from, never on its id.
   const grants = await loadGrants(userData, registry, { firstSightGrant: (id) => registry.sourceOf(id)?.kind === "shipped" });
-  const layout = await loadLayout(userData, registry, ["glance"]);
+  const layout = await loadLayout(userData, registry, FIRST_HOME);
   // Made below, once the services it removes from exist. Until then nothing is being removed.
   let importer: Importer | undefined;
   const removing = (id: string) => importer?.removing(id) === true;
