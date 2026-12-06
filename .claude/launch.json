@@ -19,6 +19,11 @@
       "runtimeArgs": ["--filter", "lobby", "samples"]
     },
     {
+      "name": "lobby-fresh",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "LOBBY_USER_DATA=$(mktemp -d) pnpm --filter lobby dev"]
+    },
+    {
       "name": "mockups",
       "runtimeExecutable": "python3",
       "runtimeArgs": ["-m", "http.server", "4320", "--bind", "127.0.0.1"],
