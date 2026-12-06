@@ -160,6 +160,7 @@ This microapp's own saved values, key to JSON value. No permission is needed: ea
 ### Settings
 
 - `window.lobby.openSettings`, called as `openSettings()`, needs no permission. Opens Lobby's settings view, where the person switches this microapp's permissions. Resolves once asked; nothing else comes back.
+- `window.lobby.openPage`, called as `openPage()`, needs no permission. Opens this microapp's own full page in a tab inside Lobby and brings it to the front, so a widget can open its page when the person clicks it. It works only right after the person clicked or pressed a key in the same frame, so call it from a `click` or `keydown` handler. Resolves to `true` when the page opened, and to `false` when it did not: no click or key press just before, or no `page` in `lobby.json`. It never opens another microapp's page.
 
 ### Agent tasks
 

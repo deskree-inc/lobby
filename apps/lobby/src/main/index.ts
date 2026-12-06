@@ -759,6 +759,7 @@ async function start(): Promise<void> {
     identity: { microappOf },
     widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames(), ...hostPages.frames()],
     openSettings: () => settings?.open(),
+    openPage: async (id) => registry.get(id)?.page !== undefined && (await commands.run("open_microapp", { id, where: "inside" })).ok,
     state,
     agent,
     commands: directCommands,

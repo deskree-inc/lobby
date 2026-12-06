@@ -59,6 +59,8 @@ export interface LobbyLibrary {
   };
   /** Opens Lobby's settings view. */
   openSettings(): Promise<void>;
+  /** Opens this microapp's own full page in a tab and brings it to the front. Only right after the person clicks or presses a key in this frame; resolves to false when it did not open (no click just before, or no page). */
+  openPage(): Promise<boolean>;
   /** One-turn tasks on the person's agent, in this microapp's own folder. Each task uses the person's plan. */
   agent: {
     /** Starts a task: read-only unless mode is "acting", and data only in a read-only one. Resolves with the task's id, or with the reason it was refused; onEvent gets its text and then its end. */

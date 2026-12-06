@@ -40,6 +40,7 @@ export const LOBBY_SESSIONS_READ = "lobby:sessions-read" as const;
 export const LOBBY_SESSIONS_CHANGED = "lobby:sessions-changed" as const;
 export const LOBBY_COPY_RESUME = "lobby:copy-resume" as const;
 export const LOBBY_OPEN_SETTINGS = "lobby:open-settings" as const;
+export const LOBBY_OPEN_PAGE = "lobby:open-page" as const;
 export const LOBBY_STATE_GET = "lobby:state-get" as const;
 export const LOBBY_STATE_SET = "lobby:state-set" as const;
 export const LOBBY_STATE_REMOVE = "lobby:state-remove" as const;
