@@ -420,7 +420,10 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
     if (current === state) current = undefined;
   });
 
-  const pages = createSurfaces({ window: mainWindow, registry, headerHeight: bar.barHeight, run: (n, i) => commands.run(n, i), quiet });
+  const pages = createSurfaces({
+    window: mainWindow, registry, headerHeight: bar.barHeight, run: (n, i) => commands.run(n, i), quiet,
+    reload: (contents) => { if (contents === mainWindow.webContents) reloadBoard(); else contents.reload(); },
+  });
   host = pages;
   // Electron grants every web permission by default; these handlers refuse them all but `media` to a full page's
   // main frame, and are set before any page loads.

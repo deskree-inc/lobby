@@ -4,7 +4,7 @@
 // The one difference: its load carries a full-page mark, so the page of a microapp that declares the
 // camera or the microphone gets its own site as its origin (decision 16).
 import { join } from "node:path";
-import { BrowserWindow, Menu, WebContentsView, type MenuItemConstructorOptions, type WebContents, type WebFrameMain } from "electron";
+import { BrowserWindow, Menu, WebContentsView, webContents, type MenuItemConstructorOptions, type WebContents, type WebFrameMain } from "electron";
 import type { CommandName, Result, Surfaces, Where } from "../commands";
 import { siteOf, type MicroappRegistry } from "../microapps/registry";
 import { FULL_PAGE_HEADER, fullPageMark, SCHEME } from "./scheme";
@@ -86,6 +86,9 @@ export function createSurfaces(deps: {
   run: (name: CommandName, input?: unknown) => Promise<Result<unknown>>;
   quiet: boolean;                                          // the end-to-end tests' quiet mode: windows show without focus
   animate?: boolean;                                       // pages glide when a drag rearranges them; off in unit tests
+  // View > Reload (Cmd+R) on the contents in front: Lobby's own reload for Home, so the new Home is answered (decision
+  // 22); a page's own reload for any other
+  reload?: (contents: WebContents) => void;
 }): SurfaceHost {
   const { window, registry, headerHeight, run, quiet } = deps;
   const pages = new Map<string, Page>();
@@ -313,8 +316,29 @@ export function createSurfaces(deps: {
   };
 
   const setApplicationMenu = () => {
+    // (the View menu Electron gives, with its Reload and Force Reload made one Reload that goes through deps.reload:
+    // a page reloading Home itself would leave Home's new document unanswered, so Home came back empty)
+    const reload = deps.reload;
+    const view: MenuItemConstructorOptions = reload
+      ? {
+        label: "View",
+        submenu: [
+          {
+            label: "Reload", accelerator: "CmdOrCtrl+R",
+            // (the contents with focus, else the window's own: Home, when a window shows without focus)
+            click: (_item, win) => {
+              const c = webContents.getFocusedWebContents() ?? (win instanceof BrowserWindow ? win.webContents : null);
+              if (c) reload(c);
+            },
+          },
+          { role: "toggleDevTools" }, { type: "separator" },
+          { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" },
+          { role: "togglefullscreen" },
+        ],
+      }
+      : { role: "viewMenu" };
     const template: MenuItemConstructorOptions[] = [
-      { role: "appMenu" }, { role: "fileMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" },
+      { role: "appMenu" }, { role: "fileMenu" }, { role: "editMenu" }, view, { role: "windowMenu" },
     ];
     if (outsideOrder.length > 0) {
       template.push({
