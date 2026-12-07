@@ -101,19 +101,15 @@ New plan tasks get their issue from `node scripts/tracking/track.mjs sync --writ
 
 Every stage 3 task the factory can build: Tasks 33–60, 62, 63, 71–75 and 77, plus 34b (PRs #134–#154). Their issues are closed with evidence. The README line pointing at the guide is in.
 
-## What is running when you take over (as of 2026-12-02, end of day)
+## State when you take over (as of 2026-12-07)
 
-**Nothing.** The product owner ran low on usage and said: finish the three running tasks, start nothing new, keep this file current. All three are merged (81, 82, 110), `job queue` shows no job, and `main` is at 236e2a2 with the full checks green on that tree.
+**Nothing is running**, and the product owner has not asked for new jobs. Check with them before you start any.
 
-So when you take over, **check with the product owner before starting new jobs** (they may want to wait for their usage to reset). Then the two tasks ready to start are **83 (the relay's limits, #160)** and **88 (the session service, #165)**: label each issue `factory` and run `factory/bin/job create <n>`. Both issues carry notes from the security reviews; read the comments.
+- The colleague's pull request #190 (the board's tests and the toolbar window guard) was fixed, reviewed and merged on 2026-12-03. The colleague's #219 (Home, tabs, split view and the settings page) merged on 2026-12-04.
+- On 2026-12-07 the product owner went through the settings page row by row ([ADR 0031](adr/0031-what-the-settings-view-holds.md)). New tasks: **111** (General), **112** (the menu bar icon), **113** (the privacy actions), **114** (two rows leave the page, the colleague's), **115** (the relay check and the sessions open now). Lobby will update itself ([ADR 0032](adr/0032-lobby-updates-itself.md), Proposed), tracked in the "Releases and updates" milestone; it waits on an Apple Developer Program account, two decisions and the repository being public.
+- Ready for the factory once the product owner says go: **26** (#47), **115**, and **111** to **113** once #49 (Task 28) is closed. **25b** (#191) needs the product owner to say how a keyboard move looks.
 
-`checks.sh` now builds the relay on every run (`relay/Cargo.toml` exists), which adds a few minutes, and Task 86's and Task 110's integration tests run against the real relay there. They pass on `main`.
-
-### The colleague's pull request #190
-
-The product owner asked: "use sonnet to review my colleague's PRs until approved and merged". #190 is the board (Tasks 11, 25 and 25b). Round 1 was posted on 2026-12-02 against `6996ec7` and asks for two changes: a flaky keyboard test in `board.spec.ts`, and an unguarded `useToolbarWindow` call in `createWindow`. Nothing has been pushed since.
-
-On each new push: `git worktree add --detach .worktrees/pr-190-<n> <new head>` (a worktree `.worktrees/pr-190` at the old head exists; remove it), run `bash factory/checks.sh` there twice, spawn an agent with `model: sonnet` to review the diff against `AGENTS.md`, the plan tasks and ADRs 0019, 0020 and 0028, check its blocking findings against the code yourself, and post the result with `gh pr review 190 --request-changes` or `--approve`. When it passes and the checks pass, squash-merge it. Until it merges, `track.mjs check` reports two problems from issue #191 (Task 25b), which exists only on that branch. Review any other pull request the colleague opens the same way.
+Review any pull request the colleague opens with a Sonnet reviewer: run `bash factory/checks.sh` on its head, check the reviewer's blocking findings against the code yourself, post the review, and squash-merge it when it passes.
 
 ## What is left in stage 3
 
@@ -124,18 +120,16 @@ On each new push: `git worktree add --detach .worktrees/pr-190-<n> <new head>` (
 | 68 The proof | #109 | after 64 |
 | 69 Security review and stage check | #110 | `needs-owner`, last |
 | 70 The mockup | #111 | the colleague and the product owner |
-| #23 | | the stage 3 planning issue; close it when the stage is done |
 
 ## Stage 4 is planned, reviewed and under way
 
 `docs/superpowers/plans/2026-12-02-stage-4-shared-sessions.md` holds Tasks 78 to 110: the relay in Rust, sealing, invitations and links, `host.js`, session calls, direct connections, the proof game. The product owner reviewed it on 2026-12-02 and answered every question; read its "Decisions" first. **Nine answers go against the planner's suggestion and are final unless the product owner says otherwise:** clickable `lobby:` links (4), `host.js` with the same permissions as the page (5), acting tasks and commands allowed during a session (7), a public address-discovery default (9), microapp pages keep their own peer connections (11), TLS inside the relay (13), unique names (14), direct connections built before experiment 5 (15), and asking to open a session only the first time (17). On the same day they also left WebTransport's reach to local addresses open ("Leave it open").
 
-**Merged on `main`:** 78 (the records), 79 (the wire, #187), 87 (the permission, #188), 94 (the peer-connection probe, #189), 80 (sealing, #192), 86 (Lobby's relay client, #193), 81 (the invitation, #195), 82 (the relay, #196), 110 (the bounded WebSocket client, #197). That is 10 of stage 4's 34 issues.
+**Merged on `main` by 2026-12-07:** everything the factory can build in stage 4, Tasks 78 to 98, 103, 108, 109 and 110, with the relay's load test recorded in ADR 0027. Run `node scripts/tracking/track.mjs status` for the counts.
 
-**What starts next, as each dependency merges** (the plan's "Waits for" column is the authority; keep four jobs running):
+**What is left** (the plan's "Waits for" column is the authority):
 
-- **83 (the relay's limits) is ready now**: 82 is merged. Its plan step has a test for the held-place rule under the participants limit; read the plan's note under Task 82 first. Then 109 (TLS, after 83), 84 and 85. Until 83 and 109 are in, the relay must not face the internet
-- **88 (the session service) is ready now**: 80, 81, 86 and 87 are all merged. After it: 89–93 and 95, then 96–98, 103 and 108. Two notes from Task 81's security review are on issues #178 (Task 101: show the parsed relay address, or refuse a backslash) and #170 (Task 93: show an invitation's microapp name as plain text only)
+- **115 (the relay check and the sessions open now, in settings)** is ready: it builds on rows the colleague already drew.
 - Tasks 99 to 102 (pages) wait for the colleague's mockup (#176). Tasks 104, 105, 106 and 107 need the product owner. Task 106 also needs a named operator for the main relay (decision 1).
 
 Things to know:

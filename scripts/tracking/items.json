@@ -48,17 +48,17 @@
     {
       "key": "s2",
       "title": "Stage 2: Shell, connectors, session glance",
-      "description": "Lobby opens, shows which agent sessions need the person, and runs one agent task through Claude Code and a second harness with permission requests answered inside Lobby. Exit: the whole-stage check on the real machine (plan Task 16), which is day one of the two-week stop rule."
+      "description": "Lobby opens, shows which agent sessions need the person, and runs one agent task through Claude Code and a second harness with permission requests answered inside Lobby. Exit: the whole-stage check on the real machine (plan Task 16), which is day one of the two-week stop rule. Since 2026-12-07 it also holds the rest of the settings page the product owner kept: General, the menu bar icon and the privacy actions (ADR 0031)."
     },
     {
       "key": "s3",
       "title": "Stage 3: Microapp platform",
-      "description": "Manifest, sandboxed page, injected library, tools, the Lobby connector, trust, the three ways to add, the command-line tool and the guide. Not planned yet: it is planned after the results gate."
+      "description": "Manifest, sandboxed page, injected library, tools, the Lobby connector, trust, the three ways to add, the command-line tool and the guide. Planned in docs/superpowers/plans/2026-12-02-stage-3-microapp-platform.md, reviewed by the product owner on 2026-12-02. Its settings pages wait on the stage 3 mockup (Task 70)."
     },
     {
       "key": "s4",
       "title": "Stage 4: Relay, shared sessions, proof game",
-      "description": "The relay and its container, session calls, host.js, invitations, direct connections with the relay as fallback, and the generated real-time game. Not planned yet."
+      "description": "The relay and its container, session calls, host.js, invitations, direct connections with the relay as fallback, and the generated real-time game. Planned in docs/superpowers/plans/2026-12-02-stage-4-shared-sessions.md, reviewed by the product owner on 2026-12-02. Its session pages wait on the stage 4 mockup (Task 99); the relay check and the sessions open now in settings were added on 2026-12-07 (Task 115)."
     },
     {
       "key": "s5",
