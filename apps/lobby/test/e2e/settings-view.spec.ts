@@ -367,6 +367,64 @@ test("each General switch and the theme survive a restart", async () => {
   expect(await checked("dock-badge")).toBe("false");
   expect(await checked("theme:Dark")).toBe("true");
   expect(await checked("theme:System")).toBe("false");
+  expect(await checked("menu-bar")).toBe("true");
+});
+
+// ---- Keep in the menu bar (Task 112). In the quiet mode every launch here has, the icon is a fake on
+// globalThis.lobbyE2eTray: nothing is registered with the system.
+
+type FakeTray = { shown: boolean; title: string; icon: string };
+const fakeTray = () => app!.evaluate(() => (globalThis as { lobbyE2eTray?: FakeTray }).lobbyE2eTray);
+const windowCount = () => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+const closeBoard = () => app!.evaluate(({ BrowserWindow }) => {
+  BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("lobby-app://board/"))!.close();
+});
+// Still running a moment after the close: the process has not exited and the main process answers.
+async function running(): Promise<boolean> {
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  return app!.process().exitCode === null && await app!.evaluate(() => true);
+}
+
+test("with the menu bar on, closing the window leaves the app running in the menu bar; with it off, closing the window leaves it running in the Dock", async () => {
+  test.setTimeout(60_000);
+  let id = await openFromBoard(await launch());
+  const checked = () => inView<string | null>(id, `${at("menu-bar")}?.getAttribute("aria-checked") ?? null`);
+  const saved = () => JSON.parse(fs.readFileSync(path.join(userData, "general.json"), "utf8")).menuBar;
+  // Off by default: no icon. The switch is usable once the page has the saved settings.
+  await expect.poll(() => inView<boolean | null>(id, `${at("menu-bar")}?.disabled ?? null`)).toBe(false);
+  expect(await checked()).toBe("false");
+  expect(await fakeTray()).toMatchObject({ shown: false });
+
+  // The row is the real switch: a click saves it and shows the icon, and another hides it.
+  await clickKey(id, "menu-bar");
+  await expect.poll(checked).toBe("true");
+  expect(saved()).toBe(true);
+  expect(await fakeTray()).toMatchObject({ shown: true, title: "" });
+  await clickKey(id, "menu-bar");
+  await expect.poll(checked).toBe("false");
+  expect(saved()).toBe(false);
+  expect(await fakeTray()).toMatchObject({ shown: false });
+
+  // Off: closing the window leaves Lobby running in the Dock with no icon, and the Dock's activate opens it again.
+  await closeBoard();
+  await expect.poll(windowCount).toBe(0);
+  expect(await running()).toBe(true);
+  expect(await fakeTray()).toMatchObject({ shown: false });
+  const next = app!.waitForEvent("window");
+  await app!.evaluate(({ app: electronApp }) => { electronApp.emit("activate"); });
+  const again = await next;
+  await expect.poll(() => again.url()).toBe("lobby-app://board/");
+
+  // On: closing the window leaves Lobby running with the icon, drawn from a file that is there.
+  id = await openFromBoard(again);
+  expect(await value(id, "setGeneral({ menuBar: true })")).toMatchObject({ ok: true });
+  await closeBoard();
+  await expect.poll(windowCount).toBe(0);
+  expect(await running()).toBe(true);
+  const tray = (await fakeTray())!;
+  expect(tray.shown).toBe(true);
+  expect(path.basename(tray.icon)).toBe("trayTemplate.png");
+  expect(fs.existsSync(tray.icon)).toBe(true);
 });
 
 test("Theme Light shows the board, settings and a widget in the light tokens", async () => {

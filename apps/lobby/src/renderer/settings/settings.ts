@@ -336,12 +336,11 @@ function changeGeneral(patch: Partial<General>): void {
 }
 
 // A switch over a saved general setting, unusable while the settings could not be read.
-function generalToggle(label: string, key: string, name: "openAtLogin" | "sound" | "dockBadge"): HTMLButtonElement {
+function generalToggle(label: string, key: string, name: "openAtLogin" | "menuBar" | "sound" | "dockBadge"): HTMLButtonElement {
   return toggle(label, general?.[name] ?? false, key, (on) => changeGeneral({ [name]: on }), general === undefined);
 }
 
 function renderGeneral(): Node[] {
-  const g = mock.general;
   const theme = (Object.keys(THEMES) as ThemeName[]).find((name) => THEMES[name] === general?.theme);
   const command = el("span");
   command.append(el("span", "s-mono", "lobby"), " command");
@@ -349,8 +348,7 @@ function renderGeneral(): Node[] {
     ...heading("General"),
     group("Startup",
       row("Open at login", undefined, generalToggle("Open at login", "open-at-login", "openAtLogin")),
-      row("Keep in the menu bar", undefined,
-        sampleToggle("Keep in the menu bar", g.menuBar, "menu-bar", (on) => (g.menuBar = on)))),
+      row("Keep in the menu bar", undefined, generalToggle("Keep in the menu bar", "menu-bar", "menuBar"))),
     group("Notifications",
       row("Play a sound", undefined, generalToggle("Play a sound", "sound", "sound")),
       row("Badge on the Dock icon", undefined, generalToggle("Badge on the Dock icon", "dock-badge", "dockBadge"))),
