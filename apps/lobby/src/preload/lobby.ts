@@ -303,6 +303,10 @@ if (onBoard) {
     openPage: () => navigator.userActivation.isActive
       ? ipcRenderer.invoke("lobby:open-page") as Promise<boolean>
       : Promise.resolve(false),
+    // The same: only right after a click or key press here, so a microapp cannot open Finder windows on its own.
+    showFolder: (path: unknown) => navigator.userActivation.isActive
+      ? ipcRenderer.invoke("lobby:show-folder", path) as Promise<boolean>
+      : Promise.resolve(false),
     state: {
       get: (key: unknown) => stateCall<JsonValue | undefined>("lobby:state-get", key),
       set: (key: unknown, value: unknown) => isJson(value)

@@ -161,6 +161,7 @@ This microapp's own saved values, key to JSON value. No permission is needed: ea
 
 - `window.lobby.openSettings`, called as `openSettings()`, needs no permission. Opens Lobby's settings view, where the person switches this microapp's permissions. Resolves once asked; nothing else comes back.
 - `window.lobby.openPage`, called as `openPage()`, needs no permission. Opens this microapp's own full page in a tab inside Lobby and brings it to the front, so a widget can open its page when the person clicks it. It works only right after the person clicked or pressed a key in the same frame, so call it from a `click` or `keydown` handler. Resolves to `true` when the page opened, and to `false` when it did not: no click or key press just before, or no `page` in `lobby.json`. It never opens another microapp's page.
+- `window.lobby.showFolder`, called as `showFolder(path)`, needs no permission. Opens a folder in a Finder window. `path` is absolute, or starts with `~/` for the person's home folder. It works only right after the person clicked or pressed a key in the same frame, and only on a folder: a file, a path that does not exist or no click just before gives `false`. A folder macOS treats as an app or a package is only selected in its parent folder, never opened, so nothing is ever launched. Resolves to `true` when the window was asked for. To open a file or run anything, use a direct command.
 
 ### Agent tasks
 
@@ -169,7 +170,7 @@ This microapp's own saved values, key to JSON value. No permission is needed: ea
 
 ### Direct commands
 
-- `window.lobby.commands.run`, called as `run(argv, { timeoutMs })`, needs `commands`. Runs `argv[0]` with the rest of `argv` as its arguments, after the person says yes. `timeoutMs` is optional. Resolves to `{ ok: true, code, stdout, stderr, truncated }` when the program ran, or `{ ok: false, reason }` when it did not run or was ended; it does not reject for a refusal. See "Direct commands" below.
+- `window.lobby.commands.run`, called as `run(argv, { timeoutMs, purpose })`, needs `commands`. Runs `argv[0]` with the rest of `argv` as its arguments, after the person says yes. `timeoutMs` and `purpose` are optional. Resolves to `{ ok: true, code, stdout, stderr, truncated }` when the program ran, or `{ ok: false, reason }` when it did not run or was ended; it does not reject for a refusal. See "Direct commands" below.
 
 ### Other microapps' tools
 
@@ -342,11 +343,12 @@ if (!started.ok) problem.textContent = started.reason;
 `window.lobby.commands.run(argv)` runs a program on the person's Mac without the agent:
 
 - It runs `argv[0]` as the program with the rest as its arguments, never through a shell, so a pipe, a `*` or a `$` is just a character. `argv` holds the program and at most 64 arguments, each at most 1,000 characters.
-- It runs in the microapp's own work folder, with only `HOME`, `PATH`, `USER` and `LANG` in its environment.
+- Run once runs it in the microapp's own work folder; a command the person chose to always run runs in a new, empty folder each time. Either way only `HOME`, `PATH`, `USER` and `LANG` are in its environment.
 - Its output, `stdout` and `stderr` together, is at most 1 MB; past that the command is ended, and the run gives what was kept with `truncated` set to `true`. A run is at most 10 minutes: `timeoutMs` can shorten that, never lengthen it. A command that runs past its time, or that the person's switch ends, gives `{ ok: false, reason: "The command was ended before it finished." }`.
-- **The person is asked in a dialog before every run.** It names the microapp and shows the program, each argument and the folder. "Don't run" is the default. When the person declines, the run gives `{ ok: false, reason: "The person chose not to run this command." }`.
+- **The person is asked in a dialog before each run,** unless they chose to always run that exact command. The dialog is Lobby's own; it names the microapp and has the program, each argument and the folder under "Show full command". "Don't run" is the default. When the person declines, the run gives `{ ok: false, reason: "The person chose not to run this command." }`.
+- **Say what the command is for.** `purpose` is one line of at most 120 characters that finishes Lobby's sentence `<your microapp> wants to run a command to …`, such as `"measure disk space used by your projects"`. The dialog shows that sentence, and "Show full command" opens the program, each argument and the folder. Without a purpose the command is shown open. It is your claim: the command is what runs.
 
-**What "always run" means.** The `commands` permission's words end `Lobby asks you before each one, unless you choose to always run it.` This version of Lobby does not offer "Always run this command": the dialog has only "Don't run" and "Run once", so every run is asked and nothing is remembered. Don't write a microapp that runs commands on its own without the person at hand.
+**What "always run" means.** The `commands` permission's words end `Lobby asks you before each one, unless you choose to always run it.` The dialog offers "Always run this command" when what the command reaches by name is out of the microapp's hands: the program is given by its full path and is in no folder the microapp can write, and no argument names the microapp's data folder or a folder granted to it for writing. Chosen, that exact program and those exact arguments run without the dialog from then on, each time in a new, empty folder Lobby makes and removes. A change of one character asks again. The person sees each remembered command in Settings and can forget it there; switching `commands` off forgets them all. A command that needs files kept between runs names them, so it is asked every time: keep such work for Run once.
 
 Switching `commands` off ends every command of the microapp that is running.
 

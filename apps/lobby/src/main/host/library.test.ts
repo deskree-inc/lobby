@@ -90,7 +90,7 @@ function setup() {
     sessions: { state: async () => ({ records: [], harnesses: [] }), onChange: () => () => undefined } as never,
     identity: { microappOf: (f) => microappOf.get(f as unknown as Frame) },
     widgets: () => [widget, page, hostFrame, otherWidget] as unknown as WebFrameMain[],
-    openSettings: () => undefined, openPage: async () => false,
+    openSettings: () => undefined, openPage: async () => false, showFolder: async () => false,
     state: {} as never,
     shared: {
       sessions: sessions as unknown as Sessions,

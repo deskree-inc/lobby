@@ -1,4 +1,5 @@
-// The lobby-app scheme. The board is lobby-app://board/, the settings view is lobby-app://settings/, the page that
+// The lobby-app scheme. The board is lobby-app://board/, the settings view is lobby-app://settings/, the dialog that
+// asks before a direct command is lobby-app://ask/, the page that
 // holds direct connections is lobby-app://transport/, and each microapp is served from a site of its own,
 // lobby-app://m-<id>/, under a policy that lets it load its own files and nothing else. Lobby's own pages are built
 // to pagesDir/<site>/index.html, beside their shared assets/.
@@ -14,6 +15,7 @@ export const SCHEME = "lobby-app";
 const BOARD = "board";
 const SETTINGS = "settings";
 const TRANSPORT = "transport";
+const ASK = "ask";
 const BOARD_POLICY = "default-src 'none'; script-src lobby-app://board; style-src lobby-app://board; img-src lobby-app://board; font-src lobby-app://board; frame-src ";
 
 const TYPES: Record<string, string> = {
@@ -119,6 +121,19 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
       const path = decode(url.pathname);
       let file: string | undefined;
       if (path === "/") file = await inside(pagesDir, "settings/index.html");
+      else if (path === undefined || path.endsWith("/")) file = undefined;
+      else if (path.startsWith("/_lobby/")) file = await designFile(path);
+      else if (path.startsWith("/assets/")) file = await inside(pagesDir, path);
+      return serve(file, policy);
+    }
+
+    // Lobby's own dialog for a direct command (ADR 0032): its page, the built assets and the design files.
+    if (url.host === ASK) {
+      const policy = policyFor(ASK);
+      if (request.method !== "GET") return respond(405, policy);
+      const path = decode(url.pathname);
+      let file: string | undefined;
+      if (path === "/") file = await inside(pagesDir, "ask/index.html");
       else if (path === undefined || path.endsWith("/")) file = undefined;
       else if (path.startsWith("/_lobby/")) file = await designFile(path);
       else if (path.startsWith("/assets/")) file = await inside(pagesDir, path);
