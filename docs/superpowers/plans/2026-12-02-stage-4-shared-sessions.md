@@ -59,7 +59,7 @@ Tasks 78 to 98, 108 and 109 need no page: they can run now that this plan is rev
 Everything in the stage 3 plan's Global Constraints holds. The ones this stage adds or leans on:
 
 - **No runtime package in Lobby** (ADR 0020). The relay client uses Node's own `WebSocket`, sealing uses `crypto.subtle`, and a peer connection is the engine's own `RTCPeerConnection`. A package for any of them needs a decision record first.
-- **Lobby contacts a relay only when the person opens or joins a session** (ADR 0017): never at start, never in the background, never to check that it is there.
+- **Lobby contacts a relay only when the person opens or joins a session, or clicks Check again in settings** (ADR 0017, amended by ADR 0031): never at start and never in the background. The check sends one ping and nothing else (Task 115, threat-model row 73). *Changed 2026-12-07: this line used to end "never to check that it is there"; the product owner kept the Check again row in ADR 0031.*
 - **No test contacts an outside host.** Relay tests bind `127.0.0.1` on a port the system picks. Lobby's tests reach only a relay the test itself started on loopback, or a scripted socket. No test uses a public address-discovery service: every test sets that setting empty, whatever its default.
 - **A session's key never leaves the invitation and the two ends.** It is never sent to a relay, never written to a log, never put in an error, and never handed to a microapp's page or its `host.js`.
 - **The relay never sees inside a message.** It reads the frame's header and forwards the rest. It writes no message to disk and logs no payload.
