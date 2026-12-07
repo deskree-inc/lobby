@@ -2507,7 +2507,7 @@
       ],
       "doneWhen": [
         "`menu-bar.test.ts` passes: the icon shows and hides with the switch, its title is the waiting count, and its menu opens Lobby or quits",
-        "With the switch on, closing the window leaves Lobby running in the menu bar; with it off, closing the window ends it"
+        "With the switch on, closing the window leaves Lobby running in the menu bar; with it off, closing the window leaves Lobby in the Dock as today"
       ]
     },
     {
