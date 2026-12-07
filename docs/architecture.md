@@ -383,7 +383,8 @@ Exact versions are in the plans' headers.
 | Where does a direct command run, how is each one approved, and how does it relate to a microapp's local program, which v1 does not run? | The stage 3 plan (0016) |
 | The exact names in the manifest and the toolkit | The stage 3 plan (design section 12) |
 | The main relay's caps, its capacity target, and who operates it | The stage 4 plan (0017) |
-| Signing, notarising, updating and fully removing the app | Not in any plan. Open items 6 and 7 in the threat model |
+| Signing, notarising and updating the app | ADR 0032 (Proposed): Electron's own updater, GitHub Releases and update.electronjs.org. Planned once there is an Apple Developer Program account and the repository is public. Open item 6 in the threat model |
+| Fully removing the app | Not in any plan. Open item 7 in the threat model |
 
 ## 10. Where to read more
 
