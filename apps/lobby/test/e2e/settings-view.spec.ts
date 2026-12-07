@@ -12,10 +12,10 @@ const fixtures = path.join(__dirname, "../fixtures/microapps");
 const SETTINGS_URL = "lobby-app://settings/";
 const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s looking up the claude program
 const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeTab",
-  "discardImport", "forgetAlwaysRun", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus",
+  "discardImport", "forgetAlwaysRun", "general", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus",
   "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "microapps", "onFullScreen",
   "onHarnessStatus", "onMicroappsChange", "onShown", "onTabs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
-  "removeMicroapp", "separate", "sessions", "setCap", "setPermission", "setTaskModel", "stageDraft", "startDraft",
+  "removeMicroapp", "separate", "sessions", "setCap", "setGeneral", "setPermission", "setTaskModel", "stageDraft", "startDraft",
   "tabs", "taskModel"];
 // window.lobbySettings.sessions's keys (stage 4 Task 93).
 const SESSION_NAMES = ["checkRelay", "copyInvitation", "join", "leave", "list", "pendingInvitation", "readInvitation", "remove",
@@ -56,10 +56,13 @@ test.afterEach(async () => {
   temps = [];
 });
 
-async function launch(extra: Record<string, string> = {}): Promise<Page> {
+// extra adds environment values; colorScheme null lets the pages follow Lobby's own theme, which Playwright otherwise
+// holds at light.
+async function launch(extra: Record<string, string> = {}, options: { colorScheme?: null } = {}): Promise<Page> {
   app = await launchLobby({
     args: ["."],
     env: { ...process.env, LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings, ...extra },
+    ...options,
   });
   return app.firstWindow();
 }
@@ -251,10 +254,10 @@ test("window.lobbySettings is undefined in the board's frame and in a widget's f
 });
 
 test("the board's globals and window.lobby hold none of the new calls", async () => {
-  // The calls Task 63 added to window.lobbySettings, which no other page may hold.
+  // The calls Task 63 and Task 111 added to window.lobbySettings, which no other page may hold.
   const newCalls = ["setCap", "chooseFolderFor", "forgetAlwaysRun", "chooseFolderToImport", "importDroppedFolder", "importGit",
     "approveImport", "discardImport", "checkForUpdate", "removeMicroapp", "startDraft", "stageDraft", "launcherStatus",
-    "installLauncher", "removeLauncher", "onMicroappsChange"];
+    "installLauncher", "removeLauncher", "onMicroappsChange", "general", "setGeneral"];
   // window.lobbyBoard's keys, as host.spec.ts pins them.
   const boardKeys = ["chrome", "copyInvitation", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
     "onEditLayout", "onFullScreen", "onSurface", "openBehind", "openSettings", "prepareSettings", "removeFromSession",
@@ -343,6 +346,78 @@ test("setTaskModel is in config.json after a restart", async () => {
   id = await openFromBoard(await restart());
   expect(await value(id, "taskModel()")).toBe("some-model");
   expect(JSON.parse(fs.readFileSync(path.join(userData, "config.json"), "utf8")).taskModel).toBe("some-model");
+});
+
+test("each General switch and the theme survive a restart", async () => {
+  test.setTimeout(60_000);
+  let id = await openFromBoard(await launch());
+  // The opposite of every default. Open at login on registers nothing here: only a packaged app does.
+  const chosen = { openAtLogin: true, menuBar: true, sound: false, dockBadge: false, theme: "dark" };
+  expect(await value(id, `setGeneral(${JSON.stringify(chosen)})`)).toEqual({ ok: true, settings: chosen });
+
+  id = await openFromBoard(await restart());
+  expect(await value(id, "general()")).toEqual(chosen);
+  const file = path.join(userData, "general.json");
+  expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual(chosen);
+  expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+  // The page draws them as saved once it has its first data.
+  const checked = (key: string) => inView<string | null>(id, `document.querySelector('[data-key="${key}"]')?.getAttribute("aria-checked") ?? null`);
+  await expect.poll(() => checked("open-at-login")).toBe("true");
+  expect(await checked("sound")).toBe("false");
+  expect(await checked("dock-badge")).toBe("false");
+  expect(await checked("theme:Dark")).toBe("true");
+  expect(await checked("theme:System")).toBe("false");
+});
+
+test("Theme Light shows the board, settings and a widget in the light tokens", async () => {
+  test.setTimeout(60_000);
+  // The probe's widget takes the design tokens from its own site, in the temp copy only.
+  const html = path.join(microapps, "sessions-probe", "widget.html");
+  const own = '<link rel="stylesheet" href="style.css">';
+  expect(fs.readFileSync(html, "utf8")).toContain(own);
+  fs.writeFileSync(html, fs.readFileSync(html, "utf8").replace(own, `<link rel="stylesheet" href="/_lobby/tokens.css">\n${own}`));
+  const page = await launch({}, { colorScheme: null });
+  await firstFeed(page);
+  const id = await openFromBoard(page);
+
+  const bg = () => getComputedStyle(document.documentElement).getPropertyValue("--lobby-color-bg").trim();
+  const colours = async () => [
+    await page.evaluate(bg),
+    await inView<string>(id, `(${bg.toString()})()`),
+    await (await probeFrame(page)).evaluate(bg),
+  ];
+  // The theme reaches each page on its own time.
+  expect(await value(id, `setGeneral({ theme: "light" })`)).toMatchObject({ ok: true });
+  await expect.poll(colours).toEqual(["#ffffff", "#ffffff", "#ffffff"]);
+  expect(await value(id, `setGeneral({ theme: "dark" })`)).toMatchObject({ ok: true });
+  await expect.poll(colours).toEqual(["#0b0b0b", "#0b0b0b", "#0b0b0b"]);
+});
+
+test("general and setGeneral are undefined in the board's frame and in a widget's frame", async () => {
+  const page = await launch();
+  await firstFeed(page);
+  // On window, on window.lobbyBoard where there is one, and anywhere under window.lobby where there is one.
+  const held = (names: string[]) => {
+    const w = window as unknown as Record<string, unknown>;
+    const found: string[] = [];
+    for (const name of names) if (name in w) found.push(`window.${name}`);
+    const board = w.lobbyBoard;
+    if (typeof board === "object" && board !== null) for (const name of names) if (name in board) found.push(`lobbyBoard.${name}`);
+    const seen = new Set<unknown>();
+    const walk = (value: unknown, at: string) => {
+      if ((typeof value !== "object" && typeof value !== "function") || value === null || seen.has(value)) return;
+      seen.add(value);
+      for (const key of Object.keys(value)) {
+        if (names.includes(key)) found.push(`${at}.${key}`);
+        walk((value as Record<string, unknown>)[key], `${at}.${key}`);
+      }
+    };
+    walk(w.lobby, "lobby");
+    return { found, settings: typeof w.lobbySettings };
+  };
+  const names = ["general", "setGeneral"];
+  expect(await page.evaluate(held, names)).toEqual({ found: [], settings: "undefined" });
+  expect(await (await probeFrame(page)).evaluate(held, names)).toEqual({ found: [], settings: "undefined" });
 });
 
 test("openedDays gives the count from opens.log", async () => {
@@ -538,7 +613,9 @@ const at = (key: string) => `document.querySelector('[data-key="${key}"]')`;
 const has = (id: number, key: string) => inView<boolean>(id, `!!${at(key)}`);
 const clickKey = (id: number, key: string) => inView(id, `${at(key)}.click(); true`);
 
+// The sidebar is drawn once the page has its first data, which after a restart can come after the view is ready.
 async function toPrivacy(id: number): Promise<void> {
+  await expect.poll(() => has(id, "side:privacy")).toBe(true);
   await clickKey(id, "side:privacy");
   await expect.poll(() => inView(id, "document.querySelector('.s-content h1')?.innerText")).toBe("Privacy");
 }

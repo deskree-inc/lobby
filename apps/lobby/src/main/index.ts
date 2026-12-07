@@ -3,12 +3,14 @@ import { realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, Menu, protocol, session, shell, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
+import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, protocol, session, shell, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
 import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDIT_LAYOUT, BOARD_USAGE, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
 import { claudeCodeConnector } from "./connectors/claude-code";
+import { createGeneral } from "./general";
+import { needsYou } from "./glance/state";
 import { createBackgroundPages } from "./host/background";
 import { callerCheck, handleFor } from "./host/callers";
 import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host/frames";
@@ -486,6 +488,39 @@ async function start(): Promise<void> {
   if (testNet) await trustTestCertificate(testNet.certFile);
   const userData = app.getPath("userData");
   const sessions = await startSessions({ dir: userData, claudeSettingsPath: claudeSettingsPath(), env: process.env, now: Date.now });
+  // The number of sessions waiting on the person, the count the glance shows, recounted from the store on each change.
+  // The store answers at once; state() could wait seconds on the harness lookup and come back out of order.
+  const countWaiting = () => sessions.store.snapshot().filter(needsYou).length;
+  let waiting = countWaiting();
+  const waitingListeners = new Set<(n: number) => void>();
+  sessions.onChange(() => {
+    const n = countWaiting();
+    if (n === waiting) return;
+    waiting = n;
+    for (const cb of waitingListeners) cb(n);
+  });
+  // The general settings, made before the first window so the saved theme is there for its first paint. The system is
+  // reached only through this seam: no login item outside a packaged app, and no beep in the end-to-end tests.
+  const general = createGeneral({
+    dir: userData,
+    system: {
+      setLoginItem: (on) => {
+        if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: on });
+      },
+      setBadge: (text) => app.dock?.setBadge(text),
+      playSound: () => {
+        if (!quiet) shell.beep();
+      },
+      setThemeSource: (theme) => {
+        nativeTheme.themeSource = theme;
+      },
+    },
+    waiting: () => waiting,
+    onWaiting: (cb) => {
+      waitingListeners.add(cb);
+      return () => waitingListeners.delete(cb);
+    },
+  });
   // Set once the task service exists; it closes first, so no task's row is in the snapshot sessions.close saves.
   let closeTasks: () => Promise<unknown> = async () => undefined;
   // Set once the direct commands exist; once Lobby is gone a command's time limit cannot end it.
@@ -814,7 +849,7 @@ async function start(): Promise<void> {
     finder: { reveal: (p) => shell.showItemInFolder(p), open: (d) => void shell.openPath(d) },
   });
   const settingsFor = (window: BrowserWindow) => createSettingsView({
-    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, privacy,
+    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
     chrome: () => bar,
     tabs: {
       current: () => host?.current() ?? { tabs: [], front: null },

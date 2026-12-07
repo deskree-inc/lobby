@@ -5,7 +5,7 @@
 import type { RelayCheck } from "../../main/sessions/relay-check";
 import type { HarnessStatus, SharedSessionEntry } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
-import { SAMPLES, type SampleHarness, type StartAs, type Theme } from "./samples";
+import { SAMPLES, type SampleHarness, type StartAs } from "./samples";
 
 type Weight = "normal" | "strong" | "strongest";
 interface Permission { key: string; text: string; weight: Weight; on: boolean }
@@ -16,6 +16,8 @@ interface Microapp {
   permissions: Permission[]; cap: number | null; startsInWindow: number; folders: Folder[]; alwaysRun: Remembered[];
   removable: boolean;
 }
+type Theme = "system" | "light" | "dark";
+interface General { openAtLogin: boolean; menuBar: boolean; sound: boolean; dockBadge: boolean; theme: Theme }
 interface SettingsApi {
   harnessStatus(): Promise<HarnessStatus[]>;
   onHarnessStatus(cb: (all: HarnessStatus[]) => void): () => void;
@@ -25,6 +27,8 @@ interface SettingsApi {
   taskModel(): Promise<string>;
   setTaskModel(model: string): Promise<void>;
   openedDays(): Promise<{ last14: number }>;
+  general(): Promise<General>;
+  setGeneral(patch: Partial<General>): Promise<{ ok: true; settings: General } | { ok: false; reason: string }>;
   privacy: {
     clearSessions(): Promise<void>;
     clearOpens(): Promise<void>;
@@ -64,6 +68,9 @@ const SOURCES: Record<Microapp["source"], string> = {
   shipped: "Comes with Lobby", folder: "Added from a folder", git: "Added from git", draft: "Made with your agent",
 };
 const AGENT_KEYS = new Set(["agent-read", "agent-act"]);
+// The theme as the Theme row names it, and the value each is saved as.
+const THEMES = { System: "system", Light: "light", Dark: "dark" } as const satisfies Record<string, Theme>;
+type ThemeName = keyof typeof THEMES;
 // Claude Code's models as the menu names them, and the id each is saved as.
 const CLAUDE_MODELS: Record<string, string> = { Sonnet: "sonnet", Opus: "opus", Haiku: "haiku" };
 const TASK_HARNESS = "Claude Code"; // the one agent tasks really run on; the others in the menu are samples
@@ -84,6 +91,8 @@ let harnesses: HarnessStatus[] = [];
 let model = "";
 let microapps: Microapp[] = [];
 let opened: number | undefined;
+// The general settings as last saved, or undefined when they could not be read.
+let general: General | undefined;
 // Which harness's plan is open for the person to confirm, and what it says.
 let confirming: { id: string; plan: string; shownAt: number } | undefined;
 let removing: string | undefined;
@@ -318,22 +327,38 @@ function renderSide(): void {
 
 // ---- General ----
 
+// One change, saved by the main process. The controls show only what it saved: a refusal or a failed call draws them
+// again as they were.
+function changeGeneral(patch: Partial<General>): void {
+  void api.setGeneral(patch).then((answer) => {
+    if (answer.ok) general = answer.settings;
+  }, () => undefined).finally(render);
+}
+
+// A switch over a saved general setting, unusable while the settings could not be read.
+function generalToggle(label: string, key: string, name: "openAtLogin" | "sound" | "dockBadge"): HTMLButtonElement {
+  return toggle(label, general?.[name] ?? false, key, (on) => changeGeneral({ [name]: on }), general === undefined);
+}
+
 function renderGeneral(): Node[] {
   const g = mock.general;
+  const theme = (Object.keys(THEMES) as ThemeName[]).find((name) => THEMES[name] === general?.theme);
   const command = el("span");
   command.append(el("span", "s-mono", "lobby"), " command");
   return [
     ...heading("General"),
     group("Startup",
-      row("Open at login", undefined, sampleToggle("Open at login", g.openAtLogin, "open-at-login", (on) => (g.openAtLogin = on))),
+      row("Open at login", undefined, generalToggle("Open at login", "open-at-login", "openAtLogin")),
       row("Keep in the menu bar", undefined,
         sampleToggle("Keep in the menu bar", g.menuBar, "menu-bar", (on) => (g.menuBar = on)))),
     group("Notifications",
-      row("Play a sound", undefined, sampleToggle("Play a sound", g.sound, "sound", (on) => (g.sound = on))),
-      row("Badge on the Dock icon", undefined,
-        sampleToggle("Badge on the Dock icon", g.dockBadge, "dock-badge", (on) => (g.dockBadge = on)))),
+      row("Play a sound", undefined, generalToggle("Play a sound", "sound", "sound")),
+      row("Badge on the Dock icon", undefined, generalToggle("Badge on the Dock icon", "dock-badge", "dockBadge"))),
     group("Appearance",
-      row("Theme", undefined, segmented<Theme>("Theme", ["System", "Light", "Dark"], g.theme, "theme", (t) => (g.theme = t)))),
+      row("Theme", undefined, segmented<ThemeName>("Theme", ["System", "Light", "Dark"], theme as ThemeName, "theme",
+        (t) => {
+          if (THEMES[t] !== general?.theme) changeGeneral({ theme: THEMES[t] });
+        }))),
     group("Terminal",
       row(command, "Make and check microapps from Terminal.", inert("Install", "", "install-command"))),
   ];
@@ -1118,15 +1143,17 @@ api.onShown(() => {
 });
 
 async function start(): Promise<void> {
-  const [h, m] = await Promise.all([
+  const [h, m, g] = await Promise.all([
     api.harnessStatus().catch(() => [] as HarnessStatus[]),
     api.taskModel().catch(() => ""),
+    api.general().catch(() => undefined),
     loadMicroapps(),
     loadBackups(),
     chrome().catch(() => undefined),
   ]);
   harnesses = h;
   model = m;
+  general = g;
   render();
   followSessions();
   await showTabs();

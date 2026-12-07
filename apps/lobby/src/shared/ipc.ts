@@ -127,3 +127,6 @@ export const BOARD_SESSION = "board:session" as const;
 export const BOARD_SESSION_COPY_INVITATION = "board:session-copy-invitation" as const;
 export const BOARD_SESSION_REMOVE = "board:session-remove" as const;
 export const BOARD_SESSION_LEAVE = "board:session-leave" as const;
+// General settings (widget board plan Task 111), registered for the settings caller only.
+export const SETTINGS_GENERAL = "settings:general" as const;
+export const SETTINGS_SET_GENERAL = "settings:set-general" as const;

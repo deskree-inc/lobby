@@ -79,7 +79,7 @@ body {
 }
 
 /* A widget. Saved, it is the microapp's page with a faint edge; in edit mode it is filled and can be handled. */
-.x-widget { position: relative; min-width: 0; user-select: none; -webkit-user-drag: none; border-radius: var(--lobby-board-radius); border: var(--lobby-border-1) solid rgba(255, 255, 255, 0.06); background: rgba(255, 255, 255, 0.03); transition: background-color .2s, border-color .2s; }
+.x-widget { position: relative; min-width: 0; user-select: none; -webkit-user-drag: none; border-radius: var(--lobby-board-radius); border: var(--lobby-border-1) solid var(--lobby-color-hover); background: color-mix(in srgb, var(--lobby-color-hover) 50%, transparent); transition: background-color .2s, border-color .2s; }
 .x-widget > iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: inherit; }
 .is-editing .x-widget { background: var(--lobby-color-popover); border-color: var(--lobby-color-border-strong); }
 /* Arranging: the lifted widget follows the pointer above the others, which glide to their new places. */
