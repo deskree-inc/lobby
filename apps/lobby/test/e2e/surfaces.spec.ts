@@ -368,6 +368,8 @@ test("every response a full page loads carries sandbox allow-scripts, the styles
 
 test("onSurface tells the board which microapps are open inside and which is in front, and no tabs when none is", async () => {
   const board = await launch();
+  // The board's first load finished: a load that ends after the first open tells the board that open a second time.
+  await expect.poll(() => board.evaluate(() => document.readyState)).toBe("complete");
   await watchSurface(board);
   const last = async () => (await surfacesSeen(board)).at(-1);
   const one = { tabs: [{ id: "keeps-state", name: "Keeps state" }], front: "keeps-state" };
