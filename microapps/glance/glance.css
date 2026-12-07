@@ -1,0 +1,27 @@
+/* Layout glue for the glance's widget and page. The pieces themselves (section header, session row, pill, tag,
+   button) are the design system's, from components.css; every value here is a token. */
+@font-face { font-family: "Space Grotesk"; src: url("/_lobby/fonts/space-grotesk-latin.woff2") format("woff2"); font-weight: 300 700; font-display: block; }
+@font-face { font-family: "Space Mono"; src: url("/_lobby/fonts/space-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: block; }
+
+html { height: 100%; }
+body { margin: 0; color: var(--lobby-color-text); font-family: var(--lobby-font-ui); -webkit-font-smoothing: antialiased; }
+p { margin: 0; }
+
+/* The widget fills its frame: the header stays, the list scrolls down inside it and never sideways. */
+.widget { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: transparent; padding-top: var(--lobby-space-4); }
+.widget .c-sh { flex: none; }
+.widget .feed { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+
+/* The full page: the window's own background, the list below its header. */
+.page { min-height: 100%; box-sizing: border-box; background: var(--lobby-color-bg); padding: var(--lobby-space-24); }
+.page .x-list { margin-top: var(--lobby-space-8); }
+
+/* Long text ends in an ellipsis. */
+.x-session .top { min-width: 0; }
+.x-session .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.widget .x-session { flex-wrap: wrap; }
+.x-session .acts { flex-basis: 100%; display: flex; min-width: 0; }
+.acts .c-btn { max-width: 100%; justify-content: flex-start; }
+.c-btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--lobby-space-8); padding: var(--lobby-space-8) var(--lobby-session-row-padding-x); font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); letter-spacing: var(--lobby-tracking-13); }
