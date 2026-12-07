@@ -588,5 +588,8 @@ test("privacy is undefined in the board's frame and in a widget's frame", async 
     return found;
   });
   expect(keys.length).toBeGreaterThan(0);
-  expect(keys.filter((key) => key === "privacy" || PRIVACY_NAMES.includes(key))).toEqual([]);
+  // window.lobby.showFolder is the microapp call of ADR 0033, not the settings one: the privacy
+  // channel is refused from any frame but the settings view's (view.test.ts).
+  const settingsOnly = PRIVACY_NAMES.filter((name) => name !== "showFolder");
+  expect(keys.filter((key) => key === "privacy" || settingsOnly.includes(key))).toEqual([]);
 });
