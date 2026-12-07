@@ -23,6 +23,7 @@ export interface SessionsService {
   taskModel(): string;
   setTaskModel(model: string): Promise<void>;
   store: GlanceStore;                              // Task 13 writes Lobby's own sessions through it
+  clear(): Promise<void>;                          // empties the list and its snapshot; a harness's next event adds again
   close(): Promise<void>;                          // saves the snapshot, stops the endpoint
 }
 
@@ -159,6 +160,15 @@ export async function startSessions(opts: {
     async setTaskModel(model) {
       if (!isModel(model)) throw new Error("The model name is not valid");
       cfg = await updateConfig(dir, (saved) => ({ ...saved, taskModel: model }));
+    },
+
+    // The Privacy page's Clear (widget board plan Task 113). Only the records go: the harnesses' last-hook times and the
+    // keys of Lobby's own sessions stay, and nothing outside Lobby's folder is touched. The snapshot is written at once,
+    // so a crash after a Clear cannot bring the old list back.
+    async clear() {
+      store.load([]);
+      await writePrivate(dir, "snapshot.json", "[]\n");
+      notify();
     },
 
     close() {

@@ -48,6 +48,7 @@ import { openOnRelay } from "./sessions/relay-client";
 import { createSessions } from "./sessions/service";
 import { loadSessionSettings, testSessionSettings } from "./sessions/settings";
 import { prepareJoin } from "./sessions/transfer";
+import { createPrivacy } from "./settings/privacy";
 import { endSessionsOnRemove, registerBoardSessionChannels } from "./settings/sessions";
 import { createSettingsView, type SettingsHost } from "./settings/view";
 import { createTaskService } from "./tasks/service";
@@ -802,8 +803,15 @@ async function start(): Promise<void> {
     // Answered on every path: a request left unanswered would hang, and one the guard failed on is cancelled.
     void cancels(details).then((cancel) => callback({ cancel }), () => callback({ cancel: true }));
   });
+  // The Privacy page's calls (widget board plan Task 113). The one backup is the one the installer writes beside Claude
+  // Code's settings file; Finder is reached only here.
+  const privacy = createPrivacy({
+    dir: userData, sessions, today,
+    backups: () => [`${claudeSettingsPath()}.lobby-backup`],
+    finder: { reveal: (p) => shell.showItemInFolder(p), open: (d) => void shell.openPath(d) },
+  });
   const settingsFor = (window: BrowserWindow) => createSettingsView({
-    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared,
+    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, privacy,
     chrome: () => bar,
     tabs: {
       current: () => host?.current() ?? { tabs: [], front: null },
