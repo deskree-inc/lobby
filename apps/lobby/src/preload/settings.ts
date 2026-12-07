@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld("lobbySettings", {
   taskModel: () => ipcRenderer.invoke("config:task-model"),
   setTaskModel: (model: unknown) => ipcRenderer.invoke("config:set-task-model", model),
   openedDays: () => ipcRenderer.invoke("config:opened-days"),
+  general: () => ipcRenderer.invoke("settings:general"),
+  setGeneral: (patch: unknown) => ipcRenderer.invoke("settings:set-general", patch),
   microapps: () => ipcRenderer.invoke("settings:microapps"),
   setPermission: (id: unknown, key: unknown, on: unknown) => ipcRenderer.invoke("settings:set-permission", id, key, on),
   setCap: (id: unknown, cap: unknown) => ipcRenderer.invoke("settings:set-cap", id, cap),

@@ -128,6 +128,7 @@ All **Planned**. Paths are under `apps/lobby/`.
 | Microapp host | Serves each microapp from its own site with its policy, knows which frame is which microapp, stops a frame leaving its site, and answers the library | `src/main/host/` | 24, 26 |
 | Sessions service | Config, the hook endpoint, the store, the snapshot and each harness's status, in one place | `src/main/sessions.ts` | 22 |
 | Settings view | Harness rows, the task model, the record of opens, each microapp's permission switches and "Let my agent operate Lobby" | `src/main/settings/`, `src/renderer/settings/`, `src/preload/settings.ts` | 28, 29 |
+| General settings | Open at login, the menu bar, sound, the Dock badge and theme, saved in Lobby's folder. Reaches the login item, the Dock, the beep and the theme only through a seam `index.ts` gives; the badge and the sound follow the count of sessions waiting on the person | `src/main/general.ts` | 111 |
 | Task view | The "Run a task" panel and the permission prompt | `src/main/tasks/`, `src/renderer/tasks/` | 13 |
 | Glance microapp | The "Needs you" widget and the full list of sessions. Plain files, no build step | `microapps/glance/` | 27 |
 | Lobby's MCP server | One small hand-written server for the approval tool and the Lobby connector | `src/main/mcp/server.ts` | 20 |
@@ -329,6 +330,7 @@ sequenceDiagram
 | Lobby's own folder: `board.json` | The widgets on the board, their order and sizes | Owner only | Commands, Task 23 |
 | Lobby's own folder: `grants.json` | Which permissions each microapp holds | Owner only | Grants, Task 23 |
 | Lobby's own folder: `config.json`, two more fields | The Lobby connector's port and secret, made when its switch is first turned on | Owner only | Connector, Task 29 |
+| Lobby's own folder: `general.json` | Open at login, the menu bar, sound, the Dock badge and theme | Owner only | General settings, Task 111 |
 | The file that holds a harness's MCP servers | Lobby's one entry, beside the person's own. Which file, and how the entry is added, is what experiment 8 finds | The file's own | Connector's installer, Task 29 |
 | A temp folder made for one task | The file naming that task's approval address, and its scope's address when the task has Lobby's tools | Owner only, deleted when the task ends | Claude Code connector, Task 12 |
 | `~/.claude/settings.json`, `~/.cursor/hooks.json`, `~/.codex/hooks.json` | Lobby's hook entries, beside the person's own | The file's own | Hook installer, Tasks 10, 15, 18 |

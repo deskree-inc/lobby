@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { closeSync, fsyncSync, openSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -23,6 +24,28 @@ export async function writePrivate(dir: string, name: string, content: string, m
     await rename(temp, target);
   } catch (error) {
     await rm(temp, { force: true });
+    throw error;
+  }
+}
+
+// writePrivate, done before it returns: for a setting whose caller is told it is saved only once it is on disk.
+export function writePrivateSync(dir: string, name: string, content: string, mode = 0o600): void {
+  const target = join(dir, name);
+  const temp = join(dir, `.${name}.${randomBytes(8).toString("hex")}.tmp`);
+  const fd = openSync(temp, "wx", mode);
+  try {
+    writeFileSync(fd, content, "utf8");
+    fsyncSync(fd);
+  } catch (error) {
+    closeSync(fd);
+    rmSync(temp, { force: true });
+    throw error;
+  }
+  closeSync(fd);
+  try {
+    renameSync(temp, target);
+  } catch (error) {
+    rmSync(temp, { force: true });
     throw error;
   }
 }

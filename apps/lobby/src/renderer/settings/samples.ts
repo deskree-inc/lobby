@@ -3,7 +3,6 @@
 // and the next time settings opens they are back as written here. Replace each part with real calls when its task is
 // built, and delete it from this file then.
 
-export type Theme = "System" | "Light" | "Dark";
 export type Effort = "Low" | "Medium" | "High";
 export type StartAs = "Read-only" | "Can change files";
 
@@ -16,13 +15,9 @@ export interface SampleShared { name: string; role: "Hosting" | "Joined"; detail
 export interface SampleRelease { version: string; onThisMac: boolean; detail: string }
 
 export const SAMPLES = {
-  // General: no setting here is stored yet.
+  // General: only Keep in the menu bar is a sample still; Task 112 makes it real. The rest are saved (Task 111).
   general: {
-    openAtLogin: true,
     menuBar: true,
-    sound: true,
-    dockBadge: true,
-    theme: "Dark" as Theme,
   },
   // Agents: the harnesses Lobby can't connect yet (each shows only while the real list lacks it), who can operate
   // Lobby, and the parts of a task's settings beyond its model.
