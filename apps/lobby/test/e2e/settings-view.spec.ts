@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { launchLobby } from "./launch-lobby";
+import { BIN, passThrough, startRelay } from "./two-lobbys";
 
 // Every test gets temp folders of its own: the profile, a copy of the fixture microapps, and a Claude Code
 // settings path. A restart launches again on the same folders. Nothing here reads or writes a real one. The
@@ -17,8 +18,8 @@ const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFold
   "removeMicroapp", "separate", "sessions", "setCap", "setPermission", "setTaskModel", "stageDraft", "startDraft",
   "tabs", "taskModel"];
 // window.lobbySettings.sessions's keys (stage 4 Task 93).
-const SESSION_NAMES = ["copyInvitation", "join", "leave", "list", "pendingInvitation", "readInvitation", "remove", "setSettings",
-  "settings"];
+const SESSION_NAMES = ["checkRelay", "copyInvitation", "join", "leave", "list", "pendingInvitation", "readInvitation", "remove",
+  "setSettings", "settings"];
 const POLICY = "default-src 'none'; script-src lobby-app://settings; style-src lobby-app://settings; img-src lobby-app://settings; font-src lobby-app://settings; connect-src lobby-app://settings; frame-src 'none'; form-action 'none'; base-uri 'none'";
 
 let temps: string[] = [];
@@ -26,6 +27,8 @@ let userData: string;
 let microapps: string;
 let claudeSettings: string;
 let app: ElectronApplication | undefined;
+// What a test with a relay started, stopped after the app (stage 4 Task 115).
+let stops: (() => Promise<void> | void)[] = [];
 
 const temp = (prefix: string) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -44,15 +47,17 @@ test.beforeEach(() => {
 test.afterEach(async () => {
   await app?.close();
   app = undefined;
+  for (const stop of stops) await stop();
+  stops = [];
   // Removed only after the app has exited: Chromium writes the profile during its own shutdown.
   for (const dir of temps) fs.rmSync(dir, { recursive: true, force: true });
   temps = [];
 });
 
-async function launch(): Promise<Page> {
+async function launch(extra: Record<string, string> = {}): Promise<Page> {
   app = await launchLobby({
     args: ["."],
-    env: { ...process.env, LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings },
+    env: { ...process.env, LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings, ...extra },
   });
   return app.firstWindow();
 }
@@ -456,4 +461,69 @@ test("the settings page cannot leave lobby-app://settings/", async () => {
     expect(await value(id, "taskModel()"), attempt).toEqual(expect.any(String));
     expect(await count(), attempt).toEqual(before);
   }
+});
+
+// ---- the relay's check (stage 4 Task 115): the real relay on loopback, behind a pass-through that counts what it accepts
+
+// The app with sessions.json naming the pass-through's ws://127.0.0.1 address and the loopback flag a test relay needs,
+// the settings view open from the board, and its page switched to Shared sessions by its hash: never reloaded, which
+// would give it a new document.
+async function sharedWithRelay(): Promise<{ id: number; accepted(): number }> {
+  const relay = await startRelay();
+  stops.push(() => {
+    relay.child.kill();
+  });
+  const pass = await passThrough();
+  stops.push(() => pass.close());
+  pass.target(relay.port);
+  fs.writeFileSync(path.join(userData, "sessions.json"),
+    JSON.stringify({ relay: `ws://127.0.0.1:${pass.port}`, discovery: "", name: "Ada", relayOnly: true }), { mode: 0o600 });
+  const id = await openFromBoard(await launch({ LOBBY_TEST_RELAY_LOOPBACK: "1" }));
+  await inView(id, `location.hash = "#shared"; true`);
+  await expect.poll(() => inView<string>(id, "document.querySelector('.s-content h1')?.textContent ?? ''")).toBe("Shared sessions");
+  return { id, accepted: pass.accepted };
+}
+
+// The Relay line: the row that holds Check again, its status word and its detail.
+const relayLine = (id: number) => inView<{ word: string; cls: string; detail: string; disabled: boolean; group: string }>(id, `(() => {
+  const button = document.querySelector('[data-key="check-relay"]');
+  const row = button.closest(".x-set");
+  return {
+    word: row.querySelector(".grow > .l").textContent.trim(),
+    cls: row.querySelector(".grow > .l > .s-status").className,
+    detail: row.querySelector(".grow > .d")?.textContent ?? "",
+    disabled: button.disabled,
+    group: row.closest(".s-group").querySelector(".c-sh").textContent,
+  };
+})()`);
+
+test("opening settings contacts no relay, and the line reads Not checked", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(60_000);
+  const { id, accepted } = await sharedWithRelay();
+  await new Promise((r) => setTimeout(r, 2_000));
+  expect(accepted()).toBe(0);
+  expect(await relayLine(id)).toEqual({ word: "Not checked", cls: "s-status", detail: "", disabled: false, group: "Relay" });
+  // The line and its button as the mockup has them: a status in the label, then the ghost button in the row's actions.
+  expect(await inView(id, `(() => {
+    const row = document.querySelector('[data-key="check-relay"]').closest(".x-set");
+    return [row.querySelector(".grow > .l > .s-status > .c-dot") !== null, row.querySelector(".acts > button.c-btn.ghost") !== null];
+  })()`)).toEqual([true, true]);
+  // Still the same document, and the sidebar still has no Shared sessions.
+  expect(await inView(id, "location.href")).toBe(`${SETTINGS_URL}#shared`);
+  expect(await inView(id, "document.querySelector('.s-side').innerText")).toMatch(/^General\s+Agents\s+Microapps\s+Privacy\s+Updates$/);
+  expect(accepted()).toBe(0);
+});
+
+test("Check again shows Reachable with the time", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(60_000);
+  const { id, accepted } = await sharedWithRelay();
+  await inView(id, `document.querySelector('[data-key="check-relay"]').click(); true`);
+  await expect.poll(async () => (await relayLine(id)).word, FIRST_FEED).toBe("Reachable");
+  const line = await relayLine(id);
+  expect(line.cls).toBe("s-status on");
+  expect(line.detail).toMatch(/^Checked just now · \d+ ms\.$/);
+  expect(line.disabled).toBe(false);
+  expect(accepted()).toBe(1);
 });

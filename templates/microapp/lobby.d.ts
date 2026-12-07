@@ -54,6 +54,7 @@ interface SharedSession {
 }
 interface SharedSessionEntry extends SharedSession {
     microapp: string;
+    path: "direct" | "relay";
 }
 
 type JsonValue = null | boolean | number | string | JsonValue[] | {

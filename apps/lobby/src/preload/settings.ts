@@ -60,6 +60,8 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     copyInvitation: (microapp: unknown) => ipcRenderer.invoke("settings:sessions-copy-invitation", microapp),
     remove: (microapp: unknown, participant: unknown) => ipcRenderer.invoke("settings:sessions-remove", microapp, participant),
     leave: (microapp: unknown) => ipcRenderer.invoke("settings:sessions-leave", microapp),
+    // One ping to the relay in settings, only when the person clicks Check again (Task 115).
+    checkRelay: () => ipcRenderer.invoke("settings:sessions-check-relay"),
   },
   onMicroappsChange(cb: () => void): () => void {
     const listener = () => cb();

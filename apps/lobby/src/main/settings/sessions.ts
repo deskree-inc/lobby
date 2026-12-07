@@ -5,14 +5,16 @@
 // service is asked, every invitation is read before it reaches join, and a service that throws reaches the page as
 // Lobby's words. The names in an answer are other people's words, passed on as plain strings.
 import {
-  BOARD_SESSION, BOARD_SESSION_COPY_INVITATION, BOARD_SESSION_LEAVE, BOARD_SESSION_REMOVE, SETTINGS_SESSIONS_COPY_INVITATION,
-  SETTINGS_SESSIONS_JOIN, SETTINGS_SESSIONS_LEAVE, SETTINGS_SESSIONS_LIST, SETTINGS_SESSIONS_PENDING_INVITATION,
+  BOARD_SESSION, BOARD_SESSION_COPY_INVITATION, BOARD_SESSION_LEAVE, BOARD_SESSION_REMOVE, SETTINGS_SESSIONS_CHECK_RELAY,
+  SETTINGS_SESSIONS_COPY_INVITATION, SETTINGS_SESSIONS_JOIN, SETTINGS_SESSIONS_LEAVE, SETTINGS_SESSIONS_LIST, SETTINGS_SESSIONS_PENDING_INVITATION,
   SETTINGS_SESSIONS_READ_INVITATION, SETTINGS_SESSIONS_REMOVE, SETTINGS_SESSIONS_SET_SETTINGS, SETTINGS_SESSIONS_SETTINGS,
 } from "../../shared/ipc";
 import type { InvitationRead, SharedSession, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { handleFor, type Caller, type CallerCheck } from "../host/callers";
 import type { Importer, Staged } from "../microapps/importer";
 import { readInvitation, type Invitation } from "../sessions/invitation";
+import { checkRelay, RELAY_CHECK_TIMEOUT_MS, type RelayCheck } from "../sessions/relay-check";
+import type { Socket } from "../sessions/relay-client";
 import type { Person, Sessions } from "../sessions/service";
 import type { SessionSettings } from "../sessions/settings";
 import type { JoinStep } from "../sessions/transfer";
@@ -26,6 +28,7 @@ export interface SessionChannelDeps {
   clipboard: { writeText(text: string): void };
   allowLoopback: boolean;
   pending(): string | undefined;                  // the invitation a lobby: link brought (Task 108), if any
+  connect(url: string): Socket;                   // the bounded socket a session uses, for the relay's check (Task 115)
 }
 
 // Fixed words: none names an argument, an invitation or an error.
@@ -33,6 +36,7 @@ const NOT_VALID = "That call was not given what it needs.";
 const FAILED = "Lobby could not do that. Try again.";
 const NOT_IN_SESSION = "That microapp is not in a session.";
 const NOT_HOST = "Only the session's host can copy its invitation.";
+const NO_RELAY = "Set a relay in settings first.";
 const PATCH_KEYS: readonly string[] = ["relay", "accessKey", "relayOnly", "discovery", "name"];
 
 const isString = (value: unknown): value is string => typeof value === "string";
@@ -101,7 +105,7 @@ function registerAll(kind: Caller["kind"], check: CallerCheck, calls: Record<str
 }
 
 export function registerSessionChannels(deps: SessionChannelDeps): string[] {
-  const { check, sessions, settings, prepare, digestOf, installed, allowLoopback, pending } = deps;
+  const { check, sessions, settings, prepare, digestOf, installed, allowLoopback, pending, connect } = deps;
   const shared = callsOf(deps);
   // The microapp's id and name, the relay's host and whether the person has it at that version: never the key, the
   // session's id, the relay's full address or the text.
@@ -152,11 +156,23 @@ export function registerSessionChannels(deps: SessionChannelDeps): string[] {
     },
     [SETTINGS_SESSIONS_LIST]: (): Promise<SharedSessionEntry[]> => ask(() => installed().flatMap((microapp) => {
       const now = sessions.of(microapp);
-      return now === undefined ? [] : [{ microapp, role: now.role, state: now.state, people: now.people.map(personOf) }];
+      return now === undefined ? [] : [{ microapp, role: now.role, state: now.state, people: now.people.map(personOf), path: now.path }];
     })),
     [SETTINGS_SESSIONS_COPY_INVITATION]: shared.copyInvitation,
     [SETTINGS_SESSIONS_REMOVE]: shared.remove,
     [SETTINGS_SESSIONS_LEAVE]: shared.leave,
+    // The relay's check, on the person's click only: with no relay set it connects nothing.
+    [SETTINGS_SESSIONS_CHECK_RELAY]: async (): Promise<RelayCheck> => {
+      const address = await ask(() => settings.relay());
+      if (address === undefined) return { reachable: false, reason: NO_RELAY, at: new Date(Date.now()).toISOString() };
+      return checkRelay({
+        address, connect, now: Date.now, timeoutMs: RELAY_CHECK_TIMEOUT_MS,
+        setTimer: (ms, cb) => {
+          const t = setTimeout(cb, ms);
+          return () => clearTimeout(t);
+        },
+      });
+    },
   });
 }
 

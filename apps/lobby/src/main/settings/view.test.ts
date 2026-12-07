@@ -107,6 +107,7 @@ function standIns() {
     installed: vi.fn(() => ["notes"]),
     clipboard: { writeText: vi.fn() },
     pending: vi.fn(() => undefined),
+    connect: vi.fn(),
   };
   return { sessions, microapps, unsubscribeMicroapps, drafts, launcher, chooseFolder, shared };
 }
@@ -160,7 +161,7 @@ describe("settings view", () => {
     const used = [sessions.state, sessions.onChange, sessions.harnessPlan, sessions.harnessConnect, sessions.harnessDisconnect,
       sessions.taskModel, sessions.setTaskModel, ...Object.values(microapps), ...Object.values(drafts), ...Object.values(launcher),
       chooseFolder, ...Object.values(shared.sessions), ...Object.values(shared.settings), shared.prepare, shared.digestOf, shared.installed,
-      shared.clipboard.writeText, shared.pending];
+      shared.clipboard.writeText, shared.pending, shared.connect];
     for (const fn of used) expect(fn).not.toHaveBeenCalled();
 
     // Every channel the preload invokes is among those registered here, and the new ones are all there.
@@ -174,7 +175,7 @@ describe("settings view", () => {
       "settings:start-draft", "settings:stage-draft", "settings:launcher-status", "settings:install-launcher",
       "settings:remove-launcher", "settings:sessions-settings", "settings:sessions-set-settings", "settings:sessions-read-invitation",
       "settings:sessions-pending-invitation", "settings:sessions-join", "settings:sessions-list", "settings:sessions-copy-invitation",
-      "settings:sessions-remove", "settings:sessions-leave"]) {
+      "settings:sessions-remove", "settings:sessions-leave", "settings:sessions-check-relay"]) {
       expect(invoked).toContain(channel);
       expect(channels).toContain(channel);
     }
