@@ -26,10 +26,10 @@ type Now = { role: string; you: number; state: string; people: { participant: nu
 type Opts = Parameters<typeof startTwoLobbys>[0];
 const NOT_RELAY_ONLY = { host: { relayOnly: false }, guest: { relayOnly: false } };
 
-const join = (view: number, invitation: string, opts: Opts = {}) => {
+const join = (view: number, invitation: string, opts: Opts = {}, name = "Guest") => {
   const notice = opts.guest?.relayOnly === false ? ", { sawAddressNotice: true }" : "";
   return inSettings<{ ok: boolean; reason?: string } | { review: Staged }>(two!.guest, view,
-    `window.lobbySettings.sessions.join(${JSON.stringify(invitation)}, "Guest"${notice})`);
+    `window.lobbySettings.sessions.join(${JSON.stringify(invitation)}, ${JSON.stringify(name)}${notice})`);
 };
 const gone = async (page: Page) => (await current(page)) === "undefined";
 const stateOf = async (page: Page) => {
@@ -49,14 +49,14 @@ async function hosting(opts?: Opts): Promise<{ hostPage: Page; invitation: strin
 }
 
 // The guest's way in: the review, its approval with shared-sessions on, then the join itself, and its page opened.
-async function joinedPair(opts?: Opts): Promise<{ hostPage: Page; guestPage: Page; guestView: number; you: number }> {
+async function joinedPair(opts?: Opts, name = "Guest"): Promise<{ hostPage: Page; guestPage: Page; guestView: number; you: number }> {
   const { hostPage, invitation } = await hosting(opts);
   const guestView = await settingsView(two!.guest);
-  const offered = await join(guestView, invitation, opts);
+  const offered = await join(guestView, invitation, opts, name);
   if (!("review" in offered)) throw new Error(`no review: ${JSON.stringify(offered)}`);
   expect(await inSettings(two!.guest, guestView, `window.lobbySettings.approveImport(${JSON.stringify(offered.review.token)}, ["shared-sessions"])`))
     .toEqual({ ok: true, id: PROBE });
-  expect(await join(guestView, invitation, opts)).toEqual({ ok: true });
+  expect(await join(guestView, invitation, opts, name)).toEqual({ ok: true });
   const guestPage = await openPage(two!.guest);
   await listenIn(guestPage);
   const now = await current(guestPage) as Now;
@@ -299,4 +299,90 @@ test("stopping the relay while direct leaves the session running", async () => {
   expect(deliveredAt).toBeLessThan(20_000);
   expect(await inHost(two!.host, "window.applied.map((a) => a.id)")).toEqual([1, 2, 3]);
   for (const page of pages) expect((await heard(page)).messages).toEqual(counts(3));
+});
+
+// ---- the settings view's Open now list (Task 115), on each app's Shared sessions section, reached by its hash
+
+type Row = { label: string; detail: string; people: { text: string; title: string }[]; keys: string[] };
+// Each app's settings view switched to Shared sessions with its hash: the same document, never reloaded.
+async function sharedView(lobby: Lobby): Promise<number> {
+  const view = await settingsView(lobby);
+  await inSettings(lobby, view, `location.hash = "#shared"; true`);
+  await expect.poll(() => inSettings<string>(lobby, view, "document.querySelector('.s-content h1')?.textContent ?? ''"), LOADED)
+    .toBe("Shared sessions");
+  return view;
+}
+const OPEN_NOW = `[...document.querySelectorAll(".s-group")].find((g) => g.querySelector(".c-sh")?.textContent === "Open now")`;
+const openNow = (lobby: Lobby, view: number) => inSettings<Row[]>(lobby, view, `[...${OPEN_NOW}.querySelectorAll(".x-set")].map((r) => ({
+  label: r.querySelector(".grow > .l").textContent,
+  detail: r.querySelector(".grow > .d")?.textContent ?? "",
+  people: [...r.querySelectorAll(".s-people > span")].map((s) => ({ text: s.textContent, title: s.title })),
+  keys: [...r.querySelectorAll("[data-key]")].map((b) => b.dataset.key),
+}))`);
+const click = (lobby: Lobby, view: number, key: string) =>
+  inSettings(lobby, view, `document.querySelector('[data-key=${JSON.stringify(key)}]').click(); true`);
+const list = (lobby: Lobby, view: number) => inSettings<unknown[]>(lobby, view, "window.lobbySettings.sessions.list()");
+const NONE: Row[] = [{ label: "No sessions open.", detail: "", people: [], keys: [] }];
+const MARKUP_NAME = "<b>G</b>uest";
+
+test("Open now lists a hosted and a joined session, each name as plain text", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(120_000);
+  await joinedPair(undefined, MARKUP_NAME);
+  const hostView = await sharedView(two!.host);
+  const guestView = await sharedView(two!.guest);
+
+  await expect.poll(() => openNow(two!.host, hostView), LOADED).toEqual([{
+    label: "Session probe Hosting", detail: "Relay",
+    people: [{ text: "H", title: "Host" }, { text: "<", title: MARKUP_NAME }], keys: [`end:${PROBE}`],
+  }]);
+  await expect.poll(() => openNow(two!.guest, guestView), LOADED).toEqual([{
+    label: "Session probe Joined", detail: "Relay · hosted by Host",
+    people: [{ text: "H", title: "Host" }, { text: "<", title: MARKUP_NAME }], keys: [`leave:${PROBE}`],
+  }]);
+  // The guest's name is text on both pages: no element was made from it.
+  for (const [lobby, view] of [[two!.host, hostView], [two!.guest, guestView]] as const) {
+    expect(await inSettings(lobby, view, `${OPEN_NOW}.querySelectorAll("b").length`)).toBe(0);
+  }
+});
+
+test("End asks once, then ends the session on both sides", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(120_000);
+  await joinedPair();
+  const hostView = await sharedView(two!.host);
+  const guestView = await sharedView(two!.guest);
+  await expect.poll(async () => (await openNow(two!.host, hostView)).map((r) => r.keys), LOADED).toEqual([[`end:${PROBE}`]]);
+
+  // One click asks, and ends nothing.
+  await click(two!.host, hostView, `end:${PROBE}`);
+  expect(await openNow(two!.host, hostView)).toEqual([{
+    label: "End Session probe?", detail: "Everyone in it is taken out.", people: [], keys: [`cancel-end:${PROBE}`, `confirm-end:${PROBE}`],
+  }]);
+  expect(await list(two!.host, hostView)).toHaveLength(1);
+  expect(await list(two!.guest, guestView)).toHaveLength(1);
+
+  await click(two!.host, hostView, `confirm-end:${PROBE}`);
+  for (const [lobby, view] of [[two!.host, hostView], [two!.guest, guestView]] as const) {
+    await expect.poll(() => openNow(lobby, view), LOADED).toEqual(NONE);
+    expect(await list(lobby, view)).toEqual([]);
+  }
+});
+
+test("Leave takes the guest out and the host's list updates", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(120_000);
+  await joinedPair();
+  const hostView = await sharedView(two!.host);
+  const guestView = await sharedView(two!.guest);
+  await expect.poll(async () => (await openNow(two!.guest, guestView)).map((r) => r.keys), LOADED).toEqual([[`leave:${PROBE}`]]);
+  await expect.poll(async () => (await openNow(two!.host, hostView))[0]?.people.length, LOADED).toBe(2);
+
+  await click(two!.guest, guestView, `leave:${PROBE}`);
+  await expect.poll(() => openNow(two!.guest, guestView), LOADED).toEqual(NONE);
+  expect(await list(two!.guest, guestView)).toEqual([]);
+  // The host's page reads its list again each second while the section shows: the guest is gone from it without a click.
+  await expect.poll(() => openNow(two!.host, hostView), { timeout: 5_000 }).toEqual([{
+    label: "Session probe Hosting", detail: "Relay", people: [{ text: "H", title: "Host" }], keys: [`end:${PROBE}`],
+  }]);
 });

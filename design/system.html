@@ -1063,6 +1063,12 @@ ${themed('dark')}
 ${themed('light')}
 }
 
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+${themed('light').replace(/^/gm, '  ')}
+  }
+}
+
 /* Component values point at the values above. Declared on themed roots so they follow the theme. */
 :root, [data-theme] {
 ${comp.join('\n')}

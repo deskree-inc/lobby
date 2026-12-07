@@ -8,7 +8,7 @@ import type { Microapp } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
 import { directWords } from "../microapps/words";
 import { readInvitation, writeInvitation, type Invitation } from "../sessions/invitation";
-import type { openOnRelay, RelayLink } from "../sessions/relay-client";
+import type { openOnRelay, RelayLink, Socket } from "../sessions/relay-client";
 import { newSessionKey } from "../sessions/seal";
 import { createSessions, type Sessions } from "../sessions/service";
 import type { SessionSettings } from "../sessions/settings";
@@ -49,6 +49,7 @@ const SETTINGS_CALLS: Record<string, unknown[]> = {
   "settings:sessions-copy-invitation": ["notes"],
   "settings:sessions-remove": ["notes", 1],
   "settings:sessions-leave": ["notes"],
+  "settings:sessions-check-relay": [],
 };
 const BOARD_CALLS: Record<string, unknown[]> = {
   "board:session": ["notes"],
@@ -81,7 +82,7 @@ function standIns() {
     leave: vi.fn(async () => {}),
   };
   const settings = {
-    relay: vi.fn(() => RELAY), accessKey: vi.fn((): string | undefined => undefined), relayOnly: vi.fn(() => false),
+    relay: vi.fn((): string | undefined => RELAY), accessKey: vi.fn((): string | undefined => undefined), relayOnly: vi.fn(() => false),
     discovery: vi.fn(() => "stun:stun.example.com:3478"), name: vi.fn(() => "Ada"), set: vi.fn(async () => ({ ok: true }) as const),
   };
   const prepare = vi.fn(async (_invitation: Invitation): Promise<JoinStep> => ({ step: "ready" }));
@@ -89,7 +90,8 @@ function standIns() {
   const installed = vi.fn(() => ["notes"]);
   const clipboard = { writeText: vi.fn() };
   const pending = vi.fn((): string | undefined => undefined);
-  return { sessions, settings, prepare, digestOf, installed, clipboard, pending };
+  const connect = vi.fn((_url: string): Socket => ({ send: vi.fn(), close: vi.fn(), on: vi.fn() }));
+  return { sessions, settings, prepare, digestOf, installed, clipboard, pending, connect };
 }
 
 function make() {
@@ -103,11 +105,12 @@ function make() {
   });
   const deps = {
     check, sessions: s.sessions as unknown as Sessions, settings: s.settings as unknown as SessionSettings, prepare: s.prepare,
-    digestOf: s.digestOf, installed: s.installed, clipboard: s.clipboard, allowLoopback: false, pending: s.pending,
+    digestOf: s.digestOf, installed: s.installed, clipboard: s.clipboard, allowLoopback: false, pending: s.pending, connect: s.connect,
   };
   const settingsNames = registerSessionChannels(deps);
   const boardNames = registerBoardSessionChannels(deps);
-  const asked = () => [...Object.values(s.sessions), ...Object.values(s.settings), s.prepare, s.digestOf, s.installed, s.clipboard.writeText, s.pending]
+  const asked = () => [...Object.values(s.sessions), ...Object.values(s.settings), s.prepare, s.digestOf, s.installed, s.clipboard.writeText, s.pending,
+    s.connect]
     .filter((fn) => fn.mock.calls.length > 0);
   return { settingsNames, boardNames, asked, ...s };
 }
@@ -234,6 +237,15 @@ describe("session channels", () => {
       expect((error as Error).message).not.toContain(text);
     }
     expect(clipboard.writeText).not.toHaveBeenCalled();
+  });
+
+  it("checkRelay with no relay set says so and connects nothing", async () => {
+    const { settings, connect } = make();
+    settings.relay.mockReturnValue(undefined);
+    const answer = await call("settings:sessions-check-relay", settingsFrame) as { reachable: boolean; reason: string; at: string };
+    expect(answer).toEqual({ reachable: false, reason: "Set a relay in settings first.", at: expect.any(String) });
+    expect(Number.isNaN(Date.parse(answer.at))).toBe(false);
+    expect(connect).not.toHaveBeenCalled();
   });
 
   it("join with text that is not an invitation gives Lobby's own words", async () => {

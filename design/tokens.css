@@ -136,7 +136,7 @@
   --lobby-color-border-hover: rgba(0,0,0,0.25);
   --lobby-color-text: #0c0c0c;
   --lobby-color-text-muted: #5f5f63;
-  --lobby-color-text-faint: #8e8e93;
+  --lobby-color-text-faint: #6e6e74;
   --lobby-color-primary: #1a1a1a;
   --lobby-color-on-primary: #f0f0f0;
   --lobby-color-focus: rgba(0,0,0,0.60);
@@ -156,6 +156,46 @@
   --lobby-shadow-sm: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
   --lobby-shadow-popover: 0 4px 6px rgba(0,0,0,0.06), 0 2px 4px rgba(0,0,0,0.04);
   --lobby-shadow-modal: 0 10px 15px rgba(0,0,0,0.08), 0 4px 6px rgba(0,0,0,0.04);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --lobby-color-bg: #ffffff;
+    --lobby-color-surface: #ffffff;
+    --lobby-color-surface-raised: #ffffff;
+    --lobby-color-popover: #ffffff;
+    --lobby-color-hover: rgba(0,0,0,0.05);
+    --lobby-color-selected: rgba(0,0,0,0.08);
+    --lobby-color-input: rgba(0,0,0,0.02);
+    --lobby-color-code: #fafafa;
+    --lobby-color-scrim: rgba(18,18,18,0.5);
+    --lobby-color-border: rgba(0,0,0,0.08);
+    --lobby-color-border-strong: rgba(0,0,0,0.15);
+    --lobby-color-border-hover: rgba(0,0,0,0.25);
+    --lobby-color-text: #0c0c0c;
+    --lobby-color-text-muted: #5f5f63;
+    --lobby-color-text-faint: #6e6e74;
+    --lobby-color-primary: #1a1a1a;
+    --lobby-color-on-primary: #f0f0f0;
+    --lobby-color-focus: rgba(0,0,0,0.60);
+    --lobby-color-link: #4160cc;
+    --lobby-color-running: #059669;
+    --lobby-color-waiting: #ea580b;
+    --lobby-color-idle: #5f5f63;
+    --lobby-color-finished: #4160cc;
+    --lobby-color-stale: #8e8e93;
+    --lobby-color-info: #4160cc;
+    --lobby-color-success: #059669;
+    --lobby-color-warning: #ca8a03;
+    --lobby-color-danger: #ef4444;
+    --lobby-color-tab: #ffffff;
+    --lobby-color-bubble: rgba(0,0,0,0.05);
+    --lobby-color-field: #ffffff;
+    --lobby-shadow-sm: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
+    --lobby-shadow-popover: 0 4px 6px rgba(0,0,0,0.06), 0 2px 4px rgba(0,0,0,0.04);
+    --lobby-shadow-modal: 0 10px 15px rgba(0,0,0,0.08), 0 4px 6px rgba(0,0,0,0.04);
+  }
 }
 
 /* Component values point at the values above. Declared on themed roots so they follow the theme. */

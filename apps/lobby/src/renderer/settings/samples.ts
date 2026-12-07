@@ -3,7 +3,6 @@
 // and the next time settings opens they are back as written here. Replace each part with real calls when its task is
 // built, and delete it from this file then.
 
-export type Theme = "System" | "Light" | "Dark";
 export type Effort = "Low" | "Medium" | "High";
 export type StartAs = "Read-only" | "Can change files";
 
@@ -12,17 +11,12 @@ export interface SampleHarness {
   action: "Connect…" | "Disconnect"; disabled?: boolean;
 }
 export interface SampleOperator { key: string; name: string; detail?: string; on: boolean }
-export interface SampleShared { name: string; role: "Hosting" | "Joined"; detail: string; people: string[]; action: "End" | "Leave" }
 export interface SampleRelease { version: string; onThisMac: boolean; detail: string }
 
 export const SAMPLES = {
-  // General: no setting here is stored yet.
+  // General: only Keep in the menu bar is a sample still; Task 112 makes it real. The rest are saved (Task 111).
   general: {
-    openAtLogin: true,
     menuBar: true,
-    sound: true,
-    dockBadge: true,
-    theme: "Dark" as Theme,
   },
   // Agents: the harnesses Lobby can't connect yet (each shows only while the real list lacks it), who can operate
   // Lobby, and the parts of a task's settings beyond its model.
@@ -44,19 +38,15 @@ export const SAMPLES = {
     effort: "Medium" as Effort,
     startAs: "Read-only" as StartAs,
   },
-  // Shared sessions: Lobby's own relay settings (sessions.json in the stage 4 plan), and two sessions open now.
+  // Shared sessions: Lobby's own relay settings (sessions.json in the stage 4 plan). The relay's check and the sessions
+  // open now are real (Task 115).
   shared: {
     name: "Alex",
     relay: "main" as "main" | "own",
     ownAddress: "wss://relay.example.com",
-    reachable: { checked: "Checked just now · 42 ms." },
     stayOnRelay: false,
     discovery: "stun:stun.l.google.com:19302",
     openLinks: true,
-    open: [
-      { name: "Proof game", role: "Hosting", detail: "Direct · 38 ms", people: ["A", "B", "C"], action: "End" },
-      { name: "Sketch", role: "Joined", detail: "Relay · 96 ms · hosted by Dana", people: ["D", "A"], action: "Leave" },
-    ] as SampleShared[],
   },
   // Privacy: where Lobby keeps its files. The opened-days count on this section is real.
   privacy: {

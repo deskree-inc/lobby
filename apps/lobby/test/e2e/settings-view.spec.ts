@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { launchLobby } from "./launch-lobby";
+import { BIN, passThrough, startRelay } from "./two-lobbys";
 
 // Every test gets temp folders of its own: the profile, a copy of the fixture microapps, and a Claude Code
 // settings path. A restart launches again on the same folders. Nothing here reads or writes a real one. The
@@ -11,14 +12,14 @@ const fixtures = path.join(__dirname, "../fixtures/microapps");
 const SETTINGS_URL = "lobby-app://settings/";
 const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s looking up the claude program
 const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeTab",
-  "discardImport", "forgetAlwaysRun", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus",
+  "discardImport", "forgetAlwaysRun", "general", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus",
   "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "microapps", "onFullScreen",
   "onHarnessStatus", "onMicroappsChange", "onShown", "onTabs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
-  "removeMicroapp", "separate", "sessions", "setCap", "setPermission", "setTaskModel", "stageDraft", "startDraft",
+  "removeMicroapp", "separate", "sessions", "setCap", "setGeneral", "setPermission", "setTaskModel", "stageDraft", "startDraft",
   "tabs", "taskModel"];
 // window.lobbySettings.sessions's keys (stage 4 Task 93).
-const SESSION_NAMES = ["copyInvitation", "join", "leave", "list", "pendingInvitation", "readInvitation", "remove", "setSettings",
-  "settings"];
+const SESSION_NAMES = ["checkRelay", "copyInvitation", "join", "leave", "list", "pendingInvitation", "readInvitation", "remove",
+  "setSettings", "settings"];
 // window.lobbySettings.privacy's keys (Task 113).
 const PRIVACY_NAMES = ["backups", "clearOpens", "clearSessions", "showBackups", "showFolder"];
 const POLICY = "default-src 'none'; script-src lobby-app://settings; style-src lobby-app://settings; img-src lobby-app://settings; font-src lobby-app://settings; connect-src lobby-app://settings; frame-src 'none'; form-action 'none'; base-uri 'none'";
@@ -28,6 +29,8 @@ let userData: string;
 let microapps: string;
 let claudeSettings: string;
 let app: ElectronApplication | undefined;
+// What a test with a relay started, stopped after the app (stage 4 Task 115).
+let stops: (() => Promise<void> | void)[] = [];
 
 const temp = (prefix: string) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -46,15 +49,20 @@ test.beforeEach(() => {
 test.afterEach(async () => {
   await app?.close();
   app = undefined;
+  for (const stop of stops) await stop();
+  stops = [];
   // Removed only after the app has exited: Chromium writes the profile during its own shutdown.
   for (const dir of temps) fs.rmSync(dir, { recursive: true, force: true });
   temps = [];
 });
 
-async function launch(): Promise<Page> {
+// extra adds environment values; colorScheme null lets the pages follow Lobby's own theme, which Playwright otherwise
+// holds at light.
+async function launch(extra: Record<string, string> = {}, options: { colorScheme?: null } = {}): Promise<Page> {
   app = await launchLobby({
     args: ["."],
-    env: { ...process.env, LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings },
+    env: { ...process.env, LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings, ...extra },
+    ...options,
   });
   return app.firstWindow();
 }
@@ -246,10 +254,10 @@ test("window.lobbySettings is undefined in the board's frame and in a widget's f
 });
 
 test("the board's globals and window.lobby hold none of the new calls", async () => {
-  // The calls Task 63 added to window.lobbySettings, which no other page may hold.
+  // The calls Task 63 and Task 111 added to window.lobbySettings, which no other page may hold.
   const newCalls = ["setCap", "chooseFolderFor", "forgetAlwaysRun", "chooseFolderToImport", "importDroppedFolder", "importGit",
     "approveImport", "discardImport", "checkForUpdate", "removeMicroapp", "startDraft", "stageDraft", "launcherStatus",
-    "installLauncher", "removeLauncher", "onMicroappsChange"];
+    "installLauncher", "removeLauncher", "onMicroappsChange", "general", "setGeneral"];
   // window.lobbyBoard's keys, as host.spec.ts pins them.
   const boardKeys = ["chrome", "copyInvitation", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
     "onEditLayout", "onFullScreen", "onSurface", "openBehind", "openSettings", "prepareSettings", "removeFromSession",
@@ -338,6 +346,78 @@ test("setTaskModel is in config.json after a restart", async () => {
   id = await openFromBoard(await restart());
   expect(await value(id, "taskModel()")).toBe("some-model");
   expect(JSON.parse(fs.readFileSync(path.join(userData, "config.json"), "utf8")).taskModel).toBe("some-model");
+});
+
+test("each General switch and the theme survive a restart", async () => {
+  test.setTimeout(60_000);
+  let id = await openFromBoard(await launch());
+  // The opposite of every default. Open at login on registers nothing here: only a packaged app does.
+  const chosen = { openAtLogin: true, menuBar: true, sound: false, dockBadge: false, theme: "dark" };
+  expect(await value(id, `setGeneral(${JSON.stringify(chosen)})`)).toEqual({ ok: true, settings: chosen });
+
+  id = await openFromBoard(await restart());
+  expect(await value(id, "general()")).toEqual(chosen);
+  const file = path.join(userData, "general.json");
+  expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual(chosen);
+  expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+  // The page draws them as saved once it has its first data.
+  const checked = (key: string) => inView<string | null>(id, `document.querySelector('[data-key="${key}"]')?.getAttribute("aria-checked") ?? null`);
+  await expect.poll(() => checked("open-at-login")).toBe("true");
+  expect(await checked("sound")).toBe("false");
+  expect(await checked("dock-badge")).toBe("false");
+  expect(await checked("theme:Dark")).toBe("true");
+  expect(await checked("theme:System")).toBe("false");
+});
+
+test("Theme Light shows the board, settings and a widget in the light tokens", async () => {
+  test.setTimeout(60_000);
+  // The probe's widget takes the design tokens from its own site, in the temp copy only.
+  const html = path.join(microapps, "sessions-probe", "widget.html");
+  const own = '<link rel="stylesheet" href="style.css">';
+  expect(fs.readFileSync(html, "utf8")).toContain(own);
+  fs.writeFileSync(html, fs.readFileSync(html, "utf8").replace(own, `<link rel="stylesheet" href="/_lobby/tokens.css">\n${own}`));
+  const page = await launch({}, { colorScheme: null });
+  await firstFeed(page);
+  const id = await openFromBoard(page);
+
+  const bg = () => getComputedStyle(document.documentElement).getPropertyValue("--lobby-color-bg").trim();
+  const colours = async () => [
+    await page.evaluate(bg),
+    await inView<string>(id, `(${bg.toString()})()`),
+    await (await probeFrame(page)).evaluate(bg),
+  ];
+  // The theme reaches each page on its own time.
+  expect(await value(id, `setGeneral({ theme: "light" })`)).toMatchObject({ ok: true });
+  await expect.poll(colours).toEqual(["#ffffff", "#ffffff", "#ffffff"]);
+  expect(await value(id, `setGeneral({ theme: "dark" })`)).toMatchObject({ ok: true });
+  await expect.poll(colours).toEqual(["#0b0b0b", "#0b0b0b", "#0b0b0b"]);
+});
+
+test("general and setGeneral are undefined in the board's frame and in a widget's frame", async () => {
+  const page = await launch();
+  await firstFeed(page);
+  // On window, on window.lobbyBoard where there is one, and anywhere under window.lobby where there is one.
+  const held = (names: string[]) => {
+    const w = window as unknown as Record<string, unknown>;
+    const found: string[] = [];
+    for (const name of names) if (name in w) found.push(`window.${name}`);
+    const board = w.lobbyBoard;
+    if (typeof board === "object" && board !== null) for (const name of names) if (name in board) found.push(`lobbyBoard.${name}`);
+    const seen = new Set<unknown>();
+    const walk = (value: unknown, at: string) => {
+      if ((typeof value !== "object" && typeof value !== "function") || value === null || seen.has(value)) return;
+      seen.add(value);
+      for (const key of Object.keys(value)) {
+        if (names.includes(key)) found.push(`${at}.${key}`);
+        walk((value as Record<string, unknown>)[key], `${at}.${key}`);
+      }
+    };
+    walk(w.lobby, "lobby");
+    return { found, settings: typeof w.lobbySettings };
+  };
+  const names = ["general", "setGeneral"];
+  expect(await page.evaluate(held, names)).toEqual({ found: [], settings: "undefined" });
+  expect(await (await probeFrame(page)).evaluate(held, names)).toEqual({ found: [], settings: "undefined" });
 });
 
 test("openedDays gives the count from opens.log", async () => {
@@ -461,6 +541,71 @@ test("the settings page cannot leave lobby-app://settings/", async () => {
   }
 });
 
+// ---- the relay's check (stage 4 Task 115): the real relay on loopback, behind a pass-through that counts what it accepts
+
+// The app with sessions.json naming the pass-through's ws://127.0.0.1 address and the loopback flag a test relay needs,
+// the settings view open from the board, and its page switched to Shared sessions by its hash: never reloaded, which
+// would give it a new document.
+async function sharedWithRelay(): Promise<{ id: number; accepted(): number }> {
+  const relay = await startRelay();
+  stops.push(() => {
+    relay.child.kill();
+  });
+  const pass = await passThrough();
+  stops.push(() => pass.close());
+  pass.target(relay.port);
+  fs.writeFileSync(path.join(userData, "sessions.json"),
+    JSON.stringify({ relay: `ws://127.0.0.1:${pass.port}`, discovery: "", name: "Ada", relayOnly: true }), { mode: 0o600 });
+  const id = await openFromBoard(await launch({ LOBBY_TEST_RELAY_LOOPBACK: "1" }));
+  await inView(id, `location.hash = "#shared"; true`);
+  await expect.poll(() => inView<string>(id, "document.querySelector('.s-content h1')?.textContent ?? ''")).toBe("Shared sessions");
+  return { id, accepted: pass.accepted };
+}
+
+// The Relay line: the row that holds Check again, its status word and its detail.
+const relayLine = (id: number) => inView<{ word: string; cls: string; detail: string; disabled: boolean; group: string }>(id, `(() => {
+  const button = document.querySelector('[data-key="check-relay"]');
+  const row = button.closest(".x-set");
+  return {
+    word: row.querySelector(".grow > .l").textContent.trim(),
+    cls: row.querySelector(".grow > .l > .s-status").className,
+    detail: row.querySelector(".grow > .d")?.textContent ?? "",
+    disabled: button.disabled,
+    group: row.closest(".s-group").querySelector(".c-sh").textContent,
+  };
+})()`);
+
+test("opening settings contacts no relay, and the line reads Not checked", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(60_000);
+  const { id, accepted } = await sharedWithRelay();
+  await new Promise((r) => setTimeout(r, 2_000));
+  expect(accepted()).toBe(0);
+  expect(await relayLine(id)).toEqual({ word: "Not checked", cls: "s-status", detail: "", disabled: false, group: "Relay" });
+  // The line and its button as the mockup has them: a status in the label, then the ghost button in the row's actions.
+  expect(await inView(id, `(() => {
+    const row = document.querySelector('[data-key="check-relay"]').closest(".x-set");
+    return [row.querySelector(".grow > .l > .s-status > .c-dot") !== null, row.querySelector(".acts > button.c-btn.ghost") !== null];
+  })()`)).toEqual([true, true]);
+  // Still the same document, and the sidebar still has no Shared sessions.
+  expect(await inView(id, "location.href")).toBe(`${SETTINGS_URL}#shared`);
+  expect(await inView(id, "document.querySelector('.s-side').innerText")).toMatch(/^General\s+Agents\s+Microapps\s+Privacy\s+Updates$/);
+  expect(accepted()).toBe(0);
+});
+
+test("Check again shows Reachable with the time", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(60_000);
+  const { id, accepted } = await sharedWithRelay();
+  await inView(id, `document.querySelector('[data-key="check-relay"]').click(); true`);
+  await expect.poll(async () => (await relayLine(id)).word, FIRST_FEED).toBe("Reachable");
+  const line = await relayLine(id);
+  expect(line.cls).toBe("s-status on");
+  expect(line.detail).toMatch(/^Checked just now · \d+ ms\.$/);
+  expect(line.disabled).toBe(false);
+  expect(accepted()).toBe(1);
+});
+
 // ---- the Privacy page (Task 113). No test here clicks an enabled Show in Finder button, so the real Finder is never reached.
 
 const NO_BACKUP = "None yet. Lobby saves one the first time it changes an agent's settings file.";
@@ -468,7 +613,9 @@ const at = (key: string) => `document.querySelector('[data-key="${key}"]')`;
 const has = (id: number, key: string) => inView<boolean>(id, `!!${at(key)}`);
 const clickKey = (id: number, key: string) => inView(id, `${at(key)}.click(); true`);
 
+// The sidebar is drawn once the page has its first data, which after a restart can come after the view is ready.
 async function toPrivacy(id: number): Promise<void> {
+  await expect.poll(() => has(id, "side:privacy")).toBe(true);
   await clickKey(id, "side:privacy");
   await expect.poll(() => inView(id, "document.querySelector('.s-content h1')?.innerText")).toBe("Privacy");
 }

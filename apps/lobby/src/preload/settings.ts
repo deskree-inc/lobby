@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld("lobbySettings", {
   taskModel: () => ipcRenderer.invoke("config:task-model"),
   setTaskModel: (model: unknown) => ipcRenderer.invoke("config:set-task-model", model),
   openedDays: () => ipcRenderer.invoke("config:opened-days"),
+  general: () => ipcRenderer.invoke("settings:general"),
+  setGeneral: (patch: unknown) => ipcRenderer.invoke("settings:set-general", patch),
   microapps: () => ipcRenderer.invoke("settings:microapps"),
   setPermission: (id: unknown, key: unknown, on: unknown) => ipcRenderer.invoke("settings:set-permission", id, key, on),
   setCap: (id: unknown, cap: unknown) => ipcRenderer.invoke("settings:set-cap", id, cap),
@@ -60,6 +62,8 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     copyInvitation: (microapp: unknown) => ipcRenderer.invoke("settings:sessions-copy-invitation", microapp),
     remove: (microapp: unknown, participant: unknown) => ipcRenderer.invoke("settings:sessions-remove", microapp, participant),
     leave: (microapp: unknown) => ipcRenderer.invoke("settings:sessions-leave", microapp),
+    // One ping to the relay in settings, only when the person clicks Check again (Task 115).
+    checkRelay: () => ipcRenderer.invoke("settings:sessions-check-relay"),
   },
   // The Privacy page (widget board plan Task 113). No call passes anything: what is cleared or shown is the main process's.
   privacy: {

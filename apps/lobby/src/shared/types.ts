@@ -40,4 +40,4 @@ export interface SharedPerson {
   name: string;
 }
 export interface SharedSession { role: "host" | "guest"; state: "live" | "reconnecting"; people: SharedPerson[] }
-export interface SharedSessionEntry extends SharedSession { microapp: string }
+export interface SharedSessionEntry extends SharedSession { microapp: string; path: "direct" | "relay" }

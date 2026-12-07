@@ -59,6 +59,7 @@ The design left these to the planner or the builder, or the code showed somethin
 | 22 to 32 | Executor | No. The tests of Tasks 29 and 29b use a temp configuration folder and a stand-in program; Task 29b's one live test runs the real program against a temp folder and spends no model run. The real install is Task 16's |
 | 111 to 113 | Executor | No. Tests use fakes for the login item, the Dock, the sound, the menu bar icon and Finder; nothing is registered with the system |
 | 114 | The colleague who owns the settings page | No |
+| 116 | The colleague who owns the board page draws the row; the executor builds the main-process half | No |
 
 ## Tracking
 
@@ -1289,6 +1290,24 @@ The product owner dropped the Gemini CLI row in Agents and the "Open invitation 
 - [ ] **Step 1: Write the failing test:** `settings has no Gemini CLI row and no switch for invitation links`.
 - [ ] **Step 2:** Take both rows out of the page, the samples and the mockup. Run `e2e`. Expected: PASS.
 - [ ] **Step 3:** Commit with message `fix: settings drops the Gemini row and the links switch`.
+
+---
+
+### Task 116: "Bring back into Lobby" in the apps list
+
+Task 26's text puts "Bring back into Lobby" in the apps list for a microapp open in its own window. Task 26 left it out because it needs a look, and Lobby's application menu already has the command (`surfaces.test.ts`: `the application menu offers Bring back into Lobby only while a microapp is outside`). The product owner kept it on 2026-12-07. The apps list is on the board page, so the colleague who owns that page draws the row in the running app; the executor builds the half in the main process.
+
+**Files:**
+- Modify: `apps/lobby/src/main/host/surfaces.ts`, `apps/lobby/src/preload/lobby.ts`, `apps/lobby/src/renderer/board/board.ts`, `apps/lobby/test/e2e/surfaces.spec.ts`
+
+**Interfaces:**
+- Consumes: `onSurface` and `run("open_microapp", { id, where: "inside" })` from Tasks 26 and 26b.
+- Produces: `onSurface`'s value gains `outside: string[]`, the ids of the microapps open in their own window, in the order they moved out.
+
+- [ ] **Step 1: Write the failing tests** in `surfaces.spec.ts`: `onSurface lists a microapp open outside, and drops it when it comes back or closes`, and `Bring back into Lobby in the apps list moves an outside microapp inside with its state kept`.
+- [ ] **Step 2:** Add `outside` to what `onSurface` sends (main process, executor). Run `e2e surfaces.spec.ts`. Expected: the first test passes.
+- [ ] **Step 3:** The apps list shows "Bring back into Lobby" on the row of a microapp that is outside, and it runs `open_microapp` with `where: "inside"` (board page, the colleague who owns it). Run `e2e surfaces.spec.ts`. Expected: PASS.
+- [ ] **Step 4:** Commit with message `feat: bring a microapp back into Lobby from the apps list`.
 
 ---
 
