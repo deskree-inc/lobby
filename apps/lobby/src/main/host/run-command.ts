@@ -1,15 +1,17 @@
-// Direct commands (decisions 1, 24 and 27, ADR 0024). A command runs only while the microapp's `commands` switch
-// is on, and only after the person said Run once in the dialog: "Always" is off in this build (below). It is
-// started as a program with its arguments, never through a shell, in the microapp's own work folder, with only the
-// variables named in env, and its output and time are capped. Each command is the leader of a process group of its own, so ending it ends what it started in the background too. Nothing of its
-// output, and none of its arguments, is written anywhere but always-run.json's remembered argv. In this build
-// Always is off (OFFER_ALWAYS), so every run is asked about and nothing is remembered. The code behind the switch
-// keys a remembered command to one install of the microapp, and offers Always only for a command whose program
-// and arguments the checks below find the microapp cannot change; that falls short, since the command still runs
-// in a folder the microapp can write.
+// Direct commands (decisions 1, 24 and 27, ADRs 0024 and 0034). A command runs only while the microapp's `commands`
+// switch is on, and only after the person said Run once or Always in Lobby's dialog (ask-window.ts): one sentence the
+// microapp's purpose finishes, then, folded away, the program, each argument and the folder. A command is
+// started as a program with its arguments, never through a shell, with only the variables named in env, and its
+// output and time are capped. Each command is the leader of a process group of its own, so ending it ends what it
+// started in the background too. Nothing of its output, and none of its arguments, is written anywhere but
+// always-run.json's remembered argv.
+// Run once runs in the microapp's own work folder. A command the person chose to always run runs, that first time and
+// every time after, in a new, empty folder Lobby makes for that run outside every folder the microapp can write, and
+// removes after: nothing the microapp left anywhere can change what the remembered command does (ADR 0034).
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { writePrivate } from "../private-file";
 import type { Grants } from "../microapps/grants";
@@ -19,8 +21,9 @@ import type { MicroappRegistry } from "../microapps/registry";
 export type CommandAnswer = "dont-run" | "run-once" | "always";
 export interface RememberedCommand { argv: string[]; cwd: string; since: number }
 export type CommandResult = { ok: true; code: number; stdout: string; stderr: string; truncated: boolean } | { ok: false; reason: string };
+export interface CommandOpts { timeoutMs?: number; purpose?: string }
 export interface DirectCommands {
-  run(id: string, argv: string[], opts?: { timeoutMs?: number }): Promise<CommandResult>;
+  run(id: string, argv: string[], opts?: CommandOpts): Promise<CommandResult>;
   remembered(id: string): RememberedCommand[];
   forget(id: string, argv: string[]): Promise<void>;
   forgetAll(id: string): Promise<void>;
@@ -40,13 +43,15 @@ const REMOVING = "This microapp is being removed.";
 // At most this many arguments after the program, and this many characters in the program and in each argument.
 const MAX_ARGS = 64;
 const MAX_ARG_LENGTH = 1000;
+// The microapp's words on what a command is for: one line of at most this many characters.
+const MAX_PURPOSE_LENGTH = 120;
 
-// The dialog's whole text, its message and its detail after escaping, is at most this many bytes and this many rows,
-// each line counted as the rows it takes wrapped at DIALOG_ROW_CHARS columns, a narrow guess at the alert's width.
-// A character below U+0080 is one column and any other two, as wide characters (CJK, fullwidth forms, emoji) are:
-// that over-counts accented Latin, which only refuses earlier.
-// A longer command is refused before it is asked about. That the alert shows this much whole is not yet checked on
-// a real screen.
+// A bound on how much a command may be, so the person can still read all of it in the dialog: its text (commandDialog,
+// after escaping) is at most this many bytes and this many rows, each line counted as the rows it takes wrapped at
+// DIALOG_ROW_CHARS columns. A character below U+0080 is one column and any other two, as wide characters (CJK,
+// fullwidth forms, emoji) are: that over-counts accented Latin, which only refuses earlier. A longer command is
+// refused before it is asked about. Lobby's dialog scrolls a long command, so this is a limit on length, not on
+// what fits on screen.
 export const DIALOG_MAX_BYTES = 4 * 1024;
 export const DIALOG_MAX_ROWS = 40;
 export const DIALOG_ROW_CHARS = 40;
@@ -68,11 +73,14 @@ function isArgv(argv: unknown): argv is string[] {
   return true;
 }
 
-function isOpts(opts: unknown): opts is { timeoutMs?: number } | undefined {
+function isOpts(opts: unknown): opts is CommandOpts | undefined {
   if (opts === undefined) return true;
   if (!isPlainObject(opts)) return false;
-  const { timeoutMs } = opts;
-  return timeoutMs === undefined || (typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0);
+  const { timeoutMs, purpose } = opts;
+  const timeOk = timeoutMs === undefined || (typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0);
+  const purposeOk = purpose === undefined
+    || (typeof purpose === "string" && purpose.trim() !== "" && purpose.length <= MAX_PURPOSE_LENGTH && !/[\r\n\u2028\u2029]/u.test(purpose));
+  return timeOk && purposeOk;
 }
 
 const sameArgv = (a: string[], b: string[]) => a.length === b.length && a.every((arg, i) => arg === b[i]);
@@ -117,55 +125,55 @@ function endGroup(child: ChildProcess): void {
   }
 }
 
-// Why Always is not offered for a command, or undefined when it is. Never offered while Always is off. When on,
-// Always is offered only for an absolute program that is not a shell, an interpreter or a tool that runs
-// what it is given or finds in its folder, reached through no folder or link the microapp can write, and arguments
-// that hold no path, no whitespace and no shell metacharacter, are not "." or "..", and name no file in the work
-// folder. Asked at every run, so a file made after Always was chosen is caught at the next run.
-const NOT_OFFERED = "this version of Lobby does not offer it";
+// Why Always is not offered for a command, or undefined when it is. A remembered command runs in a new, empty folder,
+// so what is left to guard is what it reaches by name: Always is offered only for an absolute program reached through
+// no folder or link the microapp can write, with no argument that names a folder the microapp can write, and only
+// while no folder the microapp can write holds the home folder's settings (its hidden folders and Library), which
+// programs read without being told. Asked at every run, so a change after Always was chosen is caught at the next run.
+// A shell or an interpreter may be remembered: what it runs is its arguments, which the person read in the dialog.
+export const NOT_OFFERED = "this version of Lobby does not offer it";
 const NOT_FULL_PATH = "the program is not given by its full path";
-const RUNS_OTHERS = "the program is a shell, an interpreter or a tool that runs what it is given or finds in its folder";
 const CHANGEABLE = "the program is in a folder the microapp can change";
-const NAMES_FILES = "an argument holds a path or names a file";
-const SHELL_TEXT = "an argument holds a space or a character a shell would read";
+const NAMES_WRITABLE = "an argument names a folder the microapp can change";
+const HOME_WRITABLE = "the microapp can change the settings programs read from your home folder";
 
-// The one switch for Always: false, and no command is ever remembered or offered Always. Off in this build: a
-// remembered command runs in a folder the microapp can write, so the microapp could change what it runs with no
-// dialog. The product owner decides whether Always comes back, and in what shape.
-const OFFER_ALWAYS = false;
+// The one switch for Always. On since ADR 0034; tests turn it off to pin the shape without it.
+const OFFER_ALWAYS = true;
 
-// Matched by base name, lower-cased, as given and with any version at its end left off (python3.12 is python),
-// for the name the program was given and for the file it really is.
-const RUNNERS = new Set([
-  "sh", "bash", "zsh", "fish", "dash", "ksh", "mksh", "csh", "tcsh", "pwsh",
-  "env", "xargs", "nohup", "nice", "timeout", "time", "sudo", "doas", "open", "launchctl", "xcrun", "osascript", "exec", "command",
-  "arch", "caffeinate", "find", "script", "sandbox-exec", "ssh", "stdbuf", "xcodebuild", "expect", "sqlite3", "sqlite", "vi", "vim",
-  "node", "nodejs", "deno", "bun", "python", "pythonw", "pypy", "ruby", "irb", "perl", "php", "java", "jrunscript", "swift", "lua",
-  "luajit", "tclsh", "wish", "r", "rscript", "julia", "awk", "gawk", "nawk",
-  "make", "gmake", "cmake", "ninja", "npm", "npx", "pnpm", "pnpx", "yarn", "cargo", "go", "mvn", "gradle", "rake", "bundle",
-  "pip", "uv", "poetry", "git",
-]);
-const isRunner = (path: string) => {
-  const name = basename(path).toLowerCase();
-  return RUNNERS.has(name) || RUNNERS.has(name.replace(/[-_.\d]+$/, ""));
-};
+// A folder the microapp can write that is the home folder, holds it, or lies in one of the home folder's hidden folders
+// or its Library: programs read their settings from there without being told.
+function holdsSettings(folder: string, home: string): boolean {
+  if (folder === home || home.startsWith(folder + sep)) return true;
+  if (!folder.startsWith(home + sep)) return false;
+  const first = folder.slice(home.length + 1).split(sep)[0];
+  return first.startsWith(".") || first === "Library";
+}
 
-// Whitespace and every character a shell reads specially, in case the program hands an argument to one.
-const SHELL_CHARS = /[\s$`;|&<>(){}*?[\]~!#'"\\]/u;
-
-export function whyNoAlways(argv: string[], cwd: string, writable: string[], offerAlways = OFFER_ALWAYS): string | undefined {
+export function whyNoAlways(argv: string[], cwd: string, writable: string[], offerAlways = OFFER_ALWAYS, home = homedir()): string | undefined {
   if (!offerAlways) return NOT_OFFERED;
   const program = argv[0];
   if (!isAbsolute(program)) return NOT_FULL_PATH;
-  if (isRunner(program) || isRunner(real(program))) return RUNS_OTHERS;
-  const roots = new Set([cwd, ...writable].flatMap((folder) => identityOf(folder) ?? []));
+  const folders = [cwd, ...writable];
+  const roots = new Set(folders.flatMap((folder) => identityOf(folder) ?? []));
   if (onTheWay(program).some((id) => roots.has(id)) || links(program) > 1) return CHANGEABLE;
+  const realHome = real(home);
+  // The microapp's own data folder, which holds its work folder, sits in Lobby's folder: Lobby's, not a program's settings.
+  // Only that data folder and what lies inside it: a granted folder that merely holds it (the home folder, its
+  // Library) is still checked.
+  const data = dirname(realOrAbove(cwd));
+  const own = (folder: string) => { const r = realOrAbove(folder); return r === data || r.startsWith(data + sep); };
+  if (writable.some((folder) => !own(folder) && holdsSettings(realOrAbove(folder), realHome))) return HOME_WRITABLE;
+  // Each folder by the path it was given and the one it really is, and from the home folder as "~/" and "$HOME/".
+  const names = folders.flatMap((folder) => {
+    const paths = [...new Set([folder, real(folder)])];
+    return paths.flatMap((path) => (path.startsWith(realHome + sep) || path.startsWith(home + sep)
+      ? [path, `~${path.slice((path.startsWith(realHome + sep) ? realHome : home).length)}`, `$HOME${path.slice((path.startsWith(realHome + sep) ? realHome : home).length)}`]
+      : [path]));
+  });
+  const lower = names.map((name) => name.toLowerCase());
   for (const arg of argv.slice(1)) {
-    if (SHELL_CHARS.test(arg)) return SHELL_TEXT;
-    const eq = arg.indexOf("=");
-    for (const name of eq > 0 ? [arg, arg.slice(eq + 1)] : [arg]) {
-      if (name.includes(sep) || name === "." || name === ".." || (name !== "" && existsSync(resolve(cwd, name)))) return NAMES_FILES;
-    }
+    const text = arg.toLowerCase();
+    if (lower.some((name) => text.includes(name))) return NAMES_WRITABLE;
   }
   return undefined;
 }
@@ -173,6 +181,22 @@ export function whyNoAlways(argv: string[], cwd: string, writable: string[], off
 // The device and inode of the file a program path reaches now, links followed, or "" when it reaches none.
 export function programIdentity(path: string): string {
   return identityOf(path) ?? "";
+}
+
+// Where a path really leads, for one that may not exist yet: its deepest part that exists, links followed, with the
+// rest put back on.
+function realOrAbove(path: string): string {
+  let at = resolve(path);
+  const rest: string[] = [];
+  for (;;) {
+    try {
+      return join(realpathSync.native(at), ...rest.reverse());
+    } catch {
+      if (dirname(at) === at) return resolve(path);
+      rest.push(basename(at));
+      at = dirname(at);
+    }
+  }
 }
 
 function real(path: string): string {
@@ -249,13 +273,17 @@ export function shown(text: string): string {
     : Array.from({ length: ch.length }, (_, i) => `\\u${ch.charCodeAt(i).toString(16).padStart(4, "0")}`).join("")));
 }
 
-// What the dialog says. The program and each argument are quoted, on a line each, then the folder; when Always is
-// not offered for this command, the last line says why. With Always off in the build it is never mentioned.
-export function commandDialog(name: string, argv: string[], cwd: string, noAlways: string | undefined): { message: string; detail: string; buttons: string[] } {
+// What the dialog says, as text: the sentence, with the microapp's purpose finishing it when it gave one; then the
+// program and each argument, quoted, on a line each, then the folder. Last, when Always is offered, what it means;
+// when it is not, why not. With Always off in the build neither is said. It is what the size check counts; Lobby's own
+// dialog (ask-window.ts) shows the same command in its own words and layout.
+export function commandDialog(name: string, argv: string[], cwd: string, noAlways: string | undefined, purpose?: string): { message: string; detail: string; buttons: string[] } {
+  const said = purpose?.trim().replace(/[.!\s]+$/u, "");
   const lines = [`Program: ${shown(JSON.stringify(argv[0]))}`, ...argv.slice(1).map((arg) => `Argument: ${shown(JSON.stringify(arg))}`), `Folder: ${shown(cwd)}`];
-  if (noAlways !== undefined && noAlways !== NOT_OFFERED) lines.push("", `"Always run this command" is not offered because ${noAlways}.`);
+  if (noAlways === undefined) lines.push("", "Always runs this exact command without asking again. Stop it in Settings.");
+  else if (noAlways !== NOT_OFFERED) lines.push("", `"Always run this command" is not offered because ${noAlways}.`);
   return {
-    message: `${shown(name)} wants to run a command on this Mac.`,
+    message: said ? `${shown(name)} wants to run a command to ${shown(said)}.` : `${shown(name)} wants to run a command on this Mac.`,
     detail: lines.join("\n"),
     buttons: noAlways === undefined ? ["Don't run", "Run once", "Always run this command"] : ["Don't run", "Run once"],
   };
@@ -285,11 +313,12 @@ function fit(text: string, bytes: number): string {
 }
 
 export function createDirectCommands(deps: { dir: string; grants: Grants; registry: MicroappRegistry; workDir(id: string): string; env: string[];
-  ask(name: string, argv: string[], cwd: string, noAlways: string | undefined): Promise<CommandAnswer>;  // noAlways: why Always is not offered
+  ask(name: string, argv: string[], cwd: string, noAlways: string | undefined, purpose?: string): Promise<CommandAnswer>;  // noAlways: why Always is not offered
   maxOutputBytes: number; maxTimeoutMs: number;
   installOf(id: string): string | undefined;               // which install of the microapp this is; another never matches
   writableFolders(id: string): string[];                   // besides the work folder, every folder the microapp can write
-  offerAlways?: boolean;                                   // OFFER_ALWAYS when not given; tests turn it on
+  offerAlways?: boolean;                                   // OFFER_ALWAYS when not given
+  home?: string;                                           // the person's home folder; tests give their own
   removing?(id: string): boolean }): DirectCommands {      // the importer's (Task 41): while true, nothing new starts
   const { grants, registry } = deps;
   let store = read(deps.dir);
@@ -442,15 +471,18 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
       const args = [...argv];
       const cwd = deps.workDir(id);
       const timeoutMs = Math.min(opts?.timeoutMs ?? deps.maxTimeoutMs, deps.maxTimeoutMs);
-      const noAlways = whyNoAlways(args, cwd, deps.writableFolders(id), deps.offerAlways ?? OFFER_ALWAYS);
+      const purpose = opts?.purpose;
+      const noAlways = whyNoAlways(args, cwd, deps.writableFolders(id), deps.offerAlways ?? OFFER_ALWAYS, deps.home);
       const always = noAlways === undefined;
       // A command the dialog could not show whole is never asked about.
-      if (!fitsDialog(commandDialog(m.name, args, cwd, noAlways))) return { ok: false, reason: NOT_VALID };
+      if (!fitsDialog(commandDialog(m.name, args, cwd, noAlways, purpose))) return { ok: false, reason: NOT_VALID };
 
-      if (!(always && isRemembered(id, install, args, cwd))) {
+      // Remembered, or chosen Always now: either way it runs in a new, empty folder.
+      let alone = always && isRemembered(id, install, args, cwd);
+      if (!alone) {
         let answer: unknown;
         try {
-          answer = await deps.ask(m.name, [...args], cwd, noAlways);
+          answer = await deps.ask(m.name, [...args], cwd, noAlways, purpose);
         } catch {
           answer = "dont-run";
         }
@@ -460,6 +492,7 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
         if (!grants.has(id, "commands")) return { ok: false, reason: OFF };
         if (deps.removing?.(id) === true) return { ok: false, reason: REMOVING };
         if (answer === "always") {
+          alone = true;
           try {
             await update((next) => {
               const list = next.get(id) ?? [];
@@ -473,15 +506,31 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
         }
       }
 
+      // Run once: the work folder. Always: a new, empty folder in the system's temporary folder, which no folder the
+      // microapp can write holds, removed once the command is done.
+      let runIn: string;
       try {
-        await mkdir(cwd, { recursive: true, mode: 0o700 });
+        if (alone) runIn = await mkdtemp(join(tmpdir(), "lobby-run-"));
+        else {
+          await mkdir(cwd, { recursive: true, mode: 0o700 });
+          runIn = cwd;
+        }
       } catch {
         return { ok: false, reason: NOT_STARTED };
       }
+      const cleanUp = () => (alone ? rm(runIn, { recursive: true, force: true }).catch(() => undefined) : Promise.resolve());
       // The last checks, with no await between them and the start.
-      if (!grants.has(id, "commands")) return { ok: false, reason: OFF };
-      if (deps.removing?.(id) === true) return { ok: false, reason: REMOVING };
-      return launch(id, args, cwd, timeoutMs);
+      if (!grants.has(id, "commands")) {
+        await cleanUp();
+        return { ok: false, reason: OFF };
+      }
+      if (deps.removing?.(id) === true) {
+        await cleanUp();
+        return { ok: false, reason: REMOVING };
+      }
+      const result = await launch(id, args, runIn, timeoutMs);
+      await cleanUp();
+      return result;
     },
 
     // Only those of the microapp's present install: one remembered for another never runs.

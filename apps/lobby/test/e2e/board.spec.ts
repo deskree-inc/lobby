@@ -250,9 +250,16 @@ test("Add lists the widgets that are not on Home, and choosing one from an empty
   await target.click();
   const list = target.locator(".x-addlist");
   await expect(list).toBeVisible();
-  // Only microapps with a widget that is not on Home, each with its name and description.
-  await expect(list.getByRole("menuitem")).toHaveText(["ExtraThe one to add.", "LaterThe later tile."]);
+  // Every microapp with a widget, by name only: those on Home have a checkmark and cannot be chosen.
+  await expect(list.locator(".c-item:not(.is-added)")).toHaveText(["Extra", "Later"]);
+  await expect(list.locator(".c-item.is-added")).toHaveCount(5);
+  await expect(list.locator(".c-item.is-added").first()).toHaveAttribute("aria-disabled", "true");
+  await expect(list.locator(".d")).toHaveCount(0);
+  // The first widget it can add has the focus, not the search.
+  await expect(list.locator(".c-item:not(.is-added)").first()).toBeFocused();
 
+  await list.locator(".c-item.is-added").first().click({ force: true });
+  await expect(list).toBeVisible();
   await list.getByRole("menuitem", { name: /Extra/ }).click();
   await expect(list).toHaveCount(0);
   await expect.poll(() => positions(page)).toEqual({ s1: "0,0", s2: "1,0", s3: "2,0", s4: "3,0", extra: "4,0", wide: "0,1" });
@@ -261,14 +268,18 @@ test("Add lists the widgets that are not on Home, and choosing one from an empty
   // The list now holds only what is left; a widget is added at its manifest's first size.
   const next = page.locator(".x-cell").first();
   await next.click();
-  await expect(next.locator(".x-addlist").getByRole("menuitem")).toHaveText(["LaterThe later tile."]);
-  await next.locator(".x-addlist").getByRole("menuitem").click();
+  await expect(next.locator(".x-addlist .c-item:not(.is-added)")).toHaveText(["Later"]);
+  // The search narrows the list by name, and Enter adds the first one not on Home.
+  await next.locator(".x-addlist-search input").fill("lat");
+  await expect(next.locator(".x-addlist .c-item:not([hidden])")).toHaveText(["Later"]);
+  await next.locator(".x-addlist-search input").press("Enter");
   await expect.poll(() => savedBoard().find((w) => w.id === "later")?.size).toBe("large");
 
-  // With every widget on Home, the list says so.
+  // With every widget on Home, each has its checkmark and none can be chosen; a search with no match says so.
   await page.locator(".x-cell").first().click();
-  await expect(page.locator(".x-addlist")).toContainText("Every widget is already on Home.");
-  await expect(page.locator(".x-addlist").getByRole("menuitem")).toHaveCount(0);
+  await expect(page.locator(".x-addlist .c-item:not(.is-added)")).toHaveCount(0);
+  await page.locator(".x-addlist-search input").fill("nothing like it");
+  await expect(page.locator(".x-addlist-none")).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -663,7 +674,6 @@ test("a microapp whose name and description hold <img src=x onerror=alert(1)> sh
   await expect(page.locator(".x-widget")).toHaveCount(0);
   await page.locator(".x-cell").first().click();
   await expect(page.locator(".x-addlist .t")).toHaveText([MARKUP, "Other"]);
-  await expect(page.locator(".x-addlist .d").first()).toHaveText(MARKUP);
 
   // A search for it, which the no-match line repeats, is text too.
   await page.locator(".x-apps .c-input").fill(`${MARKUP}x`);
@@ -1121,12 +1131,12 @@ test("every control is reachable and operable from the keyboard", async () => {
   // Done in Settings' place: Settings is hidden while editing.
   expect((await tabOrder(8)).slice(0, 6)).toEqual(["Done", "Remove Alpha", "Resize Alpha", "Remove Beta", "Add a widget here", "Add a widget here"]);
 
-  // An empty cell opens the add list with its first item focused; Enter adds it.
+  // An empty cell opens the add list with the first widget it can add focused; Enter adds it.
   await page.locator(".x-cell").first().focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".x-addlist")).toBeVisible();
-  await expect(page.locator(".x-addlist .c-item").first()).toBeFocused();
-  await expect(page.locator(".x-addlist .c-item .t")).toHaveText(["Gamma"]);
+  await expect(page.locator(".x-addlist .c-item:not(.is-added)").first()).toBeFocused();
+  await expect(page.locator(".x-addlist .c-item:not(.is-added) .t")).toHaveText(["Gamma"]);
   await page.keyboard.press("Enter");
   await expect.poll(savedOrder).toEqual(["a", "b", "c"]);
 

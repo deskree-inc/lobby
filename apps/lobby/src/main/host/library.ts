@@ -8,8 +8,8 @@
 import { clipboard, type WebFrameMain } from "electron";
 import {
   LOBBY_AGENT_CANCEL, LOBBY_AGENT_EVENT, LOBBY_AGENT_RUN, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_HOST_END, LOBBY_HOST_EVENT, LOBBY_HOST_PEOPLE,
-  LOBBY_HOST_REMOVE, LOBBY_HOST_SEND, LOBBY_OPEN_SETTINGS, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_READ, LOBBY_SHARED_CURRENT, LOBBY_SHARED_EVENT,
-  LOBBY_SHARED_LEAVE, LOBBY_SHARED_OPEN, LOBBY_SHARED_SEND, LOBBY_STATE_GET, LOBBY_STATE_KEYS, LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL,
+  LOBBY_HOST_REMOVE, LOBBY_HOST_SEND, LOBBY_OPEN_PAGE, LOBBY_OPEN_SETTINGS, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_READ, LOBBY_SHARED_CURRENT, LOBBY_SHARED_EVENT,
+  LOBBY_SHARED_LEAVE, LOBBY_SHARED_OPEN, LOBBY_SHARED_SEND, LOBBY_SHOW_FOLDER, LOBBY_STATE_GET, LOBBY_STATE_KEYS, LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL,
   LOBBY_TOOL_REGISTER, LOBBY_TOOL_REPLY, LOBBY_TOOL_UNREGISTER,
 } from "../../shared/ipc";
 import type { JsonValue, MicroappTaskEvent, SessionsFeed, SharedNow } from "../../shared/library";
@@ -96,6 +96,8 @@ export function startLibrary(deps: {
   identity: Pick<FrameIdentity, "microappOf">;
   widgets(): WebFrameMain[];                               // the board's direct children and the open full pages' main frames
   openSettings(): void;
+  openPage(id: string): Promise<boolean>;               // this microapp's own full page, inside, in front; false when it has none
+  showFolder(path: unknown): Promise<boolean>;          // a folder in a Finder window; false for anything that is not a folder
   state: MicroappState;
   agent?: MicroappTasks;
   commands?: DirectCommands;
@@ -136,6 +138,14 @@ export function startLibrary(deps: {
   handleFor("microapp", LOBBY_OPEN_SETTINGS, check, () => {
     deps.openSettings();
   });
+
+  // Opens the caller's own page, never another microapp's: the id is the check's, not the page's. The preload sends it
+  // only right after a click or key press in the frame.
+  handleFor("microapp", LOBBY_OPEN_PAGE, check, (caller) => deps.openPage(caller.id));
+
+  // Shows a folder in Finder for any microapp, with no permission: it can only show a folder, never open a file or
+  // launch anything (see show-folder.ts). The preload sends it only right after a click or key press in the frame.
+  handleFor("microapp", LOBBY_SHOW_FOLDER, check, (_caller, path) => deps.showFolder(path));
 
   // Each state call is the caller's own: nothing in the arguments names whose state it is. The store's result
   // goes back as it is, so the preload rejects with exactly its reason.
@@ -183,7 +193,7 @@ export function startLibrary(deps: {
     const commands = deps.commands;
     // run checks the arguments, and nothing in them names who the caller is.
     handleFor("microapp", LOBBY_COMMANDS_RUN, check, (caller, argv, opts) =>
-      commands.run(caller.id, argv as string[], opts as { timeoutMs?: number } | undefined));
+      commands.run(caller.id, argv as string[], opts as { timeoutMs?: number; purpose?: string } | undefined));
   }
 
   if (deps.tools) {
