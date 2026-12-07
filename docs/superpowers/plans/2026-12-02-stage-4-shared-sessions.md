@@ -107,6 +107,7 @@ The product owner answered each question of the draft on 2026-12-02. Where an an
 | 107 | A reviewer who did not write the code, then the executor, then the product owner for the last step | No harness file is touched |
 | 108 | Executor | No. No test registers anything with the system; the registration happens only in a packaged app |
 | 109 to 110 | Executor | No. Tests make their own certificate in a temp folder and bind loopback only |
+| 115 | Executor | No. The relay check runs against a relay on loopback with a temp certificate |
 
 ## Tracking
 
@@ -793,7 +794,7 @@ The shape is a star: each guest connects to the host and to nobody else. A sessi
 **Interfaces:**
 - Consumes: `window.lobbySettings.sessions` from Task 93; the mockup from Task 99.
 
-- [ ] **Step 1: Write the failing end-to-end tests:** `the session settings show the relay's address and never the access key`, `an address Lobby refuses shows Lobby's reason and is not saved`, `typing an access key saves it and shows only that one is set`, `stay on the relay is a switch that survives a restart`, `with no relay set the page says sessions need one`.
+- [ ] **Step 1: Write the failing end-to-end tests:** `the session settings show the relay's address and never the access key`, `an address Lobby refuses shows Lobby's reason and is not saved`, `typing an access key saves it and shows only that one is set`, `stay on the relay is a switch that survives a restart`, `with no relay set the page says sessions need one`, `your name is saved and refuses an empty name`, `the address-discovery field saves, and empty means none is used` (the last two added on 2026-12-07: the mockup task named both, and no test did).
 - [ ] **Step 2:** Build the page to the mockup. Every piece of text from outside is put on the page as text. Run the end-to-end tests. Expected: PASS.
 - [ ] **Step 3:** Commit with message `feat: session settings`.
 
@@ -973,6 +974,37 @@ It does the opening handshake itself and checks the server's answer, offers no e
 - [ ] **Step 2:** Run `pnpm --filter lobby test socket relay-client`. Expected: FAIL.
 - [ ] **Step 3:** Implement. Run the tests, the unit suite and `typecheck`. Expected: PASS.
 - [ ] **Step 4:** Commit with message `feat: a WebSocket client that bounds what it reads`.
+
+## Part G: Added on 2026-12-07
+
+### Task 115: The relay's check and the sessions open now, in settings
+
+The settings page built for Task 28 draws the relay's Reachable line with "Check again", and an "Open now" list. The product owner kept both on 2026-12-07 ([ADR 0031](../../adr/0031-what-the-settings-view-holds.md)). The page as built is their approved look.
+
+**Files:**
+- Create: `apps/lobby/src/main/sessions/relay-check.ts`, `relay-check.test.ts`
+- Modify: `apps/lobby/src/main/settings/sessions.ts`, `apps/lobby/src/preload/settings.ts`, `apps/lobby/src/shared/ipc.ts`, `apps/lobby/src/renderer/settings/settings.ts`, `apps/lobby/test/e2e/settings-view.spec.ts`, `apps/lobby/test/e2e/sessions.spec.ts`, `docs/security/threat-model.md`
+
+**Interfaces:**
+- Consumes: the session settings and `window.lobbySettings.sessions` (`list`, `leave`) from Task 93; TLS in the relay from Task 109; `boundedSocket` and `Socket` from Task 110, the same `connect` that `openOnRelay` is given.
+- Produces:
+
+```ts
+export type RelayCheck = { reachable: true; ms: number; at: string } | { reachable: false; reason: string; at: string };
+export function checkRelay(deps: { address: string; connect(url: string): Socket; now(): number; setTimer(ms: number, cb: () => void): () => void; timeoutMs: number }): Promise<RelayCheck>;
+```
+
+and `window.lobbySettings.sessions.checkRelay()`, for the settings view only.
+
+The check runs only when the person clicks "Check again". Until then the line reads "Not checked", so opening settings contacts nothing (promise 7). It opens one connection to the relay in settings, checks its certificate as a session would, waits for the relay's first frame and closes. It sends no access key and no invitation, and it joins and creates nothing. A refused address, a certificate the system does not trust, or no answer within the time limit each gives Lobby's own words, never the relay's text.
+
+The "Open now" list comes from `sessions.list()`: each session's microapp name as plain text, Hosting or Joined, direct or through the relay, and who is here. End (for the host) and Leave (for a guest) call `leave`, and End asks once first.
+
+- [ ] **Step 1: Write the failing tests.** In `relay-check.test.ts`, against a relay on loopback with a temp certificate: `a relay that answers is reachable, with the time it took`, `a certificate the system does not trust is not reachable, with Lobby's words`, `no answer within the limit is not reachable`, `the check sends no access key and no invitation, and the relay sees no session`. In `settings-view.spec.ts`: `opening settings contacts no relay, and the line reads Not checked`, `Check again shows Reachable with the time`. In `sessions.spec.ts`, with two Lobbys: `Open now lists a hosted and a joined session, each name as plain text`, `End asks once, then ends the session on both sides`, `Leave takes the guest out and the host's list updates`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test relay-check` and `e2e`. Expected: FAIL.
+- [ ] **Step 3:** Implement the check and the call, and replace the sample line and list with them. Add a threat-model row: the relay check contacts the relay only on the person's click and sends no key, pinned by the tests above.
+- [ ] **Step 4:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
+- [ ] **Step 5:** Commit with message `feat: the relay check and the sessions open now, in settings`.
 
 ## What this plan does not cover
 

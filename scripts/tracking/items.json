@@ -66,6 +66,11 @@
       "description": "The meeting microapp for one person. Not planned yet."
     },
     {
+      "key": "u",
+      "title": "Releases and updates",
+      "description": "Lobby packaged, signed and notarised, published on GitHub Releases, and updating itself through Electron's own updater (ADR 0032). Planned once there is an Apple Developer Program account and the repository is public."
+    },
+    {
       "key": "v1",
       "title": "v1 success",
       "description": "The success conditions and the stop rule from design section 9."
@@ -2251,7 +2256,8 @@
       ],
       "doneWhen": [
         "The session settings are built to the mockup and never show the access key",
-        "An address Lobby refuses shows Lobby's reason and is not saved"
+        "An address Lobby refuses shows Lobby's reason and is not saved",
+        "Your name and the address-discovery field save, and an empty name is refused"
       ]
     },
     {
@@ -2467,6 +2473,100 @@
       ]
     },
     {
+      "id": "T111",
+      "task": "111",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Added on 2026-12-07: the product owner kept this row of the settings page (ADR 0031). The page as built is the approved look.",
+      "blockedBy": [
+        "T22",
+        "T28b",
+        "T28"
+      ],
+      "doneWhen": [
+        "`general.test.ts` passes: defaults, saved across a restart, the login item only through the seam, the badge and the sound follow the waiting count",
+        "Each General switch and the theme survive a restart in `settings-view.spec.ts`, and Theme Light shows the board, settings and a widget in the light tokens",
+        "Neither the board's frame nor a widget's frame has the general calls"
+      ]
+    },
+    {
+      "id": "T112",
+      "task": "112",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Added on 2026-12-07: the product owner kept this row of the settings page (ADR 0031). The page as built is the approved look.",
+      "blockedBy": [
+        "T111",
+        "T22"
+      ],
+      "doneWhen": [
+        "`menu-bar.test.ts` passes: the icon shows and hides with the switch, its title is the waiting count, and its menu opens Lobby or quits",
+        "With the switch on, closing the window leaves Lobby running in the menu bar; with it off, closing the window ends it"
+      ]
+    },
+    {
+      "id": "T113",
+      "task": "113",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Added on 2026-12-07: the product owner kept this row of the settings page (ADR 0031). The page as built is the approved look.",
+      "blockedBy": [
+        "T22",
+        "T10",
+        "T28b"
+      ],
+      "doneWhen": [
+        "`privacy.test.ts` passes: clearing the sessions and the opens count, listing and revealing backups, and opening Lobby's folder",
+        "No privacy call deletes a backup or writes a harness settings file, and the threat model has a row for it",
+        "Each Clear asks once, and the privacy calls are undefined in the board's frame and in a widget's frame"
+      ]
+    },
+    {
+      "id": "T114",
+      "task": "114",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "The colleague who owns the settings page",
+      "note": "Added on 2026-12-07: the product owner dropped these two rows (ADR 0031).",
+      "blockedBy": [
+        "T28"
+      ],
+      "doneWhen": [
+        "Settings has no Gemini CLI row and no switch for invitation links, in the page, the samples and the mockup"
+      ]
+    },
+    {
+      "id": "T115",
+      "task": "115",
+      "milestone": "s4",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "note": "Added on 2026-12-07: the product owner kept this row of the settings page (ADR 0031). The page as built is the approved look.",
+      "blockedBy": [
+        "T93",
+        "T109",
+        "T110"
+      ],
+      "doneWhen": [
+        "`relay-check.test.ts` passes against a relay on loopback: reachable with the time, an untrusted certificate and no answer give Lobby's words, and no key or invitation is sent",
+        "Opening settings contacts no relay; the check runs only on Check again",
+        "Open now lists hosted and joined sessions as plain text, End asks once and ends the session on both sides, and Leave takes the guest out"
+      ]
+    },
+    {
       "id": "P3",
       "milestone": "s3",
       "labels": [
@@ -2524,6 +2624,84 @@
         "A plan file for stage 5 exists under `docs/superpowers/plans/` and the product owner has reviewed it",
         "The plan turns this stage's Designed rows in the threat model into planned tests, and has a security review step of its own",
         "Its tasks are added to `scripts/tracking/items.json` and synced to this milestone"
+      ]
+    },
+    {
+      "id": "D4",
+      "milestone": "u",
+      "labels": [
+        "needs-owner"
+      ],
+      "title": "Join the Apple Developer Program for signing and notarising Lobby",
+      "runBy": "The product owner",
+      "context": "Electron's own updater works on macOS only for a signed app, and a signed app needs a Developer ID from the Apple Developer Program, which has a yearly fee (ADR 0032). On 2026-12-07 the product owner said they would get one.",
+      "blockedBy": [],
+      "doneWhen": [
+        "The project has an Apple Developer Program membership and a Developer ID Application certificate"
+      ]
+    },
+    {
+      "id": "D5",
+      "milestone": "u",
+      "labels": [
+        "decision",
+        "needs-owner"
+      ],
+      "title": "Decide whether automatic update checks are on by default",
+      "runBy": "The product owner",
+      "context": "An update check sends Lobby's version, the platform and the machine's address to update.electronjs.org, without the person asking when it is automatic. Promise 7 says what leaves the machine, and ADR 0010 says no telemetry.",
+      "options": [
+        "On by default, said plainly in Updates and in the threat model.",
+        "Off by default: Lobby checks only when the person clicks Check now or switches automatic checks on."
+      ],
+      "recommendation": "Off by default. It keeps promise 7 as close to today's as an updater allows, and the switch is one click away.",
+      "adr": "0032",
+      "blockedBy": [],
+      "doneWhen": [
+        "The choice is written into ADR 0032 and the threat model's promise 7"
+      ]
+    },
+    {
+      "id": "D6",
+      "milestone": "u",
+      "labels": [
+        "decision",
+        "needs-owner"
+      ],
+      "title": "Decide where signing runs and who holds the Developer ID certificate",
+      "runBy": "The product owner",
+      "context": "A release has to be signed and notarised with the Developer ID certificate. It can run on the product owner's Mac, or in a release workflow that holds the certificate as a repository secret (ADR 0032).",
+      "options": [
+        "On the product owner's Mac: the certificate never leaves it, and each release needs them.",
+        "In a release workflow on a tag: releases need nobody's Mac, and the certificate is a repository secret."
+      ],
+      "recommendation": "On the product owner's Mac for the first releases, then move to a workflow once the steps are proven.",
+      "adr": "0032",
+      "blockedBy": [
+        "D4"
+      ],
+      "doneWhen": [
+        "The choice is written into ADR 0032"
+      ]
+    },
+    {
+      "id": "P6",
+      "milestone": "u",
+      "labels": [
+        "planning"
+      ],
+      "title": "Plan releases and updates",
+      "runBy": "Planner, then the product owner reviews",
+      "context": "ADR 0032: Electron's own autoUpdater with the feed address set by Lobby, releases on the repository's GitHub Releases, update.electronjs.org as the feed, a packaging tool as a development dependency only, and the Updates section of settings (version, Check now, automatic checks, What's new). Nothing packages, signs or publishes Lobby today, and the window's native add-on has to be signed with the app.",
+      "blockedBy": [
+        "D4",
+        "D5",
+        "D6"
+      ],
+      "doneWhen": [
+        "A throwaway experiment shows a signed and notarised build, holding the native add-on and the bundled microapps and design folders, updating itself from one GitHub release to the next through update.electronjs.org, and ADR 0032 becomes Accepted or is superseded",
+        "A plan file for releases and updates exists under `docs/superpowers/plans/`, its tests use a fake updater and a feed on loopback, and the product owner has reviewed it",
+        "Its tasks are added to `scripts/tracking/items.json` and synced to this milestone, and the repository is public before the first update ships"
       ]
     },
     {

@@ -57,6 +57,8 @@ The design left these to the planner or the builder, or the code showed somethin
 | 20 | Executor | The recording and the live test spend a few small `claude` runs |
 | 21 | Executor builds the kit and runs the terminal half. The product owner runs the desktop half, and gives the go-ahead if a real file has to be touched | Possibly the file that holds Claude Code's MCP servers, with backup and verified restore. Spends a few small `claude` runs |
 | 22 to 32 | Executor | No. The tests of Tasks 29 and 29b use a temp configuration folder and a stand-in program; Task 29b's one live test runs the real program against a temp folder and spends no model run. The real install is Task 16's |
+| 111 to 113 | Executor | No. Tests use fakes for the login item, the Dock, the sound, the menu bar icon and Finder; nothing is registered with the system |
+| 114 | The colleague who owns the settings page | No |
 
 ## Tracking
 
@@ -1168,6 +1170,125 @@ A session opened here shows in the store with `origin: "lobby"`, and the service
 - [ ] **Step 3:** Implement `service.ts`. Run the tests. Expected: PASS.
 - [ ] **Step 4:** Run `pnpm --filter lobby typecheck` and `test`. Expected: PASS.
 - [ ] **Step 5:** Commit with message `feat: the task service, running a task without a view`.
+
+## Added on 2026-12-07: the rest of settings
+
+The settings page built for Task 28 draws rows that no task backed. The product owner went through each one on 2026-12-07 ([ADR 0031](../../adr/0031-what-the-settings-view-holds.md)). The page as built is the approved look, so these tasks replace each row's sample value or inert button with a real call and change nothing about how it looks. Two rows leave the page (Task 114). Updates rests on [ADR 0032](../../adr/0032-lobby-updates-itself.md) and is planned apart, once its prerequisites are met.
+
+### Task 111: General settings
+
+Open at login, Play a sound, Badge on the Dock icon and Theme. Keep in the menu bar is Task 112.
+
+**Files:**
+- Create: `apps/lobby/src/main/general.ts`, `general.test.ts`
+- Modify: `apps/lobby/src/main/config.ts`, `apps/lobby/src/main/index.ts`, `apps/lobby/src/preload/settings.ts`, `apps/lobby/src/shared/ipc.ts`, `apps/lobby/src/renderer/settings/settings.ts`, `apps/lobby/src/renderer/board/index.html`, `apps/lobby/src/renderer/settings/index.html`, `apps/lobby/test/e2e/settings-view.spec.ts`
+
+**Interfaces:**
+- Consumes: `SessionsService` and `needsYou` from Task 22 and the glance state; the settings view and its calls from Task 28b; the settings page from Task 28.
+- Produces:
+
+```ts
+export type Theme = "system" | "light" | "dark";
+export interface GeneralSettings { openAtLogin: boolean; menuBar: boolean; sound: boolean; dockBadge: boolean; theme: Theme }
+export interface SystemSeam {
+  setLoginItem(on: boolean): void;   // app.setLoginItemSettings, only in a packaged app
+  setBadge(text: string): void;      // app.dock.setBadge; "" clears it
+  playSound(): void;                 // shell.beep
+  setThemeSource(theme: Theme): void; // nativeTheme.themeSource
+}
+export function createGeneral(deps: { dir: string; system: SystemSeam; waiting(): number; onWaiting(cb: (n: number) => void): () => void }): {
+  get(): GeneralSettings;
+  set(patch: Partial<GeneralSettings>): { ok: true; settings: GeneralSettings } | { ok: false; reason: string };
+}
+```
+
+and `window.lobbySettings.general()` and `window.lobbySettings.setGeneral(patch)`, for the settings view only. Task 112 reads `menuBar` from the same store.
+
+The defaults are a writer's call: open at login off, the menu bar off, sound on, the badge on, theme System. Lobby registers a login item only when the person switches it on, and only in a packaged app. The badge shows the number of sessions waiting on the person, the same count the glance shows, and is empty at zero. The sound plays once each time that count goes up, never when it goes down. Theme sets `nativeTheme.themeSource`, so the board, settings and every microapp page follow it through `prefers-color-scheme` and the tokens' light and dark sets.
+
+- [ ] **Step 1: Write the failing tests.** In `general.test.ts`, with a fake `SystemSeam`:
+  - `the defaults are open at login off, the menu bar off, sound on, the badge on and theme system`.
+  - `a change is saved and read back after a restart`.
+  - `switching open at login on and off calls setLoginItem, and nothing else is registered with the system`.
+  - `the badge shows the waiting count, and is empty at zero or with the badge off`.
+  - `a sound plays once when the count goes up, never when it goes down, and never with sound off`.
+  - `an unknown field or a value of the wrong type is refused and nothing is saved`.
+
+  In `settings-view.spec.ts`: `each General switch and the theme survive a restart`, `Theme Light shows the board, settings and a widget in the light tokens`, `general and setGeneral are undefined in the board's frame and in a widget's frame`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test general` and `e2e`. Expected: FAIL.
+- [ ] **Step 3:** Implement `general.ts` and the calls. In the page, replace the four sample values with the calls; the rows keep their look.
+- [ ] **Step 4:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
+- [ ] **Step 5:** Commit with message `feat: general settings`.
+
+### Task 112: Keep in the menu bar
+
+**Files:**
+- Create: `apps/lobby/src/main/menu-bar.ts`, `menu-bar.test.ts`, the icon as a template image under `apps/lobby/resources/`
+- Modify: `apps/lobby/src/main/general.ts`, `apps/lobby/src/main/index.ts`, `apps/lobby/src/renderer/settings/settings.ts`, `apps/lobby/test/e2e/settings-view.spec.ts`
+
+**Interfaces:**
+- Consumes: `createGeneral` and `GeneralSettings.menuBar` from Task 111; `SessionsService` from Task 22.
+- Produces:
+
+```ts
+export interface TraySeam { show(icon: string, title: string, menu: { label: string; click(): void }[]): void; hide(): void }
+export function createMenuBar(deps: { tray: TraySeam; waiting(): number; onWaiting(cb: (n: number) => void): () => void; openLobby(): void; quit(): void }): {
+  set(on: boolean): void;
+}
+```
+
+With it on, Lobby shows an icon in the menu bar with the waiting count beside it when that count is above zero, and closing the window leaves Lobby running there. The icon's menu has Open Lobby and Quit. With it off, there is no icon, and closing the window closes Lobby as it does today. The icon is not a window, so "one window of its own" (ADR 0020) still holds. The icon is drawn from the design system's icon set.
+
+- [ ] **Step 1: Write the failing tests.** In `menu-bar.test.ts`, with a fake `TraySeam`: `on shows the icon and off hides it`, `the title is the waiting count above zero and empty at zero`, `Open Lobby and Quit call their callbacks`. In `settings-view.spec.ts`: `with the menu bar on, closing the window leaves the app running; with it off, closing the window ends it`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test menu-bar` and `e2e`. Expected: FAIL.
+- [ ] **Step 3:** Implement `menu-bar.ts`, wire it to the setting, and replace the row's sample value with the call.
+- [ ] **Step 4:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
+- [ ] **Step 5:** Commit with message `feat: keep Lobby in the menu bar`.
+
+### Task 113: The privacy actions
+
+**Files:**
+- Create: `apps/lobby/src/main/settings/privacy.ts`, `privacy.test.ts`
+- Modify: `apps/lobby/src/main/sessions.ts`, `apps/lobby/src/main/opens.ts`, `apps/lobby/src/main/index.ts`, `apps/lobby/src/preload/settings.ts`, `apps/lobby/src/shared/ipc.ts`, `apps/lobby/src/renderer/settings/settings.ts`, `apps/lobby/test/e2e/settings-view.spec.ts`, `docs/security/threat-model.md`
+
+**Interfaces:**
+- Consumes: `SessionsService` and `openedDays` from Task 22; the installer's backup beside each settings file from Task 10; the settings view and its calls from Task 28b.
+- Produces:
+
+```ts
+export interface FinderSeam { reveal(path: string): void; open(dir: string): void }
+export function createPrivacy(deps: { dir: string; sessions: SessionsService; backups(): string[]; finder: FinderSeam }): {
+  clearSessions(): Promise<void>;   // empties the store and its saved snapshot
+  clearOpens(): Promise<void>;      // removes the record of opens
+  backups(): string[];              // the backup files that exist, one per connected harness at most
+  showBackups(): void;              // reveals each in Finder
+  showFolder(): void;               // opens Lobby's own folder
+}
+```
+
+and `window.lobbySettings.privacy` with those five calls, for the settings view only.
+
+Each Clear asks once, the way Remove does, then acts. Clearing the session list removes nothing from a harness: a session still running reappears with its next event. Clearing the opens count starts it again from zero, and the line reads "Opened on 0 of the last 14 days". "Show in Finder" for the backups is disabled, with Lobby's words, when there is none. No button here deletes a backup or touches a harness settings file.
+
+- [ ] **Step 1: Write the failing tests.** In `privacy.test.ts`, against temp folders: `clearSessions empties the store and the snapshot, and a later hook event adds its session again`, `clearOpens makes openedDays give 0`, `backups lists only backup files that exist`, `showBackups reveals each backup and showFolder opens Lobby's folder, through the seam`, `no call deletes a backup or writes a harness settings file`. In `settings-view.spec.ts`: `Clear asks once and then empties the list`, `the opens line reads 0 after Clear and after a restart`, `with no backup the button is disabled`, `privacy is undefined in the board's frame and in a widget's frame`.
+- [ ] **Step 2:** Run `pnpm --filter lobby test privacy` and `e2e`. Expected: FAIL.
+- [ ] **Step 3:** Implement `privacy.ts` and the calls, and replace the four inert buttons with them. Add a threat-model row: the privacy actions never delete a backup or write a harness file, pinned by the test above.
+- [ ] **Step 4:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
+- [ ] **Step 5:** Commit with message `feat: the privacy actions in settings`.
+
+### Task 114: Two rows leave the settings page
+
+The product owner dropped the Gemini CLI row in Agents and the "Open invitation links in Lobby" switch (ADR 0031). This is the settings page, so the colleague who owns it makes the change.
+
+**Files:**
+- Modify: `apps/lobby/src/renderer/settings/settings.ts`, `apps/lobby/src/renderer/settings/samples.ts`, `docs/mockups/settings.html`, `apps/lobby/test/e2e/settings-view.spec.ts`
+
+**Interfaces:**
+- Consumes: the settings page from Task 28.
+
+- [ ] **Step 1: Write the failing test:** `settings has no Gemini CLI row and no switch for invitation links`.
+- [ ] **Step 2:** Take both rows out of the page, the samples and the mockup. Run `e2e`. Expected: PASS.
+- [ ] **Step 3:** Commit with message `fix: settings drops the Gemini row and the links switch`.
 
 ---
 
