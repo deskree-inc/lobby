@@ -7,6 +7,7 @@ import type { Launcher } from "../launcher";
 import type { Drafts } from "../microapps/drafts";
 import type { MicroappSettings } from "../microapps/settings";
 import type { SessionsService } from "../sessions";
+import type { createPrivacy } from "./privacy";
 import type { SessionChannelDeps } from "./sessions";
 
 type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
@@ -108,7 +109,12 @@ function standIns() {
     clipboard: { writeText: vi.fn() },
     pending: vi.fn(() => undefined),
   };
-  return { sessions, microapps, unsubscribeMicroapps, drafts, launcher, chooseFolder, shared };
+  // The Privacy page's calls (Task 113), every one a spy.
+  const privacy = {
+    clearSessions: vi.fn(async () => {}), clearOpens: vi.fn(async () => {}), backups: vi.fn(() => ["/made-up/settings.json.lobby-backup"]),
+    showBackups: vi.fn(), showFolder: vi.fn(),
+  };
+  return { sessions, microapps, unsubscribeMicroapps, drafts, launcher, chooseFolder, shared, privacy };
 }
 
 function make() {
@@ -124,6 +130,7 @@ function make() {
     dir: "/nonexistent",
     today: () => "2026-12-01",
     shared: { ...s.shared, allowLoopback: false } as unknown as Omit<SessionChannelDeps, "check">,
+    privacy: s.privacy as unknown as ReturnType<typeof createPrivacy>,
   });
   return { window, host, ...s };
 }
@@ -144,7 +151,7 @@ beforeEach(() => {
 
 describe("settings view", () => {
   it("every settings channel is registered for the settings caller only", async () => {
-    const { host, sessions, microapps, drafts, launcher, chooseFolder, shared } = make();
+    const { host, sessions, microapps, drafts, launcher, chooseFolder, shared, privacy } = make();
     // Open, so a settings frame exists while the others call; opening adds its two listeners, cleared here.
     host.open();
     sessions.onChange.mockClear();
@@ -160,7 +167,7 @@ describe("settings view", () => {
     const used = [sessions.state, sessions.onChange, sessions.harnessPlan, sessions.harnessConnect, sessions.harnessDisconnect,
       sessions.taskModel, sessions.setTaskModel, ...Object.values(microapps), ...Object.values(drafts), ...Object.values(launcher),
       chooseFolder, ...Object.values(shared.sessions), ...Object.values(shared.settings), shared.prepare, shared.digestOf, shared.installed,
-      shared.clipboard.writeText, shared.pending];
+      shared.clipboard.writeText, shared.pending, ...Object.values(privacy)];
     for (const fn of used) expect(fn).not.toHaveBeenCalled();
 
     // Every channel the preload invokes is among those registered here, and the new ones are all there.
@@ -174,7 +181,8 @@ describe("settings view", () => {
       "settings:start-draft", "settings:stage-draft", "settings:launcher-status", "settings:install-launcher",
       "settings:remove-launcher", "settings:sessions-settings", "settings:sessions-set-settings", "settings:sessions-read-invitation",
       "settings:sessions-pending-invitation", "settings:sessions-join", "settings:sessions-list", "settings:sessions-copy-invitation",
-      "settings:sessions-remove", "settings:sessions-leave"]) {
+      "settings:sessions-remove", "settings:sessions-leave", "settings:privacy-clear-sessions", "settings:privacy-clear-opens",
+      "settings:privacy-backups", "settings:privacy-show-backups", "settings:privacy-show-folder"]) {
       expect(invoked).toContain(channel);
       expect(channels).toContain(channel);
     }
@@ -192,6 +200,18 @@ describe("settings view", () => {
     expect(host.isSettings(main as unknown as WebFrameMain)).toBe(true);
     await expect(call("harness:status", main)).resolves.toEqual([{ id: "claude-code", installed: true, hooks: "not-installed" }]);
     expect(sessions.state).toHaveBeenCalled();
+  });
+
+  it("the privacy calls from the settings view run with nothing the page sent", async () => {
+    const { host, privacy } = make();
+    host.open();
+    const main = views[0]!.webContents.mainFrame;
+    await call("settings:privacy-clear-sessions", main, "/made-up/elsewhere");
+    await call("settings:privacy-clear-opens", main, "/made-up/elsewhere");
+    await expect(call("settings:privacy-backups", main, "/made-up/elsewhere")).resolves.toEqual(["/made-up/settings.json.lobby-backup"]);
+    await call("settings:privacy-show-backups", main, "/made-up/elsewhere");
+    await call("settings:privacy-show-folder", main, "/made-up/elsewhere");
+    for (const fn of Object.values(privacy)) expect(fn).toHaveBeenCalledExactlyOnceWith();
   });
 
   it("the view stays hidden until its page says it is laid out, or a second has passed", async () => {

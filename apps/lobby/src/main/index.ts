@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, Menu, protocol, session, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
+import { app, BrowserWindow, clipboard, dialog, Menu, protocol, session, shell, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
 import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDIT_LAYOUT, BOARD_USAGE, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
@@ -46,6 +46,7 @@ import { openOnRelay } from "./sessions/relay-client";
 import { createSessions } from "./sessions/service";
 import { loadSessionSettings, testSessionSettings } from "./sessions/settings";
 import { prepareJoin } from "./sessions/transfer";
+import { createPrivacy } from "./settings/privacy";
 import { endSessionsOnRemove, registerBoardSessionChannels } from "./settings/sessions";
 import { createSettingsView, type SettingsHost } from "./settings/view";
 import { createTaskService } from "./tasks/service";
@@ -786,8 +787,15 @@ async function start(): Promise<void> {
     // Answered on every path: a request left unanswered would hang, and one the guard failed on is cancelled.
     void cancels(details).then((cancel) => callback({ cancel }), () => callback({ cancel: true }));
   });
+  // The Privacy page's calls (widget board plan Task 113). The one backup is the one the installer writes beside Claude
+  // Code's settings file; Finder is reached only here.
+  const privacy = createPrivacy({
+    dir: userData, sessions, today,
+    backups: () => [`${claudeSettingsPath()}.lobby-backup`],
+    finder: { reveal: (p) => shell.showItemInFolder(p), open: (d) => void shell.openPath(d) },
+  });
   const settingsFor = (window: BrowserWindow) => createSettingsView({
-    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared,
+    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, privacy,
     chrome: () => bar,
     tabs: {
       current: () => host?.current() ?? { tabs: [], front: null },

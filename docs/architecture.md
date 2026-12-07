@@ -324,8 +324,8 @@ sequenceDiagram
 | Lobby's own folder: `config.json` | The port and token of the local event endpoint | Owner only | Config, Task 9 |
 | Lobby's own folder: `ingest-<harness>.conf` | The full local address for one harness, token included, as a `curl` configuration file | Owner only | Config, Task 9 |
 | Lobby's own folder: `hook-forward.sh` | The forwarding script | Executable | Hook installer, Task 10 |
-| Lobby's own folder: `opens.log` | One date per day Lobby was started | | Record of opens, Task 22 |
-| Lobby's own folder: `snapshot.json` | Session ids, folder paths, titles and states, saved on quit | Owner only | Sessions service, Task 22 |
+| Lobby's own folder: `opens.log` | One date per day Lobby was started. After the Privacy page's Clear it holds one `cleared <date>` line first: no day on or before that date counts | | Record of opens, Task 22; the Clear, widget board plan Task 113 |
+| Lobby's own folder: `snapshot.json` | Session ids, folder paths, titles and states, saved on quit. The Privacy page's Clear empties it at once | Owner only | Sessions service, Task 22; the Clear, widget board plan Task 113 |
 | Lobby's own folder: `board.json` | The widgets on the board, their order and sizes | Owner only | Commands, Task 23 |
 | Lobby's own folder: `grants.json` | Which permissions each microapp holds | Owner only | Grants, Task 23 |
 | Lobby's own folder: `config.json`, two more fields | The Lobby connector's port and secret, made when its switch is first turned on | Owner only | Connector, Task 29 |
