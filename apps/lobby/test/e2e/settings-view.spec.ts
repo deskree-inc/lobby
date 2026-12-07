@@ -14,12 +14,14 @@ const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s
 const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeTab",
   "discardImport", "forgetAlwaysRun", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus",
   "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "microapps", "onFullScreen",
-  "onHarnessStatus", "onMicroappsChange", "onShown", "onTabs", "openTab", "openedDays", "ready", "removeLauncher",
+  "onHarnessStatus", "onMicroappsChange", "onShown", "onTabs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
   "removeMicroapp", "separate", "sessions", "setCap", "setPermission", "setTaskModel", "stageDraft", "startDraft",
   "tabs", "taskModel"];
 // window.lobbySettings.sessions's keys (stage 4 Task 93).
 const SESSION_NAMES = ["checkRelay", "copyInvitation", "join", "leave", "list", "pendingInvitation", "readInvitation", "remove",
   "setSettings", "settings"];
+// window.lobbySettings.privacy's keys (Task 113).
+const PRIVACY_NAMES = ["backups", "clearOpens", "clearSessions", "showBackups", "showFolder"];
 const POLICY = "default-src 'none'; script-src lobby-app://settings; style-src lobby-app://settings; img-src lobby-app://settings; font-src lobby-app://settings; connect-src lobby-app://settings; frame-src 'none'; form-action 'none'; base-uri 'none'";
 
 let temps: string[] = [];
@@ -245,6 +247,7 @@ test("window.lobbySettings is undefined in the board's frame and in a widget's f
   expect(await inView(id, "typeof window.lobby")).toBe("undefined");
   expect(await inView(id, "Object.keys(window.lobbySettings).sort()")).toEqual(NAMES);
   expect(await inView(id, "Object.keys(window.lobbySettings.sessions).sort()")).toEqual(SESSION_NAMES);
+  expect(await inView(id, "Object.keys(window.lobbySettings.privacy).sort()")).toEqual(PRIVACY_NAMES);
 });
 
 test("the board's globals and window.lobby hold none of the new calls", async () => {
@@ -526,4 +529,137 @@ test("Check again shows Reachable with the time", async () => {
   expect(line.detail).toMatch(/^Checked just now · \d+ ms\.$/);
   expect(line.disabled).toBe(false);
   expect(accepted()).toBe(1);
+});
+
+// ---- the Privacy page (Task 113). No test here clicks an enabled Show in Finder button, so the real Finder is never reached.
+
+const NO_BACKUP = "None yet. Lobby saves one the first time it changes an agent's settings file.";
+const at = (key: string) => `document.querySelector('[data-key="${key}"]')`;
+const has = (id: number, key: string) => inView<boolean>(id, `!!${at(key)}`);
+const clickKey = (id: number, key: string) => inView(id, `${at(key)}.click(); true`);
+
+async function toPrivacy(id: number): Promise<void> {
+  await clickKey(id, "side:privacy");
+  await expect.poll(() => inView(id, "document.querySelector('.s-content h1')?.innerText")).toBe("Privacy");
+}
+
+// Esc, as the keyboard sends it to the settings view.
+async function pressEscape(id: number): Promise<void> {
+  await app!.evaluate(({ webContents }, wcId) => {
+    const contents = webContents.fromId(wcId)!;
+    contents.focus();
+    contents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+    contents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+  }, id);
+}
+
+test("Clear asks once and then empties the list", async () => {
+  const page = await launch();
+  await firstFeed(page);
+  const session = "00000000-0000-4000-8000-000000000002";
+  const line = widget(page, "sessions-probe").getByText(`claude-code:${session} waiting`);
+  await postHook(session);
+  await expect(line).toBeVisible(FIRST_FEED);
+  const id = await openFromBoard(page);
+  await toPrivacy(id);
+
+  // The first click only asks.
+  await clickKey(id, "clear-sessions");
+  await expect.poll(() => has(id, "confirm-clear-sessions")).toBe(true);
+  expect(await inView(id, `${at("confirm-clear-sessions")}.closest(".x-set").querySelector(".l").innerText`)).toBe("Clear the session list?");
+  await expect(line).toBeVisible();
+
+  // Cancel goes back, and nothing is cleared.
+  await clickKey(id, "cancel-clear-sessions");
+  await expect.poll(() => has(id, "clear-sessions")).toBe(true);
+  expect(await has(id, "confirm-clear-sessions")).toBe(false);
+  await expect(line).toBeVisible();
+
+  // So does Esc, and the view stays open.
+  await clickKey(id, "clear-sessions");
+  await expect.poll(() => has(id, "confirm-clear-sessions")).toBe(true);
+  await pressEscape(id);
+  await expect.poll(() => has(id, "clear-sessions")).toBe(true);
+  expect(await has(id, "confirm-clear-sessions")).toBe(false);
+  expect(await settingsId()).toBe(id);
+  await expect(line).toBeVisible();
+
+  // Only the confirm clears.
+  await clickKey(id, "clear-sessions");
+  await expect.poll(() => has(id, "confirm-clear-sessions")).toBe(true);
+  await clickKey(id, "confirm-clear-sessions");
+  await expect(line).toHaveCount(0);
+  await expect.poll(() => has(id, "clear-sessions")).toBe(true);
+  expect(JSON.parse(fs.readFileSync(path.join(userData, "snapshot.json"), "utf8"))).toEqual([]);
+});
+
+test("the opens line reads 0 after Clear and after a restart", async () => {
+  test.setTimeout(60_000);
+  fs.writeFileSync(path.join(userData, "opens.log"), `${[localDate(5), localDate(2)].join("\n")}\n`);
+  const opened = (id: number) => inView<string>(id, `document.querySelector('[data-key="opened"] .l')?.innerText ?? ""`);
+  let id = await openFromBoard(await launch());
+  await toPrivacy(id);
+  // Today's start is logged too.
+  await expect.poll(() => opened(id)).toBe("Opened on 3 of the last 14 days");
+
+  await clickKey(id, "clear-opens");
+  await expect.poll(() => has(id, "confirm-clear-opens")).toBe(true);
+  expect(await opened(id)).toBe("Clear the opens count?");
+  await clickKey(id, "confirm-clear-opens");
+  await expect.poll(() => opened(id)).toBe("Opened on 0 of the last 14 days");
+
+  id = await openFromBoard(await restart());
+  await toPrivacy(id);
+  await expect.poll(() => opened(id)).toBe("Opened on 0 of the last 14 days");
+});
+
+test("with no backup the button is disabled", async () => {
+  const backup = `${claudeSettings}.lobby-backup`;
+  const page = await launch();
+  const id = await openFromBoard(page);
+  await toPrivacy(id);
+  const detail = () => inView<string>(id, `${at("show-backups")}.closest(".x-set").querySelector(".d").innerText`);
+  await expect.poll(detail).toBe(NO_BACKUP);
+  expect(await inView(id, `${at("show-backups")}.disabled`)).toBe(true);
+  expect(fs.existsSync(backup)).toBe(false);
+
+  // Connect changes an existing settings file, so the installer saves the backup and pushes a status.
+  fs.writeFileSync(claudeSettings, JSON.stringify({ model: "unrelated" }));
+  await value(id, `harnessConnect("claude-code")`);
+  expect(fs.existsSync(backup)).toBe(true);
+  await expect.poll(() => inView(id, `${at("show-backups")}.disabled`), FIRST_FEED).toBe(false);
+  expect(await detail()).toBe("Each agent's settings file from before Lobby connected.");
+});
+
+test("privacy is undefined in the board's frame and in a widget's frame", async () => {
+  const page = await launch();
+  await firstFeed(page);
+  const absent = () => {
+    const w = window as unknown as Record<string, unknown> & { lobbyBoard?: object };
+    return { lobbySettings: typeof w.lobbySettings, privacy: "privacy" in w || (w.lobbyBoard !== undefined && "privacy" in w.lobbyBoard) };
+  };
+  expect(await page.evaluate(absent)).toEqual({ lobbySettings: "undefined", privacy: false });
+  const frame = await probeFrame(page);
+  expect(await frame.evaluate(absent)).toEqual({ lobbySettings: "undefined", privacy: false });
+
+  // Every key of window.lobby, at any depth, in a widget's frame.
+  const keys = await frame.evaluate(() => {
+    const found: string[] = [];
+    const seen = new Set<unknown>();
+    const walk = (value: unknown) => {
+      if ((typeof value !== "object" && typeof value !== "function") || value === null || seen.has(value)) return;
+      seen.add(value);
+      for (const key of Object.keys(value)) {
+        found.push(key);
+        walk((value as Record<string, unknown>)[key]);
+      }
+    };
+    walk((window as unknown as { lobby: unknown }).lobby);
+    return found;
+  });
+  expect(keys.length).toBeGreaterThan(0);
+  // window.lobby.showFolder is the microapp call of ADR 0033, not the settings one: the privacy
+  // channel is refused from any frame but the settings view's (view.test.ts).
+  const settingsOnly = PRIVACY_NAMES.filter((name) => name !== "showFolder");
+  expect(keys.filter((key) => key === "privacy" || settingsOnly.includes(key))).toEqual([]);
 });

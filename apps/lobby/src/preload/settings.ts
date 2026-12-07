@@ -63,6 +63,14 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     // One ping to the relay in settings, only when the person clicks Check again (Task 115).
     checkRelay: () => ipcRenderer.invoke("settings:sessions-check-relay"),
   },
+  // The Privacy page (widget board plan Task 113). No call passes anything: what is cleared or shown is the main process's.
+  privacy: {
+    clearSessions: () => ipcRenderer.invoke("settings:privacy-clear-sessions"),
+    clearOpens: () => ipcRenderer.invoke("settings:privacy-clear-opens"),
+    backups: () => ipcRenderer.invoke("settings:privacy-backups"),
+    showBackups: () => ipcRenderer.invoke("settings:privacy-show-backups"),
+    showFolder: () => ipcRenderer.invoke("settings:privacy-show-folder"),
+  },
   onMicroappsChange(cb: () => void): () => void {
     const listener = () => cb();
     ipcRenderer.on("settings:microapps-changed", listener);
