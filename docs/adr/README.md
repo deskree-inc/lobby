@@ -40,7 +40,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0021](0021-board-actions-are-commands-and-the-lobby-connector-ships-in-stage-2.md) | Every board action is a command, and the Lobby connector ships in stage 2 | Accepted (experiment 8 decides how far it reaches) |
 | [0022](0022-a-microapps-acting-tasks-start-on-the-grant-given-at-import.md) | A microapp's acting tasks start on the grant given at import | Accepted |
 | [0023](0023-how-a-microapp-is-imported-and-where-it-lives.md) | How a microapp is imported, and where it lives | Accepted |
-| [0024](0024-how-a-direct-command-is-approved.md) | How a direct command is approved | Accepted |
+| [0024](0024-how-a-direct-command-is-approved.md) | How a direct command is approved | Accepted, amended by 0034 |
 | [0025](0025-agent-tasks-a-microapp-starts.md) | Agent tasks a microapp starts | Accepted |
 | [0026](0026-how-a-shared-session-is-carried.md) | How a shared session is carried | Accepted |
 | [0027](0027-the-relay-its-limits-and-its-tls.md) | The relay: its limits, its crates and its TLS | Accepted |
@@ -49,6 +49,8 @@ Each record says whether the product owner made the decision in conversation, or
 | [0030](0030-settings-is-made-when-the-pointer-reaches-the-gear.md) | Settings is made when the pointer reaches the gear | Accepted |
 | [0031](0031-what-the-settings-view-holds.md) | What the settings view holds | Accepted |
 | [0032](0032-lobby-updates-itself.md) | Lobby updates itself | Proposed (an Apple account, a public repository and an experiment) |
+| [0033](0033-a-microapp-can-show-a-folder-without-asking.md) | A microapp can show a folder without asking | Accepted |
+| [0034](0034-always-run-comes-back-in-a-new-empty-folder.md) | "Always run" comes back, in a new, empty folder | Accepted |
 
 ## Template
 

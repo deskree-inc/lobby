@@ -298,6 +298,15 @@ if (onBoard) {
       copyResumeCommand: (key: unknown) => ipcRenderer.invoke("lobby:copy-resume", key),
     },
     openSettings: () => ipcRenderer.invoke("lobby:open-settings"),
+    // Only right after the person clicked or pressed a key in this frame, so a widget cannot pull them away unasked.
+    // The frame's activation is read here, in the preload, where the page cannot reach it.
+    openPage: () => navigator.userActivation.isActive
+      ? ipcRenderer.invoke("lobby:open-page") as Promise<boolean>
+      : Promise.resolve(false),
+    // The same: only right after a click or key press here, so a microapp cannot open Finder windows on its own.
+    showFolder: (path: unknown) => navigator.userActivation.isActive
+      ? ipcRenderer.invoke("lobby:show-folder", path) as Promise<boolean>
+      : Promise.resolve(false),
     state: {
       get: (key: unknown) => stateCall<JsonValue | undefined>("lobby:state-get", key),
       set: (key: unknown, value: unknown) => isJson(value)

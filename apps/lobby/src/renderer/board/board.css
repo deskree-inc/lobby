@@ -79,7 +79,7 @@ body {
 }
 
 /* A widget. Saved, it is the microapp's page with a faint edge; in edit mode it is filled and can be handled. */
-.x-widget { position: relative; min-width: 0; user-select: none; -webkit-user-drag: none; border-radius: var(--lobby-board-radius); border: var(--lobby-border-1) solid var(--lobby-color-border); background: transparent; transition: background-color .2s, border-color .2s; }
+.x-widget { position: relative; min-width: 0; user-select: none; -webkit-user-drag: none; border-radius: var(--lobby-board-radius); border: var(--lobby-border-1) solid rgba(255, 255, 255, 0.06); background: rgba(255, 255, 255, 0.03); transition: background-color .2s, border-color .2s; }
 .x-widget > iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: inherit; }
 .is-editing .x-widget { background: var(--lobby-color-popover); border-color: var(--lobby-color-border-strong); }
 /* Arranging: the lifted widget follows the pointer above the others, which glide to their new places. */
@@ -123,9 +123,21 @@ body {
 }
 .x-cell:hover, .x-cell:focus-visible { color: var(--lobby-color-text-muted); border-color: var(--lobby-color-border-hover); outline: none; }
 .x-cell > .ic { width: var(--lobby-size-20); height: var(--lobby-size-20); }
-.x-addlist { position: absolute; z-index: 2; top: 0; left: 0; display: flex; min-width: calc(var(--lobby-board-cell) * 2 + var(--lobby-board-gap)); cursor: default; text-align: left; }
+.x-addlist { position: absolute; z-index: 2; top: 0; left: 0; display: flex; gap: var(--lobby-space-4); min-width: calc(var(--lobby-board-cell) * 2 + var(--lobby-board-gap)); cursor: default; text-align: left; }
 .x-addlist.is-end { left: auto; right: 0; }
 .x-addlist .c-item { color: var(--lobby-color-text); }
+/* The search, a line under it, then the widgets in a list 240px tall whatever their number; more scroll with no bar showing. */
+.x-addlist-search { display: flex; padding-bottom: var(--lobby-space-8); margin-bottom: var(--lobby-space-4); border-bottom: var(--lobby-border-1) solid var(--lobby-color-border); }
+.x-addlist-items { display: flex; flex-direction: column; height: 240px; overflow-y: auto; scrollbar-width: none; }
+.x-addlist-items::-webkit-scrollbar { display: none; }
+.x-addlist-items > [hidden] { display: none; }
+/* A line between widgets, drawn above each one that has a shown widget before it, so a search leaves no stray line. */
+.x-addlist-items > .c-item { position: relative; }
+.x-addlist-items > .c-item:not([hidden]) ~ .c-item:not([hidden])::before { content: ""; position: absolute; top: -1px; left: var(--lobby-space-8); right: var(--lobby-space-8); border-top: var(--lobby-border-1) solid var(--lobby-color-border); pointer-events: none; }
+/* Already on Home: shown with a checkmark, and not chosen again. It still lights up under the pointer, like the rest. */
+.x-addlist .c-item.is-added { cursor: default; }
+.x-addlist .c-item.is-added .t { color: var(--lobby-color-text-muted); }
+.x-addlist .c-item.is-added > .ic { margin-left: auto; color: var(--lobby-color-text-muted); }
 .x-addlist-none { padding: var(--lobby-space-8); color: var(--lobby-color-text-muted); }
 
 /* The available apps: Hide and Add, a dim title, a search box, and the list. A separator keeps it apart from Home.
