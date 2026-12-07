@@ -21,7 +21,8 @@ p { margin: 0; }
 .x-session .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .widget .x-session { flex-wrap: wrap; }
 .x-session .acts { flex-basis: 100%; display: flex; min-width: 0; }
-.acts .c-btn { max-width: 100%; justify-content: flex-start; }
+/* The ghost button's own padding is pulled back, so its label starts on the row's text edge. */
+.acts .c-btn { max-width: calc(100% + var(--lobby-button-padding-x)); margin-left: calc(-1 * var(--lobby-button-padding-x)); justify-content: flex-start; }
 .c-btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--lobby-space-8); padding: var(--lobby-space-8) var(--lobby-session-row-padding-x); font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); letter-spacing: var(--lobby-tracking-13); }
