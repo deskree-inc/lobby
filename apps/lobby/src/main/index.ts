@@ -46,9 +46,10 @@ import { startSessions } from "./sessions";
 import { folderDigest } from "./sessions/digest";
 import type { Invitation } from "./sessions/invitation";
 import { createLinks, linkIn, registerForLinks } from "./sessions/links";
-import { openOnRelay } from "./sessions/relay-client";
+import { LOBBY_MAX_MESSAGE_BYTES, MAX_TEXT_BYTES, openOnRelay } from "./sessions/relay-client";
 import { createSessions } from "./sessions/service";
 import { loadSessionSettings, testSessionSettings } from "./sessions/settings";
+import { boundedSocket } from "./sessions/socket";
 import { prepareJoin } from "./sessions/transfer";
 import { createPrivacy } from "./settings/privacy";
 import { endSessionsOnRemove, registerBoardSessionChannels } from "./settings/sessions";
@@ -650,6 +651,8 @@ async function start(): Promise<void> {
       prepareJoin({ installed: registry, importer: imports, digestOf, fetch: sharedSessions.fetchFolder, stagingDir }, invitation),
     clipboard,
     pending: () => links.pending(),
+    // The relay's check from settings (Task 115) goes through the socket, limits and loopback rule a session uses.
+    connect: (url: string) => boundedSocket(url, { maxText: MAX_TEXT_BYTES, maxBinary: () => LOBBY_MAX_MESSAGE_BYTES, allowLoopback }),
   };
   // The person's yes to opening sessions goes when the switch goes off and when the microapp is removed; an update
   // gives it a new install, which the yes does not match.

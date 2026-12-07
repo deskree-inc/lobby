@@ -1,6 +1,6 @@
 # 0017. The relay is written in Rust, and the project runs a main relay
 
-- **Status:** Accepted, amended by 0027
+- **Status:** Accepted, amended by 0027 and 0031
 - **Date:** 2026-11-26
 - **Decided by:** the product owner (a relay language that holds many connections, and they chose Rust; the project runs the main relay; people can deploy their own in their own cloud; the main relay is open to anyone running Lobby, with limits). Writer's call on the rules marked below.
 - **Amends:** 0005 (the relay's language, and who runs it) and 0010 (TypeScript throughout)
@@ -45,3 +45,5 @@ Everything else in 0005 stands: the host's machine runs `host.js`, the relay onl
 Stage 4 is planned (set the caps and the capacity target), the main relay is abused beyond what caps can stop (then reconsider sign-in), or its running cost becomes a problem.
 
 *Note, 2026-12-02:* record 0027 sets the caps and the capacity target, names the relay's crates, puts TLS inside the relay, and says that nobody runs a main relay yet, so Lobby ships with no default.
+
+*Note, 2026-12-07:* record 0031 adds one more time Lobby contacts a relay: when the person clicks Check again on the Shared sessions page of settings. The check sends one ping and closes, never at start and never in the background (threat-model row 73). The rule above still holds for everything else.
