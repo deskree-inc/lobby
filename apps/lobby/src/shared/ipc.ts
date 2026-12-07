@@ -40,6 +40,8 @@ export const LOBBY_SESSIONS_READ = "lobby:sessions-read" as const;
 export const LOBBY_SESSIONS_CHANGED = "lobby:sessions-changed" as const;
 export const LOBBY_COPY_RESUME = "lobby:copy-resume" as const;
 export const LOBBY_OPEN_SETTINGS = "lobby:open-settings" as const;
+export const LOBBY_OPEN_PAGE = "lobby:open-page" as const;
+export const LOBBY_SHOW_FOLDER = "lobby:show-folder" as const;
 export const LOBBY_STATE_GET = "lobby:state-get" as const;
 export const LOBBY_STATE_SET = "lobby:state-set" as const;
 export const LOBBY_STATE_REMOVE = "lobby:state-remove" as const;
@@ -103,6 +105,12 @@ export const SETTINGS_LAUNCHER_STATUS = "settings:launcher-status" as const;
 export const SETTINGS_INSTALL_LAUNCHER = "settings:install-launcher" as const;
 export const SETTINGS_REMOVE_LAUNCHER = "settings:remove-launcher" as const;
 export const SETTINGS_MICROAPPS_CHANGED = "settings:microapps-changed" as const;   // main to the settings view: a push, never registered
+// The Privacy page's calls (widget board plan Task 113), registered for the settings caller only. None takes an argument.
+export const SETTINGS_PRIVACY_CLEAR_SESSIONS = "settings:privacy-clear-sessions" as const;
+export const SETTINGS_PRIVACY_CLEAR_OPENS = "settings:privacy-clear-opens" as const;
+export const SETTINGS_PRIVACY_BACKUPS = "settings:privacy-backups" as const;
+export const SETTINGS_PRIVACY_SHOW_BACKUPS = "settings:privacy-show-backups" as const;
+export const SETTINGS_PRIVACY_SHOW_FOLDER = "settings:privacy-show-folder" as const;
 // Shared sessions in Lobby's own pages (stage 4 Task 93): the settings view's, registered for the settings caller only,
 // and the board's, registered for the board caller only.
 export const SETTINGS_SESSIONS_SETTINGS = "settings:sessions-settings" as const;

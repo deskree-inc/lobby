@@ -19,8 +19,10 @@ import { startLibrary } from "./host/library";
 import { installMediaHandlers } from "./host/media";
 import { networkGuard } from "./host/network-guard";
 import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme";
+import { showFolder } from "./host/show-folder";
 import { createSurfaces, type SurfaceHost } from "./host/surfaces";
-import { commandDialog, createDirectCommands, shown, testCommandAnswer, type CommandAnswer } from "./host/run-command";
+import { askDetails, createAskWindow, type AskDetails } from "./host/ask-window";
+import { createDirectCommands, NOT_OFFERED, shown, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { frameToolRunner } from "./host/tool-runner";
 import { createTransport } from "./host/transport";
 import { processIds, usageByMicroapp } from "./host/usage";
@@ -48,6 +50,7 @@ import { openOnRelay } from "./sessions/relay-client";
 import { createSessions } from "./sessions/service";
 import { loadSessionSettings, testSessionSettings } from "./sessions/settings";
 import { prepareJoin } from "./sessions/transfer";
+import { createPrivacy } from "./settings/privacy";
 import { endSessionsOnRemove, registerBoardSessionChannels } from "./settings/sessions";
 import { createSettingsView, type SettingsHost } from "./settings/view";
 import { createTaskService } from "./tasks/service";
@@ -176,6 +179,10 @@ function claudeSettingsPath(): string {
   return join(homedir(), ".claude", "settings.json");
 }
 
+// Home on a new profile: the shipped calendar card (the day, the time, the date and the month), so Home never opens
+// empty (the product owner, 2026-12-04). More cards join it later.
+const FIRST_HOME = ["calendar"];
+
 // A packaged app never reads microapps from a folder named in the environment.
 function microappsDir(): string {
   if (!app.isPackaged && process.env.LOBBY_MICROAPPS_DIR) return process.env.LOBBY_MICROAPPS_DIR;
@@ -206,20 +213,19 @@ let current: { window: BrowserWindow; boardToken: string | undefined } | undefin
 // The settings view of the window open now, if any (Task 28b).
 let settings: SettingsHost | undefined;
 
-// Asks the person before a direct command runs. "Don't run" is the default, and Escape or closing the dialog is
-// "Don't run" too. Each argument is shown quoted, with every character that does not print as itself escaped, so
-// one cannot pass for another line or hide what it holds. "Always" is offered only when `noAlways` gives no reason.
-async function askToRun(name: string, argv: string[], cwd: string, noAlways: string | undefined): Promise<CommandAnswer> {
+// Asks the person before a direct command runs, in Lobby's own dialog (ADR 0034): the microapp's purpose finishes one
+// plain sentence, and "Show full command" opens the program, each argument and the folder, every character that does
+// not print as itself escaped. "Don't run" has the focus, and Escape or closing the dialog is "Don't run" too.
+// "Always" is offered only when `noAlways` gives no reason.
+let askInWindow: ((details: AskDetails) => Promise<CommandAnswer>) | undefined;
+async function askToRun(name: string, argv: string[], cwd: string, noAlways: string | undefined, purpose?: string): Promise<CommandAnswer> {
   if (testAnswer) {
     // Nothing of the argv or the folder is written.
     if (testAnswer.askedFile) await appendFile(testAnswer.askedFile, "asked\n");
     return testAnswer.answer;
   }
-  const { message, detail, buttons } = commandDialog(name, argv, cwd, noAlways);
-  const options: MessageBoxOptions = { type: "warning", buttons, defaultId: 0, cancelId: 0, noLink: true, message, detail };
-  const parent = current && !current.window.isDestroyed() ? current.window : undefined;
-  const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
-  return response === 1 ? "run-once" : response === 2 && noAlways === undefined ? "always" : "dont-run";
+  if (!askInWindow) return "dont-run";
+  return askInWindow(askDetails(name, argv, cwd, noAlways, purpose, NOT_OFFERED));
 }
 
 // Asks the person the first time a microapp opens a session (decision 17). "Not now" is the default, and Escape or
@@ -418,7 +424,12 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
     if (current === state) current = undefined;
   });
 
-  const pages = createSurfaces({ window: mainWindow, registry, headerHeight: bar.barHeight, run: (n, i) => commands.run(n, i), quiet });
+  const pages = createSurfaces({
+    window: mainWindow, registry, headerHeight: bar.barHeight, run: (n, i) => commands.run(n, i), quiet,
+    // Home and full pages are reloaded by Lobby, so their new documents are answered; anything else (settings, a
+    // dialog, DevTools) is left as it is, since a plain reload would leave it unanswered.
+    reload: (contents) => { if (contents === mainWindow.webContents) reloadBoard(); else pages.reloadPage(contents); },
+  });
   host = pages;
   // Electron grants every web permission by default; these handlers refuse them all but `media` to a full page's
   // main frame, and are set before any page loads.
@@ -539,7 +550,7 @@ async function start(): Promise<void> {
   const registry = await loadInstalled({ shippedDir, importedDir, recordsFile: join(userData, "installed.json") });
   // Decision 6: the first-sight grant is keyed on the folder a microapp was loaded from, never on its id.
   const grants = await loadGrants(userData, registry, { firstSightGrant: (id) => registry.sourceOf(id)?.kind === "shipped" });
-  const layout = await loadLayout(userData, registry, ["glance"]);
+  const layout = await loadLayout(userData, registry, FIRST_HOME);
   // Made below, once the services it removes from exist. Until then nothing is being removed.
   let importer: Importer | undefined;
   const removing = (id: string) => importer?.removing(id) === true;
@@ -579,10 +590,14 @@ async function start(): Promise<void> {
     return record === undefined ? undefined : `imported:${record.approvedAt}:${record.manifestDigest}`;
   };
 
-  // The direct commands a microapp runs (Task 54): each asked in a dialog, in the microapp's own work folder and
-  // under its switch. Always is not offered in this build (OFFER_ALWAYS). Were it on, a remembered command would
-  // belong to one install, and Always would not be offered for a file in the microapp's own data folder or in a
-  // folder granted to it for writing.
+  // The direct commands a microapp runs (Task 54, ADR 0034): each asked in a dialog and under its switch. Run once
+  // runs in the microapp's own work folder; a command the person chose to always run belongs to one install and runs
+  // in a new, empty folder each time, and Always is not offered for a command that names the microapp's own data
+  // folder or a folder granted to it for writing.
+  askInWindow = createAskWindow({
+    preload: join(__dirname, "../preload/ask.js"),
+    parent: () => (current && !current.window.isDestroyed() ? current.window : undefined),
+  });
   const directCommands = createDirectCommands({
     dir: userData, grants, registry, workDir: (id) => join(userData, "microapp-data", id, "work"),
     env: ["HOME", "PATH", "USER", "LANG"], ask: askToRun,
@@ -787,6 +802,8 @@ async function start(): Promise<void> {
     identity: { microappOf },
     widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames(), ...hostPages.frames()],
     openSettings: () => settings?.open(),
+    openPage: async (id) => registry.get(id)?.page !== undefined && (await commands.run("open_microapp", { id, where: "inside" })).ok,
+    showFolder: (path) => showFolder(path, shell),
     state,
     agent,
     commands: directCommands,
@@ -821,8 +838,15 @@ async function start(): Promise<void> {
     // Answered on every path: a request left unanswered would hang, and one the guard failed on is cancelled.
     void cancels(details).then((cancel) => callback({ cancel }), () => callback({ cancel: true }));
   });
+  // The Privacy page's calls (widget board plan Task 113). The one backup is the one the installer writes beside Claude
+  // Code's settings file; Finder is reached only here.
+  const privacy = createPrivacy({
+    dir: userData, sessions, today,
+    backups: () => [`${claudeSettingsPath()}.lobby-backup`],
+    finder: { reveal: (p) => shell.showItemInFolder(p), open: (d) => void shell.openPath(d) },
+  });
   const settingsFor = (window: BrowserWindow) => createSettingsView({
-    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general,
+    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
     chrome: () => bar,
     tabs: {
       current: () => host?.current() ?? { tabs: [], front: null },

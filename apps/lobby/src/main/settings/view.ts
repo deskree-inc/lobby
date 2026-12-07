@@ -8,6 +8,8 @@ import {
   CONFIG_OPENED_DAYS, CONFIG_SET_TASK_MODEL, CONFIG_TASK_MODEL, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
   HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_FULL_SCREEN, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED,
   SETTINGS_GENERAL, SETTINGS_SET_GENERAL,
+  SETTINGS_PRIVACY_BACKUPS, SETTINGS_PRIVACY_CLEAR_OPENS, SETTINGS_PRIVACY_CLEAR_SESSIONS, SETTINGS_PRIVACY_SHOW_BACKUPS,
+  SETTINGS_PRIVACY_SHOW_FOLDER,
 } from "../../shared/ipc";
 import type { HarnessId } from "../../shared/types";
 import type { createGeneral, GeneralSettings } from "../general";
@@ -19,6 +21,7 @@ import { openedDays } from "../opens";
 import type { SessionsService } from "../sessions";
 import { barFrom } from "../window-chrome";
 import { registerMicroappChannels } from "./microapps";
+import type { createPrivacy } from "./privacy";
 import { registerSessionChannels, type SessionChannelDeps } from "./sessions";
 
 // `prepare` makes the view ahead of a likely open (the pointer or the keyboard on the gear), hidden; `open` then shows
@@ -40,6 +43,7 @@ export function createSettingsView(deps: {
   shared: Omit<SessionChannelDeps, "check">;
   // Open at login, the menu bar, sound, the Dock badge and the theme (Task 111): read and changed from here only.
   general: Pick<ReturnType<typeof createGeneral>, "get" | "set">;
+  privacy: ReturnType<typeof createPrivacy>;
   // The window's bar, as the board gets it: the page draws its own bar the same height, past the traffic lights.
   chrome?: () => { barHeight: number; inset: number };
   // The apps open inside, so the page's bar shows their tabs as Home's does, none of them in front while settings is.
@@ -246,6 +250,12 @@ export function createSettingsView(deps: {
   handle(SETTINGS_GENERAL, () => deps.general.get());
   // The page's change, as it came: set checks every key and value itself.
   handle(SETTINGS_SET_GENERAL, (patch) => deps.general.set(patch as Partial<GeneralSettings>));
+  // The Privacy page's calls ignore whatever the page sends: what is cleared, listed or shown is the main process's own.
+  handle(SETTINGS_PRIVACY_CLEAR_SESSIONS, () => deps.privacy.clearSessions());
+  handle(SETTINGS_PRIVACY_CLEAR_OPENS, () => deps.privacy.clearOpens());
+  handle(SETTINGS_PRIVACY_BACKUPS, () => deps.privacy.backups());
+  handle(SETTINGS_PRIVACY_SHOW_BACKUPS, () => deps.privacy.showBackups());
+  handle(SETTINGS_PRIVACY_SHOW_FOLDER, () => deps.privacy.showFolder());
   channels.push(...registerMicroappChannels({
     check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder,
   }));

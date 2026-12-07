@@ -124,6 +124,10 @@ interface LobbyLibrary {
     };
     /** Opens Lobby's settings view. */
     openSettings(): Promise<void>;
+    /** Opens this microapp's own full page in a tab and brings it to the front. Only right after the person clicks or presses a key in this frame; resolves to false when it did not open (no click just before, or no page). */
+    openPage(): Promise<boolean>;
+    /** Opens a folder in a Finder window: an absolute path, or one starting with "~/" for the person's home folder. Only right after the person clicks or presses a key in this frame, and only a folder: resolves to false for a file, a path that does not exist, or no click just before. A folder macOS treats as an app or a package is only selected in its parent, never opened. */
+    showFolder(path: string): Promise<boolean>;
     /** One-turn tasks on the person's agent, in this microapp's own folder. Each task uses the person's plan. */
     agent: {
         /** Starts a task: read-only unless mode is "acting", and data only in a read-only one. Resolves with the task's id, or with the reason it was refused; onEvent gets its text and then its end. */
@@ -141,11 +145,12 @@ interface LobbyLibrary {
         /** Cancels a running task this microapp started; any other id does nothing. */
         cancel(taskId: string): Promise<void>;
     };
-    /** Programs run on the person's Mac, each in this microapp's own folder. Lobby asks the person before each run. */
+    /** Programs run on the person's Mac. Lobby asks the person before each run, unless they chose to always run that exact command; Run once runs in this microapp's own folder, a remembered command in a new, empty one. */
     commands: {
-        /** Runs argv[0] with the rest as its arguments, never through a shell. Resolves with its exit code and output, or with the reason it did not run or was ended. */
+        /** Runs argv[0] with the rest as its arguments, never through a shell, after the person says yes in Lobby's dialog. purpose, one line of at most 120 characters, is shown in that dialog as this microapp's words on what the command is for. Resolves with its exit code and output, or with the reason it did not run or was ended. */
         run(argv: string[], opts?: {
             timeoutMs?: number;
+            purpose?: string;
         }): Promise<{
             ok: true;
             code: number;

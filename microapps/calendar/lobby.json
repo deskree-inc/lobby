@@ -1,0 +1,7 @@
+{
+  "id": "calendar",
+  "name": "Calendar",
+  "version": "1.0.0",
+  "description": "The day, the time and the date over this month, in four cells.",
+  "widget": { "file": "widget.html", "sizes": ["large"] }
+}

@@ -28,6 +28,13 @@ interface SettingsApi {
   openedDays(): Promise<{ last14: number }>;
   general(): Promise<General>;
   setGeneral(patch: Partial<General>): Promise<{ ok: true; settings: General } | { ok: false; reason: string }>;
+  privacy: {
+    clearSessions(): Promise<void>;
+    clearOpens(): Promise<void>;
+    backups(): Promise<string[]>;
+    showBackups(): Promise<void>;
+    showFolder(): Promise<void>;
+  };
   microapps(): Promise<Microapp[]>;
   setPermission(id: string, key: string, on: boolean): Promise<void>;
   setCap(id: string, cap: number | null): Promise<void>;
@@ -83,6 +90,10 @@ let general: General | undefined;
 // Which harness's plan is open for the person to confirm, and what it says.
 let confirming: { id: string; plan: string; shownAt: number } | undefined;
 let removing: string | undefined;
+// Which of the Privacy page's Clears is asking.
+let clearing: "sessions" | "opens" | undefined;
+// The agent settings backups that exist, once known.
+let backups: string[] | undefined;
 // A refusal or failure to show beside the row it belongs to, until the next change.
 let problem: { at: string; text: string } | undefined;
 // Whether the Model and effort menu is open.
@@ -770,17 +781,63 @@ function renderShared(): Node[] {
 
 // ---- Privacy ----
 
+// A Clear asks once, as Remove does: the row becomes the question, and only its own Clear acts.
+function clearRow(what: "sessions" | "opens", label: string, detail: string, question: string, answer: string,
+  act: () => Promise<void>): HTMLDivElement {
+  const at = `clear-${what}`;
+  const r = clearing === what
+    ? row(question, answer,
+      button("Cancel", "ghost", `cancel-${at}`, () => {
+        clearing = undefined;
+        render();
+      }),
+      button("Clear", "danger", `confirm-${at}`, () => void attempt(at, async () => {
+        await act();
+        clearing = undefined;
+      })))
+    : row(label, detail,
+      button("Clear", "ghost", at, () => {
+        clearing = what;
+        render();
+      }));
+  const failed = problemFor(at);
+  if (failed) r.querySelector(".grow")!.append(failed);
+  return r;
+}
+
+// A Show in Finder button, with what went wrong under its row.
+function showRow(label: string | Node, detail: string | undefined, key: string, disabled: boolean, act: () => Promise<void>): HTMLDivElement {
+  const show = button("Show in Finder", "ghost", key, () => void attempt(key, act));
+  show.disabled = disabled;
+  const r = row(label, detail, show);
+  const failed = problemFor(key);
+  if (failed) r.querySelector(".grow")!.append(failed);
+  return r;
+}
+
 function renderPrivacy(): Node[] {
   const days = opened === undefined ? "Opened on … of the last 14 days" : `Opened on ${opened} of the last 14 days`;
-  const opens = row(days, "Only the count, nothing else. It shows whether Lobby is worth keeping.", inert("Clear", "ghost", "clear-opens"));
+  const opens = clearRow("opens", days, "Only the count, nothing else. It shows whether Lobby is worth keeping.",
+    "Clear the opens count?", "The count starts again from zero.", async () => {
+      await api.privacy.clearOpens();
+      opened = (await api.openedDays()).last14;
+    });
   opens.dataset.key = "opened";
+  const none = backups !== undefined && backups.length === 0;
   return [
     ...heading("Privacy", "Everything stays on this Mac. Lobby sends no usage data."),
     group("What Lobby keeps",
-      row("Session list", "Each session's folder, status and waiting tool. Never your prompts.", inert("Clear", "ghost", "clear-sessions")),
+      clearRow("sessions", "Session list", "Each session's folder, status and waiting tool. Never your prompts.",
+        "Clear the session list?",
+        "Lobby forgets the sessions it shows. Your agents keep them, and a running session comes back with its next event.",
+        () => api.privacy.clearSessions()),
       opens,
-      row("Agent settings backups", "Each agent's settings file from before Lobby connected.", inert("Show in Finder", "ghost", "show-backups"))),
-    group("Where it lives", row(el("span", "s-mono", mock.privacy.folder), undefined, inert("Show in Finder", "ghost", "show-folder"))),
+      showRow("Agent settings backups", none
+        ? "None yet. Lobby saves one the first time it changes an agent's settings file."
+        : "Each agent's settings file from before Lobby connected.",
+      "show-backups", backups === undefined || none, () => api.privacy.showBackups())),
+    group("Where it lives",
+      showRow(el("span", "s-mono", mock.privacy.folder), undefined, "show-folder", false, () => api.privacy.showFolder())),
   ];
 }
 
@@ -825,10 +882,20 @@ function show(next: Section): void {
   section = next;
   confirming = undefined;
   removing = undefined;
+  clearing = undefined;
   problem = undefined;
   picking = false;
   render();
   content.scrollTop = 0;
+}
+
+// Asked at start and on each harness status: a backup appears only when Connect changes an existing settings file.
+async function loadBackups(): Promise<void> {
+  try {
+    backups = await api.privacy.backups();
+  } catch {
+    backups = undefined;
+  }
 }
 
 async function loadMicroapps(): Promise<void> {
@@ -919,9 +986,10 @@ document.addEventListener("keydown", (event) => {
     closePick();
     return;
   }
-  if (confirming !== undefined || removing !== undefined) {
+  if (confirming !== undefined || removing !== undefined || clearing !== undefined) {
     confirming = undefined;
     removing = undefined;
+    clearing = undefined;
     render();
     return;
   }
@@ -949,6 +1017,7 @@ async function start(): Promise<void> {
     api.taskModel().catch(() => ""),
     api.general().catch(() => undefined),
     loadMicroapps(),
+    loadBackups(),
     chrome().catch(() => undefined),
   ]);
   harnesses = h;
@@ -961,6 +1030,7 @@ async function start(): Promise<void> {
   api.onHarnessStatus((all) => {
     harnesses = all;
     render();
+    void loadBackups().then(render);
   });
   api.onMicroappsChange(() => {
     void loadMicroapps().then(render);
