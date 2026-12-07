@@ -1,5 +1,5 @@
-/* Home's default card: the day, the time and the date over this month. Four steps of type, each a token:
-   the weekday 13 muted, the time 48 at 550, the date 16 at 475, the month 12; and three greys in the month,
+/* Home's default card: the day, the time and the date over this month. Five steps of type, each a token:
+   the weekday 13 muted, the time 48 at 550, the date 16 at 475, the month 12, its weekday letters 11; and three greys in the month,
    past days faint, the rest muted, today in a filled circle. */
 @font-face { font-family: "Space Grotesk"; src: url("/_lobby/fonts/space-grotesk-latin.woff2") format("woff2"); font-weight: 300 700; font-display: block; }
 

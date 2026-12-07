@@ -21,7 +21,7 @@
     {
       "name": "lobby-fresh",
       "runtimeExecutable": "sh",
-      "runtimeArgs": ["-c", "LOBBY_USER_DATA=$(mktemp -d) pnpm --filter lobby dev"]
+      "runtimeArgs": ["-c", "D=$(mktemp -d); LOBBY_USER_DATA=$D LOBBY_CLAUDE_SETTINGS=$D/claude-settings.json CLAUDE_CONFIG_DIR=$D/claude pnpm --filter lobby dev"]
     },
     {
       "name": "mockups",

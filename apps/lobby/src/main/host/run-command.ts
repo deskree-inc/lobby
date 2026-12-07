@@ -46,12 +46,12 @@ const MAX_ARG_LENGTH = 1000;
 // The microapp's words on what a command is for: one line of at most this many characters.
 const MAX_PURPOSE_LENGTH = 120;
 
-// The dialog's whole text, its message and its detail after escaping, is at most this many bytes and this many rows,
-// each line counted as the rows it takes wrapped at DIALOG_ROW_CHARS columns, a narrow guess at the alert's width.
-// A character below U+0080 is one column and any other two, as wide characters (CJK, fullwidth forms, emoji) are:
-// that over-counts accented Latin, which only refuses earlier.
-// A longer command is refused before it is asked about. That the alert shows this much whole is not yet checked on
-// a real screen.
+// A bound on how much a command may be, so the person can still read all of it in the dialog: its text (commandDialog,
+// after escaping) is at most this many bytes and this many rows, each line counted as the rows it takes wrapped at
+// DIALOG_ROW_CHARS columns. A character below U+0080 is one column and any other two, as wide characters (CJK,
+// fullwidth forms, emoji) are: that over-counts accented Latin, which only refuses earlier. A longer command is
+// refused before it is asked about. Lobby's dialog scrolls a long command, so this is a limit on length, not on
+// what fits on screen.
 export const DIALOG_MAX_BYTES = 4 * 1024;
 export const DIALOG_MAX_ROWS = 40;
 export const DIALOG_ROW_CHARS = 40;
@@ -158,7 +158,10 @@ export function whyNoAlways(argv: string[], cwd: string, writable: string[], off
   if (onTheWay(program).some((id) => roots.has(id)) || links(program) > 1) return CHANGEABLE;
   const realHome = real(home);
   // The microapp's own data folder, which holds its work folder, sits in Lobby's folder: Lobby's, not a program's settings.
-  const own = (folder: string) => { const r = realOrAbove(folder), w = realOrAbove(cwd); return w === r || w.startsWith(r + sep); };
+  // Only that data folder and what lies inside it: a granted folder that merely holds it (the home folder, its
+  // Library) is still checked.
+  const data = dirname(realOrAbove(cwd));
+  const own = (folder: string) => { const r = realOrAbove(folder); return r === data || r.startsWith(data + sep); };
   if (writable.some((folder) => !own(folder) && holdsSettings(realOrAbove(folder), realHome))) return HOME_WRITABLE;
   // Each folder by the path it was given and the one it really is, and from the home folder as "~/" and "$HOME/".
   const names = folders.flatMap((folder) => {
@@ -272,8 +275,8 @@ export function shown(text: string): string {
 
 // What the dialog says, as text: the sentence, with the microapp's purpose finishing it when it gave one; then the
 // program and each argument, quoted, on a line each, then the folder. Last, when Always is offered, what it means;
-// when it is not, why not. With Always off in the build neither is said. Lobby's own dialog (ask-window.ts) shows the
-// same; this text is what the size check counts, so a command too long to show is refused before it is asked.
+// when it is not, why not. With Always off in the build neither is said. It is what the size check counts; Lobby's own
+// dialog (ask-window.ts) shows the same command in its own words and layout.
 export function commandDialog(name: string, argv: string[], cwd: string, noAlways: string | undefined, purpose?: string): { message: string; detail: string; buttons: string[] } {
   const said = purpose?.trim().replace(/[.!\s]+$/u, "");
   const lines = [`Program: ${shown(JSON.stringify(argv[0]))}`, ...argv.slice(1).map((arg) => `Argument: ${shown(JSON.stringify(arg))}`), `Folder: ${shown(cwd)}`];

@@ -28,7 +28,8 @@ export function askDetails(name: string, argv: string[], cwd: string, noAlways: 
   return {
     title: said ? `${shown(name)} wants to run a command to ${shown(said)}.` : `${shown(name)} wants to run a command on this Mac.`,
     note: "It runs with your account's access.",
-    lines: [["Program", shown(argv[0])], ...argv.slice(1).map((arg) => ["Argument", shown(arg)] as [string, string]), ["Folder", shown(cwd)]],
+    // Quoted as in the size check, so an empty argument or a trailing space shows.
+    lines: [["Program", shown(JSON.stringify(argv[0]))], ...argv.slice(1).map((arg) => ["Argument", shown(JSON.stringify(arg))] as [string, string]), ["Folder", shown(cwd)]],
     open: !said,
     always: noAlways === undefined,
     why: noAlways === undefined || noAlways === notOffered ? "" : noAlways,
@@ -83,6 +84,13 @@ export function createAskWindow(deps: { preload: string; parent(): BrowserWindow
       contents.setWindowOpenHandler(() => ({ action: "deny" }));
       contents.on("will-navigate", (event) => event.preventDefault());
       contents.on("render-process-gone", () => done("dont-run"));
+      // Shown once its page has sized it; if the page never does, shown a second after it loads anyway, so a dialog
+      // can never wait unseen and hold every later one back. Closing it is then Don't run.
+      contents.once("did-finish-load", () => {
+        setTimeout(() => { if (!window.isDestroyed() && !window.isVisible()) window.show(); }, 1000);
+      });
+      // Its own page failed to load (not a navigation it was stopped from making): nothing to answer with.
+      contents.on("did-fail-load", (_event, code, _text, _url, isMainFrame) => { if (isMainFrame && code !== -3) done("dont-run"); });
       window.on("closed", () => done("dont-run"));
       contents.loadURL(ASK_URL).catch(() => done("dont-run"));
     }));

@@ -261,7 +261,7 @@ Each key's words, exactly as Lobby shows them:
 | `sessions` | `permissions` | strong | `See your agent sessions: their folders, titles and status, and the name of a tool that is waiting. Never what a tool was asked to do.` |
 | `agent-read` | `permissions` | normal | `Ask your agent to read and answer, in this microapp's own folder. Each task uses your plan.` When the person has set a cap, Lobby adds `Up to <cap> an hour.` |
 | `agent-act` | `permissions` | strong | `Ask your agent to change files and run commands in this microapp's own folder. Your harness still asks you before each change.` |
-| `commands` | `permissions` | strongest | `Run programs on this Mac without your agent. A program can do anything your account can. Lobby asks you before each one, unless you choose to always run it.` |
+| `commands` | `permissions` | strongest | `Run programs on this Mac without your agent. They can do anything you can. Lobby asks you first, unless you chose to always allow one.` |
 | `outside-tools` | `permissions` | strong | `Offer its tools to agent sessions you run outside Lobby. What its tools say is written by its author.` |
 | `camera` | `permissions` | strong | `Use the camera, and it can send what it captures to other machines.` |
 | `microphone` | `permissions` | strong | `Use the microphone, and it can send what it captures to other machines.` |
@@ -348,7 +348,7 @@ if (!started.ok) problem.textContent = started.reason;
 - **The person is asked in a dialog before each run,** unless they chose to always run that exact command. The dialog is Lobby's own; it names the microapp and has the program, each argument and the folder under "Show full command". "Don't run" is the default. When the person declines, the run gives `{ ok: false, reason: "The person chose not to run this command." }`.
 - **Say what the command is for.** `purpose` is one line of at most 120 characters that finishes Lobby's sentence `<your microapp> wants to run a command to …`, such as `"measure disk space used by your projects"`. The dialog shows that sentence, and "Show full command" opens the program, each argument and the folder. Without a purpose the command is shown open. It is your claim: the command is what runs.
 
-**What "always run" means.** The `commands` permission's words end `Lobby asks you before each one, unless you choose to always run it.` The dialog offers "Always run this command" when what the command reaches by name is out of the microapp's hands: the program is given by its full path and is in no folder the microapp can write, and no argument names the microapp's data folder or a folder granted to it for writing. Chosen, that exact program and those exact arguments run without the dialog from then on, each time in a new, empty folder Lobby makes and removes. A change of one character asks again. The person sees each remembered command in Settings and can forget it there; switching `commands` off forgets them all. A command that needs files kept between runs names them, so it is asked every time: keep such work for Run once.
+**What "always run" means.** The `commands` permission's words end `Lobby asks you first, unless you chose to always allow one.` The dialog offers "Always run" when what the command reaches by name is out of the microapp's hands: the program is given by its full path, with one name only, and is in no folder the microapp can write; no argument names the microapp's data folder or a folder granted to it for writing; and no folder granted for writing holds the home folder's settings (the home folder itself, its hidden folders or its Library). Chosen, that exact program and those exact arguments run without the dialog from then on, each time in a new, empty folder Lobby makes and removes. A change of one character asks again. The person sees each remembered command in Settings and can forget it there; switching `commands` off forgets them all. A command that needs files kept between runs names them, so it is asked every time: keep such work for Run once.
 
 Switching `commands` off ends every command of the microapp that is running.
 
@@ -610,7 +610,7 @@ A guest who lacks the microapp, or has another version of it, gets the host's co
 ## What Lobby never does
 
 - **It never runs a build.** No install script, no git hook, no filter, no package manager. Lobby serves the folder's files as they are. A framework with a build step can be used only by committing the built files; a `package.json`, a `node_modules` folder or a lock file in the folder gets the `build-files` warning, because Lobby will not use them.
-- **It never runs a local program for a microapp.** A `service` in `lobby.json` refuses the import. A microapp reaches programs only through `window.lobby.commands.run`, asked about every time.
+- **It never runs a local program for a microapp.** A `service` in `lobby.json` refuses the import. A microapp reaches programs only through `window.lobby.commands.run`, asked about every time unless the person chose to always run that exact command.
 
 ## `create` and `check`
 

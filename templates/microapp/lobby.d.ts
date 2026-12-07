@@ -145,7 +145,7 @@ interface LobbyLibrary {
         /** Cancels a running task this microapp started; any other id does nothing. */
         cancel(taskId: string): Promise<void>;
     };
-    /** Programs run on the person's Mac, each in this microapp's own folder. Lobby asks the person before each run. */
+    /** Programs run on the person's Mac. Lobby asks the person before each run, unless they chose to always run that exact command; Run once runs in this microapp's own folder, a remembered command in a new, empty one. */
     commands: {
         /** Runs argv[0] with the rest as its arguments, never through a shell, after the person says yes in Lobby's dialog. purpose, one line of at most 120 characters, is shown in that dialog as this microapp's words on what the command is for. Resolves with its exit code and output, or with the reason it did not run or was ended. */
         run(argv: string[], opts?: {

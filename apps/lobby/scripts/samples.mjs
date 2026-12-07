@@ -4,8 +4,8 @@
 // The samples themselves are kept on your own machine, never in git: apps/lobby/samples holds board.json, grants.json
 // and a microapps folder of your own.
 // Connect writes to a stand-in settings file inside that profile, never to Claude Code's own.
-// Lobby's own shipped microapps are there too: each run copies them, then the samples over them (a sample with the
-// same id wins), into one folder inside the profile, since Lobby reads its microapps from one folder.
+// Lobby's own shipped microapps are there too: each run copies them, then the samples over them (a sample in a
+// folder of the same name wins), into one folder inside the profile, since Lobby reads its microapps from one folder.
 import { spawn } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";

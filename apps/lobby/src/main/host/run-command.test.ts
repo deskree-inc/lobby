@@ -7,7 +7,7 @@ import type { Grants } from "../microapps/grants";
 import type { Microapp, PermissionKey } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
 import {
-  commandDialog, createDirectCommands, DIALOG_MAX_BYTES, DIALOG_MAX_ROWS, fitsDialog, programIdentity, testCommandAnswer, type CommandAnswer,
+  commandDialog, createDirectCommands, DIALOG_MAX_BYTES, DIALOG_MAX_ROWS, fitsDialog, programIdentity, testCommandAnswer, whyNoAlways, type CommandAnswer,
   type DirectCommands,
 } from "./run-command";
 
@@ -549,6 +549,9 @@ describe("direct commands", () => {
       await commands.run("probe", exe("args.js", "plain"));
       expect(ask.calls.at(-1)?.why).toBe(HOME_WRITABLE);
     }
+    // A granted folder that holds Lobby's own data folder (here, home holds it) is checked all the same.
+    expect(whyNoAlways(["/usr/bin/true"], join(home, "Library", "Lobby", "microapp-data", "probe", "work"), [home], true, home)).toBe(HOME_WRITABLE);
+    expect(whyNoAlways(["/usr/bin/true"], join(home, "Library", "Lobby", "microapp-data", "probe", "work"), [join(home, "Library", "Lobby", "microapp-data", "probe")], true, home)).toBeUndefined();
     // A folder of the person's own work under home is not settings.
     writable = [join(home, "Projects")];
     await commands.run("probe", exe("args.js", "plain"));

@@ -423,7 +423,9 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
 
   const pages = createSurfaces({
     window: mainWindow, registry, headerHeight: bar.barHeight, run: (n, i) => commands.run(n, i), quiet,
-    reload: (contents) => { if (contents === mainWindow.webContents) reloadBoard(); else contents.reload(); },
+    // Home and full pages are reloaded by Lobby, so their new documents are answered; anything else (settings, a
+    // dialog, DevTools) is left as it is, since a plain reload would leave it unanswered.
+    reload: (contents) => { if (contents === mainWindow.webContents) reloadBoard(); else pages.reloadPage(contents); },
   });
   host = pages;
   // Electron grants every web permission by default; these handlers refuse them all but `media` to a full page's

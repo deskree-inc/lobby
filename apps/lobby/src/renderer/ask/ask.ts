@@ -30,13 +30,13 @@ function answer(choice: "dont-run" | "run-once" | "always"): void {
   void ask.answer(choice);
 }
 
-const fit = () => { void ask.fit(Math.ceil(document.querySelector("main")!.getBoundingClientRect().height)); };
+const fit = () => ask.fit(Math.ceil(document.querySelector("main")!.getBoundingClientRect().height));
 
-function show(open: boolean): void {
+function show(open: boolean): Promise<void> {
   command.hidden = !open;
   toggle.setAttribute("aria-expanded", String(open));
   toggle.textContent = open ? "Hide full command" : "Show full command";
-  fit();
+  return fit();
 }
 
 async function start(): Promise<void> {
@@ -60,7 +60,7 @@ async function start(): Promise<void> {
   buttons.always.hidden = !d.always;
   byId("a-always").hidden = !d.always;
 
-  toggle.addEventListener("click", () => show(command.hidden !== false));
+  toggle.addEventListener("click", () => void show(command.hidden !== false));
   buttons.dont.addEventListener("click", () => answer("dont-run"));
   buttons.once.addEventListener("click", () => answer("run-once"));
   buttons.always.addEventListener("click", () => answer("always"));
@@ -68,13 +68,14 @@ async function start(): Promise<void> {
     if (event.key === "Escape") answer("dont-run");
   });
 
-  // Not yet: the person's click that started this may still be on its way.
+  // Not yet: the person's click that started this may still be on its way. Counted from when the window shows, which
+  // is once it has its size.
   for (const b of [buttons.once, buttons.always]) b.disabled = true;
+  await show(d.open);
+  buttons.dont.focus();
   setTimeout(() => {
     for (const b of [buttons.once, buttons.always]) b.disabled = false;
   }, ARM_MS);
-  show(d.open);
-  buttons.dont.focus();
 }
 
 void start();

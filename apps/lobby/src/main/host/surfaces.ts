@@ -23,6 +23,7 @@ export interface SurfaceHost extends Surfaces {
   onChange(cb: () => void): () => void;
   popUpMenu(id: string): void;                                  // the macOS menu of a page open inside
   processes(): Map<number, string>;                             // operating-system process id to microapp id, for Task 30
+  reloadPage(contents: Electron.WebContents): boolean;          // Lobby's own reload of a full page; false when contents is none of its pages
 }
 
 // What the board's tabs show: every page open inside, in tab order, and the one in front of the board, or null while
@@ -75,6 +76,7 @@ interface Page {
   outside: BrowserWindow | undefined;
   recorded: { node: number; token: string } | undefined;
   committed: boolean;
+  url: string;                                                  // the page Lobby loads for this id, and loads again on Reload
 }
 
 const OUTSIDE_SIZE = { width: 900, height: 670 };
@@ -453,6 +455,14 @@ export function createSurfaces(deps: {
     });
   };
 
+  // Loads the page as Lobby opened it: a new mark for its own load, and the next document to commit is recorded as
+  // this id's. Reload goes through here too, so a reloaded page is answered (decision 22, as for Home).
+  const load = (page: Page) => {
+    page.committed = false;
+    page.recorded = undefined;
+    page.view.webContents.loadURL(page.url, { extraHeaders: `${FULL_PAGE_HEADER}: ${fullPageMark()}` }).catch(() => undefined);
+  };
+
   const create = (id: string, file: string): Page => {
     const view = new WebContentsView({
       webPreferences: {
@@ -462,7 +472,8 @@ export function createSurfaces(deps: {
         nodeIntegration: false,
       },
     });
-    const page: Page = { id, view, outside: undefined, recorded: undefined, committed: false };
+    const path = file.split("/").map(encodeURIComponent).join("/");
+    const page: Page = { id, view, outside: undefined, recorded: undefined, committed: false, url: `${SCHEME}://${siteOf(id)}/${path}` };
     const contents = view.webContents;
     contents.setWindowOpenHandler(() => ({ action: "deny" }));
     guard(contents, `${SCHEME}://${siteOf(id)}`);
@@ -479,8 +490,7 @@ export function createSurfaces(deps: {
       }
     });
     pages.set(id, page);
-    const path = file.split("/").map(encodeURIComponent).join("/");
-    contents.loadURL(`${SCHEME}://${siteOf(id)}/${path}`, { extraHeaders: `${FULL_PAGE_HEADER}: ${fullPageMark()}` }).catch(() => undefined);
+    load(page);
     return page;
   };
 
@@ -500,6 +510,13 @@ export function createSurfaces(deps: {
 
   return {
     where,
+
+    reloadPage(contents) {
+      const page = [...pages.values()].find((p) => p.view.webContents === contents);
+      if (!page) return false;
+      load(page);
+      return true;
+    },
 
     async open(id, to) {
       const m = registry.get(id);
