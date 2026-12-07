@@ -739,9 +739,9 @@ async function loadSessions(): Promise<boolean> {
 }
 
 // Reads the list at once and then every LIST_MS while Shared sessions is on screen, and stops when another section is
-// shown. Called from show() and start() only, so drawing never starts a read.
+// shown or the page is hidden. Called from show(), start() and a visibility change only, so drawing never starts a read.
 function followSessions(): void {
-  if (section.kind !== "shared") {
+  if (section.kind !== "shared" || document.hidden) {
     clearInterval(listTimer);
     listTimer = undefined;
     return;
@@ -1028,6 +1028,7 @@ document.addEventListener("keydown", (event) => {
   }
   close();
 });
+document.addEventListener("visibilitychange", followSessions);
 // A hash change keeps the document, and its frame: #shared shows Shared sessions.
 window.addEventListener("hashchange", () => {
   if (location.hash === "#shared") show({ kind: "shared" });
