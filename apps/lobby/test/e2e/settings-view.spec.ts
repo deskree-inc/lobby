@@ -542,7 +542,9 @@ const at = (key: string) => `document.querySelector('[data-key="${key}"]')`;
 const has = (id: number, key: string) => inView<boolean>(id, `!!${at(key)}`);
 const clickKey = (id: number, key: string) => inView(id, `${at(key)}.click(); true`);
 
+// The sidebar is drawn once the page has its first data, which after a restart can come after the view is ready.
 async function toPrivacy(id: number): Promise<void> {
+  await expect.poll(() => has(id, "side:privacy")).toBe(true);
   await clickKey(id, "side:privacy");
   await expect.poll(() => inView(id, "document.querySelector('.s-content h1')?.innerText")).toBe("Privacy");
 }
