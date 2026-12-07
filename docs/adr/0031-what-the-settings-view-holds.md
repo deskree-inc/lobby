@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-07
 - **Decided by:** the product owner, 2026-12-07, in chat, row by row. Which task builds each row, and the order, are the writer's calls.
+- **Amends:** 0017 (Lobby also contacts a relay when the person clicks Check again)
 - **Design section:** 6.1 of [the widget board design](../superpowers/specs/2026-12-01-widget-board-design.md)
 
 ## Context
