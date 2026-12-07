@@ -10,6 +10,7 @@ import { launchLobby } from "./launch-lobby";
 // command run from the board page, as the person's board and the agent run them.
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const KEEPS = "lobby-app://m-keeps-state/page.html";
+const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s looking up the claude program
 
 let temps: string[] = [];
 let userData: string;
@@ -515,4 +516,66 @@ test("opening or moving a page inside while settings is open keeps settings abov
   expect(await openOf(board, "page-only")).toBe("inside");
   expect(await openOf(board, "keeps-state")).toBe("inside");
   expect(await only.evaluate(() => document.body.dataset.kept)).toBe("yes");
+});
+
+// The sessions feed: the ingest address the app wrote, and a hook posted to it.
+async function ingestUrl(): Promise<string> {
+  const conf = path.join(userData, "ingest-claude-code.conf");
+  await expect.poll(() => (fs.existsSync(conf) ? fs.readFileSync(conf, "utf8") : ""), FIRST_FEED).toMatch(/^url = "http/);
+  return /"(.*)"/.exec(fs.readFileSync(conf, "utf8"))![1]!;
+}
+
+async function postHook(sessionId: string): Promise<void> {
+  const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, "../fixtures/claude-code/hooks/PermissionRequest.json"), "utf8"));
+  const response = await fetch(await ingestUrl(), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...fixture, session_id: sessionId }),
+  });
+  expect(response.status).toBe(200);
+}
+
+test("a sessions change reaches a full page as a push, inside and after it moves outside, and not once its sessions permission is switched off", async () => {
+  test.setTimeout(60_000);
+  const BOTH = "lobby-app://m-both/page.html";
+  const [a, b, c] = ["00000000-0000-4000-8000-0000000000a1", "00000000-0000-4000-8000-0000000000a2", "00000000-0000-4000-8000-0000000000a3"];
+  const board = await launch();
+  expect(await run(board, "open_microapp", { id: "both" })).toEqual({ ok: true, value: { id: "both", where: "inside" } });
+  const page = await pageOf(BOTH);
+  const { id } = (await contentsOf(BOTH))!;
+  await page.evaluate(() => { document.body.dataset.kept = "yes"; });
+  // The page never reads the feed: each line it shows came by push.
+  const feed = page.locator(".feed li");
+  const kept = () => page.evaluate(() => document.body.dataset.kept);
+  const pushes = () => page.evaluate(() => Number(document.body.dataset.pushes ?? 0));
+
+  // Inside.
+  await postHook(a);
+  await expect(feed.filter({ hasText: `claude-code:${a} waiting` })).toHaveCount(1, FIRST_FEED);
+  expect(await kept()).toBe("yes");
+
+  // Outside, the same document.
+  expect(await run(board, "open_microapp", { id: "both", where: "outside" })).toEqual({ ok: true, value: { id: "both", where: "outside" } });
+  expect(await windowCount()).toBe(2);
+  expect((await contentsOf(BOTH))!.id).toBe(id);
+  await postHook(b);
+  await expect(feed.filter({ hasText: `claude-code:${b} waiting` })).toHaveCount(1);
+  expect(await kept()).toBe("yes");
+
+  // Its sessions permission switched off in the settings view: the next push holds no record.
+  await openSettings(board);
+  const settings = await pageOf(SETTINGS);
+  await expect.poll(() => settings.evaluate(() => typeof (window as unknown as { lobbySettings?: unknown }).lobbySettings)).toBe("object");
+  await settings.evaluate(() => (window as unknown as { lobbySettings: { setPermission(id: string, key: string, on: boolean): Promise<void> } })
+    .lobbySettings.setPermission("both", "sessions", false));
+  await expect(feed).toHaveText(["granted: false"]);
+
+  // A change after that is pushed, and the push holds none of it.
+  const n = await pushes();
+  await postHook(c);
+  await expect.poll(pushes).toBeGreaterThan(n);
+  await expect(feed).toHaveText(["granted: false"]);
+  await expect(feed.filter({ hasText: c })).toHaveCount(0);
+  expect(await kept()).toBe("yes");
+  expect(JSON.parse(fs.readFileSync(path.join(userData, "grants.json"), "utf8")).both).toEqual({ sessions: false });
 });

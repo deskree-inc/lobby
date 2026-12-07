@@ -882,6 +882,45 @@ test("an app opened from the list gets a tab beside Home, and the tab is still t
   expect(errors).toEqual([]);
 });
 
+test("a microapp whose name holds <img src=x onerror=alert(1)> shows those characters in its tab, in Home's bar and in Settings' bar, and adds no element", async () => {
+  tile("markup", { name: MARKUP, page: true });
+  saveBoard([]);
+  const { page, errors, dialogs } = await launch();
+  const asText = async (bar: Page) => {
+    const tab = bar.locator(".x-apptab");
+    await expect(tab).toHaveCount(1);
+    await expect(tab.locator(".t")).toHaveText(MARKUP);
+    await expect(tab).toHaveAttribute("title", MARKUP);
+    await expect(tab.locator(".x")).toHaveAttribute("aria-label", `Close ${MARKUP}`);
+    await expect(tab.locator(".t > *")).toHaveCount(0);
+  };
+
+  // Home's bar.
+  await page.locator(".x-applist > .c-item").filter({ hasText: MARKUP }).click();
+  await asText(page);
+  await expect(page.locator("img")).toHaveCount(0);
+
+  // Settings' bar, drawn from the tabs open when it loads. Its dialogs are listened for from the moment its page is
+  // found.
+  await page.evaluate(() => (window as unknown as { lobbyBoard: { openSettings(): void } }).lobbyBoard.openSettings());
+  let settings: Page | undefined;
+  await expect.poll(() => {
+    settings = app!.windows().find((p) => !p.isClosed() && p.url().startsWith("lobby-app://settings/"));
+    return settings !== undefined;
+  }).toBe(true);
+  const settingsDialogs: string[] = [];
+  settings!.on("dialog", (d) => {
+    settingsDialogs.push(d.message());
+    void d.dismiss();
+  });
+  await asText(settings!);
+  await expect(settings!.locator(".c-tabs img")).toHaveCount(0);
+
+  expect(settingsDialogs).toEqual([]);
+  expect(dialogs).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("Cmd-click on an app in the list opens its tab behind and Home stays in front", async () => {
   install("keeps-state");
   install("page-only");
