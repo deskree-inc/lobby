@@ -136,7 +136,7 @@
   --lobby-color-border-hover: rgba(0,0,0,0.25);
   --lobby-color-text: #0c0c0c;
   --lobby-color-text-muted: #5f5f63;
-  --lobby-color-text-faint: #8e8e93;
+  --lobby-color-text-faint: #6e6e74;
   --lobby-color-primary: #1a1a1a;
   --lobby-color-on-primary: #f0f0f0;
   --lobby-color-focus: rgba(0,0,0,0.60);
@@ -175,7 +175,7 @@
     --lobby-color-border-hover: rgba(0,0,0,0.25);
     --lobby-color-text: #0c0c0c;
     --lobby-color-text-muted: #5f5f63;
-    --lobby-color-text-faint: #8e8e93;
+    --lobby-color-text-faint: #6e6e74;
     --lobby-color-primary: #1a1a1a;
     --lobby-color-on-primary: #f0f0f0;
     --lobby-color-focus: rgba(0,0,0,0.60);
