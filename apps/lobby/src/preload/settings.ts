@@ -60,6 +60,8 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     copyInvitation: (microapp: unknown) => ipcRenderer.invoke("settings:sessions-copy-invitation", microapp),
     remove: (microapp: unknown, participant: unknown) => ipcRenderer.invoke("settings:sessions-remove", microapp, participant),
     leave: (microapp: unknown) => ipcRenderer.invoke("settings:sessions-leave", microapp),
+    // One ping to the relay in settings, only when the person clicks Check again (Task 115).
+    checkRelay: () => ipcRenderer.invoke("settings:sessions-check-relay"),
   },
   // The Privacy page (widget board plan Task 113). No call passes anything: what is cleared or shown is the main process's.
   privacy: {

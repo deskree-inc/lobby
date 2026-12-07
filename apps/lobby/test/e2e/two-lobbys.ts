@@ -73,7 +73,7 @@ const accepts = (port: number) => new Promise<boolean>((resolve) => {
 });
 
 // The real relay on a free loopback port, once it accepts connections.
-async function startRelay(): Promise<{ child: ChildProcess; port: number }> {
+export async function startRelay(): Promise<{ child: ChildProcess; port: number }> {
   if (!BIN || !fs.existsSync(BIN)) throw new Error("LOBBY_RELAY_BIN names no file");
   const port = await freePort();
   const child = spawn(BIN, [], { env: { ...process.env, LOBBY_RELAY_LISTEN: `127.0.0.1:${port}` }, stdio: "ignore" });
@@ -88,9 +88,13 @@ const stopped = (child: ChildProcess) => new Promise<void>((resolve) => {
 });
 
 // Bytes both ways between each client and the relay's port. With no port, or while cut, a new client is closed at once.
-async function passThrough(): Promise<{ port: number; target(port: number | undefined): void; cut(ms: number): Promise<void>; close(): Promise<void> }> {
+// accepted() counts every client connection it has taken.
+export async function passThrough(): Promise<{
+  port: number; target(port: number | undefined): void; cut(ms: number): Promise<void>; accepted(): number; close(): Promise<void>;
+}> {
   let target: number | undefined;
   let cutting = false;
+  let accepted = 0;
   const sockets = new Set<net.Socket>();
   const held = (socket: net.Socket) => {
     sockets.add(socket);
@@ -98,6 +102,7 @@ async function passThrough(): Promise<{ port: number; target(port: number | unde
     socket.on("error", () => socket.destroy());
   };
   const server = net.createServer((client) => {
+    accepted++;
     held(client);
     if (cutting || target === undefined) return client.destroy();
     const relay = net.connect(target, "127.0.0.1");
@@ -124,6 +129,7 @@ async function passThrough(): Promise<{ port: number; target(port: number | unde
         resolve();
       }, ms));
     },
+    accepted: () => accepted,
     close: () => new Promise((resolve) => {
       destroyAll();
       server.close(() => resolve());

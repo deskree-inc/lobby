@@ -2,7 +2,8 @@
 // chosen section on the right. Every word that came from outside Lobby (a status reason, the plan, a microapp's name,
 // a path) is put on the page as text, never as markup. Nothing here decides anything: each change is a call the main
 // process checks. The parts with no backend yet show the sample values in samples.ts and change only this page.
-import type { HarnessStatus } from "../../shared/types";
+import type { RelayCheck } from "../../main/sessions/relay-check";
+import type { HarnessStatus, SharedSessionEntry } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
 import { SAMPLES, type SampleHarness, type StartAs, type Theme } from "./samples";
 
@@ -37,6 +38,7 @@ interface SettingsApi {
   chooseFolderFor(id: string, index: number): Promise<void>;
   forgetAlwaysRun(id: string, argv: string[]): Promise<void>;
   removeMicroapp(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
+  sessions: { list(): Promise<SharedSessionEntry[]>; leave(microapp: string): Promise<void>; checkRelay(): Promise<RelayCheck> };
   onMicroappsChange(cb: () => void): () => void;
   chrome(): Promise<{ barHeight: number; inset: number; fullScreen: boolean }>;
   onFullScreen(cb: (full: boolean) => void): () => void;
@@ -69,11 +71,15 @@ const TASK_HARNESS = "Claude Code"; // the one agent tasks really run on; the ot
 const ONE_LINE = (key: string) => key === "camera" || key === "microphone" || key.startsWith("domain:") || key.startsWith("uses:");
 // A confirm button ignores a click this soon after it appears: a click meant for something else lands on nothing.
 const SETTLE_MS = 400;
+// How often the sessions open now are read again, only while Shared sessions is on screen. list() reads Lobby's own
+// state and contacts no relay.
+const LIST_MS = 1_000;
 
 type Page = "general" | "agents" | "microapps" | "shared" | "privacy" | "updates";
 type Section = { kind: Page } | { kind: "microapp"; id: string };
-// Settings opens on General, or on Microapps when Home's add menu asked for it (lobby-app://settings/#microapps).
-let section: Section = { kind: location.hash === "#microapps" ? "microapps" : "general" };
+// Settings opens on General, or on Microapps when Home's add menu asked for it (lobby-app://settings/#microapps). It opens
+// on Shared sessions at #shared, which nothing in Lobby sets while that section is out of the sidebar.
+let section: Section = { kind: location.hash === "#microapps" ? "microapps" : location.hash === "#shared" ? "shared" : "general" };
 let harnesses: HarnessStatus[] = [];
 let model = "";
 let microapps: Microapp[] = [];
@@ -89,6 +95,13 @@ let backups: string[] | undefined;
 let problem: { at: string; text: string } | undefined;
 // Whether the Model and effort menu is open.
 let picking = false;
+// The relay's last check in this page's life, "checking" while one runs. Nothing checks until the person clicks.
+let relayCheck: RelayCheck | "checking" | undefined;
+// The sessions open now as list() last gave them, which one's End is asking, and the timer that reads them again.
+let openNow: SharedSessionEntry[] = [];
+let ending: string | undefined;
+let listTimer: ReturnType<typeof setInterval> | undefined;
+let listing = false;
 // The sample values, as this page has changed them. A copy, so samples.ts stays as written.
 const mock = structuredClone(SAMPLES);
 // The model chosen for each sample agent; Claude Code's is the saved one, in `model`.
@@ -282,8 +295,9 @@ const PAGES: { kind: Page; name: string; icon: IconName }[] = [
   { kind: "general", name: "General", icon: "sliders-horizontal" },
   { kind: "agents", name: "Agents", icon: "square-terminal" },
   { kind: "microapps", name: "Microapps", icon: "layout-grid" },
-  // Shared sessions is hidden until they are built (the product owner, 2026-12-04): every control on it is a sample.
-  // renderShared stays, to show again with its final name: { kind: "shared", name: …, icon: "users" }.
+  // Shared sessions is hidden until they are built (the product owner, 2026-12-04). Its Relay line and Open now list are
+  // real (Task 115); every other control on it is still a sample. renderShared stays, to show again with its final
+  // name: { kind: "shared", name: …, icon: "users" }.
   { kind: "privacy", name: "Privacy", icon: "lock" },
   { kind: "updates", name: "Updates", icon: "arrow-down-to-line" },
 ];
@@ -710,10 +724,120 @@ function subLine(label: string, ...acts: Node[]): HTMLElement {
   return line;
 }
 
-function people(letters: string[]): HTMLElement {
+// One letter for each person, with their whole name as its title. Names are other people's words: set as text only.
+function people(names: string[]): HTMLElement {
   const p = el("span", "s-people");
-  p.append(...letters.map((x) => el("span", undefined, x)));
+  p.append(...names.map((name) => {
+    const letter = el("span", undefined, (Array.from(name)[0] ?? "").toUpperCase());
+    letter.title = name;
+    return letter;
+  }));
   return p;
+}
+
+// Reads the sessions open now. True when the answer differs from the last, so an unchanged list redraws nothing.
+async function loadSessions(): Promise<boolean> {
+  let next: SharedSessionEntry[];
+  try {
+    next = await api.sessions.list();
+  } catch {
+    return false;
+  }
+  if (JSON.stringify(next) === JSON.stringify(openNow)) return false;
+  openNow = next;
+  if (ending !== undefined && !next.some((x) => x.microapp === ending)) ending = undefined;
+  return true;
+}
+
+// Reads the list at once and then every LIST_MS while Shared sessions is on screen, and stops when another section is
+// shown or the page is hidden. Called from show(), start() and a visibility change only, so drawing never starts a read.
+function followSessions(): void {
+  if (section.kind !== "shared" || document.hidden) {
+    clearInterval(listTimer);
+    listTimer = undefined;
+    return;
+  }
+  if (listTimer !== undefined) return;
+  const read = () => {
+    if (listing) return;
+    listing = true;
+    void loadSessions().then((changed) => {
+      listing = false;
+      if (changed && section.kind === "shared") render();
+    });
+  };
+  listTimer = setInterval(read, LIST_MS);
+  read();
+}
+
+// The relay's Reachable line. It checks only on the person's click; the reason shown is Lobby's own words.
+function relayLine(): Node {
+  const at = "check-relay";
+  const c = relayCheck;
+  const word = c === undefined ? status("Not checked", "")
+    : c === "checking" ? status("Checking…", "wait")
+    : c.reachable ? status("Reachable", "on") : status("Not reachable", "");
+  const detail = c === undefined || c === "checking" ? undefined : c.reachable ? `Checked ${ago(Date.parse(c.at))} · ${c.ms} ms.` : c.reason;
+  const check = button("Check again", "ghost", at, () => {
+    const before = relayCheck;
+    relayCheck = "checking";
+    render();
+    void attempt(at, async () => {
+      try {
+        relayCheck = await api.sessions.checkRelay();
+      } catch (error) {
+        relayCheck = before;
+        throw error;
+      }
+    });
+  });
+  check.disabled = c === "checking";
+  const r = row(word, detail, check);
+  const failed = problemFor(at);
+  if (failed) r.querySelector(".grow")!.append(failed);
+  return r;
+}
+
+// One row for each session open now. A host's End asks once; a guest's Leave goes at once. Both call leave.
+function sessionRows(): Node[] {
+  if (openNow.length === 0) return [row("No sessions open.")];
+  return openNow.map((x) => {
+    const id = x.microapp;
+    const name = microapps.find((m) => m.id === id)?.name ?? id;
+    const at = `session:${id}`;
+    const leave = () => void attempt(at, async () => {
+      await api.sessions.leave(id);
+      ending = undefined;
+      await loadSessions();
+    });
+    let r: HTMLElement;
+    if (ending === id) {
+      r = row(`End ${name}?`, "Everyone in it is taken out.",
+        button("Cancel", "ghost", `cancel-end:${id}`, () => {
+          ending = undefined;
+          render();
+        }),
+        button("End session", "danger", `confirm-end:${id}`, leave));
+    } else {
+      const host = x.people.find((p) => p.participant === 0);
+      const detail = [
+        x.path === "direct" ? "Direct" : "Relay",
+        x.role === "guest" && host !== undefined ? `hosted by ${host.name}` : undefined,
+        x.state === "reconnecting" ? "Reconnecting" : undefined,
+      ].filter((part) => part !== undefined).join(" · ");
+      const action = x.role === "host"
+        ? button("End", "ghost", `end:${id}`, () => {
+          ending = id;
+          render();
+        })
+        : button("Leave", "ghost", `leave:${id}`, leave);
+      r = row(words(name, el("span", "s-badge", x.role === "host" ? "Hosting" : "Joined")), detail,
+        people(x.people.map((p) => p.name)), action);
+    }
+    const failed = problemFor(at);
+    if (failed) r.querySelector(".grow")!.append(failed);
+    return r;
+  });
 }
 
 function renderShared(): Node[] {
@@ -736,10 +860,10 @@ function renderShared(): Node[] {
   }
   relay.append(choices);
   return [
-    ...heading("Shared sessions", "Lobby contacts the relay only when you start or join a session."),
+    ...heading("Shared sessions", "Lobby contacts the relay only when you start or join a session, or check it here."),
     group(undefined,
       row("Your name", "Shown to others in a session.", sampleInput("Your name", s.name, "is-name", "your-name", (v) => (s.name = v)))),
-    group("Relay", relay, row(status("Reachable", "on"), s.reachable.checked, inert("Check again", "ghost", "check-relay"))),
+    group("Relay", relay, relayLine()),
     group("Connection",
       row("Stay on the relay", "Slower, but others never see your IP address.",
         sampleToggle("Stay on the relay", s.stayOnRelay, "stay-on-relay", (on) => (s.stayOnRelay = on))),
@@ -749,8 +873,7 @@ function renderShared(): Node[] {
       row("Join with an invitation", undefined, inert("Paste invitation…", "", "paste-invitation")),
       row("Open invitation links in Lobby", undefined,
         sampleToggle("Open invitation links in Lobby", s.openLinks, "open-links", (on) => (s.openLinks = on)))),
-    group("Open now", ...s.open.map((o) =>
-      row(words(o.name, el("span", "s-badge", o.role)), o.detail, people(o.people), inert(o.action, "ghost", `shared:${o.name}`)))),
+    group("Open now", ...sessionRows()),
   ];
 }
 
@@ -857,11 +980,13 @@ function show(next: Section): void {
   section = next;
   confirming = undefined;
   removing = undefined;
+  ending = undefined;
   clearing = undefined;
   problem = undefined;
   picking = false;
   render();
   content.scrollTop = 0;
+  followSessions();
 }
 
 // Asked at start and on each harness status: a backup appears only when Connect changes an existing settings file.
@@ -961,14 +1086,20 @@ document.addEventListener("keydown", (event) => {
     closePick();
     return;
   }
-  if (confirming !== undefined || removing !== undefined || clearing !== undefined) {
+  if (confirming !== undefined || removing !== undefined || ending !== undefined || clearing !== undefined) {
     confirming = undefined;
     removing = undefined;
+    ending = undefined;
     clearing = undefined;
     render();
     return;
   }
   close();
+});
+document.addEventListener("visibilitychange", followSessions);
+// A hash change keeps the document, and its frame: #shared shows Shared sessions.
+window.addEventListener("hashchange", () => {
+  if (location.hash === "#shared") show({ kind: "shared" });
 });
 // A click anywhere but the menu puts the Model and effort menu away.
 document.addEventListener("click", () => {
@@ -997,6 +1128,7 @@ async function start(): Promise<void> {
   harnesses = h;
   model = m;
   render();
+  followSessions();
   await showTabs();
   // Laid out with the real bar and every section filled: the view may be shown now, so nothing moves as it opens.
   api.ready();
@@ -1006,7 +1138,7 @@ async function start(): Promise<void> {
     void loadBackups().then(render);
   });
   api.onMicroappsChange(() => {
-    void loadMicroapps().then(render);
+    void Promise.all([loadMicroapps(), loadSessions()]).then(() => render());
   });
   api.openedDays().then(({ last14 }) => {
     opened = last14;
