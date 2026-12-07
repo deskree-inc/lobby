@@ -2547,6 +2547,24 @@
       ]
     },
     {
+      "id": "T116",
+      "task": "116",
+      "milestone": "s2",
+      "labels": [
+        "build"
+      ],
+      "runBy": "The colleague who owns the board page draws the row; the executor builds the main-process half",
+      "note": "Added on 2026-12-07: Task 26 left this out for a look; the product owner kept it.",
+      "blockedBy": [
+        "T26",
+        "T26b"
+      ],
+      "doneWhen": [
+        "`onSurface` lists the microapps open outside, and the apps list offers Bring back into Lobby on their rows",
+        "`surfaces.spec.ts` passes: Bring back from the apps list moves an outside microapp inside with its state kept"
+      ]
+    },
+    {
       "id": "T115",
       "task": "115",
       "milestone": "s4",
