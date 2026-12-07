@@ -522,22 +522,74 @@ function makeCard(m: MicroappEntry): HTMLElement {
   return card;
 }
 
+// Every widget by name, with a search over them at the top. One already on Home has a checkmark and cannot be
+// chosen again; the others are added in this cell.
 function addList(column: number, row: number): HTMLElement {
   const list = el("div", "c-menu x-addlist");
   list.setAttribute("role", "menu");
-  list.append(el("div", "c-sh", "Add a widget"));
-  for (const m of addable()) {
+  list.setAttribute("aria-label", "Add a widget");
+  const find = el("label", "c-input-wrap x-addlist-search");
+  const input = el("input", "c-input") as HTMLInputElement;
+  input.type = "search";
+  input.placeholder = "Search widgets";
+  input.setAttribute("aria-label", "Search widgets");
+  input.spellcheck = false;
+  find.append(icon("search"), input);
+  // Typing here is the field's: a space must not reach the cell, which would close the list. Enter adds the first
+  // widget the search leaves that is not on Home yet.
+  input.addEventListener("keydown", (event) => {
+    // Escape clears what was typed; with nothing typed it closes the list and gives the focus back to its cell.
+    if (event.key === "Escape") {
+      if (input.value !== "") return;
+      event.preventDefault();
+      event.stopPropagation();
+      const cell = list.parentElement;
+      closeMenu();
+      cell?.focus();
+      return;
+    }
+    event.stopPropagation();
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    shown.querySelector<HTMLElement>(".c-item:not(.is-added):not([hidden])")?.click();
+  });
+
+  const onHome = new Set(layout.widgets.map((w) => w.id));
+  const widgets = [...infos.values()].filter((m) => m.hasWidget).sort((a, b) => a.name.localeCompare(b.name));
+  const items = widgets.map((m) => {
     const item = el("div", "c-item");
-    const text = el("div", "body");
-    text.append(el("span", "t", m.name), el("span", "d", m.description));
-    item.append(text);
-    list.append(chooser(item, "menuitem", () => {
+    item.dataset.name = m.name.toLowerCase();
+    item.append(el("span", "t", m.name));
+    if (onHome.has(m.id)) {
+      item.classList.add("is-added");
+      item.setAttribute("role", "menuitem");
+      item.setAttribute("aria-disabled", "true");
+      item.title = "Already on Home";
+      item.append(icon("check"));
+      return item;
+    }
+    return chooser(item, "menuitem", () => {
       // Drawn in this cell at once, then added there.
       const drawn = addAt(placedNow(), { id: m.id, size: m.sizes[0] ?? "small" }, { column, row }, placedColumns);
       void save(drawn, () => api.run("add_widget", { id: m.id, column, row }));
-    }));
-  }
-  if (addable().length === 0) list.append(el("div", "x-addlist-none", "Every widget is already on Home."));
+    });
+  });
+  const none = el("div", "x-addlist-none", widgets.length === 0 ? "No microapp has a widget yet." : "No widget has that name.");
+  const shown = el("div", "x-addlist-items");
+  shown.append(...items, none);
+  const filter = () => {
+    const q = input.value.trim().toLowerCase();
+    let any = false;
+    for (const item of items) {
+      const match = q === "" || (item.dataset.name ?? "").includes(q);
+      item.hidden = !match;
+      any ||= match;
+    }
+    none.hidden = any;
+  };
+  input.addEventListener("input", filter);
+  filter();
+  list.append(find, shown);
   return list;
 }
 
@@ -550,6 +602,9 @@ function makeCell(column: number, row: number): HTMLElement {
   cell.style.gridRow = `${row + 1}`;
   const open = (event: Event) => {
     event.stopPropagation();
+    // A key pressed in the open list (Enter on a widget, a space in the search) is the list's, never the cell's: it
+    // would open the list again behind the one just chosen.
+    if (event.type === "keydown" && event.target !== cell) return;
     if (cell.querySelector(".x-addlist")) return closeMenu();
     const list = addList(column, row);
     // Near the right edge the list opens leftwards, so it stays in the window.

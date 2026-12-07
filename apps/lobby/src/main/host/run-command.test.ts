@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import type { Grants } from "../microapps/grants";
 import type { Microapp, PermissionKey } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
 import {
-  commandDialog, createDirectCommands, DIALOG_MAX_BYTES, DIALOG_MAX_ROWS, fitsDialog, programIdentity, testCommandAnswer, type CommandAnswer,
+  commandDialog, createDirectCommands, DIALOG_MAX_BYTES, DIALOG_MAX_ROWS, fitsDialog, programIdentity, testCommandAnswer, whyNoAlways, type CommandAnswer,
   type DirectCommands,
 } from "./run-command";
 
@@ -19,10 +19,12 @@ const NOT_STARTED = { ok: false, reason: "The command could not start." };
 const REMOVING = { ok: false, reason: "This microapp is being removed." };
 // Why Always is not offered, as the dialog says it.
 const NOT_FULL_PATH = "the program is not given by its full path";
-const RUNS_OTHERS = "the program is a shell, an interpreter or a tool that runs what it is given or finds in its folder";
 const CHANGEABLE = "the program is in a folder the microapp can change";
-const NAMES_FILES = "an argument holds a path or names a file";
-const SHELL_TEXT = "an argument holds a space or a character a shell would read";
+const NAMES_WRITABLE = "an argument names a folder the microapp can change";
+const HOME_WRITABLE = "the microapp can change the settings programs read from your home folder";
+// Given when Always is switched off: the dialog says nothing about Always, so a row count sees only the command.
+const NOT_OFFERED = "this version of Lobby does not offer it";
+const ALWAYS_NOTE = "Always runs this exact command without asking again. Stop it in Settings.";
 
 // Small programs written into the test's own folder, each started by its first line with this node; every one ends
 // itself within 20 s, so a failed test leaves nothing running for long. A file they are given is a plain name in
@@ -66,14 +68,17 @@ function fakeGrants(held: Record<string, PermissionKey[]>) {
   };
 }
 
-// A stand-in for the dialog: it records each call and gives the answer set, or waits for one when held.
+// A stand-in for the dialog: it records each call and gives the answer set, or waits for one when held. The purpose
+// each call was given is kept apart, so the calls compare as before.
 function fakeAsk() {
   const ask = {
     calls: [] as { name: string; argv: string[]; cwd: string; why: string | undefined }[],
+    purposes: [] as (string | undefined)[],
     answer: "run-once" as CommandAnswer,
     held: undefined as Promise<CommandAnswer> | undefined,
-    fn: async (name: string, argv: string[], cwd: string, why: string | undefined): Promise<CommandAnswer> => {
+    fn: async (name: string, argv: string[], cwd: string, why: string | undefined, purpose?: string): Promise<CommandAnswer> => {
       ask.calls.push({ name, argv, cwd, why });
+      ask.purposes.push(purpose);
       return ask.held ?? ask.answer;
     },
   };
@@ -95,17 +100,18 @@ let ask: ReturnType<typeof fakeAsk>;
 let commands: DirectCommands;
 let installs: Map<string, string>;
 let writable: string[];
+let home: string;
 const workDir = (id: string) => join(workRoot, id, "work");
 const exe = (script: string, ...args: string[]) => [join(scripts, script), ...args];
 
-// Always is off in the build; most tests turn it on through the option, so the code behind the switch stays pinned.
-// asBuilt leaves the option out, as index.ts does.
-function make(opts: { maxOutputBytes?: number; maxTimeoutMs?: number; asBuilt?: boolean; removing?(id: string): boolean } = {}): DirectCommands {
+// Always is on in the build (ADR 0034), as index.ts leaves it; alwaysOff turns it off to pin that shape too. The home
+// folder is one of the test's own, so the home check never depends on the machine.
+function make(opts: { maxOutputBytes?: number; maxTimeoutMs?: number; alwaysOff?: boolean; removing?(id: string): boolean } = {}): DirectCommands {
   commands = createDirectCommands({
     dir: config, grants: grants as unknown as Grants, registry, workDir, env: ["HOME", "PATH", "USER", "LANG"], ask: ask.fn,
     maxOutputBytes: opts.maxOutputBytes ?? 1024 * 1024, maxTimeoutMs: opts.maxTimeoutMs ?? 20_000,
-    installOf: (id) => installs.get(id), writableFolders: () => writable,
-    ...(opts.asBuilt ? {} : { offerAlways: true }),
+    installOf: (id) => installs.get(id), writableFolders: () => writable, home,
+    ...(opts.alwaysOff ? { offerAlways: false } : {}),
     ...(opts.removing ? { removing: opts.removing } : {}),
   });
   return commands;
@@ -124,6 +130,8 @@ beforeEach(async () => {
   ask = fakeAsk();
   installs = new Map([["probe", "install-1"], ["other", "install-1"]]);
   writable = [];
+  home = join(dir, "home");
+  await mkdir(home);
   make();
 });
 
@@ -335,6 +343,10 @@ describe("direct commands", () => {
     const files = (readdirSync(config, { recursive: true }) as string[]).map((f) => join(config, f)).filter((f) => statSync(f).isFile());
     expect(files.length).toBeGreaterThan(0);
     for (const f of files) expect(readFileSync(f, "utf8")).not.toContain(OUTPUT_MARKER);
+    // Always ran it in a new, empty folder; Run once makes the work folder, for the person's account only.
+    expect(existsSync(workDir("probe"))).toBe(false);
+    ask.answer = "run-once";
+    await commands.run("probe", exe("args.js", "once"));
     expect(statSync(workDir("probe")).mode & 0o777).toBe(0o700);
   });
 
@@ -445,32 +457,37 @@ describe("direct commands", () => {
     expect(commands.remembered("probe")).toEqual([]);
   });
 
-  it("Always is not offered for a shell or an interpreter", async () => {
+  it("a shell given its script may be remembered, and a remembered command runs in a new, empty folder it never sees again", async () => {
+    await mkdir(workDir("probe"), { recursive: true });
+    writeFileSync(join(workDir("probe"), "left-behind"), "");
+    const argv = ["/bin/sh", "-c", "pwd; ls -A"];
     ask.answer = "always";
-    // A link with a plain name to a runner is a runner too: the file it really is counts.
-    symlinkSync("/usr/bin/env", join(dir, "plain-name"));
-    const runners = [["/bin/sh", "-c", "true"], ["/bin/zsh"], ["/usr/bin/env"], [process.execPath, "-v"], ["/usr/bin/python3"],
-      ["/opt/made-up/bin/Python3.12"], ["/usr/bin/make"], ["/usr/local/bin/npx"], ["/usr/bin/osascript"], ["/usr/bin/git", "status"],
-      ["/usr/bin/find"], ["/usr/bin/sqlite3"], ["/usr/bin/caffeinate"], ["/usr/bin/sandbox-exec"], ["/usr/bin/xargs"], [join(dir, "plain-name")]];
-    for (const argv of runners) expect(await commands.run("probe", argv)).toEqual(DECLINED);
-    expect(ask.calls.map((c) => c.why)).toEqual(runners.map(() => RUNS_OTHERS));
-    expect(commands.remembered("probe")).toEqual([]);
+    const first = await commands.run("probe", argv);
+    expect(first).toMatchObject({ ok: true, code: 0 });
+    expect(ask.calls.map((c) => c.why)).toEqual([undefined]);
+    const lines = (r: unknown) => (r as { stdout: string }).stdout.split("\n").filter(Boolean);
+    // Only the folder it ran in, and nothing in it: not the work folder and its file. The folder is gone after.
+    expect(lines(first)).toHaveLength(1);
+    const ranIn = lines(first)[0];
+    expect(ranIn).not.toContain(workRoot);
+    expect(existsSync(ranIn)).toBe(false);
+    // Remembered: no dialog, and another new folder.
+    const second = await commands.run("probe", argv);
+    expect(ask.calls).toHaveLength(1);
+    expect(lines(second)).toHaveLength(1);
+    expect(lines(second)[0]).not.toBe(ranIn);
+    // Run once still runs in the work folder and sees its file.
+    ask.answer = "run-once";
+    const once = await commands.run("probe", ["/bin/sh", "-c", "pwd; ls -A; true"]);
+    expect(lines(once)).toEqual([realpathSync(workDir("probe")), "left-behind"]);
   });
 
-  it("Always is not offered when an argument holds a path", async () => {
+  it("Always is offered when an argument holds a path outside the microapp's folders, a space or a shell character", async () => {
     ask.answer = "always";
-    const argvs = [exe("args.js", "a/b"), exe("args.js", "/etc/hosts"), exe("args.js", "--file=./notes"), exe("args.js", "..")];
-    for (const argv of argvs) expect(await commands.run("probe", argv)).toEqual(DECLINED);
-    expect(ask.calls.map((c) => c.why)).toEqual(argvs.map(() => NAMES_FILES));
-    expect(commands.remembered("probe")).toEqual([]);
-  });
-
-  it("Always is not offered when an argument holds whitespace or a shell metacharacter", async () => {
-    ask.answer = "always";
-    const args = ["a b", "tab\there", "$HOME", "`id`", "a;b", "a|b", "a&b", "<in", ">out", "(x)", "{x}", "*", "?", "[x]", "~", "!x", "#x", "'x'", "\"x\"", "a\\b"];
-    for (const arg of args) expect(await commands.run("probe", exe("args.js", arg))).toEqual(DECLINED);
-    expect(ask.calls.map((c) => c.why)).toEqual(args.map(() => SHELL_TEXT));
-    expect(commands.remembered("probe")).toEqual([]);
+    const args = ["a/b", "/etc/hosts", "--file=./notes", "..", "a b", "$HOME", "`id`", "a;b", "~", "'x'"];
+    for (const arg of args) expect(await commands.run("probe", exe("args.js", arg))).toMatchObject({ ok: true, code: 0 });
+    expect(ask.calls.map((c) => c.why)).toEqual(args.map(() => undefined));
+    expect(commands.remembered("probe")).toHaveLength(args.length);
   });
 
   it("a program reached through a link inside the work folder is not offered Always", async () => {
@@ -504,24 +521,41 @@ describe("direct commands", () => {
     expect(commands.remembered("probe")).toHaveLength(1);
   });
 
-  it("Always is not offered when an argument names a file the microapp can write", async () => {
-    await mkdir(workDir("probe"), { recursive: true });
-    writeFileSync(join(workDir("probe"), "notes.js"), "");
+  it("Always is not offered when an argument names a folder the microapp can write", async () => {
+    const granted = join(home, "Projects", "granted");
+    await mkdir(granted, { recursive: true });
+    writable = [join(workRoot, "probe"), granted];
     ask.answer = "always";
-    expect(await commands.run("probe", exe("args.js", "notes.js"))).toEqual(DECLINED);
-    expect(await commands.run("probe", exe("args.js", "--file=notes.js"))).toEqual(DECLINED);
-    expect(ask.calls.map((c) => c.why)).toEqual([NAMES_FILES, NAMES_FILES]);
+    const argvs = [
+      exe("args.js", join(workDir("probe"), "notes.js")),
+      exe("args.js", `cat ${join(workRoot, "probe")}/x`),
+      exe("args.js", `--file=${join(workRoot.toUpperCase(), "PROBE")}`),
+      exe("args.js", "~/Projects/granted/plan"),
+      exe("args.js", "$HOME/Projects/granted"),
+    ];
+    for (const argv of argvs) expect(await commands.run("probe", argv)).toEqual(DECLINED);
+    expect(ask.calls.map((c) => c.why)).toEqual(argvs.map(() => NAMES_WRITABLE));
     expect(commands.remembered("probe")).toEqual([]);
+    // A relative name is the new, empty folder's: offered.
+    expect(await commands.run("probe", exe("args.js", "notes.js"))).toMatchObject({ ok: true });
+    expect(ask.calls.at(-1)?.why).toBeUndefined();
+  });
 
-    // Remembered while the file did not exist; once the microapp makes it in its work folder, it asks again.
-    expect(await commands.run("probe", exe("args.js", "later.js"))).toMatchObject({ ok: true });
-    expect(ask.calls[2].why).toBeUndefined();
-    expect(commands.remembered("probe")).toHaveLength(1);
-    writeFileSync(join(workDir("probe"), "later.js"), "");
+  it("Always is not offered while a folder granted for writing holds the home folder's settings", async () => {
     ask.answer = "run-once";
-    await commands.run("probe", exe("args.js", "later.js"));
-    expect(ask.calls).toHaveLength(4);
-    expect(ask.calls[3].why).toBe(NAMES_FILES);
+    // (The folder above home holds this test's programs too, so it is caught as changeable first; not listed here.)
+    for (const folder of [home, join(home, ".config", "git"), join(home, ".ssh"), join(home, "Library", "Preferences")]) {
+      writable = [folder];
+      await commands.run("probe", exe("args.js", "plain"));
+      expect(ask.calls.at(-1)?.why).toBe(HOME_WRITABLE);
+    }
+    // A granted folder that holds Lobby's own data folder (here, home holds it) is checked all the same.
+    expect(whyNoAlways(["/usr/bin/true"], join(home, "Library", "Lobby", "microapp-data", "probe", "work"), [home], true, home)).toBe(HOME_WRITABLE);
+    expect(whyNoAlways(["/usr/bin/true"], join(home, "Library", "Lobby", "microapp-data", "probe", "work"), [join(home, "Library", "Lobby", "microapp-data", "probe")], true, home)).toBeUndefined();
+    // A folder of the person's own work under home is not settings.
+    writable = [join(home, "Projects")];
+    await commands.run("probe", exe("args.js", "plain"));
+    expect(ask.calls.at(-1)?.why).toBeUndefined();
   });
 
   it("Always is offered for an absolute program outside the microapp's folders with plain arguments", async () => {
@@ -531,11 +565,28 @@ describe("direct commands", () => {
     expect(ask.calls).toEqual([{ name: "Made-up probe", argv, cwd: workDir("probe"), why: undefined }]);
     expect(commands.remembered("probe").map((r) => r.argv)).toEqual([argv]);
     expect(commandDialog("Made-up probe", argv, workDir("probe"), undefined).buttons).toEqual(["Don't run", "Run once", "Always run this command"]);
-    expect(commandDialog("Made-up probe", argv, workDir("probe"), undefined).detail).not.toContain("not offered");
+    const offered = commandDialog("Made-up probe", argv, workDir("probe"), undefined);
+    expect(offered.detail).not.toContain("not offered");
+    expect(offered.detail.split("\n").slice(-2)).toEqual(["", ALWAYS_NOTE]);
   });
 
-  it("in this build Always is not offered, the dialog has two buttons and nothing is remembered", async () => {
-    make({ asBuilt: true });
+  it("the microapp's purpose finishes the dialog's sentence, and a purpose that is not one short line is refused", async () => {
+    const purpose = "measure disk space used by your projects";
+    const dialog = commandDialog("Made-up probe", ["/usr/bin/true"], "/w", NOT_OFFERED, purpose);
+    expect(dialog.message).toBe("Made-up probe wants to run a command to measure disk space used by your projects.");
+    expect(commandDialog("Made-up probe", ["/usr/bin/true"], "/w", NOT_OFFERED, "tidy up.").message).toBe("Made-up probe wants to run a command to tidy up.");
+    expect(dialog.detail.split("\n")[0]).toBe('Program: "/usr/bin/true"');
+    ask.answer = "run-once";
+    expect(await commands.run("probe", ["/usr/bin/true"], { purpose })).toMatchObject({ ok: true });
+    expect(ask.purposes).toEqual([purpose]);
+    for (const bad of ["", "   ", "two\nlines", "x".repeat(121), 42]) {
+      expect(await commands.run("probe", ["/usr/bin/true"], { purpose: bad as string })).toEqual(NOT_VALID);
+    }
+    expect(ask.calls).toHaveLength(1);
+  });
+
+  it("with Always switched off, the dialog has two buttons and nothing is remembered", async () => {
+    make({ alwaysOff: true });
     ask.answer = "always";
     const argv = exe("args.js", "plain");
     // Answered Always all the same: taken as Don't run.
@@ -557,7 +608,7 @@ describe("direct commands", () => {
   it("the dialog's whole text is capped at 4 KB and 40 rows, and a larger command is refused before asking", async () => {
     const text = (d: { message: string; detail: string }) => `${d.message}\n${d.detail}`;
     // A short name and folder, so the message, the program and the folder take a row each.
-    const dialog = (argv: string[]) => commandDialog("P", argv, "/w", undefined);
+    const dialog = (argv: string[]) => commandDialog("P", argv, "/w", NOT_OFFERED);
     // Bytes are counted after escaping. Every character past U+007F counts two columns, so 40 rows hold at most
     // 800 of them, under 4 KB: the row count binds first, and the byte cap stays as a second bound.
     expect(fitsDialog(dialog(["/usr/bin/true", "\u4e2d".repeat(1000)]))).toBe(false);
@@ -577,7 +628,7 @@ describe("direct commands", () => {
 
   it("a command of 40 short lines still fits", () => {
     const text = (d: { message: string; detail: string }) => `${d.message}\n${d.detail}`;
-    const dialog = (n: number) => commandDialog("P", ["/usr/bin/true", ...Array.from({ length: n }, (_, i) => `a${i}`)], "/w", undefined);
+    const dialog = (n: number) => commandDialog("P", ["/usr/bin/true", ...Array.from({ length: n }, (_, i) => `a${i}`)], "/w", NOT_OFFERED);
     // The message, the program and the folder take three lines, so 37 arguments make 40, each one row.
     const lines = text(dialog(37)).split("\n");
     expect(lines).toHaveLength(DIALOG_MAX_ROWS);
@@ -586,7 +637,7 @@ describe("direct commands", () => {
     expect(fitsDialog(dialog(38))).toBe(false);
     // A line of 40 characters is one row, and one of 41 is two.
     const at = (chars: number) => commandDialog("P", ["/usr/bin/true", ...Array.from({ length: 36 }, (_, i) => `a${i}`),
-      "x".repeat(chars - 12)], "/w", undefined);
+      "x".repeat(chars - 12)], "/w", NOT_OFFERED);
     expect(text(at(40)).split("\n").at(-2)).toHaveLength(40);
     expect(fitsDialog(at(40))).toBe(true);
     expect(fitsDialog(at(41))).toBe(false);
@@ -596,20 +647,20 @@ describe("direct commands", () => {
     const text = (d: { message: string; detail: string }) => `${d.message}\n${d.detail}`;
     // 37 arguments of 28 CJK characters: each line is 40 code units, one row by units, but 68 columns, two rows.
     const argv = ["/usr/bin/true", ...Array.from({ length: 37 }, () => "\u4e2d".repeat(28))];
-    const wide = commandDialog("P", argv, "/w", undefined);
+    const wide = commandDialog("P", argv, "/w", NOT_OFFERED);
     const lines = text(wide).split("\n");
     expect(lines.reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 40)), 0)).toBe(DIALOG_MAX_ROWS);
     expect(Buffer.byteLength(text(wide))).toBeLessThanOrEqual(DIALOG_MAX_BYTES);
     expect(fitsDialog(wide)).toBe(false);
     // Emoji are one code point of two UTF-16 units: counted as two columns, not four.
-    expect(fitsDialog(commandDialog("P", ["/usr/bin/true", "\u{1f600}".repeat(14)], "/w", undefined))).toBe(true);
+    expect(fitsDialog(commandDialog("P", ["/usr/bin/true", "\u{1f600}".repeat(14)], "/w", NOT_OFFERED))).toBe(true);
     ask.answer = "run-once";
     expect(await commands.run("probe", argv)).toEqual(NOT_VALID);
     expect(ask.calls).toHaveLength(0);
   });
 
   it("39 short ASCII lines still pass", () => {
-    const dialog = commandDialog("P", ["/usr/bin/true", ...Array.from({ length: 36 }, (_, i) => `a${i}`)], "/w", undefined);
+    const dialog = commandDialog("P", ["/usr/bin/true", ...Array.from({ length: 36 }, (_, i) => `a${i}`)], "/w", NOT_OFFERED);
     expect(`${dialog.message}\n${dialog.detail}`.split("\n")).toHaveLength(39);
     expect(fitsDialog(dialog)).toBe(true);
   });
@@ -637,6 +688,8 @@ describe("direct commands", () => {
       'Argument: "line\\nbreak"',
       'Argument: "\\udb80\\udc00"',
       "Folder: /made/up\\u2066folder",
+      "",
+      ALWAYS_NOTE,
     ]);
     expect(detail).not.toMatch(/[\u200b\u2028\u202e\u2066\u00a0]/u);
   });

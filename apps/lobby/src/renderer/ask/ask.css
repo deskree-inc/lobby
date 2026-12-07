@@ -1,0 +1,68 @@
+/* Lobby's dialog for a direct command: the design system's modal, filling a window of its own the size of the modal. */
+html, body {
+  margin: 0;
+  background: var(--lobby-color-surface-raised);
+  color: var(--lobby-color-text);
+  font-family: var(--lobby-font-ui);
+  font-size: var(--lobby-text-13);
+  line-height: var(--lobby-leading-13);
+  -webkit-font-smoothing: antialiased;
+}
+
+.a-modal {
+  box-sizing: border-box;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  gap: var(--lobby-space-12);
+}
+.a-modal h3 { overflow-wrap: anywhere; }
+
+.a-note, .a-always, .a-why {
+  margin: 0;
+  font-size: var(--lobby-text-12);
+  line-height: var(--lobby-leading-12);
+  color: var(--lobby-color-text-muted);
+}
+.a-always { color: var(--lobby-color-text-faint); }
+
+/* "Show full command": a quiet link-like button. */
+.a-toggle {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--lobby-color-text-muted);
+  font: inherit;
+  font-size: var(--lobby-text-12);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.a-toggle:hover { color: var(--lobby-color-text); }
+.a-toggle:focus-visible { outline: var(--lobby-border-2) solid var(--lobby-color-focus); outline-offset: 2px; border-radius: var(--lobby-radius-4); }
+
+/* The command as it runs: program, each argument and the folder, scrolled when long. */
+.a-command {
+  max-height: 260px;
+  overflow: auto;
+  padding: var(--lobby-space-12);
+  border: var(--lobby-border-1) solid var(--lobby-color-border);
+  border-radius: var(--lobby-radius-8);
+  background: var(--lobby-color-code);
+}
+.a-command[hidden], .a-always[hidden], .a-why[hidden], #a-always-btn[hidden] { display: none; }
+.a-command dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--lobby-space-4) var(--lobby-space-12); }
+.a-command dt { color: var(--lobby-color-text-faint); font-size: var(--lobby-text-11); line-height: var(--lobby-leading-12); }
+.a-command dd {
+  margin: 0;
+  font-family: var(--lobby-font-mono);
+  font-size: var(--lobby-text-11);
+  line-height: var(--lobby-leading-12);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.a-why { margin-top: var(--lobby-space-12); }
+
+.actions { margin-top: var(--lobby-space-8); }

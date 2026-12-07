@@ -4,7 +4,7 @@
 // The one difference: its load carries a full-page mark, so the page of a microapp that declares the
 // camera or the microphone gets its own site as its origin (decision 16).
 import { join } from "node:path";
-import { BrowserWindow, Menu, WebContentsView, type MenuItemConstructorOptions, type WebContents, type WebFrameMain } from "electron";
+import { BrowserWindow, Menu, WebContentsView, webContents, type MenuItemConstructorOptions, type WebContents, type WebFrameMain } from "electron";
 import type { CommandName, Result, Surfaces, Where } from "../commands";
 import { siteOf, type MicroappRegistry } from "../microapps/registry";
 import { FULL_PAGE_HEADER, fullPageMark, SCHEME } from "./scheme";
@@ -23,6 +23,7 @@ export interface SurfaceHost extends Surfaces {
   onChange(cb: () => void): () => void;
   popUpMenu(id: string): void;                                  // the macOS menu of a page open inside
   processes(): Map<number, string>;                             // operating-system process id to microapp id, for Task 30
+  reloadPage(contents: Electron.WebContents): boolean;          // Lobby's own reload of a full page; false when contents is none of its pages
 }
 
 // What the board's tabs show: every page open inside, in tab order, and the one in front of the board, or null while
@@ -75,6 +76,7 @@ interface Page {
   outside: BrowserWindow | undefined;
   recorded: { node: number; token: string } | undefined;
   committed: boolean;
+  url: string;                                                  // the page Lobby loads for this id, and loads again on Reload
 }
 
 const OUTSIDE_SIZE = { width: 900, height: 670 };
@@ -86,6 +88,9 @@ export function createSurfaces(deps: {
   run: (name: CommandName, input?: unknown) => Promise<Result<unknown>>;
   quiet: boolean;                                          // the end-to-end tests' quiet mode: windows show without focus
   animate?: boolean;                                       // pages glide when a drag rearranges them; off in unit tests
+  // View > Reload (Cmd+R) on the contents in front: Lobby's own reload for Home, so the new Home is answered (decision
+  // 22); a page's own reload for any other
+  reload?: (contents: WebContents) => void;
 }): SurfaceHost {
   const { window, registry, headerHeight, run, quiet } = deps;
   const pages = new Map<string, Page>();
@@ -313,8 +318,29 @@ export function createSurfaces(deps: {
   };
 
   const setApplicationMenu = () => {
+    // (the View menu Electron gives, with its Reload and Force Reload made one Reload that goes through deps.reload:
+    // a page reloading Home itself would leave Home's new document unanswered, so Home came back empty)
+    const reload = deps.reload;
+    const view: MenuItemConstructorOptions = reload
+      ? {
+        label: "View",
+        submenu: [
+          {
+            label: "Reload", accelerator: "CmdOrCtrl+R",
+            // (the contents with focus, else the window's own: Home, when a window shows without focus)
+            click: (_item, win) => {
+              const c = webContents.getFocusedWebContents() ?? (win instanceof BrowserWindow ? win.webContents : null);
+              if (c) reload(c);
+            },
+          },
+          { role: "toggleDevTools" }, { type: "separator" },
+          { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" },
+          { role: "togglefullscreen" },
+        ],
+      }
+      : { role: "viewMenu" };
     const template: MenuItemConstructorOptions[] = [
-      { role: "appMenu" }, { role: "fileMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" },
+      { role: "appMenu" }, { role: "fileMenu" }, { role: "editMenu" }, view, { role: "windowMenu" },
     ];
     if (outsideOrder.length > 0) {
       template.push({
@@ -429,6 +455,14 @@ export function createSurfaces(deps: {
     });
   };
 
+  // Loads the page as Lobby opened it: a new mark for its own load, and the next document to commit is recorded as
+  // this id's. Reload goes through here too, so a reloaded page is answered (decision 22, as for Home).
+  const load = (page: Page) => {
+    page.committed = false;
+    page.recorded = undefined;
+    page.view.webContents.loadURL(page.url, { extraHeaders: `${FULL_PAGE_HEADER}: ${fullPageMark()}` }).catch(() => undefined);
+  };
+
   const create = (id: string, file: string): Page => {
     const view = new WebContentsView({
       webPreferences: {
@@ -438,7 +472,8 @@ export function createSurfaces(deps: {
         nodeIntegration: false,
       },
     });
-    const page: Page = { id, view, outside: undefined, recorded: undefined, committed: false };
+    const path = file.split("/").map(encodeURIComponent).join("/");
+    const page: Page = { id, view, outside: undefined, recorded: undefined, committed: false, url: `${SCHEME}://${siteOf(id)}/${path}` };
     const contents = view.webContents;
     contents.setWindowOpenHandler(() => ({ action: "deny" }));
     guard(contents, `${SCHEME}://${siteOf(id)}`);
@@ -455,8 +490,7 @@ export function createSurfaces(deps: {
       }
     });
     pages.set(id, page);
-    const path = file.split("/").map(encodeURIComponent).join("/");
-    contents.loadURL(`${SCHEME}://${siteOf(id)}/${path}`, { extraHeaders: `${FULL_PAGE_HEADER}: ${fullPageMark()}` }).catch(() => undefined);
+    load(page);
     return page;
   };
 
@@ -476,6 +510,13 @@ export function createSurfaces(deps: {
 
   return {
     where,
+
+    reloadPage(contents) {
+      const page = [...pages.values()].find((p) => p.view.webContents === contents);
+      if (!page) return false;
+      load(page);
+      return true;
+    },
 
     async open(id, to) {
       const m = registry.get(id);
