@@ -99,7 +99,7 @@ flowchart TB
 | Forwarding script | Four lines of shell, started by the harness for each hook event | One local address, read from a file in Lobby's own folder |
 | Relay | A separate Rust server, on another machine | Forwards messages. Stores nothing and cannot read a session |
 
-**Staying light.** Lobby is meant to add as little as it can on top of an empty Electron window (0018). Nothing polls: harnesses push events. There is one timer and one window of Lobby's own, nothing of Lobby's runs while idle beyond the app itself, a microapp costs nothing unless its widget is on the board or its page is open, and there is no network use outside a session. Plan Task 7 measures the empty shell and Task 16 holds the finished stage to that baseline.
+**Staying light.** Lobby is meant to add as little as it can on top of an empty Electron window (0018). Nothing polls: harnesses push events. There is one window of Lobby's own, and the session sweep is Lobby's one standing timer. The board page also reads what each microapp is using every 5 seconds, but only while the apps list is showing on Home and the window is visible, never at any other time: hiding the list, an app in front, or a hidden or minimised window stops those reads. Beyond that and the app itself nothing of Lobby's runs while idle, a microapp costs nothing unless its widget is on the board or its page is open, and there is no network use outside a session. Plan Task 7 measures the empty shell and Task 16 holds the finished stage to that baseline.
 
 **Trust boundaries.** The letters are the actors in the [threat model](security/threat-model.md).
 
