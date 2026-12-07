@@ -104,7 +104,7 @@ let home: string;
 const workDir = (id: string) => join(workRoot, id, "work");
 const exe = (script: string, ...args: string[]) => [join(scripts, script), ...args];
 
-// Always is on in the build (ADR 0032), as index.ts leaves it; alwaysOff turns it off to pin that shape too. The home
+// Always is on in the build (ADR 0034), as index.ts leaves it; alwaysOff turns it off to pin that shape too. The home
 // folder is one of the test's own, so the home check never depends on the machine.
 function make(opts: { maxOutputBytes?: number; maxTimeoutMs?: number; alwaysOff?: boolean; removing?(id: string): boolean } = {}): DirectCommands {
   commands = createDirectCommands({

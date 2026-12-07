@@ -1,4 +1,4 @@
-// Lobby's own dialog before a direct command runs (ADR 0032). The main process hands it what to show; the page
+// Lobby's own dialog before a direct command runs (ADR 0034). The main process hands it what to show; the page
 // draws it with text only and sends back one answer. "Don't run" has the focus, and Escape or closing the window is
 // "Don't run". The answer buttons wait half a second after the dialog shows, so a click meant for the microapp's
 // page cannot land on one.

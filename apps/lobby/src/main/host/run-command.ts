@@ -1,4 +1,4 @@
-// Direct commands (decisions 1, 24 and 27, ADRs 0024 and 0032). A command runs only while the microapp's `commands`
+// Direct commands (decisions 1, 24 and 27, ADRs 0024 and 0034). A command runs only while the microapp's `commands`
 // switch is on, and only after the person said Run once or Always in Lobby's dialog (ask-window.ts): one sentence the
 // microapp's purpose finishes, then, folded away, the program, each argument and the folder. A command is
 // started as a program with its arguments, never through a shell, with only the variables named in env, and its
@@ -7,7 +7,7 @@
 // always-run.json's remembered argv.
 // Run once runs in the microapp's own work folder. A command the person chose to always run runs, that first time and
 // every time after, in a new, empty folder Lobby makes for that run outside every folder the microapp can write, and
-// removes after: nothing the microapp left anywhere can change what the remembered command does (ADR 0032).
+// removes after: nothing the microapp left anywhere can change what the remembered command does (ADR 0034).
 import { spawn, type ChildProcess } from "node:child_process";
 import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -137,7 +137,7 @@ const CHANGEABLE = "the program is in a folder the microapp can change";
 const NAMES_WRITABLE = "an argument names a folder the microapp can change";
 const HOME_WRITABLE = "the microapp can change the settings programs read from your home folder";
 
-// The one switch for Always. On since ADR 0032; tests turn it off to pin the shape without it.
+// The one switch for Always. On since ADR 0034; tests turn it off to pin the shape without it.
 const OFFER_ALWAYS = true;
 
 // A folder the microapp can write that is the home folder, holds it, or lies in one of the home folder's hidden folders

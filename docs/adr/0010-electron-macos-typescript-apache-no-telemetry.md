@@ -1,6 +1,6 @@
 # 0010. Electron, macOS only, TypeScript, Apache-2.0, no telemetry, bring your own harness
 
-- **Status:** Accepted, amended by 0017
+- **Status:** Accepted, amended by 0017 and 0032 (an update check is a second thing that leaves the machine)
 - **Date:** 2026-11-25
 - **Decided by:** the product owner (Electron; open source first with revenue possibly later; bring your own harness; no new programming language); writer's call on macOS-only testing, TypeScript throughout, Apache-2.0 and no telemetry
 - **Design section:** 2, 4

@@ -1,4 +1,4 @@
-// Lobby's own dialog before a direct command runs (ADR 0032), in place of the system alert: one plain sentence with
+// Lobby's own dialog before a direct command runs (ADR 0034), in place of the system alert: one plain sentence with
 // the microapp's purpose, "Show full command" for the program, each argument and the folder, and the answer buttons.
 // It is a window of Lobby's own, a sheet on Lobby's window, served from lobby-app://ask/ with a preload that answers
 // only its own window, so no microapp can draw it, read it or click it. One dialog shows at a time; the others wait.

@@ -1,4 +1,4 @@
-# 0031. A microapp can show a folder without asking
+# 0033. A microapp can show a folder without asking
 
 - **Status:** Accepted
 - **Date:** 2026-12-06
@@ -6,7 +6,7 @@
 
 ## Context
 
-A microapp that lists projects or caches (Footprint, the first) wants an "open folder" button. The only way it had was a direct command, `open <path>`, which needs the `commands` permission and showed the Run dialog on every click, since Lobby then remembered no command (0032 later brought "Always run" back). That dialog is right for `open` itself: given a file, `open` runs it, so `open some.command` runs a script and `open Some.app` launches an app. Showing a folder in Finder does neither.
+A microapp that lists projects or caches (Footprint, the first) wants an "open folder" button. The only way it had was a direct command, `open <path>`, which needs the `commands` permission and showed the Run dialog on every click, since Lobby then remembered no command (0034 later brought "Always run" back). That dialog is right for `open` itself: given a file, `open` runs it, so `open some.command` runs a script and `open Some.app` launches an app. Showing a folder in Finder does neither.
 
 ## Decision
 

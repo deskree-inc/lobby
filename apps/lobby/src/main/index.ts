@@ -210,7 +210,7 @@ let current: { window: BrowserWindow; boardToken: string | undefined } | undefin
 // The settings view of the window open now, if any (Task 28b).
 let settings: SettingsHost | undefined;
 
-// Asks the person before a direct command runs, in Lobby's own dialog (ADR 0032): the microapp's purpose finishes one
+// Asks the person before a direct command runs, in Lobby's own dialog (ADR 0034): the microapp's purpose finishes one
 // plain sentence, and "Show full command" opens the program, each argument and the folder, every character that does
 // not print as itself escaped. "Don't run" has the focus, and Escape or closing the dialog is "Don't run" too.
 // "Always" is offered only when `noAlways` gives no reason.
@@ -554,7 +554,7 @@ async function start(): Promise<void> {
     return record === undefined ? undefined : `imported:${record.approvedAt}:${record.manifestDigest}`;
   };
 
-  // The direct commands a microapp runs (Task 54, ADR 0032): each asked in a dialog and under its switch. Run once
+  // The direct commands a microapp runs (Task 54, ADR 0034): each asked in a dialog and under its switch. Run once
   // runs in the microapp's own work folder; a command the person chose to always run belongs to one install and runs
   // in a new, empty folder each time, and Always is not offered for a command that names the microapp's own data
   // folder or a folder granted to it for writing.

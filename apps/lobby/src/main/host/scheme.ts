@@ -127,7 +127,7 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
       return serve(file, policy);
     }
 
-    // Lobby's own dialog for a direct command (ADR 0032): its page, the built assets and the design files.
+    // Lobby's own dialog for a direct command (ADR 0034): its page, the built assets and the design files.
     if (url.host === ASK) {
       const policy = policyFor(ASK);
       if (request.method !== "GET") return respond(405, policy);
