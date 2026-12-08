@@ -1,9 +1,10 @@
 // The settings page: a sidebar on the left (General, Agents, Microapps, Privacy, Updates) and the
 // chosen section on the right. Every word that came from outside Lobby (a status reason, the plan, a microapp's name,
 // a path) is put on the page as text, never as markup. Nothing here decides anything: each change is a call the main
-// process checks. The parts with no backend yet show the sample values in samples.ts and change only this page.
+// process checks. The parts with no backend yet show the sample values in samples.ts and change only this page; Shared
+// sessions' settings are real (Task 100).
 import type { RelayCheck } from "../../main/sessions/relay-check";
-import type { HarnessStatus, SharedSessionEntry } from "../../shared/types";
+import type { HarnessStatus, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
 import { SAMPLES, type SampleHarness, type StartAs } from "./samples";
 
@@ -29,6 +30,7 @@ interface Staged {
 }
 type Theme = "system" | "light" | "dark";
 interface General { openAtLogin: boolean; menuBar: boolean; sound: boolean; dockBadge: boolean; theme: Theme }
+type SharedPatch = { relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string };
 interface SettingsApi {
   harnessStatus(): Promise<HarnessStatus[]>;
   onHarnessStatus(cb: (all: HarnessStatus[]) => void): () => void;
@@ -58,7 +60,11 @@ interface SettingsApi {
   importGit(url: string, subfolder?: string): Promise<Staged>;
   approveImport(token: string, on: string[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
   discardImport(token: string): Promise<void>;
-  sessions: { list(): Promise<SharedSessionEntry[]>; leave(microapp: string): Promise<void>; checkRelay(): Promise<RelayCheck> };
+  sessions: {
+    list(): Promise<SharedSessionEntry[]>; leave(microapp: string): Promise<void>; checkRelay(): Promise<RelayCheck>;
+    settings(): Promise<SharedSessionSettings>;
+    setSettings(patch: SharedPatch): Promise<{ ok: true } | { ok: false; reason: string }>;
+  };
   onMicroappsChange(cb: () => void): () => void;
   chrome(): Promise<{ barHeight: number; inset: number; fullScreen: boolean }>;
   onFullScreen(cb: (full: boolean) => void): () => void;
@@ -135,6 +141,17 @@ let openNow: SharedSessionEntry[] = [];
 let ending: string | undefined;
 let listTimer: ReturnType<typeof setInterval> | undefined;
 let listing = false;
+// The shared-session settings as last saved, or undefined when they could not be read. They never hold the access key.
+let shared: SharedSessionSettings | undefined;
+// What the person typed in a session text field and has not saved, with the reason it was refused, if it was.
+let drafts: Partial<Record<SharedField, { text: string; reason?: string }>> = {};
+// The access key being typed, only while its line is open.
+let newKey: string | undefined;
+// True while Shared sessions is drawn, until the redraw is done: a blur it causes is not the person's.
+let drawingShared = false;
+// Whether a pointer is pressed. A blur from pressing something else saves only once that press has made its click: the
+// redraw after a save would otherwise take the pressed control away first.
+let pressing = false;
 // The sample values, as this page has changed them. A copy, so samples.ts stays as written.
 const mock = structuredClone(SAMPLES);
 // The model chosen for each sample agent; Claude Code's is the saved one, in `model`.
@@ -223,20 +240,6 @@ function segmented<T extends string>(label: string, options: readonly T[], value
     seg.append(s);
   }
   return seg;
-}
-
-function sampleInput(label: string, value: string, cls: string, key: string, set: (v: string) => void): HTMLInputElement {
-  const input = el("input", `c-input s-input ${cls}`.trim());
-  input.type = "text";
-  input.value = value;
-  input.spellcheck = false;
-  input.setAttribute("aria-label", label);
-  input.dataset.key = key;
-  input.addEventListener("input", () => set(input.value));
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") input.blur();
-  });
-  return input;
 }
 
 function row(label: string | Node, detail?: string | Node, ...acts: Node[]): HTMLDivElement {
@@ -402,9 +405,9 @@ const PAGES: { kind: Page; name: string; icon: IconName }[] = [
   { kind: "general", name: "General", icon: "sliders-horizontal" },
   { kind: "agents", name: "Agents", icon: "square-terminal" },
   { kind: "microapps", name: "Microapps", icon: "layout-grid" },
-  // Shared sessions is hidden until they are built (the product owner, 2026-12-04). Its Relay line and Open now list are
-  // real (Task 115); every other control on it is still a sample. renderShared stays, to show again with its final
-  // name: { kind: "shared", name: …, icon: "users" }.
+  // Shared sessions is hidden until they are built (the product owner, 2026-12-04). Its settings (Task 100), Relay line
+  // and Open now list (Task 115) are real; its invitations are still samples. renderShared stays, to show again with its
+  // final name: { kind: "shared", name: …, icon: "users" }.
   { kind: "privacy", name: "Privacy", icon: "lock" },
   { kind: "updates", name: "Updates", icon: "arrow-down-to-line" },
 ];
@@ -1187,21 +1190,10 @@ document.addEventListener("drop", (event) => {
 
 // ---- Shared sessions ----
 
-function choice(label: string, detail: string, on: boolean, key: string, choose: () => void): HTMLElement {
-  const c = el("div", "choice");
-  c.setAttribute("role", "radio");
-  c.setAttribute("aria-checked", String(on));
-  c.tabIndex = 0;
-  c.dataset.key = key;
-  const text = el("span");
-  text.append(el("span", "l", label), el("div", "d", detail));
-  c.append(el("span", `c-radio${on ? " on" : ""}`), text);
-  activates(c, () => {
-    choose();
-    render();
-  });
-  return c;
-}
+type SharedField = "name" | "relay" | "discovery";
+// The store would save an empty name; a name others see is asked for here.
+const NO_NAME = "Choose a name others will see.";
+const NO_RELAY = "Sessions need a relay. Type the address of one you or your team runs.";
 
 function subLine(label: string, ...acts: Node[]): HTMLElement {
   const line = el("div", "line");
@@ -1255,28 +1247,35 @@ function followSessions(): void {
   read();
 }
 
-// The relay's Reachable line. It checks only on the person's click; the reason shown is Lobby's own words.
+// The relay's Reachable line. It checks only on the person's click; the reason shown is Lobby's own words. With no relay
+// saved there is nothing to check.
 function relayLine(): Node {
   const at = "check-relay";
   const c = relayCheck;
-  const word = c === undefined ? status("Not checked", "")
+  const none = shared !== undefined && shared.relay === undefined;
+  const word = none ? status("No relay", "")
+    : c === undefined ? status("Not checked", "")
     : c === "checking" ? status("Checking…", "wait")
     : c.reachable ? status("Reachable", "on") : status("Not reachable", "");
-  const detail = c === undefined || c === "checking" ? undefined : c.reachable ? `Checked ${ago(Date.parse(c.at))} · ${c.ms} ms.` : c.reason;
+  const detail = none ? NO_RELAY
+    : c === undefined || c === "checking" ? undefined : c.reachable ? `Checked ${ago(Date.parse(c.at))} · ${c.ms} ms.` : c.reason;
   const check = button("Check again", "ghost", at, () => {
     const before = relayCheck;
+    const relay = shared?.relay;
     relayCheck = "checking";
     render();
     void attempt(at, async () => {
+      // An answer about a relay whose address has changed since describes nothing on screen.
       try {
-        relayCheck = await api.sessions.checkRelay();
+        const answer = await api.sessions.checkRelay();
+        relayCheck = shared?.relay === relay ? answer : undefined;
       } catch (error) {
-        relayCheck = before;
+        relayCheck = shared?.relay === relay ? before : undefined;
         throw error;
       }
     });
   });
-  check.disabled = c === "checking";
+  check.disabled = none || c === "checking";
   const r = row(word, detail, check);
   const failed = problemFor(at);
   if (failed) r.querySelector(".grow")!.append(failed);
@@ -1325,35 +1324,184 @@ function sessionRows(): Node[] {
   });
 }
 
-function renderShared(): Node[] {
-  const s = mock.shared;
-  const relay = el("div", "x-set top");
-  const choices = el("div", "grow choices s-choices");
-  choices.setAttribute("role", "radiogroup");
-  choices.setAttribute("aria-label", "Relay");
-  choices.append(
-    choice("Main relay", "Run by the Lobby project. Free, with usage limits.", s.relay === "main", "relay:main", () => (s.relay = "main")),
-    choice("My own relay", "Run by you or your team.", s.relay === "own", "relay:own", () => (s.relay = "own")),
-  );
-  if (s.relay === "own") {
-    const sub = el("div", "s-sub");
-    sub.append(
-      subLine("Address", sampleInput("Relay address", s.ownAddress, "is-wide s-mono", "relay-address", (v) => (s.ownAddress = v))),
-      subLine("Access key", el("span", "s-muted", "Set"), inert("Change…", "ghost", "relay-key")),
-    );
-    choices.append(sub);
+// Reads the session settings as saved, or none when they could not be read.
+async function loadShared(): Promise<void> {
+  try {
+    shared = await api.sessions.settings();
+  } catch {
+    shared = undefined;
   }
-  relay.append(choices);
+}
+
+// One change to the session settings. Whatever the answer, they are read again, so the page draws only what was saved.
+// Gives the refusal's reason, Lobby's words, or undefined once saved.
+async function changeShared(patch: SharedPatch): Promise<string | undefined> {
+  let reason: string | undefined;
+  try {
+    const answer = await api.sessions.setSettings(patch);
+    if (!answer.ok) reason = answer.reason;
+  } catch (error) {
+    reason = messageOf(error);
+  }
+  await loadShared();
+  return reason;
+}
+
+// A change from a switch or the access key, with its reason under the row it came from.
+function saveShared(at: string, patch: SharedPatch): void {
+  void changeShared(patch).then((reason) => {
+    problem = reason === undefined ? undefined : { at, text: reason };
+    render();
+  });
+}
+
+// Saves a text field's draft, on the person's Enter or blur. Nothing is sent when it matches what is saved. A refused
+// draft stays in its field, with the reason under it, until it is typed over.
+function commitShared(field: SharedField, draft = drafts[field]): void {
+  if (draft === undefined || shared === undefined) return;
+  const text = field === "name" ? draft.text.trim() : draft.text;
+  if (text === (shared[field] ?? "")) {
+    if (drafts[field] === draft) delete drafts[field];
+    render();
+    return;
+  }
+  if (field === "name" && text === "") {
+    draft.reason = NO_NAME;
+    render();
+    return;
+  }
+  void changeShared({ [field]: draft.text }).then((reason) => {
+    if (reason !== undefined) {
+      if (drafts[field] === draft) draft.reason = reason;
+    } else {
+      if (drafts[field]?.text === draft.text) delete drafts[field];
+      // A check of one relay must not seem to describe another.
+      if (field === "relay") relayCheck = undefined;
+    }
+    render();
+  });
+}
+
+// A session setting typed as text. The typing is a draft that outlives a redraw until it is saved, and only the person's
+// own Enter or blur saves it.
+function sharedInput(label: string, field: SharedField, cls: string, key: string, placeholder = ""): HTMLInputElement {
+  const draft = drafts[field];
+  const input = el("input", `c-input s-input ${cls}${draft?.reason !== undefined ? " is-error" : ""}`);
+  input.type = "text";
+  input.value = draft?.text ?? shared?.[field] ?? "";
+  input.placeholder = placeholder;
+  input.spellcheck = false;
+  input.disabled = shared === undefined;
+  input.setAttribute("aria-label", label);
+  input.dataset.key = key;
+  input.addEventListener("input", () => {
+    drafts[field] = { text: input.value };
+    // Typing again clears the refusal in place; a render would move the caret.
+    input.classList.remove("is-error");
+    document.querySelector(`[data-refusal="${field}"]`)?.remove();
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") commitShared(field);
+  });
+  // A redraw that takes the field away may blur it: that is not the person leaving it. The draft is taken now, as leaving
+  // the section clears it before a press there has made its click.
+  input.addEventListener("blur", () => {
+    if (drawingShared || !input.isConnected) return;
+    const draft = drafts[field];
+    const commit = () => setTimeout(() => commitShared(field, draft));
+    if (pressing) document.addEventListener("pointerup", commit, { once: true });
+    else commit();
+  });
+  return input;
+}
+
+// Why a field's draft was refused, as text.
+function refusal(field: SharedField): Node | undefined {
+  const reason = drafts[field]?.reason;
+  if (reason === undefined) return undefined;
+  const r = el("div", "d s-error", reason);
+  r.dataset.refusal = field;
+  return r;
+}
+
+// What went wrong with a row, under it.
+function under(r: HTMLElement, failed: Node | undefined): HTMLElement {
+  if (failed) r.querySelector(".grow")!.append(failed);
+  return r;
+}
+
+// The access key's line. The page is never given a key, only whether one is set. One the person types is kept only while
+// the line is open: Save, Cancel and leaving the section drop it.
+function keyLine(): Node {
+  const at = "relay-key";
+  if (newKey === undefined) {
+    const set = shared?.accessKeySet === true;
+    const change = button(set ? "Change…" : "Add…", "ghost", at, () => {
+      newKey = "";
+      problem = undefined;
+      render();
+      document.querySelector<HTMLElement>('[data-key="relay-key-input"]')?.focus();
+    });
+    change.disabled = shared === undefined;
+    return subLine("Access key", el("span", "s-muted", set ? "Set" : "None"), change);
+  }
+  const done = () => {
+    newKey = undefined;
+    render();
+    document.querySelector<HTMLElement>(`[data-key="${at}"]`)?.focus();
+  };
+  const input = el("input", "c-input s-input s-mono");
+  input.type = "password";
+  input.value = newKey;
+  input.placeholder = "Access key";
+  input.autocomplete = "off";
+  input.setAttribute("aria-label", "Access key");
+  input.dataset.key = "relay-key-input";
+  const save = button("Save", "", "relay-key-save", () => {
+    const key = newKey;
+    done();
+    if (key) saveShared(at, { accessKey: key });
+  });
+  save.disabled = newKey === "";
+  const cancel = button("Cancel", "ghost", "relay-key-cancel", done);
+  input.addEventListener("input", () => {
+    newKey = input.value;
+    save.disabled = input.value === "";
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !save.disabled) save.click();
+    if (event.key === "Escape") {
+      event.preventDefault();
+      done();
+    }
+  });
+  return subLine("Access key", input, save, cancel);
+}
+
+function renderShared(): Node[] {
+  drawingShared = true;
+  queueMicrotask(() => (drawingShared = false));
+  // The relay's address and access key, laid out as the mockup's own relay (no main relay yet: Task 106).
+  const sub = el("div", "grow s-sub");
+  sub.append(subLine("Address", sharedInput("Relay address", "relay", "is-wide s-mono", "relay-address", "wss://relay.example.com")));
+  const refused = refusal("relay");
+  if (refused) sub.append(subLine("", refused));
+  sub.append(keyLine());
+  const failed = problemFor("relay-key");
+  if (failed) sub.append(subLine("", failed));
+  const relay = el("div", "x-set top");
+  relay.append(sub);
   return [
     ...heading("Shared sessions", "Lobby contacts the relay only when you start or join a session, or check it here."),
     group(undefined,
-      row("Your name", "Shown to others in a session.", sampleInput("Your name", s.name, "is-name", "your-name", (v) => (s.name = v)))),
+      under(row("Your name", "Shown to others in a session.", sharedInput("Your name", "name", "is-name", "your-name")), refusal("name"))),
     group("Relay", relay, relayLine()),
     group("Connection",
-      row("Stay on the relay", "Slower, but others never see your IP address.",
-        sampleToggle("Stay on the relay", s.stayOnRelay, "stay-on-relay", (on) => (s.stayOnRelay = on))),
-      row("Address discovery", "A STUN server that helps Macs connect directly. Leave empty to use none.",
-        sampleInput("Address discovery", s.discovery, "is-wide s-mono", "discovery", (v) => (s.discovery = v)))),
+      under(row("Stay on the relay", "Slower, but others never see your IP address.",
+        toggle("Stay on the relay", shared?.relayOnly ?? false, "stay-on-relay", (on) => saveShared("stay-on-relay", { relayOnly: on }), shared === undefined)),
+      problemFor("stay-on-relay")),
+      under(row("Address discovery", "A STUN server that helps Macs connect directly. Leave empty to use none.",
+        sharedInput("Address discovery", "discovery", "is-wide s-mono", "discovery")), refusal("discovery"))),
     group("Invitations",
       row("Join with an invitation", undefined, inert("Paste invitation…", "", "paste-invitation"))),
     group("Open now", ...sessionRows()),
@@ -1462,6 +1610,8 @@ function show(next: Section): void {
   ending = undefined;
   problem = undefined;
   picking = undefined;
+  drafts = {};
+  newKey = undefined;
   render();
   content.scrollTop = 0;
   followSessions();
@@ -1582,6 +1732,8 @@ document.addEventListener("keydown", (event) => {
   close();
 });
 document.addEventListener("visibilitychange", followSessions);
+document.addEventListener("pointerdown", () => (pressing = true), true);
+document.addEventListener("pointerup", () => (pressing = false), true);
 // A hash change keeps the document, and its frame: #shared shows Shared sessions.
 window.addEventListener("hashchange", () => {
   if (location.hash === "#shared") show({ kind: "shared" });
@@ -1609,6 +1761,7 @@ async function start(): Promise<void> {
     api.general().catch(() => undefined),
     loadMicroapps(),
     loadBackups(),
+    loadShared(),
     chrome().catch(() => undefined),
   ]);
   harnesses = h;

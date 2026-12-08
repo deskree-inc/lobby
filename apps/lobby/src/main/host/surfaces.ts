@@ -12,6 +12,7 @@ import { FULL_PAGE_HEADER, fullPageMark, SCHEME } from "./scheme";
 export interface SurfaceHost extends Surfaces {
   microappOf(frame: WebFrameMain | null): string | undefined;   // a full page's main frame, by its recorded token
   current(): OpenInside;                                        // the pages open inside, in tab order, and which is in front
+  outside(): string[];                                          // the pages open in a window of their own, the most recently moved out last
   showHome(): void;                                             // puts Home in front, keeping every page open
   moveTab(id: string, to: number): void;                        // a tab (or a split pair, by either id) dragged to another place
   splitHover(id: string, x: number | null, y: number): Electron.Rectangle | null;   // a tab dragged over the page: shown as it would leave it
@@ -590,6 +591,10 @@ export function createSurfaces(deps: {
         tabs.push(pair ? { id: m.id, name: m.name, split: pair.left === id ? "left" : "right", ratio: clampRatio(pair.ratio) } : { id: m.id, name: m.name });
       }
       return { tabs, front: front ?? null };
+    },
+
+    outside() {
+      return [...outsideOrder];
     },
 
     // Home in front: every page inside stays open, hidden, with its tab; opening one again shows it.

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
@@ -662,6 +663,162 @@ test("Check again shows Reachable with the time", async () => {
   expect(line.detail).toMatch(/^Checked just now · \d+ ms\.$/);
   expect(line.disabled).toBe(false);
   expect(accepted()).toBe(1);
+});
+
+// ---- the session settings (stage 4 Task 100). Each test writes sessions.json with address discovery empty before
+// launch, and reaches the section by its hash. Nothing here contacts anything but loopback.
+
+const NO_RELAY = "Sessions need a relay. Type the address of one you or your team runs.";
+const sessionsFile = () => path.join(userData, "sessions.json");
+const savedSessions = () => JSON.parse(fs.readFileSync(sessionsFile(), "utf8")) as Record<string, unknown>;
+const byKey = (key: string) => `document.querySelector('[data-key="${key}"]')`;
+
+// The settings view on Shared sessions, once its page has the settings: their fields are disabled until then.
+async function toShared(id: number): Promise<number> {
+  await inView(id, `location.hash = "#shared"; true`);
+  await expect.poll(() => inView<boolean>(id, `${byKey("relay-address")}?.disabled === false`), FIRST_FEED).toBe(true);
+  return id;
+}
+
+async function sessionSettings(saved: Record<string, unknown>, extra: Record<string, string> = {}): Promise<number> {
+  fs.writeFileSync(sessionsFile(), JSON.stringify({ discovery: "", ...saved }), { mode: 0o600 });
+  return toShared(await openFromBoard(await launch(extra)));
+}
+
+// Types into a field as the person would, then leaves it with Enter or a blur.
+const typeInto = (id: number, key: string, text: string, by: "Enter" | "blur") => inView(id, `(() => {
+  const input = ${byKey(key)};
+  input.focus();
+  input.value = ${JSON.stringify(text)};
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(${by === "Enter" ? `new KeyboardEvent("keydown", { key: "Enter", bubbles: true })` : `new FocusEvent("blur")`});
+  return true;
+})()`);
+
+// The access key's line: the word beside its label, and its button.
+const accessKeyLine = (id: number) => inView<{ word: string; button: string }>(id, `(() => {
+  const button = ${byKey("relay-key")};
+  return { word: button.closest(".line").querySelector(".s-muted").textContent, button: button.textContent };
+})()`);
+
+// Whether the text is anywhere on the page: its markup, its words or any input's value.
+const onPage = (id: number, text: string) => inView<boolean>(id, `(() => {
+  const t = ${JSON.stringify(text)};
+  return document.documentElement.outerHTML.includes(t) || document.body.innerText.includes(t)
+    || [...document.querySelectorAll("input")].some((input) => input.value.includes(t));
+})()`);
+
+test("the session settings show the relay's address and never the access key", async () => {
+  const marker = "access-key-marker-4c1e9b7f";
+  const id = await sessionSettings({ relay: "wss://relay.example.com", accessKey: marker, name: "Ada", relayOnly: false });
+  expect(await inView(id, `${byKey("relay-address")}.value`)).toBe("wss://relay.example.com");
+  expect(await accessKeyLine(id)).toEqual({ word: "Set", button: "Change…" });
+  expect(await onPage(id, marker)).toBe(false);
+});
+
+test("an address Lobby refuses shows Lobby's reason and is not saved", async () => {
+  const id = await sessionSettings({ relay: "wss://relay.example.com", name: "Ada" });
+  const before = fs.readFileSync(sessionsFile(), "utf8");
+  await typeInto(id, "relay-address", "ws://relay.example.com", "Enter");
+  // The reason is on the line after the address, as text.
+  const under = () => inView<string>(id, `${byKey("relay-address")}.closest(".line").nextElementSibling?.querySelector(".s-error")?.textContent ?? ""`);
+  await expect.poll(under).toBe("A relay address must start with wss://.");
+  expect(await inView(id, `${byKey("relay-address")}.classList.contains("is-error")`)).toBe(true);
+  expect(await inView(id, `${byKey("relay-address")}.value`)).toBe("ws://relay.example.com");
+  expect((await value<{ relay?: string }>(id, "sessions.settings()")).relay).toBe("wss://relay.example.com");
+  expect(fs.readFileSync(sessionsFile(), "utf8")).toBe(before);
+});
+
+test("typing an access key saves it and shows only that one is set", async () => {
+  // A relay that only counts: nothing here may connect to it.
+  let connections = 0;
+  const server = net.createServer((socket) => {
+    connections++;
+    socket.destroy();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  stops.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const port = (server.address() as net.AddressInfo).port;
+  const marker = "typed-access-key-9a2d5e";
+  const id = await sessionSettings({ relay: `ws://127.0.0.1:${port}`, name: "Ada" }, { LOBBY_TEST_RELAY_LOOPBACK: "1" });
+  expect(await accessKeyLine(id)).toEqual({ word: "None", button: "Add…" });
+
+  await inView(id, `${byKey("relay-key")}.click(); true`);
+  await expect.poll(() => inView<boolean>(id, `${byKey("relay-key-input")}?.type === "password"`)).toBe(true);
+  expect(await inView(id, `${byKey("relay-key-input")}.placeholder`)).toBe("Access key");
+  expect(await inView(id, `${byKey("relay-key-save")}.disabled`)).toBe(true);
+  await inView(id, `(() => {
+    const input = ${byKey("relay-key-input")};
+    input.value = ${JSON.stringify(marker)};
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  })()`);
+  expect(await inView(id, `${byKey("relay-key-save")}.disabled`)).toBe(false);
+  await inView(id, `${byKey("relay-key-save")}.click(); true`);
+
+  await expect.poll(() => savedSessions().accessKey).toBe(marker);
+  await expect.poll(() => accessKeyLine(id)).toEqual({ word: "Set", button: "Change…" });
+  expect((await value<{ accessKeySet: boolean }>(id, "sessions.settings()")).accessKeySet).toBe(true);
+  expect(await inView(id, `${byKey("relay-key-input")} === null`)).toBe(true);
+  expect(await onPage(id, marker)).toBe(false);
+  await new Promise((r) => setTimeout(r, 2_000));
+  expect(connections).toBe(0);
+});
+
+test("stay on the relay is a switch that survives a restart", async () => {
+  test.setTimeout(60_000);
+  const sw = byKey("stay-on-relay");
+  let id = await sessionSettings({ name: "Ada" });
+  expect(await inView(id, `[${sw}.getAttribute("role"), ${sw}.getAttribute("aria-checked")]`)).toEqual(["switch", "false"]);
+  await inView(id, `${sw}.click(); true`);
+  await expect.poll(() => inView(id, `${sw}.getAttribute("aria-checked")`)).toBe("true");
+
+  id = await toShared(await openFromBoard(await restart()));
+  expect(await inView(id, `${sw}.getAttribute("aria-checked")`)).toBe("true");
+  expect((await value<{ relayOnly: boolean }>(id, "sessions.settings()")).relayOnly).toBe(true);
+  expect(savedSessions().relayOnly).toBe(true);
+});
+
+test("with no relay set the page says sessions need one", async () => {
+  const id = await sessionSettings({ name: "Ada" });
+  expect(await relayLine(id)).toEqual({ word: "No relay", cls: "s-status", detail: NO_RELAY, disabled: true, group: "Relay" });
+  expect(await inView(id, `[${byKey("relay-address")}.value, ${byKey("relay-address")}.placeholder]`)).toEqual(["", "wss://relay.example.com"]);
+});
+
+test("your name is saved and refuses an empty name", async () => {
+  const id = await sessionSettings({});
+  const field = byKey("your-name");
+  const error = () => inView<string>(id, `${field}.closest(".x-set").querySelector(".s-error")?.textContent ?? ""`);
+  const before = fs.readFileSync(sessionsFile(), "utf8");
+
+  // Leaving the untouched field on a fresh profile says nothing and saves nothing.
+  await inView(id, `${field}.focus(); ${field}.dispatchEvent(new FocusEvent("blur")); true`);
+  await new Promise((r) => setTimeout(r, 500));
+  expect(await inView(id, `document.querySelector(".s-content .s-error") === null`)).toBe(true);
+  expect(fs.readFileSync(sessionsFile(), "utf8")).toBe(before);
+
+  await typeInto(id, "your-name", "  Grace  ", "Enter");
+  await expect.poll(() => savedSessions().name).toBe("Grace");
+  await expect.poll(() => inView(id, `${field}.value`)).toBe("Grace");
+
+  await typeInto(id, "your-name", "", "blur");
+  await expect.poll(error).toBe("Choose a name others will see.");
+  expect(savedSessions().name).toBe("Grace");
+});
+
+test("the address-discovery field saves, and empty means none is used", async () => {
+  const id = await sessionSettings({ name: "Ada" });
+  const discovery = async () => (await value<{ discovery?: string }>(id, "sessions.settings()")).discovery;
+  expect(await inView(id, `${byKey("discovery")}.value`)).toBe("");
+
+  await typeInto(id, "discovery", "stun:127.0.0.1:3478", "Enter");
+  await expect.poll(discovery).toBe("stun:127.0.0.1:3478");
+  await expect.poll(() => inView(id, `${byKey("discovery")}.value`)).toBe("stun:127.0.0.1:3478");
+
+  await typeInto(id, "discovery", "", "blur");
+  await expect.poll(discovery).toBeUndefined();
+  expect(savedSessions().discovery).toBe("");
+  expect(await inView(id, `${byKey("discovery")}.value`)).toBe("");
 });
 
 // ---- the Privacy page (Task 113). No test here clicks an enabled Show in Finder button, so the real Finder is never reached.
