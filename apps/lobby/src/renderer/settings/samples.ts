@@ -20,7 +20,6 @@ export const SAMPLES = {
     harnesses: [
       { id: "codex", logo: "CX", name: "Codex", status: "Connected", cls: "on", detail: "", action: "Disconnect" },
       { id: "cursor", logo: "CU", name: "Cursor", status: "", cls: "", detail: "", action: "Connect…" },
-      { id: "gemini", logo: "GE", name: "Gemini CLI", status: "", cls: "", detail: "", action: "Connect…", disabled: true },
     ] as SampleHarness[],
     operators: [
       { key: "claude-code", name: "Claude Code", on: true },
@@ -42,7 +41,6 @@ export const SAMPLES = {
     ownAddress: "wss://relay.example.com",
     stayOnRelay: false,
     discovery: "stun:stun.l.google.com:19302",
-    openLinks: true,
   },
   // Updates: Lobby has no updater yet.
   updates: {

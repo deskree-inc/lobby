@@ -1355,9 +1355,7 @@ function renderShared(): Node[] {
       row("Address discovery", "A STUN server that helps Macs connect directly. Leave empty to use none.",
         sampleInput("Address discovery", s.discovery, "is-wide s-mono", "discovery", (v) => (s.discovery = v)))),
     group("Invitations",
-      row("Join with an invitation", undefined, inert("Paste invitation…", "", "paste-invitation")),
-      row("Open invitation links in Lobby", undefined,
-        sampleToggle("Open invitation links in Lobby", s.openLinks, "open-links", (on) => (s.openLinks = on)))),
+      row("Join with an invitation", undefined, inert("Paste invitation…", "", "paste-invitation"))),
     group("Open now", ...sessionRows()),
   ];
 }
