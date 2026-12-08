@@ -1240,7 +1240,7 @@ export function createMenuBar(deps: { tray: TraySeam; waiting(): number; onWaiti
 
 With it on, Lobby shows an icon in the menu bar with the waiting count beside it when that count is above zero, and closing the window leaves Lobby running there. The icon's menu has Open Lobby and Quit. With it off, there is no icon, and closing the window leaves Lobby running in the Dock as it does today; clicking the Dock icon opens the window again (the product owner, 2026-12-07). The icon is not a window, so "one window of its own" (ADR 0020) still holds. The icon is drawn from the design system's icon set.
 
-- [ ] **Step 1: Write the failing tests.** In `menu-bar.test.ts`, with a fake `TraySeam`: `on shows the icon and off hides it`, `the title is the waiting count above zero and empty at zero`, `Open Lobby and Quit call their callbacks`. In `settings-view.spec.ts`: `with the menu bar on, closing the window leaves the app running; with it off, closing the window ends it`.
+- [ ] **Step 1: Write the failing tests.** In `menu-bar.test.ts`, with a fake `TraySeam`: `on shows the icon and off hides it`, `the title is the waiting count above zero and empty at zero`, `Open Lobby and Quit call their callbacks`. In `settings-view.spec.ts`: `with the menu bar on, closing the window leaves the app running in the menu bar; with it off, closing the window leaves it running in the Dock`.
 - [ ] **Step 2:** Run `pnpm --filter lobby test menu-bar` and `e2e`. Expected: FAIL.
 - [ ] **Step 3:** Implement `menu-bar.ts`, wire it to the setting, and replace the row's sample value with the call.
 - [ ] **Step 4:** Run `pnpm --filter lobby typecheck`, `test` and `e2e`. Expected: PASS.
