@@ -1366,7 +1366,10 @@ app.whenReady().then(async () => {
 });
 `;
 
+// Opt-in (LOBBY_E2E_REAL_WINDOW=1): it needs macOS to report real windows hidden, which stops while the screen is
+// locked and can change mid-run, so it fails the gate at random. The page-side test above runs on every gate.
 test("nothing asks for usage while Lobby's window is minimised or hidden", async () => {
+  test.skip(process.env.LOBBY_E2E_REAL_WINDOW !== "1", "opt-in: set LOBBY_E2E_REAL_WINDOW=1 with the screen unlocked");
   test.setTimeout(60_000);
   install("both");
   saveBoard([{ id: "both", size: "medium" }]);
