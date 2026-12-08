@@ -59,6 +59,11 @@ body {
 .is-ready .x-bar-end > * { transition: opacity 200ms ease 80ms, transform var(--swap) 80ms, filter var(--swap) 80ms, visibility 0s; }
 .is-ready:not(.is-editing) .x-bar-end > .edit, .is-ready.is-editing .x-bar-end > .settings { transition: opacity 160ms ease, transform var(--swap), filter var(--swap), visibility 0s 320ms; }
 @media (prefers-reduced-motion: reduce) { .is-ready .x-bar-end, .is-ready .x-bar-end > * { transition: none !important; } }
+/* Run a task (Task 13): an icon that looks like the gear, before the bar's end, and gone while the layout is edited. */
+.x-bar > .tasks { color: var(--lobby-color-text); }
+.x-bar > .tasks > .ic { opacity: .5; transition: opacity .2s; }
+.x-bar > .tasks:hover > .ic { opacity: 1; }
+.is-editing .x-bar > .tasks { display: none; }
 /* Full screen: the lights are gone, so the content eases to 12 px from the edge, as in the IDE. */
 .is-full-screen .x-bar { padding-left: var(--lobby-space-12); }
 @media (prefers-reduced-motion: reduce) { .is-ready .x-bar { transition: none; } }

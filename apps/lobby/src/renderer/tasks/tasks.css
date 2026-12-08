@@ -1,0 +1,38 @@
+@import "../fonts.css";
+
+/* The task view. The pieces come from components.css (the task panel, the permission prompt, buttons, the segmented
+   switch, choices, the input); these rules only place them, from --lobby-* values, below the board's bar. */
+[hidden] { display: none !important; }
+
+html, body { height: 100%; margin: var(--lobby-space-0); }
+body {
+  background: var(--lobby-color-bg);
+  color: var(--lobby-color-text);
+  font-family: var(--lobby-font-ui);
+  font-size: var(--lobby-text-13);
+  line-height: var(--lobby-leading-13);
+  letter-spacing: var(--lobby-tracking-13);
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; letter-spacing: inherit; }
+
+.t-main { box-sizing: border-box; display: flex; flex-direction: column; height: 100%; padding: var(--lobby-space-24); }
+/* A short window scrolls the panel rather than cut its prompt box off. */
+.t-panel { flex: 1; min-height: 0; overflow: auto; }
+
+/* Folder, mode and harness, side by side above the output. */
+.t-setup { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--lobby-space-16) var(--lobby-space-32); padding: var(--lobby-space-12); border-bottom: var(--lobby-border-1) solid var(--lobby-color-border); }
+.t-field { display: flex; flex-direction: column; gap: var(--lobby-space-6); min-width: 0; }
+.t-path { overflow-wrap: anywhere; }
+/* Locked while a session is open. */
+.t-mode[aria-disabled="true"], .t-harness[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+
+/* The output takes the room left, giving way to the asks and the prompt box, and keeps a harness's line breaks. */
+.t-panel .stream { flex: 1 1 var(--lobby-task-panel-stream-height); height: auto; min-height: var(--lobby-size-48); white-space: pre-wrap; overflow-wrap: anywhere; }
+.t-panel .f { flex: none; }
+
+/* The asks of this page's tasks, between the output and the prompt box. */
+.t-asks { display: flex; flex-direction: column; align-items: center; gap: var(--lobby-space-8); padding: var(--lobby-space-8); border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
+.t-asks:empty { display: none; }
+.t-ask h3 { overflow-wrap: anywhere; }
+.t-ask .c-code { max-height: var(--lobby-task-panel-stream-height); overflow: auto; overflow-wrap: anywhere; }

@@ -6,13 +6,13 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionRecord } from "../../shared/types";
 import { startConnectorServer, type ConnectorServer } from "../connector/server";
 import { acpConnector } from "../connectors/acp";
 import { cursorAgent, type AcpAgentSpec } from "../connectors/acp-agents";
 import { claudeCodeConnector } from "../connectors/claude-code";
-import { SessionBusyError, type HarnessConnector, type PermissionAsk, type SessionRequest, type TaskEvent } from "../connectors/types";
+import { SessionBusyError, type ConnectorSession, type HarnessConnector, type PermissionAsk, type SessionRequest, type TaskEvent } from "../connectors/types";
 import { GlanceStore } from "../glance/store";
 import { PermissionBroker } from "../permissions/broker";
 import { startPermissionEndpoint, type PermissionEndpoint } from "../permissions/mcp-endpoint";
@@ -427,6 +427,46 @@ describe("Task service", () => {
     expect(store.snapshot().every((r) => r.title === undefined)).toBe(true);
     await service.close();
     expect(lastPending()).toEqual([]);
+  }, TIMEOUT);
+
+  it("a protocol agent that reuses another open session's id does not remove that session's row", async () => {
+    // A stand-in protocol connector: each session learns the agent's session id from its first event, and both
+    // sessions are given the same one.
+    const reused = "made-up-agent-session";
+    let opened = 0;
+    const stub: HarnessConnector = {
+      id: "cursor",
+      available: async () => ({ installed: true }),
+      openSession() {
+        const session: { id: string; sessionId?: string; prompt: ConnectorSession["prompt"]; close(): Promise<void> } = {
+          id: `stub-${++opened}`,
+          prompt(_text, handlers) {
+            session.sessionId = reused;
+            handlers.onEvent({ type: "text", text: "made-up text" });
+            return { id: `${session.id}-turn`, cancel: async () => {}, done: new Promise(() => {}) };
+          },
+          close: async () => {},
+        };
+        return session;
+      },
+    };
+    const own = createTaskService({ connectors: [stub], broker: new PermissionBroker(), store, now: () => Date.now() });
+    const key = `cursor:${reused}`;
+    try {
+      const first = await own.openSession("cursor", acting());
+      await own.prompt(first, PROMPT);
+      expect(store.snapshot().map((r) => r.key)).toContain(key);
+
+      const applied = vi.spyOn(store, "applyFromLobby");
+      const second = await own.openSession("cursor", acting());
+      await own.prompt(second, PROMPT);
+      const ends = applied.mock.calls.map(([e]) => e).filter((e) => e.kind === "ended" && e.sessionId === reused);
+      expect(ends).toEqual([]);
+      expect(store.snapshot().map((r) => r.key)).toContain(key);
+      applied.mockRestore();
+    } finally {
+      await own.close();
+    }
   }, TIMEOUT);
 
   it("a scope stops answering when its session closes", async () => {

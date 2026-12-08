@@ -4,10 +4,12 @@ import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, Tray, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDIT_LAYOUT, BOARD_USAGE, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_OPEN_TASKS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDIT_LAYOUT, BOARD_USAGE, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
+import { acpConnector } from "./connectors/acp";
+import { cursorAgent } from "./connectors/acp-agents";
 import { claudeCodeConnector } from "./connectors/claude-code";
 import { createGeneral } from "./general";
 import { needsYou } from "./glance/state";
@@ -56,6 +58,7 @@ import { createPrivacy } from "./settings/privacy";
 import { endSessionsOnRemove, registerBoardSessionChannels } from "./settings/sessions";
 import { createSettingsView, type SettingsHost } from "./settings/view";
 import { createTaskService } from "./tasks/service";
+import { createTasksView, permissionFeed, type TasksHost } from "./tasks/view";
 import { testHost } from "./test-host";
 import { testInstall } from "./test-install";
 import { testNetwork } from "./test-network";
@@ -221,6 +224,8 @@ let current: { window: BrowserWindow; boardToken: string | undefined } | undefin
 
 // The settings view of the window open now, if any (Task 28b).
 let settings: SettingsHost | undefined;
+// The task view of the window open now, if any (Task 13).
+let tasksView: TasksHost | undefined;
 
 // Asks the person before a direct command runs, in Lobby's own dialog (ADR 0034): the microapp's purpose finishes one
 // plain sentence, and "Show full command" opens the program, each argument and the folder, every character that does
@@ -326,7 +331,8 @@ function pageFrames(): WebFrameMain[] {
 }
 
 function createWindow(identity: FrameIdentity, registry: MicroappRegistry, commands: Commands,
-  settingsFor: (window: BrowserWindow) => SettingsHost, tools: ToolRegistry, grants: Grants): void {
+  settingsFor: (window: BrowserWindow) => SettingsHost, tasksFor: (window: BrowserWindow) => TasksHost, tools: ToolRegistry,
+  grants: Grants): void {
   const mainWindow = new BrowserWindow({
     // The board's bar is the title bar.
     width: WINDOW_WIDTH,
@@ -370,8 +376,11 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   // Made with the window, but no view exists until it is opened.
   const own = settingsFor(mainWindow);
   settings = own;
+  const ownTasks = tasksFor(mainWindow);
+  tasksView = ownTasks;
   mainWindow.on("closed", () => {
     if (settings === own) settings = undefined;
+    if (tasksView === ownTasks) tasksView = undefined;
   });
 
   // The footprint script times the start up to this line; it is the only standard output.
@@ -610,7 +619,16 @@ async function start(): Promise<void> {
   const tasks = createTaskService({
     connectors: [claudeCodeConnector({ endpoint, model: () => sessions.taskModel() })], broker, store: sessions.store, now: Date.now,
   });
-  closeTasks = () => tasks.close().finally(() => endpoint.close());
+  // Every pending ask, the microapps' with who started them, as the task view shows them (Task 13).
+  const asks = permissionFeed(tasks);
+  // The tasks the person runs from the task view (Task 13): on Claude Code or Cursor, on the same broker and endpoint,
+  // with none of Lobby's tools.
+  const panelTasks = createTaskService({
+    connectors: [claudeCodeConnector({ endpoint, model: () => sessions.taskModel() }), acpConnector(cursorAgent)],
+    broker, store: sessions.store, now: Date.now,
+  });
+  // Both services end every child process and deny everything pending before the endpoint stops.
+  closeTasks = () => Promise.allSettled([tasks.close(), panelTasks.close()]).finally(() => endpoint.close());
   const gate = await loadAgentGate(userData, {
     allowed: (id, mode) => grants.has(id, mode === "acting" ? "agent-act" : "agent-read"),
     windowMs: AGENT_WINDOW_MS, capRange: AGENT_CAP_RANGE, now: Date.now, knownIds: () => registry.list().map((m) => m.id),
@@ -774,7 +792,7 @@ async function start(): Promise<void> {
     isBoard,
     microappOf,
     isSettings: (frame) => settings?.isSettings(frame) ?? false,
-    isTasks: () => false,
+    isTasks: (frame) => tasksView?.isTasks(frame) ?? false,
     // The transport checks its own page: it registers its calls with a check of its own.
     isTransport: () => false,
   });
@@ -790,6 +808,10 @@ async function start(): Promise<void> {
   // Settings, on its first section or on Microapps: the board can ask for that page, never for anything on it.
   handleFor("board", BOARD_OPEN_SETTINGS, check, (_caller, section) => {
     settings?.open(section === "microapps" ? "microapps" : undefined);
+  });
+  // The task view, under the bar: the board can open it, never call anything on it.
+  handleFor("board", BOARD_OPEN_TASKS, check, () => {
+    tasksView?.open();
   });
   // The pointer or the keyboard is on the gear: settings is made, hidden, so a click shows it at once (ADR 0030).
   handleFor("board", BOARD_PREPARE_SETTINGS, check, (_caller, on) => {
@@ -886,6 +908,11 @@ async function start(): Promise<void> {
     backups: () => [`${claudeSettingsPath()}.lobby-backup`],
     finder: { reveal: (p) => shell.showItemInFolder(p), open: (d) => void shell.openPath(d) },
   });
+  // The system's folder dialog, opened here: a page never names a folder it was not given by the person.
+  const chooseFolderIn = (window: BrowserWindow) => async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });
+    return canceled ? null : filePaths[0] ?? null;
+  };
   const settingsFor = (window: BrowserWindow) => createSettingsView({
     window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
     chrome: () => bar,
@@ -899,13 +926,12 @@ async function start(): Promise<void> {
       close: (id) => void commands.run("close_microapp", { id }),
       separate: (id) => host?.separate(id),
     },
-    // The system's folder dialog, opened here: the page never names a folder it was not given by the person.
-    chooseFolder: async () => {
-      const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });
-      return canceled ? null : filePaths[0] ?? null;
-    },
+    chooseFolder: chooseFolderIn(window),
   });
-  createWindow(identity, registry, commands, settingsFor, tools, grants);
+  const tasksFor = (window: BrowserWindow) => createTasksView({
+    window, tasks: panelTasks, feed: asks, chooseFolder: chooseFolderIn(window), chrome: () => bar,
+  });
+  createWindow(identity, registry, commands, settingsFor, tasksFor, tools, grants);
   // Decision 22: the board loads again when a microapp is installed or removed, so its policy lists the sites of now.
   reloadBoardOnChange(registry, { reload: reloadBoard });
   const hook = testInstall(app.isPackaged, process.env, registry);
@@ -922,7 +948,7 @@ async function start(): Promise<void> {
   // macOS to open lobby: links with it. The links held until now are taken.
   showWindow = () => {
     if (current === undefined) {
-      createWindow(identity, registry, commands, settingsFor, tools, grants);
+      createWindow(identity, registry, commands, settingsFor, tasksFor, tools, grants);
       return;
     }
     if (current.window.isMinimized()) current.window.restore();
@@ -942,7 +968,7 @@ async function start(): Promise<void> {
   app.on("activate", () => {
     // On macOS closing the window never quits Lobby: it keeps running in the Dock, and in the menu bar too with Keep in
     // the menu bar on (the product owner, 2026-12-07). Clicking the Dock icon opens the window again.
-    if (current === undefined) createWindow(identity, registry, commands, settingsFor, tools, grants);
+    if (current === undefined) createWindow(identity, registry, commands, settingsFor, tasksFor, tools, grants);
   });
 }
 

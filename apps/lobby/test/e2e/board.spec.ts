@@ -761,7 +761,7 @@ test("the bar has no Edit button; Edit widget layout starts edit mode, and Done 
   const done = page.locator(".edit");
   const gear = page.locator(".x-bar-end > .settings");
   await expect(done).toBeHidden();
-  await expect(page.locator(".x-bar").getByRole("button")).toHaveText([""]);   // Settings, an icon, is the only one
+  await expect(page.locator(".x-bar").getByRole("button")).toHaveText(["", ""]);   // Run a task and Settings, two icons
   const gearRight = await gear.evaluate((e) => Math.round(e.getBoundingClientRect().right));
   await editLayout();
   await expect(page.locator("html")).toHaveClass(/is-editing/);

@@ -183,6 +183,9 @@ if (onBoard) {
     openSettings(section?: "microapps"): void {
       ipcRenderer.invoke("board:open-settings", section).catch(() => undefined);
     },
+    openTasks(): void {
+      ipcRenderer.invoke("board:open-tasks").catch(() => undefined);
+    },
     prepareSettings(on: boolean): void {
       ipcRenderer.invoke("board:prepare-settings", on === true).catch(() => undefined);
     },
