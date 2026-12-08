@@ -469,7 +469,7 @@ test("an ask from agent-probe's acting task shows here with the microapp's name,
   const view = await openView(board);
   const ask = view.locator(".t-ask");
   await expect(ask).toHaveCount(1, LOADED);
-  await expect(ask.locator(".t-who")).toHaveText("Started by Agent probe");
+  await expect(ask.locator(".t-who")).toHaveText("Started by the microapp Agent probe");
   await expect(ask.locator(".t-who b")).toHaveText("Agent probe");
   await expect(ask.locator("h3")).toContainText("Write");
   await expect(ask.locator(".t-summary")).toHaveText("hello.txt");
@@ -518,9 +518,21 @@ test("a microapp's name holding markup shows as characters", async () => {
   const name = ask.locator(".t-who b");
   expect(await name.evaluate((e) => ({ text: e.textContent, elements: e.childElementCount })))
     .toEqual({ text: MARKUP_NAME, elements: 0 });
-  await expect(ask.locator(".t-who")).toHaveText(`Started by ${MARKUP_NAME}`);
+  await expect(ask.locator(".t-who")).toHaveText(`Started by the microapp ${MARKUP_NAME}`);
   expect(await view.locator(".t-asks img").count()).toBe(0);
   expect(await view.title()).not.toBe("x");
   expect(await before(view, ".t-ask .t-who", ".t-ask h3")).toBe(true);
   expect(await before(view, ".t-ask .t-who", ".t-ask .t-allow")).toBe(true);
+});
+
+// The product owner's choice after review: a microapp's ask says it is a microapp's, so no name can pass for the person.
+test("a microapp named You is marked as a microapp, never shown as the person's own ask", async () => {
+  const { board, probe } = await launchProbe("You");
+  expect(await runActing(probe)).toMatchObject({ ok: true });
+  const view = await openView(board);
+  const ask = view.locator(".t-ask");
+  await expect(ask).toHaveCount(1, LOADED);
+  await expect(ask.locator(".t-who")).toHaveText("Started by the microapp You");
+  await expect(ask.locator(".t-who b")).toHaveText("You");
+  await expect(ask.locator(".t-who")).not.toHaveText("Started by You");
 });

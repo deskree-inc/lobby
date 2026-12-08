@@ -130,7 +130,8 @@ function onEvent(taskId: string, e: TaskEvent): void {
 }
 
 // One prompt per pending ask of every task Lobby started, as long as the ask is pending (decision 9). Each says who
-// started its task, "You" or the microapp's name, before the question and its Allow.
+// started its task before the question and its Allow: "You" only for an ask with no startedBy, and "the microapp" before
+// any name, so no name can pass for the person.
 function showAsks(): void {
   const ids = new Set(pending.map((a) => a.id));
   for (const [id, el] of shown) {
@@ -149,7 +150,7 @@ function showAsks(): void {
     who.className = "t-who";
     const name = document.createElement("b");
     name.textContent = ask.startedBy ?? "You";
-    who.append("Started by ", name);
+    who.append(ask.startedBy === undefined ? "Started by " : "Started by the microapp ", name);
     heading.replaceWith(head);
     head.append(who, heading);
     el.querySelector(".t-summary")!.textContent = ask.summary;
