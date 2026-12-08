@@ -805,9 +805,10 @@ async function start(): Promise<void> {
     if (m.widget) entry.widgetFile = m.widget.file;
     return entry;
   }));
-  // Settings, on its first section or on Microapps: the board can ask for that page, never for anything on it.
+  // Settings, on its first section, on Microapps, or on Microapps with the add-folder or add-git dialog open: the board
+  // can ask for that page, never for anything on it.
   handleFor("board", BOARD_OPEN_SETTINGS, check, (_caller, section) => {
-    settings?.open(section === "microapps" ? "microapps" : undefined);
+    settings?.open(section === "microapps" || section === "add-folder" || section === "add-git" ? section : undefined);
   });
   // The task view, under the bar: the board can open it, never call anything on it.
   handleFor("board", BOARD_OPEN_TASKS, check, () => {

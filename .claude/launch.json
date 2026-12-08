@@ -16,7 +16,7 @@
     {
       "name": "lobby-samples",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--filter", "lobby", "samples"]
+      "runtimeArgs": ["--filter", "lobby", "samples", "--watch"]
     },
     {
       "name": "lobby-fresh",

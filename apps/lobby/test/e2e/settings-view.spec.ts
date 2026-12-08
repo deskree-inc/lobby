@@ -666,7 +666,7 @@ test("Check again shows Reachable with the time", async () => {
 
 // ---- the Privacy page (Task 113). No test here clicks an enabled Show in Finder button, so the real Finder is never reached.
 
-const NO_BACKUP = "None yet. Lobby saves one the first time it changes an agent's settings file.";
+const NO_BACKUP = "No backup yet. Lobby makes one when it first changes your agent's settings.";
 const at = (key: string) => `document.querySelector('[data-key="${key}"]')`;
 const has = (id: number, key: string) => inView<boolean>(id, `!!${at(key)}`);
 const clickKey = (id: number, key: string) => inView(id, `${at(key)}.click(); true`);
@@ -698,54 +698,54 @@ test("Clear asks once and then empties the list", async () => {
   const id = await openFromBoard(page);
   await toPrivacy(id);
 
-  // The first click only asks.
+  // The first click only asks, in a dialog.
+  const asking = () => inView<boolean>(id, "document.querySelector('dialog.s-confirm')?.open === true");
   await clickKey(id, "clear-sessions");
-  await expect.poll(() => has(id, "confirm-clear-sessions")).toBe(true);
-  expect(await inView(id, `${at("confirm-clear-sessions")}.closest(".x-set").querySelector(".l").innerText`)).toBe("Clear the session list?");
+  await expect.poll(asking).toBe(true);
+  expect(await inView(id, "document.querySelector('dialog.s-confirm h3').innerText")).toBe("Clear agent sessions?");
   await expect(line).toBeVisible();
 
-  // Cancel goes back, and nothing is cleared.
-  await clickKey(id, "cancel-clear-sessions");
-  await expect.poll(() => has(id, "clear-sessions")).toBe(true);
-  expect(await has(id, "confirm-clear-sessions")).toBe(false);
+  // Cancel says no, and nothing is cleared.
+  await clickKey(id, "confirm:no");
+  await expect.poll(asking).toBe(false);
   await expect(line).toBeVisible();
 
   // So does Esc, and the view stays open.
   await clickKey(id, "clear-sessions");
-  await expect.poll(() => has(id, "confirm-clear-sessions")).toBe(true);
+  await expect.poll(asking).toBe(true);
   await pressEscape(id);
-  await expect.poll(() => has(id, "clear-sessions")).toBe(true);
-  expect(await has(id, "confirm-clear-sessions")).toBe(false);
+  await expect.poll(asking).toBe(false);
   expect(await settingsId()).toBe(id);
   await expect(line).toBeVisible();
 
-  // Only the confirm clears.
+  // Only Clear clears, once the dialog has settled.
   await clickKey(id, "clear-sessions");
-  await expect.poll(() => has(id, "confirm-clear-sessions")).toBe(true);
-  await clickKey(id, "confirm-clear-sessions");
+  await expect.poll(asking).toBe(true);
+  await new Promise((r) => setTimeout(r, 500));
+  await clickKey(id, "confirm:yes");
   await expect(line).toHaveCount(0);
-  await expect.poll(() => has(id, "clear-sessions")).toBe(true);
+  await expect.poll(asking).toBe(false);
   expect(JSON.parse(fs.readFileSync(path.join(userData, "snapshot.json"), "utf8"))).toEqual([]);
 });
 
 test("the opens line reads 0 after Clear and after a restart", async () => {
   test.setTimeout(60_000);
   fs.writeFileSync(path.join(userData, "opens.log"), `${[localDate(5), localDate(2)].join("\n")}\n`);
-  const opened = (id: number) => inView<string>(id, `document.querySelector('[data-key="opened"] .l')?.innerText ?? ""`);
+  const opened = (id: number) => inView<string>(id, `document.querySelector('[data-key="opened"] .d')?.innerText ?? ""`);
   let id = await openFromBoard(await launch());
   await toPrivacy(id);
   // Today's start is logged too.
-  await expect.poll(() => opened(id)).toBe("Opened on 3 of the last 14 days");
+  await expect.poll(() => opened(id)).toBe("3 in the last 14 days");
 
   await clickKey(id, "clear-opens");
-  await expect.poll(() => has(id, "confirm-clear-opens")).toBe(true);
-  expect(await opened(id)).toBe("Clear the opens count?");
-  await clickKey(id, "confirm-clear-opens");
-  await expect.poll(() => opened(id)).toBe("Opened on 0 of the last 14 days");
+  await expect.poll(() => inView(id, "document.querySelector('dialog.s-confirm h3')?.innerText ?? ''")).toBe("Clear the days you opened Lobby?");
+  await new Promise((r) => setTimeout(r, 500));
+  await clickKey(id, "confirm:yes");
+  await expect.poll(() => opened(id)).toBe("0 in the last 14 days");
 
   id = await openFromBoard(await restart());
   await toPrivacy(id);
-  await expect.poll(() => opened(id)).toBe("Opened on 0 of the last 14 days");
+  await expect.poll(() => opened(id)).toBe("0 in the last 14 days");
 });
 
 test("with no backup the button is disabled", async () => {
@@ -763,7 +763,7 @@ test("with no backup the button is disabled", async () => {
   await value(id, `harnessConnect("claude-code")`);
   expect(fs.existsSync(backup)).toBe(true);
   await expect.poll(() => inView(id, `${at("show-backups")}.disabled`), FIRST_FEED).toBe(false);
-  expect(await detail()).toBe("Each agent's settings file from before Lobby connected.");
+  expect(await detail()).toMatch(/^Saved on \d{1,2} [A-Z][a-z]+$/u);
 });
 
 test("privacy is undefined in the board's frame and in a widget's frame", async () => {

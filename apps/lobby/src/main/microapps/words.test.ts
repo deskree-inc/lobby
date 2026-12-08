@@ -3,7 +3,7 @@ import type { Microapp, PermissionKey, PermissionName } from "./manifest";
 import { gateWords, importHeading, laterWords, mixWords, wordsFor } from "./words";
 
 const MARKUP = `<b>Notes</b> & "more" $&`;
-const MIX = " can be in a session with other people while it runs tasks that change files, or commands. What those people send it could steer that work.";
+const MIX = " could get it to change files or run commands.";
 
 const app = (patch: Partial<Microapp> = {}): Microapp => ({
   id: "notes", name: "Notes", version: "1.0.0", description: "A fixture.", page: "page.html",
@@ -17,18 +17,18 @@ const ctx = (patch: Partial<Microapp> = {}, cap?: number) => ({
 
 describe("permission words", () => {
   it("every PermissionName has words", () => {
-    const expected: Record<PermissionName, [string, string]> = {
-      sessions: ["See each agent session's folder, title and status, and which tool is waiting. Never your prompts or what a tool was asked to do.", "strong"],
-      "shared-sessions": ["Notes can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.", "strong"],
-      "agent-read": ["Ask your agent to read files in its own folder and answer. Each task uses your plan.", "normal"],
-      "agent-act": ["Ask your agent to change files and run commands in its own folder. Your agent still asks you before each change.", "strong"],
-      commands: ["Run programs on this Mac without your agent. They can do anything you can. Lobby asks you first, unless you chose to always allow one.", "strongest"],
-      "outside-tools": ["Let your agent sessions outside Lobby use its tools. Its author writes what the tools say.", "strong"],
-      camera: ["Use the camera, and it can send what it captures to other machines.", "strong"],
-      microphone: ["Use the microphone, and it can send what it captures to other machines.", "strong"],
+    const expected: Record<PermissionName, [string, string, string]> = {
+      sessions: ["See your agent sessions", "See each session's folder, title and status.", "strong"],
+      "shared-sessions": ["Shared sessions", "Start or join sessions with other people. They see what it sends, and the relay sees your IP address.", "strong"],
+      "agent-read": ["Read files with your agent", "Your agent reads this app's folder and answers.", "normal"],
+      "agent-act": ["Edit files with your agent", "Your agent edits files and runs commands in this app's folder.", "strong"],
+      commands: ["Run programs", "Run any program on this Mac as you.", "strongest"],
+      "outside-tools": ["Share tools with your agents", "Agent sessions outside Lobby can use this app's tools.", "strong"],
+      camera: ["Use the camera", "It can send the video to other machines.", "strong"],
+      microphone: ["Use the microphone", "It can send the audio to other machines.", "strong"],
     };
-    for (const [key, [text, weight]] of Object.entries(expected)) {
-      expect(wordsFor(key as PermissionName, ctx())).toEqual({ key, text, weight });
+    for (const [key, [label, text, weight]] of Object.entries(expected)) {
+      expect(wordsFor(key as PermissionName, ctx())).toEqual({ key, label, text, weight });
     }
   });
 
@@ -44,28 +44,28 @@ describe("permission words", () => {
 
   it("a domain's words name the host", () => {
     expect(wordsFor("domain:api.example.com", ctx())).toEqual({
-      key: "domain:api.example.com", text: "Connect to api.example.com.", weight: "normal",
+      key: "domain:api.example.com", label: "Connect to api.example.com", text: "Connect to api.example.com.", weight: "normal",
     });
   });
 
-  it("a folder's words hold its purpose and say read or read and change", () => {
+  it("a folder's words hold its purpose and say read or read and edit", () => {
     const c = ctx({ folders: [{ purpose: "Your photos", write: false }, { purpose: "Your notes", write: true }] });
-    expect(wordsFor("folder:0", c)).toEqual({ key: "folder:0", text: "Read a folder you choose: Your photos.", weight: "strong" });
-    expect(wordsFor("folder:1", c)).toEqual({ key: "folder:1", text: "Read and change a folder you choose: Your notes.", weight: "strong" });
+    expect(wordsFor("folder:0", c)).toEqual({ key: "folder:0", label: "Read a folder", text: "You pick which one, for Your photos.", weight: "strong" });
+    expect(wordsFor("folder:1", c)).toEqual({ key: "folder:1", label: "Read and edit a folder", text: "You pick which one, for Your notes.", weight: "strong" });
     expect(() => wordsFor("folder:2", c)).toThrow(Error);
   });
 
   it("a uses key names the other microapp's name, or its id when it is not installed", () => {
-    expect(wordsFor("uses:clock", ctx())).toEqual({ key: "uses:clock", text: `Use the tools of "Clock".`, weight: "normal" });
-    expect(wordsFor("uses:weather", ctx())).toEqual({ key: "uses:weather", text: `Use the tools of "weather".`, weight: "normal" });
+    expect(wordsFor("uses:clock", ctx())).toEqual({ key: "uses:clock", label: `Use the tools of "Clock"`, text: `Use the tools of "Clock".`, weight: "normal" });
+    expect(wordsFor("uses:weather", ctx())).toEqual({ key: "uses:weather", label: `Use the tools of "weather"`, text: `Use the tools of "weather".`, weight: "normal" });
   });
 
   it("agent-read's words name the cap only when one is set", () => {
-    expect(wordsFor("agent-read", ctx()).text).toBe("Ask your agent to read files in its own folder and answer. Each task uses your plan.");
+    expect(wordsFor("agent-read", ctx()).text).toBe("Your agent reads this app's folder and answers.");
     expect(wordsFor("agent-read", ctx({}, 20)).text)
-      .toBe("Ask your agent to read files in its own folder and answer. Each task uses your plan. Up to 20 an hour.");
+      .toBe("Your agent reads this app's folder and answers. Up to 20 an hour.");
     expect(wordsFor("agent-act", ctx({}, 20)).text)
-      .toBe("Ask your agent to change files and run commands in its own folder. Your agent still asks you before each change.");
+      .toBe("Your agent edits files and runs commands in this app's folder.");
   });
 
   it("the heading for a microapp that asks for nothing is the sentence of decision 4", () => {
@@ -85,43 +85,36 @@ describe("permission words", () => {
     expect(importHeading({ name: MARKUP }, ["uses:odd"])).toBe(`<b>Notes</b> & "more" $& was written by someone else. It asks for:`);
     expect(wordsFor("uses:odd", ctx()).text).toBe(`Use the tools of "<b>Notes</b> & "more" $&".`);
     expect(wordsFor("folder:0", ctx({ folders: [{ purpose: MARKUP, write: false }] })).text)
-      .toBe(`Read a folder you choose: <b>Notes</b> & "more" $&.`);
+      .toBe(`You pick which one, for <b>Notes</b> & "more" $&.`);
   });
 
-  it("laterWords names a local program", () => {
-    expect(laterWords(app({ later: { localProgram: "service" } }))).toEqual({
-      localProgram: "Notes has a local program, which Lobby cannot run yet.",
-    });
-    expect(laterWords(app({ name: MARKUP, later: { localProgram: "service" } }))).toEqual({
-      localProgram: `<b>Notes</b> & "more" $& has a local program, which Lobby cannot run yet.`,
-    });
+  it("laterWords says a local program cannot run yet", () => {
+    expect(laterWords(app({ later: { localProgram: "service" } }))).toEqual({ localProgram: "This app needs a local program, which Lobby can't run yet." });
     expect(laterWords(app())).toEqual({});
   });
 
   it("laterWords no longer mentions shared sessions", () => {
     expect(laterWords(app({ declared: ["shared-sessions"] }))).toEqual({});
     expect(laterWords(app({ declared: ["shared-sessions"], later: { localProgram: "service" } }))).toEqual({
-      localProgram: "Notes has a local program, which Lobby cannot run yet.",
+      localProgram: "This app needs a local program, which Lobby can't run yet.",
     });
   });
 
-  it("shared-sessions has the strong weight and names the relay and other people", () => {
+  it("shared-sessions has the strong weight and names the relay and other people, without the name", () => {
     expect(wordsFor("shared-sessions", ctx())).toEqual({
       key: "shared-sessions",
+      label: "Shared sessions",
       weight: "strong",
-      text: "Notes can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.",
+      text: "Start or join sessions with other people. They see what it sends, and the relay sees your IP address.",
     });
-    expect(wordsFor("shared-sessions", ctx({ name: MARKUP })).text).toBe(
-      `<b>Notes</b> & "more" $& can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.`,
-    );
   });
 
   it("a microapp asking for shared sessions with acting tasks or commands gets the combined warning", () => {
-    const sentence = "Notes can be in a session with other people while it runs tasks that change files, or commands. What those people send it could steer that work.";
+    const sentence = "Anyone in a shared session with Notes could get it to change files or run commands.";
     expect(mixWords({ name: "Notes" }, ["agent-act", "shared-sessions"])).toBe(sentence);
     expect(mixWords({ name: "Notes" }, ["commands", "shared-sessions"])).toBe(sentence);
     expect(mixWords({ name: "Notes" }, ["agent-read", "agent-act", "commands", "shared-sessions", "domain:example.com"])).toBe(sentence);
-    expect(mixWords({ name: MARKUP }, ["agent-act", "shared-sessions"])).toBe(`<b>Notes</b> & "more" $&${MIX}`);
+    expect(mixWords({ name: MARKUP }, ["agent-act", "shared-sessions"])).toBe(`Anyone in a shared session with <b>Notes</b> & "more" $&${MIX}`);
   });
 
   it("shared sessions with agent-read alone gets none", () => {
