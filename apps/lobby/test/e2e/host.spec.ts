@@ -392,6 +392,9 @@ test("the main process starts no timer for usage", async () => {
   test.setTimeout(60_000);
   const { page } = await launch();
   await firstFeed(page);
+  // The board asks for usage while its apps list shows; hidden, only this test asks. A read already sent lands first.
+  await page.getByRole("button", { name: "Hide apps" }).click();
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
   // Counted in the main process, by wrapping the call usage() makes.
   await app!.evaluate(({ app: electronApp }) => {
     const read = electronApp.getAppMetrics.bind(electronApp);
