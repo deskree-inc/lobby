@@ -171,7 +171,7 @@ test("opening a second microapp inside keeps the first open behind it, each with
   const { pid } = (await contentsOf(KEEPS))!;
 
   expect(await run(board, "open_microapp", { id: "page-only" })).toMatchObject({ ok: true });
-  await expect.poll(last).toEqual({ tabs: [{ id: "keeps-state", name: "Keeps state" }, { id: "page-only", name: "Page only" }], front: "page-only" });
+  await expect.poll(last).toEqual({ tabs: [{ id: "keeps-state", name: "Keeps state" }, { id: "page-only", name: "Page only" }], front: "page-only", outside: [] });
   expect(alive(pid)).toBe(true);
   expect(await openOf(board, "keeps-state")).toBe("inside");
   expect(await openOf(board, "page-only")).toBe("inside");
@@ -217,13 +217,13 @@ test("showHome hides the page inside and keeps it open, and open_microapp inside
   }, id);
 
   await board.evaluate(() => (window as unknown as { lobbyBoard: { showHome(): void } }).lobbyBoard.showHome());
-  await expect.poll(last).toEqual({ tabs: [{ id: "keeps-state", name: "Keeps state" }], front: null });
+  await expect.poll(last).toEqual({ tabs: [{ id: "keeps-state", name: "Keeps state" }], front: null, outside: [] });
   expect(await visible()).toBe(false);
   expect(alive(pid)).toBe(true);
   expect(await openOf(board, "keeps-state")).toBe("inside");
 
   expect(await run(board, "open_microapp", { id: "keeps-state", where: "inside" })).toEqual({ ok: true, value: { id: "keeps-state", where: "inside" } });
-  await expect.poll(last).toEqual({ tabs: [{ id: "keeps-state", name: "Keeps state" }], front: "keeps-state" });
+  await expect.poll(last).toEqual({ tabs: [{ id: "keeps-state", name: "Keeps state" }], front: "keeps-state", outside: [] });
   expect(await visible()).toBe(true);
   expect((await contentsOf(KEEPS))!.id).toBe(id);
   expect(await state(page)).toEqual({ text: "kept text", count: "2" });
@@ -255,7 +255,9 @@ test("open_microapp with where outside opens it outside without it ever being in
   expect(await windowCount()).toBe(2);
   expect(await lobbyChildren()).toBe(children);
   expect(await openOf(board, "keeps-state")).toBe("outside");
-  expect((await surfacesSeen(board)).filter((v) => v !== null)).toEqual([]);
+  // The board hears only that it is outside: no value ever shows it inside.
+  await expect.poll(async () => (await surfacesSeen(board)).at(-1)).toEqual({ tabs: [], front: null, outside: ["keeps-state"] });
+  for (const v of await surfacesSeen(board)) expect(v).toMatchObject({ tabs: [], front: null });
 });
 
 test("nothing opens outside unless outside was asked for", async () => {
@@ -372,8 +374,9 @@ test("onSurface tells the board which microapps are open inside and which is in 
   await expect.poll(() => board.evaluate(() => document.readyState)).toBe("complete");
   await watchSurface(board);
   const last = async () => (await surfacesSeen(board)).at(-1);
-  const one = { tabs: [{ id: "keeps-state", name: "Keeps state" }], front: "keeps-state" };
-  const none = { tabs: [], front: null };
+  const one = { tabs: [{ id: "keeps-state", name: "Keeps state" }], front: "keeps-state", outside: [] };
+  const none = { tabs: [], front: null, outside: [] };
+  const out = { tabs: [], front: null, outside: ["keeps-state"] };
 
   await run(board, "open_microapp", { id: "keeps-state" });
   await expect.poll(last).toEqual(one);
@@ -383,10 +386,37 @@ test("onSurface tells the board which microapps are open inside and which is in 
   await run(board, "open_microapp", { id: "keeps-state" });
   await expect.poll(last).toEqual(one);
   await run(board, "open_microapp", { id: "keeps-state", where: "outside" });
-  await expect.poll(last).toEqual(none);
+  await expect.poll(last).toEqual(out);
   // The board is also told once when its page finishes loading, which may land after the watch began.
   const seen = await surfacesSeen(board);
-  expect(seen[0] !== undefined && JSON.stringify(seen[0]) === JSON.stringify(none) && seen.length === 5 ? seen.slice(1) : seen).toEqual([one, none, one, none]);
+  expect(seen[0] !== undefined && JSON.stringify(seen[0]) === JSON.stringify(none) && seen.length === 5 ? seen.slice(1) : seen).toEqual([one, none, one, out]);
+});
+
+test("onSurface lists a microapp open outside, and drops it when it comes back or closes", async () => {
+  const board = await launch();
+  await expect.poll(() => board.evaluate(() => document.readyState)).toBe("complete");
+  await watchSurface(board);
+  const last = async () => (await surfacesSeen(board)).at(-1);
+  const keepsInside = [{ id: "keeps-state", name: "Keeps state" }];
+
+  await run(board, "open_microapp", { id: "keeps-state", where: "outside" });
+  await expect.poll(last).toEqual({ tabs: [], front: null, outside: ["keeps-state"] });
+  // In the order they moved out.
+  await run(board, "open_microapp", { id: "page-only", where: "outside" });
+  await expect.poll(last).toEqual({ tabs: [], front: null, outside: ["keeps-state", "page-only"] });
+  await run(board, "open_microapp", { id: "keeps-state", where: "inside" });
+  await expect.poll(last).toEqual({ tabs: keepsInside, front: "keeps-state", outside: ["page-only"] });
+  // Nothing inside changes here, and the board is still told.
+  await run(board, "close_microapp", { id: "page-only" });
+  await expect.poll(last).toEqual({ tabs: keepsInside, front: "keeps-state", outside: [] });
+
+  await run(board, "open_microapp", { id: "keeps-state", where: "outside" });
+  await expect.poll(last).toEqual({ tabs: [], front: null, outside: ["keeps-state"] });
+  // The outside window's own close button.
+  await app!.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows().find((w) => w.getTitle() === "Keeps state")!.close();
+  });
+  await expect.poll(last).toEqual({ tabs: [], front: null, outside: [] });
 });
 
 test("the outside window's title is the microapp's name, and a name that holds markup shows as those characters", async () => {

@@ -452,14 +452,15 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   // Electron grants every web permission by default; these handlers refuse them all but `media` to a full page's
   // main frame, and are set before any page loads.
   installMediaHandlers({ session: mainWindow.webContents.session, surfaces: pages, grants });
-  // Sent only when it differs from what the board was last told (a page opened outside changes nothing inside). A board
-  // page just loaded knows nothing is open, so it is told only when something is.
-  const NOTHING_OPEN = JSON.stringify({ tabs: [], front: null });
+  // Sent only when it differs from what the board was last told: what is open inside, and the pages open outside in
+  // the order they moved out. A board page just loaded knows nothing is open, so it is told only when something is.
+  const NOTHING_OPEN = JSON.stringify({ tabs: [], front: null, outside: [] });
   let toldSurface = NOTHING_OPEN;
   const sendSurface = () => {
     const main = mainFrame();
     if (!main || !isBoard(main)) return;
-    const now = pages.current();
+    const { tabs, front } = pages.current();
+    const now = { tabs, front, outside: pages.outside() };
     const said = JSON.stringify(now);
     if (said === toldSurface) return;
     toldSurface = said;

@@ -109,8 +109,8 @@ let editing = false;
 let editStart: Saved[] | undefined;            // the layout when edit mode began, put back if Home is left mid-edit
 const cards = new Map<string, HTMLElement>();   // kept across redraws, so a widget's frame is not rebuilt
 let openMenu: (() => void) | undefined;
-interface OpenInside { tabs: { id: string; name: string; split?: "left" | "right"; ratio?: number }[]; front: string | null }
-let open: OpenInside = { tabs: [], front: null };
+interface OpenInside { tabs: { id: string; name: string; split?: "left" | "right"; ratio?: number }[]; front: string | null; outside: string[] }
+let open: OpenInside = { tabs: [], front: null, outside: [] };
 let heardOpen = false;                          // whether Lobby has said what is open since this page loaded
 
 const shown = (): Saved[] => layout.widgets.filter((w) => entries.get(w.id)?.widgetFile !== undefined);
@@ -1356,7 +1356,7 @@ async function start(): Promise<void> {
   // Pages left open inside Lobby across a reload of this page keep their tabs, until Lobby says which is in front.
   if (!heardOpen) {
     const tabs = [...infos.values()].filter((m) => m.open === "inside").map((m) => ({ id: m.id, name: m.name }));
-    if (tabs.length > 0) showOpenApps({ tabs, front: null });
+    if (tabs.length > 0) showOpenApps({ tabs, front: null, outside: [] });
   }
   draw();
   drawApps();
