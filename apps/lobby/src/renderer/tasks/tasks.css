@@ -24,8 +24,8 @@ button { font: inherit; letter-spacing: inherit; }
 .t-setup { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--lobby-space-16) var(--lobby-space-32); padding: var(--lobby-space-12); border-bottom: var(--lobby-border-1) solid var(--lobby-color-border); }
 .t-field { display: flex; flex-direction: column; gap: var(--lobby-space-6); min-width: 0; }
 .t-path { overflow-wrap: anywhere; }
-/* Locked while a session is open. */
-.t-mode[aria-disabled="true"], .t-harness[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+/* Locked while a session is open. The sentence on what a Cursor task inherits stays as it is. */
+.t-mode[aria-disabled="true"], .t-harness[aria-disabled="true"] > .choice { opacity: .5; pointer-events: none; }
 
 /* The output takes the room left, giving way to the asks and the prompt box, and keeps a harness's line breaks. */
 .t-panel .stream { flex: 1 1 var(--lobby-task-panel-stream-height); height: auto; min-height: var(--lobby-size-48); white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -8,7 +8,7 @@ export interface CallerSources {
   isBoard(frame: WebFrameMain): boolean;
   microappOf(frame: WebFrameMain): string | undefined;   // a widget's frame, or the main frame of a full page, a background page or a host page
   isSettings(frame: WebFrameMain): boolean;              // the settings view's main frame, by its recorded token
-  isTasks(frame: WebFrameMain): boolean;                 // always false until Task 13 of the stage 1-2 plan
+  isTasks(frame: WebFrameMain): boolean;                 // the task view's main frame, by its recorded token (Task 13)
   isTransport(frame: WebFrameMain): boolean;             // the direct connections' page's main frame, by its recorded token
 }
 
