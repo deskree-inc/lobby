@@ -14,10 +14,6 @@ export interface SampleOperator { key: string; name: string; detail?: string; on
 export interface SampleRelease { version: string; onThisMac: boolean; detail: string }
 
 export const SAMPLES = {
-  // General: only Keep in the menu bar is a sample still; Task 112 makes it real. The rest are saved (Task 111).
-  general: {
-    menuBar: true,
-  },
   // Agents: the harnesses Lobby can't connect yet (each shows only while the real list lacks it), who can operate
   // Lobby, and the parts of a task's settings beyond its model.
   agents: {

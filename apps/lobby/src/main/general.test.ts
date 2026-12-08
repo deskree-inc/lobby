@@ -20,7 +20,7 @@ const DEFAULTS: GeneralSettings = { openAtLogin: false, menuBar: false, sound: t
 
 // A fake system and a waiting count the test moves by hand.
 function make(start = 0) {
-  const system = { setLoginItem: vi.fn(), setBadge: vi.fn(), playSound: vi.fn(), setThemeSource: vi.fn() };
+  const system = { setLoginItem: vi.fn(), setBadge: vi.fn(), playSound: vi.fn(), setThemeSource: vi.fn(), setMenuBar: vi.fn() };
   const listeners = new Set<(n: number) => void>();
   let count = start;
   const general = createGeneral({
@@ -98,6 +98,30 @@ describe("general settings", () => {
     general.set({ openAtLogin: true });
     expect(make().system.setLoginItem).not.toHaveBeenCalled();
     expect(system.playSound).not.toHaveBeenCalled();
+  });
+
+  it("switching the menu bar on and off calls setMenuBar, and the saved value is applied at start", () => {
+    const { general, system } = make();
+    expect(system.setMenuBar).toHaveBeenCalledExactlyOnceWith(false);
+    general.set({ menuBar: true });
+    expect(system.setMenuBar).toHaveBeenCalledTimes(2);
+    expect(system.setMenuBar).toHaveBeenLastCalledWith(true);
+    // The same value again, or a change to another setting, calls nothing.
+    general.set({ menuBar: true });
+    general.set({ sound: false, theme: "dark" });
+    expect(system.setMenuBar).toHaveBeenCalledTimes(2);
+
+    // A restart applies the saved value once.
+    expect(make().system.setMenuBar).toHaveBeenCalledExactlyOnceWith(true);
+
+    general.set({ menuBar: false });
+    expect(system.setMenuBar).toHaveBeenCalledTimes(3);
+    expect(system.setMenuBar).toHaveBeenLastCalledWith(false);
+
+    // A change that is not saved calls nothing.
+    chmodSync(dir, 0o500);
+    expect(general.set({ menuBar: true }).ok).toBe(false);
+    expect(system.setMenuBar).toHaveBeenCalledTimes(3);
   });
 
   it("the badge shows the waiting count, and is empty at zero or with the badge off", () => {
