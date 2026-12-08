@@ -339,6 +339,33 @@ describe("surfaces", () => {
     expect(labels(appMenu())).not.toContain("Bring back into Lobby");
   });
 
+  it("outside lists the pages open outside in the order they moved out, and drops one that comes back inside or is closed", async () => {
+    const { host } = setup();
+    expect(host.outside()).toEqual([]);
+    await host.open("keeps-state", "outside");
+    await host.open("other", "outside");
+    expect(host.outside()).toEqual(["keeps-state", "other"]);
+    // A copy: changing it changes nothing in the host.
+    host.outside().pop();
+    expect(host.outside()).toEqual(["keeps-state", "other"]);
+
+    await host.open("keeps-state", "inside");
+    expect(host.outside()).toEqual(["other"]);
+    // Moved out again, it goes to the end.
+    await host.open("keeps-state", "outside");
+    expect(host.outside()).toEqual(["other", "keeps-state"]);
+
+    await host.close("other");
+    expect(host.outside()).toEqual(["keeps-state"]);
+
+    // The outside window's own close button.
+    const told = vi.fn();
+    host.onChange(told);
+    windows.find((w) => w.options.title === "Keeps state" && !w.destroyed)!.close();
+    expect(host.outside()).toEqual([]);
+    expect(told).toHaveBeenCalled();
+  });
+
   it("a page's main frame with its recorded token names its microapp, and a subframe, a later document's token or a closed page's frame names none", async () => {
     const { window, host } = setup();
     await host.open("keeps-state", "inside");
