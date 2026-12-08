@@ -32,6 +32,8 @@
 .c-btn.ghost{background:transparent;border-color:transparent;color:var(--lobby-color-text-muted)}
 .c-btn.ghost:hover:not(:disabled),.c-btn.ghost.is-hover{background:var(--lobby-color-hover);border-color:transparent;color:var(--lobby-color-text)}
 .c-btn.danger{color:var(--lobby-color-danger);background:color-mix(in srgb,var(--lobby-color-danger) 10%,transparent);border-color:color-mix(in srgb,var(--lobby-color-danger) 40%,transparent)}
+.c-btn.danger.solid{color:var(--lobby-color-on-danger);background:var(--lobby-color-danger);border-color:var(--lobby-color-danger)}
+.c-btn.danger.solid:hover:not(:disabled),.c-btn.danger.solid.is-hover{background:var(--lobby-color-danger);border-color:var(--lobby-color-danger);opacity:.9}
 .c-btn:disabled{opacity:.5;cursor:default}
 .c-btn .c-kbd{background:transparent;border-color:color-mix(in srgb,currentColor 30%,transparent);color:inherit;opacity:.75;height:calc(var(--lobby-kbd-height) - 2px)}
 
@@ -50,7 +52,7 @@
 .c-input-wrap{position:relative;display:inline-flex;align-items:center}
 .c-input-wrap>.ic{position:absolute;left:var(--lobby-input-padding-x);color:var(--lobby-color-text-faint);pointer-events:none}
 .c-input-wrap>.c-input{padding-left:calc(var(--lobby-input-padding-x) + 20px);width:100%}
-.field-msg{font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11);color:var(--lobby-color-danger)}
+.field-msg{font-size:var(--lobby-field-help-size);line-height:var(--lobby-field-help-size-leading);letter-spacing:var(--lobby-field-help-size-tracking);color:var(--lobby-color-danger)}
 
 .c-switch{--h:var(--lobby-switch-height);position:relative;display:inline-block;flex:none;width:calc(var(--h) * 1.75);height:var(--h);border-radius:var(--lobby-switch-radius);background:var(--lobby-switch-off-color);cursor:pointer;transition:background .15s}
 .c-switch::after{content:"";position:absolute;top:2px;left:2px;width:calc(var(--h) - 4px);height:calc(var(--h) - 4px);border-radius:var(--lobby-switch-radius);background:var(--lobby-color-on-primary);transition:transform .15s}
@@ -121,6 +123,7 @@
 
 .c-menu{display:inline-flex;flex-direction:column;min-width:220px;padding:var(--lobby-menu-padding);border-radius:var(--lobby-menu-radius);border:var(--lobby-border-1) solid var(--lobby-color-border);background:var(--lobby-color-surface-raised);box-shadow:var(--lobby-menu-shadow)}
 .c-menu .mi{display:flex;align-items:center;gap:var(--lobby-space-8);height:var(--lobby-menu-item-height);padding:0 var(--lobby-menu-item-padding-x);border-radius:var(--lobby-menu-item-radius);font-size:var(--lobby-menu-font-size);line-height:var(--lobby-menu-font-size-leading);letter-spacing:var(--lobby-menu-font-size-tracking);color:var(--lobby-color-text)}
+.c-menu .mi+.mi{margin-top:var(--lobby-menu-item-gap)}
 .c-menu .mi.on{background:var(--lobby-color-hover)}
 .c-menu .mi.danger{color:var(--lobby-color-danger)}
 .c-menu .mi .k{margin-left:auto;font-size:var(--lobby-text-11);line-height:var(--lobby-leading-11);letter-spacing:var(--lobby-tracking-11);color:var(--lobby-color-text-faint)}
@@ -603,9 +606,9 @@ const CATEGORY = { size: 'Size', px: 'Size', space: 'Spacing', radius: 'Shape', 
 const THEMED = new Set(['color', 'shadow']);
 const COLOR_GROUPS = [
   ['Surfaces', ['bg', 'surface', 'surface-raised', 'popover', 'tab', 'bubble', 'field', 'hover', 'selected', 'input', 'code', 'scrim']],
-  ['Lines', ['border', 'border-strong', 'border-hover']],
+  ['Lines', ['border', 'border-strong', 'border-hover', 'switch-off']],
   ['Text', ['text', 'text-muted', 'text-faint']],
-  ['Action', ['primary', 'on-primary', 'focus', 'link']],
+  ['Action', ['primary', 'on-primary', 'on-danger', 'focus', 'link']],
   ['Session status', ['running', 'waiting', 'idle', 'finished', 'stale']],
   ['Feedback', ['info', 'success', 'warning', 'danger']],
 ];
@@ -660,7 +663,7 @@ const COMPONENTS = [
     demo: () => sec('Text', cell('placeholder', '<input class="c-input" data-c="input" placeholder="Task title">') + cell('filled', '<input class="c-input" data-c="input" value="Fix the glance store">') + cell('focused', '<input class="c-input is-focus" data-c="input" value="Fix the glance">') + cell('error', '<div class="col"><input class="c-input is-error" data-c="input" value="not a url"><span class="field-msg">Paste a git URL</span></div>') + cell('disabled', '<input class="c-input" data-c="input" value="claude" disabled>'))
       + sec('With icon, select, text area', cell('search', `<label class="c-input-wrap">${icon('search')}<input class="c-input" data-c="input" placeholder="Search sessions"></label>`) + cell('select', '<select class="c-select" data-c="input"><option>Claude Code</option><option>Cursor</option><option>Codex</option></select>') + cell('text area', '<textarea class="c-textarea" data-c="input" style="width:260px">Make a sketch microapp with a shared canvas.</textarea>')) },
   { id: 'switch', label: 'Switch', desc: 'Turns one setting on or off, right away.',
-    props: [['height', 'Height', 'size', '16'], ['radius', 'Radius', 'radius', 'full'], ['onColor', 'On color', 'color', 'primary'], ['offColor', 'Off color', 'color', 'border-strong']],
+    props: [['height', 'Height', 'size', '16'], ['radius', 'Radius', 'radius', 'full'], ['onColor', 'On color', 'color', 'primary'], ['offColor', 'Off color', 'color', 'switch-off']],
     demo: () => sec('States', cell('off', sw(false)) + cell('on', sw(true)) + cell('disabled', sw(false, 'is-disabled')) + cell('on, disabled', sw(true, 'is-disabled'))) },
   { id: 'checkbox', label: 'Checkbox', desc: 'Choices that apply when a form or prompt is submitted.',
     props: [['size', 'Size', 'size', '14'], ['radius', 'Radius', 'radius', '4'], ['onColor', 'On color', 'color', 'primary']],
@@ -710,7 +713,7 @@ const COMPONENTS = [
     demo: () => sec('All caps', `<div style="width:320px">${sh('Needs you', 'View all')}${sh('Microapps')}</div>`)
       + sec('Normal case', `<div style="width:320px">${sh('Needs you', 'View all', 'normal')}${sh('Microapps', '', 'normal')}</div>`) },
   { id: 'menu', label: 'Menu', desc: 'Context menus and dropdowns, with shortcuts on the right.',
-    props: [['padding', 'Padding', 'space', '4'], ['radius', 'Radius', 'radius', '8'], ['itemHeight', 'Item height', 'size', '30'], ['itemPaddingX', 'Item padding', 'space', '8'], ['itemRadius', 'Item radius', 'radius', '6'], ['fontSize', 'Font size', 'fontSize', '13'], ['shadow', 'Shadow', 'shadow', 'popover'], ['iconSize', 'Icon size', 'size', '14']],
+    props: [['padding', 'Padding', 'space', '4'], ['radius', 'Radius', 'radius', '8'], ['itemHeight', 'Item height', 'size', '30'], ['itemPaddingX', 'Item padding', 'space', '8'], ['itemRadius', 'Item radius', 'radius', '6'], ['itemGap', 'Item gap', 'space', '2'], ['fontSize', 'Font size', 'fontSize', '13'], ['shadow', 'Shadow', 'shadow', 'popover'], ['iconSize', 'Icon size', 'size', '14']],
     demo: () => sec('Context menu', `<div class="c-menu" data-c="menu"><div class="mi on">${icon('play')}Open<span class="k">⏎</span></div><div class="mi">${icon('grid')}Open in new window</div><hr><div class="mi">${icon('link')}Copy invite link<span class="k">⌘L</span></div><div class="mi">${icon('gear')}Settings<span class="k">⌘,</span></div><hr><div class="mi danger">${icon('x')}Remove microapp</div></div>`) },
   { id: 'tooltip', label: 'Tooltip', desc: 'Names an icon button and shows its shortcut.',
     props: [['height', 'Height', 'size', '24'], ['paddingX', 'Padding x', 'space', '8'], ['radius', 'Radius', 'radius', '6'], ['fontSize', 'Font size', 'fontSize', '12'], ['bg', 'Background', 'color', 'surface-raised'], ['text', 'Text', 'color', 'text-muted']],

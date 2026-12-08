@@ -224,39 +224,39 @@ describe("installed", () => {
     await writeFile(join(tmp, "secret.txt"), "secret");
     const from = await app(join(tmp, "from"));
     await symlink("../secret.txt", join(from, "out"));
-    expect(await refusedLeavesNothing(from)).toBe("A link leads outside the folder.");
+    expect(await refusedLeavesNothing(from)).toBe("A link in this folder points outside it.");
   });
 
   it("install refuses a folder holding a link loop and leaves nothing behind", async () => {
     const from = await app(join(tmp, "from"));
     await mkdir(join(from, "sub"));
     await symlink("..", join(from, "sub", "up"));
-    expect(await refusedLeavesNothing(from)).toBe("A link leads round in a loop or nowhere.");
+    expect(await refusedLeavesNothing(from)).toBe("A link in this folder leads in a loop or nowhere.");
     const pair = await app(join(tmp, "pair"));
     await symlink("b", join(pair, "a"));
     await symlink("a", join(pair, "b"));
-    expect(await refusedLeavesNothing(pair)).toBe("A link leads round in a loop or nowhere.");
+    expect(await refusedLeavesNothing(pair)).toBe("A link in this folder leads in a loop or nowhere.");
   });
 
   it("install refuses a dangling link and leaves nothing behind", async () => {
     const from = await app(join(tmp, "from"));
     await symlink("nowhere.txt", join(from, "gone"));
-    expect(await refusedLeavesNothing(from)).toBe("A link leads round in a loop or nowhere.");
+    expect(await refusedLeavesNothing(from)).toBe("A link in this folder leads in a loop or nowhere.");
   });
 
   it("install refuses a FIFO and leaves nothing behind", async () => {
     const from = await app(join(tmp, "from"));
     mkfifo(join(from, "pipe"));
-    expect(await refusedLeavesNothing(from)).toBe("The folder holds something that is not a plain file, a folder or a link inside it.");
+    expect(await refusedLeavesNothing(from)).toBe("This folder holds something that isn't a file or folder.");
   });
 
   it("install refuses a refused manifest, a missing one and a folder that cannot be read, and leaves nothing behind", async () => {
-    expect(await refusedLeavesNothing(await app(join(tmp, "bad-id"), { id: "Not An Id" }))).toBe("The id is not valid.");
+    expect(await refusedLeavesNothing(await app(join(tmp, "bad-id"), { id: "Not An Id" }))).toBe("The \"id\" in lobby.json isn't valid.");
     const missing = join(tmp, "missing");
     await mkdir(missing);
     await writeFile(join(missing, "page.html"), PAGE);
-    expect(await refusedLeavesNothing(missing)).toBe("The lobby.json is missing or is not a plain file.");
-    expect(await refusedLeavesNothing(join(tmp, "nowhere"))).toBe("The folder cannot be read.");
+    expect(await refusedLeavesNothing(missing)).toBe("There's no lobby.json in this folder.");
+    expect(await refusedLeavesNothing(join(tmp, "nowhere"))).toBe("Lobby couldn't read this folder.");
   });
 
   it("install with a shipped source is refused and leaves nothing behind", async () => {

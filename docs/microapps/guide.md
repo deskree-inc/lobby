@@ -40,8 +40,8 @@ An import is also refused when a microapp with the same `id` is already installe
 | `uses` | list of objects | no | Other microapps whose tools it calls: `microapp` and `tools` each, below. |
 | `network` | list of strings | no | The outside host names it connects to, below. |
 | `folders` | list of objects | no | At most 5 folders it asks the person to pick: `purpose` and `write` each, below. |
-| `sharedSessions` | `true` | no | Declares the `shared-sessions` permission. Its weight is strong, and it is off until the person switches it on, for every microapp. Lobby says `<name> can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.` The folder must hold a `host.js` at its top, or `check` reports `host-js-missing`. With `agent-act` or `commands` as well, Lobby says `<name> can be in a session with other people while it runs tasks that change files, or commands. What those people send it could steer that work.` in its strongest words, and `check` reports `sessions-with-acting`. |
-| `service` | string | no | Lobby says `<name> has a local program, which Lobby cannot run yet.` A `service` refuses the import. Leave it out. |
+| `sharedSessions` | `true` | no | Declares the `shared-sessions` permission. Its weight is strong, and it is off until the person switches it on, for every microapp. Lobby shows it as `Shared sessions`, below. The folder must hold a `host.js` at its top, or `check` reports `host-js-missing`. With `agent-act` or `commands` as well, `check` reports `sessions-with-acting`, and when the person turns on the switch that completes the pair, Lobby first asks in a dialog that says `Anyone in a shared session with <name> could get it to change files or run commands.` |
+| `service` | string | no | Lobby says `This app needs a local program, which Lobby can't run yet.` A `service` refuses the import. Leave it out. |
 
 A manifest needs a `page`, a `widget`, or both.
 
@@ -249,26 +249,21 @@ const { count } = await window.lobby.tools.call("my-microapp", "add_note", { tex
 
 Ask only for what the microapp uses. Every key below is shown to the person in Lobby's words, with a weight, when they review the microapp. An imported microapp holds nothing until the person approves it. In the review, every normal permission starts switched on and every strong and strongest one starts switched off; the person may change each before approving. After that, every permission has a switch the person can turn off at any time, and a call that needs it is refused from then on.
 
-The review's heading is one of these, with the microapp's name in place of `<name>`:
+The review lists them under the title `Permissions`; a microapp that asks for nothing shows `Needs no permissions`. Each key's label and words, exactly as Lobby shows them:
 
-- with nothing asked for: `<name> asks for nothing. It can show its page and keep its own notes.`
-- otherwise: `<name> was written by someone else. It asks for:`
-
-Each key's words, exactly as Lobby shows them:
-
-| Key | Declared by | Weight | Lobby's words |
-|---|---|---|---|
-| `sessions` | `permissions` | strong | `See your agent sessions: their folders, titles and status, and the name of a tool that is waiting. Never what a tool was asked to do.` |
-| `agent-read` | `permissions` | normal | `Ask your agent to read and answer, in this microapp's own folder. Each task uses your plan.` When the person has set a cap, Lobby adds `Up to <cap> an hour.` |
-| `agent-act` | `permissions` | strong | `Ask your agent to change files and run commands in this microapp's own folder. Your harness still asks you before each change.` |
-| `commands` | `permissions` | strongest | `Run programs on this Mac without your agent. They can do anything you can. Lobby asks you first, unless you chose to always allow one.` |
-| `outside-tools` | `permissions` | strong | `Offer its tools to agent sessions you run outside Lobby. What its tools say is written by its author.` |
-| `camera` | `permissions` | strong | `Use the camera, and it can send what it captures to other machines.` |
-| `microphone` | `permissions` | strong | `Use the microphone, and it can send what it captures to other machines.` |
-| `domain:<host>` | each of `network` | normal | `Connect to <host>.` |
-| `uses:<id>` | each of `uses` | normal | `Use the tools of "<that microapp's name>".` (its `id` when that microapp is not installed) |
-| `folder:<n>` | the n-th of `folders`, from 0 | strong | `Read a folder you choose: <purpose>.` when `write` is `false`, and `Read and change a folder you choose: <purpose>.` when it is `true` |
-| `shared-sessions` | `sharedSessions` | strong | `<name> can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.` |
+| Key | Declared by | Weight | Label | Words under it |
+|---|---|---|---|---|
+| `sessions` | `permissions` | strong | `See your agent sessions` | `See each session's folder, title and status.` |
+| `agent-read` | `permissions` | normal | `Read files with your agent` | `Your agent reads this app's folder and answers.` When the person has set a cap, Lobby adds `Up to <cap> an hour.` |
+| `agent-act` | `permissions` | strong | `Edit files with your agent` | `Your agent edits files and runs commands in this app's folder.` |
+| `commands` | `permissions` | strongest | `Run programs` | `Run any program on this Mac as you.` |
+| `outside-tools` | `permissions` | strong | `Share tools with your agents` | `Agent sessions outside Lobby can use this app's tools.` |
+| `camera` | `permissions` | strong | `Use the camera` | `It can send the video to other machines.` |
+| `microphone` | `permissions` | strong | `Use the microphone` | `It can send the audio to other machines.` |
+| `domain:<host>` | each of `network` | normal | `Connect to <host>` | `Connect to <host>.` |
+| `uses:<id>` | each of `uses` | normal | `Use the tools of "<that microapp's name>"` (its `id` when that microapp is not installed) | the label, with a full stop |
+| `folder:<n>` | the n-th of `folders`, from 0 | strong | `Read a folder` when `write` is `false`, `Read and edit a folder` when it is `true` | `You pick which one, for <purpose>.` |
+| `shared-sessions` | `sharedSessions` | strong | `Shared sessions` | `Start or join sessions with other people. They see what it sends, and the relay sees your IP address.` |
 
 So a microapp that needs only its own page and state asks for nothing. `agent-act` and `commands` are the heaviest asks: prefer a read-only agent task to an acting one, and an acting one to a direct command. A tool needs no permission to be served inside Lobby; `outside-tools` only offers it to sessions outside Lobby.
 

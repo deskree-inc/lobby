@@ -9,13 +9,24 @@ import { iconSvg, type IconName } from "../../shared/icons";
 import { SAMPLES, type SampleHarness, type StartAs } from "./samples";
 
 type Weight = "normal" | "strong" | "strongest";
-interface Permission { key: string; text: string; weight: Weight; on: boolean }
+interface Permission { key: string; label: string; text: string; weight: Weight; on: boolean }
 interface Folder { index: number; purpose: string; write: boolean; path?: string; on: boolean }
 interface Remembered { argv: string[]; cwd: string; since: number }
 interface Microapp {
-  id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft"; changedOnDisk: boolean;
+  id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft" | "session"; changedOnDisk: boolean;
   permissions: Permission[]; cap: number | null; startsInWindow: number; folders: Folder[]; alwaysRun: Remembered[];
   removable: boolean;
+  mixed?: string;                                       // decision 7's warning, when it declares the switches it names
+}
+// A microapp under review, as the importer stages it (src/main/microapps/importer.ts). One with a refusal cannot be
+// added, and the dialog shows why on the step it came from instead of a review.
+interface Staged {
+  token: string; id: string; name: string; version: string; description: string;
+  source: { kind: string; path?: string; url?: string; subfolder?: string };
+  heading: string;
+  asks: { key: string; label: string; text: string; weight: Weight; startOn: boolean }[];
+  findings: { level: "error" | "warning"; code: string; message: string }[];
+  refusal?: string;
 }
 type Theme = "system" | "light" | "dark";
 interface General { openAtLogin: boolean; menuBar: boolean; sound: boolean; dockBadge: boolean; theme: Theme }
@@ -36,7 +47,7 @@ interface SettingsApi {
   privacy: {
     clearSessions(): Promise<void>;
     clearOpens(): Promise<void>;
-    backups(): Promise<string[]>;
+    backups(): Promise<{ path: string; savedAt: number }[]>;
     showBackups(): Promise<void>;
     showFolder(): Promise<void>;
   };
@@ -46,6 +57,11 @@ interface SettingsApi {
   chooseFolderFor(id: string, index: number): Promise<void>;
   forgetAlwaysRun(id: string, argv: string[]): Promise<void>;
   removeMicroapp(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
+  chooseFolderToImport(): Promise<Staged | null>;
+  importDroppedFolder(file: File): Promise<Staged>;
+  importGit(url: string, subfolder?: string): Promise<Staged>;
+  approveImport(token: string, on: string[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
+  discardImport(token: string): Promise<void>;
   sessions: { list(): Promise<SharedSessionEntry[]>; leave(microapp: string): Promise<void>; checkRelay(): Promise<RelayCheck> };
   onMicroappsChange(cb: () => void): () => void;
   chrome(): Promise<{ barHeight: number; inset: number; fullScreen: boolean }>;
@@ -67,9 +83,19 @@ const content = document.querySelector<HTMLElement>(".s-content")!;
 
 const HARNESS_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor" };
 const HARNESS_LOGOS: Record<string, string> = { "claude-code": "CC", codex: "CX", cursor: "CU" };
-const HARNESS_MAKERS: Record<string, string> = { codex: "OpenAI" };
-const SOURCES: Record<Microapp["source"], string> = {
-  shipped: "Comes with Lobby", folder: "Added from a folder", git: "Added from git", draft: "Made with your agent",
+// What removing deletes (importer.ts removeMarked), and what is left after, by where the app came from.
+const REMOVE_GONE = "Lobby stops anything it's running and deletes its files, saved data and permissions.";
+const REMOVE_WORDS: Record<Microapp["source"], string> = {
+  shipped: REMOVE_GONE,
+  folder: `${REMOVE_GONE} The folder you added it from stays as it is.`,
+  git: `${REMOVE_GONE} You can add it again from its git address.`,
+  draft: REMOVE_GONE,
+  session: REMOVE_GONE,
+};
+
+// Where a microapp came from, said only for one the person added; one that comes with Lobby shows its version alone.
+const SOURCES: Record<Microapp["source"], string | undefined> = {
+  shipped: undefined, folder: "Added from a folder", git: "Added from git", draft: "Made with your agent", session: undefined,
 };
 const AGENT_KEYS = new Set(["agent-read", "agent-act"]);
 // The theme as the Theme row names it, and the value each is saved as.
@@ -79,7 +105,8 @@ type ThemeName = keyof typeof THEMES;
 const CLAUDE_MODELS: Record<string, string> = { Sonnet: "sonnet", Opus: "opus", Haiku: "haiku" };
 const TASK_HARNESS = "Claude Code"; // the one agent tasks really run on; the others in the menu are samples
 // Permissions whose words are short enough to be the row's only line.
-const ONE_LINE = (key: string) => key === "camera" || key === "microphone" || key.startsWith("domain:") || key.startsWith("uses:");
+// A domain and another microapp's tools are said in their label alone: "Connect to api.example.com".
+const ONE_LINE = (key: string) => key.startsWith("domain:") || key.startsWith("uses:");
 // A confirm button ignores a click this soon after it appears: a click meant for something else lands on nothing.
 const SETTLE_MS = 400;
 // The line the launcher's note ends with when its folder is not on the PATH, shown in a block of its own.
@@ -90,9 +117,11 @@ const LIST_MS = 1_000;
 
 type Page = "general" | "agents" | "microapps" | "shared" | "privacy" | "updates";
 type Section = { kind: Page } | { kind: "microapp"; id: string };
-// Settings opens on General, or on Microapps when Home's add menu asked for it (lobby-app://settings/#microapps). It opens
-// on Shared sessions at #shared, which nothing in Lobby sets while that section is out of the sidebar.
-let section: Section = { kind: location.hash === "#microapps" ? "microapps" : location.hash === "#shared" ? "shared" : "general" };
+// Settings opens on General, or on Microapps when Home's add menu asked for it: #microapps, or #add-folder and #add-git
+// with that way's dialog open. It opens on Shared sessions at #shared, which nothing in Lobby sets while that section is
+// out of the sidebar.
+const ADD_FROM_HASH = location.hash === "#add-folder" ? "folder" : location.hash === "#add-git" ? "git" : undefined;
+let section: Section = { kind: location.hash === "#microapps" || ADD_FROM_HASH !== undefined ? "microapps" : location.hash === "#shared" ? "shared" : "general" };
 let harnesses: HarnessStatus[] = [];
 let model = "";
 let microapps: Microapp[] = [];
@@ -101,17 +130,12 @@ let opened: number | undefined;
 let general: General | undefined;
 // The lobby command as the launcher last reported it, or undefined when it could not be read.
 let launcher: LauncherStatus | undefined;
-// Which harness's plan is open for the person to confirm, and what it says.
-let confirming: { id: string; plan: string; shownAt: number } | undefined;
-let removing: string | undefined;
-// Which of the Privacy page's Clears is asking.
-let clearing: "sessions" | "opens" | undefined;
 // The agent settings backups that exist, once known.
-let backups: string[] | undefined;
+let backups: { path: string; savedAt: number }[] | undefined;
 // A refusal or failure to show beside the row it belongs to, until the next change.
 let problem: { at: string; text: string } | undefined;
-// Whether the Model and effort menu is open.
-let picking = false;
+// Which of the Agents page's menus is open: Agent, or Model and effort.
+let picking: "agent" | "model" | undefined;
 // The relay's last check in this page's life, "checking" while one runs. Nothing checks until the person clicks.
 let relayCheck: RelayCheck | "checking" | undefined;
 // The sessions open now as list() last gave them, which one's End is asking, and the timer that reads them again.
@@ -243,6 +267,61 @@ function row(label: string | Node, detail?: string | Node, ...acts: Node[]): HTM
   return r;
 }
 
+// A permission's title: the strongest one (running programs) carries a muted warning icon after its label.
+function permissionTitle(label: string, weight: Weight): string | HTMLElement {
+  if (weight !== "strongest") return label;
+  const t = el("span", "s-perm-title");
+  const warn = icon("triangle-alert");
+  warn.setAttribute("aria-label", "Highest risk");
+  warn.setAttribute("role", "img");
+  t.append(label, warn);
+  return t;
+}
+
+// Decision 7: shared sessions together with acting tasks or commands. Turning on the switch that completes the pair asks
+// first, with the warning's words; turning either off, or on while the pair is already incomplete, does not.
+const ACTING = ["agent-act", "commands"];
+function completesMix(isOn: (key: string) => boolean, key: string): boolean {
+  if (key !== "shared-sessions" && !ACTING.includes(key)) return false;
+  const after = (k: string) => k === key || isOn(k);
+  return after("shared-sessions") && ACTING.some(after);
+}
+
+// A small dialog over settings (and over the add dialog) that asks before a switch goes on, an app comes off, an agent
+// connects or a Privacy record is cleared. Escape and Cancel say no.
+const confirmDialog = el("dialog", "c-modal s-dialog s-confirm");
+confirmDialog.setAttribute("aria-labelledby", "s-confirm-title");
+document.body.append(confirmDialog);
+confirmDialog.addEventListener("cancel", (event) => event.preventDefault());
+let answerConfirm: ((yes: boolean) => void) | undefined;
+function confirmTurnOn(label: string, warning: string): Promise<boolean> {
+  return confirmAsk(`Turn on “${label}”?`, warning, "Turn on", "primary");
+}
+function confirmAsk(question: string, detail: string, yesText: string, yesCls: string, more?: Node): Promise<boolean> {
+  answerConfirm?.(false);
+  return new Promise((resolve) => {
+    const done = (yes: boolean) => {
+      answerConfirm = undefined;
+      confirmDialog.close();
+      confirmDialog.replaceChildren();
+      resolve(yes);
+    };
+    answerConfirm = done;
+    const title = el("h3", undefined, question);
+    title.id = "s-confirm-title";
+    const text = el("div");
+    text.append(title, el("p", "s-dialog-desc", detail));
+    if (more !== undefined) text.append(more);
+    const shownAt = performance.now();
+    const yes = button(yesText, `${yesCls} s-wide`, "confirm:yes", (event) => {
+      if (event.timeStamp - shownAt >= SETTLE_MS) done(true);
+    });
+    confirmDialog.replaceChildren(text, actions(button("Cancel", "", "confirm:no", () => done(false)), yes));
+    confirmDialog.showModal();
+    yes.focus();
+  });
+}
+
 // A label made of several pieces: a name, then a status or a badge beside it.
 function words(...parts: (string | Node | undefined)[]): DocumentFragment {
   const f = document.createDocumentFragment();
@@ -259,8 +338,27 @@ function status(word: string, cls: string): HTMLElement {
   return s;
 }
 
+// An agent's name, and its status 16px after it when it has one.
+function agentName(name: string, word: string, cls: string): DocumentFragment {
+  const f = document.createDocumentFragment();
+  f.append(name);
+  if (word !== "") f.append(status(word, `${cls} s-agent-status`));
+  return f;
+}
+
 function logo(text: string): HTMLElement {
   return el("span", "s-logo", text);
+}
+
+// A command as a shell would read it: an argument with a space or a quote in it is single-quoted, so the reader
+// sees where each one ends.
+function commandLine(argv: string[]): string {
+  return argv.map((arg) => /^[\w@%+=:,./-]+$/u.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`).join(" ");
+}
+
+// A list with nothing in it: one centred, muted line.
+function emptyRow(text: string): HTMLDivElement {
+  return el("div", "x-set s-none", text);
 }
 
 function group(title: string | undefined, ...rows: Node[]): HTMLElement {
@@ -362,8 +460,7 @@ function launcherNote(note: string): HTMLElement {
 function commandRow(): HTMLDivElement {
   const at = "lobby-command";
   const s = launcher;
-  const label = el("span");
-  label.append(el("span", "s-mono", "lobby"), " command");
+  const label = "Command-line tool";
   const act = (call: () => Promise<LauncherStatus>) => () => void attempt(at, async () => {
     launcher = await call();
   });
@@ -375,7 +472,7 @@ function commandRow(): HTMLDivElement {
     r = row(words(label, status("Installed", "on")), detail, button("Remove", "ghost", at, act(() => api.removeLauncher())));
     if (s.note !== undefined) r.classList.add("top");
   } else {
-    detail.append("Make and check microapps from Terminal.");
+    detail.append("Adds the lobby command, to make and check microapps from Terminal.");
     if (s?.note !== undefined) detail.append(el("div", "s-error", s.note));
     const install = button("Install", "", at, act(() => api.installLauncher()));
     install.disabled = s === undefined;
@@ -421,66 +518,63 @@ function statusOf(h: HarnessStatus): { word: string; cls: string; detail: string
 function harnessRows(h: HarnessStatus): Node[] {
   const name = HARNESS_NAMES[h.id] ?? h.id;
   const state = statusOf(h);
-  const maker = HARNESS_MAKERS[h.id] === undefined ? undefined : el("span", "s-faint", HARNESS_MAKERS[h.id]);
   const acts: Node[] = [];
   const connected = h.hooks !== "not-installed";
   if (connected) {
-    acts.push(button("Disconnect", "ghost", `disconnect:${h.id}`, () => {
+    acts.push(button("Disconnect", "ghost s-agent-act", `disconnect:${h.id}`, () => {
       void attempt(`harness:${h.id}`, async () => {
-        confirming = undefined;
         await api.harnessDisconnect(h.id);
         harnesses = await api.harnessStatus();
       });
     }));
-  } else if (h.installed && confirming?.id !== h.id) {
-    acts.push(button("Connect…", "", `connect:${h.id}`, () => {
+  } else if (h.installed) {
+    acts.push(button("Connect…", "s-agent-act", `connect:${h.id}`, () => {
       void attempt(`harness:${h.id}`, async () => {
         const plan = await api.harnessPlan(h.id);
-        confirming = { id: h.id, plan, shownAt: performance.now() };
+        if (!await confirmConnect(name, plan)) return;
+        await api.harnessConnect(h.id);
+        harnesses = await api.harnessStatus();
       });
     }));
   } else if (!h.installed) {
-    acts.push(inert("Connect…", "", `connect:${h.id}`, true));
+    acts.push(inert("Connect…", "s-agent-act", `connect:${h.id}`, true));
   }
-  const r = row(words(name, maker, state.word === "" ? undefined : status(state.word, state.cls)), state.detail === "" ? undefined : state.detail, ...acts);
+  const r = row(agentName(name, state.word, state.cls), state.detail === "" ? undefined : state.detail, ...acts);
   r.dataset.harness = h.id;
   r.prepend(logo(HARNESS_LOGOS[h.id] ?? initials(name)));
   const reason = h.reason === undefined ? undefined : el("div", "d s-error", h.reason);
   const failed = problemFor(`harness:${h.id}`);
   for (const extra of [reason, failed]) if (extra) r.querySelector(".grow")!.append(extra);
-  const out: Node[] = [r];
+  return [r];
+}
 
-  if (confirming?.id === h.id) {
-    const panel = el("div", "s-confirm");
-    panel.append(el("div", "d", `Lobby will add its hooks to ${name}'s settings. Here is exactly what changes:`));
-    panel.append(el("pre", "s-mono", confirming.plan));
-    const acts2 = el("div", "acts");
-    const shownAt = confirming.shownAt;
-    acts2.append(
-      button("Cancel", "ghost", `cancel:${h.id}`, () => {
-        confirming = undefined;
-        render();
-      }),
-      button(`Connect ${name}`, "primary", `confirm:${h.id}`, (event) => {
-        if (event.timeStamp - shownAt < SETTLE_MS) return;
-        void attempt(`harness:${h.id}`, async () => {
-          confirming = undefined;
-          await api.harnessConnect(h.id);
-          harnesses = await api.harnessStatus();
-        });
-      }),
-    );
-    panel.append(acts2);
-    out.push(panel);
-  }
-  return out;
+// What connecting does, in a dialog over the page so the row never moves: why, three plain facts, and the installer's
+// exact plan behind "Exact changes". The plan's first line names the settings file.
+function confirmConnect(name: string, plan: string): Promise<boolean> {
+  const file = /\bin (\/.+):$/u.exec(plan.split("\n")[0] ?? "")?.[1]?.replace(/^\/(?:Users|home)\/[^/]+\//u, "~/");
+  const facts = el("ul", "s-facts");
+  const changes = el("li");
+  changes.append("Adds hooks to ", file === undefined ? "its settings file" : el("code", "s-path", file));
+  facts.append(changes, el("li", undefined, "Saves a copy of that file first"), el("li", undefined, "Keeps your other hooks and settings"));
+  const exact = el("pre", "c-code s-plan", plan);
+  exact.hidden = true;
+  const toggle = el("button", "s-more");
+  toggle.type = "button";
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.append("Exact changes", icon(CHEVRON_DOWN));
+  toggle.addEventListener("click", () => {
+    exact.hidden = !exact.hidden;
+    toggle.setAttribute("aria-expanded", String(!exact.hidden));
+  });
+  const more = el("div", "s-connect");
+  more.append(facts, toggle, exact);
+  return confirmAsk(`Connect ${name}?`, `Apps can then see your ${name} sessions: each one's folder, title and status. Only apps you allow can see them.`, "Connect", "primary", more);
 }
 
 // A harness Lobby can't connect yet, as the mockup shows it. Its button does nothing.
 function sampleHarnessRow(s: SampleHarness): Node {
-  const maker = s.maker === undefined ? undefined : el("span", "s-faint", s.maker);
-  const action = inert(s.action, s.action === "Disconnect" ? "ghost" : "", `sample-harness:${s.id}`, s.disabled === true);
-  const r = row(words(s.name, maker, s.status === "" ? undefined : status(s.status, s.cls)), s.detail || undefined, action);
+  const action = inert(s.action, s.action === "Disconnect" ? "ghost s-agent-act" : "s-agent-act", `sample-harness:${s.id}`, s.disabled === true);
+  const r = row(agentName(s.name, s.status, s.cls), s.detail || undefined, action);
   r.prepend(logo(s.logo));
   return r;
 }
@@ -507,13 +601,16 @@ function chooseModel(name: string): void {
   });
 }
 
+const PICK_KEYS = { model: "pick", agent: "pick-agent" } as const;
+
 function closePick(): void {
-  picking = false;
+  const was = picking;
+  picking = undefined;
   render();
-  document.querySelector<HTMLElement>('[data-key="pick"]')?.focus();
+  if (was !== undefined) document.querySelector<HTMLElement>(`[data-key="${PICK_KEYS[was]}"]`)?.focus();
 }
 
-function menuItem(kind: "model" | "effort", name: string, on: boolean, choose: () => void): HTMLButtonElement {
+function menuItem(kind: "agent" | "model" | "effort", name: string, on: boolean, choose: () => void): HTMLButtonElement {
   const mi = el("button", `mi${on ? " on" : ""}`);
   mi.type = "button";
   mi.setAttribute("role", "menuitemradio");
@@ -524,73 +621,67 @@ function menuItem(kind: "model" | "effort", name: string, on: boolean, choose: (
   return mi;
 }
 
-function pickRow(): Node {
+// A button that opens a menu of choices above it; a click elsewhere or Escape puts it away.
+function picker(which: "agent" | "model", label: string, text: string, items: () => Node[]): HTMLElement {
   const wrap = el("div", "s-pick");
-  const b = el("button", `c-selector outline${picking ? " on" : ""}`);
+  const open = picking === which;
+  const b = el("button", `c-selector outline${open ? " on" : ""}`);
   b.type = "button";
-  b.dataset.key = "pick";
+  b.dataset.key = PICK_KEYS[which];
   b.setAttribute("aria-haspopup", "menu");
-  b.setAttribute("aria-expanded", String(picking));
-  b.setAttribute("aria-label", "Model and effort");
-  b.append(el("span", undefined, `${modelName()} · ${mock.agents.effort}`), icon(CHEVRON_DOWN, "ic chev"));
+  b.setAttribute("aria-expanded", String(open));
+  b.setAttribute("aria-label", label);
+  b.append(el("span", undefined, text), icon(CHEVRON_DOWN, "ic chev"));
   b.addEventListener("click", (event) => {
     event.stopPropagation();
-    picking = !picking;
+    picking = open ? undefined : which;
     render();
-    if (picking) document.querySelector<HTMLElement>(".s-pick .mi.on")?.focus();
+    if (picking !== undefined) document.querySelector<HTMLElement>(".s-pick .mi.on")?.focus();
   });
   wrap.append(b);
-  if (picking) {
+  if (open) {
     const menu = el("div", "c-menu");
     menu.setAttribute("role", "menu");
-    menu.setAttribute("aria-label", "Model and effort");
-    const current = modelName();
-    menu.append(
-      el("div", "mh", "Model"),
-      ...(mock.agents.models[mock.agents.taskAgent] ?? []).map((name) => menuItem("model", name, name === current, () => chooseModel(name))),
-      el("hr"),
-      el("div", "mh", "Effort"),
-      ...mock.agents.efforts.map((e) => menuItem("effort", e, e === mock.agents.effort, () => {
-        mock.agents.effort = e;
-        closePick();
-      })),
-    );
+    menu.setAttribute("aria-label", label);
+    menu.append(...items());
     menu.addEventListener("click", (event) => event.stopPropagation());
     menu.addEventListener("keydown", (event) => {
-      const items = [...menu.querySelectorAll<HTMLElement>(".mi")];
-      const at = items.indexOf(document.activeElement as HTMLElement);
-      const moves: Record<string, number> = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 };
+      const all = [...menu.querySelectorAll<HTMLElement>(".mi")];
+      const at = all.indexOf(document.activeElement as HTMLElement);
+      const moves: Record<string, number> = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 };
       const to = moves[event.key];
       if (to === undefined) return;
       event.preventDefault();
-      items[(to + items.length) % items.length]?.focus();
+      all[(to + all.length) % all.length]?.focus();
     });
     wrap.append(menu);
   }
-  const r = row("Model and effort", undefined, wrap);
+  return wrap;
+}
+
+function pickRow(): Node {
+  const current = modelName();
+  const r = row("Model and effort", undefined, picker("model", "Model and effort", `${current} · ${mock.agents.effort}`, () => [
+    el("div", "mh", "Model"),
+    ...(mock.agents.models[mock.agents.taskAgent] ?? []).map((name) => menuItem("model", name, name === current, () => chooseModel(name))),
+    el("hr"),
+    el("div", "mh", "Effort"),
+    ...mock.agents.efforts.map((e) => menuItem("effort", e, e === mock.agents.effort, () => {
+      mock.agents.effort = e;
+      closePick();
+    })),
+  ]));
   const failed = problemFor("model");
   if (failed) r.querySelector(".grow")!.append(failed);
   return r;
 }
 
-// A native select, with its chevron drawn here: the page's policy refuses the data: image components.css uses.
-function agentSelect(): HTMLElement {
-  const select = el("select", "c-select s-select");
-  select.setAttribute("aria-label", "Agent");
-  select.dataset.key = "task-agent";
-  for (const name of mock.agents.taskAgents) {
-    const o = el("option", undefined, name);
-    o.value = name;
-    select.append(o);
-  }
-  select.value = mock.agents.taskAgent;
-  select.addEventListener("change", () => {
-    mock.agents.taskAgent = select.value;
-    render();
-  });
-  const wrap = el("span", "s-select-wrap");
-  wrap.append(select, icon(CHEVRON_DOWN, "ic chev"));
-  return wrap;
+function agentPicker(): HTMLElement {
+  const a = mock.agents;
+  return picker("agent", "Agent", a.taskAgent, () => a.taskAgents.map((name) => menuItem("agent", name, name === a.taskAgent, () => {
+    a.taskAgent = name;
+    closePick();
+  })));
 }
 
 function renderAgents(): Node[] {
@@ -599,10 +690,10 @@ function renderAgents(): Node[] {
     ...heading("Agents"),
     group("Connected agents", ...harnesses.flatMap(harnessRows),
       ...a.harnesses.filter((x) => !harnesses.some((h) => h.id === x.id)).map(sampleHarnessRow)),
-    group("Agents that can open apps and arrange Home", ...a.operators.map((o) =>
+    group("Agents that can control Lobby", ...a.operators.map((o) =>
       row(o.name, undefined, sampleToggle(o.name, o.on, `operate:${o.key}`, (on) => (o.on = on))))),
     group("Tasks started in Lobby",
-      row("Agent", undefined, agentSelect()),
+      row("Agent", undefined, agentPicker()),
       pickRow(),
       row("New tasks start as", undefined,
         segmented<StartAs>("New tasks start as", ["Read-only", "Can change files"], a.startAs, "start-as", (v) => (a.startAs = v)))),
@@ -610,21 +701,6 @@ function renderAgents(): Node[] {
 }
 
 // ---- Microapps ----
-
-function permissionLabel(key: string, m: Microapp): string {
-  if (key.startsWith("folder:")) {
-    const folder = m.folders.find((f) => `folder:${f.index}` === key);
-    return folder ? `Folder: ${folder.purpose}` : "A folder";
-  }
-  const named: Record<string, string> = {
-    sessions: "Your agent sessions",
-    "agent-read": "Agent tasks that read",
-    "agent-act": "Agent tasks that change files",
-    commands: "Run programs",
-    "outside-tools": "Tools for outside sessions",
-  };
-  return named[key] ?? key;
-}
 
 function summary(m: Microapp): string {
   if (m.changedOnDisk) return "Changed on disk. Review it before it runs again.";
@@ -644,12 +720,38 @@ function initials(name: string): string {
   return letters.slice(0, 2).join("").toUpperCase() || "?";
 }
 
+// The three ways to add one, above the installed list (the product owner, 2026-12-07). A folder and git open the add
+// dialog; making one with your agent waits for the task view (stage 1-2 Task 13), so its card shows and does nothing.
+function addWays(): HTMLElement {
+  const ways = el("div", "s-ways");
+  ways.setAttribute("role", "group");
+  ways.setAttribute("aria-label", "Add a microapp");
+  const way = (key: string, ic: IconName, title: string, go?: () => void) => {
+    const b = el("button", "x-src s-way");
+    b.type = "button";
+    b.dataset.key = `add:${key}`;
+    const top = el("div", "top");
+    top.append(icon(ic));
+    if (go === undefined) top.append(el("span", "s-badge", "Coming soon"));
+    b.append(top, el("div", "t", title));
+    if (go === undefined) b.setAttribute("aria-disabled", "true");
+    else b.addEventListener("click", go);
+    return b;
+  };
+  ways.append(
+    way("folder", "folder", "From a folder", () => openAdd("folder")),
+    way("git", "git-branch", "From git", () => openAdd("git")),
+    way("agent", "sparkle", "With your agent"),
+  );
+  return ways;
+}
+
 function renderMicroapps(): Node[] {
-  // Only the microapps installed (the product owner, 2026-12-04): adding one starts from Home's + menu.
-  const out: Node[] = [...heading("Microapps")];
+  const out: Node[] = [...heading("Microapps"), addWays()];
   if (microapps.length === 0) return [...out, el("p", "s-empty", "No microapps are installed.")];
   const rows = microapps.map((m) => {
-    const r = row(m.name, `${summary(m)} ${SOURCES[m.source]}.`, icon(CHEVRON_RIGHT, "chev"));
+    const from = SOURCES[m.source];
+    const r = row(m.name, from === undefined ? summary(m) : `${summary(m)} ${from}.`, icon(CHEVRON_RIGHT, "chev"));
     r.prepend(logo(initials(m.name)));
     r.classList.add("is-link");
     r.tabIndex = 0;
@@ -662,22 +764,26 @@ function renderMicroapps(): Node[] {
 }
 
 function permissionRow(m: Microapp, p: Permission): Node {
-  const label = permissionLabel(p.key, m);
+  const label = p.label;
   const at = `perm:${m.id}:${p.key}`;
   const folder = p.key.startsWith("folder:") ? m.folders.find((f) => `folder:${f.index}` === p.key) : undefined;
-  const set = (on: boolean) => void attempt(at, () => api.setPermission(m.id, p.key, on));
+  const isOn = (k: string) => m.permissions.some((x) => x.key === k && x.on);
+  const save = (on: boolean) => void attempt(at, () => api.setPermission(m.id, p.key, on));
+  const set = (on: boolean) => {
+    if (on && m.mixed !== undefined && completesMix(isOn, p.key)) void confirmTurnOn(label, m.mixed).then((yes) => yes && save(true));
+    else save(on);
+  };
   let r: HTMLElement;
   if (folder) {
-    const detail = folder.path === undefined ? "No folder chosen yet." : folder.path;
+    // Why it wants one until a folder is chosen, then the folder.
+    const detail = folder.path ?? p.text;
     const choose = button(folder.path === undefined ? "Choose…" : "Change…", "ghost", `choose:${m.id}:${folder.index}`,
       () => void attempt(at, () => api.chooseFolderFor(m.id, folder.index)));
     r = row(label, detail, choose, toggle(label, p.on, `switch:${m.id}:${p.key}`, set, folder.path === undefined));
   } else if (ONE_LINE(p.key)) {
-    // Its words already say it all: "Use the camera.", "Connect to api.example.com."
-    const text = p.text.replace(/\.$/, "");
-    r = row(text, undefined, toggle(text, p.on, `switch:${m.id}:${p.key}`, set));
+    r = row(label, undefined, toggle(label, p.on, `switch:${m.id}:${p.key}`, set));
   } else {
-    r = row(label, p.text, toggle(label, p.on, `switch:${m.id}:${p.key}`, set));
+    r = row(permissionTitle(label, p.weight), p.text, toggle(label, p.on, `switch:${m.id}:${p.key}`, set));
   }
   const failed = problemFor(at);
   if (failed) r.querySelector(".grow")!.append(failed);
@@ -692,7 +798,7 @@ function capRow(m: Microapp): Node {
   input.max = "100";
   input.placeholder = "No limit";
   input.value = m.cap === null ? "" : String(m.cap);
-  input.setAttribute("aria-label", "Tasks an hour");
+  input.setAttribute("aria-label", "Hourly limit");
   input.dataset.key = at;
   input.addEventListener("change", () => {
     const text = input.value.trim();
@@ -702,8 +808,7 @@ function capRow(m: Microapp): Node {
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter") input.blur();
   });
-  const started = m.startsInWindow === 1 ? "1 started in the last hour." : `${m.startsInWindow} started in the last hour.`;
-  const r = row("Tasks an hour", `Leave empty for no limit. ${started}`, input);
+  const r = row("Hourly limit", "The most tasks this app can start with your agent in one hour.", input);
   const failed = problemFor(at);
   if (failed) r.querySelector(".grow")!.append(failed);
   return r;
@@ -716,55 +821,413 @@ function renderMicroapp(m: Microapp): Node[] {
   back.type = "button";
   back.dataset.key = "crumb:microapps";
   back.addEventListener("click", () => show({ kind: "microapps" }));
-  crumbs.append(back, el("span", "sep", "/"), el("span", "cur", m.name));
+  const sep = el("span", "sep");
+  sep.append(icon(CHEVRON_RIGHT));
+  crumbs.append(back, sep, el("span", "cur", m.name));
 
-  const out: Node[] = [crumbs, ...heading(m.name, `${m.version} · ${SOURCES[m.source]}`)];
+  const from = SOURCES[m.source];
+  const out: Node[] = [crumbs, ...heading(m.name, from === undefined ? m.version : `${m.version} · ${from}`)];
   if (m.changedOnDisk) {
     out.push(el("div", "c-callout warning", "This microapp changed on disk. Lobby won't run it until you review it again."));
     return out;
   }
   out.push(m.permissions.length === 0
-    ? group("Permissions", row("Needs no permissions"))
+    ? group("Permissions", emptyRow("Needs no permissions"))
     : group("Permissions", ...m.permissions.map((p) => permissionRow(m, p))));
   if (m.permissions.some((p) => AGENT_KEYS.has(p.key))) out.push(group("Agent tasks", capRow(m)));
   if (m.alwaysRun.length > 0) {
     out.push(group("Programs it runs without asking", ...m.alwaysRun.map((c) => {
       const at = `forget:${m.id}:${c.argv.join("\u0000")}`;
-      const r = row(el("span", "s-mono", c.argv.join(" ")), `In ${c.cwd}`,
-        button("Forget", "ghost", at, () => void attempt(at, () => api.forgetAlwaysRun(m.id, c.argv))));
+      // Always the app's own work folder (workDir in main), so the folder isn't shown.
+      const r = row(el("pre", "c-code s-command", commandLine(c.argv)), undefined,
+        button("Stop allowing", "ghost", at, () => void attempt(at, () => api.forgetAlwaysRun(m.id, c.argv))));
       const failed = problemFor(at);
       if (failed) r.querySelector(".grow")!.append(failed);
       return r;
     })));
   }
-  if (m.removable) {
+  {
     const at = `remove:${m.id}`;
-    const r = removing === m.id
-      ? row(`Remove ${m.name}?`, "It comes off Home and out of Lobby.",
-        button("Cancel", "ghost", `cancel-remove:${m.id}`, () => {
-          removing = undefined;
-          render();
-        }),
-        button("Remove", "danger", `confirm-remove:${m.id}`, () => void attempt(at, async () => {
+    const wrap = el("div", "s-remove");
+    const remove = button("Remove app", "danger solid", at, () => {
+      void confirmAsk(`Remove ${m.name}?`, REMOVE_WORDS[m.source], "Remove", "danger solid").then((yes) => {
+        if (yes) void attempt(at, async () => {
           const answer = await api.removeMicroapp(m.id);
           if (!answer.ok) throw new Error(answer.reason);
-          removing = undefined;
           section = { kind: "microapps" };
           microapps = await api.microapps();
-        })))
-      : row(`Remove ${m.name}`, undefined,
-        button("Remove…", "danger", at, () => {
-          removing = m.id;
-          render();
-        }));
+        });
+      });
+    });
+    wrap.append(remove);
+    if (!m.removable) {
+      remove.disabled = true;
+      wrap.append(el("p", "s-remove-note", "This app comes with Lobby and cannot be removed."));
+    }
     const failed = problemFor(at);
-    if (failed) r.querySelector(".grow")!.append(failed);
-    const g = group(undefined, r);
-    g.classList.add("s-danger");
-    out.push(g);
+    if (failed) wrap.append(failed);
+    out.push(wrap);
   }
   return out;
 }
+
+// ---- Adding a microapp: a dialog over settings ----
+
+// The dialog's step: choosing a folder, typing a git address, or the review both lead to. Drawn again on each render.
+type Adding =
+  | { step: "folder"; busy: boolean; over: boolean; error?: string }
+  | { step: "git"; url: string; subfolder: string; busy: boolean; error?: string }
+  | { step: "review"; from: "folder" | "git"; staged: Staged; on: Set<string>; busy: boolean; error?: string };
+let adding: Adding | undefined;
+const dialog = el("dialog", "c-modal s-dialog");
+dialog.setAttribute("aria-labelledby", "s-dialog-title");
+document.body.append(dialog);
+// Escape is the page's (see the keydown handler below), so the dialog's own cancel never closes it behind our back.
+dialog.addEventListener("cancel", (event) => event.preventDefault());
+
+// Constant markup: a spinner for a button that is waiting.
+function spinner(): SVGSVGElement {
+  const template = document.createElement("template");
+  template.innerHTML = '<svg class="c-spin" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M8 1.75a6.25 6.25 0 106.25 6.25"/></svg>';
+  return template.content.firstElementChild as SVGSVGElement;
+}
+
+function openAdd(way: "folder" | "git"): void {
+  adding = way === "folder" ? { step: "folder", busy: false, over: false } : { step: "git", url: "", subfolder: "", busy: false };
+  render();
+}
+
+function closeAdd(): void {
+  if (adding?.step === "review") void api.discardImport(adding.staged.token).catch(() => undefined);
+  adding = undefined;
+  render();
+}
+
+// What staging gave: a review, or, when it cannot be added, the reason back on the step it came from, so the person
+// can try another folder or address without leaving the dialog.
+// `a` is the step that started it: a dialog closed and opened again meanwhile is a new step, and the old result is not
+// its own.
+function staged(a: Extract<Adding, { step: "folder" | "git" }>, result: Staged | null): void {
+  // Closed while it was staging, or refused: nobody will review it, so its copy goes.
+  if (result !== null && (adding !== a || result.refusal !== undefined)) {
+    void api.discardImport(result.token).catch(() => undefined);
+  }
+  if (adding !== a) return;
+  if (result === null) {
+    a.busy = false;
+  } else if (result.refusal !== undefined) {
+    a.busy = false;
+    a.error = result.refusal;
+  } else {
+    adding = { step: "review", from: a.step, staged: result, busy: false,
+      on: new Set(result.asks.filter((x) => x.startOn).map((x) => x.key)) };
+  }
+  render();
+}
+
+async function stageWith(from: "folder" | "git", fn: () => Promise<Staged | null>): Promise<void> {
+  if (adding === undefined || adding.step !== from || adding.busy) return;
+  const a = adding;
+  a.busy = true;
+  a.error = undefined;
+  render();
+  try {
+    staged(a, await fn());
+  } catch (error) {
+    if (adding === a) {
+      a.busy = false;
+      a.error = messageOf(error);
+      render();
+    }
+  }
+}
+
+const dropFolder = (file: File) => {
+  if (adding === undefined) adding = { step: "folder", busy: false, over: false };
+  if (adding.step !== "folder") return;
+  adding.over = false;
+  void stageWith("folder", () => api.importDroppedFolder(file));
+};
+
+function dialogTitle(title: string): HTMLElement {
+  const h = el("h3", undefined, title);
+  h.id = "s-dialog-title";
+  return h;
+}
+
+// The design system's icon button, with its x: closes the dialog as Cancel does.
+function closeButton(): HTMLButtonElement {
+  const b = el("button", "c-ibtn s-dialog-x");
+  b.type = "button";
+  b.dataset.key = "add:x";
+  b.setAttribute("aria-label", "Close");
+  b.title = "Close";
+  b.append(icon("x"));
+  b.addEventListener("click", closeAdd);
+  return b;
+}
+
+// The title with its description under it on the left, the close button on the right.
+function dialogHead(title: string, description: string): HTMLElement {
+  const text = el("div", "s-dialog-text");
+  text.append(dialogTitle(title), el("p", "s-dialog-desc", description));
+  const head = el("div", "s-dialog-head");
+  head.append(text, closeButton());
+  return head;
+}
+
+function actions(...buttons: Node[]): HTMLElement {
+  const a = el("div", "actions");
+  a.append(...buttons);
+  return a;
+}
+
+function addFolder(a: Extract<Adding, { step: "folder" }>): Node[] {
+  const failed = a.error !== undefined && !a.busy;
+  const zone = el("div", `s-drop${a.over ? " is-over" : ""}`);
+  zone.dataset.key = "add:drop";
+  const choose = button("Choose folder…", "", "add:choose", () => void stageWith("folder", () => api.chooseFolderToImport()));
+  if (a.busy) {
+    choose.disabled = true;
+    choose.replaceChildren(spinner(), "Reading the folder…");
+  }
+  // A folder that could not be read says why inside the zone, in red, above the way to try another.
+  const line = el("div", "s-drop-t");
+  if (failed) {
+    const why = el("span", "s-drop-err", a.error);
+    why.setAttribute("role", "alert");
+    line.append(why, el("br"), "Drop another folder here, or");
+  } else line.append("Drop a microapp folder here, or");
+  zone.append(line, choose);
+  zone.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    if (!a.over) {
+      a.over = true;
+      zone.classList.add("is-over");
+    }
+  });
+  zone.addEventListener("dragleave", (event) => {
+    if (zone.contains(event.relatedTarget as Node | null)) return;
+    a.over = false;
+    zone.classList.remove("is-over");
+  });
+  return [dialogHead("Add from a folder", "Pick a folder that has a lobby.json. You see what the app can do before you add it."), zone];
+}
+
+const subHelp = () => el("div", "c-help", "Only if the microapp isn't at the top of the repository.");
+
+// The importer's words for a subfolder of the wrong shape (importer.ts and git.ts SUBFOLDER).
+// main's words about the subfolder (git.ts SUBFOLDER and NO_MANIFEST_IN): they go under that field, not the address.
+const SUBFOLDER_WORDS = ["Use folder names inside the repository, like apps/sketch.", "There's no lobby.json in that subfolder."];
+
+function addGit(a: Extract<Adding, { step: "git" }>): Node[] {
+  const field = (id: string, label: string | Node, input: HTMLInputElement, ...below: Node[]) => {
+    const f = el("div", "c-field s-field");
+    const l = el("label", "c-label");
+    l.htmlFor = id;
+    l.append(label);
+    input.id = id;
+    f.append(l, input, ...below);
+    return f;
+  };
+  const input = (key: string, value: string, placeholder: string, set: (v: string) => void) => {
+    const i = el("input", "c-input");
+    i.type = "text";
+    i.value = value;
+    i.placeholder = placeholder;
+    i.spellcheck = false;
+    i.autocomplete = "off";
+    i.disabled = a.busy;
+    i.dataset.key = key;
+    i.addEventListener("input", () => {
+      set(i.value);
+      // Typing again clears the last error in place; a render would take the focus away.
+      if (a.error === undefined) return;
+      a.error = undefined;
+      dialog.querySelectorAll(".is-error").forEach((e) => e.classList.remove("is-error"));
+      // The subfolder's help comes back where its error was.
+      dialog.querySelectorAll(".s-add-err").forEach((e) => e.parentElement?.querySelector("#s-add-sub") ? e.replaceWith(subHelp()) : e.remove());
+    });
+    i.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") fetch();
+    });
+    return i;
+  };
+  const fetch = () => {
+    const url = a.url.trim();
+    if (url === "") {
+      a.error = "Type the repository's address.";
+      render();
+      return;
+    }
+    const sub = a.subfolder.trim();
+    void stageWith("git", () => api.importGit(url, sub === "" ? undefined : sub));
+  };
+  // An error about the subfolder goes under the subfolder: the check of its shape, or no lobby.json in it.
+  const sub = a.subfolder.trim();
+  const onSub = a.error !== undefined && sub !== "" && SUBFOLDER_WORDS.includes(a.error);
+  // The design system's error under a field: the help line in red, taking the help's place.
+  const errorLine = () => el("div", "c-help err s-add-err", a.error!);
+
+  const url = input("add:url", a.url, "https://github.com/someone/sketch", (v) => (a.url = v));
+  const subInput = input("add:sub", a.subfolder, "apps/sketch", (v) => (a.subfolder = v));
+  if (a.error !== undefined) (onSub ? subInput : url).classList.add("is-error");
+  const urlField = field("s-add-url", "Address", url);
+  if (a.error !== undefined && !onSub) urlField.append(errorLine());
+  const subLabel = document.createDocumentFragment();
+  subLabel.append(el("span", undefined, "Subfolder"), el("span", "s-optional", "Optional"));
+  const subField = field("s-add-sub", subLabel, subInput, onSub ? errorLine() : subHelp());
+  const go = button("Fetch", "primary s-wide", "add:fetch", fetch);
+  if (a.busy) {
+    go.disabled = true;
+    go.replaceChildren(spinner(), "Fetching…");
+  }
+  return [dialogHead("Add from git", "Paste a public repository's address. You see what the app can do before you add it."), urlField, subField,
+    actions(button("Cancel", "", "add:cancel", closeAdd), go)];
+}
+
+// Where the microapp under review came from, with a folder or git icon; nothing when the importer gave neither.
+function sourceLine(s: Staged): HTMLElement | undefined {
+  const text = s.source.kind === "git" && s.source.url !== undefined
+    ? `${s.source.url}${s.source.subfolder ? ` · ${s.source.subfolder}` : ""}`
+    : s.source.kind === "folder" && s.source.path !== undefined ? s.source.path : undefined;
+  if (text === undefined) return undefined;
+  const line = el("span", "s-review-src");
+  line.title = text;
+  line.append(icon(s.source.kind === "git" ? "git-branch" : "folder"), el("span", undefined, text));
+  return line;
+}
+
+function addReview(a: Extract<Adding, { step: "review" }>): Node[] {
+  const s = a.staged;
+  // The logo on top with the close button across from it, then the name, then its version and where it came from.
+  const top = el("div", "s-dialog-head");
+  const x = closeButton();
+  top.append(logo(initials(s.name)), x);
+  const head = el("div", "s-review-head");
+  head.append(top, dialogTitle(s.name), el("div", "s-review-meta", s.version));
+  const from = sourceLine(s);
+  if (from !== undefined) head.append(from);
+  const out: Node[] = [head];
+  const close = button("Cancel", "", "add:cancel", closeAdd);
+  const mixed = s.findings.find((f) => f.code === "sessions-with-acting")?.message;
+  const rows = s.asks.length === 0 ? [emptyRow("Needs no permissions")] : s.asks.map((ask) => {
+    const on = a.on.has(ask.key);
+    const key = `add:switch:${ask.key}`;
+    const label = ask.label;
+    const flip = (next: boolean) => {
+      if (next) a.on.add(ask.key);
+      else a.on.delete(ask.key);
+      render();
+    };
+    const set = (next: boolean) => {
+      if (next && mixed !== undefined && completesMix((k) => a.on.has(k), ask.key)) {
+        void confirmTurnOn(label, mixed).then((yes) => yes && flip(true));
+      } else flip(next);
+    };
+    if (ONE_LINE(ask.key)) return row(label, undefined, toggle(label, on, key, set, a.busy));
+    return row(permissionTitle(label, ask.weight), ask.text, toggle(label, on, key, set, a.busy));
+  });
+  out.push(group("Permissions", ...rows));
+  // The check's other notes (build files, unknown fields) are for the app's author: `lobby check` shows them, the review doesn't.
+  if (a.error !== undefined) out.push(el("p", "s-error", a.error));
+  const add = button("Add", "primary s-wide", "add:approve", () => void approve(a));
+  if (a.busy) {
+    add.disabled = true;
+    add.replaceChildren(spinner(), "Adding…");
+  }
+  const back = button("Back", "ghost", "add:back", () => {
+    void api.discardImport(s.token).catch(() => undefined);
+    // Back to the address and subfolder as typed, so a wrong subfolder is one edit away.
+    adding = a.from === "folder" ? { step: "folder", busy: false, over: false }
+      : { step: "git", url: s.source.url ?? "", subfolder: s.source.subfolder ?? "", busy: false };
+    render();
+  });
+  // While it is being added, nothing closes the dialog: Esc already doesn't, and the app would be added unseen.
+  for (const b of [x, close, back]) b.disabled = a.busy;
+  const foot = el("div", "actions s-dialog-foot");
+  foot.append(back, el("span", "grow"), close, add);
+  out.push(foot);
+  return out;
+}
+
+async function approve(a: Extract<Adding, { step: "review" }>): Promise<void> {
+  if (a.busy) return;
+  a.busy = true;
+  a.error = undefined;
+  render();
+  let answer: { ok: true; id: string } | { ok: false; reason: string };
+  try {
+    answer = await api.approveImport(a.staged.token, [...a.on]);
+  } catch (error) {
+    answer = { ok: false, reason: messageOf(error) };
+  }
+  if (adding !== a) return;
+  if (!answer.ok) {
+    a.busy = false;
+    a.error = answer.reason;
+    render();
+    return;
+  }
+  adding = undefined;
+  await loadMicroapps();
+  show({ kind: "microapp", id: answer.id });
+}
+
+function drawAdd(): void {
+  if (adding === undefined) {
+    if (dialog.open) dialog.close();
+    dialog.replaceChildren();
+    delete dialog.dataset.step;
+    return;
+  }
+  const opening = !dialog.open;
+  const newStep = dialog.dataset.step !== adding.step;
+  dialog.dataset.step = adding.step;
+  dialog.classList.toggle("is-review", adding.step === "review");
+  dialog.replaceChildren(...(adding.step === "folder" ? addFolder(adding) : adding.step === "git" ? addGit(adding) : addReview(adding)));
+  // A new step starts at its top; a redraw of the same step (a switch flipped) keeps where the person had scrolled.
+  if (newStep) dialog.scrollTop = 0;
+  if (opening) {
+    dialog.showModal();
+    // Without preventScroll, focusing the review's pinned Add would scroll the dialog to its end.
+    dialog.querySelector<HTMLElement>(adding.step === "git" ? "input" : ".primary, .c-btn")?.focus({ preventScroll: true });
+  }
+  markScroll();
+}
+
+// The review's buttons stay at the bottom while its content scrolls; a line above them shows while content is under them.
+function markScroll(): void {
+  dialog.classList.toggle("is-under", dialog.scrollTop + dialog.clientHeight < dialog.scrollHeight - 1);
+}
+// A click on the dim area around the folder or git step closes it, as Cancel does. The review asks for Cancel, so a
+// stray click never throws away what is being reviewed. Pressed and let go outside, so a text selection dragged out of
+// a field doesn't close it.
+let pressedOutside = false;
+const outside = (event: MouseEvent) => {
+  const r = dialog.getBoundingClientRect();
+  return event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom;
+};
+dialog.addEventListener("mousedown", (event) => {
+  pressedOutside = event.target === dialog && outside(event);
+});
+dialog.addEventListener("click", (event) => {
+  const was = pressedOutside;
+  pressedOutside = false;
+  if (was && event.target === dialog && outside(event) && (adding?.step === "folder" || adding?.step === "git")) closeAdd();
+});
+dialog.addEventListener("scroll", markScroll, { passive: true });
+window.addEventListener("resize", markScroll);
+
+// A folder dropped anywhere on settings while Microapps or the folder dialog is in front opens its review. Every other
+// drop is refused here, so a dropped file never replaces the page.
+document.addEventListener("dragover", (event) => event.preventDefault());
+document.addEventListener("drop", (event) => {
+  event.preventDefault();
+  const file = event.dataTransfer?.files[0];
+  if (file === undefined) return;
+  if (adding?.step === "folder" || (adding === undefined && section.kind === "microapps")) dropFolder(file);
+});
 
 // ---- Shared sessions ----
 
@@ -949,21 +1412,11 @@ function renderShared(): Node[] {
 function clearRow(what: "sessions" | "opens", label: string, detail: string, question: string, answer: string,
   act: () => Promise<void>): HTMLDivElement {
   const at = `clear-${what}`;
-  const r = clearing === what
-    ? row(question, answer,
-      button("Cancel", "ghost", `cancel-${at}`, () => {
-        clearing = undefined;
-        render();
-      }),
-      button("Clear", "danger", `confirm-${at}`, () => void attempt(at, async () => {
-        await act();
-        clearing = undefined;
-      })))
-    : row(label, detail,
-      button("Clear", "ghost", at, () => {
-        clearing = what;
-        render();
-      }));
+  const r = row(label, detail, button("Clear", "ghost", at, () => {
+    void confirmAsk(question, answer, "Clear", "danger solid").then((yes) => {
+      if (yes) void attempt(at, act);
+    });
+  }));
   const failed = problemFor(at);
   if (failed) r.querySelector(".grow")!.append(failed);
   return r;
@@ -979,29 +1432,34 @@ function showRow(label: string | Node, detail: string | undefined, key: string, 
   return r;
 }
 
+// "3 December", with the year only when it isn't this one.
+function dayMonth(at: number): string {
+  const date = new Date(at);
+  const year = date.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year });
+}
+
 function renderPrivacy(): Node[] {
-  const days = opened === undefined ? "Opened on … of the last 14 days" : `Opened on ${opened} of the last 14 days`;
-  const opens = clearRow("opens", days, "Only the count, nothing else. It shows whether Lobby is worth keeping.",
-    "Clear the opens count?", "The count starts again from zero.", async () => {
+  const days = opened === undefined ? "…" : String(opened);
+  const opens = clearRow("opens", "Days you opened Lobby", `${days} in the last 14 days`,
+    "Clear the days you opened Lobby?", "Lobby forgets these dates and starts again tomorrow.", async () => {
       await api.privacy.clearOpens();
       opened = (await api.openedDays()).last14;
     });
   opens.dataset.key = "opened";
   const none = backups !== undefined && backups.length === 0;
   return [
-    ...heading("Privacy", "Everything stays on this Mac. Lobby sends no usage data."),
-    group("What Lobby keeps",
-      clearRow("sessions", "Session list", "Each session's folder, status and waiting tool. Never your prompts.",
-        "Clear the session list?",
-        "Lobby forgets the sessions it shows. Your agents keep them, and a running session comes back with its next event.",
+    ...heading("Privacy"),
+    group(undefined,
+      clearRow("sessions", "Agent sessions", "Lobby keeps each session's folder, title and status, never your prompts.",
+        "Clear agent sessions?", "Your agents keep their sessions. Running ones come back when they next report.",
         () => api.privacy.clearSessions()),
       opens,
-      showRow("Agent settings backups", none
-        ? "None yet. Lobby saves one the first time it changes an agent's settings file."
-        : "Each agent's settings file from before Lobby connected.",
-      "show-backups", backups === undefined || none, () => api.privacy.showBackups())),
-    group("Where it lives",
-      showRow(el("span", "s-mono", mock.privacy.folder), undefined, "show-folder", false, () => api.privacy.showFolder())),
+      // Nothing is said until the list is read: "No backup yet" could be untrue.
+      showRow("Agent settings backups", backups?.[0] !== undefined ? `Saved on ${dayMonth(backups[0].savedAt)}`
+        : none ? "No backup yet. Lobby makes one when it first changes your agent's settings." : undefined,
+      "show-backups", backups === undefined || none, () => api.privacy.showBackups()),
+      showRow("Lobby's folder", "Where Lobby keeps your settings, apps and their data.", "show-folder", false, () => api.privacy.showFolder())),
   ];
 }
 
@@ -1031,11 +1489,12 @@ function render(): void {
     if (m === undefined) section = { kind: "microapps" };
     else content.replaceChildren(...renderMicroapp(m));
   }
-  if (section.kind !== "agents") picking = false;
+  if (section.kind !== "agents") picking = undefined;
   const pages: Record<Page, () => Node[]> = {
     general: renderGeneral, agents: renderAgents, microapps: renderMicroapps, shared: renderShared, privacy: renderPrivacy, updates: renderUpdates,
   };
   if (section.kind !== "microapp") content.replaceChildren(...pages[section.kind]());
+  drawAdd();
   if (focused !== undefined) {
     const again = document.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`);
     again?.focus();
@@ -1044,12 +1503,11 @@ function render(): void {
 
 function show(next: Section): void {
   section = next;
-  confirming = undefined;
-  removing = undefined;
+  if (adding?.step === "review") void api.discardImport(adding.staged.token).catch(() => undefined);
+  adding = undefined;
   ending = undefined;
-  clearing = undefined;
   problem = undefined;
-  picking = false;
+  picking = undefined;
   render();
   content.scrollTop = 0;
   followSessions();
@@ -1148,15 +1606,22 @@ home.addEventListener("keydown", (event) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || event.defaultPrevented) return;
-  if (picking) {
+  if (answerConfirm !== undefined) {
+    event.preventDefault();
+    answerConfirm(false);
+    return;
+  }
+  if (adding !== undefined) {
+    event.preventDefault();
+    if (!adding.busy || adding.step !== "review") closeAdd();
+    return;
+  }
+  if (picking !== undefined) {
     closePick();
     return;
   }
-  if (confirming !== undefined || removing !== undefined || ending !== undefined || clearing !== undefined) {
-    confirming = undefined;
-    removing = undefined;
+  if (ending !== undefined) {
     ending = undefined;
-    clearing = undefined;
     render();
     return;
   }
@@ -1167,10 +1632,10 @@ document.addEventListener("visibilitychange", followSessions);
 window.addEventListener("hashchange", () => {
   if (location.hash === "#shared") show({ kind: "shared" });
 });
-// A click anywhere but the menu puts the Model and effort menu away.
+// A click anywhere but an open menu puts it away.
 document.addEventListener("click", () => {
-  if (!picking) return;
-  picking = false;
+  if (picking === undefined) return;
+  picking = undefined;
   render();
 });
 
@@ -1197,6 +1662,7 @@ async function start(): Promise<void> {
   model = m;
   general = g;
   launcher = l;
+  if (ADD_FROM_HASH !== undefined) adding = ADD_FROM_HASH === "folder" ? { step: "folder", busy: false, over: false } : { step: "git", url: "", subfolder: "", busy: false };
   render();
   followSessions();
   await showTabs();
