@@ -900,7 +900,8 @@ function markFront(next: OpenInside, tabsChanged = false): void {
 const SESSION_EVERY_MS = 1_000;
 const COPIED_MS = 2_000;
 type Ask = { kind: "remove"; participant: number } | { kind: "end" };
-interface SessionRow { id: string; ask?: Ask; copied?: number } // copied: the timer that puts Copy invitation back
+// copied: the timer that puts Copy invitation back; scrolled: how far the people were scrolled, kept across redraws.
+interface SessionRow { id: string; ask?: Ask; copied?: number; scrolled?: number }
 let sessions = new Map<string, SharedSession>();
 let sessionTimer: number | undefined;
 let sessionRead = 0;                            // the latest read; an older one's answers are dropped
@@ -1053,6 +1054,8 @@ function drawSessionRow(row: SessionRow, s: SharedSession): void {
   const asked = row.ask;
   if (asked?.kind === "remove" && !s.people.some((p) => p.participant === asked.participant)) row.ask = undefined;
   const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(".x-sesspanel [data-key]")?.dataset.key;
+  const drawn = sessionPanel.querySelector<HTMLElement>(".x-sesspeople");
+  if (drawn) row.scrolled = drawn.scrollLeft;
   // Each action's failure leaves the row as it was; the next read redraws from what session() says.
   const leave = () => void api.leaveSession(id).then(readSessions, () => undefined);
 
@@ -1111,6 +1114,7 @@ function drawSessionRow(row: SessionRow, s: SharedSession): void {
       parts.push(textButton("c-btn ghost x-leave", "Leave session", "leave", leave));
     }
     sessionPanel.replaceChildren(...parts);
+    who.scrollLeft = row.scrolled ?? 0;
   }
   if (focused !== undefined) sessionPanel.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
 }
@@ -1361,6 +1365,13 @@ async function start(): Promise<void> {
   watchUsage();
   document.addEventListener("visibilitychange", () => watchSessions());
   sessionControl.addEventListener("click", () => (sessionRow ? closeSessionRow() : openSessionRow()));
+  // A mouse wheel scrolls the people in the session row sideways once they no longer fit, as it does the tabs.
+  sessionPanel.addEventListener("wheel", (event) => {
+    const people = (event.target as Element).closest<HTMLElement>(".x-sesspeople");
+    if (!people || people.scrollWidth <= people.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    people.scrollLeft += event.deltaY;
+    event.preventDefault();
+  }, { passive: false });
 }
 
 void start();
