@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, protocol, session, shell, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
+import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, Tray, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
 import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDIT_LAYOUT, BOARD_USAGE, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
@@ -27,6 +27,7 @@ import { frameToolRunner } from "./host/tool-runner";
 import { createTransport } from "./host/transport";
 import { processIds, usageByMicroapp } from "./host/usage";
 import { launcher } from "./launcher";
+import { createMenuBar, type TraySeam } from "./menu-bar";
 import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
 import { loadAgentGate } from "./microapps/agent-gate";
 import { createDrafts } from "./microapps/drafts";
@@ -131,6 +132,8 @@ if (!checking && process.env.LOBBY_USER_DATA) {
 // once it exists. A link only fills in the join step, and its text is never written anywhere.
 if (!checking && !app.requestSingleInstanceLock()) app.exit(0);
 let showWindow: () => void = () => undefined;
+// Whether Keep in the menu bar is on, set once start() has read the general settings (Task 112).
+let inMenuBar: () => boolean = () => false;
 const links = createLinks({
   openJoinStep: () => {
     showWindow();
@@ -201,6 +204,11 @@ function templateDir(): string {
 
 function guideFile(): string {
   return app.isPackaged ? join(process.resourcesPath, "docs", "microapps", "guide.md") : join(__dirname, "../../../../docs/microapps/guide.md");
+}
+
+// Lobby's own resources, the menu bar icon among them (Task 112).
+function resourcesDir(): string {
+  return app.isPackaged ? process.resourcesPath : join(__dirname, "../../resources");
 }
 
 function today(): string {
@@ -499,6 +507,37 @@ async function start(): Promise<void> {
     waiting = n;
     for (const cb of waitingListeners) cb(n);
   });
+  const onWaiting = (cb: (n: number) => void) => {
+    waitingListeners.add(cb);
+    return () => waitingListeners.delete(cb);
+  };
+  // The menu bar icon (Task 112). It holds at most one tray, made on first show and updated in place after that. In the
+  // end-to-end tests' quiet mode nothing is registered with the system: a fake records what would show.
+  let tray: Tray | undefined;
+  const traySeam: TraySeam = quiet ? (() => {
+    const shown = { shown: false, title: "", icon: "" };
+    (globalThis as { lobbyE2eTray?: typeof shown }).lobbyE2eTray = shown;
+    return {
+      show: (icon, title) => Object.assign(shown, { shown: true, title, icon: join(resourcesDir(), icon) }),
+      hide: () => {
+        shown.shown = false;
+      },
+    };
+  })() : {
+    show: (icon, title, menu) => {
+      const image = nativeImage.createFromPath(join(resourcesDir(), icon));
+      image.setTemplateImage(true);
+      if (tray === undefined) tray = new Tray(image);
+      else tray.setImage(image);
+      tray.setTitle(title);
+      tray.setContextMenu(Menu.buildFromTemplate(menu));
+    },
+    hide: () => {
+      tray?.destroy();
+      tray = undefined;
+    },
+  };
+  const menuBar = createMenuBar({ tray: traySeam, waiting: () => waiting, onWaiting, openLobby: () => showWindow(), quit: () => app.quit() });
   // The general settings, made before the first window so the saved theme is there for its first paint. The system is
   // reached only through this seam: no login item outside a packaged app, and no beep in the end-to-end tests.
   const general = createGeneral({
@@ -514,13 +553,12 @@ async function start(): Promise<void> {
       setThemeSource: (theme) => {
         nativeTheme.themeSource = theme;
       },
+      setMenuBar: (on) => menuBar.set(on),
     },
     waiting: () => waiting,
-    onWaiting: (cb) => {
-      waitingListeners.add(cb);
-      return () => waitingListeners.delete(cb);
-    },
+    onWaiting,
   });
+  inMenuBar = () => general.get().menuBar;
   // Set once the task service exists; it closes first, so no task's row is in the snapshot sessions.close saves.
   let closeTasks: () => Promise<unknown> = async () => undefined;
   // Set once the direct commands exist; once Lobby is gone a command's time limit cannot end it.
@@ -902,7 +940,8 @@ async function start(): Promise<void> {
   for (const url of held) links.take(url);
 
   app.on("activate", () => {
-    // On macOS the app stays open with no window of Lobby's own; clicking the dock icon opens one again.
+    // On macOS closing the window never quits Lobby: it keeps running in the Dock, and in the menu bar too with Keep in
+    // the menu bar on (the product owner, 2026-12-07). Clicking the Dock icon opens the window again.
     if (current === undefined) createWindow(identity, registry, commands, settingsFor, tools, grants);
   });
 }
@@ -921,9 +960,10 @@ app.whenReady().then(() => {
   app.quit();
 });
 
-// Quit when all windows are closed, except on macOS, where apps stay open until Cmd + Q.
+// Quit when all windows are closed, except on macOS, where apps stay open until Cmd + Q, and with Keep in the menu bar
+// on, where Lobby stays in the menu bar.
 app.on("window-all-closed", () => {
-  if (!checking && process.platform !== "darwin") {
+  if (!checking && process.platform !== "darwin" && !inMenuBar()) {
     app.quit();
   }
 });
