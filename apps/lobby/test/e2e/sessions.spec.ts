@@ -38,10 +38,12 @@ const stateOf = async (page: Page) => {
 };
 
 // Both apps started, and the host's page in a session of its own. Its invitation is read through the main process.
-async function hosting(opts?: Opts): Promise<{ hostPage: Page; invitation: string }> {
+// beforeOpen runs once the page is open, before its session is.
+async function hosting(opts?: Opts, beforeOpen?: () => Promise<void>): Promise<{ hostPage: Page; invitation: string }> {
   two = await startTwoLobbys(opts);
   const hostPage = await openPage(two.host);
   await listenIn(hostPage);
+  await beforeOpen?.();
   expect(await open(hostPage)).toEqual({ ok: true });
   const invitation = await hook(two.host, "invitation", PROBE);
   expect(invitation).toMatch(/^lobby:join#/);
@@ -49,8 +51,12 @@ async function hosting(opts?: Opts): Promise<{ hostPage: Page; invitation: strin
 }
 
 // The guest's way in: the review, its approval with shared-sessions on, then the join itself, and its page opened.
-async function joinedPair(opts?: Opts, name = "Guest"): Promise<{ hostPage: Page; guestPage: Page; guestView: number; you: number }> {
-  const { hostPage, invitation } = await hosting(opts);
+async function joinedPair(opts?: Opts, name = "Guest", beforeOpen?: () => Promise<void>): Promise<{ hostPage: Page; guestPage: Page; guestView: number; you: number }> {
+  const { hostPage, invitation } = await hosting(opts, beforeOpen);
+  return guestJoins(hostPage, invitation, opts, name);
+}
+
+async function guestJoins(hostPage: Page, invitation: string, opts?: Opts, name = "Guest"): Promise<{ hostPage: Page; guestPage: Page; guestView: number; you: number }> {
   const guestView = await settingsView(two!.guest);
   const offered = await join(guestView, invitation, opts, name);
   if (!("review" in offered)) throw new Error(`no review: ${JSON.stringify(offered)}`);
@@ -385,4 +391,235 @@ test("Leave takes the guest out and the host's list updates", async () => {
   await expect.poll(() => openNow(two!.host, hostView), { timeout: 5_000 }).toEqual([{
     label: "Session probe Hosting", detail: "Relay", people: [{ text: "H", title: "Host" }], keys: [`end:${PROBE}`],
   }]);
+});
+
+// ---- the header of an open microapp in a session (Task 102), on each app's board page, clicked through its DOM
+
+const REMOVE_NOTE = "They can join again with the invitation. To keep them out, end the session and start a new one.";
+const SENTINEL = "nothing copied yet";
+type Header = { control: { letters: { text: string; title: string }[]; expanded: string | null } | null; mark: boolean; title: string };
+type Panel = {
+  head: string; line: string; here: string;
+  who: { name: string; trail: string; remove: boolean }[];
+  buttons: string[];
+  ask: { q: string; d: string; buttons: string[] } | null;
+};
+// The control in the bar, and session-probe's tab: its mark and its title.
+const header = (lobby: Lobby) => lobby.board.evaluate((id): Header => {
+  const control = document.querySelector<HTMLElement>(".x-sess");
+  const tab = document.querySelector<HTMLElement>(`.x-apptab[data-id="${id}"]`);
+  return {
+    control: control && {
+      letters: [...control.querySelectorAll<HTMLElement>(".x-people > span")].map((s) => ({ text: s.textContent ?? "", title: s.title })),
+      expanded: control.getAttribute("aria-expanded"),
+    },
+    mark: tab?.querySelector(".ic.mark") != null,
+    title: tab?.title ?? "",
+  };
+}, PROBE);
+const NO_HEADER = { control: null, mark: false };
+// The session row, or null while it is closed.
+const panel = (lobby: Lobby) => lobby.board.evaluate((): Panel | null => {
+  const p = document.querySelector<HTMLElement>(".x-sesspanel");
+  if (!p) return null;
+  const text = (sel: string, from: ParentNode = p) => from.querySelector(sel)?.textContent ?? "";
+  const ask = p.querySelector(".ask");
+  return {
+    head: text(".ph .n"), line: text(".ph .d"), here: text(".mh"),
+    who: [...p.querySelectorAll(".who")].map((w) => ({ name: text(".n", w), trail: text(".trail", w), remove: w.querySelector("button") !== null })),
+    // Trimmed: an icon's own markup holds spaces.
+    buttons: [...p.querySelectorAll(":scope > button")].map((b) => (b.textContent ?? "").trim()),
+    ask: ask && { q: text(".q", ask), d: text(".d", ask), buttons: [...ask.querySelectorAll("button")].map((b) => b.textContent ?? "") },
+  };
+});
+const boardSession = (lobby: Lobby) => lobby.board.evaluate((id) =>
+  (window as unknown as { lobbyBoard: { session(id: string): Promise<unknown> } }).lobbyBoard.session(id), PROBE);
+const peopleIn = async (lobby: Lobby) => ((await boardSession(lobby)) as { people: unknown[] } | undefined)?.people.length;
+const readClipboard = (lobby: Lobby) => lobby.app.evaluate(({ clipboard }) => clipboard.readText());
+const writeClipboard = (lobby: Lobby, text: string) => lobby.app.evaluate(({ clipboard }, t) => clipboard.writeText(t), text);
+const rowButton = (lobby: Lobby, name: string) => lobby.board.locator(".x-sesspanel").getByRole("button", { name, exact: true });
+
+async function openRow(lobby: Lobby): Promise<void> {
+  const control = lobby.board.locator(".x-sess");
+  await expect(control).toBeVisible(LOADED);
+  await control.click();
+  await expect(lobby.board.locator(".x-sesspanel")).toBeVisible();
+}
+
+// What this task draws lies inside the bar, since the microapp's page covers everything below it; each ask's note and
+// buttons fit across it too; and every word that acts is a button's, since the bar drags the window elsewhere.
+const ACTS = ["Remove", "Copy invitation", "Copied", "End session", "Leave session", "Cancel"];
+const outsideBar = (lobby: Lobby) => lobby.board.evaluate((acts) => {
+  const bar = document.querySelector("header.x-bar")!.getBoundingClientRect();
+  const named = (e: Element) => `${e.tagName}.${e.getAttribute("class") ?? ""} "${(e.textContent ?? "").slice(0, 24)}"`;
+  const wrong: string[] = [];
+  for (const e of document.querySelectorAll(".x-sess, .x-sess *, .x-sesspanel, .x-sesspanel *")) {
+    const r = e.getBoundingClientRect();
+    if (r.bottom > bar.bottom || r.top < bar.top) wrong.push(`not inside the bar's height: ${named(e)}`);
+  }
+  for (const e of document.querySelectorAll(".x-sesspanel .ask .d, .x-sesspanel .ask button")) {
+    const r = e.getBoundingClientRect();
+    if (r.left < bar.left || r.right > bar.right) wrong.push(`not inside the bar's width: ${named(e)}`);
+  }
+  const control = document.querySelector(".x-sess");
+  if (control && control.tagName !== "BUTTON") wrong.push(`not a button: ${named(control)}`);
+  const panel = document.querySelector(".x-sesspanel");
+  if (panel) {
+    const walk = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (acts.includes((n.textContent ?? "").trim()) && !n.parentElement?.closest("button")) wrong.push(`not a button: ${named(n.parentElement!)}`);
+    }
+  }
+  return wrong;
+}, ACTS);
+
+test("an open microapp in a session shows who is here, each name as plain text", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(120_000);
+  await joinedPair(undefined, MARKUP_NAME, async () => {
+    // Its tab is there, and no session yet: no control.
+    await expect.poll(async () => (await header(two!.host)).title, LOADED).toBe("Session probe");
+    expect(await header(two!.host)).toMatchObject(NO_HEADER);
+  });
+
+  for (const lobby of [two!.host, two!.guest]) {
+    await expect.poll(() => header(lobby), LOADED).toEqual({
+      control: { letters: [{ text: "H", title: "Host" }, { text: "<", title: MARKUP_NAME }], expanded: "false" },
+      mark: true, title: "Session probe · in a session",
+    });
+    // The guest's name is text: no element was made from it.
+    expect(await lobby.board.evaluate(() => document.querySelectorAll("header.x-bar b").length)).toBe(0);
+  }
+
+  await openRow(two!.host);
+  expect(await panel(two!.host)).toEqual({
+    head: "Session probe", line: "Hosting", here: "Here · 2",
+    who: [{ name: "Host", trail: "You · host", remove: false }, { name: MARKUP_NAME, trail: "", remove: true }],
+    buttons: ["Copy invitation", "End session"], ask: null,
+  });
+  expect((await header(two!.host)).control?.expanded).toBe("true");
+  expect(await outsideBar(two!.host)).toEqual([]);
+  expect(await two!.host.board.evaluate(() => document.querySelectorAll("header.x-bar b").length)).toBe(0);
+
+  await openRow(two!.guest);
+  expect(await outsideBar(two!.guest)).toEqual([]);
+});
+
+test("Copy invitation puts an invitation on the clipboard that the other Lobby can join with", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(120_000);
+  const { hostPage } = await hosting();
+  await writeClipboard(two!.host, SENTINEL);
+
+  await openRow(two!.host);
+  await rowButton(two!.host, "Copy invitation").click();
+  await expect(rowButton(two!.host, "Copied")).toBeVisible();
+  const copied = await readClipboard(two!.host);
+  expect(copied).toMatch(/^lobby:join#/);
+  expect(copied).toBe(await hook(two!.host, "invitation", PROBE));
+
+  // The guest joins with exactly what was copied, through the review and its approval.
+  await guestJoins(hostPage, copied);
+  for (const lobby of [two!.host, two!.guest]) {
+    await expect.poll(async () => (await header(lobby)).control?.letters.map((l) => l.title), LOADED).toEqual(["Host", "Guest"]);
+  }
+});
+
+test("the host removes a guest and the list updates on both sides", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(120_000);
+  await joinedPair();
+  await expect.poll(async () => (await header(two!.guest)).mark, LOADED).toBe(true);
+  await openRow(two!.host);
+  await expect.poll(async () => (await panel(two!.host))?.who.length, LOADED).toBe(2);
+
+  await two!.host.board.locator(".x-sesspanel .who").filter({ hasText: "Guest" }).getByRole("button").click();
+  await rowButton(two!.host, "Remove").click();
+
+  await expect.poll(async () => (await panel(two!.host))?.who.map((w) => w.name), LOADED).toEqual(["Host"]);
+  expect((await header(two!.host)).control?.letters).toEqual([{ text: "H", title: "Host" }]);
+  await expect.poll(() => header(two!.guest), LOADED).toMatchObject(NO_HEADER);
+  expect(await boardSession(two!.guest)).toBeUndefined();
+});
+
+test("where the host removes someone, the page says they can join again while the invitation exists", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(120_000);
+  await joinedPair();
+  await openRow(two!.host);
+  await expect.poll(async () => (await panel(two!.host))?.who.length, LOADED).toBe(2);
+
+  await two!.host.board.locator(".x-sesspanel .who").filter({ hasText: "Guest" }).getByRole("button").click();
+  expect((await panel(two!.host))?.ask).toEqual({ q: "Remove Guest?", d: REMOVE_NOTE, buttons: ["Cancel", "Remove"] });
+  expect(await outsideBar(two!.host)).toEqual([]);
+  // Asking removes nobody.
+  for (const lobby of [two!.host, two!.guest]) expect(await peopleIn(lobby)).toBe(2);
+
+  await rowButton(two!.host, "Cancel").click();
+  expect((await panel(two!.host))?.ask).toBeNull();
+  expect((await panel(two!.host))?.who.map((w) => w.name)).toEqual(["Host", "Guest"]);
+  for (const lobby of [two!.host, two!.guest]) expect(await peopleIn(lobby)).toBe(2);
+});
+
+test("a guest sees Leave and no Remove", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(120_000);
+  await joinedPair();
+  await openRow(two!.guest);
+  await openRow(two!.host);
+  await expect.poll(async () => (await panel(two!.host))?.who.length, LOADED).toBe(2);
+
+  expect(await panel(two!.guest)).toEqual({
+    head: "Session probe", line: "Joined · hosted by Host", here: "Here · 2",
+    who: [{ name: "Host", trail: "Host", remove: false }, { name: "Guest", trail: "", remove: false }],
+    buttons: ["Leave session"], ask: null,
+  });
+  expect(await outsideBar(two!.guest)).toEqual([]);
+
+  await rowButton(two!.guest, "Leave session").click();
+  await expect.poll(() => header(two!.guest), LOADED).toMatchObject(NO_HEADER);
+  expect(await panel(two!.guest)).toBeNull();
+  // The host's board reads each second: the guest is gone from its row without a click.
+  await expect.poll(async () => (await panel(two!.host))?.who.map((w) => w.name), { timeout: 5_000 }).toEqual(["Host"]);
+});
+
+test("ending the session clears the header on both sides", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(120_000);
+  await joinedPair();
+  await expect.poll(async () => (await header(two!.guest)).mark, LOADED).toBe(true);
+  await openRow(two!.host);
+
+  // One click asks, and ends nothing.
+  await rowButton(two!.host, "End session").click();
+  expect((await panel(two!.host))?.ask).toEqual({ q: "End Session probe?", d: "Everyone in it is taken out.", buttons: ["Cancel", "End session"] });
+  expect(await outsideBar(two!.host)).toEqual([]);
+  for (const lobby of [two!.host, two!.guest]) expect(await boardSession(lobby)).toBeDefined();
+
+  await rowButton(two!.host, "End session").click();
+  for (const lobby of [two!.host, two!.guest]) {
+    await expect.poll(() => header(lobby), LOADED).toMatchObject(NO_HEADER);
+    expect(await panel(lobby)).toBeNull();
+    expect(await boardSession(lobby)).toBeUndefined();
+  }
+});
+
+test("the board page never holds the invitation's text", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(120_000);
+  await hosting();
+  const board = two!.host.board;
+
+  expect(await board.evaluate((id) =>
+    (window as unknown as { lobbyBoard: { copyInvitation(id: string): Promise<unknown> } }).lobbyBoard.copyInvitation(id), PROBE)).toBeUndefined();
+  await writeClipboard(two!.host, SENTINEL);
+  await openRow(two!.host);
+  await rowButton(two!.host, "Copy invitation").click();
+  await expect(rowButton(two!.host, "Copied")).toBeVisible();
+
+  const copied = await readClipboard(two!.host);
+  expect(copied).toBe(await hook(two!.host, "invitation", PROBE));
+  const html = await board.evaluate(() => document.documentElement.outerHTML);
+  expect(html).not.toContain(copied);
+  expect(html).not.toContain("lobby:join#");
 });
