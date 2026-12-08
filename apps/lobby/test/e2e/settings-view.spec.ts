@@ -260,7 +260,7 @@ test("the board's globals and window.lobby hold none of the new calls", async ()
     "installLauncher", "removeLauncher", "onMicroappsChange", "general", "setGeneral"];
   // window.lobbyBoard's keys, as host.spec.ts pins them.
   const boardKeys = ["chrome", "copyInvitation", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
-    "onEditLayout", "onFullScreen", "onSurface", "openBehind", "openSettings", "prepareSettings", "removeFromSession",
+    "onEditLayout", "onFullScreen", "onSurface", "openBehind", "openSettings", "openTasks", "prepareSettings", "removeFromSession",
     "run", "separate", "session", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu", "usage"];
   const page = await launch();
   await firstFeed(page);

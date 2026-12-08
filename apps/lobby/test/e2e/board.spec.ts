@@ -1120,7 +1120,7 @@ test("every control is reachable and operable from the keyboard", async () => {
     // A widget's frame takes stops of its own once its page has loaded; what is inside it is the microapp's.
     return names.filter((n) => n !== "(frame)");
   };
-  expect((await tabOrder(8)).slice(0, 6)).toEqual(["Settings", "Add apps", "Hide apps", "Search apps", "Open Keeps state", "Home"]);
+  expect((await tabOrder(9)).slice(0, 7)).toEqual(["Run a task", "Settings", "Add apps", "Hide apps", "Search apps", "Open Keeps state", "Home"]);
   const edit = page.locator(".edit");
   await expect(edit).toBeHidden();
   await editLayout();
