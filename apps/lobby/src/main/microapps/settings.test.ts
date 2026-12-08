@@ -27,9 +27,9 @@ const NO_REVIEW = "There is no open review with that token.";
 const ENDED = { ok: false, reason: "The command was ended before it finished." };
 
 // The words of each permission the tests use, as words.ts gives them.
-const SESSIONS = "See each agent session's folder, title and status, and which tool is waiting. Never your prompts or what a tool was asked to do.";
-const AGENT_READ = "Ask your agent to read files in its own folder and answer. Each task uses your plan.";
-const COMMANDS = "Run programs on this Mac without your agent. They can do anything you can. Lobby asks you first, unless you chose to always allow one.";
+const SESSIONS = "See each session's folder, title and status.";
+const AGENT_READ = "Your agent reads this app's folder and answers.";
+const COMMANDS = "Run any program on this Mac as you.";
 
 // Small programs written into the test's own folder, outside every folder a microapp can write, each started by its
 // first line with this node; the one that waits ends itself within 20 s. A file they are given is a plain name in
@@ -201,18 +201,18 @@ describe("microapp settings", () => {
     expect(w.settings.list()).toEqual([
       {
         id: "glance", name: "Glance", version: "1.0.0", source: "shipped", changedOnDisk: false,
-        permissions: [{ key: "sessions", text: SESSIONS, weight: "strong", on: true }],
+        permissions: [{ key: "sessions", label: "See your agent sessions", text: SESSIONS, weight: "strong", on: true }],
         cap: null, startsInWindow: 0, folders: [], alwaysRun: [], removable: false,
       },
       {
         id: "notes", name: "Notes", version: "1.2.0", source: "folder", changedOnDisk: false,
         permissions: [
-          { key: "sessions", text: SESSIONS, weight: "strong", on: false },
-          { key: "agent-read", text: `${AGENT_READ} Up to 20 an hour.`, weight: "normal", on: true },
-          { key: "commands", text: COMMANDS, weight: "strongest", on: true },
-          { key: "domain:api.example.com", text: "Connect to api.example.com.", weight: "normal", on: true },
-          { key: "uses:glance", text: 'Use the tools of "Glance".', weight: "normal", on: false },
-          { key: "folder:0", text: "Read a folder you choose: the notes to read.", weight: "strong", on: true },
+          { key: "sessions", label: "See your agent sessions", text: SESSIONS, weight: "strong", on: false },
+          { key: "agent-read", label: "Read files with your agent", text: `${AGENT_READ} Up to 20 an hour.`, weight: "normal", on: true },
+          { key: "commands", label: "Run programs", text: COMMANDS, weight: "strongest", on: true },
+          { key: "domain:api.example.com", label: "Connect to api.example.com", text: "Connect to api.example.com.", weight: "normal", on: true },
+          { key: "uses:glance", label: 'Use the tools of "Glance"', text: 'Use the tools of "Glance".', weight: "normal", on: false },
+          { key: "folder:0", label: "Read a folder", text: "You pick which one, for the notes to read.", weight: "strong", on: true },
         ],
         cap: 20, startsInWindow: 1,
         folders: [{ index: 0, purpose: "the notes to read", write: false, path: await realpath(folder), on: true }],

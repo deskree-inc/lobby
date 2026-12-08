@@ -124,14 +124,14 @@ async function recordingGit() {
 
 describe("git", () => {
   it("checkGitUrl accepts a plain https address and refuses an ssh address, a file address, an ext address, an address starting with a hyphen, an address with a user name, an address with a user name and a password, port 8443, and a host of 127.0.0.1", () => {
-    const plain = checkGitUrl("https://example.com/someone/app.git");
-    expect(plain.ok && plain.url.href).toBe("https://example.com/someone/app.git");
-    const at443 = checkGitUrl("https://example.com:443/someone/app.git");
-    expect(at443.ok && at443.url.href).toBe("https://example.com/someone/app.git");
+    const plain = checkGitUrl("https://example.com/owner/app.git");
+    expect(plain.ok && plain.url.href).toBe("https://example.com/owner/app.git");
+    const at443 = checkGitUrl("https://example.com:443/owner/app.git");
+    expect(at443.ok && at443.url.href).toBe("https://example.com/owner/app.git");
 
     // Addresses with a user name are joined from parts here, so none sits in this file as one.
-    const withUser = ["https://", "someone", "@", "example.com/app.git"].join("");
-    const withPassword = ["https://", "someone", ":", "secret", "@", "example.com/app.git"].join("");
+    const withUser = ["https://", "owner", "@", "example.com/app.git"].join("");
+    const withPassword = ["https://", "owner", ":", "secret", "@", "example.com/app.git"].join("");
     const refused = ["ssh://example.com/app.git", "file:///tmp/app.git", "ext::made-up-command",
       "-uhttps://example.com/app.git", "--upload-pack=touch /tmp/marker", withUser, withPassword,
       "https://example.com:8443/app.git", "https://127.0.0.1/app.git", "http://example.com/app.git", "git://example.com/app.git",
@@ -142,7 +142,7 @@ describe("git", () => {
       const result = checkGitUrl(address);
       expect(result.ok, address).toBe(false);
       // The reason holds no part of the address.
-      if (!result.ok) for (const part of ["example", "someone", "secret", "8443", "127.0.0.1", "tmp", "app"]) expect(result.reason).not.toContain(part);
+      if (!result.ok) for (const part of ["example", "owner", "secret", "8443", "127.0.0.1", "tmp", "app"]) expect(result.reason).not.toContain(part);
     }
   });
 
@@ -236,7 +236,7 @@ describe("git", () => {
     const started = Date.now();
     try {
       await expect(fetchFromGit(systemGit({ program: standIn, timeoutMs: 5_000, env: cleanEnv(home) }), appUrl, undefined, tempDir))
-        .rejects.toThrow("The repository took too long to clone.");
+        .rejects.toThrow("Fetching took too long. Try again.");
       expect(Date.now() - started).toBeLessThan(30_000);
       const pid = Number(await readFile(join(work, "pid"), "utf8"));
       expect(() => process.kill(pid, 0)).toThrow();
@@ -286,12 +286,12 @@ describe("git", () => {
     const production = systemGit({ program: "git", timeoutMs: 30_000, env: { ...cleanEnv(home), PATH: `${bin}:${process.env.PATH ?? ""}` } });
 
     const fileTarget = join(work, "file");
-    await expect(production.clone(appUrl, fileTarget)).rejects.toThrow("The repository could not be cloned.");
+    await expect(production.clone(appUrl, fileTarget)).rejects.toThrow("Lobby couldn't find this repository. Check the address, and that it's public.");
     const left = await walk(fileTarget).catch(() => []);
     expect(left.filter((e) => ["lobby.json", "page.html", "README.md", ".gitattributes"].some((n) => e.path.endsWith(n)))).toEqual([]);
 
     const sshTarget = join(work, "ssh");
-    await expect(production.clone("ssh://example.invalid/app.git", sshTarget)).rejects.toThrow("The repository could not be cloned.");
+    await expect(production.clone("ssh://example.invalid/app.git", sshTarget)).rejects.toThrow("Lobby couldn't find this repository. Check the address, and that it's public.");
     expect(await exists(join(work, "ssh-ran"))).toBe(false);
     expect((await walk(sshTarget).catch(() => [])).filter((e) => !e.folder)).toEqual([]);
   });
@@ -315,7 +315,7 @@ describe("git", () => {
       GIT_CONFIG_VALUE_0: "/made-up", GIT_SSH_COMMAND: "made-up", GIT_ALLOW_PROTOCOL: "file", GIT_CONFIG_GLOBAL: "/made-up", GIT_ASKPASS: "made-up" };
     // The stand-in prints no commit, so the clone is refused after both runs.
     await expect(systemGit({ program: standIn, timeoutMs: 30_000, env: given, lookup: async () => [PUBLIC_V4] }).clone(address, join(work, "target")))
-      .rejects.toThrow("The cloned commit could not be read.");
+      .rejects.toThrow("Lobby couldn't read this repository.");
 
     const clone = (await runs())[0]!.argv;
     expect(clone.slice(clone.indexOf("clone"))).toEqual(["clone", "--depth", "1", "--no-tags", "--", address, join(work, "target")]);
@@ -327,7 +327,7 @@ describe("git", () => {
     // An argument holding a NUL is refused before git starts, in fixed words that do not hold it.
     const before = (await runs()).length;
     await expect(systemGit({ program: standIn, timeoutMs: 30_000, env: given }).clone(`file://${work}/a\u0000b`, join(work, "nul")))
-      .rejects.toThrow(/^The repository could not be cloned\.$/);
+      .rejects.toThrow(/^Lobby couldn't find this repository\. Check the address, and that it's public\.$/);
     expect((await runs()).length).toBe(before);
   });
 
@@ -337,11 +337,11 @@ describe("git", () => {
     for (const answer of answers) {
       const git = systemGit({ program: standIn, timeoutMs: 30_000, env: cleanEnv(home), lookup: async () => answer });
       await expect(git.clone("https://example.com/someone/app.git", join(work, "target")), answer.join(" "))
-        .rejects.toThrow("A git address must name a public host, not an IP address or a local name.");
+        .rejects.toThrow("Use a public address, not localhost or an IP address.");
     }
     const failing = systemGit({ program: standIn, timeoutMs: 30_000, env: cleanEnv(home), lookup: async () => { throw new Error("made-up failure"); } });
     await expect(failing.clone("https://example.com/someone/app.git", join(work, "target")))
-      .rejects.toThrow("A git address must name a public host, not an IP address or a local name.");
+      .rejects.toThrow("Lobby couldn't reach this address. Check it, and your connection.");
     expect(await runs()).toEqual([]);
   });
 
@@ -350,7 +350,7 @@ describe("git", () => {
     const looked: string[] = [];
     for (const [answer, pin] of [[[PUBLIC_V4, "93.184.215.15"], `example.com:443:${PUBLIC_V4}`], [[PUBLIC_V6], `example.com:443:[${PUBLIC_V6}]`]] as const) {
       const git = systemGit({ program: standIn, timeoutMs: 30_000, env: cleanEnv(home), lookup: async (host) => { looked.push(host); return [...answer]; } });
-      await expect(git.clone("https://example.com/someone/app.git", join(work, "target"))).rejects.toThrow("The cloned commit could not be read.");
+      await expect(git.clone("https://example.com/someone/app.git", join(work, "target"))).rejects.toThrow("Lobby couldn't read this repository.");
       const clone = (await runs()).at(-2)!.argv;
       const settings = clone.slice(0, clone.indexOf("clone"));
       expect(settings).toEqual(expect.arrayContaining(["-c", "http.followRedirects=false"]));
@@ -367,7 +367,7 @@ describe("git", () => {
       ["https://example.com:443/someone/app.git", "https://example.com/someone/app.git"],
       ["https://example.com/someone/../app.git", "https://example.com/app.git"],
       ["https://example.com/some one/app.git", "https://example.com/some%20one/app.git"]] as const) {
-      await expect(git.clone(given, join(work, "target"))).rejects.toThrow("The cloned commit could not be read.");
+      await expect(git.clone(given, join(work, "target"))).rejects.toThrow("Lobby couldn't read this repository.");
       const clone = (await runs()).at(-2)!.argv;
       expect(clone.slice(clone.indexOf("--") + 1), given).toEqual([rebuilt, join(work, "target")]);
       expect(clone).toContain(`http.curloptResolve=example.com:443:${PUBLIC_V4}`);
@@ -388,7 +388,7 @@ describe("git", () => {
       "https://example.com/app.git?x=1", "https://example.com/app.git?", "https://example.com/app.git#top", "https://example.com/app.git#",
       "https://exa mple.com/app.git"];
     for (const shape of shapes) {
-      await expect(git.clone(shape, join(work, "target")), shape).rejects.toThrow("A git address must start with https:// and name a repository.");
+      await expect(git.clone(shape, join(work, "target")), shape).rejects.toThrow("Use a repository's https:// address, like https://github.com/someone/sketch.");
     }
     expect(looked).toEqual([]);
     expect(await runs()).toEqual([]);
@@ -412,7 +412,7 @@ describe("git", () => {
 
       // The test runner, with http added to the transport rule.
       const git = systemGit({ program: await wrapper(["GIT_ALLOW_PROTOCOL=https:file:http"]), timeoutMs: 30_000, env });
-      await expect(git.clone(url, join(work, "runner"))).rejects.toThrow("The repository could not be cloned.");
+      await expect(git.clone(url, join(work, "runner"))).rejects.toThrow("Lobby couldn't find this repository. Check the address, and that it's public.");
       expect(sent.length).toBeGreaterThan(0);
       expect(sent.filter((header) => header !== undefined)).toEqual([]);
 
@@ -439,7 +439,7 @@ describe("git", () => {
     await mkdir(dirname(target));
     const given = { ...cleanEnv(home), SSH_ASKPASS: "/made-up/askpass", SSH_ASKPASS_REQUIRE: "force", NETRC: "/made-up/netrc" };
     await expect(systemGit({ program: standIn, timeoutMs: 30_000, env: given }).clone(appUrl, target))
-      .rejects.toThrow("The cloned commit could not be read.");
+      .rejects.toThrow("Lobby couldn't read this repository.");
 
     const runs = (await readFile(record, "utf8")).trim().split("\n")
       .map((line) => JSON.parse(line) as { env: Record<string, string>; entries: string[]; mode: number });
@@ -463,12 +463,13 @@ describe("git", () => {
     await mkdir(tempDir);
     for (const subfolder of ["..", "microapp/../..", "/microapp", "microapp\\..", "", "microapp/", "./microapp"]) {
       await expect(fetchFromGit(git, appUrl, subfolder, tempDir), subfolder).rejects.toThrow(
-        "A subfolder must be a relative path of plain folder names inside the repository.");
+        "Use folder names inside the repository, like apps/sketch.");
     }
     // The root and vendor/lib hold no lobby.json; not-there and the link's plain file are not folders.
     for (const subfolder of [undefined, "vendor/lib", "not-there", "microapp/escape"]) {
-      await expect(fetchFromGit(git, appUrl, subfolder, tempDir), String(subfolder)).rejects.toThrow(
-        "There is no lobby.json in that folder of the repository.");
+      await expect(fetchFromGit(git, appUrl, subfolder, tempDir), String(subfolder)).rejects.toThrow(subfolder === undefined
+        ? "This repository has no lobby.json at the top. If the app is in a folder, add it as the subfolder."
+        : "There's no lobby.json in that subfolder.");
     }
     expect(await readdir(tempDir)).toEqual([]);
   });

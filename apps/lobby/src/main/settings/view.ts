@@ -26,7 +26,9 @@ import { registerSessionChannels, type SessionChannelDeps } from "./sessions";
 
 // `prepare` makes the view ahead of a likely open (the pointer or the keyboard on the gear), hidden; `open` then shows
 // it at once. Prepared and never opened, it goes again soon after the gear is left.
-export interface SettingsView { open(section?: "microapps"): void; prepare(on: boolean): void; close(): void; isOpen(): boolean }
+// Where settings opens: Microapps, or Microapps with "Add from a folder" or "Add from git" open (from Home's add menu).
+export type SettingsSection = "microapps" | "add-folder" | "add-git";
+export interface SettingsView { open(section?: SettingsSection): void; prepare(on: boolean): void; close(): void; isOpen(): boolean }
 export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean }
 
 const SETTINGS_URL = "lobby-app://settings/";
@@ -60,7 +62,7 @@ export function createSettingsView(deps: {
   // The view while it exists (prepared or open), and the token of its first settings document once that has committed.
   // `wanted` once the person has opened it; `ready` once its page has laid itself out; `shown` once on screen.
   interface State {
-    view: WebContentsView; token: string | undefined; stop(): void; section: "microapps" | undefined;
+    view: WebContentsView; token: string | undefined; stop(): void; section: SettingsSection | undefined;
     wanted: boolean; ready: boolean; failed: boolean; shown: boolean;
     reveal?: ReturnType<typeof setTimeout>; discard?: ReturnType<typeof setTimeout>;
   }
@@ -102,7 +104,7 @@ export function createSettingsView(deps: {
 
   // Opens on its first section, or on Microapps when asked (from Home's add menu); the page reads which from its address.
   // A view prepared for the same section is shown at once; one for another section is replaced.
-  function show(section?: "microapps"): void {
+  function show(section?: SettingsSection): void {
     if (window.isDestroyed()) return;
     if (open !== undefined && open.wanted) return;
     if (open !== undefined && open.section !== section) close();
@@ -129,7 +131,7 @@ export function createSettingsView(deps: {
     }, 1500);
   }
 
-  function make(section: "microapps" | undefined): State {
+  function make(section: SettingsSection | undefined): State {
     const view = new WebContentsView({
       webPreferences: {
         preload: join(__dirname, "../preload/settings.js"),
@@ -224,7 +226,7 @@ export function createSettingsView(deps: {
     keepBoardFocus();
     contents.once("did-finish-load", keepBoardFocus);
     fit();
-    void contents.loadURL(section === "microapps" ? `${SETTINGS_URL}#microapps` : SETTINGS_URL).catch(() => undefined);
+    void contents.loadURL(section === undefined ? SETTINGS_URL : `${SETTINGS_URL}#${section}`).catch(() => undefined);
     return state;
   }
 

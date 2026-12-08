@@ -1,6 +1,6 @@
 # 0026. How a shared session is carried
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by 0035 (where the shared-session warning shows, and the permission's words)
 - **Date:** 2026-12-02
 - **Decided by:** the product owner, 2026-12-02, at the review of the stage 4 plan. Each line below says whether they accepted the planner's suggestion or decided against it
 - **Amends:** 0005 (how a session is sealed, joined and hosted) and 0006 (direct connections are built before experiment 5)

@@ -37,11 +37,11 @@ const LIMITS = { maxFiles: 2000, maxBytes: 50 * 1024 * 1024 };
 const PAGE = "<!doctype html><title>Fixture</title>";
 
 const SHIPPED = "This microapp comes with Lobby. You can take its widget off the board and switch off what it may use.";
-const ALREADY = "A microapp with this id is already installed";
-const LOBBYS_OWN = "This folder is Lobby's own folder, is inside it or holds it, so it cannot be added.";
-const NAME_CONTROL = "A microapp's name cannot hold a control character or a line break.";
-const NAME_LONG = "A microapp's name can be at most 60 characters.";
-const NAME_LOBBY = "A microapp's name cannot be Lobby or start with Lobby.";
+const ALREADY = "This app is already added.";
+const LOBBYS_OWN = "This is one of Lobby's own folders.";
+const NAME_CONTROL = "The name in lobby.json has a hidden character.";
+const NAME_LONG = "The name in lobby.json is over 60 characters.";
+const NAME_LOBBY = "The name in lobby.json can't start with Lobby.";
 const NO_REVIEW = "There is no open review with that token.";
 const NOT_ASKED = "One of those permissions is not one this microapp asks for.";
 const NOT_FORGOTTEN = "The microapp is removed, but Lobby could not forget everything it kept for it.";
@@ -235,10 +235,10 @@ describe("importer", () => {
     const w = await world();
     const from = await app(join(sources, "local"), { id: "local", name: "Local Tool", service: "service/" });
     const staged = await w.importer.stageFolder(from);
-    expect(staged.refusal).toBe("Local Tool has a local program, which Lobby cannot run yet.");
+    expect(staged.refusal).toBe("This app needs a local program, which Lobby can't run yet.");
     expect(staged.asks).toEqual([]);
     expect(await entries(stagingDir)).toEqual([]);
-    expect(await w.importer.approve(staged.token, [])).toEqual({ ok: false, reason: "Local Tool has a local program, which Lobby cannot run yet." });
+    expect(await w.importer.approve(staged.token, [])).toEqual({ ok: false, reason: "This app needs a local program, which Lobby can't run yet." });
     expect(w.installed.sourceOf("local")).toBeUndefined();
   });
 
@@ -298,7 +298,7 @@ describe("importer", () => {
     expect(on(w, "mine")).toEqual(["agent-read"]);
 
     const another = await app(join(stagingDir, "session-another"), { id: "another" });
-    expect((await w.importer.stageFolder(another, session, { updates: "mine" })).refusal).toBe("The folder now holds a microapp with another id.");
+    expect((await w.importer.stageFolder(another, session, { updates: "mine" })).refusal).toBe("This folder now holds a different app.");
     // Without updates, an id already installed is refused as before.
     expect((await w.importer.stageFolder(newer, session)).refusal).toBe(ALREADY);
   });
@@ -653,20 +653,20 @@ describe("importer", () => {
     const from = await app(join(sources, "many"), { id: "many" });
     for (const n of [1, 2, 3]) await writeFile(join(from, `extra-${n}.txt`), "made-up");
     const staged = await w.importer.stageFolder(from);
-    expect(staged.refusal).toBe("The folder holds more files than the limit allows.");
+    expect(staged.refusal).toBe("This folder has more than 3 files.");
     expect(await entries(stagingDir)).toEqual([]);
     expect(checked.dirs).toEqual([]);
 
     const bytes = await world({ importLimits: { maxFiles: 100, maxBytes: 1000 } });
     const big = await app(join(sources, "big"), { id: "big" });
     await writeFile(join(big, "large.txt"), "x".repeat(2000));
-    expect((await bytes.importer.stageFolder(big)).refusal).toBe("The folder holds more bytes than the limit allows.");
+    expect((await bytes.importer.stageFolder(big)).refusal).toBe("This folder is over 1000 bytes.");
     expect(await entries(stagingDir)).toEqual([]);
 
     const folders = await world({ importLimits: { maxFiles: 3, maxBytes: 1024 * 1024 } });
     const deep = await app(join(sources, "deep"), { id: "deep" });
     await mkdir(join(deep, "a", "b", "c", "d"), { recursive: true });
-    expect((await folders.importer.stageFolder(deep)).refusal).toBe("The folder holds more files than the limit allows.");
+    expect((await folders.importer.stageFolder(deep)).refusal).toBe("This folder has more than 3 files.");
     expect(await entries(stagingDir)).toEqual([]);
   });
 
@@ -781,7 +781,7 @@ describe("importer", () => {
 
     // A fetchGit that throws is refused with fixed words.
     const failing = await world({ fetchGit: async () => { throw new Error(`made-up failure in ${tmp}`); } });
-    expect((await failing.importer.stageGit("https://example.com/made-up.git")).refusal).toBe("The microapp could not be fetched from that git address.");
+    expect((await failing.importer.stageGit("https://example.com/made-up.git")).refusal).toBe("Lobby couldn't fetch that address.");
   });
 
   it("stageGit refuses a subfolder with a .. segment before starting git", async () => {
@@ -789,7 +789,7 @@ describe("importer", () => {
     const w = await world({ fetchGit });
     for (const subfolder of ["..", "app/../..", "/app", "app\\..", "", "./app"]) {
       const staged = await w.importer.stageGit("https://example.com/made-up.git", subfolder);
-      expect(staged.refusal, subfolder).toBe("A subfolder must be a relative path of plain folder names inside the repository.");
+      expect(staged.refusal, subfolder).toBe("Use folder names inside the repository, like apps/sketch.");
       expect(staged.source).toEqual({ kind: "git", url: "", commit: "" });
     }
     expect(fetchGit).not.toHaveBeenCalled();
@@ -798,7 +798,7 @@ describe("importer", () => {
   it("stageGit without fetchGit is refused", async () => {
     const w = await world();
     const staged = await w.importer.stageGit("https://example.com/made-up.git");
-    expect(staged.refusal).toBe("This version of Lobby cannot fetch a microapp from a git address.");
+    expect(staged.refusal).toBe("This version of Lobby can't fetch an app from git.");
     expect(staged.source).toEqual({ kind: "git", url: "", commit: "" });
   });
 
@@ -827,7 +827,7 @@ describe("importer", () => {
     const from = await app(join(sources, "renamed"), { id: "renamed" });
     await imported(w, from);
     await app(from, { id: "now-another" });
-    expect((await w.importer.stageUpdate("renamed")).refusal).toBe("The folder now holds a microapp with another id.");
+    expect((await w.importer.stageUpdate("renamed")).refusal).toBe("This folder now holds a different app.");
     expect(await entries(stagingDir)).toEqual([]);
   });
 
@@ -887,7 +887,7 @@ describe("importer", () => {
     const w = await world();
     vi.spyOn(w.grants, "approve").mockRejectedValueOnce(new Error("made-up failure"));
     const staged = await w.importer.stageFolder(await app(join(sources, "unsaved"), { id: "unsaved", permissions: ["agent-read"] }));
-    expect(await w.importer.approve(staged.token, ["agent-read"])).toEqual({ ok: false, reason: "The microapp could not be added." });
+    expect(await w.importer.approve(staged.token, ["agent-read"])).toEqual({ ok: false, reason: "Lobby couldn't add this app." });
     expect(w.installed.sourceOf("unsaved")).toBeUndefined();
     expect(await entries(importedDir)).toEqual([]);
     expect(Object.keys(await grantsFile())).not.toContain("unsaved");

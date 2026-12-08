@@ -95,6 +95,7 @@
   --lobby-color-scrim: rgba(18,18,18,0.8);
   --lobby-color-border: rgba(255,255,255,0.08);
   --lobby-color-border-strong: rgba(255,255,255,0.12);
+  --lobby-color-switch-off: rgba(255,255,255,0.28);
   --lobby-color-border-hover: rgba(255,255,255,0.20);
   --lobby-color-text: #ececec;
   --lobby-color-text-muted: #a3a3a8;
@@ -112,6 +113,7 @@
   --lobby-color-success: #34d399;
   --lobby-color-warning: #facc14;
   --lobby-color-danger: #f87171;
+  --lobby-color-on-danger: #ffffff;
   --lobby-color-tab: rgba(255,255,255,0.08);
   --lobby-color-bubble: rgba(255,255,255,0.08);
   --lobby-color-field: rgba(255,255,255,0.10);
@@ -133,6 +135,7 @@
   --lobby-color-scrim: rgba(18,18,18,0.5);
   --lobby-color-border: rgba(0,0,0,0.08);
   --lobby-color-border-strong: rgba(0,0,0,0.15);
+  --lobby-color-switch-off: rgba(0,0,0,0.24);
   --lobby-color-border-hover: rgba(0,0,0,0.25);
   --lobby-color-text: #0c0c0c;
   --lobby-color-text-muted: #5f5f63;
@@ -150,6 +153,7 @@
   --lobby-color-success: #059669;
   --lobby-color-warning: #ca8a03;
   --lobby-color-danger: #ef4444;
+  --lobby-color-on-danger: #ffffff;
   --lobby-color-tab: #ffffff;
   --lobby-color-bubble: rgba(0,0,0,0.05);
   --lobby-color-field: #ffffff;
@@ -172,6 +176,7 @@
     --lobby-color-scrim: rgba(18,18,18,0.5);
     --lobby-color-border: rgba(0,0,0,0.08);
     --lobby-color-border-strong: rgba(0,0,0,0.15);
+    --lobby-color-switch-off: rgba(0,0,0,0.24);
     --lobby-color-border-hover: rgba(0,0,0,0.25);
     --lobby-color-text: #0c0c0c;
     --lobby-color-text-muted: #5f5f63;
@@ -189,6 +194,7 @@
     --lobby-color-success: #059669;
     --lobby-color-warning: #ca8a03;
     --lobby-color-danger: #ef4444;
+    --lobby-color-on-danger: #ffffff;
     --lobby-color-tab: #ffffff;
     --lobby-color-bubble: rgba(0,0,0,0.05);
     --lobby-color-field: #ffffff;
@@ -205,9 +211,9 @@
   --lobby-button-gap: var(--lobby-space-8);
   --lobby-button-radius: var(--lobby-radius-8);
   --lobby-button-border-width: var(--lobby-border-1);
-  --lobby-button-font-size: var(--lobby-text-13);
-  --lobby-button-font-size-leading: var(--lobby-leading-13);
-  --lobby-button-font-size-tracking: var(--lobby-tracking-13);
+  --lobby-button-font-size: var(--lobby-text-14);
+  --lobby-button-font-size-leading: var(--lobby-leading-14);
+  --lobby-button-font-size-tracking: var(--lobby-tracking-14);
   --lobby-button-font-weight: var(--lobby-weight-475);
   --lobby-button-bg: var(--lobby-color-input);
   --lobby-button-primary-bg: var(--lobby-color-primary);
@@ -230,7 +236,7 @@
   --lobby-switch-height: var(--lobby-size-16);
   --lobby-switch-radius: var(--lobby-radius-full);
   --lobby-switch-on-color: var(--lobby-color-primary);
-  --lobby-switch-off-color: var(--lobby-color-border-strong);
+  --lobby-switch-off-color: var(--lobby-color-switch-off);
   --lobby-checkbox-size: var(--lobby-size-16);
   --lobby-checkbox-radius: var(--lobby-radius-4);
   --lobby-checkbox-on-color: var(--lobby-color-primary);
@@ -324,6 +330,7 @@
   --lobby-menu-item-height: var(--lobby-size-32);
   --lobby-menu-item-padding-x: var(--lobby-space-8);
   --lobby-menu-item-radius: var(--lobby-radius-6);
+  --lobby-menu-item-gap: var(--lobby-space-2);
   --lobby-menu-font-size: var(--lobby-text-13);
   --lobby-menu-font-size-leading: var(--lobby-leading-13);
   --lobby-menu-font-size-tracking: var(--lobby-tracking-13);

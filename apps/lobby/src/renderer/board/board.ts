@@ -19,7 +19,7 @@ interface BoardApi {
   run(name: string, input?: unknown): Promise<Result<unknown>>;
   onBoard(cb: (layout: BoardLayout) => void): () => void;
   microapps(): Promise<MicroappEntry[]>;
-  openSettings(section?: "microapps"): void;
+  openSettings(section?: "microapps" | "add-folder" | "add-git"): void;
   openTasks(): void;
   prepareSettings(on: boolean): void;
   homeMenu(): void;
@@ -1000,15 +1000,15 @@ function collapsedBefore(): boolean {
 }
 
 // Add: the ways a microapp comes to this Mac (the product owner, 2026-12-04). Adding one is the settings view's to do
-// (the board can install nothing), so the first two open Settings on Microapps. Community apps has no design yet: it
+// (the board can install nothing), so the first two open Settings on Microapps with that way's dialog open. Community apps has no design yet: it
 // shows, says so, and does nothing. No icons; a line keeps Community apps apart from the two that add your own.
 function addMenu(): HTMLElement {
   const menu = el("div", "c-menu x-addmenu");
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", "Add apps");
-  const toSettings = () => {
+  const toSettings = (section: "add-folder" | "add-git") => () => {
     cancelEdit();
-    api.openSettings("microapps");
+    api.openSettings(section);
   };
   const item = (label: string, onChoose: () => void) => {
     const node = el("div", "mi");
@@ -1020,7 +1020,7 @@ function addMenu(): HTMLElement {
   soon.setAttribute("aria-disabled", "true");
   soon.tabIndex = 0;
   soon.append("Community apps", el("span", "k", "Coming soon"));
-  menu.append(item("From a folder…", toSettings), item("From a Git URL…", toSettings), el("hr"), soon);
+  menu.append(item("From a folder…", toSettings("add-folder")), item("From a Git URL…", toSettings("add-git")), el("hr"), soon);
   return menu;
 }
 

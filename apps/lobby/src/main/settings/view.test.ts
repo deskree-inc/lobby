@@ -116,7 +116,7 @@ function standIns() {
   const general = { get: vi.fn(() => settings), set: vi.fn(() => ({ ok: true as const, settings })) };
   // The Privacy page's calls (Task 113), every one a spy.
   const privacy = {
-    clearSessions: vi.fn(async () => {}), clearOpens: vi.fn(async () => {}), backups: vi.fn(() => ["/made-up/settings.json.lobby-backup"]),
+    clearSessions: vi.fn(async () => {}), clearOpens: vi.fn(async () => {}), backups: vi.fn(() => [{ path: "/made-up/settings.json.lobby-backup", savedAt: 0 }]),
     showBackups: vi.fn(), showFolder: vi.fn(),
   };
   return { sessions, microapps, unsubscribeMicroapps, drafts, launcher, chooseFolder, shared, general, privacy };
@@ -215,7 +215,7 @@ describe("settings view", () => {
     const main = views[0]!.webContents.mainFrame;
     await call("settings:privacy-clear-sessions", main, "/made-up/elsewhere");
     await call("settings:privacy-clear-opens", main, "/made-up/elsewhere");
-    await expect(call("settings:privacy-backups", main, "/made-up/elsewhere")).resolves.toEqual(["/made-up/settings.json.lobby-backup"]);
+    await expect(call("settings:privacy-backups", main, "/made-up/elsewhere")).resolves.toEqual([{ path: "/made-up/settings.json.lobby-backup", savedAt: 0 }]);
     await call("settings:privacy-show-backups", main, "/made-up/elsewhere");
     await call("settings:privacy-show-folder", main, "/made-up/elsewhere");
     for (const fn of Object.values(privacy)) expect(fn).toHaveBeenCalledExactlyOnceWith();
