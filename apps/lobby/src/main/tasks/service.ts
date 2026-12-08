@@ -70,7 +70,9 @@ export function createTaskService(deps: { connectors: HarnessConnector[]; broker
     const old = s.key;
     s.key = key;
     apply(s, old, { kind: "ended" });
-    apply(s, key, { kind: "ended" }); // drops a hook row that got there first
+    // A protocol agent picks its own session id, and may give one another open session already holds: that row stays.
+    const held = [...sessions.values()].some((o) => o !== s && !o.ended && o.harness === s.harness && o.key === key);
+    if (!held) apply(s, key, { kind: "ended" }); // drops a hook row that got there first
     apply(s, key, { kind: "started" });
     if (s.task) apply(s, key, { kind: "prompted" });
     const open = broker.pending().filter((a) => s.asks.has(a.id)).at(-1);

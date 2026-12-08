@@ -59,6 +59,8 @@ body {
 .is-ready .x-bar-end > * { transition: opacity 200ms ease 80ms, transform var(--swap) 80ms, filter var(--swap) 80ms, visibility 0s; }
 .is-ready:not(.is-editing) .x-bar-end > .edit, .is-ready.is-editing .x-bar-end > .settings { transition: opacity 160ms ease, transform var(--swap), filter var(--swap), visibility 0s 320ms; }
 @media (prefers-reduced-motion: reduce) { .is-ready .x-bar-end, .is-ready .x-bar-end > * { transition: none !important; } }
+/* Run a task (Task 13), before the bar's end, is gone while the layout is edited. */
+.is-editing .x-bar > .tasks { display: none; }
 /* Full screen: the lights are gone, so the content eases to 12 px from the edge, as in the IDE. */
 .is-full-screen .x-bar { padding-left: var(--lobby-space-12); }
 @media (prefers-reduced-motion: reduce) { .is-ready .x-bar { transition: none; } }
@@ -157,10 +159,11 @@ body {
 /* Home's four icons, the Home tab, Settings, Add and Hide, look alike (the product owner, 2026-12-04): 16 px at a 1.5
    stroke, white at 50 % resting, full white on a 6 % fill when pointed at, and full white on the 10 % fill of a tab in
    front while active (Home showing, or Add's menu open). The 50 % is on the whole icon, so strokes that cross don't add
-   up to brighter spots. Settings' page has the same rules for its Home tab and its pressed gear. */
-.x-apps-tools > .c-ibtn, .x-bar-end > .settings, .x-bar .c-tab.home { color: var(--lobby-color-text); }
-.x-apps-tools > .c-ibtn > .ic, .x-bar-end > .settings > .ic, .x-bar .c-tab.home > .ic { opacity: .5; transition: opacity .2s; }
-.x-apps-tools > .c-ibtn:hover > .ic, .x-bar-end > .settings:hover > .ic, .x-bar .c-tab.home:hover > .ic, .x-bar .c-tab.home.on > .ic,
+   up to brighter spots. Settings' page has the same rules for its Home tab and its pressed gear. Run a task (Task 13)
+   takes the same rules as the gear beside it. */
+.x-apps-tools > .c-ibtn, .x-bar-end > .settings, .x-bar > .tasks, .x-bar .c-tab.home { color: var(--lobby-color-text); }
+.x-apps-tools > .c-ibtn > .ic, .x-bar-end > .settings > .ic, .x-bar > .tasks > .ic, .x-bar .c-tab.home > .ic { opacity: .5; transition: opacity .2s; }
+.x-apps-tools > .c-ibtn:hover > .ic, .x-bar-end > .settings:hover > .ic, .x-bar > .tasks:hover > .ic, .x-bar .c-tab.home:hover > .ic, .x-bar .c-tab.home.on > .ic,
 .x-apps-tools:has(> .c-menu) > .x-add > .ic { opacity: 1; }
 .x-bar .c-tab.home:hover:not(.on) { background: var(--lobby-icon-button-hover-bg); }
 .x-apps-tools:has(> .c-menu) > .x-add { background: var(--lobby-tabs-on-bg); }

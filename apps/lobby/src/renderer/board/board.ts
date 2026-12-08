@@ -20,6 +20,7 @@ interface BoardApi {
   onBoard(cb: (layout: BoardLayout) => void): () => void;
   microapps(): Promise<MicroappEntry[]>;
   openSettings(section?: "microapps"): void;
+  openTasks(): void;
   prepareSettings(on: boolean): void;
   homeMenu(): void;
   onEditLayout(cb: () => void): () => void;
@@ -1048,6 +1049,7 @@ async function start(): Promise<void> {
   gear.addEventListener("pointerleave", () => api.prepareSettings(false));
   gear.addEventListener("blur", () => api.prepareSettings(false));
   editButton.addEventListener("click", () => setEditing(false));
+  document.querySelector<HTMLButtonElement>(".x-bar > .tasks")!.addEventListener("click", () => api.openTasks());
   api.onEditLayout(() => { if (!editing) setEditing(true); });
   // A right-click on Home asks Lobby for Home's menu; one inside a widget reaches Lobby without the board.
   home.addEventListener("contextmenu", (event) => {
