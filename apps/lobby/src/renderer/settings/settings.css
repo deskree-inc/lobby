@@ -96,6 +96,7 @@ button { font: inherit; letter-spacing: inherit; }
 .s-mono { font-family: var(--lobby-font-mono); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); }
 .s-empty { color: var(--lobby-color-text-muted); }
 .s-error { color: var(--lobby-color-danger); }
+.x-set .d.s-error[data-refusal] { color: var(--lobby-color-danger); } /* why a session setting was refused, over the row's muted colour */
 /* The lobby command's note when its folder is not on the PATH, with the profile line in a block of its own. */
 .s-note { margin-top: var(--lobby-space-8); }
 .s-note .c-code { margin-top: var(--lobby-space-6); font-size: var(--lobby-text-11); }
@@ -145,13 +146,9 @@ button.c-switch { padding: 0; border: 0; }
 .s-logo { display: grid; place-items: center; width: var(--lobby-size-28); height: var(--lobby-size-28); flex: none; border-radius: 7px; background: var(--lobby-color-hover); font-size: var(--lobby-text-11); line-height: 1; font-weight: var(--lobby-weight-550); color: var(--lobby-color-text-muted); }
 .s-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 var(--lobby-space-6); border-radius: 4px; font-size: var(--lobby-text-11); line-height: 1; color: var(--lobby-color-text-muted); background: var(--lobby-color-hover); }
 
-/* A choice of two, as radios, with what the chosen one needs beneath it. */
+/* The relay's own lines, each after its label: its address and its access key. */
 .x-set.top { align-items: flex-start; }
-.s-choices { padding: var(--lobby-space-4) 0; }
-.choice { align-items: flex-start; }
-.choice .c-radio { margin-top: var(--lobby-space-2); }
-.choice .d { margin-top: var(--lobby-space-2); color: var(--lobby-color-text-muted); }
-.s-sub { display: flex; flex-direction: column; gap: var(--lobby-space-8); margin-top: var(--lobby-space-10); padding-left: var(--lobby-space-24); }
+.s-sub { display: flex; flex-direction: column; gap: var(--lobby-space-8); padding: var(--lobby-space-4) 0; }
 .s-sub .line { display: flex; align-items: center; gap: var(--lobby-space-8); }
 .s-sub .s-sub-label { width: 88px; color: var(--lobby-color-text-muted); }
 
