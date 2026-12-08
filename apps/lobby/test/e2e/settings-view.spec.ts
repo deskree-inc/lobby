@@ -902,3 +902,11 @@ test("someone else's lobby file is left as it is and the row says so", async () 
   expect(await commandRow(id)).toMatchObject({ button: "Install", status: false, error: FOREIGN });
   expect(await pageHtml(id)).not.toContain(home);
 });
+
+test("a launch with no HOME of its own reads the lobby command from a temp home, not the real one", async () => {
+  const id = await openFromBoard(await launch());
+  const { path: file } = await value<{ path: string }>(id, "launcherStatus()");
+  expect(file.endsWith(path.join(".local", "bin", "lobby"))).toBe(true);
+  expect(file.startsWith(os.homedir() + path.sep)).toBe(false);
+  expect(path.basename(path.dirname(path.dirname(path.dirname(file)))).startsWith("lobby-e2e-home-")).toBe(true);
+});
