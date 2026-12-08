@@ -5,6 +5,7 @@
 import type { RelayCheck } from "../../main/sessions/relay-check";
 import type { HarnessStatus, SharedSessionEntry } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
+import { createAddMicroapp, ONE_LINE, permissionName, type ImportApi } from "./add-microapp";
 import { SAMPLES, type SampleHarness, type StartAs } from "./samples";
 
 type Weight = "normal" | "strong" | "strongest";
@@ -18,7 +19,7 @@ interface Microapp {
 }
 type Theme = "system" | "light" | "dark";
 interface General { openAtLogin: boolean; menuBar: boolean; sound: boolean; dockBadge: boolean; theme: Theme }
-interface SettingsApi {
+interface SettingsApi extends ImportApi {
   harnessStatus(): Promise<HarnessStatus[]>;
   onHarnessStatus(cb: (all: HarnessStatus[]) => void): () => void;
   harnessPlan(id: string): Promise<string>;
@@ -74,8 +75,6 @@ type ThemeName = keyof typeof THEMES;
 // Claude Code's models as the menu names them, and the id each is saved as.
 const CLAUDE_MODELS: Record<string, string> = { Sonnet: "sonnet", Opus: "opus", Haiku: "haiku" };
 const TASK_HARNESS = "Claude Code"; // the one agent tasks really run on; the others in the menu are samples
-// Permissions whose words are short enough to be the row's only line.
-const ONE_LINE = (key: string) => key === "camera" || key === "microphone" || key.startsWith("domain:") || key.startsWith("uses:");
 // A confirm button ignores a click this soon after it appears: a click meant for something else lands on nothing.
 const SETTLE_MS = 400;
 // How often the sessions open now are read again, only while Shared sessions is on screen. list() reads Lobby's own
@@ -83,10 +82,11 @@ const SETTLE_MS = 400;
 const LIST_MS = 1_000;
 
 type Page = "general" | "agents" | "microapps" | "shared" | "privacy" | "updates";
-type Section = { kind: Page } | { kind: "microapp"; id: string };
-// Settings opens on General, or on Microapps when Home's add menu asked for it (lobby-app://settings/#microapps). It opens
-// on Shared sessions at #shared, which nothing in Lobby sets while that section is out of the sidebar.
-let section: Section = { kind: location.hash === "#microapps" ? "microapps" : location.hash === "#shared" ? "shared" : "general" };
+// Add a microapp and its review are pages of Microapps (add-microapp.ts).
+type Section = { kind: Page } | { kind: "microapp"; id: string } | { kind: "add" } | { kind: "review" };
+// Settings opens on General, or on Add a microapp when Home's add menu asked for it (lobby-app://settings/#microapps). It
+// opens on Shared sessions at #shared, which nothing in Lobby sets while that section is out of the sidebar.
+let section: Section = location.hash === "#microapps" ? { kind: "add" } : { kind: location.hash === "#shared" ? "shared" : "general" };
 let harnesses: HarnessStatus[] = [];
 let model = "";
 let microapps: Microapp[] = [];
@@ -312,7 +312,7 @@ const PAGES: { kind: Page; name: string; icon: IconName }[] = [
 ];
 
 function renderSide(): void {
-  const here: Page = section.kind === "microapp" ? "microapps" : section.kind;
+  const here: Page = section.kind === "microapp" || section.kind === "add" || section.kind === "review" ? "microapps" : section.kind;
   side.replaceChildren(...PAGES.map((p) => {
     const current = p.kind === here;
     const b = el("button", `c-row${current ? " on" : ""}`);
@@ -573,14 +573,7 @@ function permissionLabel(key: string, m: Microapp): string {
     const folder = m.folders.find((f) => `folder:${f.index}` === key);
     return folder ? `Folder: ${folder.purpose}` : "A folder";
   }
-  const named: Record<string, string> = {
-    sessions: "Your agent sessions",
-    "agent-read": "Agent tasks that read",
-    "agent-act": "Agent tasks that change files",
-    commands: "Run programs",
-    "outside-tools": "Tools for outside sessions",
-  };
-  return named[key] ?? key;
+  return permissionName(key);
 }
 
 function summary(m: Microapp): string {
@@ -602,7 +595,8 @@ function initials(name: string): string {
 }
 
 function renderMicroapps(): Node[] {
-  // Only the microapps installed (the product owner, 2026-12-04): adding one starts from Home's + menu.
+  // Only the microapps installed (the product owner, 2026-12-04): adding one starts from Home's + menu, which opens
+  // the Add a microapp page.
   const out: Node[] = [...heading("Microapps")];
   if (microapps.length === 0) return [...out, el("p", "s-empty", "No microapps are installed.")];
   const rows = microapps.map((m) => {
@@ -722,6 +716,15 @@ function renderMicroapp(m: Microapp): Node[] {
   }
   return out;
 }
+
+// Adding one: the Add a microapp page and its review, drawn with this page's building blocks.
+const addMicroapp = createAddMicroapp({
+  api, el, icon, button, toggle, row, group, heading, problemFor, attempt, render, show,
+  added: async (id) => {
+    await loadMicroapps();
+    show({ kind: "microapp", id });
+  },
+});
 
 // ---- Shared sessions ----
 
@@ -988,11 +991,14 @@ function render(): void {
     if (m === undefined) section = { kind: "microapps" };
     else content.replaceChildren(...renderMicroapp(m));
   }
+  if (section.kind === "review" && !addMicroapp.reviewing()) section = { kind: "add" };
   if (section.kind !== "agents") picking = false;
   const pages: Record<Page, () => Node[]> = {
     general: renderGeneral, agents: renderAgents, microapps: renderMicroapps, shared: renderShared, privacy: renderPrivacy, updates: renderUpdates,
   };
-  if (section.kind !== "microapp") content.replaceChildren(...pages[section.kind]());
+  if (section.kind === "add") content.replaceChildren(...addMicroapp.renderAdd());
+  else if (section.kind === "review") content.replaceChildren(...addMicroapp.renderReview());
+  else if (section.kind !== "microapp") content.replaceChildren(...pages[section.kind]());
   if (focused !== undefined) {
     const again = document.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`);
     again?.focus();
@@ -1120,6 +1126,16 @@ document.addEventListener("keydown", (event) => {
   close();
 });
 document.addEventListener("visibilitychange", followSessions);
+// A file dropped anywhere in settings never opens in the view. Only the Add a microapp page takes a dropped folder.
+document.addEventListener("dragover", (event) => {
+  event.preventDefault();
+  if (section.kind === "add") addMicroapp.dragOver(event);
+});
+document.addEventListener("dragleave", (event) => addMicroapp.dragLeave(event));
+document.addEventListener("drop", (event) => {
+  event.preventDefault();
+  if (section.kind === "add") addMicroapp.drop(event);
+});
 // A hash change keeps the document, and its frame: #shared shows Shared sessions.
 window.addEventListener("hashchange", () => {
   if (location.hash === "#shared") show({ kind: "shared" });

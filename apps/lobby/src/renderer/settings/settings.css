@@ -92,11 +92,12 @@ button { font: inherit; letter-spacing: inherit; }
 .x-set .chev { width: var(--lobby-size-14); height: var(--lobby-size-14); color: var(--lobby-color-text-faint); flex: none; }
 .s-mono { font-family: var(--lobby-font-mono); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); }
 .s-empty { color: var(--lobby-color-text-muted); }
-.s-error { color: var(--lobby-color-danger); }
+.s-error, .x-set .d.s-error, .s-foot .d.s-error { color: var(--lobby-color-danger); }
 
 /* A switch is a button, so it is reached and toggled from the keyboard. */
 button.c-switch { padding: 0; border: 0; }
-.c-switch:focus-visible, .c-btn:focus-visible, .c-ibtn:focus-visible, .c-row:focus-visible, .c-tab:focus-visible, .x-set.is-link:focus-visible {
+.c-switch:focus-visible, .c-btn:focus-visible, .c-ibtn:focus-visible, .c-row:focus-visible, .c-tab:focus-visible, .x-set.is-link:focus-visible,
+.c-crumbs button:focus-visible {
   outline: 2px solid var(--lobby-input-focus-color); outline-offset: 2px;
 }
 .c-switch:disabled { opacity: .5; cursor: default; }
@@ -155,6 +156,29 @@ button.c-switch { padding: 0; border: 0; }
   outline: 2px solid var(--lobby-input-focus-color); outline-offset: 2px;
 }
 .choice:focus-visible { border-radius: var(--lobby-radius-6); }
+
+/* Adding a microapp: the three ways (docs/mockups/stage-3.html). */
+.s-fields { display: flex; align-items: center; gap: var(--lobby-space-8); margin-top: var(--lobby-space-10); }
+.s-fields .c-input.is-url { flex: 1; }
+.s-fields .c-input.is-sub { width: 190px; }
+.s-drop { display: flex; align-items: center; justify-content: center; gap: var(--lobby-space-8); height: 72px; margin: 0 var(--lobby-space-12) var(--lobby-space-12);
+  border: var(--lobby-border-1) dashed var(--lobby-color-border-strong); border-radius: var(--lobby-radius-6); color: var(--lobby-color-text-muted); }
+.s-drop .ic { width: var(--lobby-size-16); height: var(--lobby-size-16); color: var(--lobby-color-text-faint); }
+.s-drop.is-over { border-style: solid; border-color: var(--lobby-input-focus-color); color: var(--lobby-color-text);
+  background: color-mix(in srgb, var(--lobby-input-focus-color) 8%, transparent); }
+.s-drop.is-over .ic { color: var(--lobby-input-focus-color); }
+.c-btn > .c-spin { color: currentColor; }
+
+/* The review: the sentence above the asks, each ask's weight, and Add kept in reach at the foot. */
+.s-asks-head { margin: var(--lobby-space-24) 0 var(--lobby-space-8); }
+.c-tag.is-strong { color: var(--lobby-color-warning); border-color: color-mix(in srgb, var(--lobby-color-warning) 45%, transparent); }
+.c-tag.is-strongest { color: var(--lobby-color-danger); border-color: color-mix(in srgb, var(--lobby-color-danger) 45%, transparent); }
+.s-callouts { display: flex; flex-direction: column; gap: var(--lobby-space-8); margin-top: var(--lobby-space-24); }
+.s-callouts > .c-sh { padding: 0; color: var(--lobby-color-text-faint); }
+.s-foot { position: sticky; bottom: calc(-1 * var(--lobby-space-48)); display: flex; align-items: center; gap: var(--lobby-space-12);
+  margin-top: var(--lobby-space-24); padding: var(--lobby-space-12) 0 var(--lobby-space-48); background: var(--lobby-color-bg);
+  border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
+.s-foot .d { flex: 1; color: var(--lobby-color-text-muted); }
 
 /* A row that lights up on hover keeps the list's rounded corners at the top and bottom. */
 .x-setlist > .x-set:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
