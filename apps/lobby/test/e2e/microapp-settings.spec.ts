@@ -177,7 +177,7 @@ const attr = (id: number, selector: string, name: string) =>
 const rowOf = (id: number, selector: string) =>
   inView<string>(id, `document.querySelector(${JSON.stringify(selector)})?.closest(".x-set")?.innerText ?? ""`);
 
-type Entry = { id: string; version: string; permissions: { key: string; on: boolean }[]; cap: number | null; alwaysRun: unknown[] };
+type Entry = { id: string; version: string; permissions: { key: string; text: string; on: boolean }[]; cap: number | null; alwaysRun: unknown[] };
 const entryOf = (id: number, microapp: string) =>
   inView<Entry[]>(id, "window.lobbySettings.microapps()").then((all) => all.find((m) => m.id === microapp));
 
@@ -252,9 +252,10 @@ test("the microapp's page lists every declared permission with its switch", asyn
   for (const p of entry.permissions) {
     expect(await attr(id, `[data-key="switch:full-manifest:${p.key}"]`, "aria-checked"), p.key).toBe(String(p.on));
   }
+  // With no folder chosen yet, its row says why it wants one, and its switch waits.
   const folder = '[data-key="switch:full-manifest:folder:0"]';
   expect(await inView(id, `document.querySelector('${folder}').disabled`)).toBe(true);
-  expect(await rowOf(id, folder)).toContain("No folder chosen yet.");
+  expect(await rowOf(id, folder)).toContain(entry.permissions.find((p) => p.key === "folder:0")!.text);
   expect(await has(id, '[data-key="cap:full-manifest"]')).toBe(true);
 });
 
@@ -312,7 +313,8 @@ test("choosing a folder shows its path, and its switch takes it out of the next 
   const probe = await frameOf(page, "agent-probe");
   const id = await openPage(page, "agent-probe");
   const toggle = '[data-key="switch:agent-probe:folder:0"]';
-  expect(await rowOf(id, toggle)).toContain("No folder chosen yet.");
+  expect(await rowOf(id, toggle)).toContain("You pick which one, for the notes to read.");
+  expect(await inView(id, `document.querySelector('${toggle}').disabled`)).toBe(true);
 
   await click(id, '[data-key="choose:agent-probe:0"]');
   await expect.poll(() => rowOf(id, toggle), LOADED).toContain(real);
@@ -374,7 +376,7 @@ test("Forget takes a command off the always-run list", async () => {
   const group = `[...document.querySelectorAll('.s-group > .c-sh')].some((h) => h.textContent === "Programs it runs without asking")`;
   expect(await inView(id, group)).toBe(true);
   expect(await inView(id, `document.querySelector('${forget}').closest('.x-set').querySelector('.l').innerText`))
-    .toBe("/bin/echo hello from the command probe");
+    .toBe("/bin/echo 'hello from the command probe'");
 
   await click(id, forget);
   await expect.poll(() => has(id, forget)).toBe(false);
@@ -392,10 +394,11 @@ test("Remove takes it off the board and out of the list", async () => {
   await expect(page.locator(`iframe[data-microapp="${microapp}"]`)).toBeAttached(LOADED);
 
   const id = await openPage(page, microapp);
+  // Remove asks once, in the settings view's confirm dialog.
   await click(id, `[data-key="remove:${microapp}"]`);
-  await expect.poll(() => has(id, `[data-key="confirm-remove:${microapp}"]`)).toBe(true);
+  await expect.poll(() => text(id, "dialog.s-confirm[open] h3")).toBe("Remove Seeded app?");
   await new Promise((r) => setTimeout(r, SETTLE_MS + 100));
-  await click(id, `[data-key="confirm-remove:${microapp}"]`);
+  await click(id, '[data-key="confirm:yes"]');
 
   await expect(page.locator(`iframe[data-microapp="${microapp}"]`)).toHaveCount(0, LOADED);
   await expect.poll(() => text(id, ".s-content h1"), LOADED).toBe("Microapps");
@@ -407,7 +410,13 @@ test("Remove takes it off the board and out of the list", async () => {
 test("a shipped microapp has no Remove", async () => {
   const id = await openPage(await launch(), "sessions-probe");
   expect(await has(id, '[data-key="switch:sessions-probe:sessions"]')).toBe(true);
-  expect(await has(id, '[data-key^="remove:"]')).toBe(false);
+  // Its Remove is there to be seen, but disabled, with the reason under it; nothing offers an update.
+  const remove = '[data-key="remove:sessions-probe"]';
+  expect(await inView(id, `document.querySelector('${remove}')?.disabled`)).toBe(true);
+  expect(await text(id, ".s-remove-note")).toBe("This app comes with Lobby and cannot be removed.");
+  await click(id, remove);
+  await new Promise((r) => setTimeout(r, SETTLE_MS));
+  expect(await has(id, "dialog.s-confirm[open]")).toBe(false);
   expect(await has(id, '[data-key^="update:"]')).toBe(false);
 });
 

@@ -267,6 +267,37 @@ body {
 /* Its fill laid over the bar's own ground, so the tabs it passes do not show through it. */
 .x-apptab.is-dragged { position: relative; z-index: 2; cursor: grabbing; will-change: transform; background: linear-gradient(var(--lobby-tabs-on-bg), var(--lobby-tabs-on-bg)), var(--lobby-color-bg); color: var(--lobby-color-text); }
 
+/* An open microapp in a shared session (stage 4 Task 102), from docs/mockups/sessions.html: a mark on its tab, and in
+   the bar a dot, the words, who is here and a chevron. Its row takes the tabs' place inside the bar, since the
+   microapp's page covers everything below it: the head, who is here (scrolling sideways when it does not fit, as the
+   tabs do), then Copy invitation and End or Leave at the end. An ask takes the row's place: the question over its note,
+   Cancel and the confirm pinned at the end. */
+.x-apptab > .ic.mark { width: var(--lobby-size-14); height: var(--lobby-size-14); color: var(--lobby-color-success); }
+.x-sess { flex: none; gap: var(--lobby-space-8); height: var(--lobby-tabs-height); }
+.x-sess > .c-dot { --c: var(--lobby-color-success); }
+.x-sess.is-warning > .c-dot { --c: var(--lobby-color-warning); }
+.x-sess > .ic { width: var(--lobby-size-14); height: var(--lobby-size-14); }
+.x-people { display: flex; }
+.x-people > span, .x-sesspanel .x-letter { display: grid; place-items: center; flex: none; width: var(--lobby-size-20); height: var(--lobby-size-20); border-radius: var(--lobby-radius-full); border: var(--lobby-border-1) solid var(--lobby-color-surface); background: var(--lobby-color-hover); color: var(--lobby-color-text-muted); font-size: var(--lobby-text-11); line-height: var(--lobby-leading-11); }
+.x-people > span + span { margin-left: calc(-1 * var(--lobby-space-6)); }
+.x-bar:has(> .x-sesspanel) > .grow { display: none; }
+.x-sesspanel { display: flex; align-items: center; gap: var(--lobby-space-12); flex: 1 1 auto; min-width: 0; height: var(--lobby-tabs-height); -webkit-app-region: no-drag; }
+.x-sesspanel > * { flex: none; }
+.x-sesspanel .ph { display: flex; flex-direction: column; max-width: var(--lobby-tabs-max-width); }
+.x-sesspanel .ph .n, .x-sesspanel .ask .q { color: var(--lobby-color-text); font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); font-weight: var(--lobby-weight-550); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.x-sesspanel .ph .d, .x-sesspanel .ask .d { color: var(--lobby-color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.x-sesspanel .mh { align-self: stretch; display: flex; align-items: center; padding-left: var(--lobby-space-12); border-left: var(--lobby-border-1) solid var(--lobby-color-border); font-size: var(--lobby-text-11); line-height: var(--lobby-leading-11); color: var(--lobby-color-text-faint); white-space: nowrap; }
+.x-sesspanel > .x-sesspeople { flex: 0 1 auto; display: flex; align-items: center; gap: var(--lobby-space-4); min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.x-sesspeople::-webkit-scrollbar { display: none; }
+.x-sesspanel .who { display: flex; align-items: center; gap: var(--lobby-space-6); flex: none; height: var(--lobby-size-28); padding: 0 var(--lobby-space-4); border-radius: var(--lobby-menu-item-radius); }
+.x-sesspanel .who > .n { max-width: var(--lobby-tabs-max-width); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lobby-color-text); }
+.x-sesspanel .who > .trail { font-size: var(--lobby-text-11); line-height: var(--lobby-leading-11); color: var(--lobby-color-text-faint); white-space: nowrap; }
+.x-sesspanel .c-btn { height: var(--lobby-size-24); padding: 0 var(--lobby-space-8); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); }
+.x-sesspanel > .x-sesspeople + .c-btn { margin-left: auto; }
+.x-sesspanel > .ask { flex: 1 1 auto; display: flex; align-items: center; gap: var(--lobby-space-12); min-width: 0; }
+.x-sesspanel .ask .qd { flex: none; display: flex; flex-direction: column; }
+.x-sesspanel .ask .acts { flex: none; display: flex; gap: var(--lobby-space-6); margin-left: auto; }
+
 /* Home with no widget and not editing: says so. */
 .x-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--lobby-space-12); padding: var(--lobby-space-48) var(--lobby-board-padding); text-align: center; }
 .x-empty .h { font-size: var(--lobby-text-15); line-height: var(--lobby-leading-15); font-weight: var(--lobby-weight-550); }

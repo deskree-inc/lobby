@@ -1,7 +1,8 @@
 // The task view's page (plan Task 13): a folder, a mode and a harness, then a prompt box whose first Send opens a
 // session and whose later ones prompt it again. Everything a harness sends (its text, a tool's name and status, an
 // error, an ask's tool and summary) and the chosen path go on the page as text, never as markup, and the page keeps
-// nothing. The main process sends every pending ask; this page shows only those of the tasks it started.
+// nothing. The main process sends every pending ask; this page shows each of them, whoever started its task, saying who
+// did, and its output shows only the tasks it started.
 type HarnessId = "claude-code" | "cursor";
 type Mode = "read-only" | "acting";
 type TaskEvent =
@@ -128,19 +129,30 @@ function onEvent(taskId: string, e: TaskEvent): void {
   }
 }
 
-// One prompt per ask of a task this page started, as long as the ask is pending; the others are left out here.
+// One prompt per pending ask of every task Lobby started, as long as the ask is pending (decision 9). Each says who
+// started its task before the question and its Allow: "You" only for an ask with no startedBy, and "the microapp" before
+// any name, so no name can pass for the person.
 function showAsks(): void {
-  const mine = pending.filter((a) => ours.has(a.taskId));
-  const ids = new Set(mine.map((a) => a.id));
+  const ids = new Set(pending.map((a) => a.id));
   for (const [id, el] of shown) {
     if (ids.has(id)) continue;
     el.remove();
     shown.delete(id);
   }
-  for (const ask of mine) {
+  for (const ask of pending) {
     if (shown.has(ask.id)) continue;
     const el = (askTemplate.content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement;
-    el.querySelector("h3")!.textContent = `Allow ${ask.toolName}?`;
+    const heading = el.querySelector("h3")!;
+    heading.textContent = `Allow ${ask.toolName}?`;
+    const head = document.createElement("div");
+    head.className = "t-head";
+    const who = document.createElement("span");
+    who.className = "t-who";
+    const name = document.createElement("b");
+    name.textContent = ask.startedBy ?? "You";
+    who.append(ask.startedBy === undefined ? "Started by " : "Started by the microapp ", name);
+    heading.replaceWith(head);
+    head.append(who, heading);
     el.querySelector(".t-summary")!.textContent = ask.summary;
     const answer = (allow: boolean) => {
       for (const button of el.querySelectorAll("button")) button.disabled = true;

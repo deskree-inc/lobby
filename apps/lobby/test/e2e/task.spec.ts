@@ -208,6 +208,7 @@ test("a permission ask shows a prompt naming the tool and showing the file path 
   await expect(ask).toHaveCount(1, LOADED);
   await expect(ask.locator("h3")).toContainText("Write");
   await expect(ask.locator(".t-summary")).toHaveText("hello.txt");
+  await expect(ask.locator(".t-who")).toHaveText("Started by You");
   await ask.getByRole("button", { name: "Allow" }).click();
   await expect(doneLines(view)).toHaveText(["done: completed"], LOADED);
   await expect(ask).toHaveCount(0);
@@ -399,4 +400,139 @@ test("the prompt box is disabled while a turn runs", async () => {
   await view.getByRole("button", { name: "Cancel" }).click();
   await expect(doneLines(view)).toHaveText(["done: cancelled"], LOADED);
   await expect(box).toBeEnabled();
+});
+
+// Microapp tasks in the task view (plan Task 66). agent-probe comes from a temp copy of its fixture that also declares
+// agent-act, with both its agent keys on in grants.json and it alone on the board, so it can start an acting task; the
+// committed fixture is not changed. The fake is first on PATH as above, and the task view opens with no folder chosen.
+const PROBE_FIXTURE = path.join(__dirname, "../fixtures/microapps/agent-probe");
+const PROBE_PROMPT = "Made-up prompt for the agent probe.";
+const MARKUP_NAME = `<img src=x onerror="document.title='x'">Probe`;
+
+type ProbeWindow = {
+  lobby: { agent: { run(req: unknown, onEvent: (e: unknown) => void): Promise<{ ok: boolean }> } };
+  agentEvents: unknown[];
+};
+
+async function launchProbe(name?: string): Promise<{ board: Page; probe: Frame }> {
+  const microapps = path.join(temp("lobby-e2e-microapps-"), "microapps");
+  const copy = path.join(microapps, "agent-probe");
+  fs.cpSync(PROBE_FIXTURE, copy, { recursive: true });
+  const manifest = JSON.parse(fs.readFileSync(path.join(copy, "lobby.json"), "utf8"));
+  manifest.permissions = [...manifest.permissions, "agent-act"];
+  if (name !== undefined) manifest.name = name;
+  fs.writeFileSync(path.join(copy, "lobby.json"), JSON.stringify(manifest));
+  fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify({ "agent-probe": { "agent-read": true, "agent-act": true } }));
+  fs.writeFileSync(path.join(userData, "board.json"), JSON.stringify({ widgets: [{ id: "agent-probe", size: "small" }] }));
+  app = await launchLobby({
+    args: ["."],
+    env: {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
+      FAKE_SCENARIO: "allow-flow",
+      FAKE_ARGS_OUT: argsOut,
+      LOBBY_USER_DATA: userData,
+      LOBBY_MICROAPPS_DIR: microapps,
+      LOBBY_CLAUDE_SETTINGS: claudeSettings,
+    },
+  });
+  const board = await app.firstWindow();
+  await expect(board.frameLocator('iframe[data-microapp="agent-probe"]').locator("body[data-done=yes]")).toBeAttached(LOADED);
+  const handle = await board.locator('iframe[data-microapp="agent-probe"]').elementHandle();
+  const probe = await handle?.contentFrame();
+  if (!probe) throw new Error("no frame for agent-probe");
+  return { board, probe };
+}
+
+// Starts an acting task from inside agent-probe's frame; the events it hears are kept on the frame's window.
+const runActing = (probe: Frame) => probe.evaluate((prompt) => {
+  const w = window as unknown as ProbeWindow;
+  w.agentEvents = [];
+  return w.lobby.agent.run({ prompt, mode: "acting" }, (e) => w.agentEvents.push(e));
+}, PROBE_PROMPT);
+const probeEvents = (probe: Frame) => probe.evaluate(() => (window as unknown as ProbeWindow).agentEvents);
+const probeWork = () => path.join(userData, "microapp-data", "agent-probe", "work");
+
+// The board's "Run a task" button, then the view it opens.
+async function openView(board: Page): Promise<Page> {
+  await board.getByRole("button", { name: "Run a task" }).click();
+  return pageOf(TASKS_URL);
+}
+
+// Whether a comes before b in the document.
+const before = (view: Page, a: string, b: string) => view.evaluate(([x, y]) =>
+  (document.querySelector(x!)!.compareDocumentPosition(document.querySelector(y!)!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, [a, b]);
+
+test("an ask from agent-probe's acting task shows here with the microapp's name, and Allow lets it finish", async () => {
+  const { board, probe } = await launchProbe();
+  expect(await runActing(probe)).toMatchObject({ ok: true });
+  const view = await openView(board);
+  const ask = view.locator(".t-ask");
+  await expect(ask).toHaveCount(1, LOADED);
+  await expect(ask.locator(".t-who")).toHaveText("Started by the microapp Agent probe");
+  await expect(ask.locator(".t-who b")).toHaveText("Agent probe");
+  await expect(ask.locator("h3")).toContainText("Write");
+  await expect(ask.locator(".t-summary")).toHaveText("hello.txt");
+  // Who started it is said before the question and before Allow.
+  expect(await before(view, ".t-ask .t-who", ".t-ask h3")).toBe(true);
+  expect(await before(view, ".t-ask .t-who", ".t-ask .t-allow")).toBe(true);
+
+  await ask.getByRole("button", { name: "Allow" }).click();
+  await expect(ask).toHaveCount(0, LOADED);
+  await expect.poll(() => fs.existsSync(path.join(probeWork(), "hello.txt")), LOADED).toBe(true);
+  await expect.poll(() => probeEvents(probe), LOADED).toContainEqual({ type: "done", outcome: "completed" });
+});
+
+test("Deny ends it and agent-probe sees the task end, not the ask", async () => {
+  const { board, probe } = await launchProbe();
+  expect(await runActing(probe)).toMatchObject({ ok: true });
+  const view = await openView(board);
+  const ask = view.locator(".t-ask");
+  await expect(ask).toHaveCount(1, LOADED);
+  // The ask's id, as the main process sends it to the task view.
+  const pending = await view.evaluate(() => new Promise<{ id: string }[]>((resolve) => {
+    (window as unknown as { lobbyTasks: { onPermissions(cb: (p: { id: string }[]) => void): () => void } })
+      .lobbyTasks.onPermissions((p) => resolve(p));
+  }));
+  expect(pending).toHaveLength(1);
+  const askId = pending[0]!.id;
+
+  await ask.getByRole("button", { name: "Deny" }).click();
+  await expect(ask).toHaveCount(0, LOADED);
+  await expect.poll(async () => (await probeEvents(probe)).some((e) => (e as { type: string }).type === "done"), LOADED).toBe(true);
+  expect(fs.existsSync(path.join(probeWork(), "hello.txt"))).toBe(false);
+  const events = await probeEvents(probe);
+  for (const e of events) {
+    expect(["text", "done"]).toContain((e as { type: string }).type);
+    const json = JSON.stringify(e);
+    for (const word of [askId, "Write", "hello.txt"]) expect(json).not.toContain(word);
+  }
+});
+
+test("a microapp's name holding markup shows as characters", async () => {
+  const { board, probe } = await launchProbe(MARKUP_NAME);
+  expect(await runActing(probe)).toMatchObject({ ok: true });
+  const view = await openView(board);
+  const ask = view.locator(".t-ask");
+  await expect(ask).toHaveCount(1, LOADED);
+  const name = ask.locator(".t-who b");
+  expect(await name.evaluate((e) => ({ text: e.textContent, elements: e.childElementCount })))
+    .toEqual({ text: MARKUP_NAME, elements: 0 });
+  await expect(ask.locator(".t-who")).toHaveText(`Started by the microapp ${MARKUP_NAME}`);
+  expect(await view.locator(".t-asks img").count()).toBe(0);
+  expect(await view.title()).not.toBe("x");
+  expect(await before(view, ".t-ask .t-who", ".t-ask h3")).toBe(true);
+  expect(await before(view, ".t-ask .t-who", ".t-ask .t-allow")).toBe(true);
+});
+
+// The product owner's choice after review: a microapp's ask says it is a microapp's, so no name can pass for the person.
+test("a microapp named You is marked as a microapp, never shown as the person's own ask", async () => {
+  const { board, probe } = await launchProbe("You");
+  expect(await runActing(probe)).toMatchObject({ ok: true });
+  const view = await openView(board);
+  const ask = view.locator(".t-ask");
+  await expect(ask).toHaveCount(1, LOADED);
+  await expect(ask.locator(".t-who")).toHaveText("Started by the microapp You");
+  await expect(ask.locator(".t-who b")).toHaveText("You");
+  await expect(ask.locator(".t-who")).not.toHaveText("Started by You");
 });

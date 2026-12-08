@@ -2,17 +2,28 @@
 // word that came from a microapp (its name, description, version, a path, a tool's name, a finding, a refusal) is put on
 // the page as text, never as markup. Nothing here decides anything: each change is a call the main process checks. It
 // gets the page's building blocks from settings.ts, which it never imports: that file starts the page when loaded.
-import type { Staged } from "../../main/microapps/importer";
 import type { IconName } from "../../shared/icons";
 
-type Weight = "normal" | "strong" | "strongest";
-interface Permission { key: string; text: string; weight: Weight; on: boolean }
+export type Weight = "normal" | "strong" | "strongest";
+interface Permission { key: string; label: string; text: string; weight: Weight; on: boolean }
 interface Folder { index: number; purpose: string; write: boolean; path?: string; on: boolean }
 interface Remembered { argv: string[]; cwd: string; since: number }
 export interface Microapp {
   id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft" | "session"; changedOnDisk: boolean;
   permissions: Permission[]; cap: number | null; startsInWindow: number; folders: Folder[]; alwaysRun: Remembered[];
   removable: boolean;
+  mixed?: string;                                       // decision 7's warning, when it declares the switches it names
+}
+// A microapp under review, as the importer stages it (src/main/microapps/importer.ts). One with a refusal cannot be
+// added, and the dialog shows why on the step it came from instead of a review. An update says what changed.
+export interface Staged {
+  token: string; id: string; name: string; version: string; description: string;
+  source: { kind: string; path?: string; url?: string; commit?: string; subfolder?: string };
+  heading: string;
+  asks: { key: string; label: string; text: string; weight: Weight; startOn: boolean }[];
+  findings: { level: "error" | "warning"; code: string; message: string }[];
+  refusal?: string;
+  update?: { fromVersion: string; added: string[]; removed: string[]; toolsChanged: string[]; needsApproval: boolean };
 }
 // The microapp calls on window.lobbySettings (Task 63).
 export interface MicroappApi {
@@ -43,48 +54,49 @@ export interface PageKit {
   row(label: string | Node, detail?: string | Node, ...acts: Node[]): HTMLDivElement;
   group(title: string | undefined, ...rows: Node[]): HTMLElement;
   heading(title: string, lead?: string): Node[];
+  emptyRow(text: string): HTMLDivElement;
   activates(node: HTMLElement, go: () => void): void;
   logo(text: string): HTMLElement;
   initials(name: string): string;
+  commandLine(argv: string[]): string;
+  permissionTitle(label: string, weight: Weight): string | HTMLElement;
+  completesMix(isOn: (key: string) => boolean, key: string): boolean;
+  confirmAsk(question: string, detail: string, yesText: string, yesCls: string): Promise<boolean>;
+  confirmTurnOn(label: string, warning: string): Promise<boolean>;
+  addWays(): HTMLElement;
 }
 
-const SOURCES: Record<Microapp["source"], string> = {
-  shipped: "Comes with Lobby", folder: "Added from a folder", git: "Added from git", draft: "Made with your agent",
-  session: "Added from a shared session",
+// What removing deletes (importer.ts removeMarked), and what is left after, by where the app came from.
+const REMOVE_GONE = "Lobby stops anything it's running and deletes its files, saved data and permissions.";
+const REMOVE_WORDS: Record<Microapp["source"], string> = {
+  shipped: REMOVE_GONE,
+  folder: `${REMOVE_GONE} The folder you added it from stays as it is.`,
+  git: `${REMOVE_GONE} You can add it again from its git address.`,
+  draft: REMOVE_GONE,
+  session: REMOVE_GONE,
+};
+
+// Where a microapp came from, said only for one the person added; one that comes with Lobby shows its version alone.
+const SOURCES: Record<Microapp["source"], string | undefined> = {
+  shipped: undefined, folder: "Added from a folder", git: "Added from git", draft: "Made with your agent", session: undefined,
 };
 // Only these sources can be staged again from where they came from; the importer refuses the others.
 const UPDATABLE = new Set<Microapp["source"]>(["folder", "git"]);
 const AGENT_KEYS = new Set(["agent-read", "agent-act"]);
 // Permissions whose words are short enough to be the row's only line.
-const ONE_LINE = (key: string) => key === "camera" || key === "microphone" || key.startsWith("domain:") || key.startsWith("uses:");
+// A domain and another microapp's tools are said in their label alone: "Connect to api.example.com".
+export const ONE_LINE = (key: string) => key.startsWith("domain:") || key.startsWith("uses:");
 const TAGS: Partial<Record<Weight, string>> = { strong: "Strong", strongest: "Strongest" };
 
 export function microappPages(kit: PageKit) {
   const { api, el, icon, button, toggle, row, group, heading } = kit;
-  // Which microapp's Remove is asking.
-  let removing: string | undefined;
   // The Check for update or Review again button whose call is waiting, and a count that tells a late answer apart.
   let checking: string | undefined;
   let asked = 0;
   // The one open update review: what was staged, the switches as this page has them, and where its answer goes.
-  let review: { id: string; staged: Staged; on: Record<string, boolean>; at: string; shownAt: number } | undefined;
+  let review: { id: string; staged: Staged; on: Set<string>; at: string; shownAt: number } | undefined;
   // True while Update's call is waiting, so a second click does nothing.
   let approving = false;
-
-  function permissionLabel(key: string, m: Microapp): string {
-    if (key.startsWith("folder:")) {
-      const folder = m.folders.find((f) => `folder:${f.index}` === key);
-      return folder ? `Folder: ${folder.purpose}` : "A folder";
-    }
-    const named: Record<string, string> = {
-      sessions: "Your agent sessions",
-      "agent-read": "Agent tasks that read",
-      "agent-act": "Agent tasks that change files",
-      commands: "Run programs",
-      "outside-tools": "Tools for outside sessions",
-    };
-    return named[key] ?? key;
-  }
 
   function summary(m: Microapp): string {
     if (m.changedOnDisk) return "Changed on disk. Review it before it runs again.";
@@ -102,11 +114,16 @@ export function microappPages(kit: PageKit) {
     return r;
   }
 
+  // The crumbs above a page: each part but the last is a button back.
   function crumbs(...parts: [string, string?, (() => void)?][]): HTMLElement {
     const nav = el("nav", "c-crumbs");
     nav.setAttribute("aria-label", "Breadcrumb");
     parts.forEach(([text, key, go], i) => {
-      if (i > 0) nav.append(el("span", "sep", "/"));
+      if (i > 0) {
+        const sep = el("span", "sep");
+        sep.append(icon("chevron-right"));
+        nav.append(sep);
+      }
       if (key === undefined || go === undefined) {
         nav.append(el("span", "cur", text));
         return;
@@ -121,12 +138,12 @@ export function microappPages(kit: PageKit) {
   }
 
   function renderMicroapps(): Node[] {
-    // Only the microapps installed (the product owner, 2026-12-04): adding one starts from Home's + menu.
     const microapps = kit.microapps();
-    const out: Node[] = [...heading("Microapps")];
+    const out: Node[] = [...heading("Microapps"), kit.addWays()];
     if (microapps.length === 0) return [...out, el("p", "s-empty", "No microapps are installed.")];
     const rows = microapps.map((m) => {
-      const r = row(m.name, `${summary(m)} ${SOURCES[m.source]}.`, icon("chevron-right", "chev"));
+      const from = SOURCES[m.source];
+      const r = row(m.name, from === undefined ? summary(m) : `${summary(m)} ${from}.`, icon("chevron-right", "chev"));
       r.prepend(kit.logo(kit.initials(m.name)));
       r.classList.add("is-link");
       r.tabIndex = 0;
@@ -139,22 +156,26 @@ export function microappPages(kit: PageKit) {
   }
 
   function permissionRow(m: Microapp, p: Permission): Node {
-    const label = permissionLabel(p.key, m);
+    const label = p.label;
     const at = `perm:${m.id}:${p.key}`;
     const folder = p.key.startsWith("folder:") ? m.folders.find((f) => `folder:${f.index}` === p.key) : undefined;
-    const set = (on: boolean) => void kit.attempt(at, () => api.setPermission(m.id, p.key, on));
+    const isOn = (k: string) => m.permissions.some((x) => x.key === k && x.on);
+    const save = (on: boolean) => void kit.attempt(at, () => api.setPermission(m.id, p.key, on));
+    const set = (on: boolean) => {
+      if (on && m.mixed !== undefined && kit.completesMix(isOn, p.key)) void kit.confirmTurnOn(label, m.mixed).then((yes) => yes && save(true));
+      else save(on);
+    };
     let r: HTMLElement;
     if (folder) {
-      const detail = folder.path === undefined ? "No folder chosen yet." : folder.path;
+      // Why it wants one until a folder is chosen, then the folder.
+      const detail = folder.path ?? p.text;
       const choose = button(folder.path === undefined ? "Choose…" : "Change…", "ghost", `choose:${m.id}:${folder.index}`,
         () => void kit.attempt(at, () => api.chooseFolderFor(m.id, folder.index)));
       r = row(label, detail, choose, toggle(label, p.on, `switch:${m.id}:${p.key}`, set, folder.path === undefined));
     } else if (ONE_LINE(p.key)) {
-      // Its words already say it all: "Use the camera.", "Connect to api.example.com."
-      const text = p.text.replace(/\.$/, "");
-      r = row(text, undefined, toggle(text, p.on, `switch:${m.id}:${p.key}`, set));
+      r = row(label, undefined, toggle(label, p.on, `switch:${m.id}:${p.key}`, set));
     } else {
-      r = row(label, p.text, toggle(label, p.on, `switch:${m.id}:${p.key}`, set));
+      r = row(kit.permissionTitle(label, p.weight), p.text, toggle(label, p.on, `switch:${m.id}:${p.key}`, set));
     }
     return withProblem(r, at);
   }
@@ -167,7 +188,7 @@ export function microappPages(kit: PageKit) {
     input.max = "100";
     input.placeholder = "No limit";
     input.value = m.cap === null ? "" : String(m.cap);
-    input.setAttribute("aria-label", "Tasks an hour");
+    input.setAttribute("aria-label", "Hourly limit");
     input.dataset.key = at;
     input.addEventListener("change", () => {
       const text = input.value.trim();
@@ -177,8 +198,7 @@ export function microappPages(kit: PageKit) {
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter") input.blur();
     });
-    const started = m.startsInWindow === 1 ? "1 started in the last hour." : `${m.startsInWindow} started in the last hour.`;
-    return withProblem(row("Tasks an hour", `Leave empty for no limit. ${started}`, input), at);
+    return withProblem(row("Hourly limit", "The most tasks this app can start with your agent in one hour.", input), at);
   }
 
   // Check for update and Review again: stages the microapp again from its source. A refusal is discarded at once and
@@ -203,7 +223,7 @@ export function microappPages(kit: PageKit) {
         void api.discardImport(staged.token).catch(() => undefined);
         throw new Error(staged.refusal);
       }
-      review = { id: m.id, staged, on: Object.fromEntries(staged.asks.map((a) => [a.key, a.startOn])), at, shownAt: performance.now() };
+      review = { id: m.id, staged, on: new Set(staged.asks.filter((a) => a.startOn).map((a) => a.key)), at, shownAt: performance.now() };
     }).then(() => {
       // The button was disabled while it waited, which lost the focus: it goes back to it, or to the review it opened.
       if (mine !== asked) return;
@@ -223,8 +243,9 @@ export function microappPages(kit: PageKit) {
   function approve(m: Microapp): void {
     if (review === undefined || approving) return;
     const { staged, on, at } = review;
-    const keys = staged.asks.filter((a) => !a.key.startsWith("folder:") && on[a.key]).map((a) => a.key);
+    const keys = staged.asks.filter((a) => !a.key.startsWith("folder:") && on.has(a.key)).map((a) => a.key);
     approving = true;
+    kit.render();
     void kit.attempt(at, async () => {
       try {
         const answer = await api.approveImport(staged.token, keys);
@@ -239,39 +260,43 @@ export function microappPages(kit: PageKit) {
     });
   }
 
+  // One ask in the review, built as the page builds a permission row, with its weight's tag and "New" on an added key.
   function askRow(m: Microapp, r: NonNullable<typeof review>, a: Staged["asks"][number]): Node {
     const added = r.staged.update?.added.includes(a.key) === true;
     const tag = TAGS[a.weight] === undefined ? [] : [el("span", `c-tag is-${a.weight}`, TAGS[a.weight])];
     const key = `ask:${m.id}:${a.key}`;
-    const set = (on: boolean) => {
-      r.on[a.key] = on;
+    const mixed = r.staged.findings.find((f) => f.code === "sessions-with-acting")?.message;
+    const flip = (next: boolean) => {
+      if (next) r.on.add(a.key);
+      else r.on.delete(a.key);
       kit.render();
     };
-    const labelled = (label: string) => {
+    const set = (next: boolean) => {
+      if (next && mixed !== undefined && kit.completesMix((k) => r.on.has(k), a.key)) void kit.confirmTurnOn(a.label, mixed).then((yes) => yes && flip(true));
+      else flip(next);
+    };
+    const title = (t: string | HTMLElement) => {
       const l = document.createDocumentFragment();
-      l.append(label);
-      if (added) l.append(" ", el("span", "c-tag is-new", "New"));
+      l.append(t);
+      if (added) l.append(el("span", "c-tag is-new", "New"));
       return l;
     };
     if (a.key.startsWith("folder:")) {
       // A folder is granted only by choosing it on the page, so the review shows the one kept, and no choice.
-      const label = permissionLabel(a.key, m);
       const path = m.folders.find((f) => `folder:${f.index}` === a.key)?.path;
-      return row(labelled(label), path ?? "No folder chosen yet.", ...tag, toggle(label, path !== undefined && a.startOn, key, set, true));
+      const on = m.permissions.some((p) => p.key === a.key && p.on);
+      return row(title(a.label), path ?? a.text, ...tag, toggle(a.label, path !== undefined && on, key, set, true));
     }
-    if (ONE_LINE(a.key)) {
-      const text = a.text.replace(/\.$/, "");
-      return row(labelled(text), undefined, ...tag, toggle(text, r.on[a.key] === true, key, set));
-    }
-    const label = permissionLabel(a.key, m);
-    return row(labelled(label), a.text, ...tag, toggle(label, r.on[a.key] === true, key, set));
+    if (ONE_LINE(a.key)) return row(title(a.label), undefined, ...tag, toggle(a.label, r.on.has(a.key), key, set));
+    return row(title(kit.permissionTitle(a.label, a.weight)), a.text, ...tag, toggle(a.label, r.on.has(a.key), key, set));
   }
 
   // Where the staged copy came from: a folder's path, or a git address at its commit.
   function from(source: Staged["source"]): string {
-    if (source.kind === "folder") return source.path;
-    if (source.kind === "git") return `${source.url} at ${source.commit}${source.subfolder === undefined ? "" : ` · ${source.subfolder}`}`;
-    return SOURCES[source.kind];
+    if (source.kind === "git") {
+      return `${source.url ?? ""}${source.commit === undefined ? "" : ` at ${source.commit}`}${source.subfolder ? ` · ${source.subfolder}` : ""}`;
+    }
+    return source.path ?? "";
   }
 
   function renderReview(m: Microapp, r: NonNullable<typeof review>): Node[] {
@@ -291,16 +316,12 @@ export function microappPages(kit: PageKit) {
     out.push(group(undefined, ...about));
     if (update !== undefined && (update.added.length > 0 || update.toolsChanged.length > 0)) {
       out.push(group(`Changed since ${update.fromVersion}`,
-        ...update.added.map((key) => {
-          const words = staged.asks.find((a) => a.key === key);
-          const label = words !== undefined && ONE_LINE(key) ? words.text.replace(/\.$/, "") : permissionLabel(key, m);
-          return row(label, "A new permission. It starts as a new one would.");
-        }),
+        ...update.added.map((key) => row(staged.asks.find((a) => a.key === key)?.label ?? key, "A new permission. It starts as a new one would.")),
         ...update.toolsChanged.map((name) => row(el("span", "s-mono", name), "This tool's definition changed."))));
     }
     out.push(el("p", "s-asks-head", staged.heading));
     out.push(staged.asks.length === 0
-      ? group(undefined, row("Needs no permissions"))
+      ? group(undefined, kit.emptyRow("Needs no permissions"))
       : group(undefined, ...staged.asks.map((a) => askRow(m, r, a))));
     if (staged.findings.length > 0) {
       const found = el("div", "s-callouts");
@@ -330,7 +351,9 @@ export function microappPages(kit: PageKit) {
 
   function renderMicroapp(m: Microapp): Node[] {
     if (review?.id === m.id) return renderReview(m, review);
-    const lead = m.version === "" ? SOURCES[m.source] : `${m.version} · ${SOURCES[m.source]}`;
+    const source = SOURCES[m.source];
+    // A microapp changed on disk has no version: its lead is where it came from alone.
+    const lead = [m.version, source].filter((x) => x !== undefined && x !== "").join(" · ");
     const out: Node[] = [crumbs(["Microapps", "crumb:microapps", () => kit.show({ kind: "microapps" })], [m.name]), ...heading(m.name, lead)];
     if (m.changedOnDisk) {
       const at = `review-again:${m.id}`;
@@ -346,14 +369,15 @@ export function microappPages(kit: PageKit) {
       return out;
     }
     out.push(m.permissions.length === 0
-      ? group("Permissions", row("Needs no permissions"))
+      ? group("Permissions", kit.emptyRow("Needs no permissions"))
       : group("Permissions", ...m.permissions.map((p) => permissionRow(m, p))));
     if (m.permissions.some((p) => AGENT_KEYS.has(p.key))) out.push(group("Agent tasks", capRow(m)));
     if (m.alwaysRun.length > 0) {
       out.push(group("Programs it runs without asking", ...m.alwaysRun.map((c) => {
         const at = `forget:${m.id}:${c.argv.join("\u0000")}`;
-        return withProblem(row(el("span", "s-mono", c.argv.join(" ")), `In ${c.cwd}`,
-          button("Forget", "ghost", at, () => void kit.attempt(at, () => api.forgetAlwaysRun(m.id, c.argv)))), at);
+        // Always the app's own work folder (workDir in main), so the folder isn't shown.
+        return withProblem(row(el("pre", "c-code s-command", kit.commandLine(c.argv)), undefined,
+          button("Stop allowing", "ghost", at, () => void kit.attempt(at, () => api.forgetAlwaysRun(m.id, c.argv)))), at);
       })));
     }
     if (UPDATABLE.has(m.source)) {
@@ -362,29 +386,27 @@ export function microappPages(kit: PageKit) {
       b.disabled = checking === at;
       out.push(group("Updates", withProblem(row(`Version ${m.version}`, undefined, b), at)));
     }
-    if (m.removable) {
+    {
       const at = `remove:${m.id}`;
-      const r = removing === m.id
-        ? row(`Remove ${m.name}?`, "It comes off Home and out of Lobby.",
-          button("Cancel", "ghost", `cancel-remove:${m.id}`, () => {
-            removing = undefined;
-            kit.render();
-          }),
-          button("Remove", "danger", `confirm-remove:${m.id}`, () => void kit.attempt(at, async () => {
+      const wrap = el("div", "s-remove");
+      const remove = button("Remove app", "danger solid", at, () => {
+        void kit.confirmAsk(`Remove ${m.name}?`, REMOVE_WORDS[m.source], "Remove", "danger solid").then((yes) => {
+          if (yes) void kit.attempt(at, async () => {
             const answer = await api.removeMicroapp(m.id);
             if (!answer.ok) throw new Error(answer.reason);
-            removing = undefined;
             kit.show({ kind: "microapps" });
             await kit.reload();
-          })))
-        : row(`Remove ${m.name}`, undefined,
-          button("Remove…", "danger", at, () => {
-            removing = m.id;
-            kit.render();
-          }));
-      const g = group(undefined, withProblem(r, at));
-      g.classList.add("s-danger");
-      out.push(g);
+          });
+        });
+      });
+      wrap.append(remove);
+      if (!m.removable) {
+        remove.disabled = true;
+        wrap.append(el("p", "s-remove-note", "This app comes with Lobby and cannot be removed."));
+      }
+      const failed = kit.problemFor(at);
+      if (failed) wrap.append(failed);
+      out.push(wrap);
     }
     return out;
   }
@@ -392,19 +414,17 @@ export function microappPages(kit: PageKit) {
   return {
     renderMicroapps,
     renderMicroapp,
-    // Leaving the page, for another section or because the microapp is gone: an open review is discarded, a Remove
-    // that asks is put away, and a check still waiting is answered into nothing.
+    // Leaving the page, for another section or because the microapp is gone: an open review is discarded and a check
+    // still waiting is answered into nothing.
     leave(): void {
       closeReview();
-      removing = undefined;
       if (checking !== undefined) asked++;
       checking = undefined;
     },
-    // Escape: closes the review, back to the microapp's page, or puts Remove's question away. False when neither was open.
+    // Escape: closes the review, back to the microapp's page. False when none was open.
     escape(): boolean {
-      if (review === undefined && removing === undefined) return false;
+      if (review === undefined) return false;
       closeReview();
-      removing = undefined;
       return true;
     },
   };

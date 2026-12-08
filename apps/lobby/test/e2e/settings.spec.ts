@@ -198,23 +198,24 @@ test("Connect shows the plan as text and changes nothing until the person confir
   await expect.poll(() => text(id, CLAUDE_ROW)).not.toContain("Connected");
 
   await click(id, '[data-key="connect:claude-code"]');
-  await expect.poll(() => text(id, ".s-confirm pre")).toContain(claudeSettings);
+  // The exact plan sits in the dialog, behind "Exact changes".
+  await expect.poll(() => inView(id, "document.querySelector('.s-plan')?.textContent ?? ''")).toContain(claudeSettings);
   const plan = await inView<string>(id, `window.lobbySettings.harnessPlan("claude-code")`);
   // The plan is put on as text: the block holds exactly its words and no element.
-  expect(await inView(id, "document.querySelector('.s-confirm pre').textContent")).toBe(plan);
-  expect(await inView(id, "document.querySelector('.s-confirm pre').children.length")).toBe(0);
+  expect(await inView(id, "document.querySelector('.s-plan').textContent")).toBe(plan);
+  expect(await inView(id, "document.querySelector('.s-plan').children.length")).toBe(0);
   expect(fs.readFileSync(claudeSettings, "utf8")).toBe(before);
 
   // The confirm button ignores a click that lands as it appears.
-  await inView(id, `document.querySelector('[data-key="cancel:claude-code"]').click(); true`);
+  await inView(id, `document.querySelector('[data-key="confirm:no"]').click(); true`);
   await click(id, '[data-key="connect:claude-code"]');
-  await expect.poll(() => inView(id, `!!document.querySelector('[data-key="confirm:claude-code"]')`)).toBe(true);
-  await click(id, '[data-key="confirm:claude-code"]');
+  await expect.poll(() => inView(id, `!!document.querySelector('[data-key="confirm:yes"]')`)).toBe(true);
+  await click(id, '[data-key="confirm:yes"]');
   await new Promise((r) => setTimeout(r, 300));
   expect(fs.readFileSync(claudeSettings, "utf8")).toBe(before);
 
   await new Promise((r) => setTimeout(r, 400));
-  await click(id, '[data-key="confirm:claude-code"]');
+  await click(id, '[data-key="confirm:yes"]');
   await expect.poll(() => fs.readFileSync(claudeSettings, "utf8")).not.toBe(before);
   await expect.poll(() => text(id, CLAUDE_ROW)).toMatch(/Connected(?!.*Last update)/);
 
@@ -230,9 +231,9 @@ test("the Claude Code row shows no status, then connected, then its last update 
   await toAgents(id);
   await expect.poll(() => text(id, CLAUDE_ROW)).not.toContain("Connected");
   await click(id, '[data-key="connect:claude-code"]');
-  await expect.poll(() => inView(id, `!!document.querySelector('[data-key="confirm:claude-code"]')`)).toBe(true);
+  await expect.poll(() => inView(id, `!!document.querySelector('[data-key="confirm:yes"]')`)).toBe(true);
   await new Promise((r) => setTimeout(r, 500));
-  await click(id, '[data-key="confirm:claude-code"]');
+  await click(id, '[data-key="confirm:yes"]');
   await expect.poll(() => text(id, CLAUDE_ROW)).toMatch(/Connected(?!.*Last update)/);
 
   await postHook("00000000-0000-4000-8000-000000000001");
@@ -276,13 +277,13 @@ test("a saved task model the menu doesn't list shows by its own name, with no mo
   await expect.poll(() => inView(id, "document.querySelectorAll('.s-pick .mi[data-key^=\"model:\"].on').length")).toBe(0);
 });
 
-test("Privacy reads Opened on N of the last 14 days", async () => {
+test("Privacy reads N in the last 14 days", async () => {
   const lines = [localDate(20), localDate(3), localDate(1), localDate(1), localDate(13)];
   fs.writeFileSync(path.join(userData, "opens.log"), `${lines.join("\n")}\n`);
   const id = await openFromGear(await launch());
   await click(id, '[data-key="side:privacy"]');
   // Today's start is logged too: 3, 1, 13 and today.
-  await expect.poll(() => text(id, '[data-key="opened"] .l')).toBe("Opened on 4 of the last 14 days");
+  await expect.poll(() => text(id, '[data-key="opened"] .d')).toBe("4 in the last 14 days");
 });
 
 test("a microapp's name that holds markup shows as characters in the list and on its page, and adds no element", async () => {
@@ -338,11 +339,11 @@ test("every control is reachable and operable from the keyboard", async () => {
   expect(await settingsId()).toBe(id);
 
   await inView(id, `document.querySelector('[data-key="connect:claude-code"]').focus(); true`);
-  // Enter on Connect shows the plan; Esc puts it away and settings stays open.
+  // Enter on Connect opens its dialog; Esc puts it away and settings stays open.
   await press(id, "Return");
-  await expect.poll(() => inView(id, "!!document.querySelector('.s-confirm')")).toBe(true);
+  await expect.poll(() => inView(id, "!!document.querySelector('dialog.s-confirm[open]')")).toBe(true);
   await press(id, "Escape");
-  await expect.poll(() => inView(id, "!!document.querySelector('.s-confirm')")).toBe(false);
+  await expect.poll(() => inView(id, "!!document.querySelector('dialog.s-confirm[open]')")).toBe(false);
   expect(await settingsId()).toBe(id);
 
   // Microapps from the sidebar, a microapp from its row, and its switch with Space.

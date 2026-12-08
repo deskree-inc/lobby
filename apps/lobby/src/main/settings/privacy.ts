@@ -5,6 +5,9 @@ import { statSync } from "node:fs";
 import { clearOpens } from "../opens";
 import type { SessionsService } from "../sessions";
 
+// A backup that exists, and when it was saved: the file's modified time, since the installer writes it once and never again.
+export interface Backup { path: string; savedAt: number }
+
 // How Finder is reached: the real one is given in index.ts, and tests give a fake.
 export interface FinderSeam { reveal(path: string): void; open(dir: string): void }
 
@@ -13,17 +16,18 @@ export function createPrivacy(deps: {
 }): {
   clearSessions(): Promise<void>;
   clearOpens(): Promise<void>;
-  backups(): string[];
+  backups(): Backup[];
   showBackups(): void;
   showFolder(): void;
 } {
   // Each candidate that is a file now, in the order given.
-  function backups(): string[] {
-    return deps.backups().filter((path) => {
+  function backups(): Backup[] {
+    return deps.backups().flatMap((path) => {
       try {
-        return statSync(path).isFile();
+        const s = statSync(path);
+        return s.isFile() ? [{ path, savedAt: s.mtimeMs }] : [];
       } catch {
-        return false;
+        return [];
       }
     });
   }
@@ -33,7 +37,7 @@ export function createPrivacy(deps: {
     clearOpens: () => clearOpens(deps.dir, deps.today()),
     backups,
     showBackups() {
-      for (const path of backups()) deps.finder.reveal(path);
+      for (const { path } of backups()) deps.finder.reveal(path);
     },
     showFolder() {
       deps.finder.open(deps.dir);

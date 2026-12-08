@@ -209,7 +209,7 @@ describe("the full manifest", () => {
     expect(permissionsOf(listed)).toEqual([]);
     expect(parseManifest(with_({ permissions: ["shared-sessions", "camera"] }), DIR).declared).toEqual(["camera"]);
     for (const sharedSessions of [false, "true", 1, null]) {
-      expect(() => parseManifest(with_({ sharedSessions }), DIR), String(sharedSessions)).toThrow("The sharedSessions may only be true.");
+      expect(() => parseManifest(with_({ sharedSessions }), DIR), String(sharedSessions)).toThrow("\"sharedSessions\" in lobby.json can only be true.");
     }
   });
 
@@ -372,12 +372,12 @@ describe("the full manifest", () => {
     }), { numRuns: 20_000 });
   });
 
-  it("a tool whose inputSchema is nested deeper than the stack allows is refused with ManifestError naming tools", () => {
+  it("a tool whose inputSchema is nested deeper than the stack allows is refused with ManifestError naming the tool", () => {
     let inputSchema: unknown = { type: "string" };
     for (let i = 0; i < 20_000; i++) inputSchema = { type: "array", items: inputSchema };
     inputSchema = { type: "object", properties: { a: inputSchema } };
     expect(() => parseManifest(tools(tool({ inputSchema })), DIR)).toThrow(ManifestError);
-    expect(() => parseManifest(tools(tool({ inputSchema })), DIR)).toThrow(/tools/);
+    expect(() => parseManifest(tools(tool({ inputSchema })), DIR)).toThrow(/tool's inputSchema/);
   });
 
   it("a manifest whose tool schema breaks a limit is refused by parseManifest", () => {
@@ -394,7 +394,7 @@ describe("the full manifest", () => {
       } catch (error) {
         expect(error, limit).toBeInstanceOf(ManifestError);
         const message = (error as Error).message;
-        expect(message, limit).toMatch(/tools/);
+        expect(message, limit).toMatch(/tool's inputSchema/);
         expect(message, limit).toContain(limit);
         expect(message, limit).not.toContain("secret");
       }
@@ -412,6 +412,9 @@ describe("the full manifest", () => {
   });
 
   it("each new refusal names its field and never holds a path or the refused value", () => {
+    const NAMED_AS: Record<string, string> = {
+      tools: "tool", uses: "\"uses\"", network: "\"network\"", folders: "folder", sharedSessions: "\"sharedSessions\"", service: "\"service\"",
+    };
     const dir = "/etc/secret-folder";
     const cases: [string, unknown, string][] = [
       ["tools", [tool({ name: "Secret_Name" })], "Secret_Name"],
@@ -430,7 +433,8 @@ describe("the full manifest", () => {
       } catch (error) {
         expect(error, field).toBeInstanceOf(ManifestError);
         const message = (error as Error).message;
-        expect(message, field).toContain(field);
+        // Named in words: "A tool name", "A folder's purpose", "\"uses\"".
+        expect(message, field).toContain(NAMED_AS[field]);
         expect(message, field).not.toContain("/");
         expect(message, field).not.toContain(text);
       }

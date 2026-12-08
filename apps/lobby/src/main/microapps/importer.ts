@@ -8,7 +8,7 @@ import type { Commands } from "../commands";
 import { folderDigest } from "../sessions/digest";
 import type { AgentGate } from "./agent-gate";
 import { checkFolder, type CheckFinding, type CheckReport } from "./check";
-import { checkGitUrl } from "./git";
+import { checkGitUrl, GitError } from "./git";
 import type { Grants } from "./grants";
 import { copyIn, InstallError, type InstalledMicroapps, type Source } from "./installed";
 import { permissionsOf, type Microapp, type PermissionKey } from "./manifest";
@@ -41,24 +41,24 @@ export interface Importer {
 }
 
 // Every sentence is fixed words: none holds a path, a link's target or a Node error.
-const LOBBYS_OWN = "This folder is Lobby's own folder, is inside it or holds it, so it cannot be added.";
-const NOT_COPIED = "The folder could not be copied.";
-const NOT_READ = "The lobby.json could not be read.";
-const NAME_CONTROL = "A microapp's name cannot hold a control character or a line break.";
-const NAME_LONG = "A microapp's name can be at most 60 characters.";
-const NAME_LOBBY = "A microapp's name cannot be Lobby or start with Lobby.";
-const ALREADY = "A microapp with this id is already installed";
+const LOBBYS_OWN = "This is one of Lobby's own folders.";
+const NOT_COPIED = "Lobby couldn't copy this folder. Check you can open everything in it.";
+const NOT_READ = "Lobby couldn't read the lobby.json.";
+const NAME_CONTROL = "The name in lobby.json has a hidden character.";
+const NAME_LONG = "The name in lobby.json is over 60 characters.";
+const NAME_LOBBY = "The name in lobby.json can't start with Lobby.";
+const ALREADY = "This app is already added.";
 const NO_UPDATE = "There is no imported microapp with that id to update.";
 const NO_GIT = "This microapp came from a git address, which this version cannot fetch.";
-const NO_GIT_FETCH = "This version of Lobby cannot fetch a microapp from a git address.";
-const NOT_FETCHED = "The microapp could not be fetched from that git address.";
-const SUBFOLDER = "A subfolder must be a relative path of plain folder names inside the repository.";
+const NO_GIT_FETCH = "This version of Lobby can't fetch an app from git.";
+const NOT_FETCHED = "Lobby couldn't fetch that address.";
+const SUBFOLDER = "Use folder names inside the repository, like apps/sketch.";
 const DRAFT = "A draft is updated from its draft folder.";
 const SESSION = "This microapp came through a session, so it is updated by joining a session that has another version.";
-const OTHER_ID = "The folder now holds a microapp with another id.";
+const OTHER_ID = "This folder now holds a different app.";
 const NO_REVIEW = "There is no open review with that token.";
 const NOT_ASKED = "One of those permissions is not one this microapp asks for.";
-const NOT_ADDED = "The microapp could not be added.";
+const NOT_ADDED = "Lobby couldn't add this app.";
 const UPDATE_UNSAVED = "The update is installed, but its permissions could not be saved. Everything it added is off.";
 const SHIPPED = "This microapp comes with Lobby. You can take its widget off the board and switch off what it may use.";
 const NOT_IMPORTED = "There is no imported microapp with that id.";
@@ -282,8 +282,9 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
     let fetched: { dir: string; source: Source };
     try {
       fetched = await fetchGit(url, subfolder);
-    } catch {
-      return refused(failure);
+    } catch (e) {
+      // Git's own reason (not found, no lobby.json, too slow) says what to fix; anything else gets the general one.
+      return refused(e instanceof GitError ? e.message : failure);
     }
     try {
       // The fetched folder is Lobby's own, so only the "holds it" half of the own-folder rule applies.

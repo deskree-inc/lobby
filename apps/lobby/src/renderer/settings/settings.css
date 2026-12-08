@@ -77,20 +77,23 @@ button { font: inherit; letter-spacing: inherit; }
 .s-content .c-crumbs { margin-bottom: var(--lobby-space-12); }
 .s-content .c-crumbs button { padding: 0; border: 0; background: transparent; color: color-mix(in srgb, var(--lobby-color-text) 50%, transparent); cursor: pointer; }
 .s-content .c-crumbs button:hover { color: var(--lobby-color-text); }
+/* The microapp's own name is as dim as the link back to the list, and the same weight. */
+.s-content .c-crumbs .cur { font-weight: inherit; color: color-mix(in srgb, var(--lobby-color-text) 50%, transparent); }
 
 /* A group of rows: its title above, its rows in one bordered list. */
 .s-group + .s-group { margin-top: var(--lobby-space-24); }
 .s-group + .s-callouts, .s-callouts + .s-group { margin-top: var(--lobby-space-24); }
-/* A group with no title right under a heading with no lead: without this its card touches the heading. */
-.s-content h1 + .s-group:not(:has(> .c-sh)) { margin-top: var(--lobby-space-12); }
+/* 24px under every page's title, whatever comes next: a lead keeps its own spacing below it. */
+.s-content h1 + :not(.s-lead) { margin-top: var(--lobby-space-24); }
 .s-group > .c-sh { padding: 0; color: var(--lobby-color-text-faint); } /* sentence case and dim, as Home's "Available apps" */
 .x-setlist > .x-set:first-child { border-top: 0; }
 .x-set .grow { flex: 1; min-width: 0; }
+.x-set.s-none { justify-content: center; padding-block: var(--lobby-space-24); font-size: var(--lobby-settings-row-desc-size); line-height: var(--lobby-settings-row-desc-size-leading); color: var(--lobby-color-text-muted); }
 .x-set .d { overflow-wrap: anywhere; }
 .x-set .acts { display: flex; align-items: center; gap: var(--lobby-space-8); flex: none; }
 .x-set.is-link { cursor: pointer; }
 .x-set.is-link:hover { background: var(--lobby-color-hover); }
-.x-set .chev { width: var(--lobby-size-14); height: var(--lobby-size-14); color: var(--lobby-color-text-faint); flex: none; }
+.x-set .chev { width: var(--lobby-size-16); height: var(--lobby-size-16); color: var(--lobby-color-text-faint); flex: none; }
 .s-mono { font-family: var(--lobby-font-mono); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); }
 .s-empty { color: var(--lobby-color-text-muted); }
 .s-error { color: var(--lobby-color-danger); }
@@ -107,20 +110,33 @@ button.c-switch { padding: 0; border: 0; }
 .s-status .c-dot { width: 6px; height: 6px; background: var(--lobby-color-text-faint); }
 .s-status.on .c-dot { background: var(--lobby-color-success); }
 .s-status.wait .c-dot { background: var(--lobby-color-warning); }
+.s-agent-status { margin-left: calc(var(--lobby-space-16) - var(--lobby-space-6)); } /* 16px after the name: the label row already has a 6px gap */
 
 /* Connecting: what Lobby will change, shown before the person agrees. */
-.s-confirm { display: flex; flex-direction: column; gap: var(--lobby-space-12); padding: var(--lobby-space-12); border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
-.s-confirm pre { margin: 0; padding: var(--lobby-space-12); max-height: 220px; overflow: auto; border-radius: var(--lobby-radius-6); background: var(--lobby-color-bg); color: var(--lobby-color-text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-.s-confirm .acts { display: flex; justify-content: flex-end; gap: var(--lobby-space-8); }
+.s-confirm { gap: var(--lobby-space-12); }
+/* Connecting an agent: plain facts, then the installer's exact plan behind a toggle. */
+.s-connect { display: flex; flex-direction: column; align-items: flex-start; gap: var(--lobby-space-12); margin-top: var(--lobby-space-16); }
+.s-facts { margin: 0; padding-left: var(--lobby-space-16); font-size: var(--lobby-settings-row-desc-size); line-height: var(--lobby-settings-row-desc-size-leading); letter-spacing: var(--lobby-settings-row-desc-size-tracking); color: var(--lobby-color-text-muted); }
+.s-facts li + li { margin-top: var(--lobby-space-4); }
+.s-facts li::marker { color: var(--lobby-color-text-faint); }
+.s-path { font-family: var(--lobby-font-mono); font-size: var(--lobby-text-12); color: var(--lobby-color-text); overflow-wrap: anywhere; }
+.s-more { display: inline-flex; align-items: center; gap: var(--lobby-space-4); padding: 0; border: 0; background: none; font: inherit; font-size: var(--lobby-text-14); line-height: var(--lobby-leading-14); letter-spacing: var(--lobby-tracking-14); font-weight: var(--lobby-weight-475); color: var(--lobby-color-text-muted); cursor: pointer; transition: color .15s; }
+.s-more:hover { color: var(--lobby-color-text); }
+.s-more:focus-visible { outline: 2px solid var(--lobby-input-focus-color); outline-offset: 2px; border-radius: var(--lobby-radius-4); }
+.s-more .ic { width: 16px; height: 16px; transition: transform .3s cubic-bezier(.1,-.01,0,.99); }
+.s-more[aria-expanded="true"] .ic { transform: rotate(180deg); }
+.s-plan { align-self: stretch; max-height: calc(var(--lobby-code-line-height) * 8 + var(--lobby-code-padding) * 2); overflow-y: auto; overflow-wrap: anywhere; }
+.s-plan[hidden] { display: none; }
 
 .s-input { width: 160px; }
 .s-input.is-number { width: 96px; }
 .s-input.is-name { width: 200px; }
 .s-input.is-wide { width: 260px; }
-.s-select { width: 160px; background-image: none; }
-.s-select-wrap { position: relative; display: inline-flex; }
-.s-select-wrap .chev { position: absolute; right: var(--lobby-space-8); top: 50%; width: 12px; height: 12px; transform: translateY(-50%); color: var(--lobby-color-text-faint); pointer-events: none; }
-.s-danger { margin-top: var(--lobby-space-32); }
+/* An always-run command: the code block, five lines at most, then it scrolls inside. */
+.x-set .l:has(> .s-command) { display: block; }
+.s-command { max-height: calc(var(--lobby-code-line-height) * 5 + var(--lobby-code-padding) * 2); overflow-y: auto; overflow-wrap: anywhere; }
+.s-remove { margin-top: var(--lobby-space-24); }
+.s-remove-note { margin-top: var(--lobby-space-8); font-size: var(--lobby-settings-row-desc-size); line-height: var(--lobby-settings-row-desc-size-leading); color: var(--lobby-color-text-faint); }
 
 /* An update's review: the sentence above the asks, each ask's weight, what Lobby's check found, and Update kept in
    reach at the foot. Review again sits under the callout that says why. */
@@ -136,7 +152,6 @@ button.c-switch { padding: 0; border: 0; }
   border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
 .s-foot .d { flex: 1; color: var(--lobby-color-text-muted); }
 .s-muted { color: var(--lobby-color-text-muted); }
-.s-faint { color: var(--lobby-color-text-faint); }
 
 /* A tile with two letters, for an agent or a microapp, and a small word beside a name. */
 .s-logo { display: grid; place-items: center; width: var(--lobby-size-28); height: var(--lobby-size-28); flex: none; border-radius: 7px; background: var(--lobby-color-hover); font-size: var(--lobby-text-11); line-height: 1; font-weight: var(--lobby-weight-550); color: var(--lobby-color-text-muted); }
@@ -159,6 +174,7 @@ button.c-switch { padding: 0; border: 0; }
 
 /* Model and effort: one selector, its menu opening upward so the last group's row never clips it. */
 .s-pick { position: relative; flex: none; }
+.s-pick > .c-selector { min-width: 160px; justify-content: space-between; }
 .s-pick .c-menu { position: absolute; right: 0; bottom: calc(100% + var(--lobby-space-4)); z-index: 2; min-width: 200px; }
 .s-pick .mh { padding: var(--lobby-space-6) var(--lobby-menu-item-padding-x) var(--lobby-space-2); font-size: var(--lobby-text-11); line-height: var(--lobby-leading-11); color: var(--lobby-color-text-faint); }
 .s-pick .mi { width: 100%; border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; }
@@ -174,3 +190,72 @@ button.c-switch { padding: 0; border: 0; }
 /* A row that lights up on hover keeps the list's rounded corners at the top and bottom. */
 .x-setlist > .x-set:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
 .x-setlist > .x-set:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
+
+/* Adding a microapp: the three ways as cards above the installed list, and a dialog over settings for each. */
+.s-ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--lobby-space-12); margin-bottom: var(--lobby-space-32); }
+/* Hover as Footprint's cards do it: the border to --lobby-color-border-hover and the fill, eased over 200ms. */
+.s-way { width: auto; text-align: left; font: inherit; color: inherit; background: transparent; transition: border-color 200ms ease-out, background-color 200ms ease-out; }
+.s-way .top .ic { transition: color 200ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .s-way, .s-way .top .ic, .s-drop-t { transition: none; } }
+.s-way:hover:not([aria-disabled]) { border-color: var(--lobby-color-border-hover); background: color-mix(in srgb, var(--lobby-color-text) 4%, transparent); }
+.s-way .top { align-items: flex-start; margin-bottom: var(--lobby-space-16); }
+/* 24px, with the stroke kept as thin as the 16px icons beside it. */
+.s-way .top .ic { width: var(--lobby-size-24); height: var(--lobby-size-24); stroke-width: 1.5; color: color-mix(in srgb, var(--lobby-color-text) 50%, transparent); }
+.s-way:hover:not([aria-disabled]) .top .ic { color: var(--lobby-color-text); }
+/* The title as the installed list below names a microapp (.x-set .l), in the text colour. */
+.s-way .t { font-size: var(--lobby-settings-row-label-size); line-height: var(--lobby-settings-row-label-size-leading); letter-spacing: var(--lobby-settings-row-label-size-tracking); font-weight: inherit; color: var(--lobby-color-text); }
+.s-way[aria-disabled] { cursor: default; }
+.s-way[aria-disabled] .t, .s-way[aria-disabled] .top .ic { opacity: .5; }
+.s-way[aria-disabled]:hover { border-color: var(--lobby-color-border); }
+.s-way:focus-visible { outline: 2px solid var(--lobby-input-focus-color); outline-offset: 2px; }
+
+.s-dialog:not([open]) { display: none; }
+.s-dialog { margin: auto; padding: var(--lobby-modal-padding); color: var(--lobby-color-text); max-height: calc(100% - var(--lobby-space-48)); overflow: auto; }
+.s-dialog.is-review { width: 560px; }
+.s-dialog::backdrop { background: var(--lobby-color-scrim); }
+.s-dialog .actions { align-items: center; }
+/* The title and the close button share one line; the button sits on the dialog's top-right corner. */
+.s-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--lobby-space-8); }
+/* 14px, as the drop zone's line and the buttons, in the muted colour. */
+.s-dialog-desc { margin: var(--lobby-space-4) 0 0; font-size: var(--lobby-text-14); line-height: 130%; letter-spacing: var(--lobby-tracking-14); color: var(--lobby-color-text-muted); }
+.s-dialog-x { flex: none; margin: calc(-1 * var(--lobby-space-4)) calc(-1 * var(--lobby-space-6)) 0 0; }
+.s-dialog-x:focus-visible { outline: 2px solid var(--lobby-input-focus-color); outline-offset: 2px; }
+.s-dialog .actions .grow { flex: 1; }
+.s-dialog .c-btn.s-wide { min-width: 96px; }
+.s-dialog p.s-error { margin: 0; }
+.s-field { width: 100%; }
+.s-field .c-input { width: 100%; }
+.s-field .c-label { display: flex; align-items: baseline; }
+.s-field .c-label .s-optional { margin-left: auto; font-weight: var(--lobby-weight-400); color: var(--lobby-color-text-faint); }
+
+/* The folder dialog's drop area, with the button inside it. */
+.s-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--lobby-space-8); min-height: 240px;
+  padding: var(--lobby-space-16); border: var(--lobby-border-1) dashed var(--lobby-color-border-strong); border-radius: var(--lobby-radius-8);
+  color: var(--lobby-color-text-muted); transition: border-color .15s, background-color .15s; }
+.s-drop.is-over { border-color: var(--lobby-color-primary); background: var(--lobby-color-hover); }
+.s-drop-t { font-size: var(--lobby-text-14); line-height: 130%; letter-spacing: var(--lobby-tracking-14); text-align: center; color: var(--lobby-color-text-muted); transition: color 200ms ease-out; }
+.s-drop-err { color: var(--lobby-color-danger); }
+/* Full text colour while a folder is held over the zone. */
+.s-drop.is-over .s-drop-t { color: var(--lobby-color-text); }
+
+/* The review. */
+/* Logo, then the name 12px under it, then the version and the source, each on its own line 4px apart, in the
+   description's size and colour. */
+.s-review-head .s-logo { width: 40px; height: 40px; border-radius: 10px; font-size: var(--lobby-text-14); }
+.s-review-head h3 { margin-top: var(--lobby-space-12); }
+.s-review-meta, .s-review-src { margin-top: var(--lobby-space-4); font-size: var(--lobby-text-14); line-height: 130%;
+  letter-spacing: var(--lobby-tracking-14); color: var(--lobby-color-text-muted); }
+/* A long path or address stays on one line and ends in an ellipsis; its title holds the whole of it. */
+.s-review-src { display: flex; align-items: center; gap: var(--lobby-space-4); min-width: 0; }
+.s-review-src > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-review-src .ic { flex: none; width: 14px; height: 14px; }
+/* The buttons stay on the dialog's bottom edge while the rest scrolls; the line above them shows while content is under them. */
+.s-dialog-foot { position: sticky; bottom: calc(-1 * var(--lobby-modal-padding)); z-index: 1;
+  margin: calc(var(--lobby-space-16) - var(--lobby-modal-gap)) calc(-1 * var(--lobby-modal-padding)) calc(-1 * var(--lobby-modal-padding));
+  padding: var(--lobby-space-16) var(--lobby-modal-padding) var(--lobby-modal-padding);
+  border-top: var(--lobby-border-1) solid transparent; background: var(--lobby-color-surface-raised); transition: border-color .15s; }
+.s-dialog.is-under .s-dialog-foot { border-top-color: var(--lobby-color-border); }
+/* The riskiest permission's title, with a 14px warning icon after it in the muted colour. */
+.s-perm-title { display: inline-flex; align-items: center; gap: var(--lobby-space-6); }
+.s-perm-title .ic { flex: none; width: 14px; height: 14px; color: var(--lobby-color-text-muted); }
+.s-agent-act { min-width: 104px; justify-content: center; } /* Connect… and Disconnect the same width */
