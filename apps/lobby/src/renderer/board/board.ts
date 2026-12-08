@@ -5,8 +5,10 @@
 // process sends back.
 import { addAt, cellsFor, emptyCells, moveTo, rowsUsed, samePlaces, settle, type Placed } from "../../shared/board-places";
 import { iconSvg, type IconName } from "../../shared/icons";
+import type { SharedSession } from "../../shared/types";
 import { cellAt, fitting } from "./grid";
 import { matches, usageText, type Usage } from "./microapps-view";
+import { canRemove, headLine, letterOf, readsSessions, sessionStatus, trail } from "./session-view";
 import { dragTab, settleDraggedTab } from "./tab-drag";
 import { easeTabs, tabPlaces } from "./tab-join";
 
@@ -36,6 +38,10 @@ interface BoardApi {
   splitRatio(ratio: number): void;
   separate(id: string): void;
   usage(): Promise<Usage[]>;
+  session(microapp: string): Promise<SharedSession | undefined>;
+  copyInvitation(microapp: string): Promise<void>;
+  removeFromSession(microapp: string, participant: number): Promise<void>;
+  leaveSession(microapp: string): Promise<void>;
 }
 
 const api = (window as unknown as { lobbyBoard: BoardApi }).lobbyBoard;
@@ -788,6 +794,7 @@ function showOpenApps(next: OpenInside): void {
     return;
   }
   const focusedId = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(".x-apptab")?.dataset.id;
+  for (const id of [...sessions.keys()]) if (!next.tabs.some((t) => t.id === id)) sessions.delete(id);
   const before = tabPlaces(tabStrip);
   for (const old of tabStrip.querySelectorAll(":scope > .x-apptab, :scope > .x-pair")) old.remove();
   const drag = (event: PointerEvent) => dragTab(event, {
@@ -828,7 +835,7 @@ function showOpenApps(next: OpenInside): void {
   if (focusedId !== undefined) tabStrip.querySelector<HTMLElement>(`.x-apptab[data-id="${CSS.escape(focusedId)}"]`)?.focus();
   markClippedTabs();
   settleDraggedTab(tabStrip);
-  markFront(next);
+  markFront(next, true);
   easeTabs(tabStrip, before);
 }
 
@@ -859,8 +866,9 @@ function makeTab(t: OpenInside["tabs"][number]): HTMLElement {
 }
 
 // The tab in front lit (a pair lit whole when either half is), Home's tab lit when nothing is, the tab in front
-// scrolled into view when the tabs no longer fit, and the divider where the split in front has it.
-function markFront(next: OpenInside): void {
+// scrolled into view when the tabs no longer fit, and the divider where the split in front has it. Changed tabs have
+// their sessions read at once.
+function markFront(next: OpenInside, tabsChanged = false): void {
   for (const tab of tabStrip.querySelectorAll<HTMLElement>(".x-apptab")) {
     const inFront = next.front === tab.dataset.id;
     tab.classList.toggle("on", inFront);
@@ -876,6 +884,235 @@ function markFront(next: OpenInside): void {
   document.body.classList.toggle("has-front", next.front !== null);
   placeDivider();
   watchUsage();
+  drawSessions();
+  watchSessions(tabsChanged);
+}
+
+// ---- An open microapp in a shared session (stage 4 Task 102)
+
+// Nothing pushes a session's changes to the board, so it reads each open tab's session from the main process (which
+// contacts no relay to answer) at once when the tabs change and then every second, only while a microapp is open
+// inside and the window is visible. A tab in a session carries a mark; with one in front, the bar shows who is here,
+// and its row lets the host copy the invitation, remove someone and end the session, and a guest leave. The row takes
+// the tabs' place inside the bar, since the microapp's page covers everything below it. The board never sees the
+// invitation: the main process writes the clipboard. Names are other people's words, set as text only, and a failure's
+// words never reach the page.
+const SESSION_EVERY_MS = 1_000;
+const COPIED_MS = 2_000;
+type Ask = { kind: "remove"; participant: number } | { kind: "end" };
+interface SessionRow { id: string; ask?: Ask; copied?: number } // copied: the timer that puts Copy invitation back
+let sessions = new Map<string, SharedSession>();
+let sessionTimer: number | undefined;
+let sessionRead = 0;                            // the latest read; an older one's answers are dropped
+let sessionRow: SessionRow | undefined;
+const sessionControl = el("button", "c-selector x-sess");
+sessionControl.type = "button";
+sessionControl.setAttribute("aria-haspopup", "dialog");
+sessionControl.setAttribute("aria-expanded", "false");
+const sessionPanel = el("div", "x-sesspanel");
+sessionPanel.setAttribute("role", "dialog");
+sessionPanel.setAttribute("aria-label", "Session");
+
+// A failed read keeps that microapp's last answer. An answer equal to the last redraws nothing.
+function readSessions(): void {
+  const read = ++sessionRead;
+  const ids = open.tabs.map((t) => t.id);
+  void Promise.allSettled(ids.map((id) => api.session(id))).then((answers) => {
+    if (read !== sessionRead) return;
+    const next = new Map<string, SharedSession>();
+    ids.forEach((id, k) => {
+      const answer = answers[k]!;
+      const s = answer.status === "fulfilled" ? answer.value : sessions.get(id);
+      if (s !== undefined) next.set(id, s);
+    });
+    if (JSON.stringify([...next]) === JSON.stringify([...sessions])) return;
+    sessions = next;
+    drawSessions();
+  });
+}
+
+function watchSessions(tabsChanged = false): void {
+  const reads = readsSessions(open.tabs.length, document.visibilityState);
+  if (reads && sessionTimer === undefined) {
+    readSessions();
+    sessionTimer = window.setInterval(readSessions, SESSION_EVERY_MS);
+  } else if (reads && tabsChanged) {
+    readSessions();
+  } else if (!reads && sessionTimer !== undefined) {
+    window.clearInterval(sessionTimer);
+    sessionTimer = undefined;
+  }
+}
+
+// One letter for each person, with the whole name as its title.
+function sessionPeople(people: SharedSession["people"]): HTMLElement {
+  const letters = el("span", "x-people");
+  letters.append(...people.map((p) => {
+    const letter = el("span", "", letterOf(p.name));
+    letter.title = p.name;
+    return letter;
+  }));
+  return letters;
+}
+
+// A tab in a session carries the mark, and its title says so. True when the mark came or went.
+function markSession(tab: HTMLElement): boolean {
+  const inSession = sessions.has(tab.dataset.id ?? "");
+  const mark = tab.querySelector(":scope > .ic.mark");
+  if (inSession === (mark !== null)) return false;
+  const name = tab.querySelector(".t")?.textContent ?? "";
+  if (inSession) {
+    const users = icon("users");
+    users.classList.add("mark");
+    tab.prepend(users);
+    tab.title = `${name} · in a session`;
+  } else {
+    mark!.remove();
+    tab.title = name;
+  }
+  return true;
+}
+
+// The marks, the control for the microapp in front, and its row, from the last answers.
+function drawSessions(): void {
+  let marked = false;
+  for (const tab of tabStrip.querySelectorAll<HTMLElement>(".x-apptab")) marked = markSession(tab) || marked;
+  if (marked && !tabStrip.hidden) markClippedTabs();
+  const id = open.front;
+  const s = id === null ? undefined : sessions.get(id);
+  // The row closes when the microapp in front changes or its session ends.
+  if (sessionRow && (sessionRow.id !== id || s === undefined)) closeSessionRow();
+  if (s === undefined) {
+    sessionControl.remove();
+    return;
+  }
+  const status = sessionStatus(s.state);
+  sessionControl.classList.toggle("is-warning", status.dot === "warning");
+  sessionControl.classList.toggle("on", sessionRow !== undefined);
+  sessionControl.setAttribute("aria-expanded", String(sessionRow !== undefined));
+  const chevron = icon("chevron-down");
+  chevron.classList.add("chev");
+  sessionControl.replaceChildren(el("span", "c-dot"), el("span", "", status.words), sessionPeople(s.people), chevron);
+  if (!sessionControl.isConnected) document.querySelector(".x-bar > .tasks")!.before(sessionControl);
+  if (sessionRow) drawSessionRow(sessionRow, s);
+}
+
+function openSessionRow(): void {
+  const id = open.front;
+  if (id === null || !sessions.has(id)) return;
+  closeMenu();
+  sessionRow = { id };
+  tabStrip.hidden = true;
+  tabStrip.after(sessionPanel);
+  drawSessions();
+}
+
+function closeSessionRow(): void {
+  if (!sessionRow) return;
+  window.clearTimeout(sessionRow.copied);
+  sessionRow = undefined;
+  sessionPanel.remove();
+  sessionPanel.replaceChildren();
+  tabStrip.hidden = false;
+  sessionControl.classList.remove("on");
+  sessionControl.setAttribute("aria-expanded", "false");
+  markClippedTabs();
+  tabStrip.querySelector<HTMLElement>(".x-apptab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+function textButton(className: string, label: string, key: string, act: () => void): HTMLButtonElement {
+  const b = el("button", className, label);
+  b.type = "button";
+  b.dataset.key = key;
+  b.addEventListener("click", act);
+  return b;
+}
+
+// A question asked once, in the row's place: the question over its note, then Cancel and the confirm at the row's end.
+function sessionAsk(row: SessionRow, question: string, note: string, confirm: string, act: () => void): HTMLElement {
+  const ask = el("div", "ask");
+  const words = el("div", "qd");
+  words.append(el("div", "q", question), el("div", "d", note));
+  const acts = el("div", "acts");
+  acts.append(
+    textButton("c-btn ghost", "Cancel", "cancel", () => {
+      row.ask = undefined;
+      drawSessions();
+    }),
+    textButton("c-btn danger", confirm, "confirm", act),
+  );
+  ask.append(words, acts);
+  return ask;
+}
+
+// Redrawn whole from the last answer and the row's own state; the button that had the keyboard keeps it.
+function drawSessionRow(row: SessionRow, s: SharedSession): void {
+  const id = row.id;
+  const name = open.tabs.find((t) => t.id === id)?.name ?? id;
+  // Someone already gone takes their question with them.
+  const asked = row.ask;
+  if (asked?.kind === "remove" && !s.people.some((p) => p.participant === asked.participant)) row.ask = undefined;
+  const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(".x-sesspanel [data-key]")?.dataset.key;
+  // Each action's failure leaves the row as it was; the next read redraws from what session() says.
+  const leave = () => void api.leaveSession(id).then(readSessions, () => undefined);
+
+  const ask = row.ask;
+  if (ask?.kind === "remove") {
+    const person = s.people.find((p) => p.participant === ask.participant)!;
+    sessionPanel.replaceChildren(sessionAsk(row, `Remove ${person.name}?`,
+      "They can join again with the invitation. To keep them out, end the session and start a new one.", "Remove",
+      () => void api.removeFromSession(id, ask.participant).then(() => {
+        if (row.ask === ask) row.ask = undefined;
+        readSessions();
+      }, () => undefined)));
+  } else if (ask?.kind === "end") {
+    sessionPanel.replaceChildren(sessionAsk(row, `End ${name}?`, "Everyone in it is taken out.", "End session", leave));
+  } else {
+    const head = el("div", "ph");
+    head.append(el("div", "n", name), el("div", "d", headLine(s)));
+    const here = el("div", "mh", `Here · ${s.people.length}`);
+    const who = el("div", "x-sesspeople");
+    who.append(...s.people.map((p) => {
+      const item = el("div", "who");
+      const letter = el("span", "x-letter", letterOf(p.name));
+      letter.title = p.name;
+      item.append(letter, el("span", "n", p.name));
+      const words = trail(s, p.participant);
+      if (words !== undefined) item.append(el("span", "trail", words));
+      if (canRemove(s, p.participant)) {
+        const remove = textButton("c-btn ghost", "Remove", `remove:${p.participant}`, () => {
+          row.ask = { kind: "remove", participant: p.participant };
+          drawSessions();
+        });
+        remove.setAttribute("aria-label", `Remove ${p.name}`);
+        item.append(remove);
+      }
+      return item;
+    }));
+    const parts: HTMLElement[] = [head, here, who];
+    if (s.role === "host") {
+      const copied = row.copied !== undefined;
+      const copy = textButton("c-btn ghost x-copy", "", "copy", () => void api.copyInvitation(id).then(() => {
+        if (sessionRow !== row) return;
+        window.clearTimeout(row.copied);
+        row.copied = window.setTimeout(() => {
+          row.copied = undefined;
+          if (sessionRow === row) drawSessions();
+        }, COPIED_MS);
+        drawSessions();
+      }, () => undefined));
+      copy.title = "Anyone with it can join until the session ends.";
+      copy.append(icon(copied ? "check" : "copy"), copied ? "Copied" : "Copy invitation");
+      parts.push(copy, textButton("c-btn danger x-end", "End session", "end", () => {
+        row.ask = { kind: "end" };
+        drawSessions();
+      }));
+    } else {
+      parts.push(textButton("c-btn ghost x-leave", "Leave session", "leave", leave));
+    }
+    sessionPanel.replaceChildren(...parts);
+  }
+  if (focused !== undefined) sessionPanel.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
 }
 
 // The split in front's divider: a handle in the gap between its two halves, where the board shows through. Dragged, it
@@ -1079,6 +1316,12 @@ async function start(): Promise<void> {
   document.addEventListener("keydown", (event) => {
     // Esc in the search box clears the search, and nothing else.
     if (event.key !== "Escape" || event.target instanceof HTMLInputElement) return;
+    // An open session row closes, and the keyboard goes back to its control.
+    if (sessionRow) {
+      closeSessionRow();
+      sessionControl.focus();
+      return;
+    }
     // Esc closes an open menu first; otherwise, while editing, it cancels the whole edit, a drag in hand included
     // (the product owner, 2026-12-04). Done is the only way to keep it.
     if (openMenu && !arranging?.lifted && !resizing) closeMenu();
@@ -1116,6 +1359,8 @@ async function start(): Promise<void> {
   appsDrawn = true;
   document.addEventListener("visibilitychange", watchUsage);
   watchUsage();
+  document.addEventListener("visibilitychange", () => watchSessions());
+  sessionControl.addEventListener("click", () => (sessionRow ? closeSessionRow() : openSessionRow()));
 }
 
 void start();
