@@ -608,7 +608,7 @@ test("Check again shows Reachable with the time", async () => {
 
 // ---- the Privacy page (Task 113). No test here clicks an enabled Show in Finder button, so the real Finder is never reached.
 
-const NO_BACKUP = "None yet. Lobby saves one the first time it changes an agent's settings file.";
+const NO_BACKUP = "No backup yet. Lobby makes one when it first changes your agent's settings.";
 const at = (key: string) => `document.querySelector('[data-key="${key}"]')`;
 const has = (id: number, key: string) => inView<boolean>(id, `!!${at(key)}`);
 const clickKey = (id: number, key: string) => inView(id, `${at(key)}.click(); true`);
@@ -705,7 +705,7 @@ test("with no backup the button is disabled", async () => {
   await value(id, `harnessConnect("claude-code")`);
   expect(fs.existsSync(backup)).toBe(true);
   await expect.poll(() => inView(id, `${at("show-backups")}.disabled`), FIRST_FEED).toBe(false);
-  expect(await detail()).toBe("Each agent's settings file from before Lobby connected.");
+  expect(await detail()).toMatch(/^Saved on \d{1,2} [A-Z][a-z]+$/u);
 });
 
 test("privacy is undefined in the board's frame and in a widget's frame", async () => {

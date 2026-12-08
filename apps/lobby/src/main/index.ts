@@ -751,7 +751,7 @@ async function start(): Promise<void> {
   }));
   // Settings, on its first section or on Microapps: the board can ask for that page, never for anything on it.
   handleFor("board", BOARD_OPEN_SETTINGS, check, (_caller, section) => {
-    settings?.open(section === "microapps" ? "microapps" : undefined);
+    settings?.open(section === "microapps" || section === "add-folder" || section === "add-git" ? section : undefined);
   });
   // The pointer or the keyboard is on the gear: settings is made, hidden, so a click shows it at once (ADR 0030).
   handleFor("board", BOARD_PREPARE_SETTINGS, check, (_caller, on) => {

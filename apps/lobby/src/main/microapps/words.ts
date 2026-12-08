@@ -3,25 +3,38 @@
 import type { Microapp, PermissionKey, PermissionName } from "./manifest";
 
 export type Weight = "normal" | "strong" | "strongest";
-export interface PermissionWords { key: PermissionKey; text: string; weight: Weight }
+// `label` says what the permission lets the microapp do, as an action; `text` says it plainly underneath. A domain and
+// another microapp's tools are said in the label alone, and their text is the same sentence.
+export interface PermissionWords { key: PermissionKey; label: string; text: string; weight: Weight }
 
-const NAMED: Record<Exclude<PermissionName, "shared-sessions">, { text: string; weight: Weight }> = {
+const NAMED: Record<Exclude<PermissionName, "shared-sessions">, { label: string; text: string; weight: Weight }> = {
   sessions: {
-    text: "See each agent session's folder, title and status, and which tool is waiting. Never your prompts or what a tool was asked to do.",
+    label: "See your agent sessions",
+    text: "See each session's folder, title and status.",
     weight: "strong",
   },
-  "agent-read": { text: "Ask your agent to read files in its own folder and answer. Each task uses your plan.", weight: "normal" },
+  "agent-read": {
+    label: "Read files with your agent",
+    text: "Your agent reads this app's folder and answers.",
+    weight: "normal",
+  },
   "agent-act": {
-    text: "Ask your agent to change files and run commands in its own folder. Your agent still asks you before each change.",
+    label: "Edit files with your agent",
+    text: "Your agent edits files and runs commands in this app's folder.",
     weight: "strong",
   },
   commands: {
-    text: "Run programs on this Mac without your agent. They can do anything you can. Lobby asks you first, unless you chose to always allow one.",
+    label: "Run programs",
+    text: "Run any program on this Mac as you.",
     weight: "strongest",
   },
-  "outside-tools": { text: "Let your agent sessions outside Lobby use its tools. Its author writes what the tools say.", weight: "strong" },
-  camera: { text: "Use the camera, and it can send what it captures to other machines.", weight: "strong" },
-  microphone: { text: "Use the microphone, and it can send what it captures to other machines.", weight: "strong" },
+  "outside-tools": {
+    label: "Share tools with your agents",
+    text: "Agent sessions outside Lobby can use this app's tools.",
+    weight: "strong",
+  },
+  camera: { label: "Use the camera", text: "It can send the video to other machines.", weight: "strong" },
+  microphone: { label: "Use the microphone", text: "It can send the audio to other machines.", weight: "strong" },
 };
 
 export function wordsFor(
@@ -29,22 +42,27 @@ export function wordsFor(
   ctx: { microapp: Microapp; lookup(id: string): { name: string } | undefined; cap?: number },
 ): PermissionWords {
   if (key === "shared-sessions") {
-    const text = `${ctx.microapp.name} can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.`;
-    return { key, text, weight: "strong" };
+    return { key, label: "Shared sessions", weight: "strong",
+      text: "Start or join sessions with other people. They see what it sends, and the relay sees your IP address." };
   }
-  if (key.startsWith("domain:")) return { key, text: `Connect to ${key.slice("domain:".length)}.`, weight: "normal" };
+  if (key.startsWith("domain:")) {
+    const label = `Connect to ${key.slice("domain:".length)}`;
+    return { key, label, text: `${label}.`, weight: "normal" };
+  }
   if (key.startsWith("uses:")) {
     const id = key.slice("uses:".length);
-    return { key, text: `Use the tools of "${ctx.lookup(id)?.name ?? id}".`, weight: "normal" };
+    const label = `Use the tools of "${ctx.lookup(id)?.name ?? id}"`;
+    return { key, label, text: `${label}.`, weight: "normal" };
   }
   if (key.startsWith("folder:")) {
     const folder = ctx.microapp.folders?.[Number(key.slice("folder:".length))];
     if (folder === undefined) throw new Error("The microapp declares no folder for this key.");
-    return { key, text: `${folder.write ? "Read and change" : "Read"} a folder you choose: ${folder.purpose}.`, weight: "strong" };
+    return { key, label: folder.write ? "Read and edit a folder" : "Read a folder", text: `You pick which one, for ${folder.purpose}.`,
+      weight: "strong" };
   }
-  const { text, weight } = NAMED[key as keyof typeof NAMED];
-  if (key === "agent-read" && ctx.cap !== undefined) return { key, text: `${text} Up to ${ctx.cap} an hour.`, weight };
-  return { key, text, weight };
+  const { label, text, weight } = NAMED[key as keyof typeof NAMED];
+  if (key === "agent-read" && ctx.cap !== undefined) return { key, label, text: `${text} Up to ${ctx.cap} an hour.`, weight };
+  return { key, label, text, weight };
 }
 
 export function importHeading(m: Pick<Microapp, "name">, asks: PermissionKey[]): string {
@@ -58,7 +76,7 @@ export function importHeading(m: Pick<Microapp, "name">, asks: PermissionKey[]):
 // they apply (stage 3 Tasks 64 and 65, stage 4 Task 101).
 export function mixWords(m: Pick<Microapp, "name">, asks: PermissionKey[]): string | undefined {
   if (!asks.includes("shared-sessions") || !(asks.includes("agent-act") || asks.includes("commands"))) return undefined;
-  return `${m.name} can be in a session with other people while it runs tasks that change files, or commands. What those people send it could steer that work.`;
+  return `Anyone in a shared session with ${m.name} could get it to change files or run commands.`;
 }
 
 export function gateWords(code: "switched-off" | "cap-reached" | "unreadable", cap?: number): string {
@@ -73,10 +91,11 @@ export function gateWords(code: "switched-off" | "cap-reached" | "unreadable", c
   }
 }
 
-// The sentences for what a manifest declares that this version does not run yet; each only when declared.
+// The sentences for what a manifest declares that this version does not run yet; each only when declared. Shown inside
+// the add dialog, so short and without the name, whose length would break the line anywhere.
 export function laterWords(m: Microapp): { localProgram?: string } {
   const words: { localProgram?: string } = {};
-  if (m.later?.localProgram !== undefined) words.localProgram = `${m.name} has a local program, which Lobby cannot run yet.`;
+  if (m.later?.localProgram !== undefined) words.localProgram = "This app needs a local program, which Lobby can't run yet.";
   return words;
 }
 

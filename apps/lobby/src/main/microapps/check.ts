@@ -5,6 +5,7 @@ import { lstat, readFile, readdir, realpath, stat } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { ManifestError, parseManifest, permissionsOf, TOOL_NAME, type Microapp } from "./manifest";
 import { mixWords } from "./words";
+import { tooLarge, tooManyFiles } from "./limit-words";
 
 export type CheckCode = "manifest" | "missing-file" | "link-outside" | "link-loop" | "special-file" | "too-large" | "too-many-files"
   | "local-program" | "host-js-missing" | "unknown-field" | "build-files" | "tool-not-registered" | "tool-not-listed"
@@ -36,7 +37,7 @@ export async function checkFolder(dir: string, limits: { maxFiles: number; maxBy
     if (!(await stat(root)).isDirectory()) throw new Error();
     await readdir(root);
   } catch {
-    return { ok: false, findings: [error("manifest", "The folder cannot be read.")], files: 0, bytes: 0 };
+    return { ok: false, findings: [error("manifest", "Lobby couldn't read this folder.")], files: 0, bytes: 0 };
   }
   const isInside = (real: string) => real === root || real.startsWith(root + sep);
   const findings: CheckFinding[] = [];
@@ -44,13 +45,13 @@ export async function checkFolder(dir: string, limits: { maxFiles: number; maxBy
   let json: unknown;
   let microapp: Microapp | undefined;
   const text = await readManifest(root, isInside, limits.maxBytes);
-  if (text === undefined) {
-    findings.push(error("manifest", "The lobby.json is missing, is not a plain file inside the folder, or is larger than the limit."));
+  if (typeof text !== "string") {
+    findings.push(error("manifest", MANIFEST_UNREAD[text.unread]));
   } else {
     try {
       json = JSON.parse(text);
     } catch {
-      findings.push(error("manifest", "The lobby.json is not valid JSON."));
+      findings.push(error("manifest", "lobby.json isn't valid JSON."));
     }
     if (findings.length === 0) {
       try {
@@ -74,7 +75,7 @@ export async function checkFolder(dir: string, limits: { maxFiles: number; maxBy
     try {
       names = (await readdir(real)).sort();
     } catch {
-      findings.push(error("special-file", `A folder cannot be read: ${shown(rel)}.`));
+      findings.push(error("special-file", `Lobby couldn't read ${shown(rel)}.`));
       return;
     }
     for (const name of names) {
@@ -86,7 +87,7 @@ export async function checkFolder(dir: string, limits: { maxFiles: number; maxBy
       try {
         entry = await lstat(path);
       } catch {
-        findings.push(error("special-file", `An entry cannot be read: ${shown(inner)}.`));
+        findings.push(error("special-file", `Lobby couldn't read ${shown(inner)}.`));
         continue;
       }
       // Only the top-level .git folder is skipped: it is never copied or served. A .git anywhere else, or one that is a link or a file, is checked.
@@ -96,71 +97,71 @@ export async function checkFolder(dir: string, limits: { maxFiles: number; maxBy
         try {
           target = await realpath(path);
         } catch (e) {
-          if ((e as NodeJS.ErrnoException).code === "ELOOP") findings.push(error("link-loop", `A link leads round in a loop: ${shown(inner)}.`));
-          else findings.push(error("special-file", `A link leads nowhere: ${shown(inner)}.`));
+          if ((e as NodeJS.ErrnoException).code === "ELOOP") findings.push(error("link-loop", `A link in this folder leads in a loop: ${shown(inner)}.`));
+          else findings.push(error("special-file", `A link in this folder leads nowhere: ${shown(inner)}.`));
           continue;
         }
         if (!isInside(target)) {
-          findings.push(error("link-outside", `A link leads outside the folder: ${shown(inner)}.`));
+          findings.push(error("link-outside", `A link in this folder points outside it: ${shown(inner)}.`));
           continue;
         }
         try {
           entry = await lstat(target);
         } catch {
-          findings.push(error("special-file", `A link leads nowhere: ${shown(inner)}.`));
+          findings.push(error("special-file", `A link in this folder leads nowhere: ${shown(inner)}.`));
           continue;
         }
         if (entry.isDirectory() && descent.includes(target)) {
-          findings.push(error("link-loop", `A link leads round in a loop: ${shown(inner)}.`));
+          findings.push(error("link-loop", `A link in this folder leads in a loop: ${shown(inner)}.`));
           continue;
         }
         if (entry.isDirectory()) await enter(target, inner, descent);
         else if (entry.isFile()) countFile(entry.size);
-        else findings.push(error("special-file", `A link leads to something that is not a plain file or a folder: ${shown(inner)}.`));
+        else findings.push(error("special-file", `A link in this folder points to something that isn't a file or folder: ${shown(inner)}.`));
       } else if (entry.isDirectory()) {
         await enter(path, inner, descent);
       } else if (entry.isFile()) {
         countFile(entry.size);
       } else {
-        findings.push(error("special-file", `This is not a plain file, a folder or a link inside the folder: ${shown(inner)}.`));
+        findings.push(error("special-file", `This folder holds something that isn't a file or folder: ${shown(inner)}.`));
       }
     }
   }
 
   async function enter(real: string, rel: string, descent: string[]): Promise<void> {
     walk.folders++;
-    if (walk.folders > limits.maxFiles) return stop("too-many-files", "The folder holds more files than the limit allows.");
+    if (walk.folders > limits.maxFiles) return stop("too-many-files", tooManyFiles(limits.maxFiles));
     await walkFolder(real, rel, [...descent, real]);
   }
 
   function countFile(size: number): void {
     walk.files++;
     walk.bytes += size;
-    if (walk.files > limits.maxFiles) stop("too-many-files", "The folder holds more files than the limit allows.");
-    else if (walk.bytes > limits.maxBytes) stop("too-large", "The folder holds more bytes than the limit allows.");
+    if (walk.files > limits.maxFiles) stop("too-many-files", tooManyFiles(limits.maxFiles));
+    else if (walk.bytes > limits.maxBytes) stop("too-large", tooLarge(limits.maxBytes));
   }
 
   await walkFolder(root, "", [root]);
-  if (walk.build) findings.push(warning("build-files", "The folder holds a package.json, node_modules or a lock file. Lobby never runs a build: the files here are used as they are."));
+  if (walk.build) findings.push(warning("build-files", "Lobby uses these files as they are and never runs a build. If this app needs one, build it first."));
 
   if (microapp !== undefined) {
     const named = [microapp.icon, microapp.page, microapp.widget?.file].filter((p): p is string => p !== undefined);
     for (const p of named) {
       if (!(await isPlainFileInside(join(root, ...p.split("/")), isInside))) {
-        findings.push(error("missing-file", `A file the manifest names is not a plain file inside the folder: ${shown(p)}.`));
+        findings.push(error("missing-file", `lobby.json names ${shown(p)}, but it isn't in this folder.`));
       }
     }
-    if (microapp.later?.localProgram !== undefined) findings.push(error("local-program", "This microapp has a local program, which Lobby cannot run yet."));
+    if (microapp.later?.localProgram !== undefined) findings.push(error("local-program", "This app needs a local program, which Lobby can't run yet."));
     if (microapp.declared?.includes("shared-sessions") && !(await isPlainFileInside(join(root, "host.js"), isInside))) {
-      findings.push(error("host-js-missing", "This microapp declares shared sessions, and its folder has no host.js at its top."));
+      findings.push(error("host-js-missing", "This app uses shared sessions but has no host.js."));
     }
     const mixed = mixWords({ name: SHOWN_PATH.test(microapp.name) ? microapp.name : "This microapp" }, permissionsOf(microapp));
     if (mixed !== undefined) findings.push(warning("sessions-with-acting", mixed));
     for (const key of Object.keys(json as object)) {
       if (KNOWN.includes(key)) continue;
       findings.push(warning("unknown-field", SHOWN_KEY.test(key)
-        ? `The manifest has a field Lobby does not know: ${key}.`
-        : "The manifest has a field Lobby does not know, whose name is not shown."));
+        ? `lobby.json has a field Lobby doesn't use, so it's ignored: ${key}.`
+        : "lobby.json has a field Lobby doesn't use, so it's ignored."));
     }
   }
 
@@ -195,15 +196,29 @@ export function toolFindings(microapp: Microapp, seen: CheckModeResult): CheckFi
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // The text of the top lobby.json, read only when its real path is a plain file inside the folder within the byte limit.
-async function readManifest(root: string, isInside: (real: string) => boolean, maxBytes: number): Promise<string | undefined> {
+// Why a lobby.json was not read, in one short sentence each: they are shown as they are when a folder is added.
+const MANIFEST_UNREAD = {
+  missing: "There's no lobby.json in this folder.",
+  "not-a-file": "The lobby.json here isn't a plain file in the folder.",
+  "too-large": "The lobby.json is too large.",
+} as const;
+
+async function readManifest(root: string, isInside: (real: string) => boolean, maxBytes: number)
+  : Promise<string | { unread: keyof typeof MANIFEST_UNREAD }> {
+  let real: string;
   try {
-    const real = await realpath(join(root, "lobby.json"));
-    if (!isInside(real)) return undefined;
+    real = await realpath(join(root, "lobby.json"));
+  } catch {
+    return { unread: "missing" };
+  }
+  try {
+    if (!isInside(real)) return { unread: "not-a-file" };
     const info = await stat(real);
-    if (!info.isFile() || info.size > maxBytes) return undefined;
+    if (!info.isFile()) return { unread: "not-a-file" };
+    if (info.size > maxBytes) return { unread: "too-large" };
     return await readFile(real, "utf8");
   } catch {
-    return undefined;
+    return { unread: "not-a-file" };
   }
 }
 

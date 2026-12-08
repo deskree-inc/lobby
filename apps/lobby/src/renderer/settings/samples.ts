@@ -7,7 +7,7 @@ export type Effort = "Low" | "Medium" | "High";
 export type StartAs = "Read-only" | "Can change files";
 
 export interface SampleHarness {
-  id: string; logo: string; name: string; maker?: string; status: string; cls: "" | "on" | "wait"; detail: string;
+  id: string; logo: string; name: string; status: string; cls: "" | "on" | "wait"; detail: string;
   action: "Connect…" | "Disconnect"; disabled?: boolean;
 }
 export interface SampleOperator { key: string; name: string; detail?: string; on: boolean }
@@ -22,7 +22,7 @@ export const SAMPLES = {
   // Lobby, and the parts of a task's settings beyond its model.
   agents: {
     harnesses: [
-      { id: "codex", logo: "CX", name: "Codex", maker: "OpenAI", status: "Connected", cls: "on", detail: "", action: "Disconnect" },
+      { id: "codex", logo: "CX", name: "Codex", status: "Connected", cls: "on", detail: "", action: "Disconnect" },
       { id: "cursor", logo: "CU", name: "Cursor", status: "", cls: "", detail: "", action: "Connect…" },
       { id: "gemini", logo: "GE", name: "Gemini CLI", status: "", cls: "", detail: "", action: "Connect…", disabled: true },
     ] as SampleHarness[],
@@ -47,10 +47,6 @@ export const SAMPLES = {
     stayOnRelay: false,
     discovery: "stun:stun.l.google.com:19302",
     openLinks: true,
-  },
-  // Privacy: where Lobby keeps its files. The opened-days count on this section is real.
-  privacy: {
-    folder: "~/Library/Application Support/Lobby",
   },
   // Updates: Lobby has no updater yet.
   updates: {

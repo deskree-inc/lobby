@@ -51,6 +51,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0032](0032-lobby-updates-itself.md) | Lobby updates itself | Proposed (an Apple account, a public repository and an experiment) |
 | [0033](0033-a-microapp-can-show-a-folder-without-asking.md) | A microapp can show a folder without asking | Accepted |
 | [0034](0034-always-run-comes-back-in-a-new-empty-folder.md) | "Always run" comes back, in a new, empty folder | Accepted |
+| [0035](0035-shorter-permission-words.md) | Shorter permission words, and the shared-session warning as a confirmation | Accepted |
 
 ## Template
 

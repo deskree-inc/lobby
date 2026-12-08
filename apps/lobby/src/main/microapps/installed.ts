@@ -8,6 +8,7 @@ import { basename, dirname, join, sep } from "node:path";
 import { writePrivate } from "../private-file";
 import { ManifestError, MICROAPP_ID, isPlainObject, parseManifest, type Microapp } from "./manifest";
 import { folderRegistry, type MicroappRegistry } from "./registry";
+import { tooLarge, tooManyFiles } from "./limit-words";
 
 export type Source =
   | { kind: "shipped" }
@@ -88,13 +89,13 @@ export async function loadInstalled(opts: { shippedDir: string; importedDir: str
     try {
       await copyIn(fromDir, temp, importedDir);
       const read = await readPlain(join(temp, "lobby.json"));
-      if (read === undefined) throw new InstallError("The lobby.json is missing or is not a plain file.");
+      if (read === undefined) throw new InstallError("There's no lobby.json in this folder.");
       bytes = read;
       try {
         m = parseManifest(JSON.parse(bytes.toString("utf8")), "");
       } catch (e) {
         if (e instanceof ManifestError) throw new InstallError(e.message);
-        throw new InstallError("The lobby.json is not valid JSON.");
+        throw new InstallError("lobby.json isn't valid JSON.");
       }
     } catch (e) {
       await rm(temp, { recursive: true, force: true }).catch(() => undefined);
@@ -286,24 +287,24 @@ export async function copyIn(fromDir: string, dest: string, importedDir: string,
     root = await realpath(fromDir);
     if (!(await stat(root)).isDirectory()) throw new Error();
   } catch {
-    throw new InstallError("The folder cannot be read.");
+    throw new InstallError("Lobby couldn't read this folder.");
   }
   const isInside = (real: string) => real === root || real.startsWith(root + sep);
   // A folder that holds Lobby's own folder of imports would copy the copy into itself.
-  if (isInside(await realpath(importedDir))) throw new InstallError("The folder holds Lobby's own folder of microapps.");
+  if (isInside(await realpath(importedDir))) throw new InstallError("This is one of Lobby's own folders.");
   await chmod(dest, 0o700);
 
   const counted = { files: 0, bytes: 0, folders: 0 };
   const countFolder = () => {
     if (limits === undefined) return;
-    if (++counted.folders > limits.maxFiles) throw new InstallError("The folder holds more files than the limit allows.");
+    if (++counted.folders > limits.maxFiles) throw new InstallError(tooManyFiles(limits.maxFiles));
   };
   const countFile = (size: number) => {
     if (limits === undefined) return;
     counted.files++;
     counted.bytes += size;
-    if (counted.files > limits.maxFiles) throw new InstallError("The folder holds more files than the limit allows.");
-    if (counted.bytes > limits.maxBytes) throw new InstallError("The folder holds more bytes than the limit allows.");
+    if (counted.files > limits.maxFiles) throw new InstallError(tooManyFiles(limits.maxFiles));
+    if (counted.bytes > limits.maxBytes) throw new InstallError(tooLarge(limits.maxBytes));
   };
 
   async function copyFolder(real: string, into: string, rel: string, descent: string[]): Promise<void> {
@@ -318,11 +319,11 @@ export async function copyIn(fromDir: string, dest: string, importedDir: string,
         try {
           from = await realpath(path);
         } catch {
-          throw new InstallError("A link leads round in a loop or nowhere.");
+          throw new InstallError("A link in this folder leads in a loop or nowhere.");
         }
-        if (!isInside(from)) throw new InstallError("A link leads outside the folder.");
+        if (!isInside(from)) throw new InstallError("A link in this folder points outside it.");
         entry = await lstat(from);
-        if (entry.isDirectory() && descent.includes(from)) throw new InstallError("A link leads round in a loop or nowhere.");
+        if (entry.isDirectory() && descent.includes(from)) throw new InstallError("A link in this folder leads in a loop or nowhere.");
       }
       const inner = rel === "" ? name : `${rel}/${name}`;
       if (entry.isDirectory()) {
@@ -334,7 +335,7 @@ export async function copyIn(fromDir: string, dest: string, importedDir: string,
         countFile(entry.size);
         await copyFile(from, out);
       } else {
-        throw new InstallError("The folder holds something that is not a plain file, a folder or a link inside it.");
+        throw new InstallError("This folder holds something that isn't a file or folder.");
       }
     }
   }
@@ -347,7 +348,7 @@ export async function copyIn(fromDir: string, dest: string, importedDir: string,
 async function copyFile(from: string, to: string): Promise<void> {
   const source = await open(from, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    if (!(await source.stat()).isFile()) throw new InstallError("The folder holds something that is not a plain file, a folder or a link inside it.");
+    if (!(await source.stat()).isFile()) throw new InstallError("This folder holds something that isn't a file or folder.");
     const target = await open(to, "wx", 0o600);
     try {
       await target.writeFile(await source.readFile());

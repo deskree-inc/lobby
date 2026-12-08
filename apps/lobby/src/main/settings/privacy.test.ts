@@ -112,10 +112,12 @@ describe("the privacy actions", () => {
     const privacy = createPrivacy({
       dir, sessions: noSessions(), backups: () => [missing, present], finder: fakeFinder(), today: () => "2026-12-01",
     });
-    expect(privacy.backups()).toEqual([present]);
+    const saved = new Date("2026-12-03T10:00:00Z");
+    await utimes(present, saved, saved);
+    expect(privacy.backups()).toEqual([{ path: present, savedAt: saved.getTime() }]);
     // A folder by that name is not a backup file.
     await mkdir(missing, { recursive: true });
-    expect(privacy.backups()).toEqual([present]);
+    expect(privacy.backups()).toEqual([{ path: present, savedAt: saved.getTime() }]);
   });
 
   it("showBackups reveals each backup and showFolder opens Lobby's folder, through the seam", async () => {
@@ -154,7 +156,7 @@ describe("the privacy actions", () => {
     const privacy = createPrivacy({ dir, sessions, backups: () => [backup], finder, today: () => "2026-12-01" });
     await privacy.clearSessions();
     await privacy.clearOpens();
-    expect(privacy.backups()).toEqual([backup]);
+    expect(privacy.backups()).toEqual([{ path: backup, savedAt: past.getTime() }]);
     privacy.showBackups();
     privacy.showFolder();
     expect(finder.revealed).toEqual([backup]);

@@ -59,17 +59,19 @@ import { isAllowedDomain } from "./manifest";
 export interface GitRunner { clone(url: string, dir: string): Promise<{ commit: string }> }
 
 // Every sentence is fixed words: none holds the address, a path or git's output.
-const NOT_ADDRESS = "A git address must start with https:// and name a repository.";
-const HYPHEN = "A git address cannot start with a hyphen.";
-const BLANK = "A git address cannot hold a space, a line break or a control character.";
-const SIGNED_IN = "A git address cannot hold a user name or a password.";
-const PORT = "A git address cannot name a port.";
-const HOST = "A git address must name a public host, not an IP address or a local name.";
-const NOT_CLONED = "The repository could not be cloned.";
-const TOO_LONG = "The repository took too long to clone.";
-const NO_COMMIT = "The cloned commit could not be read.";
-const SUBFOLDER = "A subfolder must be a relative path of plain folder names inside the repository.";
-const NO_MANIFEST = "There is no lobby.json in that folder of the repository.";
+const NOT_ADDRESS = "Use a repository's https:// address, like https://github.com/someone/sketch.";
+const HYPHEN = "Start the address with https://.";
+const BLANK = "Take the spaces out of the address.";
+const SIGNED_IN = "Take the user name and password out of the address.";
+const PORT = "Take the port out of the address.";
+const HOST = "Use a public address, not localhost or an IP address.";
+const NO_HOST = "Lobby couldn't reach this address. Check it, and your connection.";
+const NOT_CLONED = "Lobby couldn't find this repository. Check the address, and that it's public.";
+const TOO_LONG = "Fetching took too long. Try again.";
+const NO_COMMIT = "Lobby couldn't read this repository.";
+const SUBFOLDER = "Use folder names inside the repository, like apps/sketch.";
+const NO_MANIFEST = "This repository has no lobby.json at the top. If the app is in a folder, add it as the subfolder.";
+const noManifestIn = (subfolder: string) => `There's no lobby.json in ${subfolder}.`;
 
 // From `git hash-object -t tree /dev/null`: the empty tree of a SHA-1 repository.
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -80,7 +82,8 @@ const DROPPED = ["NETRC", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE"];
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 // Thrown with one of the sentences above, so a caller can tell them from any other error.
-class GitError extends Error {}
+// Its message is one of the sentences above, so it can be shown as it is.
+export class GitError extends Error {}
 
 export function checkGitUrl(url: string): { ok: true; url: URL } | { ok: false; reason: string } {
   if (typeof url !== "string") return { ok: false, reason: NOT_ADDRESS };
@@ -151,7 +154,7 @@ export function systemGit(opts: { program: string; timeoutMs: number; env: NodeJ
     try {
       addresses = await addressesOf(parsed.hostname);
     } catch {
-      throw new GitError(HOST);
+      throw new GitError(NO_HOST);
     }
     if (addresses.length === 0 || !addresses.every(isGlobalUnicast)) throw new GitError(HOST);
     const address = isIP(addresses[0]!) === 6 ? `[${addresses[0]}]` : addresses[0]!;
@@ -196,10 +199,10 @@ export async function fetchFromGit(git: GitRunner, url: string, subfolder: strin
       // Each step a real folder, never a link.
       for (const name of subfolder.split("/")) {
         dir = join(dir, name);
-        if (!(await isKind(dir, "folder"))) throw new GitError(NO_MANIFEST);
+        if (!(await isKind(dir, "folder"))) throw new GitError(noManifestIn(subfolder));
       }
     }
-    if (!(await isKind(join(dir, "lobby.json"), "file"))) throw new GitError(NO_MANIFEST);
+    if (!(await isKind(join(dir, "lobby.json"), "file"))) throw new GitError(subfolder === undefined ? NO_MANIFEST : noManifestIn(subfolder));
     if (subfolder !== undefined) {
       moved = await mkdtemp(join(tempDir, "git-"));
       await rename(dir, moved);

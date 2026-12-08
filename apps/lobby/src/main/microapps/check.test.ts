@@ -9,7 +9,7 @@ import { ManifestError, parseManifest } from "./manifest";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/microapps");
 const LIMITS = { maxFiles: 2000, maxBytes: 50 * 1024 * 1024 };
-const BUILD_WORDS = "Lobby never runs a build: the files here are used as they are";
+const BUILD_WORDS = "Lobby uses these files as they are and never runs a build";
 
 let tmp: string;
 
@@ -177,7 +177,7 @@ describe("check", () => {
     const report = await checkFolder(dir, LIMITS);
     expect(report.ok).toBe(false);
     expect(report.findings).toEqual([{
-      level: "error", code: "host-js-missing", message: "This microapp declares shared sessions, and its folder has no host.js at its top.",
+      level: "error", code: "host-js-missing", message: "This app uses shared sessions but has no host.js.",
     }]);
 
     // A host.js that is a folder, or only deeper down, is not one at the top.
@@ -191,7 +191,7 @@ describe("check", () => {
 
   it("check reports sessions-with-acting as a warning and still passes", async () => {
     const sentence = (name: string) =>
-      `${name} can be in a session with other people while it runs tasks that change files, or commands. What those people send it could steer that work.`;
+      `Anyone in a shared session with ${name} could get it to change files or run commands.`;
     for (const permissions of [["agent-act"], ["commands"]]) {
       const dir = await app({ sharedSessions: true, permissions });
       await writeFile(join(dir, "host.js"), "// host");

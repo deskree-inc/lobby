@@ -209,7 +209,7 @@ describe("the full manifest", () => {
     expect(permissionsOf(listed)).toEqual([]);
     expect(parseManifest(with_({ permissions: ["shared-sessions", "camera"] }), DIR).declared).toEqual(["camera"]);
     for (const sharedSessions of [false, "true", 1, null]) {
-      expect(() => parseManifest(with_({ sharedSessions }), DIR), String(sharedSessions)).toThrow("The sharedSessions may only be true.");
+      expect(() => parseManifest(with_({ sharedSessions }), DIR), String(sharedSessions)).toThrow("\"sharedSessions\" in lobby.json can only be true.");
     }
   });
 

@@ -35,31 +35,31 @@ export const TOOL_NAME = /^[a-z][a-z0-9_]{0,31}$/;
 const LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
 export function parseManifest(json: unknown, dir: string): Microapp {
-  if (!isPlainObject(json)) throw new ManifestError("The manifest is not a JSON object.");
+  if (!isPlainObject(json)) throw new ManifestError("lobby.json isn't a JSON object.");
   const { id, name, version, description, icon, page, widget, permissions, tools, uses, network, folders, sharedSessions, service } = json;
 
-  if (typeof id !== "string" || !MICROAPP_ID.test(id)) throw new ManifestError("The id is not valid.");
-  if (typeof name !== "string" || name === "") throw new ManifestError("The name must be a non-empty string.");
-  if (typeof version !== "string") throw new ManifestError("The version must be a string.");
-  if (typeof description !== "string") throw new ManifestError("The description must be a string.");
+  if (typeof id !== "string" || !MICROAPP_ID.test(id)) throw new ManifestError("The \"id\" in lobby.json isn't valid.");
+  if (typeof name !== "string" || name === "") throw new ManifestError("lobby.json has no \"name\".");
+  if (typeof version !== "string") throw new ManifestError("The \"version\" in lobby.json must be text.");
+  if (typeof description !== "string") throw new ManifestError("The \"description\" in lobby.json must be text.");
 
   const m: Microapp = { id, name, version, description, permissions: [], dir };
   if (icon !== undefined) m.icon = file(icon, "icon");
   if (page !== undefined) m.page = file(page, "page");
   if (widget !== undefined) {
-    if (!isPlainObject(widget)) throw new ManifestError("The widget must be an object with a file and sizes.");
+    if (!isPlainObject(widget)) throw new ManifestError("The \"widget\" in lobby.json needs a file and sizes.");
     const sizes = widget.sizes;
-    if (!Array.isArray(sizes) || sizes.length === 0) throw new ManifestError("The widget sizes must be a non-empty list.");
+    if (!Array.isArray(sizes) || sizes.length === 0) throw new ManifestError("The widget in lobby.json needs at least one size.");
     for (const [i, size] of sizes.entries()) {
-      if (typeof size !== "string" || !SIZES.includes(size)) throw new ManifestError("The widget sizes may hold only small, medium and large.");
-      if (sizes.indexOf(size) !== i) throw new ManifestError("The widget sizes repeat a size.");
+      if (typeof size !== "string" || !SIZES.includes(size)) throw new ManifestError("Widget sizes can only be small, medium or large.");
+      if (sizes.indexOf(size) !== i) throw new ManifestError("The widget in lobby.json lists a size twice.");
     }
     m.widget = { file: file(widget.file, "widget file"), sizes: [...sizes] as WidgetSize[] };
   }
-  if (m.page === undefined && m.widget === undefined) throw new ManifestError("The manifest has neither a page nor a widget.");
+  if (m.page === undefined && m.widget === undefined) throw new ManifestError("lobby.json names no page or widget.");
 
   if (permissions !== undefined) {
-    if (!Array.isArray(permissions)) throw new ManifestError("The permissions must be a list.");
+    if (!Array.isArray(permissions)) throw new ManifestError("The \"permissions\" in lobby.json must be a list.");
     // A permission name this slice does not know is ignored.
     if (permissions.includes("sessions")) m.permissions = ["sessions"];
     const declared = NAMES.filter((p) => p !== "sessions" && permissions.includes(p))
@@ -69,23 +69,23 @@ export function parseManifest(json: unknown, dir: string): Microapp {
 
   // Each message below names its field and never repeats the refused value: it is the author's text.
   if (tools !== undefined) {
-    if (!Array.isArray(tools)) throw new ManifestError("The tools must be a list.");
+    if (!Array.isArray(tools)) throw new ManifestError("The \"tools\" in lobby.json must be a list.");
     const read: ToolDef[] = [];
     for (const t of tools) {
-      if (!isPlainObject(t)) throw new ManifestError("Each of the tools must be an object with a name, a description and an inputSchema.");
+      if (!isPlainObject(t)) throw new ManifestError("Each tool in lobby.json needs a name, a description and an inputSchema.");
       const { name: toolName, description: toolDescription, inputSchema } = t;
-      if (typeof toolName !== "string" || !TOOL_NAME.test(toolName)) throw new ManifestError("A tools name must be a lower-case letter then up to 31 lower-case letters, digits or underscores.");
-      if (read.some((r) => r.name === toolName)) throw new ManifestError("The tools repeat a name.");
-      if (id.length + toolName.length > 50) throw new ManifestError("A tools name and the id together must be at most 50 characters.");
+      if (typeof toolName !== "string" || !TOOL_NAME.test(toolName)) throw new ManifestError("A tool name in lobby.json isn't allowed. Use lowercase letters, digits and _.");
+      if (read.some((r) => r.name === toolName)) throw new ManifestError("lobby.json has two tools with the same name.");
+      if (id.length + toolName.length > 50) throw new ManifestError("A tool name and the app's id together are over 50 characters.");
       if (typeof toolDescription !== "string" || toolDescription.length < 1 || toolDescription.length > 500) {
-        throw new ManifestError("A tools description must be a string of 1 to 500 characters.");
+        throw new ManifestError("A tool's description in lobby.json must be 1 to 500 characters.");
       }
-      if (inputSchema === undefined) throw new ManifestError("Each of the tools needs an inputSchema.");
+      if (inputSchema === undefined) throw new ManifestError("A tool in lobby.json has no inputSchema.");
       let schema: JsonSchema;
       try {
         schema = parseSchema(inputSchema);
       } catch (error) {
-        throw error instanceof ManifestError ? new ManifestError(`A tools inputSchema is not valid: ${error.message}`) : error;
+        throw error instanceof ManifestError ? new ManifestError(`A tool's inputSchema in lobby.json isn't valid: ${error.message}`) : error;
       }
       read.push({ name: toolName, description: toolDescription, inputSchema: schema });
     }
@@ -93,17 +93,17 @@ export function parseManifest(json: unknown, dir: string): Microapp {
   }
 
   if (uses !== undefined) {
-    if (!Array.isArray(uses)) throw new ManifestError("The uses must be a list.");
+    if (!Array.isArray(uses)) throw new ManifestError("The \"uses\" in lobby.json must be a list.");
     const read: { microapp: string; tools: string[] }[] = [];
     for (const u of uses) {
-      if (!isPlainObject(u)) throw new ManifestError("Each of the uses must be an object with a microapp and its tools.");
+      if (!isPlainObject(u)) throw new ManifestError("Each entry in \"uses\" needs a microapp and its tools.");
       const { microapp, tools: wanted } = u;
       if (typeof microapp !== "string" || !MICROAPP_ID.test(microapp) || microapp === id) {
-        throw new ManifestError("Each of the uses must name another microapp by a valid id.");
+        throw new ManifestError("An entry in \"uses\" doesn't name another app by a valid id.");
       }
-      if (read.some((r) => r.microapp === microapp)) throw new ManifestError("The uses name a microapp twice.");
+      if (read.some((r) => r.microapp === microapp)) throw new ManifestError("\"uses\" in lobby.json names an app twice.");
       if (!Array.isArray(wanted) || wanted.length === 0 || !wanted.every((w) => typeof w === "string" && TOOL_NAME.test(w))) {
-        throw new ManifestError("Each of the uses must list one or more valid tool names.");
+        throw new ManifestError("An entry in \"uses\" needs at least one valid tool name.");
       }
       read.push({ microapp, tools: [...wanted] });
     }
@@ -111,32 +111,32 @@ export function parseManifest(json: unknown, dir: string): Microapp {
   }
 
   if (network !== undefined) {
-    if (!Array.isArray(network)) throw new ManifestError("The network must be a list of host names.");
+    if (!Array.isArray(network)) throw new ManifestError("The \"network\" in lobby.json must be a list of addresses.");
     for (const [i, host] of network.entries()) {
-      if (!isAllowedDomain(host)) throw new ManifestError("The network holds a name that is not an allowed host name.");
-      if (network.indexOf(host) !== i) throw new ManifestError("The network repeats a host name.");
+      if (!isAllowedDomain(host)) throw new ManifestError("lobby.json's \"network\" has an address that isn't a public host.");
+      if (network.indexOf(host) !== i) throw new ManifestError("lobby.json's \"network\" lists an address twice.");
     }
     if (network.length > 0) m.network = [...network];
   }
 
   if (folders !== undefined) {
-    if (!Array.isArray(folders) || folders.length > 5) throw new ManifestError("The folders must be a list of at most 5.");
+    if (!Array.isArray(folders) || folders.length > 5) throw new ManifestError("lobby.json asks for more than 5 folders.");
     const read: FolderAsk[] = [];
     for (const f of folders) {
-      if (!isPlainObject(f)) throw new ManifestError("Each of the folders must be an object with a purpose and write.");
+      if (!isPlainObject(f)) throw new ManifestError("Each folder in lobby.json needs a purpose and write.");
       const { purpose, write } = f;
       if (typeof purpose !== "string" || purpose.length < 1 || purpose.length > 200) {
-        throw new ManifestError("Each of the folders needs a purpose of 1 to 200 characters.");
+        throw new ManifestError("A folder's purpose in lobby.json must be 1 to 200 characters.");
       }
-      if (typeof write !== "boolean") throw new ManifestError("Each of the folders needs write set to true or false.");
+      if (typeof write !== "boolean") throw new ManifestError("A folder in lobby.json needs write set to true or false.");
       read.push({ purpose, write });
     }
     if (read.length > 0) m.folders = read;
   }
 
-  if (sharedSessions !== undefined && sharedSessions !== true) throw new ManifestError("The sharedSessions may only be true.");
+  if (sharedSessions !== undefined && sharedSessions !== true) throw new ManifestError("\"sharedSessions\" in lobby.json can only be true.");
   if (service !== undefined && !inside(service)) {
-    throw new ManifestError("The service must be a relative path to a folder inside the microapp's folder.");
+    throw new ManifestError("The \"service\" in lobby.json must be a folder inside this app's folder.");
   }
   if (sharedSessions === true) m.declared = [...(m.declared ?? []), "shared-sessions"];
   if (typeof service === "string") m.later = { localProgram: service };
@@ -173,7 +173,7 @@ export function isAllowedDomain(host: string): boolean {
 
 // The check is on the text alone: a relative POSIX path that names a file inside the folder.
 function file(value: unknown, field: string): string {
-  if (!inside(value) || value.endsWith("/")) throw new ManifestError(`The ${field} must be a relative path to a file inside the microapp's folder.`);
+  if (!inside(value) || value.endsWith("/")) throw new ManifestError(`The ${field} in lobby.json must be a file inside this app's folder.`);
   return value;
 }
 
