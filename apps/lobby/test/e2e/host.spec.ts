@@ -315,7 +315,7 @@ test("the board page has no harness, config or settings call on any of its globa
   await firstFeed(page);
   const keys = await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort());
   expect(keys).toEqual(["chrome", "copyInvitation", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
-    "onEditLayout", "onFullScreen", "onSurface", "openBehind", "openSettings", "prepareSettings", "removeFromSession",
+    "onEditLayout", "onFullScreen", "onSurface", "openBehind", "openSettings", "openTasks", "prepareSettings", "removeFromSession",
     "run", "separate", "session", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu", "usage"]);
   const globals = await page.evaluate(() =>
     Object.getOwnPropertyNames(window).filter((name) => {
@@ -392,6 +392,9 @@ test("the main process starts no timer for usage", async () => {
   test.setTimeout(60_000);
   const { page } = await launch();
   await firstFeed(page);
+  // The board asks for usage while its apps list shows; hidden, only this test asks. A read already sent lands first.
+  await page.getByRole("button", { name: "Hide apps" }).click();
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
   // Counted in the main process, by wrapping the call usage() makes.
   await app!.evaluate(({ app: electronApp }) => {
     const read = electronApp.getAppMetrics.bind(electronApp);

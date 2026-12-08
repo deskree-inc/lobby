@@ -1,0 +1,501 @@
+<!doctype html>
+<!-- A static mockup of the stage 3 pages (plan Task 70): adding a microapp and its review, a microapp's own page,
+     a microapp's ask in the task view, "Make one with my agent", and the lobby command row. It follows the settings
+     view and the task view as built (apps/lobby/src/renderer/settings and tasks), and docs/mockups/settings.html.
+     Nothing here is imported by apps/lobby, and nothing is wired: switches and chips only change this page. Open it
+     straight from disk; it loads the design system from ../../design. The permission words are the ones words.ts
+     gives: decision 4's, as reworded with the settings view (Task 28) and for the camera and microphone by ADR 0026. -->
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lobby stage 3 mockup</title>
+<link rel="stylesheet" href="../../design/tokens.css">
+<link rel="stylesheet" href="../../design/components.css">
+<style>
+  @font-face { font-family: "Space Grotesk"; src: url("../../design/fonts/space-grotesk-latin.woff2") format("woff2"); font-weight: 300 700; }
+  @font-face { font-family: "Space Mono"; src: url("../../design/fonts/space-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; min-height: 100%; }
+  body { display: grid; place-items: center; min-height: 100vh; padding: 20px 16px 24px; background: #050505;
+    font-family: var(--lobby-font-ui); font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13);
+    letter-spacing: var(--lobby-tracking-13); color: var(--lobby-color-text); -webkit-font-smoothing: antialiased; }
+  button { font: inherit; letter-spacing: inherit; color: inherit; }
+
+  /* The mockup's own controls, above the window: which screen, and which state of it. */
+  .mk { width: min(1220px, 100%); }
+  .mk-nav { justify-content: center; margin-bottom: var(--lobby-space-8); }
+  .mk-states { display: flex; justify-content: center; min-height: var(--lobby-segmented-height); margin-bottom: var(--lobby-space-12); }
+  .mk-states .c-seg > span[aria-checked="true"] { background: var(--lobby-segmented-on-bg); color: var(--lobby-color-text); box-shadow: var(--lobby-shadow-sm); }
+  .note { margin: 14px auto 0; color: #8a8a85; font-size: 12px; text-align: center; }
+
+  /* The window, at the size Lobby opens at (1220 x 748), with stand-in traffic lights. */
+  .win { display: grid; grid-template-rows: var(--lobby-window-frame-titlebar-height) minmax(0, 1fr); width: 100%;
+    height: 748px; overflow: hidden; border-radius: 10px; border: 1px solid var(--lobby-color-border); background: var(--lobby-color-bg);
+    box-shadow: 0 30px 80px #000a; }
+  .x-bar { position: relative; padding-left: calc(var(--lobby-size-40) * 2 + var(--lobby-space-6)); }
+  .x-bar .lights { position: absolute; left: 14px; top: 50%; display: flex; gap: 8px; width: auto; transform: translateY(-50%); }
+  .x-bar .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; } .x-bar .lights i + i { background: #febc2e; } .x-bar .lights i + i + i { background: #28c840; }
+  .x-bar > .c-tabs { flex: 0 1 auto; min-width: 0; padding: var(--lobby-space-4) var(--lobby-space-2); margin-left: calc(-1 * var(--lobby-space-2)); }
+  .x-bar .c-tab .t { -webkit-mask-image: none; mask-image: none; }
+  .x-bar .c-tab.home { color: var(--lobby-color-text); }
+  .x-bar .c-tab.home > .ic { opacity: .5; }
+  .x-bar .grow { flex: 1; }
+  .c-ibtn.on { background: var(--lobby-tabs-on-bg); color: var(--lobby-color-text); }
+
+  /* Settings, as settings.css lays it out: the sidebar on the left, the section's column on the right. */
+  .s-main { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 0; }
+  .s-side { display: flex; flex-direction: column; gap: var(--lobby-space-2); padding: var(--lobby-space-12); }
+  .s-side .c-row { width: 100%; border: 0; background: transparent; color: var(--lobby-color-text-muted); text-align: left; }
+  .s-side .c-row:hover { background: var(--lobby-list-row-hover-bg); color: var(--lobby-color-text); }
+  .s-side .c-row.on { background: var(--lobby-list-row-selected-bg); color: var(--lobby-color-text); }
+  .s-side .c-row .grow { flex: 1; min-width: 0; white-space: nowrap; }
+  .s-content { min-height: 0; overflow: auto; outline: none;
+    padding: var(--lobby-space-32) max(var(--lobby-space-40), calc((100% - 640px) / 2)) var(--lobby-space-48); }
+  .s-content > * { max-width: 640px; }
+  .s-content h1 { margin: 0; font-size: var(--lobby-text-18); line-height: var(--lobby-leading-18); letter-spacing: var(--lobby-tracking-18); font-weight: var(--lobby-weight-550); }
+  .s-lead { margin: var(--lobby-space-6) 0 var(--lobby-space-24); color: var(--lobby-color-text-muted); }
+  .s-content .c-crumbs { margin-bottom: var(--lobby-space-12); }
+  .s-content .c-crumbs a { text-decoration: none; }
+  .s-group + .s-group, .s-group + .s-callouts, .s-callouts + .s-group { margin-top: var(--lobby-space-24); }
+  .s-group > .c-sh { padding: 0; color: var(--lobby-color-text-faint); }
+  .x-setlist > .x-set:first-child { border-top: 0; }
+  .x-setlist > .x-set:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
+  .x-setlist > .x-set:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
+  .x-set .grow { flex: 1; min-width: 0; }
+  .x-set .d { overflow-wrap: anywhere; }
+  .x-set .acts { display: flex; align-items: center; gap: var(--lobby-space-8); flex: none; }
+  .x-set.top { align-items: flex-start; }
+  .x-set.is-link { cursor: pointer; } .x-set.is-link:hover { background: var(--lobby-color-hover); }
+  .x-set .chev { width: var(--lobby-size-14); height: var(--lobby-size-14); color: var(--lobby-color-text-faint); flex: none; }
+  .s-mono { font-family: var(--lobby-font-mono); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); }
+  .s-error, .x-set .d.s-error { color: var(--lobby-color-danger); }
+  .s-faint { color: var(--lobby-color-text-faint); }
+  button.c-switch { padding: 0; border: 0; }
+  .c-switch:disabled { opacity: .5; cursor: default; }
+  .s-status { display: inline-flex; align-items: center; gap: var(--lobby-space-6); color: var(--lobby-color-text-muted); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); }
+  .s-status .c-dot { width: 6px; height: 6px; background: var(--lobby-color-text-faint); }
+  .s-status.on .c-dot { background: var(--lobby-color-success); }
+  .s-input { width: 160px; } .s-input.is-number { width: 96px; }
+  .s-danger { margin-top: var(--lobby-space-32); }
+  .s-logo { display: grid; place-items: center; width: var(--lobby-size-28); height: var(--lobby-size-28); flex: none; border-radius: 7px; background: var(--lobby-color-hover); font-size: var(--lobby-text-11); line-height: 1; font-weight: var(--lobby-weight-550); color: var(--lobby-color-text-muted); }
+
+  /* New for stage 3. Adding a microapp: the three ways. */
+  .s-fields { display: flex; align-items: center; gap: var(--lobby-space-8); margin-top: var(--lobby-space-10); }
+  .s-fields .c-input.is-url { flex: 1; }
+  .s-fields .c-input.is-sub { width: 190px; }
+  .s-textarea { display: block; width: 100%; margin-top: var(--lobby-space-10); resize: none; }
+  .s-under { display: flex; align-items: center; gap: var(--lobby-space-12); margin-top: var(--lobby-space-10); }
+  .s-under .d { flex: 1; margin: 0; }
+  .s-drop { display: flex; align-items: center; justify-content: center; gap: var(--lobby-space-8); height: 72px; margin: 0 var(--lobby-space-12) var(--lobby-space-12);
+    border: var(--lobby-border-1) dashed var(--lobby-color-border-strong); border-radius: var(--lobby-radius-6); color: var(--lobby-color-text-muted); }
+  .s-drop .ic { width: var(--lobby-size-16); height: var(--lobby-size-16); color: var(--lobby-color-text-faint); }
+  .s-drop.is-over { border-style: solid; border-color: var(--lobby-input-focus-color); color: var(--lobby-color-text);
+    background: color-mix(in srgb, var(--lobby-input-focus-color) 8%, transparent); }
+  .s-drop.is-over .ic { color: var(--lobby-input-focus-color); }
+  .c-btn > .c-spin { color: currentColor; }
+  a.c-btn { text-decoration: none; }
+  [data-sw] { display: inline-flex; }
+
+  /* The review: the sentence above the asks, each ask's weight, and Add kept in reach at the foot. */
+  .s-asks-head { margin: var(--lobby-space-24) 0 var(--lobby-space-8); }
+  .c-tag.is-strong { color: var(--lobby-color-warning); border-color: color-mix(in srgb, var(--lobby-color-warning) 45%, transparent); }
+  .c-tag.is-strongest { color: var(--lobby-color-danger); border-color: color-mix(in srgb, var(--lobby-color-danger) 45%, transparent); }
+  .c-tag.is-new { color: var(--lobby-color-link); border-color: color-mix(in srgb, var(--lobby-color-link) 45%, transparent); }
+  .s-callouts { display: flex; flex-direction: column; gap: var(--lobby-space-8); }
+  .s-callouts > .c-sh { padding: 0; color: var(--lobby-color-text-faint); }
+  .s-callout-acts { margin-top: var(--lobby-space-12); }
+  .s-foot { position: sticky; bottom: calc(-1 * var(--lobby-space-48)); display: flex; align-items: center; gap: var(--lobby-space-12);
+    margin-top: var(--lobby-space-24); padding: var(--lobby-space-12) 0 var(--lobby-space-48); background: var(--lobby-color-bg);
+    border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
+  .s-foot .d { flex: 1; color: var(--lobby-color-text-muted); }
+  .s-note { margin-top: var(--lobby-space-8); }
+  .s-note .c-code { margin-top: var(--lobby-space-6); font-size: var(--lobby-text-11); }
+
+  /* The task view, as tasks.css lays it out under the board's bar. */
+  .t-main { display: flex; flex-direction: column; min-height: 0; padding: var(--lobby-space-24); }
+  .t-panel { flex: 1; min-height: 0; overflow: auto; }
+  .t-setup { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--lobby-space-16) var(--lobby-space-32); padding: var(--lobby-space-12); border-bottom: var(--lobby-border-1) solid var(--lobby-color-border); }
+  .t-field { display: flex; flex-direction: column; gap: var(--lobby-space-6); min-width: 0; }
+  .t-path { overflow-wrap: anywhere; }
+  .t-locked { opacity: .5; pointer-events: none; }
+  .t-panel .stream { flex: 1 1 var(--lobby-task-panel-stream-height); height: auto; min-height: var(--lobby-size-48); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .t-panel .f { flex: none; }
+  .t-asks { display: flex; flex-direction: column; align-items: center; gap: var(--lobby-space-8); padding: var(--lobby-space-8); border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
+  .t-ask h3 { overflow-wrap: anywhere; }
+  .t-ask .c-code { overflow-wrap: anywhere; }
+  /* Task 66: who started the task, said before the question and its Allow. */
+  .t-ask .t-head { display: flex; flex-direction: column; gap: var(--lobby-space-2); min-width: 0; }
+  .t-who { font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); color: var(--lobby-color-text-muted); }
+  .t-who b { font-weight: var(--lobby-weight-550); color: var(--lobby-color-text); }
+</style>
+</head>
+<body>
+<div class="mk">
+  <nav class="x-chips mk-nav" id="mk-nav" aria-label="Screens"></nav>
+  <div class="mk-states" id="mk-states"></div>
+  <div class="win" id="win">
+    <header class="x-title x-bar" id="bar"></header>
+    <div class="s-main" id="settings">
+      <nav class="x-side s-side" aria-label="Settings" id="side"></nav>
+      <main class="s-content" id="content" tabindex="-1"></main>
+    </div>
+    <main class="t-main" id="tasks" hidden></main>
+  </div>
+  <p class="note">Mockup with sample values. Nothing is wired. The chips above switch screens and states; each is also an address (#add, #review-all, #page/update, …).</p>
+</div>
+
+<script>
+  // ---- Lobby's icons: Lucide 0.469.0 shapes, as apps/lobby/src/shared/icons.ts carries them ----
+  const ICONS = {
+    "arrow-down-to-line": '<path d="M12 17V3"/> <path d="m6 11 6 6 6-6"/> <path d="M19 21H5"/>',
+    "chevron-right": '<path d="m9 18 6-6-6-6"/>',
+    folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+    house: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/> <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    info: '<circle cx="12" cy="12" r="10"/> <path d="M12 16v-4"/> <path d="M12 8h.01"/>',
+    "layout-grid": '<rect width="7" height="7" x="3" y="3" rx="1"/> <rect width="7" height="7" x="14" y="3" rx="1"/> <rect width="7" height="7" x="14" y="14" rx="1"/> <rect width="7" height="7" x="3" y="14" rx="1"/>',
+    lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/> <path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/> <circle cx="12" cy="12" r="3"/>',
+    shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+    "sliders-horizontal": '<line x1="21" x2="14" y1="4" y2="4"/> <line x1="10" x2="3" y1="4" y2="4"/> <line x1="21" x2="12" y1="12" y2="12"/> <line x1="8" x2="3" y1="12" y2="12"/> <line x1="21" x2="16" y1="20" y2="20"/> <line x1="12" x2="3" y1="20" y2="20"/> <line x1="14" x2="14" y1="2" y2="6"/> <line x1="8" x2="8" y1="10" y2="14"/> <line x1="16" x2="16" y1="18" y2="22"/>',
+    "square-terminal": '<path d="m7 11 2-2-2-2"/> <path d="M11 13h4"/> <rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>',
+    "triangle-alert": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/> <path d="M12 9v4"/> <path d="M12 17h.01"/>',
+    x: '<path d="M18 6 6 18"/> <path d="m6 6 12 12"/>',
+  };
+  const ic = (name, cls = "ic") => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+  const spin = '<svg class="c-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.22-8.56"/></svg>';
+  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+  // ---- the pieces of settings, as settings.ts builds them ----
+  const row = (label, detail, acts = "", cls = "") => `<div class="x-set ${cls}"><div class="grow"><div class="l">${label}</div>${detail === undefined ? "" : `<div class="d">${detail}</div>`}</div>${acts ? `<div class="acts">${acts}</div>` : ""}</div>`;
+  const grp = (title, rows, cls = "") => `<section class="s-group ${cls}">${title ? `<div class="c-sh normal">${title}</div>` : ""}<div class="x-setlist">${rows}</div></section>`;
+  const sw = (on, label, disabled = false) => `<button type="button" class="c-switch${on ? " on" : ""}" role="switch" aria-checked="${on}" aria-label="${esc(label)}"${disabled ? " disabled" : ""}></button>`;
+  const btn = (text, cls = "", extra = "") => `<button type="button" class="c-btn ${cls}"${extra}>${text}</button>`;
+  const crumbs = (...parts) => `<nav class="c-crumbs" aria-label="Breadcrumb">${parts.map(([t, href], i) => (i === parts.length - 1 ? `<span class="cur">${esc(t)}</span>` : `<a href="${href}">${esc(t)}</a><span class="sep">/</span>`)).join("")}</nav>`;
+  const heading = (h1, lead) => `<h1>${esc(h1)}</h1>${lead === undefined ? "" : `<p class="s-lead">${esc(lead)}</p>`}`;
+  const tag = (weight) => weight === "strongest" ? '<span class="c-tag is-strongest">Strongest</span>' : weight === "strong" ? '<span class="c-tag is-strong">Strong</span>' : "";
+  const status = (word, cls) => `<span class="s-status ${cls}"><span class="c-dot"></span>${word}</span>`;
+
+  // ---- sample microapps ----
+  // What each permission says: the text words.ts gives (wordsFor), with the row labels settings.ts puts beside them.
+  // A permission whose words are short enough is its row's only line (settings.ts ONE_LINE), without the full stop.
+  const P = {
+    sessions: { label: "Your agent sessions", weight: "strong",
+      text: "See each agent session's folder, title and status, and which tool is waiting. Never your prompts or what a tool was asked to do." },
+    "agent-read": { label: "Agent tasks that read", weight: "normal", agent: true,
+      text: "Ask your agent to read files in its own folder and answer. Each task uses your plan." },
+    "agent-act": { label: "Agent tasks that change files", weight: "strong", agent: true,
+      text: "Ask your agent to change files and run commands in its own folder. Your agent still asks you before each change." },
+    commands: { label: "Run programs", weight: "strongest",
+      text: "Run programs on this Mac without your agent. They can do anything you can. Lobby asks you first, unless you chose to always allow one." },
+    "outside-tools": { label: "Tools for outside sessions", weight: "strong",
+      text: "Let your agent sessions outside Lobby use its tools. Its author writes what the tools say." },
+    camera: { one: "Use the camera, and it can send what it captures to other machines", weight: "strong" },
+    microphone: { one: "Use the microphone, and it can send what it captures to other machines", weight: "strong" },
+  };
+  const domain = (host) => ({ one: `Connect to ${host}`, weight: "normal" });
+  const uses = (name) => ({ one: `Use the tools of "${name}"`, weight: "normal" });
+  const folder = (purpose, write) => ({ label: `Folder: ${purpose}`, weight: "strong", folder: true,
+    text: `${write ? "Read and change" : "Read"} a folder you choose: ${purpose}.` });
+
+  // Standup notes asks for every kind of permission stage 3 has: the seven names, a domain, another microapp's
+  // tools, and a folder to read and one to change.
+  const EVERY = [
+    ["sessions", P.sessions], ["agent-read", P["agent-read"]], ["agent-act", P["agent-act"]], ["commands", P.commands],
+    ["outside-tools", P["outside-tools"]], ["camera", P.camera], ["microphone", P.microphone],
+    ["domain:api.example.com", domain("api.example.com")], ["uses:pomodoro", uses("Pomodoro")],
+    ["folder:0", folder("the notes you want summarised", false)], ["folder:1", folder("where each standup is saved", true)],
+  ];
+  // On the microapp's page, as the person left them after adding it.
+  const ON_PAGE = { sessions: true, "agent-read": true, "agent-act": true, commands: true, "outside-tools": false, camera: false,
+    microphone: false, "domain:api.example.com": true, "uses:pomodoro": true, "folder:0": true, "folder:1": false };
+  const FOLDER_PATHS = { "folder:0": "~/Projects/notes" };
+  const switches = {};   // what this page's switches say now, by "<screen>:<key>"
+
+  // ---- the bar ----
+  const lights = '<span class="lights"><i></i><i></i><i></i></span>';
+  const homeTab = `<span class="c-tab home" role="tab" aria-selected="false" title="Home" aria-label="Home">${ic("house")}</span>`;
+  const appTab = (name) => `<span class="c-tab x-apptab" role="tab" aria-selected="false"><span class="t">${esc(name)}</span><span class="x" role="button" aria-label="Close ${esc(name)}">${ic("x")}</span></span>`;
+  const settingsBar = () => `${lights}<nav class="c-tabs" role="tablist" aria-label="Lobby">${homeTab}${appTab("Pomodoro")}</nav><span class="grow"></span>`
+    + `<button type="button" class="c-ibtn settings close on" aria-pressed="true" title="Close settings" aria-label="Close settings">${ic("settings")}</button>`;
+  const boardBar = () => `${lights}<nav class="c-tabs" role="tablist" aria-label="Lobby">${homeTab}${appTab("Pomodoro")}</nav><span class="grow"></span>`
+    + `<button type="button" class="c-ibtn tasks on" title="Run a task" aria-label="Run a task">${ic("square-terminal")}</button>`
+    + `<button type="button" class="c-ibtn settings" title="Settings" aria-label="Settings">${ic("settings")}</button>`;
+
+  const PAGES = [["general", "General", "sliders-horizontal"], ["agents", "Agents", "square-terminal"], ["microapps", "Microapps", "layout-grid"],
+    ["privacy", "Privacy", "lock"], ["updates", "Updates", "arrow-down-to-line"]];
+  const sidebar = (here) => PAGES.map(([k, name, icon]) => `<button type="button" class="c-row${k === here ? " on" : ""}"${k === here ? ' aria-current="page"' : ""}>${ic(icon)}<span class="grow">${name}</span></button>`).join("");
+
+  // ---- Add a microapp (Task 64), with Make one with my agent (Task 67) at its foot ----
+  const ADD_CRUMBS = [["Microapps", "#page/list"], ["Add a microapp", "#add"]];
+  function addPage(state, make = "") {
+    const over = state === "drop";
+    const gitBad = state === "git-refused";
+    const fetching = state === "fetching";
+    const url = gitBad ? "ssh://git.example.com/team/standup-notes" : fetching ? "https://git.example.com/team/standup-notes" : "";
+    const fromFolder = row("Choose a folder", "A folder on this Mac that holds a lobby.json.", btn("Choose folder…"))
+      + `<div class="s-drop${over ? " is-over" : ""}">${ic("folder")}${over ? "Drop it to see what it asks for" : "Or drop a folder anywhere on this page"}</div>`;
+    const fromGit = `<div class="x-set top"><div class="grow"><div class="l">Git address</div>`
+      + `<div class="d">A public https address. Lobby copies the files and runs nothing in them.</div>`
+      + `<div class="s-fields"><input class="c-input s-mono is-url${gitBad ? " is-error" : ""}" type="text" spellcheck="false" aria-label="Git address" placeholder="https://git.example.com/team/microapp" value="${url}"${fetching ? " disabled" : ""}>`
+      + `<input class="c-input s-mono is-sub" type="text" spellcheck="false" aria-label="Subfolder" placeholder="Subfolder (optional)"${fetching ? " disabled" : ""}>`
+      + (fetching ? btn(`${spin}Fetching…`, "", " disabled") : btn("Fetch"))
+      + `</div>${gitBad ? '<div class="d s-error">A git address must start with https:// and name a repository.</div>' : ""}</div></div>`;
+    return crumbs(...ADD_CRUMBS) + heading("Add a microapp", "From a folder on this Mac or a public git address. You see what it asks for before anything is added.")
+      + grp("From a folder", fromFolder)
+      + grp("From a git address", fromGit)
+      + makeGroup(make);
+  }
+
+  function makeGroup(state) {
+    const typed = state !== "typed" ? "" : "Writes up my standup each morning from yesterday's notes, with a widget that shows today's three lines.";
+    const describe = `<div class="x-set top"><div class="grow"><div class="l">Describe the microapp</div>`
+      + `<div class="d">Lobby gives your agent a new folder, the template and the guide, and it writes the microapp there.</div>`
+      + `<textarea class="c-textarea s-textarea" rows="3" aria-label="Describe the microapp" placeholder="What should it do?">${esc(typed)}</textarea>`
+      + `<div class="s-under"><div class="d">Your own agent can also ask Lobby for a draft folder.</div>${btn("Make it", "primary", state !== "typed" ? " disabled" : "")}</div></div></div>`;
+    let out = grp("Make one with my agent", describe, "is-make");
+    if (state === "ready") {
+      out += grp("Drafts",
+        row("New microapp", "Your agent finished in drafts/1. Review it before it is added.", btn("Discard", "ghost") + btn("Review…"))
+        + row("Draft 2", "A folder an agent outside Lobby asked for. Its agent is still writing.", btn("Discard", "ghost") + btn("Review…", "", " disabled")));
+    }
+    return out;
+  }
+
+  // ---- the review (Task 64), drawn from what the importer stages ----
+  function askRow(screen, key, p, on, opts = {}) {
+    const id = `${screen}:${key}`;
+    if (switches[id] === undefined) switches[id] = on;
+    const now = switches[id];
+    const isNew = opts.added ? '<span class="c-tag is-new">New</span>' : "";
+    if (p.folder && opts.kept) {
+      // An update keeps a folder already chosen, and its switch, as they were.
+      const path = FOLDER_PATHS[key];
+      return row(esc(p.label), path ? `<span class="s-mono">${path}</span>` : "No folder chosen yet.", tag(p.weight) + sw(path ? on : false, p.label, true));
+    }
+    if (p.folder) {
+      // A folder is granted only by picking it, on the microapp's page, so the review shows its words and no choice.
+      return row(esc(p.label), `${esc(p.text)} You choose it on this microapp's page once it is added.`, tag(p.weight) + sw(false, p.label, true));
+    }
+    if (p.one) return row(esc(p.one) + isNew, undefined, tag(p.weight) + `<span data-sw="${id}">${sw(now, p.one)}</span>`);
+    return row(esc(p.label) + isNew, esc(p.text), tag(p.weight) + `<span data-sw="${id}">${sw(now, p.label)}</span>`);
+  }
+
+  function review(m) {
+    let out = crumbs(...m.crumbs) + heading(m.name, `${m.version} · ${m.sourceWord}`)
+      + grp("", row("From", `<span class="s-mono">${esc(m.from)}</span>`) + (m.description ? row("Description", esc(m.description)) : ""));
+    if (m.refusal) {
+      return out + `<div class="s-callouts" style="margin-top: var(--lobby-space-24)"><div class="c-callout danger">${ic("triangle-alert")}<span>${esc(m.refusal)}</span></div></div>`
+        + `<div class="s-foot"><div class="d">Nothing was added.</div>${btn("Cancel", "ghost")}</div>`;
+    }
+    if (m.changed) out += grp(m.changed.title, m.changed.rows);
+    out += `<p class="s-asks-head">${esc(m.heading)}</p>`;
+    if (m.asks.length === 0) out += `<div class="x-setlist">${row("Needs no permissions")}</div>`;
+    else out += `<div class="x-setlist">${m.asks.map(([key, p, on, opts]) => askRow(m.screen, key, p, on, opts)).join("")}</div>`;
+    if (m.findings?.length) {
+      out += `<div class="s-callouts" style="margin-top: var(--lobby-space-24)"><div class="c-sh normal">What Lobby's check found</div>`
+        + m.findings.map((f) => `<div class="c-callout warning">${ic("triangle-alert")}<span>${esc(f)}</span></div>`).join("") + "</div>";
+    }
+    return out + `<div class="s-foot"><div class="d">${m.go === "Add" ? "Nothing is granted before you press Add." : "Nothing changes before you press Update."}</div>${btn("Cancel", "ghost")}${btn(m.go, "primary")}</div>`;
+  }
+
+  const REVIEW_NONE = { screen: "review-none", crumbs: [...ADD_CRUMBS.slice(0, 1), ["Add a microapp", "#add"], ["Review", ""]],
+    name: "Pomodoro", version: "1.0.0", sourceWord: "From a folder", from: "~/Projects/pomodoro",
+    description: "A 25-minute timer with a widget that counts down.",
+    heading: "Pomodoro asks for nothing. It can show its page and keep its own notes.", asks: [], go: "Add" };
+  // Decision 5: the normal asks start on and the strong ones start off.
+  const REVIEW_ALL = { screen: "review-all", crumbs: [...ADD_CRUMBS.slice(0, 1), ["Add a microapp", "#add"], ["Review", ""]],
+    name: "Standup notes", version: "0.3.0", sourceWord: "From git", from: "https://git.example.com/team/standup-notes at 3f2a9c1",
+    description: "Writes up your standup from your notes and your agent sessions.",
+    heading: "Standup notes was written by someone else. It asks for:",
+    asks: EVERY.map(([k, p]) => [k, p, p.weight === "normal"]),
+    findings: ["The folder holds a package.json, node_modules or a lock file. Lobby never runs a build: the files here are used as they are."],
+    go: "Add" };
+  const REVIEW_REFUSED = { screen: "refused", crumbs: [...ADD_CRUMBS.slice(0, 1), ["Add a microapp", "#add"], ["Review", ""]],
+    name: "Sketch pad", version: "0.1.0", sourceWord: "From a folder", from: "~/Projects/sketch-pad",
+    refusal: "Sketch pad has a local program, which Lobby cannot run yet." };
+  // An update (Task 65's "Check for update" leads here): the keys it had keep their switches; a new normal one starts on.
+  const REVIEW_UPDATE = { screen: "update", crumbs: [["Microapps", "#page/list"], ["Standup notes", "#page"], ["Update", ""]],
+    name: "Standup notes", version: "0.4.0", sourceWord: "Update from 0.3.0", from: "https://git.example.com/team/standup-notes at 9b41e07",
+    heading: "Standup notes was written by someone else. It asks for:",
+    changed: { title: "Changed since 0.3.0", rows: row("Connect to calendar.example.com", "A new permission. It starts as a new one would.")
+      + row('<span class="s-mono">add_note</span>', "This tool's definition changed.") },
+    asks: [...EVERY.map(([k, p]) => [k, p, ON_PAGE[k], { kept: true }]), ["domain:calendar.example.com", domain("calendar.example.com"), true, { added: true }]],
+    go: "Update" };
+
+  // ---- a microapp's own page (Task 65), as settings.ts draws it, with what it lacks yet ----
+  function pageRow(key, p) {
+    const id = `page:${key}`;
+    if (switches[id] === undefined) switches[id] = ON_PAGE[key];
+    if (p.folder) {
+      const path = FOLDER_PATHS[key];
+      return row(esc(p.label), path ? `<span class="s-mono">${path}</span>` : "No folder chosen yet.",
+        btn(path ? "Change…" : "Choose…", "ghost") + `<span data-sw="${id}">${sw(path ? switches[id] : false, p.label, !path)}</span>`);
+    }
+    if (p.one) return row(esc(p.one), undefined, `<span data-sw="${id}">${sw(switches[id], p.one)}</span>`);
+    return row(esc(p.label), esc(p.text), `<span data-sw="${id}">${sw(switches[id], p.label)}</span>`);
+  }
+
+  function microappPage(state) {
+    if (state === "list") return listPage();
+    if (state === "update") return review(REVIEW_UPDATE);
+    if (state === "shipped") {
+      const id = "page:glance:sessions";
+      if (switches[id] === undefined) switches[id] = true;
+      return crumbs(["Microapps", "#page/list"], ["Session glance", ""]) + heading("Session glance", "1.0.0 · Comes with Lobby")
+        + grp("Permissions", row(P.sessions.label, P.sessions.text, `<span data-sw="${id}">${sw(switches[id], P.sessions.label)}</span>`));
+    }
+    let out = crumbs(["Microapps", "#page/list"], ["Standup notes", ""]) + heading("Standup notes", "0.3.0 · Added from git");
+    if (state === "changed") {
+      return out + `<div class="c-callout warning">${ic("triangle-alert")}<span>This microapp changed on disk. Lobby won't run it until you review it again.</span></div>`
+        + `<div class="s-callout-acts">${btn("Review again…")}</div>`;
+    }
+    out += grp("Permissions", EVERY.map(([k, p]) => pageRow(k, p)).join(""));
+    out += grp("Agent tasks", row("Tasks an hour", "Leave empty for no limit. 2 started in the last hour.",
+      '<input class="c-input s-input is-number" type="number" min="1" max="100" placeholder="No limit" aria-label="Tasks an hour">'));
+    out += grp("Programs it runs without asking", row('<span class="s-mono">python3 summarise.py --week</span>', "In its own work folder.", btn("Forget", "ghost")));
+    out += grp("Updates", row("Version 0.3.0", `From <span class="s-mono">https://git.example.com/team/standup-notes</span> at <span class="s-mono">3f2a9c1</span>.`,
+      `<a class="c-btn" href="#page/update">Check for update</a>`));
+    out += state === "removing"
+      ? grp("", row("Remove Standup notes?", "It comes off Home and out of Lobby.", btn("Cancel", "ghost") + btn("Remove", "danger")), "s-danger")
+      : grp("", row("Remove Standup notes", undefined, `<a class="c-btn danger" href="#page/removing">Remove…</a>`), "s-danger");
+    return out;
+  }
+
+  // The Microapps list as the running app has it, to show where a microapp's page is reached from.
+  function listPage() {
+    const tile = (name, d, href) => `<a class="x-set is-link" href="${href}" style="color: inherit; text-decoration: none"><span class="s-logo">${name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase().padEnd(2, name[1].toUpperCase())}</span><div class="grow"><div class="l">${name}</div><div class="d">${d}</div></div>${ic("chevron-right", "chev")}</a>`;
+    return heading("Microapps")
+      + grp("Installed · 3", tile("Session glance", "Its one permission is on. Comes with Lobby.", "#page/shipped")
+        + tile("Pomodoro", "Asks for nothing. Added from a folder.", "#page/list")
+        + tile("Standup notes", "7 of 11 permissions on. Added from git.", "#page"));
+  }
+
+  // ---- General, with the lobby command row (Task 76) in each state LauncherStatus can give ----
+  const COMMAND = '<span class="s-mono">lobby</span> command';
+  const PATH = "~/.local/bin/lobby";
+  const NOT_ON_PATH = "The folder .local/bin is not on your PATH, so a terminal will not find lobby yet. Add this line to your shell profile, then open a new terminal:";
+  const PROFILE_LINE = 'export PATH="$HOME/.local/bin:$PATH"';
+  const FOREIGN = "A lobby command that Lobby did not write is already in .local/bin. Lobby left it as it is.";
+  function commandRow(state) {
+    if (state === "installed") return row(`${COMMAND} ${status("Installed", "on")}`, `<span class="s-mono">${PATH}</span>`, btn("Remove", "ghost"));
+    if (state === "off-path") return row(`${COMMAND} ${status("Installed", "on")}`,
+      `<span class="s-mono">${PATH}</span><div class="s-note">${esc(NOT_ON_PATH)}<pre class="c-code">${esc(PROFILE_LINE)}</pre></div>`, btn("Remove", "ghost"), "top");
+    if (state === "foreign") return row(COMMAND, `Make and check microapps from Terminal.<div class="s-error">${esc(FOREIGN)}</div>`, btn("Install"));
+    return row(COMMAND, "Make and check microapps from Terminal.", btn("Install"));
+  }
+  function generalPage(state) {
+    const t = (label, on) => row(label, undefined, sw(on, label));
+    let out = heading("General")
+      + grp("Startup", t("Open at login", true) + t("Keep in the menu bar", true))
+      + grp("Notifications", t("Play a sound", true) + t("Badge on the Dock icon", true))
+      + grp("Appearance", row("Theme", undefined, '<div class="c-seg" role="radiogroup" aria-label="Theme"><span role="radio">System</span><span role="radio">Light</span><span class="on" role="radio">Dark</span></div>'));
+    if (state !== "all") return out + grp("Terminal", commandRow(state), "is-terminal");
+    return out + grp("Terminal · not installed", commandRow(""), "is-terminal")
+      + grp("Terminal · installed", commandRow("installed"))
+      + grp("Terminal · installed, but .local/bin is not on PATH", commandRow("off-path"))
+      + grp("Terminal · a lobby Lobby did not write is in the way", commandRow("foreign"));
+  }
+
+  // ---- the task view (Task 13 as built, with Task 66's asks) ----
+  function ask(who, tool, summary) {
+    return `<div class="c-modal x-perm t-ask" role="alertdialog"><div class="row"><span class="ic-box">${ic("shield")}</span>`
+      + `<div class="t-head"><span class="t-who">Started by <b>${esc(who)}</b></span><h3>Allow ${esc(tool)}?</h3></div></div>`
+      + `<pre class="c-code t-summary">${esc(summary)}</pre>`
+      + `<div class="actions"><button type="button" class="c-btn danger t-deny">Deny</button><button type="button" class="c-btn primary t-allow">Allow</button></div></div>`;
+  }
+  function taskView(t) {
+    const seg = (mode) => `<span class="c-seg t-mode t-locked" role="radiogroup" aria-labelledby="t-mode-label" aria-disabled="true">`
+      + `<span role="radio" aria-checked="${mode === "read-only"}" class="${mode === "read-only" ? "on" : ""}">Read-only</span>`
+      + `<span role="radio" aria-checked="${mode === "acting"}" class="${mode === "acting" ? "on" : ""}">Acting</span></span>`;
+    return `<section class="x-task t-panel" aria-label="Run a task">`
+      + `<div class="h"><b>Run a task</b><span class="grow"></span><button type="button" class="c-ibtn" title="Close" aria-label="Close the task view">${ic("x")}</button></div>`
+      + `<div class="t-setup">`
+      + `<div class="t-field"><span class="c-label">Folder</span><div class="row"><button type="button" class="c-btn" disabled>${ic("folder")}Choose folder</button><span class="mono muted t-path">${esc(t.folder)}</span></div></div>`
+      + `<div class="t-field"><span class="c-label" id="t-mode-label">Mode</span>${seg(t.mode)}</div>`
+      + `<div class="t-field"><span class="c-label">Harness</span><div class="choices t-harness" role="radiogroup" aria-disabled="true">`
+      + `<span class="choice t-locked" role="radio" aria-checked="true"><span class="c-radio on" aria-hidden="true"></span>Claude Code</span>`
+      + `<span class="choice t-locked" role="radio" aria-checked="false"><span class="c-radio" aria-hidden="true"></span>Cursor</span>`
+      + `<span class="c-help">A Cursor task uses your own Cursor MCP servers, rules and command allowlist.</span></div></div>`
+      + `</div>`
+      + `<div class="stream t-output" role="log" aria-label="Output">${t.lines.map(([text, cls]) => `<div${cls ? ` class="${cls}"` : ""}>${esc(text)}</div>`).join("")}</div>`
+      + `<div class="t-asks">${t.asks.join("")}</div>`
+      + `<div class="f"><input class="c-input t-prompt" type="text" placeholder="Describe the task" aria-label="Prompt" disabled>`
+      + `<button type="button" class="c-btn primary" disabled>Send</button><button type="button" class="c-btn">Cancel</button><button type="button" class="c-btn" disabled>Close</button></div>`
+      + `</section>`;
+  }
+  // The person's own task, and an acting task Standup notes started: both asks wait here, each saying who started it.
+  const TASK = { folder: "~/Projects/notes", mode: "acting",
+    lines: [["Read: started", "tool"], ["Read: completed", "tool"], ["The notes for this week are in three files. I'll add today's under the last one."],
+      ["Edit: started", "tool"]],
+    asks: [ask("Standup notes", "Write", "standup-2026-12-08.md"), ask("You", "Edit", "notes/this-week.md")] };
+  // Make it: a drafting session in a new draft folder in Lobby's own data folder, acting, on Claude Code.
+  const DRAFTING = { folder: "~/Library/Application Support/Lobby/drafts/1", mode: "acting",
+    lines: [["Read: completed", "tool"], ["Reading the guide, then turning the template into the microapp you described."],
+      ["Write: started", "tool"]],
+    asks: [ask("You", "Write", "lobby.json")] };
+
+  // ---- the screens, and the states of each ----
+  const SCREENS = [
+    { id: "add", name: "Add a microapp", states: [["", "Three ways"], ["drop", "Dropping a folder"], ["git-refused", "Address refused"], ["fetching", "Fetching"], ["refused", "Import refused"]] },
+    { id: "review-none", name: "Review: asks for nothing" },
+    { id: "review-all", name: "Review: asks for everything" },
+    { id: "page", name: "A microapp's page", states: [["list", "Microapps"], ["", "Added from git"], ["removing", "Remove, asking"], ["update", "Check for update"], ["changed", "Changed on disk"], ["shipped", "Comes with Lobby"]] },
+    { id: "task", name: "Task view: a microapp's ask", states: [["", "A microapp's ask"], ["both", "With one of yours"]] },
+    { id: "make", name: "Make one with my agent", states: [["", "Describe"], ["typed", "Described"], ["drafting", "Drafting"], ["ready", "Ready to review"]] },
+    { id: "command", name: "The lobby command", states: [["", "Not installed"], ["installed", "Installed"], ["off-path", "Not on PATH"], ["foreign", "Someone else's file"], ["all", "All states"]] },
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  function show(screen, state) {
+    const inTasks = screen === "task" || (screen === "make" && state === "drafting");
+    $("settings").hidden = inTasks;
+    $("tasks").hidden = !inTasks;
+    $("bar").innerHTML = inTasks ? boardBar() : settingsBar();
+    if (inTasks) {
+      $("tasks").innerHTML = taskView(screen === "task" ? (state === "both" ? TASK : { ...TASK, asks: TASK.asks.slice(0, 1) }) : DRAFTING);
+    } else {
+      $("side").innerHTML = sidebar(screen === "command" ? "general" : "microapps");
+      const c = $("content");
+      c.innerHTML = screen === "add" ? (state === "refused" ? review(REVIEW_REFUSED) : addPage(state))
+        : screen === "review-none" ? review(REVIEW_NONE)
+        : screen === "review-all" ? review(REVIEW_ALL)
+        : screen === "page" ? microappPage(state)
+        : screen === "make" ? addPage("", state === "" ? "" : state)
+        : generalPage(state);
+      c.scrollTop = 0;
+      if (screen === "make") c.querySelector(".is-make").scrollIntoView({ block: "start" });
+      if (screen === "command") c.querySelector(".is-terminal").scrollIntoView({ block: "start" });
+    }
+    $("mk-nav").innerHTML = SCREENS.map((s) => `<a class="x-chip${s.id === screen ? " on" : ""}" href="#${s.id}" style="text-decoration: none">${s.name}</a>`).join("");
+    const states = SCREENS.find((s) => s.id === screen)?.states;
+    $("mk-states").innerHTML = states ? `<div class="c-seg" role="radiogroup" aria-label="State">${states.map(([k, name]) =>
+      `<span role="radio" tabindex="0" aria-checked="${k === state}" data-go="#${screen}${k ? `/${k}` : ""}">${name}</span>`).join("")}</div>` : "";
+  }
+
+  const route = () => {
+    const [screen, state = ""] = (location.hash.slice(1) || "add").split("/");
+    show(SCREENS.some((s) => s.id === screen) ? screen : "add", state);
+  };
+  addEventListener("hashchange", route);
+  document.addEventListener("click", (e) => {
+    const go = e.target.closest("[data-go]");
+    if (go) { location.hash = go.dataset.go; return; }
+    const b = e.target.closest(".c-switch");
+    if (!b || b.disabled) return;
+    const on = !b.classList.contains("on");
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-checked", String(on));
+    const holder = b.closest("[data-sw]");
+    if (holder) switches[holder.dataset.sw] = on;
+  });
+  document.addEventListener("keydown", (e) => {
+    const go = e.target.closest?.("[data-go]");
+    if (go && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); location.hash = go.dataset.go; }
+  });
+  route();
+</script>
+</body>
+</html>

@@ -99,7 +99,7 @@ flowchart TB
 | Forwarding script | Four lines of shell, started by the harness for each hook event | One local address, read from a file in Lobby's own folder |
 | Relay | A separate Rust server, on another machine | Forwards messages. Stores nothing and cannot read a session |
 
-**Staying light.** Lobby is meant to add as little as it can on top of an empty Electron window (0018). Nothing polls: harnesses push events. There is one timer and one window of Lobby's own, nothing of Lobby's runs while idle beyond the app itself, a microapp costs nothing unless its widget is on the board or its page is open, and there is no network use outside a session. Plan Task 7 measures the empty shell and Task 16 holds the finished stage to that baseline.
+**Staying light.** Lobby is meant to add as little as it can on top of an empty Electron window (0018). Nothing polls: harnesses push events. There is one window of Lobby's own, and the session sweep is Lobby's one standing timer. The board page also reads what each microapp is using every 5 seconds, but only while the apps list is showing on Home and the window is visible, never at any other time: hiding the list, an app in front, or a hidden or minimised window stops those reads. Beyond that and the app itself nothing of Lobby's runs while idle, a microapp costs nothing unless its widget is on the board or its page is open, and there is no network use outside a session. Plan Task 7 measures the empty shell and Task 16 holds the finished stage to that baseline.
 
 **Trust boundaries.** The letters are the actors in the [threat model](security/threat-model.md).
 
@@ -128,7 +128,8 @@ All **Planned**. Paths are under `apps/lobby/`.
 | Microapp host | Serves each microapp from its own site with its policy, knows which frame is which microapp, stops a frame leaving its site, and answers the library | `src/main/host/` | 24, 26 |
 | Sessions service | Config, the hook endpoint, the store, the snapshot and each harness's status, in one place | `src/main/sessions.ts` | 22 |
 | Settings view | Harness rows, the task model, the record of opens, each microapp's permission switches and "Let my agent operate Lobby" | `src/main/settings/`, `src/renderer/settings/`, `src/preload/settings.ts` | 28, 29 |
-| General settings | Open at login, the menu bar, sound, the Dock badge and theme, saved in Lobby's folder. Reaches the login item, the Dock, the beep and the theme only through a seam `index.ts` gives; the badge and the sound follow the count of sessions waiting on the person | `src/main/general.ts` | 111 |
+| General settings | Open at login, the menu bar, sound, the Dock badge and theme, saved in Lobby's folder. Reaches the login item, the Dock, the beep, the theme and the menu bar icon only through a seam `index.ts` gives; the badge and the sound follow the count of sessions waiting on the person, and the menu bar switch is acted on by the menu bar icon (Task 112) | `src/main/general.ts` | 111 |
+| Menu bar | With "Keep in the menu bar" on, an icon in the menu bar titled with the count of sessions waiting on the person, with Open Lobby and Quit in its menu. Reaches Electron's tray only through a seam `index.ts` gives. Closing the window never quits Lobby: it keeps running in the Dock, and in the menu bar too with the switch on | `src/main/menu-bar.ts` | 112 |
 | Task view | The "Run a task" panel and the permission prompt | `src/main/tasks/`, `src/renderer/tasks/` | 13 |
 | Glance microapp | The "Needs you" widget and the full list of sessions. Plain files, no build step | `microapps/glance/` | 27 |
 | Lobby's MCP server | One small hand-written server for the approval tool and the Lobby connector | `src/main/mcp/server.ts` | 20 |

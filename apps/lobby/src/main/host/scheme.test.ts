@@ -110,6 +110,35 @@ describe("handler", () => {
     }
   });
 
+  it("the tasks site serves its page, built assets and design files under its own policy, and nothing else", async () => {
+    const registry = await folderRegistry(fixtures);
+    for (const site of ["tasks", "board", "settings"]) {
+      await mkdir(join(empty, site));
+      await writeFile(join(empty, site, "index.html"), `<!doctype html><title>${site}</title>`);
+    }
+    await mkdir(join(empty, "assets"));
+    await writeFile(join(empty, "assets", "tasks-1.js"), "export {};");
+    await mkdir(join(empty, "design"));
+    await writeFile(join(empty, "design", "tokens.css"), ":root {}");
+    const serve = handler({ registry, pagesDir: empty, designDir: join(empty, "design"), domainsOf: () => ["granted.example.com"] });
+    const TASKS = policyFor("tasks");
+    expect(TASKS).toBe(SETTINGS.replaceAll("lobby-app://settings", "lobby-app://tasks"));
+
+    const page = await serve(new Request("lobby-app://tasks/"));
+    expect({ status: page.status, policy: page.headers.get("content-security-policy") }).toEqual({ status: 200, policy: TASKS });
+    expect(await page.text()).toContain("<title>tasks</title>");
+    expect(await get(serve, "lobby-app://tasks/_lobby/tokens.css")).toEqual({ status: 200, policy: TASKS });
+    expect(await get(serve, "lobby-app://tasks/assets/tasks-1.js")).toEqual({ status: 200, policy: TASKS });
+    // Neither the board's nor the settings view's page, no icons, no folder listing; and only GET.
+    for (const path of ["board/index.html", "settings/index.html", "tasks/index.html", "index.html", "_icons/net-probe",
+      "_lobby/other.css", "assets/", "assets/missing.js", "../board/index.html"]) {
+      expect(await get(serve, `lobby-app://tasks/${path}`), path).toEqual({ status: 404, policy: TASKS });
+    }
+    for (const method of ["POST", "PUT", "DELETE"]) {
+      expect(await get(serve, "lobby-app://tasks/", method), method).toEqual({ status: 405, policy: TASKS });
+    }
+  });
+
   it("an icon that is not a png or an svg gets 404 from the board's /_icons/, and a png and an svg are served as image/png and image/svg+xml", async () => {
     // One microapp per icon file, each in its own folder under `empty`.
     const icons: Record<string, string> = { "as-png": "icon.png", "as-svg": "icon.svg", "as-upper": "ICON.PNG", "as-html": "icon.html",

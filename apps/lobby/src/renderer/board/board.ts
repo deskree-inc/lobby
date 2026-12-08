@@ -6,7 +6,7 @@
 import { addAt, cellsFor, emptyCells, moveTo, rowsUsed, samePlaces, settle, type Placed } from "../../shared/board-places";
 import { iconSvg, type IconName } from "../../shared/icons";
 import { cellAt, fitting } from "./grid";
-import { matches } from "./microapps-view";
+import { matches, usageText, type Usage } from "./microapps-view";
 import { dragTab, settleDraggedTab } from "./tab-drag";
 import { easeTabs, tabPlaces } from "./tab-join";
 
@@ -20,6 +20,7 @@ interface BoardApi {
   onBoard(cb: (layout: BoardLayout) => void): () => void;
   microapps(): Promise<MicroappEntry[]>;
   openSettings(section?: "microapps" | "add-folder" | "add-git"): void;
+  openTasks(): void;
   prepareSettings(on: boolean): void;
   homeMenu(): void;
   onEditLayout(cb: () => void): () => void;
@@ -34,6 +35,7 @@ interface BoardApi {
   splitDrop(id: string): void;
   splitRatio(ratio: number): void;
   separate(id: string): void;
+  usage(): Promise<Usage[]>;
 }
 
 const api = (window as unknown as { lobbyBoard: BoardApi }).lobbyBoard;
@@ -682,6 +684,7 @@ function drawApps(): void {
   const rows = all.filter((m) => matches(m, search.value)).map((m) => {
     const row = el("div", "c-item");
     row.setAttribute("role", "listitem");
+    row.dataset.id = m.id;
     const lead = el("span", "lead x-appicon");
     const letter = (Array.from(m.name)[0] ?? "").toUpperCase();
     if (entries.get(m.id)?.hasIcon) {
@@ -697,6 +700,7 @@ function drawApps(): void {
     text.append(el("span", "t", m.name));
     if (m.description.trim() !== "") text.append(el("span", "d", m.description));
     row.append(lead, text);
+    showUsage(row);
     row.tabIndex = 0;
     row.title = `Open ${m.name}`;
     // Cmd-click (or Cmd-Enter) opens its tab behind and stays on Home, as a browser's Cmd-click does.
@@ -712,6 +716,50 @@ function drawApps(): void {
     appList.replaceChildren(el("div", "x-applist-none", all.length === 0 ? "No apps are installed yet." : `No app matches "${search.value.trim()}".`));
   } else {
     appList.replaceChildren(...rows);
+  }
+}
+
+// What each running microapp is using, beside its row: read only while the list is in sight, so never while Lobby is
+// idle (design 6.8). In sight means the list is not hidden, no app is in front, and the page is visible: its window is
+// not hidden or minimised. One timer reads it every 5 seconds from the moment it comes into sight until it goes out
+// of it. The numbers are only shown: nothing compares them or acts on them, for any microapp.
+const USAGE_EVERY_MS = 5_000;
+let usage = new Map<string, Usage>();
+let usageTimer: number | undefined;
+let appsDrawn = false;                          // the first list is drawn at the end of start()
+
+const listInSight = () => appsDrawn && !main.classList.contains("is-collapsed") && !document.body.classList.contains("has-front")
+  && document.visibilityState === "visible";
+
+// A row's numbers from the last reading, changed in place; a microapp not in it has none.
+function showUsage(row: HTMLElement): void {
+  const u = usage.get(row.dataset.id ?? "");
+  const note = row.querySelector<HTMLElement>(":scope > .x-usage");
+  if (!u) {
+    note?.remove();
+    return;
+  }
+  const text = usageText(u);
+  if (!note) row.append(el("span", "x-usage", text));
+  else if (note.textContent !== text) note.textContent = text;
+}
+
+// A failed read keeps the last numbers, and the timer.
+function readUsage(): void {
+  api.usage().then((next) => {
+    usage = new Map(next.map((u) => [u.id, u]));
+    for (const row of appList.querySelectorAll<HTMLElement>(":scope > .c-item")) showUsage(row);
+  }, () => undefined);
+}
+
+function watchUsage(): void {
+  const inSight = listInSight();
+  if (inSight && usageTimer === undefined) {
+    readUsage();
+    usageTimer = window.setInterval(readUsage, USAGE_EVERY_MS);
+  } else if (!inSight && usageTimer !== undefined) {
+    window.clearInterval(usageTimer);
+    usageTimer = undefined;
   }
 }
 
@@ -827,6 +875,7 @@ function markFront(next: OpenInside): void {
   // Home is hidden under an app in front, so the gaps round a split show the plain ground, not Home's widgets.
   document.body.classList.toggle("has-front", next.front !== null);
   placeDivider();
+  watchUsage();
 }
 
 // The split in front's divider: a handle in the gap between its two halves, where the board shows through. Dragged, it
@@ -940,6 +989,7 @@ function setCollapsed(on: boolean, focus = false): void {
     // A page that may not keep it shows the list next time.
   }
   if (focus) collapseButton.focus();
+  watchUsage();
 }
 function collapsedBefore(): boolean {
   try {
@@ -999,6 +1049,7 @@ async function start(): Promise<void> {
   gear.addEventListener("pointerleave", () => api.prepareSettings(false));
   gear.addEventListener("blur", () => api.prepareSettings(false));
   editButton.addEventListener("click", () => setEditing(false));
+  document.querySelector<HTMLButtonElement>(".x-bar > .tasks")!.addEventListener("click", () => api.openTasks());
   api.onEditLayout(() => { if (!editing) setEditing(true); });
   // A right-click on Home asks Lobby for Home's menu; one inside a widget reaches Lobby without the board.
   home.addEventListener("contextmenu", (event) => {
@@ -1062,6 +1113,9 @@ async function start(): Promise<void> {
   }
   draw();
   drawApps();
+  appsDrawn = true;
+  document.addEventListener("visibilitychange", watchUsage);
+  watchUsage();
 }
 
 void start();

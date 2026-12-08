@@ -11,6 +11,11 @@ export const TASK_EVENT = "task:event" as const;
 export const TASK_CANCEL = "task:cancel" as const;
 export const PERMISSION_REQUEST = "permission:request" as const;
 export const PERMISSION_ANSWER = "permission:answer" as const;
+// The task view's calls (plan Task 13), registered for the tasks caller only, beside the six above. PERMISSION_REQUEST
+// and TASK_EVENT are its pushes, never registered.
+export const PERMISSION_PENDING = "permission:pending" as const;
+export const TASKS_CHOOSE_FOLDER = "tasks:choose-folder" as const;
+export const TASKS_CLOSE = "tasks:close" as const;
 export const CONFIG_TASK_MODEL = "config:task-model" as const;
 export const CONFIG_SET_TASK_MODEL = "config:set-task-model" as const;
 
@@ -19,6 +24,7 @@ export const BOARD_RUN = "board:run" as const;
 export const BOARD_CHANGED = "board:changed" as const;
 export const BOARD_MICROAPPS = "board:microapps" as const;
 export const BOARD_OPEN_SETTINGS = "board:open-settings" as const;
+export const BOARD_OPEN_TASKS = "board:open-tasks" as const;
 export const BOARD_SURFACE = "board:surface" as const;
 export const BOARD_SURFACE_MENU = "board:surface-menu" as const;
 export const BOARD_SHOW_HOME = "board:show-home" as const;

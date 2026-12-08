@@ -1,7 +1,7 @@
 // General settings (widget board plan Task 111): open at login, the menu bar, sound, the Dock badge and the theme, in
 // general.json in Lobby's folder, mode 0600. Each reaches the system only through the seam index.ts gives, so nothing
 // here imports Electron and the tests use a fake. The badge and the sound follow the number of sessions waiting on the
-// person, the count the glance shows. Keep in the menu bar is only stored here; Task 112 acts on it.
+// person, the count the glance shows. Keep in the menu bar is handed to the menu bar icon (Task 112) through the seam.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writePrivateSync } from "./private-file";
@@ -13,6 +13,7 @@ export interface SystemSeam {
   setBadge(text: string): void;      // app.dock.setBadge; "" clears it
   playSound(): void;                 // shell.beep
   setThemeSource(theme: Theme): void; // nativeTheme.themeSource
+  setMenuBar(on: boolean): void;     // the menu bar icon (menu-bar.ts)
 }
 
 const FILE = "general.json";
@@ -67,6 +68,7 @@ export function createGeneral(deps: { dir: string; system: SystemSeam; waiting()
 
   const showBadge = () => system.setBadge(settings.dockBadge && count > 0 ? String(count) : "");
   system.setThemeSource(settings.theme);
+  system.setMenuBar(settings.menuBar);
   showBadge();
   // A rise plays the sound once; the count present at start is not a rise.
   deps.onWaiting((n) => {
@@ -97,6 +99,7 @@ export function createGeneral(deps: { dir: string; system: SystemSeam; waiting()
       const before = settings;
       settings = next;
       if (next.openAtLogin !== before.openAtLogin) system.setLoginItem(next.openAtLogin);
+      if (next.menuBar !== before.menuBar) system.setMenuBar(next.menuBar);
       if (next.dockBadge !== before.dockBadge) showBadge();
       if (Object.hasOwn(given, "theme")) system.setThemeSource(next.theme);
       return { ok: true, settings: { ...settings } };

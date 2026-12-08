@@ -9,6 +9,7 @@ export default defineConfig({
         input: {
           lobby: resolve(__dirname, "src/preload/lobby.ts"),
           settings: resolve(__dirname, "src/preload/settings.ts"),
+          tasks: resolve(__dirname, "src/preload/tasks.ts"),
           transport: resolve(__dirname, "src/preload/transport.ts"),
           ask: resolve(__dirname, "src/preload/ask.ts"),
         },
@@ -22,6 +23,7 @@ export default defineConfig({
         input: {
           board: resolve(__dirname, "src/renderer/board/index.html"),
           settings: resolve(__dirname, "src/renderer/settings/index.html"),
+          tasks: resolve(__dirname, "src/renderer/tasks/index.html"),
           transport: resolve(__dirname, "src/renderer/transport/index.html"),
           ask: resolve(__dirname, "src/renderer/ask/index.html"),
         },
