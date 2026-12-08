@@ -1384,6 +1384,7 @@ test("nothing asks for usage while Lobby's window is minimised or hidden", async
   fs.writeFileSync(probe, WINDOW_PROBE);
   const env: Record<string, string | undefined> = {
     ...process.env,
+    HOME: temp("lobby-e2e-home-"), // a temp home folder, as launchLobby gives
     LOBBY_USER_DATA: userData,
     LOBBY_MICROAPPS_DIR: microapps,
     LOBBY_CLAUDE_SETTINGS: path.join(temp("lobby-e2e-claude-"), "settings.json"),

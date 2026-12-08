@@ -3,6 +3,7 @@
 // a path) is put on the page as text, never as markup. Nothing here decides anything: each change is a call the main
 // process checks. The parts with no backend yet show the sample values in samples.ts and change only this page; Shared
 // sessions' settings are real (Task 100).
+import type { LauncherStatus } from "../../main/launcher";
 import type { RelayCheck } from "../../main/sessions/relay-check";
 import type { HarnessStatus, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
@@ -41,6 +42,9 @@ interface SettingsApi {
   setTaskModel(model: string): Promise<void>;
   openedDays(): Promise<{ last14: number }>;
   general(): Promise<General>;
+  launcherStatus(): Promise<LauncherStatus>;
+  installLauncher(): Promise<LauncherStatus>;
+  removeLauncher(): Promise<LauncherStatus>;
   setGeneral(patch: Partial<General>): Promise<{ ok: true; settings: General } | { ok: false; reason: string }>;
   privacy: {
     clearSessions(): Promise<void>;
@@ -111,6 +115,8 @@ const TASK_HARNESS = "Claude Code"; // the one agent tasks really run on; the ot
 const ONE_LINE = (key: string) => key.startsWith("domain:") || key.startsWith("uses:");
 // A confirm button ignores a click this soon after it appears: a click meant for something else lands on nothing.
 const SETTLE_MS = 400;
+// The line the launcher's note ends with when its folder is not on the PATH, shown in a block of its own.
+const PROFILE_LINE = 'export PATH="$HOME/.local/bin:$PATH"';
 // How often the sessions open now are read again, only while Shared sessions is on screen. list() reads Lobby's own
 // state and contacts no relay.
 const LIST_MS = 1_000;
@@ -128,6 +134,8 @@ let microapps: Microapp[] = [];
 let opened: number | undefined;
 // The general settings as last saved, or undefined when they could not be read.
 let general: General | undefined;
+// The lobby command as the launcher last reported it, or undefined when it could not be read.
+let launcher: LauncherStatus | undefined;
 // The agent settings backups that exist, once known.
 let backups: { path: string; savedAt: number }[] | undefined;
 // A refusal or failure to show beside the row it belongs to, until the next change.
@@ -441,6 +449,43 @@ function generalToggle(label: string, key: string, name: "openAtLogin" | "menuBa
   return toggle(label, general?.[name] ?? false, key, (on) => changeGeneral({ [name]: on }), general === undefined);
 }
 
+// The launcher's note: its sentence, then the profile line it ends with as code. Any other note is all text.
+function launcherNote(note: string): HTMLElement {
+  const n = el("div", "s-note");
+  if (note.endsWith(PROFILE_LINE)) n.append(note.slice(0, -PROFILE_LINE.length).trim(), el("pre", "c-code", PROFILE_LINE));
+  else n.textContent = note;
+  return n;
+}
+
+// The lobby command row, drawn from what the launcher last reported. Its path is shown from ~ as the mockup has it, so
+// no more of the home folder is on the page. A note when installed can only be the PATH note; when not installed, only
+// the one about a lobby Lobby did not write.
+function commandRow(): HTMLDivElement {
+  const at = "lobby-command";
+  const s = launcher;
+  const label = "Command-line tool";
+  const act = (call: () => Promise<LauncherStatus>) => () => void attempt(at, async () => {
+    launcher = await call();
+  });
+  const detail = document.createDocumentFragment();
+  let r: HTMLDivElement;
+  if (s?.installed === true) {
+    detail.append(el("span", "s-mono", s.path.endsWith("/.local/bin/lobby") ? "~/.local/bin/lobby" : s.path));
+    if (s.note !== undefined) detail.append(launcherNote(s.note));
+    r = row(words(label, status("Installed", "on")), detail, button("Remove", "ghost", at, act(() => api.removeLauncher())));
+    if (s.note !== undefined) r.classList.add("top");
+  } else {
+    detail.append("Adds the lobby command, to make and check microapps from Terminal.");
+    if (s?.note !== undefined) detail.append(el("div", "s-error", s.note));
+    const install = button("Install", "", at, act(() => api.installLauncher()));
+    install.disabled = s === undefined;
+    r = row(label, detail, install);
+  }
+  const failed = problemFor(at);
+  if (failed) r.querySelector(".grow")!.append(failed);
+  return r;
+}
+
 function renderGeneral(): Node[] {
   const theme = (Object.keys(THEMES) as ThemeName[]).find((name) => THEMES[name] === general?.theme);
   return [
@@ -456,8 +501,7 @@ function renderGeneral(): Node[] {
         (t) => {
           if (THEMES[t] !== general?.theme) changeGeneral({ theme: THEMES[t] });
         }))),
-    group("Terminal",
-      row("Command-line tool", "Adds the lobby command, to make and check microapps from Terminal.", inert("Install", "", "install-command"))),
+    group("Terminal", commandRow()),
   ];
 }
 
@@ -1758,10 +1802,11 @@ api.onShown(() => {
 });
 
 async function start(): Promise<void> {
-  const [h, m, g] = await Promise.all([
+  const [h, m, g, l] = await Promise.all([
     api.harnessStatus().catch(() => [] as HarnessStatus[]),
     api.taskModel().catch(() => ""),
     api.general().catch(() => undefined),
+    api.launcherStatus().catch(() => undefined),
     loadMicroapps(),
     loadBackups(),
     loadShared(),
@@ -1770,6 +1815,7 @@ async function start(): Promise<void> {
   harnesses = h;
   model = m;
   general = g;
+  launcher = l;
   if (ADD_FROM_HASH !== undefined) adding = ADD_FROM_HASH === "folder" ? { step: "folder", busy: false, over: false } : { step: "git", url: "", subfolder: "", busy: false };
   render();
   followSessions();

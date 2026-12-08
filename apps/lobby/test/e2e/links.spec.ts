@@ -35,6 +35,8 @@ test.beforeEach(() => {
   fs.cpSync(fixtures, microapps, { recursive: true });
   env = {
     ...process.env as Record<string, string>,
+    // One temp home folder for the app and the second start spawned below, as launchLobby would give the app alone.
+    HOME: temp("lobby-e2e-home-"),
     LOBBY_USER_DATA: temp("lobby-e2e-"),
     LOBBY_MICROAPPS_DIR: microapps,
     LOBBY_CLAUDE_SETTINGS: path.join(temp("lobby-e2e-claude-"), "settings.json"),
