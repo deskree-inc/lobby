@@ -474,7 +474,7 @@ test("Check for update shows the update review, and nothing changes before Updat
   expect(await inView(id, `[...document.querySelectorAll('.s-group > .c-sh')].map((h) => h.textContent)`)).toContain("Changed since 1.0.0");
   const ask = `[data-key="ask:${microapp}:agent-read"]`;
   expect(await attr(id, ask, "aria-checked")).toBe("true");
-  expect(await inView(id, `document.querySelector('${ask}').closest('.x-set').querySelector('.c-tag.is-new')?.textContent`)).toBe("New");
+  expect(await inView(id, `document.querySelector('${ask}').closest('.x-set').querySelector('.c-tag.accent')?.textContent`)).toBe("New");
   expect(await inView(id, `[...document.querySelectorAll('.s-content .x-set .d')].some((d) => d.textContent === ${JSON.stringify(MARKUP)})`))
     .toBe(true);
   expect(await inView(id, "document.querySelectorAll('img').length")).toBe(0);

@@ -139,11 +139,10 @@ button.c-switch { padding: 0; border: 0; }
 .s-remove-note { margin-top: var(--lobby-space-8); font-size: var(--lobby-settings-row-desc-size); line-height: var(--lobby-settings-row-desc-size-leading); color: var(--lobby-color-text-faint); }
 
 /* An update's review: the sentence above the asks, each ask's weight, what Lobby's check found, and Update kept in
-   reach at the foot. Review again sits under the callout that says why. */
+   reach at the foot (a new ask's tag is components.css's accent one). Review again sits under the callout that says why. */
 .s-asks-head { margin: var(--lobby-space-24) 0 var(--lobby-space-8); }
 .c-tag.is-strong { color: var(--lobby-color-warning); border-color: color-mix(in srgb, var(--lobby-color-warning) 45%, transparent); }
 .c-tag.is-strongest { color: var(--lobby-color-danger); border-color: color-mix(in srgb, var(--lobby-color-danger) 45%, transparent); }
-.c-tag.is-new { color: var(--lobby-color-link); border-color: color-mix(in srgb, var(--lobby-color-link) 45%, transparent); }
 .s-callouts { display: flex; flex-direction: column; gap: var(--lobby-space-8); }
 .s-callouts > .c-sh { padding: 0; color: var(--lobby-color-text-faint); }
 .s-callout-acts { margin-top: var(--lobby-space-12); }

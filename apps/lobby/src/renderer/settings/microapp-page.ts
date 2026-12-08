@@ -278,7 +278,7 @@ export function microappPages(kit: PageKit) {
     const title = (t: string | HTMLElement) => {
       const l = document.createDocumentFragment();
       l.append(t);
-      if (added) l.append(el("span", "c-tag is-new", "New"));
+      if (added) l.append(el("span", "c-tag accent", "New"));
       return l;
     };
     if (a.key.startsWith("folder:")) {
