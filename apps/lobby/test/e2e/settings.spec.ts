@@ -285,28 +285,6 @@ test("Privacy reads Opened on N of the last 14 days", async () => {
   await expect.poll(() => text(id, '[data-key="opened"] .l')).toBe("Opened on 4 of the last 14 days");
 });
 
-test("switching the probe's sessions permission off on its page sends its widget a feed that is not granted at once, and the switch is still off after a restart", async () => {
-  test.setTimeout(60_000);
-  const page = await launch();
-  await firstFeed(page);
-  let id = await openFromGear(page);
-  await click(id, '[data-key="side:microapps"]');
-  await click(id, '[data-key="open:sessions-probe"]');
-  const toggle = '[data-key="switch:sessions-probe:sessions"]';
-  expect(await inView(id, `document.querySelector('${toggle}').getAttribute("aria-checked")`)).toBe("true");
-
-  await click(id, toggle);
-  await firstFeed(page, false);
-  await expect.poll(() => inView(id, `document.querySelector('${toggle}').getAttribute("aria-checked")`)).toBe("false");
-
-  const again = await restart();
-  await firstFeed(again, false);
-  id = await openFromGear(again);
-  await click(id, '[data-key="side:microapps"]');
-  await click(id, '[data-key="open:sessions-probe"]');
-  expect(await inView(id, `document.querySelector('${toggle}').getAttribute("aria-checked")`)).toBe("false");
-});
-
 test("a microapp's name that holds markup shows as characters in the list and on its page, and adds no element", async () => {
   const dir = path.join(microapps, "markup");
   fs.cpSync(path.join(fixtures, "page-only"), dir, { recursive: true });

@@ -5,20 +5,12 @@
 import type { RelayCheck } from "../../main/sessions/relay-check";
 import type { HarnessStatus, SharedSessionEntry } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
+import { microappPages, type Microapp, type MicroappApi } from "./microapp-page";
 import { SAMPLES, type SampleHarness, type StartAs } from "./samples";
 
-type Weight = "normal" | "strong" | "strongest";
-interface Permission { key: string; text: string; weight: Weight; on: boolean }
-interface Folder { index: number; purpose: string; write: boolean; path?: string; on: boolean }
-interface Remembered { argv: string[]; cwd: string; since: number }
-interface Microapp {
-  id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft"; changedOnDisk: boolean;
-  permissions: Permission[]; cap: number | null; startsInWindow: number; folders: Folder[]; alwaysRun: Remembered[];
-  removable: boolean;
-}
 type Theme = "system" | "light" | "dark";
 interface General { openAtLogin: boolean; menuBar: boolean; sound: boolean; dockBadge: boolean; theme: Theme }
-interface SettingsApi {
+interface SettingsApi extends MicroappApi {
   harnessStatus(): Promise<HarnessStatus[]>;
   onHarnessStatus(cb: (all: HarnessStatus[]) => void): () => void;
   harnessPlan(id: string): Promise<string>;
@@ -36,12 +28,6 @@ interface SettingsApi {
     showBackups(): Promise<void>;
     showFolder(): Promise<void>;
   };
-  microapps(): Promise<Microapp[]>;
-  setPermission(id: string, key: string, on: boolean): Promise<void>;
-  setCap(id: string, cap: number | null): Promise<void>;
-  chooseFolderFor(id: string, index: number): Promise<void>;
-  forgetAlwaysRun(id: string, argv: string[]): Promise<void>;
-  removeMicroapp(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
   sessions: { list(): Promise<SharedSessionEntry[]>; leave(microapp: string): Promise<void>; checkRelay(): Promise<RelayCheck> };
   onMicroappsChange(cb: () => void): () => void;
   chrome(): Promise<{ barHeight: number; inset: number; fullScreen: boolean }>;
@@ -64,18 +50,12 @@ const content = document.querySelector<HTMLElement>(".s-content")!;
 const HARNESS_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor" };
 const HARNESS_LOGOS: Record<string, string> = { "claude-code": "CC", codex: "CX", cursor: "CU" };
 const HARNESS_MAKERS: Record<string, string> = { codex: "OpenAI" };
-const SOURCES: Record<Microapp["source"], string> = {
-  shipped: "Comes with Lobby", folder: "Added from a folder", git: "Added from git", draft: "Made with your agent",
-};
-const AGENT_KEYS = new Set(["agent-read", "agent-act"]);
 // The theme as the Theme row names it, and the value each is saved as.
 const THEMES = { System: "system", Light: "light", Dark: "dark" } as const satisfies Record<string, Theme>;
 type ThemeName = keyof typeof THEMES;
 // Claude Code's models as the menu names them, and the id each is saved as.
 const CLAUDE_MODELS: Record<string, string> = { Sonnet: "sonnet", Opus: "opus", Haiku: "haiku" };
 const TASK_HARNESS = "Claude Code"; // the one agent tasks really run on; the others in the menu are samples
-// Permissions whose words are short enough to be the row's only line.
-const ONE_LINE = (key: string) => key === "camera" || key === "microphone" || key.startsWith("domain:") || key.startsWith("uses:");
 // A confirm button ignores a click this soon after it appears: a click meant for something else lands on nothing.
 const SETTLE_MS = 400;
 // How often the sessions open now are read again, only while Shared sessions is on screen. list() reads Lobby's own
@@ -95,7 +75,6 @@ let opened: number | undefined;
 let general: General | undefined;
 // Which harness's plan is open for the person to confirm, and what it says.
 let confirming: { id: string; plan: string; shownAt: number } | undefined;
-let removing: string | undefined;
 // Which of the Privacy page's Clears is asking.
 let clearing: "sessions" | "opens" | undefined;
 // The agent settings backups that exist, once known.
@@ -132,7 +111,6 @@ function icon(name: IconName, cls = "ic"): SVGSVGElement {
   return template.content.firstElementChild as SVGSVGElement;
 }
 
-const CHEVRON_RIGHT: IconName = "chevron-right";
 const CHEVRON_DOWN: IconName = "chevron-down";
 const TICK: IconName = "check";
 
@@ -568,31 +546,6 @@ function renderAgents(): Node[] {
 
 // ---- Microapps ----
 
-function permissionLabel(key: string, m: Microapp): string {
-  if (key.startsWith("folder:")) {
-    const folder = m.folders.find((f) => `folder:${f.index}` === key);
-    return folder ? `Folder: ${folder.purpose}` : "A folder";
-  }
-  const named: Record<string, string> = {
-    sessions: "Your agent sessions",
-    "agent-read": "Agent tasks that read",
-    "agent-act": "Agent tasks that change files",
-    commands: "Run programs",
-    "outside-tools": "Tools for outside sessions",
-  };
-  return named[key] ?? key;
-}
-
-function summary(m: Microapp): string {
-  if (m.changedOnDisk) return "Changed on disk. Review it before it runs again.";
-  const total = m.permissions.length;
-  if (total === 0) return "Asks for nothing.";
-  const on = m.permissions.filter((p) => p.on).length;
-  if (on === total) return total === 1 ? "Its one permission is on." : `All ${total} permissions on.`;
-  if (on === 0) return total === 1 ? "Its one permission is off." : `All ${total} permissions off.`;
-  return `${on} of ${total} permissions on.`;
-}
-
 // Two letters for a microapp's tile: its first two words' first letters, or its first two letters.
 function initials(name: string): string {
   const first = name.trim().split(/\s+/).map((w) => Array.from(w)[0] ?? "").join("");
@@ -601,127 +554,12 @@ function initials(name: string): string {
   return letters.slice(0, 2).join("").toUpperCase() || "?";
 }
 
-function renderMicroapps(): Node[] {
-  // Only the microapps installed (the product owner, 2026-12-04): adding one starts from Home's + menu.
-  const out: Node[] = [...heading("Microapps")];
-  if (microapps.length === 0) return [...out, el("p", "s-empty", "No microapps are installed.")];
-  const rows = microapps.map((m) => {
-    const r = row(m.name, `${summary(m)} ${SOURCES[m.source]}.`, icon(CHEVRON_RIGHT, "chev"));
-    r.prepend(logo(initials(m.name)));
-    r.classList.add("is-link");
-    r.tabIndex = 0;
-    r.setAttribute("role", "link");
-    r.dataset.key = `open:${m.id}`;
-    activates(r, () => show({ kind: "microapp", id: m.id }));
-    return r;
-  });
-  return [...out, group(`Installed · ${microapps.length}`, ...rows)];
-}
-
-function permissionRow(m: Microapp, p: Permission): Node {
-  const label = permissionLabel(p.key, m);
-  const at = `perm:${m.id}:${p.key}`;
-  const folder = p.key.startsWith("folder:") ? m.folders.find((f) => `folder:${f.index}` === p.key) : undefined;
-  const set = (on: boolean) => void attempt(at, () => api.setPermission(m.id, p.key, on));
-  let r: HTMLElement;
-  if (folder) {
-    const detail = folder.path === undefined ? "No folder chosen yet." : folder.path;
-    const choose = button(folder.path === undefined ? "Choose…" : "Change…", "ghost", `choose:${m.id}:${folder.index}`,
-      () => void attempt(at, () => api.chooseFolderFor(m.id, folder.index)));
-    r = row(label, detail, choose, toggle(label, p.on, `switch:${m.id}:${p.key}`, set, folder.path === undefined));
-  } else if (ONE_LINE(p.key)) {
-    // Its words already say it all: "Use the camera.", "Connect to api.example.com."
-    const text = p.text.replace(/\.$/, "");
-    r = row(text, undefined, toggle(text, p.on, `switch:${m.id}:${p.key}`, set));
-  } else {
-    r = row(label, p.text, toggle(label, p.on, `switch:${m.id}:${p.key}`, set));
-  }
-  const failed = problemFor(at);
-  if (failed) r.querySelector(".grow")!.append(failed);
-  return r;
-}
-
-function capRow(m: Microapp): Node {
-  const at = `cap:${m.id}`;
-  const input = el("input", "c-input s-input is-number");
-  input.type = "number";
-  input.min = "1";
-  input.max = "100";
-  input.placeholder = "No limit";
-  input.value = m.cap === null ? "" : String(m.cap);
-  input.setAttribute("aria-label", "Tasks an hour");
-  input.dataset.key = at;
-  input.addEventListener("change", () => {
-    const text = input.value.trim();
-    const cap = text === "" ? null : Number(text);
-    void attempt(at, () => api.setCap(m.id, cap));
-  });
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") input.blur();
-  });
-  const started = m.startsInWindow === 1 ? "1 started in the last hour." : `${m.startsInWindow} started in the last hour.`;
-  const r = row("Tasks an hour", `Leave empty for no limit. ${started}`, input);
-  const failed = problemFor(at);
-  if (failed) r.querySelector(".grow")!.append(failed);
-  return r;
-}
-
-function renderMicroapp(m: Microapp): Node[] {
-  const crumbs = el("nav", "c-crumbs");
-  crumbs.setAttribute("aria-label", "Breadcrumb");
-  const back = el("button", undefined, "Microapps");
-  back.type = "button";
-  back.dataset.key = "crumb:microapps";
-  back.addEventListener("click", () => show({ kind: "microapps" }));
-  crumbs.append(back, el("span", "sep", "/"), el("span", "cur", m.name));
-
-  const out: Node[] = [crumbs, ...heading(m.name, `${m.version} · ${SOURCES[m.source]}`)];
-  if (m.changedOnDisk) {
-    out.push(el("div", "c-callout warning", "This microapp changed on disk. Lobby won't run it until you review it again."));
-    return out;
-  }
-  out.push(m.permissions.length === 0
-    ? group("Permissions", row("Needs no permissions"))
-    : group("Permissions", ...m.permissions.map((p) => permissionRow(m, p))));
-  if (m.permissions.some((p) => AGENT_KEYS.has(p.key))) out.push(group("Agent tasks", capRow(m)));
-  if (m.alwaysRun.length > 0) {
-    out.push(group("Programs it runs without asking", ...m.alwaysRun.map((c) => {
-      const at = `forget:${m.id}:${c.argv.join("\u0000")}`;
-      const r = row(el("span", "s-mono", c.argv.join(" ")), `In ${c.cwd}`,
-        button("Forget", "ghost", at, () => void attempt(at, () => api.forgetAlwaysRun(m.id, c.argv))));
-      const failed = problemFor(at);
-      if (failed) r.querySelector(".grow")!.append(failed);
-      return r;
-    })));
-  }
-  if (m.removable) {
-    const at = `remove:${m.id}`;
-    const r = removing === m.id
-      ? row(`Remove ${m.name}?`, "It comes off Home and out of Lobby.",
-        button("Cancel", "ghost", `cancel-remove:${m.id}`, () => {
-          removing = undefined;
-          render();
-        }),
-        button("Remove", "danger", `confirm-remove:${m.id}`, () => void attempt(at, async () => {
-          const answer = await api.removeMicroapp(m.id);
-          if (!answer.ok) throw new Error(answer.reason);
-          removing = undefined;
-          section = { kind: "microapps" };
-          microapps = await api.microapps();
-        })))
-      : row(`Remove ${m.name}`, undefined,
-        button("Remove…", "danger", at, () => {
-          removing = m.id;
-          render();
-        }));
-    const failed = problemFor(at);
-    if (failed) r.querySelector(".grow")!.append(failed);
-    const g = group(undefined, r);
-    g.classList.add("s-danger");
-    out.push(g);
-  }
-  return out;
-}
+const microappPage = microappPages({
+  api, microapps: () => microapps, reload: async () => {
+    microapps = await api.microapps();
+  },
+  render, show, attempt, problemFor, settleMs: SETTLE_MS, el, icon, button, toggle, row, group, heading, activates, logo, initials,
+});
 
 // ---- Shared sessions ----
 
@@ -985,12 +823,14 @@ function render(): void {
   if (section.kind === "microapp") {
     const id = section.id;
     const m = microapps.find((x) => x.id === id);
-    if (m === undefined) section = { kind: "microapps" };
-    else content.replaceChildren(...renderMicroapp(m));
+    if (m === undefined) {
+      section = { kind: "microapps" };
+      microappPage.leave();
+    } else content.replaceChildren(...microappPage.renderMicroapp(m));
   }
   if (section.kind !== "agents") picking = false;
   const pages: Record<Page, () => Node[]> = {
-    general: renderGeneral, agents: renderAgents, microapps: renderMicroapps, shared: renderShared, privacy: renderPrivacy, updates: renderUpdates,
+    general: renderGeneral, agents: renderAgents, microapps: microappPage.renderMicroapps, shared: renderShared, privacy: renderPrivacy, updates: renderUpdates,
   };
   if (section.kind !== "microapp") content.replaceChildren(...pages[section.kind]());
   if (focused !== undefined) {
@@ -1002,11 +842,11 @@ function render(): void {
 function show(next: Section): void {
   section = next;
   confirming = undefined;
-  removing = undefined;
   ending = undefined;
   clearing = undefined;
   problem = undefined;
   picking = false;
+  microappPage.leave();
   render();
   content.scrollTop = 0;
   followSessions();
@@ -1109,9 +949,8 @@ document.addEventListener("keydown", (event) => {
     closePick();
     return;
   }
-  if (confirming !== undefined || removing !== undefined || ending !== undefined || clearing !== undefined) {
+  if (microappPage.escape() || confirming !== undefined || ending !== undefined || clearing !== undefined) {
     confirming = undefined;
-    removing = undefined;
     ending = undefined;
     clearing = undefined;
     render();

@@ -80,6 +80,7 @@ button { font: inherit; letter-spacing: inherit; }
 
 /* A group of rows: its title above, its rows in one bordered list. */
 .s-group + .s-group { margin-top: var(--lobby-space-24); }
+.s-group + .s-callouts, .s-callouts + .s-group { margin-top: var(--lobby-space-24); }
 /* A group with no title right under a heading with no lead: without this its card touches the heading. */
 .s-content h1 + .s-group:not(:has(> .c-sh)) { margin-top: var(--lobby-space-12); }
 .s-group > .c-sh { padding: 0; color: var(--lobby-color-text-faint); } /* sentence case and dim, as Home's "Available apps" */
@@ -120,6 +121,20 @@ button.c-switch { padding: 0; border: 0; }
 .s-select-wrap { position: relative; display: inline-flex; }
 .s-select-wrap .chev { position: absolute; right: var(--lobby-space-8); top: 50%; width: 12px; height: 12px; transform: translateY(-50%); color: var(--lobby-color-text-faint); pointer-events: none; }
 .s-danger { margin-top: var(--lobby-space-32); }
+
+/* An update's review: the sentence above the asks, each ask's weight, what Lobby's check found, and Update kept in
+   reach at the foot. Review again sits under the callout that says why. */
+.s-asks-head { margin: var(--lobby-space-24) 0 var(--lobby-space-8); }
+.c-tag.is-strong { color: var(--lobby-color-warning); border-color: color-mix(in srgb, var(--lobby-color-warning) 45%, transparent); }
+.c-tag.is-strongest { color: var(--lobby-color-danger); border-color: color-mix(in srgb, var(--lobby-color-danger) 45%, transparent); }
+.c-tag.is-new { color: var(--lobby-color-link); border-color: color-mix(in srgb, var(--lobby-color-link) 45%, transparent); }
+.s-callouts { display: flex; flex-direction: column; gap: var(--lobby-space-8); }
+.s-callouts > .c-sh { padding: 0; color: var(--lobby-color-text-faint); }
+.s-callout-acts { margin-top: var(--lobby-space-12); }
+.s-foot { position: sticky; bottom: calc(-1 * var(--lobby-space-48)); display: flex; align-items: center; gap: var(--lobby-space-12);
+  margin-top: var(--lobby-space-24); padding: var(--lobby-space-12) 0 var(--lobby-space-48); background: var(--lobby-color-bg);
+  border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
+.s-foot .d { flex: 1; color: var(--lobby-color-text-muted); }
 .s-muted { color: var(--lobby-color-text-muted); }
 .s-faint { color: var(--lobby-color-text-faint); }
 
