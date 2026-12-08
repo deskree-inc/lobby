@@ -124,14 +124,14 @@ async function recordingGit() {
 
 describe("git", () => {
   it("checkGitUrl accepts a plain https address and refuses an ssh address, a file address, an ext address, an address starting with a hyphen, an address with a user name, an address with a user name and a password, port 8443, and a host of 127.0.0.1", () => {
-    const plain = checkGitUrl("https://example.com/someone/app.git");
-    expect(plain.ok && plain.url.href).toBe("https://example.com/someone/app.git");
-    const at443 = checkGitUrl("https://example.com:443/someone/app.git");
-    expect(at443.ok && at443.url.href).toBe("https://example.com/someone/app.git");
+    const plain = checkGitUrl("https://example.com/owner/app.git");
+    expect(plain.ok && plain.url.href).toBe("https://example.com/owner/app.git");
+    const at443 = checkGitUrl("https://example.com:443/owner/app.git");
+    expect(at443.ok && at443.url.href).toBe("https://example.com/owner/app.git");
 
     // Addresses with a user name are joined from parts here, so none sits in this file as one.
-    const withUser = ["https://", "someone", "@", "example.com/app.git"].join("");
-    const withPassword = ["https://", "someone", ":", "secret", "@", "example.com/app.git"].join("");
+    const withUser = ["https://", "owner", "@", "example.com/app.git"].join("");
+    const withPassword = ["https://", "owner", ":", "secret", "@", "example.com/app.git"].join("");
     const refused = ["ssh://example.com/app.git", "file:///tmp/app.git", "ext::made-up-command",
       "-uhttps://example.com/app.git", "--upload-pack=touch /tmp/marker", withUser, withPassword,
       "https://example.com:8443/app.git", "https://127.0.0.1/app.git", "http://example.com/app.git", "git://example.com/app.git",
@@ -142,7 +142,7 @@ describe("git", () => {
       const result = checkGitUrl(address);
       expect(result.ok, address).toBe(false);
       // The reason holds no part of the address.
-      if (!result.ok) for (const part of ["example", "someone", "secret", "8443", "127.0.0.1", "tmp", "app"]) expect(result.reason).not.toContain(part);
+      if (!result.ok) for (const part of ["example", "owner", "secret", "8443", "127.0.0.1", "tmp", "app"]) expect(result.reason).not.toContain(part);
     }
   });
 
@@ -469,7 +469,7 @@ describe("git", () => {
     for (const subfolder of [undefined, "vendor/lib", "not-there", "microapp/escape"]) {
       await expect(fetchFromGit(git, appUrl, subfolder, tempDir), String(subfolder)).rejects.toThrow(subfolder === undefined
         ? "This repository has no lobby.json at the top. If the app is in a folder, add it as the subfolder."
-        : `There's no lobby.json in ${subfolder}.`);
+        : "There's no lobby.json in that subfolder.");
     }
     expect(await readdir(tempDir)).toEqual([]);
   });

@@ -71,7 +71,7 @@ const TOO_LONG = "Fetching took too long. Try again.";
 const NO_COMMIT = "Lobby couldn't read this repository.";
 const SUBFOLDER = "Use folder names inside the repository, like apps/sketch.";
 const NO_MANIFEST = "This repository has no lobby.json at the top. If the app is in a folder, add it as the subfolder.";
-const noManifestIn = (subfolder: string) => `There's no lobby.json in ${subfolder}.`;
+const NO_MANIFEST_IN = "There's no lobby.json in that subfolder.";
 
 // From `git hash-object -t tree /dev/null`: the empty tree of a SHA-1 repository.
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -199,10 +199,10 @@ export async function fetchFromGit(git: GitRunner, url: string, subfolder: strin
       // Each step a real folder, never a link.
       for (const name of subfolder.split("/")) {
         dir = join(dir, name);
-        if (!(await isKind(dir, "folder"))) throw new GitError(noManifestIn(subfolder));
+        if (!(await isKind(dir, "folder"))) throw new GitError(NO_MANIFEST_IN);
       }
     }
-    if (!(await isKind(join(dir, "lobby.json"), "file"))) throw new GitError(subfolder === undefined ? NO_MANIFEST : noManifestIn(subfolder));
+    if (!(await isKind(join(dir, "lobby.json"), "file"))) throw new GitError(subfolder === undefined ? NO_MANIFEST : NO_MANIFEST_IN);
     if (subfolder !== undefined) {
       moved = await mkdtemp(join(tempDir, "git-"));
       await rename(dir, moved);

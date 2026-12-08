@@ -42,7 +42,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0023](0023-how-a-microapp-is-imported-and-where-it-lives.md) | How a microapp is imported, and where it lives | Accepted |
 | [0024](0024-how-a-direct-command-is-approved.md) | How a direct command is approved | Accepted, amended by 0034 |
 | [0025](0025-agent-tasks-a-microapp-starts.md) | Agent tasks a microapp starts | Accepted |
-| [0026](0026-how-a-shared-session-is-carried.md) | How a shared session is carried | Accepted |
+| [0026](0026-how-a-shared-session-is-carried.md) | How a shared session is carried | Accepted, amended by 0035 |
 | [0027](0027-the-relay-its-limits-and-its-tls.md) | The relay: its limits, its crates and its TLS | Accepted |
 | [0028](0028-lobbys-window-is-built-like-the-ides.md) | Lobby's window is built like the IDE's | Accepted, amended by 0029 |
 | [0029](0029-the-bar-starts-16-px-past-the-traffic-lights.md) | The bar starts 16 px past the traffic lights | Accepted |

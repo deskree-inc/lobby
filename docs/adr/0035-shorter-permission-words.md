@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-07
 - **Decided by:** the product owner, 2026-12-07, in chat, while reviewing the add-microapp dialog: each permission's words must be "very clear and direct and concise", the line above the list becomes the title "Permissions", and the shared-session warning moves to the microapp's own page. The product owner then gave the labels and words for agent sessions, both agent permissions, programs, shared tools and shared sessions in chat; the rest are the writer's calls.
-- **Amends:** stage 3 plan, decision 4; stage 4 plan, decision 7 (where its warning shows)
+- **Amends:** stage 3 plan, decision 4; stage 4 plan, decisions 6 (the words) and 7 (where its warning shows); 0026 (the import review no longer warns: a dialog asks)
 
 ## Context
 

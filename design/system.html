@@ -606,9 +606,9 @@ const CATEGORY = { size: 'Size', px: 'Size', space: 'Spacing', radius: 'Shape', 
 const THEMED = new Set(['color', 'shadow']);
 const COLOR_GROUPS = [
   ['Surfaces', ['bg', 'surface', 'surface-raised', 'popover', 'tab', 'bubble', 'field', 'hover', 'selected', 'input', 'code', 'scrim']],
-  ['Lines', ['border', 'border-strong', 'border-hover']],
+  ['Lines', ['border', 'border-strong', 'border-hover', 'switch-off']],
   ['Text', ['text', 'text-muted', 'text-faint']],
-  ['Action', ['primary', 'on-primary', 'focus', 'link']],
+  ['Action', ['primary', 'on-primary', 'on-danger', 'focus', 'link']],
   ['Session status', ['running', 'waiting', 'idle', 'finished', 'stale']],
   ['Feedback', ['info', 'success', 'warning', 'danger']],
 ];
@@ -663,7 +663,7 @@ const COMPONENTS = [
     demo: () => sec('Text', cell('placeholder', '<input class="c-input" data-c="input" placeholder="Task title">') + cell('filled', '<input class="c-input" data-c="input" value="Fix the glance store">') + cell('focused', '<input class="c-input is-focus" data-c="input" value="Fix the glance">') + cell('error', '<div class="col"><input class="c-input is-error" data-c="input" value="not a url"><span class="field-msg">Paste a git URL</span></div>') + cell('disabled', '<input class="c-input" data-c="input" value="claude" disabled>'))
       + sec('With icon, select, text area', cell('search', `<label class="c-input-wrap">${icon('search')}<input class="c-input" data-c="input" placeholder="Search sessions"></label>`) + cell('select', '<select class="c-select" data-c="input"><option>Claude Code</option><option>Cursor</option><option>Codex</option></select>') + cell('text area', '<textarea class="c-textarea" data-c="input" style="width:260px">Make a sketch microapp with a shared canvas.</textarea>')) },
   { id: 'switch', label: 'Switch', desc: 'Turns one setting on or off, right away.',
-    props: [['height', 'Height', 'size', '16'], ['radius', 'Radius', 'radius', 'full'], ['onColor', 'On color', 'color', 'primary'], ['offColor', 'Off color', 'color', 'border-strong']],
+    props: [['height', 'Height', 'size', '16'], ['radius', 'Radius', 'radius', 'full'], ['onColor', 'On color', 'color', 'primary'], ['offColor', 'Off color', 'color', 'switch-off']],
     demo: () => sec('States', cell('off', sw(false)) + cell('on', sw(true)) + cell('disabled', sw(false, 'is-disabled')) + cell('on, disabled', sw(true, 'is-disabled'))) },
   { id: 'checkbox', label: 'Checkbox', desc: 'Choices that apply when a form or prompt is submitted.',
     props: [['size', 'Size', 'size', '14'], ['radius', 'Radius', 'radius', '4'], ['onColor', 'On color', 'color', 'primary']],
@@ -713,7 +713,7 @@ const COMPONENTS = [
     demo: () => sec('All caps', `<div style="width:320px">${sh('Needs you', 'View all')}${sh('Microapps')}</div>`)
       + sec('Normal case', `<div style="width:320px">${sh('Needs you', 'View all', 'normal')}${sh('Microapps', '', 'normal')}</div>`) },
   { id: 'menu', label: 'Menu', desc: 'Context menus and dropdowns, with shortcuts on the right.',
-    props: [['padding', 'Padding', 'space', '4'], ['radius', 'Radius', 'radius', '8'], ['itemHeight', 'Item height', 'size', '30'], ['itemPaddingX', 'Item padding', 'space', '8'], ['itemRadius', 'Item radius', 'radius', '6'], ['fontSize', 'Font size', 'fontSize', '13'], ['shadow', 'Shadow', 'shadow', 'popover'], ['iconSize', 'Icon size', 'size', '14']],
+    props: [['padding', 'Padding', 'space', '4'], ['radius', 'Radius', 'radius', '8'], ['itemHeight', 'Item height', 'size', '30'], ['itemPaddingX', 'Item padding', 'space', '8'], ['itemRadius', 'Item radius', 'radius', '6'], ['itemGap', 'Item gap', 'space', '2'], ['fontSize', 'Font size', 'fontSize', '13'], ['shadow', 'Shadow', 'shadow', 'popover'], ['iconSize', 'Icon size', 'size', '14']],
     demo: () => sec('Context menu', `<div class="c-menu" data-c="menu"><div class="mi on">${icon('play')}Open<span class="k">⏎</span></div><div class="mi">${icon('grid')}Open in new window</div><hr><div class="mi">${icon('link')}Copy invite link<span class="k">⌘L</span></div><div class="mi">${icon('gear')}Settings<span class="k">⌘,</span></div><hr><div class="mi danger">${icon('x')}Remove microapp</div></div>`) },
   { id: 'tooltip', label: 'Tooltip', desc: 'Names an icon button and shows its shortcut.',
     props: [['height', 'Height', 'size', '24'], ['paddingX', 'Padding x', 'space', '8'], ['radius', 'Radius', 'radius', '6'], ['fontSize', 'Font size', 'fontSize', '12'], ['bg', 'Background', 'color', 'surface-raised'], ['text', 'Text', 'color', 'text-muted']],

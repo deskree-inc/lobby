@@ -155,7 +155,7 @@ export async function checkFolder(dir: string, limits: { maxFiles: number; maxBy
     if (microapp.declared?.includes("shared-sessions") && !(await isPlainFileInside(join(root, "host.js"), isInside))) {
       findings.push(error("host-js-missing", "This app uses shared sessions but has no host.js."));
     }
-    const mixed = mixWords({ name: SHOWN_PATH.test(microapp.name) ? microapp.name : "This microapp" }, permissionsOf(microapp));
+    const mixed = mixWords({ name: SHOWN_PATH.test(microapp.name) ? microapp.name : "this microapp" }, permissionsOf(microapp));
     if (mixed !== undefined) findings.push(warning("sessions-with-acting", mixed));
     for (const key of Object.keys(json as object)) {
       if (KNOWN.includes(key)) continue;
@@ -195,7 +195,6 @@ export function toolFindings(microapp: Microapp, seen: CheckModeResult): CheckFi
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-// The text of the top lobby.json, read only when its real path is a plain file inside the folder within the byte limit.
 // Why a lobby.json was not read, in one short sentence each: they are shown as they are when a folder is added.
 const MANIFEST_UNREAD = {
   missing: "There's no lobby.json in this folder.",
@@ -203,13 +202,15 @@ const MANIFEST_UNREAD = {
   "too-large": "The lobby.json is too large.",
 } as const;
 
+// The text of the top lobby.json, read only when its real path is a plain file inside the folder within the byte limit.
 async function readManifest(root: string, isInside: (real: string) => boolean, maxBytes: number)
   : Promise<string | { unread: keyof typeof MANIFEST_UNREAD }> {
   let real: string;
   try {
     real = await realpath(join(root, "lobby.json"));
-  } catch {
-    return { unread: "missing" };
+  } catch (error) {
+    // Only a name that isn't there is "missing"; a link loop or no access is a lobby.json that can't be read as a file.
+    return { unread: (error as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "not-a-file" };
   }
   try {
     if (!isInside(real)) return { unread: "not-a-file" };

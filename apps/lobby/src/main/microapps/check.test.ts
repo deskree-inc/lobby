@@ -214,7 +214,7 @@ describe("check", () => {
       await writeFile(join(dir, "host.js"), "// host");
       const named = await checkFolder(dir, LIMITS);
       expect(named.ok).toBe(true);
-      expect(named.findings).toEqual([{ level: "warning", code: "sessions-with-acting", message: sentence("This microapp") }]);
+      expect(named.findings).toEqual([{ level: "warning", code: "sessions-with-acting", message: sentence("this microapp") }]);
       expect(named.findings[0]!.message).not.toContain(name);
       await rm(dir, { recursive: true });
     }

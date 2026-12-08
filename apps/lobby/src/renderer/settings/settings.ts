@@ -12,7 +12,7 @@ interface Permission { key: string; label: string; text: string; weight: Weight;
 interface Folder { index: number; purpose: string; write: boolean; path?: string; on: boolean }
 interface Remembered { argv: string[]; cwd: string; since: number }
 interface Microapp {
-  id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft"; changedOnDisk: boolean;
+  id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft" | "session"; changedOnDisk: boolean;
   permissions: Permission[]; cap: number | null; startsInWindow: number; folders: Folder[]; alwaysRun: Remembered[];
   removable: boolean;
   mixed?: string;                                       // decision 7's warning, when it declares the switches it names
@@ -79,7 +79,6 @@ const content = document.querySelector<HTMLElement>(".s-content")!;
 
 const HARNESS_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor" };
 const HARNESS_LOGOS: Record<string, string> = { "claude-code": "CC", codex: "CX", cursor: "CU" };
-// Where a microapp came from, said only for one the person added; one that comes with Lobby shows its version alone.
 // What removing deletes (importer.ts removeMarked), and what is left after, by where the app came from.
 const REMOVE_GONE = "Lobby stops anything it's running and deletes its files, saved data and permissions.";
 const REMOVE_WORDS: Record<Microapp["source"], string> = {
@@ -87,10 +86,12 @@ const REMOVE_WORDS: Record<Microapp["source"], string> = {
   folder: `${REMOVE_GONE} The folder you added it from stays as it is.`,
   git: `${REMOVE_GONE} You can add it again from its git address.`,
   draft: REMOVE_GONE,
+  session: REMOVE_GONE,
 };
 
+// Where a microapp came from, said only for one the person added; one that comes with Lobby shows its version alone.
 const SOURCES: Record<Microapp["source"], string | undefined> = {
-  shipped: undefined, folder: "Added from a folder", git: "Added from git", draft: "Made with your agent",
+  shipped: undefined, folder: "Added from a folder", git: "Added from git", draft: "Made with your agent", session: undefined,
 };
 const AGENT_KEYS = new Set(["agent-read", "agent-act"]);
 // The theme as the Theme row names it, and the value each is saved as.
@@ -258,7 +259,6 @@ function row(label: string | Node, detail?: string | Node, ...acts: Node[]): HTM
   return r;
 }
 
-// A label made of several pieces: a name, then a status or a badge beside it.
 // A permission's title: the strongest one (running programs) carries a muted warning icon after its label.
 function permissionTitle(label: string, weight: Weight): string | HTMLElement {
   if (weight !== "strongest") return label;
@@ -279,7 +279,8 @@ function completesMix(isOn: (key: string) => boolean, key: string): boolean {
   return after("shared-sessions") && ACTING.some(after);
 }
 
-// A small dialog over settings (and over the add dialog) that asks before a switch goes on or an app comes off. Escape and Cancel say no.
+// A small dialog over settings (and over the add dialog) that asks before a switch goes on, an app comes off, an agent
+// connects or a Privacy record is cleared. Escape and Cancel say no.
 const confirmDialog = el("dialog", "c-modal s-dialog s-confirm");
 confirmDialog.setAttribute("aria-labelledby", "s-confirm-title");
 document.body.append(confirmDialog);
@@ -313,6 +314,7 @@ function confirmAsk(question: string, detail: string, yesText: string, yesCls: s
   });
 }
 
+// A label made of several pieces: a name, then a status or a badge beside it.
 function words(...parts: (string | Node | undefined)[]): DocumentFragment {
   const f = document.createDocumentFragment();
   parts.filter((p) => p !== undefined).forEach((p, i) => {
@@ -678,6 +680,7 @@ function initials(name: string): string {
 // dialog; making one with your agent waits for the task view (stage 1-2 Task 13), so its card shows and does nothing.
 function addWays(): HTMLElement {
   const ways = el("div", "s-ways");
+  ways.setAttribute("role", "group");
   ways.setAttribute("aria-label", "Add a microapp");
   const way = (key: string, ic: IconName, title: string, go?: () => void) => {
     const b = el("button", "x-src s-way");
@@ -858,35 +861,38 @@ function closeAdd(): void {
 
 // What staging gave: a review, or, when it cannot be added, the reason back on the step it came from, so the person
 // can try another folder or address without leaving the dialog.
-function staged(from: "folder" | "git", result: Staged | null): void {
+// `a` is the step that started it: a dialog closed and opened again meanwhile is a new step, and the old result is not
+// its own.
+function staged(a: Extract<Adding, { step: "folder" | "git" }>, result: Staged | null): void {
   // Closed while it was staging, or refused: nobody will review it, so its copy goes.
-  if (result !== null && (adding === undefined || adding.step !== from || result.refusal !== undefined)) {
+  if (result !== null && (adding !== a || result.refusal !== undefined)) {
     void api.discardImport(result.token).catch(() => undefined);
   }
-  if (adding === undefined || adding.step !== from) return;
+  if (adding !== a) return;
   if (result === null) {
-    adding.busy = false;
+    a.busy = false;
   } else if (result.refusal !== undefined) {
-    adding.busy = false;
-    adding.error = result.refusal;
+    a.busy = false;
+    a.error = result.refusal;
   } else {
-    adding = { step: "review", from, staged: result, busy: false,
-      on: new Set(result.asks.filter((a) => a.startOn).map((a) => a.key)) };
+    adding = { step: "review", from: a.step, staged: result, busy: false,
+      on: new Set(result.asks.filter((x) => x.startOn).map((x) => x.key)) };
   }
   render();
 }
 
 async function stageWith(from: "folder" | "git", fn: () => Promise<Staged | null>): Promise<void> {
   if (adding === undefined || adding.step !== from || adding.busy) return;
-  adding.busy = true;
-  adding.error = undefined;
+  const a = adding;
+  a.busy = true;
+  a.error = undefined;
   render();
   try {
-    staged(from, await fn());
+    staged(a, await fn());
   } catch (error) {
-    if (adding?.step === from) {
-      adding.busy = false;
-      adding.error = messageOf(error);
+    if (adding === a) {
+      a.busy = false;
+      a.error = messageOf(error);
       render();
     }
   }
@@ -967,7 +973,8 @@ function addFolder(a: Extract<Adding, { step: "folder" }>): Node[] {
 const subHelp = () => el("div", "c-help", "Only if the microapp isn't at the top of the repository.");
 
 // The importer's words for a subfolder of the wrong shape (importer.ts and git.ts SUBFOLDER).
-const SUBFOLDER_WORDS = "Use folder names inside the repository, like apps/sketch.";
+// main's words about the subfolder (git.ts SUBFOLDER and NO_MANIFEST_IN): they go under that field, not the address.
+const SUBFOLDER_WORDS = ["Use folder names inside the repository, like apps/sketch.", "There's no lobby.json in that subfolder."];
 
 function addGit(a: Extract<Adding, { step: "git" }>): Node[] {
   const field = (id: string, label: string | Node, input: HTMLInputElement, ...below: Node[]) => {
@@ -1014,7 +1021,7 @@ function addGit(a: Extract<Adding, { step: "git" }>): Node[] {
   };
   // An error about the subfolder goes under the subfolder: the check of its shape, or no lobby.json in it.
   const sub = a.subfolder.trim();
-  const onSub = a.error !== undefined && sub !== "" && (a.error === SUBFOLDER_WORDS || a.error.endsWith(` in ${sub}.`));
+  const onSub = a.error !== undefined && sub !== "" && SUBFOLDER_WORDS.includes(a.error);
   // The design system's error under a field: the help line in red, taking the help's place.
   const errorLine = () => el("div", "c-help err s-add-err", a.error!);
 
@@ -1051,7 +1058,8 @@ function addReview(a: Extract<Adding, { step: "review" }>): Node[] {
   const s = a.staged;
   // The logo on top with the close button across from it, then the name, then its version and where it came from.
   const top = el("div", "s-dialog-head");
-  top.append(logo(initials(s.name)), closeButton());
+  const x = closeButton();
+  top.append(logo(initials(s.name)), x);
   const head = el("div", "s-review-head");
   head.append(top, dialogTitle(s.name), el("div", "s-review-meta", s.version));
   const from = sourceLine(s);
@@ -1091,6 +1099,8 @@ function addReview(a: Extract<Adding, { step: "review" }>): Node[] {
       : { step: "git", url: s.source.url ?? "", subfolder: s.source.subfolder ?? "", busy: false };
     render();
   });
+  // While it is being added, nothing closes the dialog: Esc already doesn't, and the app would be added unseen.
+  for (const b of [x, close, back]) b.disabled = a.busy;
   const foot = el("div", "actions s-dialog-foot");
   foot.append(back, el("span", "grow"), close, add);
   out.push(foot);
@@ -1401,9 +1411,9 @@ function renderPrivacy(): Node[] {
         "Clear agent sessions?", "Your agents keep their sessions. Running ones come back when they next report.",
         () => api.privacy.clearSessions()),
       opens,
-      showRow("Agent settings backups", backups?.[0] === undefined
-        ? "No backup yet. Lobby makes one when it first changes your agent's settings."
-        : `Saved on ${dayMonth(backups[0].savedAt)}`,
+      // Nothing is said until the list is read: "No backup yet" could be untrue.
+      showRow("Agent settings backups", backups?.[0] !== undefined ? `Saved on ${dayMonth(backups[0].savedAt)}`
+        : none ? "No backup yet. Lobby makes one when it first changes your agent's settings." : undefined,
       "show-backups", backups === undefined || none, () => api.privacy.showBackups()),
       showRow("Lobby's folder", "Where Lobby keeps your settings, apps and their data.", "show-folder", false, () => api.privacy.showFolder())),
   ];

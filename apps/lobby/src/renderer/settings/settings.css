@@ -81,7 +81,7 @@ button { font: inherit; letter-spacing: inherit; }
 .s-content .c-crumbs .cur { font-weight: inherit; color: color-mix(in srgb, var(--lobby-color-text) 50%, transparent); }
 
 /* A group of rows: its title above, its rows in one bordered list. */
-.s-group + .s-group, .s-content .c-callout + .s-group { margin-top: var(--lobby-space-24); }
+.s-group + .s-group { margin-top: var(--lobby-space-24); }
 /* 24px under every page's title, whatever comes next: a lead keeps its own spacing below it. */
 .s-content h1 + :not(.s-lead) { margin-top: var(--lobby-space-24); }
 .s-group > .c-sh { padding: 0; color: var(--lobby-color-text-faint); } /* sentence case and dim, as Home's "Available apps" */
@@ -137,7 +137,6 @@ button.c-switch { padding: 0; border: 0; }
 .s-remove { margin-top: var(--lobby-space-24); }
 .s-remove-note { margin-top: var(--lobby-space-8); font-size: var(--lobby-settings-row-desc-size); line-height: var(--lobby-settings-row-desc-size-leading); color: var(--lobby-color-text-faint); }
 .s-muted { color: var(--lobby-color-text-muted); }
-.s-faint { color: var(--lobby-color-text-faint); }
 
 /* A tile with two letters, for an agent or a microapp, and a small word beside a name. */
 .s-logo { display: grid; place-items: center; width: var(--lobby-size-28); height: var(--lobby-size-28); flex: none; border-radius: 7px; background: var(--lobby-color-hover); font-size: var(--lobby-text-11); line-height: 1; font-weight: var(--lobby-weight-550); color: var(--lobby-color-text-muted); }
@@ -204,13 +203,10 @@ button.c-switch { padding: 0; border: 0; }
 .s-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--lobby-space-8); }
 /* 14px, as the drop zone's line and the buttons, in the muted colour. */
 .s-dialog-desc { margin: var(--lobby-space-4) 0 0; font-size: var(--lobby-text-14); line-height: 130%; letter-spacing: var(--lobby-tracking-14); color: var(--lobby-color-text-muted); }
-.s-review-head { align-items: flex-start; }
 .s-dialog-x { flex: none; margin: calc(-1 * var(--lobby-space-4)) calc(-1 * var(--lobby-space-6)) 0 0; }
 .s-dialog-x:focus-visible { outline: 2px solid var(--lobby-input-focus-color); outline-offset: 2px; }
 .s-dialog .actions .grow { flex: 1; }
 .s-dialog .c-btn.s-wide { min-width: 96px; }
-.s-dialog .c-callout { margin: 0; }
-.s-dialog .c-callout ul { margin: var(--lobby-space-4) 0 0; padding-left: var(--lobby-space-16); }
 .s-dialog p.s-error { margin: 0; }
 .s-field { width: 100%; }
 .s-field .c-input { width: 100%; }
@@ -223,8 +219,8 @@ button.c-switch { padding: 0; border: 0; }
   color: var(--lobby-color-text-muted); transition: border-color .15s, background-color .15s; }
 .s-drop.is-over { border-color: var(--lobby-color-primary); background: var(--lobby-color-hover); }
 .s-drop-t { font-size: var(--lobby-text-14); line-height: 130%; letter-spacing: var(--lobby-tracking-14); text-align: center; color: var(--lobby-color-text-muted); transition: color 200ms ease-out; }
-/* Full text colour while a folder is held over the zone. */
 .s-drop-err { color: var(--lobby-color-danger); }
+/* Full text colour while a folder is held over the zone. */
 .s-drop.is-over .s-drop-t { color: var(--lobby-color-text); }
 
 /* The review. */

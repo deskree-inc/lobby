@@ -1,4 +1,4 @@
-// What each permission says: the words of decision 4, as plain text for a page to put on as text.
+// What each permission says: the words of decision 4 as amended by ADR 0035, as plain text for a page to put on as text.
 // Author text (a name, a purpose, a host, an id) is passed through as it is, never escaped or interpreted.
 import type { Microapp, PermissionKey, PermissionName } from "./manifest";
 
@@ -72,8 +72,8 @@ export function importHeading(m: Pick<Microapp, "name">, asks: PermissionKey[]):
 }
 
 // Decision 7: a microapp in a session keeps its acting tasks and commands, so this says so. These words carry the
-// strongest weight ("strongest"), and the import review and a microapp's settings show them above the switches whenever
-// they apply (stage 3 Tasks 64 and 65, stage 4 Task 101).
+// strongest weight ("strongest"); since ADR 0035 the import review and a microapp's settings show them in a dialog that
+// asks before the switch completing the pair goes on (stage 3 Tasks 64 and 65, stage 4 Task 101).
 export function mixWords(m: Pick<Microapp, "name">, asks: PermissionKey[]): string | undefined {
   if (!asks.includes("shared-sessions") || !(asks.includes("agent-act") || asks.includes("commands"))) return undefined;
   return `Anyone in a shared session with ${m.name} could get it to change files or run commands.`;
