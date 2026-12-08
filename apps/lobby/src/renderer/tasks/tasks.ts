@@ -74,7 +74,8 @@ function update(): void {
   endButton.disabled = session === null || sending;
 }
 
-// A group of radios made of spans: a click or Enter or Space picks one, unless the group is locked.
+// A group of radios made of spans, as a radio group behaves: Tab reaches the one picked, the arrow keys move to the next
+// or previous one and pick it, wrapping round, and a click or Enter or Space picks one. A locked group picks nothing.
 function radios<T extends string>(group: HTMLElement, onPick: (value: T) => void): void {
   const items = [...group.querySelectorAll<HTMLElement>("[role=radio]")];
   const pick = (item: HTMLElement) => {
@@ -91,9 +92,14 @@ function radios<T extends string>(group: HTMLElement, onPick: (value: T) => void
   for (const item of items) {
     item.addEventListener("click", () => pick(item));
     item.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      if (step === undefined && event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
-      pick(item);
+      if (step === undefined) return pick(item);
+      if (group.getAttribute("aria-disabled") === "true") return;
+      const next = items[(items.indexOf(item) + step + items.length) % items.length]!;
+      pick(next);
+      next.focus();
     });
   }
   pick(items[0]!);
@@ -117,6 +123,8 @@ function onEvent(taskId: string, e: TaskEvent): void {
   if (e.type === "done" && running === taskId) {
     running = null;
     update();
+    // The box had the keyboard until it was disabled for the turn: it gets it back.
+    if (document.activeElement === document.body) promptBox.focus();
   }
 }
 

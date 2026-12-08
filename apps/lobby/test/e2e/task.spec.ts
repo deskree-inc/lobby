@@ -332,6 +332,46 @@ test("the panel offers Claude Code and Cursor and says what a Cursor task inheri
   await expect(view.getByRole("radio", { name: "Read-only" })).toHaveAttribute("aria-checked", "true");
 });
 
+test("the mode and the harness can be picked from the keyboard", async () => {
+  const board = await launch();
+  const view = await openPanel(board);
+  const readOnly = view.getByRole("radio", { name: "Read-only" });
+  const acting = view.getByRole("radio", { name: "Acting" });
+  const claude = view.getByRole("radio", { name: "Claude Code" });
+  const cursor = view.getByRole("radio", { name: "Cursor" });
+  // Tab reaches the picked radio of each group, and only that one.
+  await expect(readOnly).toHaveAttribute("tabindex", "0");
+  await expect(acting).toHaveAttribute("tabindex", "-1");
+  await readOnly.focus();
+  await view.keyboard.press("ArrowRight");
+  await expect(acting).toHaveAttribute("aria-checked", "true");
+  await expect(acting).toBeFocused();
+  await expect(readOnly).toHaveAttribute("aria-checked", "false");
+  // The arrows wrap round.
+  await view.keyboard.press("ArrowRight");
+  await expect(readOnly).toHaveAttribute("aria-checked", "true");
+  await view.keyboard.press("ArrowLeft");
+  await expect(acting).toHaveAttribute("aria-checked", "true");
+
+  await claude.focus();
+  await view.keyboard.press("ArrowDown");
+  await expect(cursor).toHaveAttribute("aria-checked", "true");
+  await expect(cursor).toBeFocused();
+  await view.keyboard.press("ArrowUp");
+  await expect(claude).toHaveAttribute("aria-checked", "true");
+  await view.keyboard.press("ArrowUp");
+  await expect(cursor).toHaveAttribute("aria-checked", "true");
+
+  // What the keyboard picked is what the session opens with: Cursor, acting, so its tool is asked about.
+  await send(view);
+  const ask = view.locator(".t-ask");
+  await expect(ask).toHaveCount(1, LOADED);
+  await ask.getByRole("button", { name: "Allow" }).click();
+  await expect(doneLines(view)).toHaveText(["done: completed"], LOADED);
+  const { args } = await firstLaunch();
+  expect(args).toEqual(["acp"]);
+});
+
 test("a Cursor session streams its text into the panel", async () => {
   const board = await launch();
   const view = await openPanel(board);
