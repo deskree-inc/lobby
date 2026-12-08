@@ -1,0 +1,390 @@
+<!doctype html>
+<!-- A static mockup of the stage 4 pages (plan Task 99): the session settings, joining with an invitation, and an open
+     microapp in a session. Sample values only. Nothing here is imported by apps/lobby, and nothing is wired: every
+     control only changes this page. Open it straight from disk; it loads the design system from ../../design.
+     The strip above the window picks the screen and its state; each also has an address, as #join/lack. -->
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lobby shared sessions mockup</title>
+<link rel="stylesheet" href="../../design/tokens.css">
+<link rel="stylesheet" href="../../design/components.css">
+<style>
+  @font-face { font-family: "Space Grotesk"; src: url("../../design/fonts/space-grotesk-latin.woff2") format("woff2"); font-weight: 300 700; }
+  @font-face { font-family: "Space Mono"; src: url("../../design/fonts/space-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; min-height: 100%; }
+  body { display: grid; place-items: center; min-height: 100vh; padding: 12px 16px; background: #050505;
+    font-family: var(--lobby-font-ui); font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13);
+    letter-spacing: var(--lobby-tracking-13); color: var(--lobby-color-text); -webkit-font-smoothing: antialiased; }
+  button { font: inherit; letter-spacing: inherit; color: inherit; }
+  .page { width: min(1220px, 100%); }
+
+  /* The mockup's own strip, outside the window: which screen, and which state of it. */
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lobby-space-8); width: min(1220px, 100%); margin: 0 auto var(--lobby-space-8); }
+  .controls .c-seg > span { cursor: pointer; }
+  .controls .states { display: flex; flex-wrap: wrap; gap: var(--lobby-space-4); }
+  .controls .states button { height: var(--lobby-segmented-height); padding: 0 var(--lobby-space-8); border: var(--lobby-border-1) solid transparent;
+    border-radius: var(--lobby-segmented-radius); background: transparent; color: var(--lobby-color-text-muted); font-size: var(--lobby-text-12); cursor: pointer; }
+  .controls .states button:hover { color: var(--lobby-color-text); }
+  .controls .states button.on { color: var(--lobby-color-text); border-color: var(--lobby-color-border-strong); background: var(--lobby-color-hover); }
+
+  /* The window, at the size Lobby opens at (1220 x 748), with stand-in traffic lights: as settings.html. */
+  .win { position: relative; display: grid; grid-template-rows: var(--lobby-window-frame-titlebar-height) minmax(0, 1fr); width: min(1220px, 100%);
+    height: 748px; overflow: hidden; border-radius: 10px; border: 1px solid var(--lobby-color-border); background: var(--lobby-color-bg);
+    box-shadow: 0 30px 80px #000a; }
+  .x-bar { padding-left: 80px; position: relative; }
+  .lights { position: absolute; left: 14px; top: 50%; display: flex; gap: 8px; transform: translateY(-50%); }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; } .lights i + i { background: #febc2e; } .lights i + i + i { background: #28c840; }
+  .x-bar .grow { flex: 1; }
+  .c-tab .t { -webkit-mask-image: none; mask-image: none; }
+  .c-tab.gear { flex: none; min-width: 0; width: var(--lobby-tabs-height); padding: 0; justify-content: center; }
+  .ic { flex: none; }
+  .x-bar .c-ibtn { color: var(--lobby-color-text); } .x-bar .c-ibtn > .ic { opacity: .5; } .x-bar .c-ibtn:hover > .ic { opacity: 1; }
+
+  /* Settings: the sidebar on the left, the section on the right (as settings.html). */
+  .main { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 0; }
+  .side { display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; }
+  .side .c-row { width: 100%; border: 0; background: transparent; text-align: left; }
+  .side .c-row:hover { background: var(--lobby-list-row-hover-bg); }
+  .side .c-row.on { background: var(--lobby-list-row-selected-bg); color: var(--lobby-color-text); }
+  .side .c-row .ic { width: 15px; height: 15px; flex: none; }
+  .content { min-height: 0; overflow: auto; padding: 32px 40px 48px; }
+  .content > section > * { max-width: 640px; }
+  h1 { margin: 0; font-size: var(--lobby-text-18); line-height: var(--lobby-leading-18); letter-spacing: var(--lobby-tracking-18); font-weight: var(--lobby-weight-550); }
+  .lead { margin: 6px 0 24px; color: var(--lobby-color-text-muted); }
+  .group + .group, .c-callout + .group, .group + .c-callout { margin-top: 24px; }
+  .group > .c-sh { padding: 0; color: var(--lobby-color-text-faint); }
+  .x-setlist > .x-set:first-child { border-top: 0; }
+  .x-set .grow { flex: 1; min-width: 0; }
+  .x-set .d { overflow-wrap: anywhere; }
+  .x-set .acts { display: flex; align-items: center; gap: 8px; flex: none; }
+  .x-set.top { align-items: flex-start; }
+  .mono { font-family: var(--lobby-font-mono); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); }
+  .muted { color: var(--lobby-color-text-muted); }
+  .faint { color: var(--lobby-color-text-faint); }
+  .error { margin-top: 4px; color: var(--lobby-color-danger); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); }
+  .c-input { width: 200px; } .c-input.wide { width: 260px; }
+  .badge { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; font-size: var(--lobby-text-11);
+    line-height: 1; color: var(--lobby-color-text-muted); background: var(--lobby-color-hover); }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: var(--lobby-text-12); color: var(--lobby-color-text-muted); }
+  .status .c-dot { width: 6px; height: 6px; background: var(--lobby-color-text-faint); }
+  .status.on .c-dot { background: var(--lobby-color-success); } .status.wait .c-dot { background: var(--lobby-color-warning); }
+  .logo { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 7px; background: var(--lobby-color-hover);
+    font-size: var(--lobby-text-11); font-weight: var(--lobby-weight-550); color: var(--lobby-color-text-muted); }
+  .choices { padding: 4px 0; }
+  .choice { align-items: flex-start; } .choice .c-radio { margin-top: 2px; } .choice .d { margin-top: 2px; }
+  .sub { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; padding-left: 24px; }
+  .sub .line { display: flex; align-items: center; gap: 8px; } .sub .line > span:first-child { width: 88px; flex: none; color: var(--lobby-color-text-muted); }
+  .sub .under { padding-left: 96px; margin-top: -4px; }
+  .people { display: flex; gap: 4px; }
+  .people i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-style: normal; font-size: 10px;
+    background: var(--lobby-color-hover); color: var(--lobby-color-text-muted); border: 1px solid var(--lobby-color-bg); margin-left: -6px; }
+  .people i:first-child { margin-left: 0; }
+  .c-switch { border: 0; padding: 0; }
+  .c-crumbs { margin-bottom: 16px; }
+  .c-crumbs a { text-decoration: none; }
+  .c-callout { max-width: 640px; }
+  .c-callout > span { min-width: 0; overflow-wrap: anywhere; }
+
+  /* Joining: the pasted invitation, then what it says. */
+  .paste { display: block; width: 100%; min-height: 76px; font-family: var(--lobby-font-mono); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); overflow-wrap: anywhere; }
+  .paste-box { padding: var(--lobby-space-12); }
+  .paste-box .c-label { display: block; margin-bottom: var(--lobby-space-8); }
+  /* Another person's words: the microapp's name as the invitation gives it, in quotes and never styled from inside. */
+  .said { font-weight: var(--lobby-weight-550); }
+  .said::before { content: "\201C"; color: var(--lobby-color-text-faint); } .said::after { content: "\201D"; color: var(--lobby-color-text-faint); }
+  .x-set .l .c-tag { font-weight: var(--lobby-weight-400); }
+  .actions-row { display: flex; align-items: center; justify-content: flex-end; gap: var(--lobby-space-8); margin-top: var(--lobby-space-24); }
+  .actions-row .grow { flex: 1; }
+  .intro { margin: 0 0 var(--lobby-space-12); }
+  .c-tag.is-strong { color: var(--lobby-color-warning); border-color: color-mix(in srgb, var(--lobby-color-warning) 45%, transparent); }
+  .c-tag.is-strongest { color: var(--lobby-color-danger); border-color: color-mix(in srgb, var(--lobby-color-danger) 45%, transparent); }
+
+  /* Home with a microapp in front: the bar is the microapp's header, its page fills the rest. */
+  .board { position: relative; min-height: 0; overflow: hidden; }
+  .x-apptab .ic.mark { width: var(--lobby-size-14); height: var(--lobby-size-14); color: var(--lobby-color-success); }
+  /* In a session: a dot, the words, who is here, a chevron; it opens the panel below it. */
+  .x-sess { flex: none; gap: var(--lobby-space-8); height: var(--lobby-tabs-height); }
+  .x-sess .c-dot { width: 6px; height: 6px; background: var(--lobby-color-success); }
+  .x-sess.wait .c-dot { background: var(--lobby-color-warning); }
+  .x-sess .people i { border-color: var(--lobby-color-surface); }
+  .x-sess > .ic { width: var(--lobby-size-14); height: var(--lobby-size-14); }
+  /* The panel: who is here, Copy invitation, and leaving or ending. */
+  .x-sesspanel { position: absolute; z-index: 3; top: var(--lobby-space-4); right: 93px; width: 320px; box-shadow: var(--lobby-modal-shadow); }
+  .x-sesspanel .ph { padding: var(--lobby-space-6) var(--lobby-menu-item-padding-x) var(--lobby-space-4); }
+  .x-sesspanel .ph .n { font-weight: var(--lobby-weight-550); }
+  .x-sesspanel .ph .d { margin-top: 2px; font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); color: var(--lobby-color-text-muted); }
+  .x-sesspanel .mh { padding: var(--lobby-space-6) var(--lobby-menu-item-padding-x) var(--lobby-space-2); font-size: var(--lobby-text-11); line-height: var(--lobby-leading-11); color: var(--lobby-color-text-faint); }
+  .x-sesspanel .who { display: flex; align-items: center; gap: var(--lobby-space-8); min-height: var(--lobby-menu-item-height); padding: 0 var(--lobby-space-4) 0 var(--lobby-menu-item-padding-x); border-radius: var(--lobby-menu-item-radius); }
+  .x-sesspanel .who .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .x-sesspanel .who .trail { font-size: var(--lobby-text-11); line-height: var(--lobby-leading-11); color: var(--lobby-color-text-faint); padding-right: var(--lobby-space-4); }
+  .x-sesspanel .who .people i { margin-left: 0; }
+  .x-sesspanel .who .c-btn { height: var(--lobby-size-24); padding: 0 var(--lobby-space-8); font-size: var(--lobby-text-12); }
+  .x-sesspanel .mi { cursor: pointer; } .x-sesspanel .mi:hover { background: var(--lobby-color-hover); }
+  .x-sesspanel .mi > .ic { width: var(--lobby-size-14); height: var(--lobby-size-14); }
+  .x-sesspanel .hint { padding: 0 var(--lobby-menu-item-padding-x) var(--lobby-space-4) calc(var(--lobby-menu-item-padding-x) + var(--lobby-size-14) + var(--lobby-space-8));
+    font-size: var(--lobby-text-11); line-height: var(--lobby-leading-11); color: var(--lobby-color-text-faint); }
+  /* A question in the panel, asked once: the row becomes it. */
+  .x-sesspanel .ask { display: flex; flex-direction: column; gap: var(--lobby-space-6); margin: var(--lobby-space-2) 0; padding: var(--lobby-space-8) var(--lobby-menu-item-padding-x);
+    border-radius: var(--lobby-menu-item-radius); background: var(--lobby-color-hover); }
+  .x-sesspanel .ask .q { font-weight: var(--lobby-weight-550); }
+  .x-sesspanel .ask .d { font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); color: var(--lobby-color-text-muted); }
+  .x-sesspanel .ask .acts { display: flex; justify-content: flex-end; gap: var(--lobby-space-6); margin-top: var(--lobby-space-2); }
+  .x-sesspanel .ask .c-btn { height: var(--lobby-size-24); padding: 0 var(--lobby-space-8); font-size: var(--lobby-text-12); }
+  .x-ended { position: absolute; z-index: 3; top: var(--lobby-space-8); right: var(--lobby-space-12); width: 320px; align-items: center; box-shadow: var(--lobby-modal-shadow); background: var(--lobby-color-surface-raised); }
+  .x-ended > span { flex: 1; }
+  .x-ended .c-btn { height: var(--lobby-size-24); padding: 0 var(--lobby-space-8); font-size: var(--lobby-text-12); }
+
+  /* A stand-in for the microapp's own page (not Lobby's): a shared map with each player on it. */
+  .app-page { position: absolute; inset: 0; background-color: var(--lobby-color-surface);
+    background-image: linear-gradient(var(--lobby-color-border) 1px, transparent 1px), linear-gradient(90deg, var(--lobby-color-border) 1px, transparent 1px);
+    background-size: 48px 48px; }
+  .app-page .cap { position: absolute; left: var(--lobby-space-16); bottom: var(--lobby-space-12); font-size: var(--lobby-text-11); color: var(--lobby-color-text-faint); }
+  .player { position: absolute; display: flex; flex-direction: column; align-items: center; gap: var(--lobby-space-4); font-size: var(--lobby-text-12); color: var(--lobby-color-text-muted); }
+  .player i { width: 14px; height: 14px; border-radius: 50%; background: var(--lobby-color-link); box-shadow: 0 0 0 4px color-mix(in srgb, var(--lobby-color-link) 25%, transparent); }
+  .player.b i { background: var(--lobby-color-finished); } .player.c i { background: var(--lobby-color-success); }
+  .placeholder { display: grid; place-items: center; height: 100%; color: var(--lobby-color-text-faint); }
+</style>
+</head>
+<body>
+<div class="page">
+<div class="controls" role="group" aria-label="Mockup state">
+  <div class="c-seg" id="screens"><span data-screen="settings">Session settings</span><span data-screen="join">Joining</span><span data-screen="session">In a session</span></div>
+  <div class="states" id="states"></div>
+</div>
+
+<div class="win" id="win">
+  <header class="x-title x-bar" id="bar"></header>
+  <div id="body"></div>
+</div>
+</div>
+
+<script>
+  // Lobby's own icons, as src/shared/icons.ts has them. Constant markup only.
+  const ICONS = {
+    house: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+    terminal: '<path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    chev: '<path d="m6 9 6 6 6-6"/>',
+    alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  };
+  const icon = (n, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
+  // The settings sidebar's own icons, from settings.html.
+  const SIDE = [
+    ["general", "General", '<path d="M2.5 4.5h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.6" fill="var(--lobby-color-surface)"/><circle cx="10.5" cy="11.5" r="1.6" fill="var(--lobby-color-surface)"/>'],
+    ["agents", "Agents", '<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M4.75 6.5l2 1.75-2 1.75M8.75 10h2.5"/>'],
+    ["microapps", "Microapps", '<rect x="2.25" y="2.25" width="4.75" height="4.75" rx="1"/><rect x="9" y="2.25" width="4.75" height="4.75" rx="1"/><rect x="2.25" y="9" width="4.75" height="4.75" rx="1"/><rect x="9" y="9" width="4.75" height="4.75" rx="1"/>'],
+    ["shared", "Shared sessions", '<circle cx="6" cy="5.5" r="2.25"/><path d="M2 13.25c.5-2.25 2-3.5 4-3.5s3.5 1.25 4 3.5"/><circle cx="11.25" cy="6" r="1.75"/><path d="M11 9.75c1.6 0 2.6 1.1 3 3"/>'],
+    ["privacy", "Privacy", '<rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.25 7V5a2.75 2.75 0 015.5 0v2"/>'],
+    ["updates", "Updates", '<path d="M8 2.25v7.5M5 6.75l3 3 3-3M2.75 13.25h10.5"/>'],
+  ];
+
+  // Text from outside Lobby (another person's name, the microapp's name in an invitation) goes on the page as text.
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const set = (label, desc, acts = "", cls = "") => `<div class="x-set ${cls}"><div class="grow"><div class="l">${label}</div>${desc ? `<div class="d">${desc}</div>` : ""}</div>${acts}</div>`;
+  const grp = (title, rows, cls = "") => `<div class="group ${cls}">${title ? `<div class="c-sh">${title}</div>` : ""}<div class="x-setlist">${rows}</div></div>`;
+  const btn = (label, cls = "", attrs = "") => `<button class="c-btn ${cls}" ${attrs}>${label}</button>`;
+  const sw = (on, attrs = "") => `<button class="c-switch${on ? " on" : ""}" ${attrs}></button>`;
+  const status = (word, cls = "") => `<span class="status ${cls}"><span class="c-dot"></span>${word}</span>`;
+  const callout = (kind, ic, text) => `<div class="c-callout ${kind}">${icon(ic)}<span>${text}</span></div>`;
+  const letters = (names) => `<span class="people">${names.map((n) => `<i title="${esc(n)}">${esc(Array.from(n)[0].toUpperCase())}</i>`).join("")}</span>`;
+
+  // The fixed sentences, copied from where the code (or the plan) fixes them. Marked "mockup" where this page words them.
+  const T = {
+    lead: "Lobby contacts the relay only when you start or join a session, or check it here.",                  // settings.ts
+    direct: "If you connect directly, the other people in this session, and the service that helps machines find each other, can see your network address. You can stay on the relay in settings.", // words.ts directWords
+    mix: (n) => `${n} can be in a session with other people while it runs tasks that change files, or commands. What those people send it could steer that work.`, // words.ts mixWords
+    sharedWords: (n) => `${n} can open sessions that other people join, and join theirs. People in a session see what it sends them, and the relay sees your network address.`, // words.ts, decision 6
+    heading: (n) => `${n} was written by someone else. It asks for:`,                                         // words.ts importHeading
+    notInvitation: "An invitation must start with lobby:join# and hold an invitation written by Lobby.",       // invitation.ts
+    noName: "Choose a name to join with.",                                                                      // service.ts
+    nameTaken: "Someone in this session already uses that name.",                                               // service.ts
+    notOpen: "This session is not open on the relay.",                                                          // relay-client.ts, no-session
+    hostEnded: "The host ended the session.",                                                                   // relay-client.ts
+    notWss: "A relay address must start with wss://.",                                                         // invitation.ts
+    unreachable: "Lobby could not reach the relay, or could not trust its certificate.",                       // relay-check.ts
+    noRelay: "Sessions need a relay. Type the address of one you or your team runs.",                         // mockup
+    fromLink: "This invitation came from a link. Nothing has joined yet.",                                     // mockup
+    removeNote: "They can join again with the invitation. To keep them out, end the session and start a new one.", // mockup, decision 10
+    anyone: "Anyone with it can join until the session ends.",                                                  // mockup
+  };
+  const INVITE = "lobby:join#eyJ2IjoxLCJyZWxheSI6IndzczovL3JlbGF5LmV4YW1wbGUuY29tIiwic2Vzc2lvbiI6IjNmOWMxYTA3ZTJiNDQ4ZDY5YzBhNWUxN2I4ZDIwNGU2Iiwia2V5IjoiU0FNUExFLU5PVC1BLUtFWSIsIm1pY3JvYXBwIjp7ImlkIjoicHJvb2YtZ2FtZSIsIm5hbWUiOiJQcm9vZiBnYW1lIn19";
+  const APP = "Proof game";   // the microapp's name: another person's words when it comes in an invitation
+
+  // ---- The bar ----
+  const lights = '<span class="lights"><i></i><i></i><i></i></span>';
+  const homeTab = (on) => `<span class="c-tab home${on ? " on" : ""}" role="tab" title="Home">${icon("house")}</span>`;
+  const appTab = (name, on, inSession) => `<span class="c-tab x-apptab${on ? " on" : ""}" role="tab" title="${esc(name)}${inSession ? " · in a session" : ""}">${inSession ? icon("users", "mark") : ""}<span class="t">${esc(name)}</span><span class="x" title="Close">${icon("x")}</span></span>`;
+  const settingsBar = () => `${lights}<nav class="c-tabs" role="tablist" aria-label="Lobby">${homeTab(false)}${appTab(APP, false, true)}${appTab("Notes", false, false)}</nav><span class="grow"></span>`
+    + `<button class="c-ibtn on" title="Close settings" style="background:var(--lobby-tabs-on-bg)">${icon("settings")}</button>`;
+
+  // ---- 1. Session settings ----
+  const sideNav = () => `<nav class="x-side side" aria-label="Settings">${SIDE.map(([k, l, svg]) => `<button class="c-row${k === "shared" ? " on" : ""}" data-side="${k}"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${svg}</svg><span class="grow">${l}</span></button>`).join("")}</nav>`;
+
+  function settingsPage(st) {
+    const noRelay = st === "none", refused = st === "refused", keying = st === "key";
+    const address = noRelay ? "" : refused ? "ws://relay.example.com" : "wss://relay.example.com";
+    const keyLine = keying
+      ? `<div class="line"><span>Access key</span><input class="c-input mono" type="password" placeholder="Access key" value="sample-key-text" aria-label="Access key">${btn("Save")}${btn("Cancel", "ghost")}</div>`
+      : `<div class="line"><span>Access key</span><span class="muted">${noRelay ? "None" : "Set"}</span>${btn(noRelay ? "Add…" : "Change…", "ghost", 'data-go="settings/key"')}</div>`;
+    const relay = `<div class="x-set top"><div class="grow choices" role="radiogroup" aria-label="Relay">
+        <label class="choice"><span class="c-radio"></span><span><span class="l">Main relay</span><div class="d">Run by the Lobby project. Free, with usage limits.</div></span></label>
+        <label class="choice"><span class="c-radio on"></span><span><span class="l">My own relay</span><div class="d">Run by you or your team.</div></span></label>
+        <div class="sub">
+          <div class="line"><span>Address</span><input class="c-input wide mono${refused ? " is-error" : ""}" value="${address}" placeholder="wss://relay.example.com" aria-label="Relay address"></div>
+          ${refused ? `<div class="under error">${T.notWss}</div>` : ""}
+          ${keyLine}
+        </div></div></div>`;
+    const check = st === "reachable" ? set(status("Reachable", "on"), "Checked just now · 42 ms.", btn("Check again", "ghost", 'data-check'))
+      : st === "unreachable" ? set(status("Not reachable"), T.unreachable, btn("Check again", "ghost", 'data-check'))
+      : st === "checking" ? set(status("Checking…", "wait"), "", btn("Check again", "ghost", "disabled"))
+      : noRelay ? set(status("No relay"), T.noRelay, btn("Check again", "ghost", "disabled"))
+      : set(status("Not checked"), "", btn("Check again", "ghost", 'data-check'));
+    return `<h1>Shared sessions</h1><p class="lead">${T.lead}</p>`
+      + grp("", set("Your name", "Shown to others in a session.", '<input class="c-input" value="Alex" aria-label="Your name">'))
+      + grp("Relay", relay + check)
+      + grp("Connection",
+        set("Stay on the relay", "Slower, but others never see your IP address.", sw(false))
+        + set("Address discovery", "A STUN server that helps Macs connect directly. Leave empty to use none.", '<input class="c-input wide mono" value="stun:stun.l.google.com:19302" aria-label="Address discovery">'))
+      + grp("Invitations", set("Join with an invitation", "", btn("Paste invitation…", "", 'data-go="join/read"')))
+      + grp("Open now",
+        set(`${APP} <span class="badge">Hosting</span>`, "Direct", `<div class="acts">${letters(["Alex", "Sam", "Priya"])}${btn("End", "ghost")}</div>`)
+        + set(`Sketch <span class="badge">Joined</span>`, "Relay · hosted by Sam", `<div class="acts">${letters(["Sam", "Alex"])}${btn("Leave", "ghost")}</div>`));
+  }
+
+  // ---- 2. Joining ----
+  function joinPage(st) {
+    if (st === "review") return reviewPage();
+    const empty = st === "empty", bad = st === "bad", lack = st === "lack", taken = st === "taken", noname = st === "noname", over = st === "over";
+    const relayOnly = st === "relayonly", link = st === "link";
+    const text = empty ? "" : bad ? "Join my game! code: 4471" : INVITE;
+    const crumbs = `<nav class="c-crumbs" aria-label="Breadcrumb"><a href="#settings/set">Shared sessions</a><span class="sep">/</span><span class="cur">Join a session</span></nav>`;
+    let out = crumbs + `<h1>Join a session</h1><p class="lead">Paste the invitation someone sent you. Nothing connects until you press Join.</p>`;
+    if (link) out += callout("", "link", T.fromLink);
+    out += `<div class="group"><div class="x-setlist"><div class="paste-box"><label class="c-label" for="paste">Invitation</label>`
+      + `<textarea id="paste" class="c-textarea paste" placeholder="lobby:join#…" spellcheck="false">${esc(text)}</textarea>`
+      + (bad ? `<div class="error">${T.notInvitation}</div>` : "") + `</div></div></div>`;
+    if (empty || bad) return out + `<div class="actions-row">${btn("Cancel", "ghost", 'data-go="settings/set"')}${btn("Join", "primary", "disabled")}</div>`;
+    const have = !lack;
+    out += grp("What the invitation says",
+      set(`<span class="said">${esc(APP)}</span> <span class="c-tag">Their words</span>`,
+        have ? "The microapp's name, as the person who invited you wrote it. You have this microapp." : "The microapp's name, as the person who invited you wrote it. You don't have it: you review it before anything of it runs.",
+        have ? '<span class="badge">On this Mac</span>' : '<span class="badge">Not on this Mac</span>')
+      + set("Relay", `<span class="mono">relay.example.com</span>`, ""));
+    if (!relayOnly) out += callout("warning", "alert", T.direct);
+    const nameErr = taken ? T.nameTaken : noname ? T.noName : "";
+    out += grp("", set("Your name", "Shown to others in a session." + (nameErr ? `<div class="error">${nameErr}</div>` : ""),
+      `<input class="c-input${nameErr ? " is-error" : ""}" value="${noname ? "" : "Alex"}" placeholder="Your name" aria-label="Your name">`));
+    if (over) out += `<div style="margin-top:24px">${callout("danger", "alert", `${T.notOpen} Nothing was added or opened.`)}</div>`;
+    return out + `<div class="actions-row">${btn("Cancel", "ghost", 'data-go="settings/set"')}${btn(lack ? "Review and join…" : "Join", "primary", lack ? 'data-go="join/review"' : 'data-go="session/guest"')}</div>`;
+  }
+
+  // The import review, as a guest who lacks the microapp sees it after Join: the normal review (stage 3 Task 64),
+  // with the microapp's words from wordsFor, strong switches off at first sight, and mixWords above them.
+  function reviewPage() {
+    const n = `<span class="said">${esc(APP)}</span>`;
+    const crumbs = `<nav class="c-crumbs" aria-label="Breadcrumb"><a href="#settings/set">Shared sessions</a><span class="sep">/</span><a href="#join/lack">Join a session</a><span class="sep">/</span><span class="cur">Review</span></nav>`;
+    // Each ask's weight as stage-3.html tags it, so the two reviews read alike.
+    const weight = (w) => w === "strongest" ? '<span class="c-tag is-strongest">Strongest</span>' : w === "strong" ? '<span class="c-tag is-strong">Strong</span>' : "";
+    const perm = (label, words, w, on) => set(label, words, `<div class="acts">${weight(w)}${sw(on)}</div>`);
+    return crumbs + `<h1>${n}</h1><p class="lead">0.4.1 · From a session</p>`
+      + grp("", set("From", `A session on <span class="mono">relay.example.com</span>. It was sent by the host's Lobby and checked against the invitation.`))
+      + callout("warning", "alert", T.mix(n))
+      + `<div class="group"><p class="intro">${T.heading(n)}</p><div class="x-setlist">`
+      + perm("Shared sessions", T.sharedWords(n), "strong", false)
+      + perm("Agent tasks that read", "Ask your agent to read files in its own folder and answer. Each task uses your plan.", "normal", true)
+      + perm("Run programs", "Run programs on this Mac without your agent. They can do anything you can. Lobby asks you first, unless you chose to always allow one.", "strongest", false)
+      + perm("Connect to maps.example.com", "Connect to maps.example.com.", "normal", true)
+      + `</div></div>`
+      + `<div class="actions-row"><span class="grow muted">Nothing is granted before you press Add and join. To join, turn on Shared sessions.</span>${btn("Cancel", "ghost", 'data-go="join/lack"')}${btn("Add and join", "primary", 'data-go="session/guest"')}</div>`;
+  }
+
+  // ---- 3. In a session ----
+  const HOST_PEOPLE = [["Alex", "You · host"], ["Sam", ""], ["Priya", ""]];
+  const GUEST_PEOPLE = [["Sam", "Host"], ["Alex", "You"], ["Priya", ""]];
+  function sessionBar(st) {
+    const ended = st === "ended";
+    const ctl = ended ? "" : `<button class="c-selector x-sess${st === "reconnecting" ? " wait" : ""}${st === "closed" || st === "reconnecting" ? "" : " on"}" data-go="${st === "closed" ? "session/host" : "session/closed"}" aria-haspopup="dialog" aria-expanded="${st !== "closed" && st !== "reconnecting"}">`
+      + `<span class="c-dot"></span>${st === "reconnecting" ? "Reconnecting…" : "In a session"}${letters((st === "guest" ? GUEST_PEOPLE : HOST_PEOPLE).map(([n]) => n))}${icon("chev")}</button>`;
+    return `${lights}<nav class="c-tabs" role="tablist" aria-label="Lobby">${homeTab(false)}${appTab(APP, true, !ended)}${appTab("Notes", false, false)}</nav><span class="grow"></span>`
+      + ctl + `<button class="c-ibtn" title="Run a task">${icon("terminal")}</button><button class="c-ibtn" title="Settings">${icon("settings")}</button>`;
+  }
+  function sessionPage(st) {
+    const page = `<div class="app-page"><span class="player" style="left:34%;top:38%"><i></i>Alex</span><span class="player b" style="left:58%;top:52%"><i></i>Sam</span>`
+      + `<span class="player c" style="left:46%;top:70%"><i></i>Priya</span><span class="cap">${esc(APP)}'s own page, under the bar. Not Lobby's.</span></div>`;
+    if (st === "ended") return page + `<div class="c-callout x-ended" role="status">${icon("info")}<span>${T.hostEnded}</span>${btn("OK", "ghost", 'data-go="session/host"')}</div>`;
+    if (st === "closed" || st === "reconnecting") return page;
+    const guest = st === "guest", host = !guest;
+    const people = (guest ? GUEST_PEOPLE : HOST_PEOPLE).map(([name, trail]) => {
+      if (st === "removing" && name === "Sam") return `<div class="ask"><div class="q">Remove ${esc(name)}?</div><div class="d">${T.removeNote}</div><div class="acts">${btn("Cancel", "ghost", 'data-go="session/host"')}${btn("Remove", "danger", 'data-go="session/host"')}</div></div>`;
+      const remove = host && trail === "" ? btn("Remove", "ghost", 'data-go="session/removing"') : "";
+      return `<div class="who">${letters([name])}<span class="grow">${esc(name)}</span>${trail ? `<span class="trail">${trail}</span>` : ""}${remove}</div>`;
+    }).join("");
+    const head = `<div class="ph"><div class="n">${esc(APP)}</div><div class="d">${guest ? "Joined · hosted by Sam · Relay" : "Hosting · Direct"}</div></div>`;
+    const copy = host ? `<hr><div class="mi" data-go="session/copied">${icon(st === "copied" ? "check" : "copy")}${st === "copied" ? "Copied" : "Copy invitation"}</div><div class="hint">${T.anyone}</div>` : "";
+    const end = st === "ending"
+      ? `<div class="ask"><div class="q">End ${esc(APP)}?</div><div class="d">Everyone in it is taken out.</div><div class="acts">${btn("Cancel", "ghost", 'data-go="session/host"')}${btn("End session", "danger", 'data-go="session/ended"')}</div></div>`
+      : guest ? `<div class="mi" data-go="session/closed">${icon("out")}Leave session</div>`
+      : `<div class="mi danger" data-go="session/ending">${icon("out")}End session</div>`;
+    return page + `<div class="c-menu x-sesspanel" role="dialog" aria-label="Session">${head}<hr><div class="mh">Here · ${guest ? GUEST_PEOPLE.length : HOST_PEOPLE.length}</div>${people}${copy}<hr>${end}</div>`;
+  }
+
+  // ---- Screens and their states ----
+  const SCREENS = {
+    settings: { def: "set", states: [["set", "Relay set"], ["none", "No relay"], ["refused", "Refused address"], ["key", "Changing key"], ["checking", "Checking"], ["reachable", "Reachable"], ["unreachable", "Not reachable"]] },
+    join: { def: "read", states: [["empty", "Empty"], ["bad", "Not one"], ["read", "You have it"], ["lack", "You lack it"], ["review", "Review"], ["relayonly", "Relay only"], ["link", "From a link"], ["noname", "No name"], ["taken", "Name taken"], ["over", "Ended"]] },
+    session: { def: "host", states: [["host", "Host"], ["copied", "Copied"], ["removing", "Removing"], ["ending", "Ending"], ["guest", "Guest"], ["reconnecting", "Reconnecting"], ["closed", "Panel closed"], ["ended", "Ended (guest)"]] },
+  };
+  function draw(screen, st) {
+    document.querySelectorAll("#screens > span").forEach((s) => s.classList.toggle("on", s.dataset.screen === screen));
+    document.getElementById("states").innerHTML = SCREENS[screen].states.map(([k, l]) => `<button class="${k === st ? "on" : ""}" data-go="${screen}/${k}">${l}</button>`).join("");
+    const bar = document.getElementById("bar"), body = document.getElementById("body");
+    if (screen === "session") {
+      bar.innerHTML = sessionBar(st);
+      body.className = "board";
+      body.innerHTML = sessionPage(st);
+    } else {
+      bar.innerHTML = settingsBar();
+      body.className = "main";
+      body.innerHTML = sideNav() + `<main class="content"><section>${screen === "join" ? joinPage(st) : settingsPage(st)}</section></main>`;
+    }
+  }
+  const route = () => {
+    const [screen, st] = location.hash.slice(1).split("/");
+    const s = SCREENS[screen] ? screen : "settings";
+    draw(s, SCREENS[s].states.some(([k]) => k === st) ? st : SCREENS[s].def);
+  };
+  document.getElementById("screens").addEventListener("click", (e) => { const s = e.target.dataset.screen; if (s) location.hash = s; });
+  document.addEventListener("click", (e) => {
+    const go = e.target.closest("[data-go]");
+    if (go && !go.disabled) { location.hash = go.dataset.go; return; }
+    if (e.target.closest("[data-check]")) {    // Check again: Checking… then Reachable, as the built page does
+      location.hash = "settings/checking";
+      setTimeout(() => { if (location.hash === "#settings/checking") location.hash = "settings/reachable"; }, 700);
+      return;
+    }
+    const s = e.target.closest(".c-switch");
+    if (s) s.classList.toggle("on");
+  });
+  // Pasting an invitation reads it at once; text that is not one shows Lobby's own words.
+  document.addEventListener("input", (e) => {
+    if (e.target.id !== "paste") return;
+    const v = e.target.value.trim();
+    location.hash = v === "" ? "join/empty" : v.startsWith("lobby:join#") ? "join/read" : "join/bad";
+  });
+  addEventListener("hashchange", route);
+  route();
+</script>
+</body>
+</html>
