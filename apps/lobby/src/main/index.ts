@@ -183,9 +183,9 @@ function claudeSettingsPath(): string {
   return join(homedir(), ".claude", "settings.json");
 }
 
-// Home on a new profile: the shipped calendar card (the day, the time, the date and the month), so Home never opens
-// empty (the product owner, 2026-12-04). More cards join it later.
-const FIRST_HOME = ["calendar"];
+// Home on a new profile: the shipped calendar card (the day, the time, the date and the month) and the session glance's
+// Needs you widget (the product owner, 2026-12-07, in place of the calendar alone chosen on 2026-12-04).
+const FIRST_HOME = ["calendar", "glance"];
 
 // A packaged app never reads microapps from a folder named in the environment.
 function microappsDir(): string {
