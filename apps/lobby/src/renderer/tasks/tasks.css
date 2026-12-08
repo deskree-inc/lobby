@@ -40,3 +40,5 @@ button { font: inherit; letter-spacing: inherit; }
 .t-ask .t-head { display: flex; flex-direction: column; gap: var(--lobby-space-2); min-width: 0; }
 .t-who { font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); color: var(--lobby-color-text-muted); }
 .t-who b { font-weight: var(--lobby-weight-550); color: var(--lobby-color-text); }
+/* A long name with no break in it wraps inside the ask, as the question and the summary do. */
+.t-ask .t-who { overflow-wrap: anywhere; }
