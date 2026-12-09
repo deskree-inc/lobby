@@ -43,7 +43,7 @@ test.beforeEach(async () => {
     configurations: [{ name: "Web app", runtimeExecutable: process.execPath, runtimeArgs: [fakeServer, String(port)], port }],
   }));
   fs.writeFileSync(path.join(userData, "projects.json"), JSON.stringify({ folders: [project] }));
-  fs.writeFileSync(path.join(userData, "board.json"), JSON.stringify({ widgets: [{ id: "local-servers", size: "medium" }] }));
+  fs.writeFileSync(path.join(userData, "board.json"), JSON.stringify({ widgets: [{ id: "local-servers", size: "large" }] }));
 });
 
 test.afterEach(async () => {
@@ -100,8 +100,7 @@ async function askWindow(): Promise<Page> {
 
 test("Local servers ships, without the servers switch at first sight", async () => {
   const board = await launch();
-  await expect(widget(board).getByText("Starts and stops the dev servers in your projects.")).toBeVisible(LOADED);
-  await expect(widget(board).getByRole("button", { name: "Allow" })).toBeVisible();
+  await expect(widget(board).getByRole("button", { name: "Allow" })).toBeVisible(LOADED);
   expect(held()).toBe(false);
 });
 
@@ -132,7 +131,7 @@ test("with servers on, play starts the fake server and the row shows its port; s
   expect(await answers(port)).toBe(false);
 });
 
-test("the widget lists what runs, and stops it", async () => {
+test("the widget counts what runs, lists it under Recent, and stops it", async () => {
   grant(true);
   const board = await launch();
   const page = await openPage(board);
@@ -142,10 +141,12 @@ test("the widget lists what runs, and stops it", async () => {
   await board.bringToFront();
   const frame = await (await board.locator('iframe[data-microapp="local-servers"]').elementHandle())?.contentFrame();
   await frame?.evaluate(() => location.reload());
+  await expect(widget(board).locator("#running")).toHaveText("1 running", LOADED);
   const item = widget(board).locator(".list li", { hasText: "Web app" });
-  await expect(item).toBeVisible(LOADED);
-  await expect(item.locator(".port")).toHaveText(`:${port}`);
-  await item.getByRole("button", { name: "Stop" }).click();
-  await expect(widget(board).getByText("Nothing running.")).toBeVisible(LOADED);
+  await expect(item.locator(".project")).toHaveText("orbit");
+  await item.getByRole("button", { name: "Stop Web app" }).click();
+  await expect(item.getByRole("button", { name: "Start Web app" })).toBeVisible(LOADED);
+  await expect(item).toHaveClass(/is-stopped/);
+  await expect(widget(board).locator("#running")).toHaveText("0 running");
   expect(await answers(port)).toBe(false);
 });

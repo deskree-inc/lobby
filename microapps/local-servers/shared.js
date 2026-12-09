@@ -81,20 +81,24 @@ export function age(s) {
   return `${Math.floor(s / 86_400)}d`;
 }
 
-const INTERPRETERS = new Set(["node", "bun", "deno", "python", "python3", "ruby", "php", "java", "npx", "pnpm", "npm", "yarn"]);
+const RUNNERS = new Set(["npm", "pnpm", "yarn", "bun", "npx", "bunx"]);
+const INTERPRETERS = new Set(["node", "deno", "python", "python3", "ruby", "php", "java"]);
 const base = (path) => path.split("/").filter(Boolean).at(-1) ?? path;
 
-// A running process no launch.json names, by its command: the program, or for an interpreter the script it runs and
-// the word after it ("vite", "pnpm dev", "server.js").
+// A running process no launch.json names, by its command: a package runner with the script it runs ("pnpm dev"), an
+// interpreter's script or module ("server.js", "http.server"), else the program ("vite", "postgres").
 export function looseName(command) {
   const words = String(command).trim().split(/\s+/);
-  const program = base(words[0] ?? "");
-  if (!INTERPRETERS.has(program)) return program;
-  const rest = words.slice(1).filter((w) => !w.startsWith("-"));
-  if (rest.length === 0) return program;
-  const script = base(rest[0]);
-  const next = rest[1] && !rest[1].includes("/") && rest[1].length <= 20 ? ` ${rest[1]}` : "";
-  return `${script}${next}`;
+  let program = base(words[0] ?? "");
+  let rest = words.slice(1);
+  // node running a package runner's own script counts as that runner
+  if (INTERPRETERS.has(program) && rest[0] && RUNNERS.has(base(rest[0]))) { program = base(rest[0]); rest = rest.slice(1); }
+  const plain = rest.filter((w) => !w.startsWith("-"));
+  if (RUNNERS.has(program)) return plain.length > 0 ? `${program} ${base(plain.at(-1))}` : program;
+  if (!INTERPRETERS.has(program.toLowerCase())) return program;
+  const module = rest.indexOf("-m");
+  if (module !== -1 && rest[module + 1]) return rest[module + 1];
+  return plain.length > 0 ? base(plain[0]) : program;
 }
 
 // The one line under a row whose start failed.

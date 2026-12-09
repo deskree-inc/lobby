@@ -5,13 +5,17 @@
 <title>Local servers</title>
 <link rel="stylesheet" href="/_lobby/tokens.css">
 <link rel="stylesheet" href="/_lobby/components.css">
-<link rel="stylesheet" href="shared.css">
 <link rel="stylesheet" href="widget.css">
 <script type="module" src="widget.js"></script>
 </head>
-<body class="widget">
-<div class="c-sh"><span>Local servers</span><a class="all" role="button" tabindex="0">All servers</a></div>
-<ul class="list"></ul>
-<div class="empty" hidden><p class="say"></p><button class="c-btn allow" type="button" hidden>Allow</button></div>
+<body>
+<p class="label">Local servers</p>
+<div class="head">
+<svg class="icon" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+<p class="running" id="running"></p>
+<button class="c-btn allow" type="button" hidden>Allow</button>
+</div>
+<p class="recent">Recent</p>
+<ul class="list" id="list"></ul>
 </body>
 </html>

@@ -1,81 +1,103 @@
-// Local servers' widget: the five servers started most recently, each with ■ to stop it and its port, and a link to
-// the full page. With nothing running, one line; before the switch is on, one line and Allow. The board is read when
-// the widget opens, after each action, and every 20 s while it is in view.
-import { actButton, allRows, el } from "./shared.js";
+// Local servers' widget, the sample's three sizes on the real servers. One cell: how many servers run. Two cells wide:
+// that count beside the icon. Four cells: the count, then under "Recent" the 5 most recent servers: the running ones
+// first, the latest started on top, then the stopped ones dimmed, each with a stop or play that acts right here.
+// Lobby's own process is left out. A click on a button only acts; anywhere else it opens the page. Before the servers
+// switch is on, Allow asks for it. Read on open, after each stop or start, and every 20 s while in view.
+import { allRows, el } from "./shared.js";
 
+const RECENT = 5;
 const REFRESH_MS = 20_000;
-const SHOWN = 5;
+const NS = "http://www.w3.org/2000/svg";
 const lobby = window.lobby;
-const list = document.querySelector(".list");
-const empty = document.querySelector(".empty");
-const say = document.querySelector(".say");
+const running = document.getElementById("running");
+const list = document.getElementById("list");
 const allow = document.querySelector(".allow");
-const busy = new Set();
+let board;
+let busy = false;
+
+function glyph(kind) {
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("width", "10");
+  svg.setAttribute("height", kind === "stop" ? "10" : "11");
+  svg.setAttribute("viewBox", kind === "stop" ? "0 0 10 10" : "0 0 10 11");
+  svg.setAttribute("aria-hidden", "true");
+  const shape = document.createElementNS(NS, kind === "stop" ? "rect" : "path");
+  if (kind === "stop") { shape.setAttribute("width", "10"); shape.setAttribute("height", "10"); shape.setAttribute("rx", "2"); }
+  else shape.setAttribute("d", "M1.5 1.2v8.6c0 .6.6 1 1.1.7l7-4.3c.5-.3.5-1 0-1.3l-7-4.3c-.5-.3-1.1.1-1.1.6z");
+  shape.setAttribute("fill", "currentColor");
+  svg.append(shape);
+  return svg;
+}
+
+// Running first, the latest started on top, then the stopped entries; never Lobby's own process.
+function rows() {
+  const all = allRows(board).filter((r) => !r.run?.self);
+  const on = all.filter((r) => r.run).sort((a, b) => a.run.age - b.run.age);
+  const off = all.filter((r) => !r.run && r.entry);
+  return { on, list: [...on, ...off] };
+}
 
 async function load() {
-  let board;
   try {
     board = await lobby.servers.board();
   } catch {
     board = null;
   }
-  draw(board);
+  draw();
 }
 
-function showEmpty(text, canAllow) {
-  list.replaceChildren();
-  list.hidden = true;
-  empty.hidden = false;
-  say.textContent = text;
-  allow.hidden = !canAllow;
-}
-
-function draw(board) {
-  if (board === null) {
-    showEmpty("Starts and stops the dev servers in your projects.", true);
+function draw() {
+  if (board === undefined) return;
+  const off = board === null;
+  allow.hidden = !off;
+  running.hidden = off;
+  if (off) {
+    list.replaceChildren();
     return;
   }
-  const running = allRows(board).filter((r) => r.run).sort((a, b) => a.run.age - b.run.age).slice(0, SHOWN);
-  if (running.length === 0) {
-    showEmpty("Nothing running.", false);
-    return;
-  }
-  empty.hidden = true;
-  list.hidden = false;
-  list.replaceChildren(...running.map((r) => {
-    const li = el("li");
-    const line = el("div", "line");
-    const kind = busy.has(r.run.pid) ? "busy" : r.run.self ? "self" : "stop";
-    line.append(actButton(kind, () => stop(r.run.pid)));
-    const name = el("span", "name", r.name);
-    name.append(el("small", "", r.project.name));
-    name.title = r.run.command;
-    const port = r.run.ports[0];
-    line.append(name, el("span", "port", port ? `:${port}` : ""));
-    li.append(line);
-    return li;
-  }));
+  const { on, list: all } = rows();
+  running.replaceChildren(el("b", "", String(on.length)), " running");
+  running.classList.toggle("is-zero", on.length === 0);
+  // None at one or two cells, where the list isn't shown.
+  const fit = getComputedStyle(list).display === "none" ? 0 : RECENT;
+  list.replaceChildren(...all.slice(0, fit).map(rowOf));
 }
 
-// Called straight from the click, so the preload sees the person's click.
-function stop(pid) {
-  const asked = lobby.servers.stop(pid);
-  busy.add(pid);
-  void load();
-  void asked.catch(() => false).then(() => {
-    busy.delete(pid);
-    return load();
+function rowOf(r) {
+  const li = el("li");
+  li.classList.toggle("is-stopped", !r.run);
+  const kind = r.run ? "stop" : "play";
+  const btn = el("button", `act ${kind}`);
+  btn.type = "button";
+  btn.disabled = busy;
+  btn.setAttribute("aria-label", `${r.run ? "Stop" : "Start"} ${r.name}`);
+  btn.append(glyph(kind));
+  btn.addEventListener("click", (event) => {
+    event.stopPropagation();                   // a button acts; it doesn't open the page
+    // Called straight from the click, so the preload sees it.
+    const asked = r.run ? lobby.servers.stop(r.run.pid) : lobby.servers.start(r.place.folder, r.entry.name);
+    busy = true;
+    draw();
+    void asked.catch(() => false).then((answer) => {
+      busy = false;
+      // A start that needs the person (a taken port, a failure) is told on the page.
+      if (answer && typeof answer === "object" && !answer.ok && answer.reason !== "off") lobby.openPage().catch(() => undefined);
+      return load();
+    });
   });
+  const name = el("span", "name", r.name);
+  if (r.run) name.title = r.run.command;
+  li.append(btn, name, el("span", "project", r.project.name));
+  return li;
 }
 
-allow.addEventListener("click", () => {
+allow.addEventListener("click", (event) => {
+  event.stopPropagation();
   void lobby.permissions.request(["servers"]).then((ok) => { if (ok) return load(); }).catch(() => undefined);
 });
-const all = document.querySelector(".all");
-const open = () => { lobby.openPage().catch(() => undefined); };
-all.addEventListener("click", open);
-all.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } });
+document.addEventListener("click", () => { lobby.openPage().catch(() => undefined); });
 
-setInterval(() => { if (document.visibilityState === "visible" && busy.size === 0) void load(); }, REFRESH_MS);
+setInterval(() => { if (document.visibilityState === "visible" && !busy) void load(); }, REFRESH_MS);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void load(); });
+new ResizeObserver(draw).observe(document.body);
 void load();
