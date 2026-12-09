@@ -392,10 +392,14 @@ function show(data) {
   drawView();
 }
 
-function showEmpty(measuring) {
+// failed: why the last measuring did not run, shown under Allow; none when the person said Don't run.
+function showEmpty(measuring, failed = "") {
   full.hidden = true;
   empty.hidden = false;
   empty.classList.toggle("is-measuring", measuring);
+  const line = document.querySelector(".failed");
+  line.textContent = failed;
+  line.hidden = failed === "";
 }
 
 let shown = false;
@@ -409,7 +413,7 @@ async function measureNow() {
     showLoading(map, byId("detail"));
   } else if (!shown || result.off) {
     shown = false;
-    showEmpty(false);
+    showEmpty(false, result.off || result.declined ? "" : result.reason);
   }
 }
 

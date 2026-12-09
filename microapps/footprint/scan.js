@@ -1,10 +1,12 @@
 // Measuring. The page sends scan.sh, word for word, to /bin/sh through Lobby's direct commands, so it runs only after
 // the person says yes in the Run dialog. The script finds the projects the way Lobby does: the folder each Claude Code
-// and Codex session ran in, taken up to its git repository's main folder, leaving out the home folder, ~/Library and
-// any folder that holds another project. Its output is one fact per line:
+// and Codex session ran in, taken up to its git repository's main folder, leaving out the home folder and any folder
+// that holds another project; parse leaves out ~/Library, as Lobby's list does. Lobby takes the script as one argument
+// of at most 1000 characters, inside the Run dialog's bound: Lobby's footprint-scan.test.ts checks both.
+// Its output is one fact per line:
 //   <session file>:"cwd":"<folder>"   a session's working folder; the file's path says which agent
-//   P  a project: path, KB on disk, KB of dependencies, KB of build output, last change (epoch), git worktree count
-//      (0 without git), commits on no remote
+//   P  a project: path, KB on disk, KB of dependencies, KB of build output, last change (epoch), commits on no
+//      remote (empty without git)
 //   K  a shared cache: KB, path under the home folder
 
 // Finishes the Run dialog's sentence: "Footprint wants to run a command to measure disk space used by your projects."
@@ -28,7 +30,6 @@ const CACHES = [
   { name: "pnpm cache", path: "~/Library/Caches/pnpm", clear: null },
   { name: "Codex data", path: "~/.codex", clear: null, agent: "codex" },
   { name: "Codex app data", path: "~/Library/Application Support/Codex", clear: null, agent: "codex" },
-  { name: "pip cache", path: "~/Library/Caches/pip", clear: "pip cache purge" },
   { name: "Homebrew cache", path: "~/Library/Caches/Homebrew", clear: "brew cleanup" },
 ];
 
@@ -36,8 +37,9 @@ const mb = (kb) => Math.round(Number(kb) / 1024);
 const DAY = 86400;
 const SESSION = /^\.(claude|codex)\/[^:]*:"cwd":"(.*)"$/;
 
-// The numbers in a measurement, or undefined when the output holds no project at all.
-export function parse(out, now = Date.now()) {
+// The numbers in a measurement, or undefined when the output holds no project at all. worktrees maps a project's
+// main folder to its worktree count, from Lobby's project list.
+export function parse(out, worktrees = new Map(), now = Date.now()) {
   const found = [];
   const cwds = { claude: [], codex: [] };
   const kb = new Map();
@@ -48,7 +50,7 @@ export function parse(out, now = Date.now()) {
       continue;
     }
     const [tag, ...f] = line.split("\t");
-    if (tag === "P" && f.length >= 6) found.push(f);
+    if (tag === "P" && f.length === 6 && !/^\/Users\/[^/]+\/Library\//.test(f[0])) found.push(f);
     else if (tag === "K" && f.length === 2) kb.set(f[1], Number(f[0]));
   }
   if (found.length === 0) return undefined;
@@ -57,14 +59,14 @@ export function parse(out, now = Date.now()) {
   const home = /^\/Users\/[^/]+/.exec(found[0][0])?.[0];
   const tilde = (path) => (home !== undefined && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path);
 
-  const projects = found.map(([path, total, deps, build, changed, worktrees, unpushed]) => {
+  const projects = found.map(([path, total, deps, build, changed, unpushed]) => {
     const commits = Number(unpushed);
-    const git = Number(worktrees) > 0;
+    const git = unpushed !== "";
     return {
       name: path.split("/").pop(), path: tilde(path), total: mb(total), deps: mb(deps), build: mb(build),
       days: Math.max(0, Math.floor((now / 1000 - Number(changed)) / DAY)), sessions: 0, codex: 0,
       backup: !git ? "no git" : commits > 0 ? `${commits} unpushed ${commits === 1 ? "commit" : "commits"}` : "",
-      worktrees: git ? Number(worktrees) - 1 : 0,
+      worktrees: worktrees.get(path) ?? 0,
     };
   });
 
@@ -90,13 +92,16 @@ export function parse(out, now = Date.now()) {
 }
 
 // Runs scan.sh once, after the person says yes in Lobby's Run dialog. Resolves to { ok: true, data } or
-// { ok: false, off } where off is true when the commands switch is off.
+// { ok: false, off, declined, reason }: off when the commands switch is off, declined when the person said Don't run.
 export async function measure() {
   const run = window.lobby?.commands?.run;
-  if (typeof run !== "function") return { ok: false, off: true };
+  if (typeof run !== "function") return { ok: false, off: true, declined: false, reason: "" };
   const script = (await fetch("scan.sh").then((r) => r.text())).trim();
   const result = await run(["/bin/sh", "-c", script], { timeoutMs: 5 * 60 * 1000, purpose: PURPOSE });
-  if (!result.ok) return { ok: false, off: /switched off/.test(result.reason) };
-  const data = parse(result.stdout);
-  return data ? { ok: true, data } : { ok: false, off: false };
+  if (!result.ok) return { ok: false, off: /switched off/.test(result.reason), declined: /chose not to run/.test(result.reason), reason: result.reason };
+  // Each project's worktrees, from Lobby's list: the script has no room left to count them.
+  const list = await window.lobby?.sessions?.projects?.().catch(() => []) ?? [];
+  const worktrees = new Map(list.map((p) => [p.places.find((pl) => !pl.worktree)?.folder ?? p.id, p.places.filter((pl) => pl.worktree).length]));
+  const data = parse(result.stdout, worktrees);
+  return data ? { ok: true, data } : { ok: false, off: false, declined: false, reason: "The measuring found no projects." };
 }

@@ -36,6 +36,8 @@ ul { list-style: none; }
 .page-empty .lead, .page-empty .notes { font-size: var(--lobby-text-14); line-height: var(--lobby-leading-14); }
 .page-empty .notes { margin-top: var(--lobby-space-4); color: var(--lobby-color-text-muted); }
 .page-empty .c-btn { margin-top: var(--lobby-space-16); min-width: 96px; }
+/* Why the last measuring did not run, under Allow: Lobby's own words. */
+.page-empty .failed { margin-top: var(--lobby-space-12); font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); color: var(--lobby-color-danger); }
 .measuring { display: none; align-items: center; gap: var(--lobby-space-8); color: var(--lobby-color-text-muted); font-size: var(--lobby-text-14); line-height: var(--lobby-leading-14); }
 .page-empty.is-measuring .box { display: none; }
 .page-empty.is-measuring .measuring { display: flex; }
