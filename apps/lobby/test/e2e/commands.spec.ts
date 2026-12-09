@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
 import { launchLobby } from "./launch-lobby";
+import { painted } from "./widget-frame";
 
 // Every launch gets temp folders of its own: the profile, a copy of the fixture microapps, a Claude Code settings
 // path that does not exist, and the file the dialog's stand-in writes a line to each time it is asked. The stand-in
@@ -76,6 +77,7 @@ test("command-probe runs a command and shows its output", async () => {
   const page = await launch();
   const probe = widget(page, "command-probe");
   await expect(probe.locator("body[data-done=yes]")).toBeAttached(LOADED);
+  await painted(page, "command-probe");
   await probe.getByRole("button", { name: "Run" }).click();
   await expect(probe.getByText("stdout: hello from the command probe")).toBeVisible(LOADED);
   await expect(probe.getByText("code: 0")).toBeVisible();

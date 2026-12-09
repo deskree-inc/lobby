@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
 import { launchLobby } from "./launch-lobby";
+import { painted } from "./widget-frame";
 
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const FAKE_CLAUDE = path.join(__dirname, "../fakes/fake-claude.mjs");
@@ -396,6 +397,7 @@ test("Forget takes a command off the always-run list", async () => {
   const page = await launch();
   const probe = widget(page, "command-probe");
   await expect(probe.locator("body[data-done=yes]")).toBeAttached(LOADED);
+  await painted(page, "command-probe");
   await probe.getByRole("button", { name: "Run" }).click();
   await expect(probe.getByText("stdout: hello from the command probe")).toBeVisible(LOADED);
 

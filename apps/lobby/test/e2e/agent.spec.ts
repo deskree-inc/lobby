@@ -4,6 +4,7 @@ import path from "node:path";
 import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
 import { gateWords } from "../../src/main/microapps/words";
 import { launchLobby } from "./launch-lobby";
+import { painted } from "./widget-frame";
 
 // Every launch gets temp folders of its own: the profile, a copy of the fixture microapps, a Claude Code settings
 // path that does not exist, and a folder first on PATH whose `claude` runs the fake. The real program is never
@@ -77,14 +78,6 @@ async function frameOf(page: Page, id: string): Promise<Frame> {
   const frame = await handle?.contentFrame();
   if (!frame) throw new Error(`no frame for ${id}`);
   return frame;
-}
-
-// A click reaches a widget only once its page has been drawn. Before its first paint the click goes to the board's
-// page, on the iframe element, and the widget never hears it, data-done or not; under load that gap is long enough
-// for the test's click to land in it.
-async function painted(page: Page, id: string): Promise<void> {
-  const frame = await frameOf(page, id);
-  await frame.waitForFunction(() => performance.getEntriesByName("first-contentful-paint").length > 0, undefined, LOADED);
 }
 
 function launches(): { pid: number; args: string[] }[] {
