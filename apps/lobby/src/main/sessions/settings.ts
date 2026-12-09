@@ -2,7 +2,9 @@
 // relay-only, the address-discovery service, the name a guest joins with, and each microapp the person allowed to open
 // sessions, with the install of it they allowed (decision 17). Reading it contacts nothing. A relay address
 // is checked by relayAddressProblem before it is saved and again when it is read back, so a hand-edited file cannot
-// name one Lobby would refuse.
+// name one Lobby would refuse. An access key belongs to the person's own relay: one is saved only with a relay of
+// theirs that Lobby allows, clearing the relay clears its key, and a saved key is given only while their relay is the
+// one in effect, so a key is never sent to the default relay.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writePrivate } from "../private-file";
@@ -10,6 +12,7 @@ import { relayAddressProblem } from "./invitation";
 
 export interface SessionSettings {
   relay(): string | undefined;  accessKey(): string | undefined;  relayOnly(): boolean;
+  ownRelay(): boolean;                                             // a relay the person saved, and Lobby allows, is in effect
   discovery(): string | undefined;  name(): string;
   set(patch: { relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string }): Promise<{ ok: true } | { ok: false; reason: string }>;
   openAllowed(id: string, install: string): boolean;               // the person said Allow for this install of the microapp
@@ -17,6 +20,7 @@ export interface SessionSettings {
   forgetOpen(id: string): Promise<void>;
 }
 export const DEFAULT_DISCOVERY = "stun:stun.l.google.com:19302";   // decision 9; the person can change or empty it
+export const MAIN_RELAY = "wss://relay.lobby.deskree.com";          // Task 106: the main relay, docs/relay/main-relay.md
 
 // openAllowed: microapp id to the install identity the person allowed to open sessions.
 interface Saved { relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string; openAllowed?: Record<string, string> }
@@ -27,6 +31,7 @@ const NOT_TEXT = "A session setting must be text.";
 const NOT_SWITCH = "Relay-only is on or off.";
 const NAME_LONG = "A name cannot be longer than 32 characters.";
 const NOT_SAVED = "The session settings could not be saved.";
+const NO_OWN_RELAY = "Set your own relay first.";
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -84,11 +89,18 @@ export async function loadSessionSettings(dir: string, opts: { defaultRelay?: st
     }
     const name = patch.name?.trim();
     if (name !== undefined && [...name].length > MAX_NAME) return { ok: false, reason: NAME_LONG };
+    // A key needs a relay of the person's own, saved before or in the same change.
+    const relayAfter = patch.relay === undefined ? saved.relay : patch.relay;
+    if (patch.accessKey !== undefined && patch.accessKey !== "" && allowed(relayAfter) === undefined) return { ok: false, reason: NO_OWN_RELAY };
 
     const next: Saved = { ...saved };
     if (patch.relay !== undefined) {
-      if (patch.relay === "") delete next.relay;
-      else next.relay = patch.relay;
+      if (patch.relay === "") {
+        delete next.relay;
+        delete next.accessKey;                                     // its key goes with it
+      } else {
+        next.relay = patch.relay;
+      }
     }
     if (patch.accessKey !== undefined) {
       if (patch.accessKey === "") delete next.accessKey;
@@ -105,7 +117,9 @@ export async function loadSessionSettings(dir: string, opts: { defaultRelay?: st
 
   return {
     relay: () => allowed(saved.relay ?? opts.defaultRelay),
-    accessKey: () => (saved.accessKey === "" ? undefined : saved.accessKey),
+    // A key is given only while the relay in effect is one the person saved, never with the default.
+    accessKey: () => (saved.accessKey === "" || allowed(saved.relay) === undefined ? undefined : saved.accessKey),
+    ownRelay: () => allowed(saved.relay) !== undefined,
     relayOnly: () => saved.relayOnly ?? false,
     discovery: () => {
       const value = saved.discovery ?? opts.defaultDiscovery ?? DEFAULT_DISCOVERY;

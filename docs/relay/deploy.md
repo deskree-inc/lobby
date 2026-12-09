@@ -1,6 +1,6 @@
 # Deploying a relay
 
-This guide takes a person with their own cloud account from the relay's image to a `wss://` address and an access key typed into Lobby's settings. Lobby ships with no default relay, so a shared session needs one. The relay itself, its variables and its log are in [relay/README.md](../../relay/README.md); what it says to Lobby is [the wire](protocol.md).
+This guide takes a person with their own cloud account from the relay's image to a `wss://` address and an access key typed into Lobby's settings. Lobby uses the main relay unless the person types in their own ([main-relay.md](main-relay.md)). The relay itself, its variables and its log are in [relay/README.md](../../relay/README.md); what it says to Lobby is [the wire](protocol.md).
 
 Throughout, `relay.example.com` stands for the relay's name and `/srv/lobby-relay` for a folder on the machine that runs it.
 

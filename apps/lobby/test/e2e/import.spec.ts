@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { launchLobby } from "./launch-lobby";
+import { SHOWN } from "./settings-shown";
 
 // The "Add a microapp" dialog in settings (stage 3 plan Task 64), driven with real pointer and key events sent to the
 // settings view. Every launch gets temp folders of its own: the profile, a Claude Code settings path that does not
@@ -121,13 +122,13 @@ type Listed = { id: string; name: string; permissions: { key: string; on: boolea
 const listed = (id: number) => inView<Listed[]>(id, "window.lobbySettings.microapps()");
 const ids = async (id: number) => (await listed(id)).map((m) => m.id);
 
-// The view is ready once its page has drawn its first section.
+// The view is ready once it is on screen with its first section drawn: a click before then is lost.
 async function ready(): Promise<number> {
   let id: number | undefined;
   await expect.poll(async () => {
     id = await settingsId();
     if (id === undefined) return false;
-    return inView<boolean>(id, "!!document.querySelector('.s-content h1')").catch(() => false);
+    return inView<boolean>(id, SHOWN).catch(() => false);
   }, LOADED).toBe(true);
   return id!;
 }

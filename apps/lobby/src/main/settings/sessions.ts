@@ -156,7 +156,7 @@ export function registerSessionChannels(deps: SessionChannelDeps): string[] {
   };
   return registerAll("settings", check, {
     [SETTINGS_SESSIONS_SETTINGS]: (): Promise<SharedSessionSettings> => ask(() => ({
-      relay: settings.relay(), accessKeySet: settings.accessKey() !== undefined, relayOnly: settings.relayOnly(),
+      relay: settings.relay(), ownRelay: settings.ownRelay(), accessKeySet: settings.accessKey() !== undefined, relayOnly: settings.relayOnly(),
       discovery: settings.discovery(), name: settings.name(),
     })),
     [SETTINGS_SESSIONS_SET_SETTINGS]: async (patch) => {
@@ -198,7 +198,8 @@ export function registerSessionChannels(deps: SessionChannelDeps): string[] {
     [SETTINGS_SESSIONS_COPY_INVITATION]: shared.copyInvitation,
     [SETTINGS_SESSIONS_REMOVE]: shared.remove,
     [SETTINGS_SESSIONS_LEAVE]: shared.leave,
-    // The relay's check, on the person's click only: with no relay set it connects nothing.
+    // The relay's check, on the person's click only: with nothing saved it checks the main relay, and with no relay in
+    // effect it connects nothing.
     [SETTINGS_SESSIONS_CHECK_RELAY]: async (): Promise<RelayCheck> => {
       const address = await ask(() => settings.relay());
       if (address === undefined) return { reachable: false, reason: NO_RELAY, at: new Date(Date.now()).toISOString() };

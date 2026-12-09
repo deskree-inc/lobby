@@ -24,6 +24,7 @@ interface HarnessStatus {
 }
 interface SharedSessionSettings {
     relay: string | undefined;
+    ownRelay: boolean;
     accessKeySet: boolean;
     relayOnly: boolean;
     discovery: string | undefined;

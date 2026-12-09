@@ -12,9 +12,9 @@ Deskree, the company behind Lobby, runs the main relay. Whoever Deskree names de
 
 It runs in Azure, as **one** instance that stays running, as [deploy.md section 2](deploy.md#2-where-to-run-it) requires:
 
-- **The shape:** a small Linux virtual machine running the relay's container, with the relay doing its own TLS ([deploy.md section 5](deploy.md#5-the-relays-own-tls)). There is no load balancer, no second copy, and no scaling to zero.
+- **The shape:** one Azure Linux virtual machine (Arm, 2 vCPU, Central US) running the relay's container, built from `relay/Dockerfile`, with the relay doing its own TLS ([deploy.md section 5](deploy.md#5-the-relays-own-tls)). It runs with the default limits, no access key, and `LOBBY_RELAY_TRUST_FORWARDED` unset (below). There is no load balancer, no second copy, and no scaling to zero.
 - **A managed container host:** acceptable only if it keeps exactly one replica running at all times, passes WebSocket upgrades through, and closes no connection that is busy or idle for less than the relay's 60 seconds. Every new revision ends the sessions the old one held.
-- **Its address:** a `wss://` name under a domain Deskree controls. It is filled in here, and set as Lobby's default, once the relay is deployed.
+- **Its address:** `wss://relay.lobby.deskree.com`, on port 443. The relay does its own TLS with a Let's Encrypt certificate that renews by itself. Lobby uses this address when the person has saved no relay of their own (`MAIN_RELAY` in `apps/lobby/src/main/sessions/settings.ts`), and still contacts it only when a session is opened or joined, or the person clicks Check again in settings.
 
 ## How it is set up
 
@@ -38,8 +38,3 @@ By using the main relay, a person accepts that:
 - the **caps per address** apply, and a connection over them is refused or closed;
 - Deskree may **block an address that abuses it**, or change the limits, by recording the change here;
 - anyone who wants other terms can **run their own relay** and type its address into Lobby's settings.
-
-## Not done yet
-
-- **Deploying it in Azure.** This needs someone with access to Deskree's Azure subscription.
-- **Lobby's default.** Plan Task 106 sets `wss://<the address>` as Lobby's default relay, keeping the rule that Lobby opens no socket until a session is opened or joined. It also closes threat-model open item 8.

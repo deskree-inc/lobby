@@ -7,7 +7,7 @@ import type { Grants } from "../microapps/grants";
 import type { Microapp, PermissionKey } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
 import {
-  commandDialog, createDirectCommands, DIALOG_MAX_BYTES, DIALOG_MAX_ROWS, fitsDialog, programIdentity, testCommandAnswer, whyNoAlways, type CommandAnswer,
+  askDetails, commandDialog, createDirectCommands, DIALOG_MAX_BYTES, DIALOG_MAX_ROWS, fitsDialog, programIdentity, testCommandAnswer, whyNoAlways, type CommandAnswer,
   type DirectCommands,
 } from "./run-command";
 
@@ -570,11 +570,11 @@ describe("direct commands", () => {
     expect(offered.detail.split("\n").slice(-2)).toEqual(["", ALWAYS_NOTE]);
   });
 
-  it("the microapp's purpose finishes the dialog's sentence, and a purpose that is not one short line is refused", async () => {
+  it(`the microapp's purpose follows "It says:" under Lobby's sentence, and a purpose that is not one short line is refused`, async () => {
     const purpose = "measure disk space used by your projects";
     const dialog = commandDialog("Made-up probe", ["/usr/bin/true"], "/w", NOT_OFFERED, purpose);
-    expect(dialog.message).toBe("Made-up probe wants to run a command to measure disk space used by your projects.");
-    expect(commandDialog("Made-up probe", ["/usr/bin/true"], "/w", NOT_OFFERED, "tidy up.").message).toBe("Made-up probe wants to run a command to tidy up.");
+    expect(dialog.message).toBe("Made-up probe wants to run a command.\nIt says: measure disk space used by your projects.");
+    expect(commandDialog("Made-up probe", ["/usr/bin/true"], "/w", NOT_OFFERED, "tidy up.").message).toBe("Made-up probe wants to run a command.\nIt says: tidy up.");
     expect(dialog.detail.split("\n")[0]).toBe('Program: "/usr/bin/true"');
     ask.answer = "run-once";
     expect(await commands.run("probe", ["/usr/bin/true"], { purpose })).toMatchObject({ ok: true });
@@ -583,6 +583,37 @@ describe("direct commands", () => {
       expect(await commands.run("probe", ["/usr/bin/true"], { purpose: bad as string })).toEqual(NOT_VALID);
     }
     expect(ask.calls).toHaveLength(1);
+  });
+
+  it("the dialog's sentence is the same in its details and in the size check, with a purpose and without one", () => {
+    for (const purpose of ["measure disk space used by your projects", undefined]) {
+      const details = askDetails("Made-up probe", ["/usr/bin/true"], undefined, purpose);
+      const { message } = commandDialog("Made-up probe", ["/usr/bin/true"], "/w", undefined, purpose);
+      expect(details.says === undefined ? details.title : `${details.title}\n${details.says}`).toBe(message);
+    }
+    const bare = askDetails("Made-up probe", ["/usr/bin/true"], undefined, undefined);
+    expect(bare.title).toBe("Made-up probe wants to run a command on this Mac.");
+    expect(bare.says).toBeUndefined();
+    expect(bare.note).toBe("It runs with your account's access.");
+  });
+
+  it("the dialog's details hold the program and each argument, escaped, only when Always is offered, and never the folder", () => {
+    const argv = ["/usr/bin/env", "a\u202eb", "line\nbreak"];
+    const command = [["Program", '"/usr/bin/env"'], ["Argument", '"a\\u202eb"'], ["Argument", '"line\\nbreak"']];
+    const offered = askDetails("Made-up probe", argv, undefined, "tidy up");
+    expect(offered.command).toEqual(command);
+    expect(offered.always).toBe(true);
+    const bare = askDetails("Made-up probe", argv, undefined, undefined);
+    expect(bare.says).toBeUndefined();
+    expect(bare.command).toEqual(command);
+    for (const why of [NOT_OFFERED, NAMES_WRITABLE]) {
+      const details = askDetails("Made-up probe", argv, why, "tidy up");
+      expect("command" in details).toBe(false);
+      expect(details.always).toBe(false);
+      expect(JSON.stringify(details)).not.toContain("/usr/bin/env");
+    }
+    for (const details of [offered, bare]) expect(JSON.stringify(details)).not.toContain("Folder");
+    expect(askDetails("Made-up\u202eprobe", argv, undefined, undefined).title).toBe("Made-up\\u202eprobe wants to run a command on this Mac.");
   });
 
   it("with Always switched off, the dialog has two buttons and nothing is remembered", async () => {

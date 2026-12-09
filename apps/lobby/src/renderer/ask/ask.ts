@@ -1,8 +1,9 @@
-// Lobby's own dialog before a direct command runs (ADR 0034), when a microapp asks for a permission (ADR 0037), or
-// before Lobby starts a launch.json entry it has no approval for (issue #294). The main process hands it what to show;
-// the page draws it with text only and sends back one answer. "Don't run", "Don't allow" or "Don't start" has the
-// focus, and Escape or closing the window is that answer. The buttons that say yes wait half a second after the dialog
-// shows, so a click meant for the microapp's page cannot land on one.
+// Lobby's own dialog before a direct command runs (ADR 0034, as amended by 0038 and by the product owner's decision of
+// 2026-12-09, issue #281), when a microapp asks for a permission (ADR 0037), or before Lobby starts a launch.json entry
+// it has no approval for (issue #294). The main process hands it what to show; the page draws it with text only and
+// sends back one answer. "Don't run", "Don't allow" or "Don't start" has the focus, and Escape or closing the window is
+// that answer. The buttons that say yes wait half a second after the dialog shows, so a click meant for the microapp's
+// page cannot land on one.
 type Permission = { kind: "permission"; title: string; note: string };
 type Server = {
   kind: "server";
@@ -12,9 +13,11 @@ type Server = {
 };
 type Details = Permission | Server | {
   kind: "command";
-  title: string;              // "<name> wants to run a command to <purpose>." or, with no purpose, "… on this Mac."
+  title: string;              // "<name> wants to run a command." or, with no purpose, "… on this Mac."
+  says?: string;              // "It says: <purpose>.", the microapp's own words, when it gave a purpose
   note: string;               // Lobby's own line under it
   always: boolean;            // "Always run" is offered
+  command?: [string, string][]; // only when Always is offered: label and value, the program and each argument, escaped
 };
 type Choice = "dont-run" | "run-once" | "always" | "dont-allow" | "allow" | "settings" | "dont-start" | "start";
 type Ask = {
@@ -47,6 +50,19 @@ function show(open: boolean): Promise<void> {
   return fit();
 }
 
+// The command's lines, label and value, by text only, under a "Show command" that starts closed.
+function offerCommand(lines: [string, string][]): void {
+  byId("a-lines").replaceChildren(...lines.flatMap(([label, value]) => {
+    const dt = document.createElement("dt");
+    dt.textContent = label;
+    const dd = document.createElement("dd");
+    dd.textContent = value;
+    return [dt, dd];
+  }));
+  toggle.hidden = false;
+  toggle.addEventListener("click", () => void show(command.hidden !== false));
+}
+
 async function start(): Promise<void> {
   const d = await ask.details();
   if (!d) {
@@ -63,6 +79,12 @@ async function start(): Promise<void> {
     await askServer(d);
     return;
   }
+  if (d.says) {
+    const says = byId("a-says");
+    says.textContent = d.says;
+    says.hidden = false;
+  }
+  if (d.command) offerCommand(d.command);
   buttons.always.hidden = !d.always;
 
   buttons.dont.addEventListener("click", () => answer("dont-run"));
@@ -108,15 +130,7 @@ async function askServer(d: Server): Promise<void> {
   document.title = "Start a server?";
   byId("a-command-actions").hidden = true;
   byId("a-server-actions").hidden = false;
-  byId("a-lines").replaceChildren(...d.command.flatMap(([label, value]) => {
-    const dt = document.createElement("dt");
-    dt.textContent = label;
-    const dd = document.createElement("dd");
-    dd.textContent = value;
-    return [dt, dd];
-  }));
-  toggle.hidden = false;
-  toggle.addEventListener("click", () => void show(command.hidden !== false));
+  offerCommand(d.command);
   const dont = byId<HTMLButtonElement>("a-dont-start");
   const go = byId<HTMLButtonElement>("a-start");
   dont.addEventListener("click", () => answer("dont-start"));

@@ -19,7 +19,8 @@ html, body {
 }
 .a-modal h3 { overflow-wrap: anywhere; }
 
-/* The line under the title, and a permission's words: 14px, as the microapps' own pages say them. */
+/* The lines under the title (the purpose after "It says:", and Lobby's own), and a permission's words: 14px, as the
+   microapps' own pages say them. */
 .a-note {
   margin: 0;
   font-size: var(--lobby-text-14);
@@ -43,7 +44,7 @@ html, body {
 .a-toggle:hover { color: var(--lobby-color-text); }
 .a-toggle:focus-visible { outline: var(--lobby-border-2) solid var(--lobby-color-focus); outline-offset: 2px; border-radius: var(--lobby-radius-4); }
 
-/* The command as it will start: the program, each argument and each variable's name. A code block, as settings'
+/* The command: the program and each argument, and for a server start each variable's name. A code block, as settings'
    .s-command is (components.css .c-code), scrolled past eight lines. The labels stay small; the values are code. */
 .a-command {
   max-height: calc(var(--lobby-code-line-height) * 8 + var(--lobby-code-padding) * 2);
@@ -69,6 +70,6 @@ html, body {
 
 .actions { margin-top: var(--lobby-space-8); }
 .actions[hidden], #a-always-btn[hidden] { display: none; }
-.a-command[hidden], .a-toggle[hidden], #a-server-actions[hidden] { display: none; }
+.a-command[hidden], .a-toggle[hidden], #a-says[hidden], #a-server-actions[hidden] { display: none; }
 /* Open settings sits on the left, apart from the answers. */
 .a-settings { margin-right: auto; }

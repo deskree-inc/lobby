@@ -1,5 +1,6 @@
-// Lobby's own dialogs: before a direct command runs (ADR 0034, as amended by 0038), one plain sentence with the
-// microapp's purpose, a line on whose access it runs with, and the answer buttons, never the command itself;
+// Lobby's own dialogs: before a direct command runs (ADR 0034, as amended by 0038 and by the product owner's decision
+// of 2026-12-09, issue #281), Lobby's sentence, the microapp's purpose after "It says:", a line on whose access it runs
+// with, the program and each argument folded under "Show command" only when Always is offered, and the answer buttons;
 // when a microapp asks for a permission on the person's click (ADR 0037), the permission's label and words with
 // Open settings, Don't allow and Allow; and before Lobby starts a launch.json entry it has no approval for (issue #294),
 // "<microapp> wants to start <entry> in <folder>.", the program, each argument and each variable's name under a closed
@@ -8,32 +9,12 @@
 // Closing it, Escape, or anything but a valid answer from its own page is "Don't run", "Don't allow" or "Don't start".
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from "electron";
 import type { ServerDetails } from "../servers/approvals";
-import { shown, type CommandAnswer } from "./run-command";
+import type { AskDetails, CommandAnswer } from "./run-command";
 
 const ASK_URL = "lobby-app://ask/";
 const WIDTH = 460;
 const MIN_HEIGHT = 140;
 const MAX_HEIGHT = 560;
-
-export interface AskDetails {
-  kind: "command";
-  title: string;
-  note: string;
-  always: boolean;
-}
-
-// What the dialog shows for one command (ADR 0038): the purpose, when the microapp gave one, finishes the sentence;
-// without one, the sentence is Lobby's. The program, its arguments and the folder are not shown; settings lists each
-// remembered command in full. The name and the purpose are escaped as the system alert's text was.
-export function askDetails(name: string, noAlways: string | undefined, purpose: string | undefined): AskDetails {
-  const said = purpose?.trim().replace(/[.!\s]+$/u, "");
-  return {
-    kind: "command",
-    title: said ? `${shown(name)} wants to run a command to ${shown(said)}.` : `${shown(name)} wants to run a command on this Mac.`,
-    note: "It runs with your account's access.",
-    always: noAlways === undefined,
-  };
-}
 
 // A permission ask: "<name> wants to <label>", then the permission's words.
 export interface PermissionDetails { kind: "permission"; title: string; note: string }

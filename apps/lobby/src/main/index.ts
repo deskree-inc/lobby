@@ -23,10 +23,10 @@ import { networkGuard } from "./host/network-guard";
 import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme";
 import { showFolder } from "./host/show-folder";
 import { createSurfaces, type SurfaceHost } from "./host/surfaces";
-import { askDetails, createAskWindow, type AskWindow, type PermissionAnswer } from "./host/ask-window";
+import { createAskWindow, type AskWindow, type PermissionAnswer } from "./host/ask-window";
 import { wordsFor } from "./microapps/words";
 import type { Microapp, PermissionName } from "./microapps/manifest";
-import { createDirectCommands, shown, testCommandAnswer, type CommandAnswer } from "./host/run-command";
+import { askDetails, createDirectCommands, shown, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { frameToolRunner } from "./host/tool-runner";
 import { createTransport } from "./host/transport";
 import { processIds, usageByMicroapp } from "./host/usage";
@@ -57,7 +57,7 @@ import type { Invitation } from "./sessions/invitation";
 import { createLinks, linkIn, registerForLinks } from "./sessions/links";
 import { LOBBY_MAX_MESSAGE_BYTES, MAX_TEXT_BYTES, openOnRelay } from "./sessions/relay-client";
 import { createSessions } from "./sessions/service";
-import { loadSessionSettings, testSessionSettings } from "./sessions/settings";
+import { loadSessionSettings, MAIN_RELAY, testSessionSettings } from "./sessions/settings";
 import { boundedSocket } from "./sessions/socket";
 import { prepareJoin } from "./sessions/transfer";
 import { createPrivacy } from "./settings/privacy";
@@ -235,19 +235,20 @@ let settings: SettingsHost | undefined;
 // The task view of the window open now, if any (Task 13).
 let tasksView: TasksHost | undefined;
 
-// Asks the person before a direct command runs, in Lobby's own dialog (ADR 0034, as amended by 0038): the microapp's
-// purpose finishes one plain sentence, and the command itself is not shown. "Don't run" has the focus, and Escape or
-// closing the dialog is "Don't run" too.
+// Asks the person before a direct command runs, in Lobby's own dialog (ADR 0034, as amended by 0038 and by the
+// product owner's decision of 2026-12-09, issue #281): Lobby's sentence, the microapp's purpose after "It says:", and,
+// only when Always is offered, the program and each argument under "Show command"; never the folder. "Don't run" has
+// the focus, and Escape or closing the dialog is "Don't run" too.
 // "Always" is offered only when `noAlways` gives no reason.
 let askInWindow: AskWindow | undefined;
-async function askToRun(name: string, _argv: string[], _cwd: string, noAlways: string | undefined, purpose?: string): Promise<CommandAnswer> {
+async function askToRun(name: string, argv: string[], _cwd: string, noAlways: string | undefined, purpose?: string): Promise<CommandAnswer> {
   if (testAnswer) {
     // Nothing of the argv or the folder is written.
     if (testAnswer.askedFile) await appendFile(testAnswer.askedFile, "asked\n");
     return testAnswer.answer;
   }
   if (!askInWindow) return "dont-run";
-  return askInWindow.command(askDetails(name, noAlways, purpose));
+  return askInWindow.command(askDetails(name, argv, noAlways, purpose));
 }
 
 // Asks the person before Lobby starts a launch.json entry it has no approval for, in the same dialog (issue #294):
@@ -764,9 +765,10 @@ async function start(): Promise<void> {
   discardStaged = () => imports.discardAll();
   // The pages nobody sees that run a session's host.js (stage 4 Task 89).
   const hostPages = createHostPages({ registry, preload: join(__dirname, "../preload/lobby.js"), loadTimeoutMs: HOST_LOAD_TIMEOUT_MS });
-  // Shared sessions (stage 4 Tasks 88, 90 and 93), over the relay the person set: Lobby ships with none (decision 1).
-  // Nothing contacts a relay until a session is opened. A removal ends the microapp's session before anything else.
-  const sessionSettings = await loadSessionSettings(userData, { allowLoopback });
+  // Shared sessions (stage 4 Tasks 88, 90 and 93), over the relay the person set, or the main relay when they set none
+  // (Task 106). Nothing contacts a relay until a session is opened. A removal ends the microapp's session before
+  // anything else.
+  const sessionSettings = await loadSessionSettings(userData, { defaultRelay: MAIN_RELAY, allowLoopback });
   const digestOf = (id: string) => {
     const m = registry.get(id);
     return m === undefined ? Promise.reject(new Error("That microapp is not installed.")) : folderDigest(m.dir);
