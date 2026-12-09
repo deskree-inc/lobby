@@ -23,7 +23,7 @@ Lobby is the place to be while agents work:
 |---|---|---|
 | Claude Code | Starts the installed, unmodified `claude` program | First |
 | Cursor | Agent Client Protocol | Second |
-| Codex | Agent Client Protocol | Last |
+| Codex | Agent Client Protocol | After v1 |
 
 **A microapp is a folder.**
 
@@ -47,7 +47,7 @@ To make one, read [the microapp guide](docs/microapps/guide.md), or hand it to y
 
 - macOS only, built with Electron and TypeScript. The relay is written in Rust. No telemetry.
 - As light as its shell allows: nothing polls, nothing runs while idle beyond the app itself, and a microapp costs nothing while closed.
-- The session glance, for Claude Code first, then Cursor, then Codex.
+- The session glance, for Claude Code first, then Cursor. Codex comes after v1 ([ADR 0037](docs/adr/0037-codex-moves-past-v1.md)).
 - The microapp platform: the manifest, the toolkit, tools, permissions, a command-line tool with `create` and `check`, and a guide written so that an agent can follow it.
 - A relay, shared sessions and direct connections. The project runs the main relay, and anyone can host their own.
 - Two example microapps: a meeting companion for one person, and a small real-time multiplayer game that an agent generates from the guide alone.
