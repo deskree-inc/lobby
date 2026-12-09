@@ -45,7 +45,7 @@ export const CLOCK = () => {
 
 // ▶ to start, ■ to stop, a spinner while either is under way. Lobby's own process, run by an entry, gets an empty slot.
 export function actButton(kind, onClick) {
-  const b = el("button", kind === "stop" ? "act stop" : kind === "self" ? "act self" : "act");
+  const b = el("button", kind === "stop" ? "act stop" : kind === "self" ? "act stop self" : "act");
   b.type = "button";
   if (kind === "busy") {
     b.disabled = true;
@@ -53,10 +53,12 @@ export function actButton(kind, onClick) {
     b.append(SPIN());
     return b;
   }
+  // Lobby's own process: running, so it shows Stop, but Lobby never stops itself from here.
   if (kind === "self") {
     b.disabled = true;
-    b.tabIndex = -1;
-    b.setAttribute("aria-hidden", "true");
+    b.title = "This is the Lobby you're using. Quit Lobby to stop it.";
+    b.setAttribute("aria-label", "Running. This is the Lobby you're using");
+    b.append(SQUARE());
     return b;
   }
   b.setAttribute("aria-label", kind === "stop" ? "Stop" : "Start");

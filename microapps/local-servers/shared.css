@@ -22,7 +22,7 @@ button { font: inherit; }
 .act svg { width: 10px; height: 10px; }
 .act .c-spin { width: 12px; height: 12px; }
 /* Lobby's own process: shown, never stopped. */
-.act.self { visibility: hidden; }
+.act.self { opacity: 0.5; }
 .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .name small { margin-left: var(--lobby-space-6); color: var(--lobby-color-text-faint); font-size: var(--lobby-text-12); }
 .ram, .up, .port { flex: none; font-size: var(--lobby-text-12); font-variant-numeric: tabular-nums; color: var(--lobby-color-text-faint); }
