@@ -4,7 +4,8 @@
     "docs/superpowers/plans/2026-12-01-widget-board.md",
     "docs/superpowers/plans/2026-12-02-stage-3-state-store.md",
     "docs/superpowers/plans/2026-12-02-stage-3-microapp-platform.md",
-    "docs/superpowers/plans/2026-12-02-stage-4-shared-sessions.md"
+    "docs/superpowers/plans/2026-12-02-stage-4-shared-sessions.md",
+    "docs/superpowers/plans/2026-12-08-shipped-microapps.md"
   ],
   "spec": "docs/superpowers/specs/2026-11-25-lobby-design.md",
   "labels": [
@@ -1865,6 +1866,160 @@
         "Each of the three tests runs 20 times under load without failing",
         "Each still fails when the behaviour it pins is turned off",
         "`factory/checks.sh` passes"
+      ]
+    },
+    {
+      "id": "T117",
+      "task": "117",
+      "milestone": "s3",
+      "labels": [
+        "build",
+        "needs-owner"
+      ],
+      "runBy": "Writer drafts, the product owner decides",
+      "blockedBy": [],
+      "doneWhen": [
+        "ADR 0036 records the six decisions of 2026-12-08, and the threat model has a row for a microapp that starts or stops the person's servers"
+      ]
+    },
+    {
+      "id": "T118",
+      "task": "118",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T117"
+      ],
+      "doneWhen": [
+        "`createProjects` and `createServers` pass their unit tests with recorded `lsof` and `ps` output and a fake server on loopback"
+      ]
+    },
+    {
+      "id": "T119",
+      "task": "119",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T118"
+      ],
+      "doneWhen": [
+        "`window.lobby.servers` answers only with the switch on, starts and stops only on a click, and `servers` is off at first sight"
+      ]
+    },
+    {
+      "id": "T120",
+      "task": "120",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T119"
+      ],
+      "doneWhen": [
+        "ADR 0037 is written, and `window.lobby.permissions.request` shows Lobby's own dialog on a click, where Allow turns the switch on"
+      ]
+    },
+    {
+      "id": "T120b",
+      "task": "120b",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T117"
+      ],
+      "doneWhen": [
+        "ADR 0038 is written, and the Run dialog shows the purpose and no program, argument or folder"
+      ]
+    },
+    {
+      "id": "T121",
+      "task": "121",
+      "milestone": "s3",
+      "labels": [
+        "build",
+        "needs-owner"
+      ],
+      "runBy": "The product owner approves",
+      "blockedBy": [],
+      "doneWhen": [
+        "`docs/mockups/local-servers.html` is approved by the product owner"
+      ]
+    },
+    {
+      "id": "T122",
+      "task": "122",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T119",
+        "T120",
+        "T121"
+      ],
+      "doneWhen": [
+        "Local servers ships in `microapps/local-servers`, starts and stops the fake server in the end-to-end tests, and its widget lists the five most recent servers"
+      ]
+    },
+    {
+      "id": "T123",
+      "task": "123",
+      "milestone": "s3",
+      "labels": [
+        "build",
+        "needs-owner"
+      ],
+      "runBy": "The product owner approves",
+      "blockedBy": [],
+      "doneWhen": [
+        "The measured Footprint page is checked against Lobby's tokens and the product owner approves any change"
+      ]
+    },
+    {
+      "id": "T124",
+      "task": "124",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T119",
+        "T120",
+        "T120b",
+        "T123"
+      ],
+      "doneWhen": [
+        "Footprint ships in `microapps/footprint` with no recorded measurement, measures Lobby's project list, and measures on its own once allowed"
+      ]
+    },
+    {
+      "id": "T125",
+      "task": "125",
+      "milestone": "s3",
+      "labels": [
+        "build",
+        "needs-owner"
+      ],
+      "runBy": "A reviewer, then the product owner",
+      "blockedBy": [
+        "T122",
+        "T124"
+      ],
+      "doneWhen": [
+        "A reviewer who did not write Tasks 118 and 119 reviews them, and the product owner starts and stops one real server and measures once"
       ]
     },
     {
