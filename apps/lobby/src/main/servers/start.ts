@@ -81,11 +81,14 @@ export function moved(s: LaunchServer, port: number | null): { args: string[]; e
   return { args: s.runtimeArgs.map(swap), env };
 }
 
-// Variables that change how a program loads or what it runs first, dropped from an entry's env (issue #294).
-const LOADER_ENV = new Set(["NODE_OPTIONS", "BASH_ENV", "ENV", "PYTHONSTARTUP", "PYTHONPATH", "PERL5OPT", "PERL5LIB", "RUBYOPT", "RUBYLIB", "GIT_SSH_COMMAND"]);
+// Variables that change how a program loads or what it runs first, dropped from an entry's env (issue #294): these
+// names, and every name starting with one of the prefixes. Matched case-sensitively.
+const LOADER_ENV = new Set(["NODE_OPTIONS", "NODE_PATH", "BASH_ENV", "ENV", "PYTHONSTARTUP", "PYTHONPATH", "PYTHONHOME", "PYTHONINSPECT",
+  "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS"]);
+const LOADER_PREFIXES = ["DYLD_", "LD_", "PERL5", "RUBY", "GIT_"];
 
 export function dropLoaderEnv(env: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith("DYLD_") && !k.startsWith("LD_") && !LOADER_ENV.has(k)));
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !LOADER_ENV.has(k) && !LOADER_PREFIXES.some((p) => k.startsWith(p))));
 }
 
 // What Lobby will start for an entry: the program found, the arguments and environment on this port, and the folder.

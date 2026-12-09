@@ -251,8 +251,8 @@ async function askToRun(name: string, _argv: string[], _cwd: string, noAlways: s
 }
 
 // Asks the person before Lobby starts a launch.json entry it has no approval for, in the same dialog (issue #294):
-// "<microapp> wants to start <entry> in <folder>.", with the program and each argument under "Show command". "Don't
-// start" has the focus; Escape or closing it is "Don't start".
+// "<microapp> wants to start <entry> in <folder>.", with the program, each argument and each variable's name under
+// "Show command". "Don't start" has the focus; Escape or closing it is "Don't start".
 async function askToStart(name: string, ask: { folder: string; name: string; launch: Launch }): Promise<"start" | "dont-start"> {
   if (testServer) {
     // Nothing of the command is written.

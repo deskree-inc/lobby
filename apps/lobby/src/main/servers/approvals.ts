@@ -97,8 +97,9 @@ export function createApprovals(deps: { dir: string; grants: Pick<Grants, "onCha
 }
 
 // What Lobby's dialog shows before a start: the microapp, the entry and the folder's name in one sentence, Lobby's own
-// line under it, and, under "Show command", the program and each argument. Nothing of the environment or the folder's
-// path. Every piece is escaped as the Run dialog's is.
+// line under it, and, under "Show command", the program, each argument and the name of each variable the start sets
+// (after the loader variables are dropped). Never a variable's value or the folder's path. Every piece is escaped as
+// the Run dialog's arguments are.
 export type ServerDetails = { kind: "server"; title: string; note: string; command: [string, string][] };
 
 export function startDetails(microapp: string, entry: string, folder: string, launch: Launch): ServerDetails {
@@ -106,7 +107,8 @@ export function startDetails(microapp: string, entry: string, folder: string, la
     kind: "server",
     title: `${shown(microapp)} wants to start ${shown(entry)} in ${shown(basename(folder))}.`,
     note: "It runs with your account's access.",
-    command: [["Program", shown(JSON.stringify(launch.program))], ...launch.args.map((arg): [string, string] => ["Argument", shown(JSON.stringify(arg))])],
+    command: [["Program", shown(JSON.stringify(launch.program))], ...launch.args.map((arg): [string, string] => ["Argument", shown(JSON.stringify(arg))]),
+      ...Object.keys(launch.env).sort().map((name): [string, string] => ["Variable", shown(JSON.stringify(name))])],
   };
 }
 

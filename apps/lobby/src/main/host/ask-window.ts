@@ -2,8 +2,8 @@
 // microapp's purpose, a line on whose access it runs with, and the answer buttons, never the command itself;
 // when a microapp asks for a permission on the person's click (ADR 0037), the permission's label and words with
 // Open settings, Don't allow and Allow; and before Lobby starts a launch.json entry it has no approval for (issue #294),
-// "<microapp> wants to start <entry> in <folder>.", the program and each argument under a closed "Show command", with
-// Don't start and Start. It is a window of Lobby's own, a sheet on Lobby's window, served from lobby-app://ask/ with a preload that answers
+// "<microapp> wants to start <entry> in <folder>.", the program, each argument and each variable's name under a closed
+// "Show command", with Don't start and Start. It is a window of Lobby's own, a sheet on Lobby's window, served from lobby-app://ask/ with a preload that answers
 // only its own window, so no microapp can draw it, read it or click it. One dialog shows at a time; the others wait.
 // Closing it, Escape, or anything but a valid answer from its own page is "Don't run", "Don't allow" or "Don't start".
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from "electron";

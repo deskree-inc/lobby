@@ -8,7 +8,7 @@ type Server = {
   kind: "server";
   title: string;              // "<microapp> wants to start <entry> in <folder name>."
   note: string;               // Lobby's own line under it
-  command: [string, string][]; // label and value: the program and each argument, escaped
+  command: [string, string][]; // label and value: the program, each argument and each variable's name, escaped
 };
 type Details = Permission | Server | {
   kind: "command";
@@ -102,8 +102,8 @@ async function askPermission(d: Permission): Promise<void> {
   setTimeout(() => { allow.disabled = false; }, ARM_MS);
 }
 
-// A server start: the sentence, Lobby's line, the program and each argument under a closed "Show command", then Don't
-// start and Start.
+// A server start: the sentence, Lobby's line, the program, each argument and each variable's name under a closed "Show
+// command", then Don't start and Start.
 async function askServer(d: Server): Promise<void> {
   document.title = "Start a server?";
   byId("a-command-actions").hidden = true;

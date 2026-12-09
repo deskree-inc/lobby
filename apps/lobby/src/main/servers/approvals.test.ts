@@ -116,25 +116,44 @@ describe("approvals", () => {
   it("the loader and runtime variables are dropped from an entry's env, and nothing else is", () => {
     const dropped = ["DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH", "DYLD_", "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_", "NODE_OPTIONS", "BASH_ENV",
       "ENV", "PYTHONSTARTUP", "PYTHONPATH", "PERL5OPT", "PERL5LIB", "RUBYOPT", "RUBYLIB", "GIT_SSH_COMMAND"];
-    const kept = { dyld_x: "1", ld_preload: "1", PATH: "/bin", PORT: "3000", NODE_ENV: "development", ENV_OUT: "/x", MY_ENV: "1", XLD_PRELOAD: "1" };
+    const kept = { dyld_x: "1", ld_preload: "1", PATH: "/bin", PORT: "3000", NODE_ENV: "development", ENV_OUT: "/x", MY_ENV: "1", XLD_PRELOAD: "1",
+      GITHUB_TOKEN: "1", PYTHONUNBUFFERED: "1", JAVA_HOME: "/j", perl5lib: "1", git_dir: "1" };
     const env = { ...Object.fromEntries(dropped.map((k) => [k, "x"])), ...kept };
     expect(dropLoaderEnv(env)).toEqual(kept);
     expect(env).toHaveProperty("NODE_OPTIONS");
   });
 
+  it("Java's option variables, NODE_PATH, PYTHONHOME, PYTHONINSPECT and every PERL5, RUBY and GIT_ name are dropped too", () => {
+    const dropped = ["JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "NODE_PATH", "PYTHONHOME", "PYTHONINSPECT",
+      "PERL5DB", "PERL5", "PERL5_DEBUG_ROLE", "RUBY", "RUBYGEMS_GEMDEPS", "RUBY_GC_HEAP_INIT_SLOTS", "GIT_", "GIT_EXEC_PATH", "GIT_CONFIG_GLOBAL"];
+    const kept = { JAVA_HOME: "/j", NODE_ENV: "production", PYTHONUNBUFFERED: "1", PERL_MM_OPT: "1", GITHUB_TOKEN: "1", java_tool_options: "1" };
+    expect(dropLoaderEnv({ ...Object.fromEntries(dropped.map((k) => [k, "x"])), ...kept })).toEqual(kept);
+  });
+
   it("the dialog's details name the microapp, the entry and the folder's name, escaped, and hold the program and each argument", () => {
-    const details = startDetails("Local servers", "Web app", "/p/orbit", { program: "/usr/bin/env", args: ["a‮b"], env: { X: "1" }, cwd: "/p/orbit" });
+    const details = startDetails("Local servers", "Web app", "/p/orbit", { program: "/usr/bin/env", args: ["a\u202eb"], env: { X: "1" }, cwd: "/p/orbit" });
     expect(details).toEqual({
       kind: "server",
       title: "Local servers wants to start Web app in orbit.",
       note: "It runs with your account's access.",
-      command: [["Program", '"/usr/bin/env"'], ["Argument", '"a\\u202eb"']],
+      command: [["Program", '"/usr/bin/env"'], ["Argument", '"a\\u202eb"'], ["Variable", '"X"']],
     });
     const text = JSON.stringify(details);
-    expect(text).not.toContain("X");
+    expect(text).not.toContain('"1"');
     expect(text).not.toContain("/p/orbit");
-    expect(startDetails("Local servers", "Web‮app", "/p/orbit", { program: "/bin/sh", args: [], env: {}, cwd: "/p/orbit" }).title)
+    expect(startDetails("Local servers", "Web\u202eapp", "/p/orbit", { program: "/bin/sh", args: [], env: {}, cwd: "/p/orbit" }).title)
       .toBe("Local servers wants to start Web\\u202eapp in orbit.");
+  });
+
+  it("the dialog's command lists the name of each variable the start sets, sorted and escaped, after the arguments, and never a value", () => {
+    const details = startDetails("Local servers", "Web app", "/p/orbit",
+      { program: "/usr/bin/env", args: ["serve"], env: { ZED: "hidden-zed", API_URL: "hidden-url" }, cwd: "/p/orbit/web" });
+    expect(details.command).toEqual([["Program", '"/usr/bin/env"'], ["Argument", '"serve"'], ["Variable", '"API_URL"'], ["Variable", '"ZED"']]);
+    const text = JSON.stringify(details);
+    expect(text).not.toContain("hidden-");
+    expect(text).not.toContain("/p/orbit");
+    expect(startDetails("m", "e", "/p", { program: "/bin/sh", args: [], env: { "A\u202eB": "1" }, cwd: "/p" }).command.at(-1))
+      .toEqual(["Variable", '"A\\u202eB"']);
   });
 });
 

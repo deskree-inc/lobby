@@ -264,7 +264,9 @@ describe("asking before a start", () => {
     const out = join(root, "env.json");
     const dropped = { DYLD_INSERT_LIBRARIES: "/made/up.dylib", LD_PRELOAD: "/made/up.so", NODE_OPTIONS: "--max-old-space-size=200",
       BASH_ENV: "/made/up.sh", ENV: "/made/up.sh", PYTHONSTARTUP: "/made/up.py", PYTHONPATH: "/made/up", PERL5OPT: "-Mmadeup",
-      PERL5LIB: "/made/up", RUBYOPT: "-rmadeup", RUBYLIB: "/made/up", GIT_SSH_COMMAND: "/made/up" };
+      PERL5LIB: "/made/up", RUBYOPT: "-rmadeup", RUBYLIB: "/made/up", GIT_SSH_COMMAND: "/made/up",
+      JAVA_TOOL_OPTIONS: "-Dmade=up", _JAVA_OPTIONS: "-Dmade=up", JDK_JAVA_OPTIONS: "-Dmade=up", NODE_PATH: "/made/up", PYTHONHOME: "/made/up",
+      PYTHONINSPECT: "1", PERL5DB: "made up", RUBYGEMS_GEMDEPS: "-", GIT_CONFIG_GLOBAL: "/made/up" };
     await launch([web(port, { env: { ENV_OUT: out, KEEP_ME: "kept", ...dropped } })]);
     expect(await make().start("probe", folder, "web")).toEqual({ ok: true });
     const env = JSON.parse(await readFile(out, "utf8")) as Record<string, string>;
