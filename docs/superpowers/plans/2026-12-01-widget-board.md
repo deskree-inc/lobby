@@ -590,7 +590,7 @@ A widget wider than the window has columns is drawn at the window's width. `matc
 
 Split out of Task 25 on 2026-12-02 by the product owner. Arranging Home works only by dragging, so a person who cannot drag cannot reorder it.
 
-**Prerequisite:** the product owner decides how it looks, for example Move earlier and Move later in the widget's menu, or arrow keys on a picked-up widget.
+**Decided on 2026-12-09:** the product owner chose how it looks: Move earlier and Move later in each widget's menu. There is no pick-up-and-arrow-keys mode.
 
 **Files:**
 - Modify: `apps/lobby/src/renderer/board/board.ts`, `board.css`, `apps/lobby/test/e2e/board.spec.ts`
