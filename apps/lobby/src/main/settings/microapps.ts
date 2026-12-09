@@ -43,8 +43,10 @@ function done(answer: { ok: true } | { ok: false; reason: string }): void {
 export function registerMicroappChannels(deps: {
   check: CallerCheck; microapps: MicroappSettings; drafts: Pick<Drafts, "start" | "stage">; launcher: Launcher;
   chooseFolder: () => Promise<string | null>;
+  // Brings the task view up over settings, where the drafting task's writes are asked.
+  openTasks: () => void;
 }): string[] {
-  const { check, microapps, drafts, launcher, chooseFolder } = deps;
+  const { check, microapps, drafts, launcher, chooseFolder, openTasks } = deps;
   const channels: string[] = [];
   const handle = (channel: string, fn: (...args: unknown[]) => unknown) => {
     handleFor("settings", channel, check, (_caller, ...args) => fn(...args));
@@ -99,11 +101,13 @@ export function registerMicroappChannels(deps: {
     valid(isString(id));
     return ask(() => microapps.remove(id as string));
   });
-  // The page gets the draft's name, never its session.
+  // The page gets the draft's name, never its session. A started draft opens the task view; a refusal opens nothing.
   handle(SETTINGS_START_DRAFT, async (description) => {
     valid(isString(description));
     const answer = await ask(() => drafts.start(description as string));
-    return answer.ok ? { ok: true, draft: answer.draft } : { ok: false, reason: answer.reason };
+    if (!answer.ok) return { ok: false, reason: answer.reason };
+    openTasks();
+    return { ok: true, draft: answer.draft };
   });
   handle(SETTINGS_STAGE_DRAFT, (draft) => {
     valid(isString(draft));

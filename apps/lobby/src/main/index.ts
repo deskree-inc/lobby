@@ -937,6 +937,7 @@ async function start(): Promise<void> {
       separate: (id) => host?.separate(id),
     },
     chooseFolder: chooseFolderIn(window),
+    openTasks: () => tasksView?.open(),
   });
   const tasksFor = (window: BrowserWindow) => createTasksView({
     window, tasks: panelTasks, feed: asks, chooseFolder: chooseFolderIn(window), chrome: () => bar,
