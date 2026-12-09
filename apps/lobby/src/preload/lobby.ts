@@ -199,8 +199,8 @@ if (onBoard) {
         ipcRenderer.removeListener("board:edit-layout", listener);
       };
     },
-    onSurface(cb: (open: { tabs: { id: string; name: string }[]; front: string | null }) => void): () => void {
-      const listener = (_event: IpcRendererEvent, open: { tabs: { id: string; name: string }[]; front: string | null }) => cb(open);
+    onSurface(cb: (open: { tabs: { id: string; name: string }[]; front: string | null; outside: string[] }) => void): () => void {
+      const listener = (_event: IpcRendererEvent, open: { tabs: { id: string; name: string }[]; front: string | null; outside: string[] }) => cb(open);
       ipcRenderer.on("board:surface", listener);
       return () => {
         ipcRenderer.removeListener("board:surface", listener);

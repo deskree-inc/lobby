@@ -34,14 +34,9 @@ export const SAMPLES = {
     effort: "Medium" as Effort,
     startAs: "Read-only" as StartAs,
   },
-  // Shared sessions: Lobby's own relay settings (sessions.json in the stage 4 plan). The relay's check and the sessions
-  // open now are real (Task 115).
+  // Shared sessions: the switch for invitation links. Its settings (Task 100), the relay's check and the sessions open
+  // now (Task 115) are real.
   shared: {
-    name: "Alex",
-    relay: "main" as "main" | "own",
-    ownAddress: "wss://relay.example.com",
-    stayOnRelay: false,
-    discovery: "stun:stun.l.google.com:19302",
     openLinks: true,
   },
   // Updates: Lobby has no updater yet.
