@@ -7,7 +7,7 @@
 //   <session file>:"cwd":"<folder>"   a session's working folder; the file's path says which agent
 //   P  a project: path, KB on disk, KB of dependencies, KB of build output, last change (epoch), commits on no
 //      remote (empty without git)
-//   K  a shared cache: KB, path under the home folder
+//   a shared cache, as du gives it: KB, path under the home folder
 
 // Finishes the Run dialog's sentence: "Footprint wants to run a command to measure disk space used by your projects."
 const PURPOSE = "measure disk space used by your projects";
@@ -31,6 +31,8 @@ const CACHES = [
   { name: "Codex data", path: "~/.codex", clear: null, agent: "codex" },
   { name: "Codex app data", path: "~/Library/Application Support/Codex", clear: null, agent: "codex" },
   { name: "Homebrew cache", path: "~/Library/Caches/Homebrew", clear: "brew cleanup" },
+  { name: "Electron downloads", path: "~/Library/Caches/electron", clear: null },
+  { name: "pip cache", path: "~/Library/Caches/pip", clear: "pip cache purge" },
 ];
 
 const mb = (kb) => Math.round(Number(kb) / 1024);
@@ -51,7 +53,7 @@ export function parse(out, worktrees = new Map(), now = Date.now()) {
     }
     const [tag, ...f] = line.split("\t");
     if (tag === "P" && f.length === 6 && !/^\/Users\/[^/]+\/Library\//.test(f[0])) found.push(f);
-    else if (tag === "K" && f.length === 2) kb.set(f[1], Number(f[0]));
+    else if (/^\d+$/.test(tag) && f.length === 1) kb.set(f[0], Number(tag));
   }
   if (found.length === 0) return undefined;
 
