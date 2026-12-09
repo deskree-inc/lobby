@@ -1,6 +1,6 @@
 # 0027. The relay: its limits, its crates and its TLS
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0045](0045-the-main-relay-is-lobbys-default.md) (the main relay runs and is Lobby's default)
 - **Date:** 2026-12-02
 - **Decided by:** the product owner, 2026-12-02, at the review of the stage 4 plan. Each line below says whether they accepted the planner's suggestion or decided against it
 - **Amends:** 0017 (sets the caps and the capacity target it left open, and says who runs the main relay for now: nobody)
