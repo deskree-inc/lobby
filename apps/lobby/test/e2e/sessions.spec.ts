@@ -665,7 +665,8 @@ const joinPage = (lobby: Lobby, view: number) => inSettings<JoinPage>(lobby, vie
     said: c.querySelector(".x-set .s-said")?.textContent ?? null,
     relay: detail("Relay"),
     from: detail("From"),
-    callouts: [...c.querySelectorAll(".c-callout")].map((e) => ({ kind: e.className.replace("c-callout", "").trim(), text: e.textContent })),
+    // Its words alone: the icon's own markup holds spaces.
+    callouts: [...c.querySelectorAll(".c-callout")].map((e) => ({ kind: e.className.replace("c-callout", "").trim(), text: e.querySelector(":scope > span").textContent })),
     nameError: c.querySelector('[data-refusal="join-name"]')?.textContent ?? "",
     primary: primary && { text: primary.textContent, disabled: primary.disabled },
     switches: [...c.querySelectorAll(".c-switch")].map((s) => ({ key: s.dataset.key, on: s.getAttribute("aria-checked") === "true" })),
