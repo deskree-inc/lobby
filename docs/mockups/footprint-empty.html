@@ -504,7 +504,7 @@ button { font: inherit; }
 [data-state="measuring"] .col { display: none; }
 [data-state="measuring"] .measuring { display: flex; }
 
-/* Lobby's own dialogs, as renderer/ask draws them: title, one muted line, the answers. */
+/* Lobby's own dialogs, as renderer/ask draws them: title, muted lines, the answers. */
 .scrim { position: fixed; inset: 0; display: none; place-items: center; padding: var(--lobby-space-24); background: var(--lobby-color-scrim); }
 [data-state="asking"] .scrim.asking, [data-state="run"] .scrim.run { display: grid; }
 .c-modal { gap: var(--lobby-space-12); }
@@ -512,6 +512,9 @@ button { font: inherit; }
 .c-modal .actions { display: flex; gap: var(--lobby-space-8); margin-top: var(--lobby-space-8); }
 .c-modal .grow { flex: 1; }
 .c-modal .settings { margin-left: calc(-1 * var(--lobby-button-padding-x)); }
+/* "Show command", closed: offered only beside Always run, it folds the program and each argument away. */
+.c-modal .toggle { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--lobby-color-text-muted); font-size: var(--lobby-text-12);
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 </style>
 </head>
 <body data-state="empty">
@@ -541,8 +544,10 @@ button { font: inherit; }
 
 <div class="scrim run">
 <div class="c-modal" role="alertdialog" aria-labelledby="run-title">
-<h3 id="run-title">Footprint wants to run a command to measure disk space used by your projects.</h3>
+<h3 id="run-title">Footprint wants to run a command.</h3>
+<p>It says: to measure disk space used by your projects.</p>
 <p>It runs with your account's access.</p>
+<button class="toggle" type="button" aria-expanded="false">Show command</button>
 <div class="actions"><span class="grow"></span><button class="c-btn" type="button" id="dont">Don't run</button><button class="c-btn" type="button" id="once">Run once</button><button class="c-btn primary" type="button" id="always">Always run</button></div>
 </div>
 </div>
