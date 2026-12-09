@@ -96,8 +96,7 @@ button { font: inherit; letter-spacing: inherit; }
 .x-set .chev { width: var(--lobby-size-16); height: var(--lobby-size-16); color: var(--lobby-color-text-faint); flex: none; }
 .s-mono { font-family: var(--lobby-font-mono); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); }
 .s-empty { color: var(--lobby-color-text-muted); }
-.s-error { color: var(--lobby-color-danger); }
-.x-set .d.s-error[data-refusal] { color: var(--lobby-color-danger); } /* why a session setting was refused, over the row's muted colour */
+.s-error, .x-set .d.s-error { color: var(--lobby-color-danger); } /* any reason under a settings row, over the row's muted colour */
 /* The lobby command's note when its folder is not on the PATH, with the profile line in a block of its own. */
 .s-note { margin-top: var(--lobby-space-8); }
 .s-note .c-code { margin-top: var(--lobby-space-6); font-size: var(--lobby-text-11); }
