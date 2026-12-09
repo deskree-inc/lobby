@@ -60,8 +60,9 @@ Each record says whether the product owner made the decision in conversation, or
 | [0041](0041-an-unsigned-preview-for-people-with-access.md) | An unsigned preview for people with access to the repository | Accepted |
 | [0042](0042-codex-moves-past-v1.md) | Codex moves past v1 | Accepted |
 | [0043](0043-the-run-dialog-marks-the-purpose-and-folds-the-command.md) | The Run dialog marks the purpose as the microapp's, and folds the command in when Always is offered | Accepted |
-| [0044](0044-lobby-confirms-a-server-entry-it-has-not-seen.md) | Lobby confirms a server entry it has not seen before starting it | Accepted |
+| [0044](0044-lobby-confirms-a-server-entry-it-has-not-seen.md) | Lobby confirms a server entry it has not seen before starting it | Accepted, amended by 0046 |
 | [0045](0045-the-main-relay-is-lobbys-default.md) | The main relay runs, and it is Lobby's default | Accepted |
+| [0046](0046-more-loader-variables-dropped-and-their-names-shown.md) | Lobby drops more loader variables, and shows the names of the ones it keeps | Accepted |
 
 ## Template
 
