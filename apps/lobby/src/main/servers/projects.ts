@@ -1,7 +1,8 @@
-// Lobby's one list of project folders (ADR 0036): every folder a session of a connected harness ran in, as the hooks
-// report it, and, when a harness is connected, the folders its past sessions ran in. For Claude Code that is the
-// working folder each session file records: only the start of each file is read, and only its first `"cwd"` field is
-// kept. Nothing else from those files is read or kept. Each folder counts as its git repository, with every worktree.
+// Lobby's one list of project folders (ADRs 0036 and 0040): every folder a session ran in, as the hooks report it, and
+// the folders Claude Code's and Codex's past sessions ran in, connected or not, read again at most once a minute when
+// the list is asked for. That is the working folder each session file records: only the start of each file is read,
+// and only its first `"cwd"` field is kept. Nothing else from those files is read or kept. Each folder counts as its
+// git repository, with every worktree.
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, normalize, resolve } from "node:path";
 import { writePrivate } from "../private-file";
@@ -12,6 +13,7 @@ export interface Project { id: string; name: string; places: Place[] }
 export interface Projects {
   add(cwd: unknown): void;                                 // a session's folder, from the hooks, checked here
   addPast(claudeDir: string): Promise<void>;               // the folders Claude Code's past sessions ran in
+  addCodex(codexDir: string): Promise<void>;               // the folders Codex's past sessions ran in
   folders(): string[];                                     // as recorded, in the order first seen
   list(): Promise<Project[]>;                              // grouped by repository, each with its worktrees
 }
@@ -20,9 +22,13 @@ const FILE = "projects.json";
 const HEAD_BYTES = 64 * 1024;                              // how much of a session file is read for its folder
 const MAX_FOLDERS = 2_000;
 const REPO_TTL_MS = 60_000;
+const PAST_TTL_MS = 60_000;
 
-export async function createProjects(opts: { dir: string; home: string; run: Run; now(): number }): Promise<Projects> {
+// past: the agents' own folders whose session files list() reads, ~/.claude and ~/.codex as a rule.
+export async function createProjects(opts: { dir: string; home: string; run: Run; now(): number; past?: { claude: string[]; codex: string[] } }): Promise<Projects> {
   const { dir, home, run, now } = opts;
+  const readFiles = new Set<string>();                     // session files already read, this run
+  let pastAt = -Infinity;
   const folders = new Set<string>(await readList(dir));
   let saving: Promise<void> = Promise.resolve();
   let dirty = false;
@@ -72,7 +78,7 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
     return entry;
   }
 
-  return {
+  const self: Projects = {
     add(cwd) {
       if (addOne(cwd)) save();
     },
@@ -82,6 +88,7 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
       let dirs: string[] = [];
       try { dirs = await readdir(root); } catch { return; }
       for (const d of dirs) {
+        if (readFiles.has(join(root, d))) continue;
         let files: string[] = [];
         try { files = (await readdir(join(root, d))).filter((f) => f.endsWith(".jsonl")); } catch { continue; }
         // One folder per project folder is enough: every session in it ran from the same place, or a worktree of it.
@@ -89,14 +96,34 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
           const cwd = await firstCwd(join(root, d, f));
           if (cwd !== undefined) {
             if (addOne(cwd)) changed = true;
+            readFiles.add(join(root, d));
             break;
           }
         }
       }
       if (changed) save();
     },
+    // Codex keeps a file per session in sessions/<year>/<month>/<day>/; each is read once.
+    async addCodex(codexDir) {
+      let changed = false;
+      const root = join(codexDir, "sessions");
+      for (const y of await names(root)) for (const m of await names(join(root, y))) for (const d of await names(join(root, y, m))) {
+        for (const f of await names(join(root, y, m, d))) {
+          const file = join(root, y, m, d, f);
+          if (!f.endsWith(".jsonl") || readFiles.has(file)) continue;
+          readFiles.add(file);
+          if (addOne(await firstCwd(file))) changed = true;
+        }
+      }
+      if (changed) save();
+    },
     folders: () => [...folders],
     async list() {
+      if (opts.past && now() - pastAt >= PAST_TTL_MS) {
+        pastAt = now();
+        for (const c of opts.past.claude) await self.addPast(c);
+        for (const c of opts.past.codex) await self.addCodex(c);
+      }
       const repos = new Map<string, { root: string; places: Place[] }>();
       for (const folder of folders) {
         if (!(await isDir(folder))) continue;
@@ -106,6 +133,7 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
       return [...repos.values()].map((r) => ({ id: r.root, name: basename(r.root), places: r.places }));
     },
   };
+  return self;
 }
 
 // The first `"cwd":"..."` in the start of a session file, as a JSON string, or undefined.
@@ -137,4 +165,8 @@ async function readList(dir: string): Promise<string[]> {
 
 async function isDir(path: string): Promise<boolean> {
   try { return (await stat(path)).isDirectory(); } catch { return false; }
+}
+
+async function names(folder: string): Promise<string[]> {
+  try { return await readdir(folder); } catch { return []; }
 }

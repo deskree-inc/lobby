@@ -16,6 +16,8 @@ export interface Running {
   ports: number[];
   cwd: string;                 // the listening process's working folder
   command: string;             // the first command in the tree that is not a shell running a command
+  chain?: string[];            // the commands from the listening process up to the top, then the ones above it that
+                               // started it (a package manager above a script's shell), up to a terminal's shell or an app
   rss: number;                 // bytes, summed over the tree
   cpu: number;                 // share of the whole machine, in percent, summed over the tree
   age: number;                 // seconds since the top started
@@ -94,7 +96,7 @@ export function trees(input: {
   for (let i = 0; i < below.length; i++) {
     for (const k of kids.get(below[i]) ?? []) if (!started[String(k)]) { selfLine.add(k); below.push(k); }
   }
-  const found = new Map<number, { root: Proc; ports: Set<number>; cwd: string; chain: string[]; started?: Started }>();
+  const found = new Map<number, { root: Proc; ports: Set<number>; cwd: string; chain: string[]; own: number; started?: Started }>();
   for (const [pid, names] of listening) {
     const me = ps.get(pid);
     const cwd = cwds.get(pid);
@@ -113,7 +115,12 @@ export function trees(input: {
     }
     const chain: string[] = [];
     for (let p: Proc | undefined = me; p; p = p.pid === root.pid ? undefined : ps.get(p.ppid)) chain.push(p.cmd);
-    const tree = found.get(root.pid) ?? { root, ports: new Set<number>(), cwd, chain, started: kept };
+    const own = chain.length;
+    for (let p = ps.get(root.ppid); p && p.pid > 1 && chain.length < own + 8; p = ps.get(p.ppid)) {
+      if (isApp(p.cmd, home) || isLoginShell(p.cmd)) break;
+      chain.push(p.cmd);
+    }
+    const tree = found.get(root.pid) ?? { root, ports: new Set<number>(), cwd, chain, own, started: kept };
     for (const port of ports) tree.ports.add(port);
     found.set(root.pid, tree);
   }
@@ -122,9 +129,9 @@ export function trees(input: {
     const walk = (pid: number) => { all.push(pid); for (const k of kids.get(pid) ?? []) walk(k); };
     walk(t.root.pid);
     const procs = all.map((pid) => ps.get(pid)).filter((p): p is Proc => p !== undefined);
-    const command = [...t.chain].reverse().find((c) => !isShellRun(c)) ?? t.chain[0] ?? "";
+    const command = [...t.chain.slice(0, t.own)].reverse().find((c) => !isShellRun(c)) ?? t.chain[0] ?? "";
     return {
-      pid: t.root.pid, pids: all, ports: [...t.ports].sort((a, b) => a - b), cwd: t.cwd, command,
+      pid: t.root.pid, pids: all, ports: [...t.ports].sort((a, b) => a - b), cwd: t.cwd, command, chain: t.chain,
       rss: procs.reduce((s, p) => s + p.rss, 0),
       cpu: Math.round((procs.reduce((s, p) => s + p.cpu, 0) / Math.max(1, cores)) * 10) / 10,
       age: t.root.age, self: all.some((pid) => selfLine.has(pid)),

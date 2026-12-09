@@ -1,5 +1,5 @@
 // Starts the stand-in server (test/fake-server.mjs) for real, through ps and lsof, in a temp "home" folder.
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createServer } from "node:net";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -36,7 +36,7 @@ afterEach(async () => {
 });
 
 const projects = (): Projects => ({
-  add() {}, async addPast() {}, folders: () => [folder],
+  add() {}, async addPast() {}, async addCodex() {}, folders: () => [folder],
   list: async () => [{ id: folder, name: "orbit", places: [{ folder, branch: null, worktree: false }] }],
 });
 const make = () => createServers({ stateDir: state, home, projects: projects(), run: systemRun(process.env), now: Date.now,
@@ -96,11 +96,12 @@ describe("servers", () => {
     git("init", "-q", "-b", "main");
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first");
     git("worktree", "add", "-q", worktree, "-b", "feature");
-    const children: ChildProcess[] = [];
+    // (each from a shell that leaves at once, as an agent's command does: not under this process, each a tree of its own)
+    const pids: number[] = [];
     try {
       for (const cwd of [worktree, join(gone, "apps")]) {
         const port = await freeTcpPort();
-        children.push(spawn(process.execPath, [FAKE, String(port)], { cwd, stdio: "ignore" }));
+        pids.push(Number(execFileSync("/bin/sh", ["-c", `"$0" "$1" "$2" >/dev/null 2>&1 & echo $!`, process.execPath, FAKE, String(port)], { cwd, encoding: "utf8" }).trim()));
         await expect.poll(() => answers(port), { timeout: 10_000 }).toBe(true);
       }
       await rm(gone, { recursive: true, force: true });
@@ -112,7 +113,7 @@ describe("servers", () => {
           { folder: gone, worktree: true, branch: null, missing: true, loose: 1 },
         ]);
     } finally {
-      for (const c of children) c.kill("SIGKILL");
+      for (const pid of pids) try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
     }
   }, 30_000);
 

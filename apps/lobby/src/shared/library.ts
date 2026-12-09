@@ -40,7 +40,8 @@ export interface SharedNow {
 export interface Project { id: string; name: string; places: { folder: string; branch: string | null; worktree: boolean }[] }
 
 /** A running process tree: rss in bytes, cpu as a share of the whole machine in percent, age in seconds. self is Lobby's own, never stopped. */
-export interface ServerRun { pid: number; ports: number[]; rss: number; cpu: number; age: number; self: boolean; command: string; cwd: string }
+/** entry: on a loose run, the launch.json entry it is another copy of (the same command on another port). */
+export interface ServerRun { pid: number; ports: number[]; rss: number; cpu: number; age: number; self: boolean; command: string; cwd: string; entry?: string }
 /** A server a project's .claude/launch.json names, and what runs it now. */
 export interface ServerEntry { name: string; port: number | null; running: ServerRun | null }
 /** A project's main folder or a worktree: its entries, what runs there that no entry names (loose), and why its launch.json could not be read. missing: the folder was deleted while something still runs in it. */

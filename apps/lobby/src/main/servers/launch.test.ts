@@ -59,6 +59,20 @@ describe("launch.json", () => {
     expect(m.get(servers[2])?.pid).toBe(12);
   });
 
+  it("matches by any command in the tree, a python of any version, and a port moved in the arguments, the exact one first", () => {
+    const mockups = { name: "mockups", runtimeExecutable: "python3", runtimeArgs: ["-m http.server 4320 --bind 127.0.0.1"], port: 4320, cwd: "", env: {} };
+    const app = { name: "app", runtimeExecutable: "pnpm", runtimeArgs: ["--filter", "lobby", "dev"], port: null, cwd: "", env: {} };
+    const py = "/opt/homebrew/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python";
+    const moved = run({ pid: 20, ports: [4321], command: `${py} -m http.server 4321 --bind 127.0.0.1` });
+    const exact = run({ pid: 21, ports: [4320], command: `${py} -m http.server 4320 --bind 127.0.0.1` });
+    const electron = run({ pid: 22, ports: [59736], command: "/x/Electron .", chain: ["/x/Electron .", "node /bin/pnpm --filter lobby dev"] });
+    const m = assign([moved, exact, electron], dir, () => dir, [mockups, app]);
+    expect(m.get(mockups)?.pid).toBe(21);
+    expect(m.get(app)?.pid).toBe(22);
+    expect(assign([moved], dir, () => dir, [mockups]).get(mockups)?.pid).toBe(20);
+    expect(assign([run({ pid: 23, ports: [4321], command: "python3 -m http.server 4321 --directory other" })], dir, () => dir, [mockups]).size).toBe(0);
+  });
+
   it("running on another port this once moves the entry's port in its arguments and environment", () => {
     const s = { name: "web", runtimeExecutable: "pnpm", runtimeArgs: ["dev", "--port", "8090", "--x=18090"], port: 8090, cwd: "", env: { URL: "http://localhost:8090" } };
     expect(moved(s, 8091)).toEqual({ args: ["dev", "--port", "8091", "--x=18090"], env: { URL: "http://localhost:8091", PORT: "8091" } });

@@ -1,7 +1,7 @@
 // Local servers' full page: the four numbers, every project with a server or something running, each place's servers
 // with ▶ or ■ first, and Stop all. Before the servers switch is on, one line and Allow, which asks in Lobby's own
 // dialog. The board is read when the page opens, after each action, and every 20 s while the page is in view.
-import { actButton, age, allRows, bytes, bytesText, CLOCK, el, failText, looseName } from "./shared.js";
+import { actButton, age, allRows, bytes, bytesText, CLOCK, el, failText, looseName, mainPort } from "./shared.js";
 
 const REFRESH_MS = 20_000;
 const lobby = window.lobby;
@@ -112,7 +112,7 @@ function placeOf(place, labelled) {
   if (place.error !== null) section.append(el("p", "place-error", place.error));
   const list = el("ul");
   for (const s of place.servers) list.append(rowOf({ name: s.name, port: s.port, run: s.running, key: keyOf(place.folder, s.name), start: () => start(place, s) }));
-  for (const r of place.loose) list.append(rowOf({ name: looseName(r.command), loose: true, port: r.ports[0] ?? null, run: r, key: runKey(r.pid) }));
+  for (const r of place.loose) list.append(rowOf({ name: r.entry ?? looseName(r.command), loose: !r.entry, port: mainPort(r.ports), run: r, key: runKey(r.pid) }));
   section.append(list);
   return section;
 }
@@ -125,7 +125,7 @@ function rowOf(row) {
   const name = el("span", "name", row.name);
   if (row.loose) name.append(el("small", "", "not in launch.json"));
   if (row.run) name.title = row.run.command;
-  const port = row.run?.ports[0] ?? row.port;
+  const port = row.run ? (row.port !== null && row.run.ports.includes(row.port) ? row.port : mainPort(row.run.ports)) : row.port;
   const up = el("span", "up");
   if (row.run) up.append(CLOCK(), age(row.run.age));
   line.append(name, el("span", "ram", row.run ? bytesText(row.run.rss) : ""), up, el("span", "port", port ? `:${port}` : ""));

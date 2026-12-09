@@ -1,6 +1,6 @@
 # 0036. Lobby starts and stops dev servers, behind a `servers` permission
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0040](0040-the-project-list-reads-every-agents-past-sessions.md) (past sessions are read connected or not, Codex's too)
 - **Date:** 2026-12-08
 - **Decided by:** the product owner, 2026-12-08, in chat, answering the six questions of the shipped-microapps plan (`docs/superpowers/plans/2026-12-08-shipped-microapps.md`). The permission's words and the matching rules are the writer's calls.
 - **Amends:** nothing. It adds a permission beside the direct commands of 0024 and leaves their protection as it is.

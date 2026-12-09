@@ -12,7 +12,7 @@ import { availableParallelism } from "node:os";
 import { stat } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import type { ServerPlace, ServerProject, ServerRun, ServersBoard, ServerStart } from "../../shared/library";
-import { assign, readLaunch, type LaunchServer } from "./launch";
+import { assign, readLaunch, runs as runsEntry, type LaunchServer } from "./launch";
 import type { Projects } from "./projects";
 import { inside, parseLsof, portsOf, scan, type Run, type Running } from "./scan";
 import { answers, freePort, readStarted, startServer, stopTree, usualDirs } from "./start";
@@ -108,13 +108,16 @@ export function createServers(opts: {
     }
     // What runs in a project's place with no entry: in that place. Anywhere else under the home folder: under its
     // repository's main folder, a listed project's when it is one, else a project of its own; in its own place.
+    // A listed folder in no repository (a folder of projects, where a session once ran) holds a repository under it
+    // only as that repository's own project.
     const outside = new Map<string, BoardProject>();
     for (const r of live) {
       if (used.has(r) || r.self) continue;
       const folder = placeFor(r);
-      const listedPlace = out.flatMap((p) => p.places).find((pl) => pl.folder === folder);
-      if (listedPlace) { listedPlace.loose.push(view(r)); continue; }
       const at = await homeOf(r.cwd);
+      const listedPlace = folder !== null && !(at.main !== folder && inside(at.main, folder))
+        ? out.flatMap((p) => p.places).find((pl) => pl.folder === folder) : undefined;
+      if (listedPlace) { listedPlace.loose.push(view(r)); continue; }
       const listed = out.find((p) => p.places.some((pl) => pl.folder === at.main));
       const project = listed ?? outside.get(at.main) ?? { id: at.main, name: basename(at.main).replace(/^\./, ""), running: 0, rss: 0, places: [] };
       let place = project.places.find((pl) => pl.folder === at.place);
@@ -124,6 +127,30 @@ export function createServers(opts: {
       }
       place.loose.push(view(r));
       if (!listed) outside.set(at.main, project);
+    }
+    // A place not on the list still has its launch.json: what runs there by an entry goes by that entry's name. Its
+    // stopped entries are left out, since Lobby starts only what is in a listed project.
+    for (const p of outside.values()) {
+      for (const pl of p.places) {
+        if (pl.missing) continue;
+        const { servers } = await launchesOf(pl.folder);
+        const here = pl.loose.map((v) => live.find((r) => r.pid === v.pid)).filter((r): r is Running => r !== undefined);
+        const match = assign(here, pl.folder, () => pl.folder, servers);
+        for (const [s, r] of match) {
+          pl.servers.push({ name: s.name, port: s.port, running: view(r) });
+          pl.loose = pl.loose.filter((v) => v.pid !== r.pid);
+        }
+      }
+    }
+    // Another copy of an entry, running on another port, goes by the entry's name, still as a loose run.
+    for (const pl of [...out, ...outside.values()].flatMap((p) => p.places)) {
+      if (pl.missing || pl.loose.length === 0) continue;
+      const { servers } = await launchesOf(pl.folder);
+      for (const v of pl.loose) {
+        const r = live.find((x) => x.pid === v.pid);
+        const s = r && servers.find((e) => (r.chain ?? [r.command]).some((c) => runsEntry(c, e, true)));
+        if (s) v.entry = s.name;
+      }
     }
     const all = [...out, ...outside.values()].map((p) => {
       const runs = p.places.flatMap((pl) => [...pl.servers.flatMap((s) => (s.running ? [s.running] : [])), ...pl.loose]);

@@ -61,6 +61,28 @@ describe("projects", () => {
     expect(await readFile(join(state, "projects.json"), "utf8")).not.toContain("not kept");
   });
 
+  it("reads Claude Code's and Codex's past sessions when the list is asked for, connected or not, once a minute at most", async () => {
+    const claude = join(root, "claude");
+    const codex = join(root, "codex");
+    await mkdir(join(claude, "projects", "-orbit"), { recursive: true });
+    await writeFile(join(claude, "projects", "-orbit", "a.jsonl"), JSON.stringify({ cwd: join(home, "code", "orbit") }));
+    await mkdir(join(codex, "sessions", "2026", "12", "01"), { recursive: true });
+    await writeFile(join(codex, "sessions", "2026", "12", "01", "rollout-1.jsonl"),
+      JSON.stringify({ type: "session_meta", payload: { cwd: join(home, "code", "atlas"), instructions: "not kept" } }));
+    let clock = 0;
+    const p = await createProjects({ dir: state, home, run: noGit, now: () => clock, past: { claude: [claude], codex: [codex] } });
+    expect(p.folders()).toEqual([]);
+    expect((await p.list()).map((x) => x.name).sort()).toEqual(["atlas", "orbit"]);
+    await mkdir(join(home, "code", "later"), { recursive: true });
+    await writeFile(join(codex, "sessions", "2026", "12", "01", "rollout-2.jsonl"), JSON.stringify({ cwd: join(home, "code", "later") }));
+    clock = 30_000;
+    expect((await p.list()).map((x) => x.name)).not.toContain("later");
+    clock = 60_000;
+    expect((await p.list()).map((x) => x.name)).toContain("later");
+    await settle();
+    expect(await readFile(join(state, "projects.json"), "utf8")).not.toContain("not kept");
+  });
+
   it("a folder outside git is a project of its own; a missing folder is left out", async () => {
     const p = await make();
     p.add(join(home, "code", "orbit"));

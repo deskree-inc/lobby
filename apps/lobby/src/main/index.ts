@@ -683,23 +683,18 @@ async function start(): Promise<void> {
     for (const m of registry.list()) directCommands.stopAll(m.id);
   };
 
-  // Lobby's project list and the dev servers in it (ADR 0036). The list grows from each session's folder, and once a
-  // launch, while Claude Code is connected, from the folders its past sessions ran in. A server Lobby starts outlives it.
+  // Lobby's project list and the dev servers in it (ADRs 0036 and 0040). The list grows from each session's folder, and
+  // from the folders Claude Code's and Codex's past sessions ran in, read when a microapp asks for the list. A server
+  // Lobby starts outlives it.
   const runProgram = systemRun(process.env);
   const serversDir = join(userData, "servers");
   await mkdir(serversDir, { recursive: true, mode: 0o700 });
-  const projects = await createProjects({ dir: userData, home: homedir(), run: runProgram, now: Date.now });
-  let pastRead = false;
-  let checking = false;
+  // (Claude Code's own folder and the one CLAUDE_CONFIG_DIR names, when it names another; Codex's, or CODEX_HOME)
+  const claudeDirs = [...new Set([join(homedir(), ".claude"), ...(process.env.CLAUDE_CONFIG_DIR ? [process.env.CLAUDE_CONFIG_DIR] : [])])];
+  const codexDirs = [process.env.CODEX_HOME || join(homedir(), ".codex")];
+  const projects = await createProjects({ dir: userData, home: homedir(), run: runProgram, now: Date.now, past: { claude: claudeDirs, codex: codexDirs } });
   const learnFolders = () => {
     for (const r of sessions.store.snapshot()) projects.add(r.cwd);
-    if (pastRead || checking) return;
-    checking = true;
-    void sessions.state().then((s) => {
-      if (!s.harnesses.some((h) => h.id === "claude-code" && h.hooks !== "not-installed")) return;
-      pastRead = true;
-      return projects.addPast(dirname(claudeSettingsPath()));
-    }).catch(() => undefined).finally(() => { checking = false; });
   };
   learnFolders();
   sessions.onChange(learnFolders);

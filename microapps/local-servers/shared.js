@@ -101,6 +101,9 @@ export function looseName(command) {
   return plain.length > 0 ? base(plain[0]) : program;
 }
 
+// The port to show: Node's inspector ports (9229 to 9240) left out, the lowest of the rest.
+export const mainPort = (ports) => ports.filter((p) => p < 9229 || p > 9240)[0] ?? ports[0] ?? null;
+
 // The one line under a row whose start failed.
 export function failText(reason, port) {
   switch (reason) {
@@ -119,7 +122,7 @@ export function allRows(board) {
   for (const p of board?.projects ?? []) {
     for (const place of p.places) {
       for (const s of place.servers) rows.push({ project: p, place, entry: s, run: s.running, name: s.name, port: s.port });
-      for (const r of place.loose) rows.push({ project: p, place, entry: null, run: r, name: looseName(r.command), port: r.ports[0] ?? null });
+      for (const r of place.loose) rows.push({ project: p, place, entry: null, run: r, name: r.entry ?? looseName(r.command), port: mainPort(r.ports) });
     }
   }
   return rows;
