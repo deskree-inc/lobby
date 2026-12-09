@@ -85,6 +85,7 @@ function standIns() {
   };
   const settings = {
     relay: vi.fn((): string | undefined => RELAY), accessKey: vi.fn((): string | undefined => undefined), relayOnly: vi.fn(() => false),
+    ownRelay: vi.fn(() => true),
     discovery: vi.fn(() => "stun:stun.example.com:3478"), name: vi.fn(() => "Ada"), set: vi.fn(async () => ({ ok: true }) as const),
   };
   const prepare = vi.fn(async (_invitation: Invitation): Promise<JoinStep> => ({ step: "ready" }));
@@ -177,7 +178,7 @@ describe("session channels", () => {
     const { settings } = make();
     settings.accessKey.mockReturnValue(ACCESS_KEY);
     const answer = await call("settings:sessions-settings", settingsFrame);
-    expect(answer).toEqual({ relay: RELAY, accessKeySet: true, relayOnly: false, discovery: "stun:stun.example.com:3478", name: "Ada" });
+    expect(answer).toEqual({ relay: RELAY, ownRelay: true, accessKeySet: true, relayOnly: false, discovery: "stun:stun.example.com:3478", name: "Ada" });
     expect(JSON.stringify(answer)).not.toContain(ACCESS_KEY);
 
     // The patch goes to the settings as given, and their refusal comes back as a value.
@@ -461,7 +462,7 @@ describe("session channels", () => {
     const registry: MicroappRegistry = { list: () => [...apps], get: (id) => apps.find((m) => m.id === id) };
     const grants = { has: (_id: string, p: string) => p === "shared-sessions", onChange: () => () => {} } as unknown as Grants;
     const settings = {
-      relay: () => RELAY, accessKey: () => undefined, relayOnly: () => false, discovery: () => undefined, name: () => "Ada",
+      relay: () => RELAY, accessKey: () => undefined, relayOnly: () => false, discovery: () => undefined, ownRelay: () => true, name: () => "Ada",
       set: async () => ({ ok: true }), openAllowed: () => true, allowOpen: async () => ({ ok: true }), forgetOpen: async () => undefined,
     } as SessionSettings;
     const links: ReturnType<typeof scriptedLink>[] = [];

@@ -297,7 +297,7 @@ async function settle(relay: FakeRelay): Promise<void> {
 function fakeSettings(values: { relay?: string; name?: string; accessKey?: string; relayOnly?: boolean },
   discovery: () => string | undefined = () => undefined): SessionSettings {
   return {
-    relay: () => values.relay, accessKey: () => values.accessKey, relayOnly: () => values.relayOnly === true, discovery,
+    relay: () => values.relay, accessKey: () => values.accessKey, relayOnly: () => values.relayOnly === true, discovery, ownRelay: () => true,
     name: () => values.name ?? "", set: async () => ({ ok: true }),
     openAllowed: () => false, allowOpen: async () => ({ ok: true }), forgetOpen: async () => undefined,
   };

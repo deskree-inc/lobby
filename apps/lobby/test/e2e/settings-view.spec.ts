@@ -743,6 +743,7 @@ test("typing an access key saves it and shows only that one is set", async () =>
   const marker = "typed-access-key-9a2d5e";
   const id = await sessionSettings({ relay: `ws://127.0.0.1:${port}`, name: "Ada" }, { LOBBY_TEST_RELAY_LOOPBACK: "1" });
   expect(await accessKeyLine(id)).toEqual({ word: "None", button: "Add…" });
+  expect(await inView(id, `[${byKey("relay-key")}.disabled, ${byKey("relay-key-hint")} === null]`)).toEqual([false, true]);
 
   await inView(id, `${byKey("relay-key")}.click(); true`);
   await expect.poll(() => inView<boolean>(id, `${byKey("relay-key-input")}?.type === "password"`)).toBe(true);
@@ -780,8 +781,18 @@ test("stay on the relay is a switch that survives a restart", async () => {
   expect(savedSessions().relayOnly).toBe(true);
 });
 
-test("with no relay set the page says sessions need one", async () => {
+// Only reads the page: it never clicks Check again and opens or joins nothing, so nothing reaches the main relay.
+test("with nothing set the page shows the main relay, not checked", async () => {
   const id = await sessionSettings({ name: "Ada" });
+  expect(await inView(id, `${byKey("relay-address")}.value`)).toBe("wss://relay.lobby.deskree.com");
+  expect(await relayLine(id)).toEqual({ word: "Not checked", cls: "s-status", detail: "", disabled: false, group: "Relay" });
+  expect(await accessKeyLine(id)).toEqual({ word: "None", button: "Add…" });
+  // A key goes with a relay of the person's own, so Add… waits for one, and says so.
+  expect(await inView(id, `[${byKey("relay-key")}.disabled, ${byKey("relay-key-hint")}?.textContent]`)).toEqual([true, "Set your own relay first."]);
+});
+
+test("with a saved address Lobby refuses the page says sessions need one", async () => {
+  const id = await sessionSettings({ relay: "ws://relay.example.com", name: "Ada" });
   expect(await relayLine(id)).toEqual({ word: "No relay", cls: "s-status", detail: NO_RELAY, disabled: true, group: "Relay" });
   expect(await inView(id, `[${byKey("relay-address")}.value, ${byKey("relay-address")}.placeholder]`)).toEqual(["", "wss://relay.example.com"]);
 });

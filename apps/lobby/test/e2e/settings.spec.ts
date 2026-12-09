@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { SHOWN } from "./settings-shown";
 
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const SETTINGS_URL = "lobby-app://settings/";
@@ -93,13 +94,13 @@ const inView = <T>(id: number, code: string): Promise<T> => app!.evaluate(({ web
 const text = (id: number, selector: string) =>
   inView<string>(id, `document.querySelector(${JSON.stringify(selector)})?.innerText ?? ""`);
 
-// The view is ready once its page has drawn its first section.
+// The view is ready once it is on screen with its first section drawn: a click before then is lost.
 async function ready(): Promise<number> {
   let id: number | undefined;
   await expect.poll(async () => {
     id = await settingsId();
     if (id === undefined) return false;
-    return inView<boolean>(id, "!!document.querySelector('.s-content h1')").catch(() => false);
+    return inView<boolean>(id, SHOWN).catch(() => false);
   }, FIRST_FEED).toBe(true);
   return id!;
 }

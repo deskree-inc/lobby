@@ -103,7 +103,7 @@ function standIns() {
   const shared = {
     sessions: { of: vi.fn(() => undefined), invitation: vi.fn(() => undefined), join: vi.fn(async () => ({ ok: true })), remove: vi.fn(),
       leave: vi.fn(async () => {}) },
-    settings: { relay: vi.fn(() => undefined), accessKey: vi.fn(() => undefined), relayOnly: vi.fn(() => false),
+    settings: { relay: vi.fn(() => undefined), accessKey: vi.fn(() => undefined), relayOnly: vi.fn(() => false), ownRelay: vi.fn(() => false),
       discovery: vi.fn(() => undefined), name: vi.fn(() => ""), set: vi.fn(async () => ({ ok: true })) },
     prepare: vi.fn(async () => ({ step: "ready" })),
     digestOf: vi.fn(async () => "d".repeat(64)),

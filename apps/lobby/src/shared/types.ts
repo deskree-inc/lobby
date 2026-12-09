@@ -21,7 +21,10 @@ export interface HarnessStatus {
 
 // Shared sessions as Lobby's own pages see them (stage 4 Task 93). Never the access key, the session's key or id, the
 // relay's full address or an invitation's text.
-export interface SharedSessionSettings { relay: string | undefined; accessKeySet: boolean; relayOnly: boolean; discovery: string | undefined; name: string }
+// ownRelay: a relay the person saved is in effect, which an access key needs (Task 106).
+export interface SharedSessionSettings {
+  relay: string | undefined; ownRelay: boolean; accessKeySet: boolean; relayOnly: boolean; discovery: string | undefined; name: string;
+}
 export type InvitationRead =
   | {
     ok: true;
