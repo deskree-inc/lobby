@@ -52,6 +52,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0033](0033-a-microapp-can-show-a-folder-without-asking.md) | A microapp can show a folder without asking | Accepted |
 | [0034](0034-always-run-comes-back-in-a-new-empty-folder.md) | "Always run" comes back, in a new, empty folder | Accepted |
 | [0035](0035-shorter-permission-words.md) | Shorter permission words, and the shared-session warning as a confirmation | Accepted |
+| [0036](0036-lobby-starts-and-stops-dev-servers.md) | Lobby starts and stops dev servers, behind a `servers` permission | Accepted |
 
 ## Template
 
