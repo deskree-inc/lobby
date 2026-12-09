@@ -106,10 +106,25 @@ test("Allow asks for sessions and commands in Lobby's dialog, and once allowed i
   await ask.getByRole("button", { name: "Allow", exact: true }).click();
   await expect.poll(() => [held().sessions, held().commands], LOADED).toEqual([true, true]);
 
-  // No other click: the Run dialog comes up on its own, with the purpose only.
+  // No other click: the Run dialog comes up on its own, with Lobby's sentence, then Footprint's purpose after "It says:".
+  // Always is offered, so the command is there too, folded under "Show command": the program and each argument, no folder.
   await expect(page.getByText("Measuring your projects")).toBeVisible(LOADED);
   const run = await askWindow();
-  await expect(run.locator("#a-title")).toHaveText("Footprint wants to run a command to measure disk space used by your projects.");
+  await expect(run.locator("#a-title")).toHaveText("Footprint wants to run a command.");
+  await expect(run.locator("#a-says")).toHaveText("It says: to measure disk space used by your projects.");
+  await expect(run.getByRole("button", { name: "Always run" })).toBeVisible();
+  const toggle = run.getByRole("button", { name: "Show command" });
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(run.locator("#a-command")).toBeHidden();
+  await toggle.click();
+  await expect(run.locator("#a-command")).toBeVisible();
+  await expect(run.locator("#a-toggle")).toHaveAttribute("aria-expanded", "true");
+  await expect(run.locator("#a-lines dt")).toHaveText(["Program", "Argument", "Argument"]);
+  const values = await run.locator("#a-lines dd").allTextContents();
+  expect(values).toContain('"/bin/sh"');
+  expect(values).toContain('"-c"');
+  await expect(run.getByRole("button", { name: "Run once" })).toBeVisible();
   await run.getByRole("button", { name: "Run once" }).click();
 
   await expect(page.locator("#title")).toHaveText("Projects by disk size", { timeout: 60_000 });

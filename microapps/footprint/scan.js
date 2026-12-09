@@ -10,8 +10,8 @@
 //      remote (empty without git)
 //   a shared cache, as du gives it: KB, path under the home folder
 
-// Finishes the Run dialog's sentence: "Footprint wants to run a command to measure disk space used by your projects."
-const PURPOSE = "measure disk space used by your projects";
+// Shown after "It says:" in the Run dialog: "Footprint wants to run a command." then "It says: to measure disk space used by your projects."
+const PURPOSE = "to measure disk space used by your projects";
 
 // Shared caches outside any project folder. clear is the tool's own command to empty it, or null when there is none;
 // agent marks the folders one agent keeps for itself.
