@@ -20,7 +20,6 @@ export const SAMPLES = {
     harnesses: [
       { id: "codex", logo: "CX", name: "Codex", status: "Connected", cls: "on", detail: "", action: "Disconnect" },
       { id: "cursor", logo: "CU", name: "Cursor", status: "", cls: "", detail: "", action: "Connect…" },
-      { id: "gemini", logo: "GE", name: "Gemini CLI", status: "", cls: "", detail: "", action: "Connect…", disabled: true },
     ] as SampleHarness[],
     operators: [
       { key: "claude-code", name: "Claude Code", on: true },
@@ -33,11 +32,6 @@ export const SAMPLES = {
     efforts: ["Low", "Medium", "High"] as Effort[],
     effort: "Medium" as Effort,
     startAs: "Read-only" as StartAs,
-  },
-  // Shared sessions: the switch for invitation links. Its settings (Task 100), the relay's check and the sessions open
-  // now (Task 115) are real.
-  shared: {
-    openLinks: true,
   },
   // Updates: Lobby has no updater yet.
   updates: {

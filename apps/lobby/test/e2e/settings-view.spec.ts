@@ -957,6 +957,31 @@ test("privacy is undefined in the board's frame and in a widget's frame", async 
   expect(keys.filter((key) => key === "privacy" || settingsOnly.includes(key))).toEqual([]);
 });
 
+// ---- the two rows the page dropped (Task 114, ADR 0031)
+
+test("settings has no Gemini CLI row and no switch for invitation links", async () => {
+  const id = await openFromBoard(await launch());
+  const heading = () => inView(id, "document.querySelector('.s-content h1')?.innerText");
+  const content = () => inView<string>(id, "document.querySelector('.s-content').innerText");
+
+  // Agents: the Connected agents group is drawn, with no Gemini CLI row in it.
+  await expect.poll(() => has(id, "side:agents")).toBe(true);
+  await clickKey(id, "side:agents");
+  await expect.poll(heading).toBe("Agents");
+  await expect.poll(() => inView<string[]>(id, `[...document.querySelectorAll(".s-content .c-sh")].map((h) => h.textContent)`))
+    .toContain("Connected agents");
+  expect(await has(id, "sample-harness:gemini")).toBe(false);
+  expect(await content()).not.toContain("Gemini CLI");
+
+  // Shared sessions, hidden from the sidebar but drawn at its hash: Join with an invitation stays, the switch is gone.
+  await inView(id, `location.hash = "#shared"; true`);
+  await expect.poll(heading).toBe("Shared sessions");
+  await expect.poll(() => has(id, "paste-invitation")).toBe(true);
+  expect(await has(id, "open-links")).toBe(false);
+  expect(await inView(id, `!!document.querySelector('[aria-label="Open invitation links in Lobby"]')`)).toBe(false);
+  expect(await content()).not.toContain("Open invitation links");
+});
+
 // ---- the lobby command (Task 76). Each test launches with HOME at a temp folder of its own, so the launcher reads and
 // writes only there.
 

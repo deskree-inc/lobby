@@ -1523,7 +1523,6 @@ function keyLine(): Node {
 }
 
 function renderShared(): Node[] {
-  const s = mock.shared;
   drawingShared = true;
   queueMicrotask(() => (drawingShared = false));
   // The relay's address and access key, laid out as the mockup's own relay (no main relay yet: Task 106).
@@ -1548,9 +1547,7 @@ function renderShared(): Node[] {
       under(row("Address discovery", "A STUN server that helps Macs connect directly. Leave empty to use none.",
         sharedInput("Address discovery", "discovery", "is-wide s-mono", "discovery")), refusal("discovery"))),
     group("Invitations",
-      row("Join with an invitation", undefined, inert("Paste invitation…", "", "paste-invitation")),
-      row("Open invitation links in Lobby", undefined,
-        sampleToggle("Open invitation links in Lobby", s.openLinks, "open-links", (on) => (s.openLinks = on)))),
+      row("Join with an invitation", undefined, inert("Paste invitation…", "", "paste-invitation"))),
     group("Open now", ...sessionRows()),
   ];
 }
