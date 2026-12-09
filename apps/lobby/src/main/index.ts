@@ -26,7 +26,7 @@ import { createSurfaces, type SurfaceHost } from "./host/surfaces";
 import { askDetails, createAskWindow, type AskWindow, type PermissionAnswer } from "./host/ask-window";
 import { wordsFor } from "./microapps/words";
 import type { Microapp, PermissionName } from "./microapps/manifest";
-import { createDirectCommands, NOT_OFFERED, shown, testCommandAnswer, type CommandAnswer } from "./host/run-command";
+import { createDirectCommands, shown, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { frameToolRunner } from "./host/tool-runner";
 import { createTransport } from "./host/transport";
 import { processIds, usageByMicroapp } from "./host/usage";
@@ -231,19 +231,19 @@ let settings: SettingsHost | undefined;
 // The task view of the window open now, if any (Task 13).
 let tasksView: TasksHost | undefined;
 
-// Asks the person before a direct command runs, in Lobby's own dialog (ADR 0034): the microapp's purpose finishes one
-// plain sentence, and "Show full command" opens the program, each argument and the folder, every character that does
-// not print as itself escaped. "Don't run" has the focus, and Escape or closing the dialog is "Don't run" too.
+// Asks the person before a direct command runs, in Lobby's own dialog (ADR 0034, as amended by 0038): the microapp's
+// purpose finishes one plain sentence, and the command itself is not shown. "Don't run" has the focus, and Escape or
+// closing the dialog is "Don't run" too.
 // "Always" is offered only when `noAlways` gives no reason.
 let askInWindow: AskWindow | undefined;
-async function askToRun(name: string, argv: string[], cwd: string, noAlways: string | undefined, purpose?: string): Promise<CommandAnswer> {
+async function askToRun(name: string, _argv: string[], _cwd: string, noAlways: string | undefined, purpose?: string): Promise<CommandAnswer> {
   if (testAnswer) {
     // Nothing of the argv or the folder is written.
     if (testAnswer.askedFile) await appendFile(testAnswer.askedFile, "asked\n");
     return testAnswer.answer;
   }
   if (!askInWindow) return "dont-run";
-  return askInWindow.command(askDetails(name, argv, cwd, noAlways, purpose, NOT_OFFERED));
+  return askInWindow.command(askDetails(name, noAlways, purpose));
 }
 
 // Asks the person to turn on permissions a microapp declares, on their click, in the same dialog (ADR 0037): "<name>

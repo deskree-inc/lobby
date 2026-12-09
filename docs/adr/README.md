@@ -40,7 +40,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0021](0021-board-actions-are-commands-and-the-lobby-connector-ships-in-stage-2.md) | Every board action is a command, and the Lobby connector ships in stage 2 | Accepted (experiment 8 decides how far it reaches) |
 | [0022](0022-a-microapps-acting-tasks-start-on-the-grant-given-at-import.md) | A microapp's acting tasks start on the grant given at import | Accepted |
 | [0023](0023-how-a-microapp-is-imported-and-where-it-lives.md) | How a microapp is imported, and where it lives | Accepted |
-| [0024](0024-how-a-direct-command-is-approved.md) | How a direct command is approved | Accepted, amended by 0034 |
+| [0024](0024-how-a-direct-command-is-approved.md) | How a direct command is approved | Accepted, amended by 0034 and 0038 |
 | [0025](0025-agent-tasks-a-microapp-starts.md) | Agent tasks a microapp starts | Accepted |
 | [0026](0026-how-a-shared-session-is-carried.md) | How a shared session is carried | Accepted, amended by 0035 |
 | [0027](0027-the-relay-its-limits-and-its-tls.md) | The relay: its limits, its crates and its TLS | Accepted |
@@ -50,10 +50,11 @@ Each record says whether the product owner made the decision in conversation, or
 | [0031](0031-what-the-settings-view-holds.md) | What the settings view holds | Accepted |
 | [0032](0032-lobby-updates-itself.md) | Lobby updates itself | Proposed (an Apple account, a public repository and an experiment) |
 | [0033](0033-a-microapp-can-show-a-folder-without-asking.md) | A microapp can show a folder without asking | Accepted |
-| [0034](0034-always-run-comes-back-in-a-new-empty-folder.md) | "Always run" comes back, in a new, empty folder | Accepted |
+| [0034](0034-always-run-comes-back-in-a-new-empty-folder.md) | "Always run" comes back, in a new, empty folder | Accepted, amended by 0038 |
 | [0035](0035-shorter-permission-words.md) | Shorter permission words, and the shared-session warning as a confirmation | Accepted |
 | [0036](0036-lobby-starts-and-stops-dev-servers.md) | Lobby starts and stops dev servers, behind a `servers` permission | Accepted |
 | [0037](0037-a-microapp-asks-for-a-permission-in-lobbys-dialog.md) | A microapp asks for a permission in Lobby's own dialog | Accepted |
+| [0038](0038-the-run-dialog-shows-the-purpose-not-the-command.md) | The Run dialog shows the purpose, not the command | Accepted |
 
 ## Template
 

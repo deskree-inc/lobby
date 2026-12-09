@@ -1,6 +1,6 @@
 # 0024. How a direct command is approved
 
-- **Status:** Accepted, amended by 0034 (Always is back, in a new, empty folder)
+- **Status:** Accepted, amended by 0034 (Always is back, in a new, empty folder) and 0038 (the dialog shows the purpose, not the command)
 - **Date:** 2026-12-02
 - **Decided by:** the product owner, 2026-12-02
 - **Amends:** 0016 (settles its open question of how a direct command is approved)
@@ -52,3 +52,7 @@ Shown both choices, the product owner decided on 2026-12-02: "Leave it off". So:
 ## Revisit when
 
 People are seen always-running commands they would not have approved one by one, a microapp needs a command whose arguments change every run, or `host.js` (stage 4) asks for direct commands, which 0016 still leaves open.
+
+## Amended by 0038 (2026-12-08)
+
+The dialog no longer names the program, each argument or the folder: it shows the microapp's purpose, "It runs with your account's access." and the answers. See [0038](0038-the-run-dialog-shows-the-purpose-not-the-command.md).

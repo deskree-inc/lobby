@@ -1,5 +1,5 @@
-// Lobby's own dialogs: before a direct command runs (ADR 0034), in place of the system alert, one plain sentence with
-// the microapp's purpose, "Show full command" for the program, each argument and the folder, and the answer buttons;
+// Lobby's own dialogs: before a direct command runs (ADR 0034, as amended by 0038), one plain sentence with the
+// microapp's purpose, a line on whose access it runs with, and the answer buttons, never the command itself;
 // and when a microapp asks for a permission on the person's click (ADR 0037), the permission's label and words with
 // Open settings, Don't allow and Allow. It is a window of Lobby's own, a sheet on Lobby's window, served from lobby-app://ask/ with a preload that answers
 // only its own window, so no microapp can draw it, read it or click it. One dialog shows at a time; the others wait.
@@ -16,26 +16,19 @@ export interface AskDetails {
   kind: "command";
   title: string;
   note: string;
-  lines: [string, string][];
-  open: boolean;
   always: boolean;
-  why: string;
 }
 
-// What the dialog shows for one command. The purpose, when the microapp gave one, finishes the sentence; then the
-// command starts folded away. Without one, the sentence is Lobby's and the command starts shown. Every piece of
-// text is escaped as the system alert's was, so no character can hide what it holds.
-export function askDetails(name: string, argv: string[], cwd: string, noAlways: string | undefined, purpose: string | undefined, notOffered: string): AskDetails {
+// What the dialog shows for one command (ADR 0038): the purpose, when the microapp gave one, finishes the sentence;
+// without one, the sentence is Lobby's. The program, its arguments and the folder are not shown; settings lists each
+// remembered command in full. The name and the purpose are escaped as the system alert's text was.
+export function askDetails(name: string, noAlways: string | undefined, purpose: string | undefined): AskDetails {
   const said = purpose?.trim().replace(/[.!\s]+$/u, "");
   return {
     kind: "command",
     title: said ? `${shown(name)} wants to run a command to ${shown(said)}.` : `${shown(name)} wants to run a command on this Mac.`,
     note: "It runs with your account's access.",
-    // Quoted as in the size check, so an empty argument or a trailing space shows.
-    lines: [["Program", shown(JSON.stringify(argv[0]))], ...argv.slice(1).map((arg) => ["Argument", shown(JSON.stringify(arg))] as [string, string]), ["Folder", shown(cwd)]],
-    open: !said,
     always: noAlways === undefined,
-    why: noAlways === undefined || noAlways === notOffered ? "" : noAlways,
   };
 }
 

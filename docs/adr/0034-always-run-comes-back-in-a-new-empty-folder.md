@@ -1,6 +1,6 @@
 # 0034. "Always run" comes back, in a new, empty folder
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by 0038 (no "Show full command")
 - **Date:** 2026-12-06
 - **Decided by:** the product owner, 2026-12-06, in chat: a microapp that measures the disk on every open asked every time, and they chose to bring Always back in the shape 0024's amendment named, and to have the dialog say plainly what a command is for. The rules for offering Always, the wording and the length of the microapp's words are the writer's calls.
 - **Amends:** 0024 (its 2026-12-02 amendment, "Always is off")
@@ -37,3 +37,7 @@ With Always off, a microapp that keeps a view up to date, such as Footprint meas
 ## Revisit when
 
 A remembered command is seen doing something its text did not show, or microapps need commands whose arguments change every run.
+
+## Amended by 0038 (2026-12-08)
+
+"Show full command" is gone from every Run dialog, and the dialog no longer says why Always is not offered. Always is offered by the same rule. See [0038](0038-the-run-dialog-shows-the-purpose-not-the-command.md).

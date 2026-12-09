@@ -7,10 +7,7 @@ type Details = Permission | {
   kind: "command";
   title: string;              // "<name> wants to run a command to <purpose>." or, with no purpose, "… on this Mac."
   note: string;               // Lobby's own line under it
-  lines: [string, string][];  // label and value: the program, each argument and the folder, escaped
-  open: boolean;              // the command starts shown, when the microapp gave no purpose
   always: boolean;            // "Always run" is offered
-  why: string;                // why it is not, when it is not
 };
 type Choice = "dont-run" | "run-once" | "always" | "dont-allow" | "allow" | "settings";
 type Ask = {
@@ -21,8 +18,6 @@ type Ask = {
 const ask = (window as unknown as { lobbyAsk: Ask }).lobbyAsk;
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const toggle = byId<HTMLButtonElement>("a-toggle");
-const command = byId<HTMLDivElement>("a-command");
 const buttons = { dont: byId<HTMLButtonElement>("a-dont"), once: byId<HTMLButtonElement>("a-once"), always: byId<HTMLButtonElement>("a-always-btn") };
 const ARM_MS = 500;
 
@@ -34,13 +29,6 @@ function answer(choice: Choice): void {
 }
 
 const fit = () => ask.fit(Math.ceil(document.querySelector("main")!.getBoundingClientRect().height));
-
-function show(open: boolean): Promise<void> {
-  command.hidden = !open;
-  toggle.setAttribute("aria-expanded", String(open));
-  toggle.textContent = open ? "Hide full command" : "Show full command";
-  return fit();
-}
 
 async function start(): Promise<void> {
   const d = await ask.details();
@@ -54,20 +42,8 @@ async function start(): Promise<void> {
     await askPermission(d);
     return;
   }
-  byId("a-lines").replaceChildren(...d.lines.flatMap(([label, value]) => {
-    const dt = document.createElement("dt");
-    dt.textContent = label;
-    const dd = document.createElement("dd");
-    dd.textContent = value;
-    return [dt, dd];
-  }));
-  const why = byId("a-why");
-  why.hidden = d.always || d.why === "";
-  why.textContent = d.why === "" ? "" : `Always run isn't offered because ${d.why}.`;
   buttons.always.hidden = !d.always;
-  byId("a-always").hidden = !d.always;
 
-  toggle.addEventListener("click", () => void show(command.hidden !== false));
   buttons.dont.addEventListener("click", () => answer("dont-run"));
   buttons.once.addEventListener("click", () => answer("run-once"));
   buttons.always.addEventListener("click", () => answer("always"));
@@ -78,7 +54,7 @@ async function start(): Promise<void> {
   // Not yet: the person's click that started this may still be on its way. Counted from when the window shows, which
   // is once it has its size.
   for (const b of [buttons.once, buttons.always]) b.disabled = true;
-  await show(d.open);
+  await fit();
   buttons.dont.focus();
   setTimeout(() => {
     for (const b of [buttons.once, buttons.always]) b.disabled = false;
@@ -88,7 +64,6 @@ async function start(): Promise<void> {
 // A permission: its label in the title, its words under it, then Open settings, Don't allow and Allow.
 async function askPermission(d: Permission): Promise<void> {
   document.title = "Allow a permission?";
-  toggle.hidden = true;
   byId("a-command-actions").hidden = true;
   byId("a-permission-actions").hidden = false;
   const settings = byId<HTMLButtonElement>("a-settings");
