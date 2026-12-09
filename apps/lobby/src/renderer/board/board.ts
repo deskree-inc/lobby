@@ -124,12 +124,15 @@ function closeMenu(): void {
 }
 
 // A menu of the design system's kind, under the element it belongs to. One is open at a time, and its first item
-// takes the focus so it can be used from the keyboard.
-function showMenu(anchor: HTMLElement, menu: HTMLElement): void {
+// takes the focus so it can be used from the keyboard. `onClose` runs however it closes.
+function showMenu(anchor: HTMLElement, menu: HTMLElement, onClose?: () => void): void {
   closeMenu();
   menu.addEventListener("click", (event) => event.stopPropagation());
   anchor.append(menu);
-  openMenu = () => menu.remove();
+  openMenu = () => {
+    menu.remove();
+    onClose?.();
+  };
   menu.querySelector<HTMLElement>("[tabindex]")?.focus();
 }
 
@@ -249,7 +252,7 @@ function answer(a: Arrange, place: string): void {
 
 function pressWidget(event: PointerEvent, card: HTMLElement, id: string): void {
   if (!editing || event.button !== 0 || arranging || resizing || saving) return;
-  if ((event.target as Element).closest("button, .x-resize")) return;
+  if ((event.target as Element).closest("button, .x-resize, .c-menu")) return;
   const rest = slotOf(card);
   const base = placedNow();
   const { cell, gap, rows } = metrics();
@@ -501,6 +504,44 @@ async function releaseHandle(cancel: boolean): Promise<void> {
   await save(final, () => api.run("move_widget", { id: r.id, size: final.find((w) => w.id === r.id)!.size }));
 }
 
+// Moving from the keyboard (the product owner, 2026-12-09): a widget's menu moves it one place earlier or later in the
+// board's order, the widgets read row by row by their top-left cell. A move puts it on its neighbour's cell with one
+// command, as a drop there would, and the focus comes back to its menu button once the board is redrawn. Built each
+// time it opens, so the first widget's Move earlier and the last one's Move later are off.
+function moveMenu(card: HTMLElement, m: MicroappEntry, opener: HTMLButtonElement): HTMLElement {
+  const menu = el("div", "c-menu x-movemenu");
+  menu.setAttribute("role", "menu");
+  menu.setAttribute("aria-label", `Move ${m.name}`);
+  const ordered = placedNow().sort((a, b) => a.row! - b.row! || a.column! - b.column!);
+  const at = ordered.findIndex((w) => w.id === m.id);
+  const item = (label: string, step: number) => {
+    const node = el("div", "mi", label);
+    const to = at < 0 ? undefined : ordered[at + step];
+    if (!to) {
+      node.setAttribute("role", "menuitem");
+      node.setAttribute("aria-disabled", "true");
+      return node;
+    }
+    return chooser(node, "menuitem", () => {
+      if (saving || arranging || resizing) return;
+      const drawn = moveTo(placedNow(), m.id, { column: to.column, row: to.row }, placedColumns);
+      void save(drawn, () => api.run("move_widget", { id: m.id, column: to.column, row: to.row })).then(() => {
+        card.querySelector<HTMLElement>(".x-move")?.focus();
+      });
+    });
+  };
+  // Esc closes this menu, not the edit, and gives the focus back to its button.
+  menu.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeMenu();
+    opener.focus();
+  });
+  menu.append(item("Move earlier", -1), item("Move later", 1));
+  return menu;
+}
+
 function makeCard(m: MicroappEntry): HTMLElement {
   const card = el("section", "x-widget");
   card.dataset.id = m.id;
@@ -510,17 +551,26 @@ function makeCard(m: MicroappEntry): HTMLElement {
   frame.title = m.name;
   frame.src = `lobby-app://${m.site}/${m.widgetFile}`;
 
-  // Edit mode lays this over the page: it takes the drag, and holds Remove and, for a widget with more than one size,
-  // the resize handle at its bottom-right corner.
+  // Edit mode lays this over the page: it takes the drag, and holds Remove, the menu button that moves the widget from
+  // the keyboard and, for a widget with more than one size, the resize handle at its bottom-right corner.
   const cover = el("div", "x-widget-edit");
   const remove = button("x-remove", `Remove ${m.name}`, "minus");
-  cover.append(remove);
+  const move = button("x-move", `Move ${m.name}`, "ellipsis");
+  move.setAttribute("aria-haspopup", "menu");
+  move.setAttribute("aria-expanded", "false");
+  cover.append(remove, move);
   if (sizesOf(m.id).length > 1) cover.append(resizeHandle(card, m));
   card.append(frame, cover);
 
   remove.addEventListener("click", (event) => {
     event.stopPropagation();
     void api.run("remove_widget", { id: m.id });
+  });
+  move.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (cover.querySelector(":scope > .c-menu")) return closeMenu();
+    showMenu(cover, moveMenu(card, m, move), () => move.setAttribute("aria-expanded", "false"));
+    move.setAttribute("aria-expanded", "true");
   });
   cover.addEventListener("pointerdown", (event) => pressWidget(event, card, m.id));
   cover.addEventListener("pointermove", moveWidget);

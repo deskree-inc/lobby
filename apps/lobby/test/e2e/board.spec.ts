@@ -84,7 +84,7 @@ function tile(id: string, options: { name?: string; description?: string; sizes?
   return dir;
 }
 
-const saveBoard = (widgets: { id: string; size: string }[]) =>
+const saveBoard = (widgets: { id: string; size: string; column?: number; row?: number }[]) =>
   fs.writeFileSync(path.join(userData, "board.json"), JSON.stringify({ widgets }));
 
 const savedBoard = (): { id: string; size: string }[] => {
@@ -438,6 +438,117 @@ test("a widget dragged onto another of its size swaps with it, onto any empty ce
   ({ page, errors } = await restart());
   await expect.poll(() => positions(page)).toEqual({ c: "0,0", a: "2,0", b: "3,2" });
   expect(savedPlaces()).toEqual({ a: "2,0", b: "3,2", c: "0,0" });
+  expect(errors).toEqual([]);
+});
+
+// The product owner, 2026-12-09: in edit mode each widget has a menu button whose menu moves it one place earlier
+// or later in the board's order, read row by row. Everything after entering edit mode is a key press.
+test("a widget can be moved from the keyboard, and its place is the same after a restart", async () => {
+  tile("a", { name: "Alpha" });
+  tile("b", { name: "Beta" });
+  tile("c", { name: "Gamma" });
+  saveBoard([{ id: "a", size: "small", column: 0, row: 0 }, { id: "b", size: "small", column: 1, row: 0 }, { id: "c", size: "small", column: 2, row: 0 }]);
+  let { page, errors } = await launch();
+  const moveButton = (name: string) => page.getByRole("button", { name: `Move ${name}`, exact: true });
+  const menuOf = (name: string) => page.getByRole("menu", { name: `Move ${name}`, exact: true });
+  const item = (name: string, label: string) => menuOf(name).getByRole("menuitem", { name: label, exact: true });
+  const moveAlpha = moveButton("Alpha");
+  const menu = menuOf("Alpha");
+  const earlier = item("Alpha", "Move earlier");
+  const later = item("Alpha", "Move later");
+  // Outside edit mode the button is hidden.
+  await expect(moveAlpha).toBeHidden();
+
+  await edit(page);
+  for (const name of ["Alpha", "Beta", "Gamma"]) await expect(moveButton(name)).toBeVisible();
+  await expect(moveAlpha).toHaveAttribute("aria-haspopup", "menu");
+  await expect(moveAlpha).toHaveAttribute("aria-expanded", "false");
+
+  // Enter opens its menu: Move earlier, off for the first widget, then Move later, which takes the focus.
+  await moveAlpha.focus();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem")).toHaveText(["Move earlier", "Move later"]);
+  await expect(moveAlpha).toHaveAttribute("aria-expanded", "true");
+  await expect(earlier).toHaveAttribute("aria-disabled", "true");
+  await expect(later).toBeFocused();
+
+  // Move later: Alpha and Beta swap. The menu closes and the focus is back on Alpha's menu button.
+  await page.keyboard.press("Enter");
+  await expect.poll(savedPlaces).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  await expect.poll(() => positions(page)).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  await expect(menu).toHaveCount(0);
+  await expect(moveAlpha).toBeFocused();
+  await expect(moveAlpha).toHaveAttribute("aria-expanded", "false");
+
+  // Again from the same button: Enter, Tab to Move later, Enter. Alpha and Gamma swap.
+  await page.keyboard.press("Enter");
+  await expect(earlier).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(later).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(savedPlaces).toEqual({ a: "2,0", b: "0,0", c: "1,0" });
+  await expect.poll(() => positions(page)).toEqual({ a: "2,0", b: "0,0", c: "1,0" });
+  await expect(moveAlpha).toBeFocused();
+
+  // Alpha is last now: Move later is off, and Move earlier takes it back one place.
+  await page.keyboard.press("Enter");
+  await expect(later).toHaveAttribute("aria-disabled", "true");
+  await expect(earlier).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(savedPlaces).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  await expect.poll(() => positions(page)).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  await expect(moveAlpha).toBeFocused();
+
+  // Esc closes only the menu and gives the focus back to its button; a second Esc puts the whole edit back.
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(moveAlpha).toBeFocused();
+  await expect(moveAlpha).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("html")).toHaveClass(/is-editing/);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("html")).not.toHaveClass(/is-editing/);
+  await expect.poll(savedPlaces).toEqual({ a: "0,0", b: "1,0", c: "2,0" });
+  await expect.poll(() => positions(page)).toEqual({ a: "0,0", b: "1,0", c: "2,0" });
+
+  // Done, from the keyboard, keeps a move.
+  await edit(page);
+  await moveAlpha.focus();
+  await page.keyboard.press("Enter");
+  await expect(later).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(savedPlaces).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  await expect(moveAlpha).toBeFocused();
+  await page.locator(".edit").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("html")).not.toHaveClass(/is-editing/);
+  await expect(moveAlpha).toBeHidden();
+  expect(await positions(page)).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  expect(savedPlaces()).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  expect(errors).toEqual([]);
+
+  ({ page, errors } = await restart());
+  await expect.poll(() => positions(page)).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  expect(savedPlaces()).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  expect(errors).toEqual([]);
+
+  // The order is row by row: Move later on the widget ending a row swaps it with the first one on the next row.
+  await app?.close();
+  app = undefined;
+  saveBoard([{ id: "a", size: "small", column: 0, row: 0 }, { id: "b", size: "small", column: 1, row: 0 }, { id: "c", size: "small", column: 0, row: 1 }]);
+  ({ page, errors } = await launch());
+  await edit(page);
+  await moveButton("Beta").focus();
+  await page.keyboard.press("Enter");
+  await expect(item("Beta", "Move earlier")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(item("Beta", "Move later")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(savedPlaces).toEqual({ a: "0,0", b: "0,1", c: "1,0" });
+  await expect.poll(() => positions(page)).toEqual({ a: "0,0", b: "0,1", c: "1,0" });
+  await expect(moveButton("Beta")).toBeFocused();
   expect(errors).toEqual([]);
 });
 
@@ -1137,7 +1248,7 @@ test("every control is reachable and operable from the keyboard", async () => {
   await expect(page.locator(".x-bar-end > .settings")).toBeHidden();
 
   // Done in Settings' place: Settings is hidden while editing.
-  expect((await tabOrder(8)).slice(0, 6)).toEqual(["Done", "Remove Alpha", "Resize Alpha", "Remove Beta", "Add a widget here", "Add a widget here"]);
+  expect((await tabOrder(10)).slice(0, 8)).toEqual(["Done", "Remove Alpha", "Move Alpha", "Resize Alpha", "Remove Beta", "Move Beta", "Add a widget here", "Add a widget here"]);
 
   // An empty cell opens the add list with the first widget it can add focused; Enter adds it.
   await page.locator(".x-cell").first().focus();
