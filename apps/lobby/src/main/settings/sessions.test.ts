@@ -51,7 +51,7 @@ const SETTINGS_CALLS: Record<string, unknown[]> = {
   "settings:sessions-remove": ["notes", 1],
   "settings:sessions-leave": ["notes"],
   "settings:sessions-check-relay": [],
-  "settings:sessions-join-pending": ["Ada"],
+  "settings:sessions-join-pending": ["Ada", "made-up-token"],
 };
 const BOARD_CALLS: Record<string, unknown[]> = {
   "board:session": ["notes"],
@@ -320,34 +320,40 @@ describe("session channels", () => {
     const { sessions, prepare, pending, clearPending } = make();
     const { text, session, keyText } = invitation();
     pending.mockReturnValue(text);
+    // The summary the page shows, with the token that names this link and nothing of it.
+    const shown = await call("settings:sessions-pending-invitation", settingsFrame) as { token: string };
+    expect(shown).toEqual({ ok: true, microapp: { id: "notes", name: "Notes <b>from the host</b>" }, relayHost: "relay.example.com:8443", have: true,
+      token: expect.stringMatching(/^[0-9a-f]{32}$/) });
+    for (const secret of [keyText, text, session, RELAY]) expect(JSON.stringify(shown)).not.toContain(secret);
+    const { token } = shown;
 
     // A microapp the person lacks: the review, nothing joined, and the invitation still pending.
     const staged = { token: "t", id: "notes", name: "Notes", version: "1.0.0", description: "", source: { kind: "session", digest: DIGEST },
       heading: "", asks: [], findings: [] } as unknown as Staged;
     prepare.mockResolvedValueOnce({ step: "review", staged });
-    await expect(call("settings:sessions-join-pending", settingsFrame, "Ada")).resolves.toEqual({ review: staged });
+    await expect(call("settings:sessions-join-pending", settingsFrame, "Ada", token)).resolves.toEqual({ review: staged });
     expect(sessions.join).not.toHaveBeenCalled();
     expect(clearPending).not.toHaveBeenCalled();
 
     // A refusal from the service leaves it pending too.
     sessions.join.mockResolvedValueOnce({ ok: false, reason: "Someone in this session already uses that name." } as never);
-    await expect(call("settings:sessions-join-pending", settingsFrame, "Ada", { sawAddressNotice: true }))
+    await expect(call("settings:sessions-join-pending", settingsFrame, "Ada", token, { sawAddressNotice: true }))
       .resolves.toEqual({ ok: false, reason: "Someone in this session already uses that name." });
     expect(clearPending).not.toHaveBeenCalled();
 
     // Joined: the same invitation, the name as given, the notice by the same rule as join, and then it is cleared.
-    const answer = await call("settings:sessions-join-pending", settingsFrame, "Ada", { sawAddressNotice: true });
+    const answer = await call("settings:sessions-join-pending", settingsFrame, "Ada", token, { sawAddressNotice: true });
     expect(answer).toEqual({ ok: true });
     expect(prepare).toHaveBeenLastCalledWith(expect.objectContaining({ session, relay: RELAY }));
     expect(sessions.join).toHaveBeenLastCalledWith(expect.objectContaining({ session }), "Ada", { sawAddressNotice: true });
     expect(clearPending).toHaveBeenCalledTimes(1);
     for (const secret of [keyText, text, session, RELAY]) expect(JSON.stringify(answer)).not.toContain(secret);
 
-    // A name that is not text asks nothing.
+    // A name or a token that is not text asks nothing.
     prepare.mockClear();
     pending.mockClear();
-    for (const name of [undefined, 5, null, ["Ada"]]) {
-      await expect(call("settings:sessions-join-pending", settingsFrame, name)).rejects.toThrow("That call was not given what it needs.");
+    for (const [name, t] of [[undefined, token], [5, token], [null, token], [["Ada"], token], ["Ada", undefined], ["Ada", 5], ["Ada", null]]) {
+      await expect(call("settings:sessions-join-pending", settingsFrame, name, t)).rejects.toThrow("That call was not given what it needs.");
     }
     expect(pending).not.toHaveBeenCalled();
     expect(prepare).not.toHaveBeenCalled();
@@ -355,10 +361,37 @@ describe("session channels", () => {
 
   it("joinPending with nothing pending gives Lobby's own words and asks no service", async () => {
     const { sessions, prepare, pending, clearPending, digestOf } = make();
-    await expect(call("settings:sessions-join-pending", settingsFrame, "Ada"))
+    await expect(call("settings:sessions-join-pending", settingsFrame, "Ada", "made-up-token"))
       .resolves.toEqual({ ok: false, reason: "No invitation from a link is waiting. Paste one instead." });
     expect(pending).toHaveBeenCalledTimes(1);
     for (const fn of [prepare, sessions.join, clearPending, digestOf]) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("joinPending joins nothing when another link replaced the one shown, and gives what the new one says", async () => {
+    const { sessions, prepare, pending, clearPending } = make();
+    const first = invitation();
+    pending.mockReturnValue(first.text);
+    const shown = await call("settings:sessions-pending-invitation", settingsFrame) as { token: string };
+
+    // A second link arrives between the summary being drawn and Join: the first one's token joins nothing.
+    const second = invitation("other");
+    pending.mockReturnValue(second.text);
+    const answer = await call("settings:sessions-join-pending", settingsFrame, "Ada", shown.token) as { pending: { token: string } };
+    expect(answer).toEqual({
+      ok: false, reason: "Another invitation came from a link. Check what it says now, then press Join again.",
+      pending: { ok: true, microapp: { id: "other", name: "Notes <b>from the host</b>" }, relayHost: "relay.example.com:8443", have: false,
+        token: expect.stringMatching(/^[0-9a-f]{32}$/) },
+    });
+    expect(answer.pending.token).not.toBe(shown.token);
+    for (const secret of [second.keyText, second.text, second.session, RELAY]) expect(JSON.stringify(answer)).not.toContain(secret);
+    for (const fn of [prepare, sessions.join, clearPending]) expect(fn).not.toHaveBeenCalled();
+
+    // The token the new summary gave joins the new one; the old token stays refused.
+    await expect(call("settings:sessions-join-pending", settingsFrame, "Ada", shown.token)).resolves.toMatchObject({ ok: false });
+    expect(prepare).not.toHaveBeenCalled();
+    await expect(call("settings:sessions-join-pending", settingsFrame, "Ada", answer.pending.token)).resolves.toEqual({ ok: true });
+    expect(sessions.join).toHaveBeenCalledWith(expect.objectContaining({ session: second.session }), "Ada", { sawAddressNotice: false });
+    expect(clearPending).toHaveBeenCalledTimes(1);
   });
 
   it("the relay host shown is the host Lobby connects to, also with a backslash in a wss address", async () => {

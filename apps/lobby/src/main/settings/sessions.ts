@@ -4,12 +4,13 @@
 // clipboard here, in the main process, and gives the page nothing back. Every argument's type is checked before a
 // service is asked, every invitation is read before it reaches join, and a service that throws reaches the page as
 // Lobby's words. The names in an answer are other people's words, passed on as plain strings.
+import { randomBytes } from "node:crypto";
 import {
   BOARD_SESSION, BOARD_SESSION_COPY_INVITATION, BOARD_SESSION_LEAVE, BOARD_SESSION_REMOVE, SETTINGS_SESSIONS_CHECK_RELAY,
   SETTINGS_SESSIONS_COPY_INVITATION, SETTINGS_SESSIONS_JOIN, SETTINGS_SESSIONS_JOIN_PENDING, SETTINGS_SESSIONS_LEAVE, SETTINGS_SESSIONS_LIST, SETTINGS_SESSIONS_PENDING_INVITATION,
   SETTINGS_SESSIONS_READ_INVITATION, SETTINGS_SESSIONS_REMOVE, SETTINGS_SESSIONS_SET_SETTINGS, SETTINGS_SESSIONS_SETTINGS,
 } from "../../shared/ipc";
-import type { InvitationRead, SharedSession, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
+import type { InvitationRead, PendingInvitationRead, SharedSession, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { handleFor, type Caller, type CallerCheck } from "../host/callers";
 import type { Importer, Staged } from "../microapps/importer";
 import { readInvitation, type Invitation } from "../sessions/invitation";
@@ -20,6 +21,8 @@ import type { SessionSettings } from "../sessions/settings";
 import type { JoinStep } from "../sessions/transfer";
 
 export type JoinAnswer = { ok: true } | { review: Staged } | { ok: false; reason: string };
+// joinPending's answer when the pending invitation is no longer the one the page was shown: what it says now, to show first.
+export type JoinPendingAnswer = JoinAnswer | { ok: false; reason: string; pending: PendingInvitationRead | undefined };
 export interface SessionChannelDeps {
   check: CallerCheck; sessions: Sessions; settings: SessionSettings;
   prepare(invitation: Invitation): Promise<JoinStep>;
@@ -39,6 +42,7 @@ const NOT_IN_SESSION = "That microapp is not in a session.";
 const NOT_HOST = "Only the session's host can copy its invitation.";
 const NO_RELAY = "Set a relay in settings first.";
 const NO_PENDING = "No invitation from a link is waiting. Paste one instead.";
+const LINK_CHANGED = "Another invitation came from a link. Check what it says now, then press Join again.";
 const PATCH_KEYS: readonly string[] = ["relay", "accessKey", "relayOnly", "discovery", "name"];
 
 const isString = (value: unknown): value is string => typeof value === "string";
@@ -109,6 +113,17 @@ function registerAll(kind: Caller["kind"], check: CallerCheck, calls: Record<str
 export function registerSessionChannels(deps: SessionChannelDeps): string[] {
   const { check, sessions, settings, prepare, digestOf, installed, allowLoopback, pending, clearPending, connect } = deps;
   const shared = callsOf(deps);
+  // The pending invitation's token: random, made once for each pending text, so it says nothing of the invitation. A new
+  // link gets a new one.
+  let marked: { text: string; token: string } | undefined;
+  const tokenFor = (text: string): string => {
+    if (marked?.text !== text) marked = { text, token: randomBytes(16).toString("hex") };
+    return marked.token;
+  };
+  const pendingSummary = async (text: string): Promise<PendingInvitationRead> => {
+    const read = await summaryOf(text);
+    return read.ok ? { ...read, token: tokenFor(text) } : read;
+  };
   // The microapp's id and name, the relay's host and whether the person has it at that version: never the key, the
   // session's id, the relay's full address or the text.
   const summaryOf = async (text: string): Promise<InvitationRead> => {
@@ -150,21 +165,24 @@ export function registerSessionChannels(deps: SessionChannelDeps): string[] {
       valid(isString(text));
       return summaryOf(text as string);
     },
-    // The invitation a link brought, as the same summary, or nothing; reading it leaves it pending for the join step.
-    [SETTINGS_SESSIONS_PENDING_INVITATION]: async (): Promise<InvitationRead | undefined> => {
+    // The invitation a link brought, as the same summary with its token, or nothing; reading it leaves it pending for the
+    // join step.
+    [SETTINGS_SESSIONS_PENDING_INVITATION]: async (): Promise<PendingInvitationRead | undefined> => {
       const text = await ask(() => pending());
-      return text === undefined ? undefined : summaryOf(text);
+      return text === undefined ? undefined : pendingSummary(text);
     },
     [SETTINGS_SESSIONS_JOIN]: async (text, name, opts): Promise<JoinAnswer> => {
       valid(isString(text) && isString(name));
       return joinWith(text as string, name as string, opts);
     },
     // The invitation a link brought, joined as join joins pasted text: its text stays in the main process, so a page never
-    // holds it. Once joined it is no longer pending.
-    [SETTINGS_SESSIONS_JOIN_PENDING]: async (name, opts): Promise<JoinAnswer> => {
-      valid(isString(name));
+    // holds it. Only the invitation the page was shown is joined: when another link has replaced it since, nothing is asked
+    // and the page is given what the new one says. Once joined it is no longer pending.
+    [SETTINGS_SESSIONS_JOIN_PENDING]: async (name, token, opts): Promise<JoinPendingAnswer> => {
+      valid(isString(name) && isString(token));
       const text = await ask(() => pending());
       if (text === undefined) return { ok: false, reason: NO_PENDING };
+      if (tokenFor(text) !== token) return { ok: false, reason: LINK_CHANGED, pending: await pendingSummary(text) };
       const answer = await joinWith(text, name as string, opts);
       if ("ok" in answer && answer.ok) clearPending();
       return answer;

@@ -6,7 +6,7 @@
 import type { LauncherStatus } from "../../main/launcher";
 import { directWords } from "../../main/microapps/words";
 import type { RelayCheck } from "../../main/sessions/relay-check";
-import type { HarnessStatus, InvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
+import type { HarnessStatus, InvitationRead, PendingInvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
 import { from, microappPages, ONE_LINE, TAGS, type Microapp, type MicroappApi, type Staged, type Weight } from "./microapp-page";
 import { SAMPLES, type SampleHarness, type StartAs } from "./samples";
@@ -14,8 +14,9 @@ import { SAMPLES, type SampleHarness, type StartAs } from "./samples";
 type Theme = "system" | "light" | "dark";
 interface General { openAtLogin: boolean; menuBar: boolean; sound: boolean; dockBadge: boolean; theme: Theme }
 type SharedPatch = { relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string };
-// What a join gives back: joined, the review of a microapp the person lacks, or why not (src/main/settings/sessions.ts).
-type JoinAnswer = { ok: true } | { review: Staged } | { ok: false; reason: string };
+// What a join gives back: joined, the review of a microapp the person lacks, or why not (src/main/settings/sessions.ts),
+// with what the pending invitation says now when another link replaced the one shown.
+type JoinAnswer = { ok: true } | { review: Staged } | { ok: false; reason: string; pending?: PendingInvitationRead };
 type SeenNotice = { sawAddressNotice: true } | undefined;
 interface SettingsApi extends MicroappApi {
   harnessStatus(): Promise<HarnessStatus[]>;
@@ -46,9 +47,9 @@ interface SettingsApi extends MicroappApi {
     settings(): Promise<SharedSessionSettings>;
     setSettings(patch: SharedPatch): Promise<{ ok: true } | { ok: false; reason: string }>;
     readInvitation(text: string): Promise<InvitationRead>;
-    pendingInvitation(): Promise<InvitationRead | undefined>;
+    pendingInvitation(): Promise<PendingInvitationRead | undefined>;
     join(text: string, name: string, opts: SeenNotice): Promise<JoinAnswer>;
-    joinPending(name: string, opts: SeenNotice): Promise<JoinAnswer>;
+    joinPending(name: string, token: string, opts: SeenNotice): Promise<JoinAnswer>;
   };
   onMicroappsChange(cb: () => void): () => void;
   chrome(): Promise<{ barHeight: number; inset: number; fullScreen: boolean }>;
@@ -1401,7 +1402,8 @@ const NOTHING_DONE = " Nothing was added or opened.";
 const ADD_AND_JOIN = "Nothing is granted before you press Add and join. To join, turn on Shared sessions.";
 
 // The join step while it is on screen. The text is what the person pasted; an invitation a link brought is never on this
-// page, only its summary, and is joined in the main process (joinPending). The text field is kept across redraws, so
+// page, only its summary and the token that names it, and is joined in the main process (joinPending) only while it is
+// still the one shown. The text field is kept across redraws, so
 // typing in it keeps its caret. `noticeDrawn` is whether the address notice is on screen now: Join says it was seen only
 // then. A review of a microapp the person lacks replaces the step until it is approved or cancelled.
 interface JoinReview { staged: Staged; on: Set<string>; busy: boolean; error?: string; notice: boolean }
@@ -1409,6 +1411,7 @@ interface Joining {
   area: HTMLTextAreaElement;
   text: string;
   fromLink: boolean;
+  token: string | undefined;
   read: InvitationRead | undefined;
   reading: number;
   name: string;
@@ -1427,7 +1430,7 @@ function newJoining(): Joining {
   area.spellcheck = false;
   area.autocomplete = "off";
   area.dataset.key = "join:text";
-  const j: Joining = { area, text: "", fromLink: false, read: undefined, reading: 0, name: shared?.name ?? "", busy: false, noticeDrawn: false };
+  const j: Joining = { area, text: "", fromLink: false, token: undefined, read: undefined, reading: 0, name: shared?.name ?? "", busy: false, noticeDrawn: false };
   area.addEventListener("input", () => void readPasted(j));
   return j;
 }
@@ -1439,7 +1442,7 @@ async function showJoin(fromLink: boolean): Promise<void> {
 }
 
 async function fillFromLink(j: Joining): Promise<void> {
-  let read: InvitationRead | undefined;
+  let read: PendingInvitationRead | undefined;
   try {
     read = await api.sessions.pendingInvitation();
   } catch {
@@ -1449,6 +1452,7 @@ async function fillFromLink(j: Joining): Promise<void> {
   if (joining !== j || j.text !== "") return;
   if (read?.ok === true) {
     j.fromLink = true;
+    j.token = read.token;
     j.read = read;
   }
   render();
@@ -1459,6 +1463,7 @@ async function fillFromLink(j: Joining): Promise<void> {
 async function readPasted(j: Joining): Promise<void> {
   j.text = j.area.value;
   j.fromLink = false;
+  j.token = undefined;
   j.read = undefined;
   j.refusal = undefined;
   const mine = ++j.reading;
@@ -1505,7 +1510,7 @@ async function joinNow(j: Joining, id: string, notice: boolean, approved: boolea
   const opts: SeenNotice = notice ? { sawAddressNotice: true } : undefined;
   let answer: JoinAnswer;
   try {
-    answer = j.fromLink ? await api.sessions.joinPending(j.name, opts) : await api.sessions.join(j.text, j.name, opts);
+    answer = j.fromLink ? await api.sessions.joinPending(j.name, j.token ?? "", opts) : await api.sessions.join(j.text, j.name, opts);
   } catch (error) {
     answer = { ok: false, reason: messageOf(error) };
   }
@@ -1528,6 +1533,11 @@ async function joinNow(j: Joining, id: string, notice: boolean, approved: boolea
   } else if (answer.reason === NAME_TAKEN || answer.reason === JOIN_NO_NAME) {
     j.nameError = answer.reason;
   } else {
+    // Another link replaced the one shown: what it says now is shown, and nothing was asked.
+    if ("pending" in answer) {
+      j.read = answer.pending;
+      j.token = answer.pending?.ok === true ? answer.pending.token : undefined;
+    }
     j.refusal = approved ? answer.reason : `${answer.reason}${NOTHING_DONE}`;
   }
   render();
@@ -1555,14 +1565,15 @@ async function addAndJoin(j: Joining): Promise<void> {
     return;
   }
   j.review = undefined;
-  let read: InvitationRead | undefined;
+  let read: PendingInvitationRead | InvitationRead | undefined;
   try {
     read = j.fromLink ? await api.sessions.pendingInvitation() : await api.sessions.readInvitation(j.text);
   } catch {
     read = undefined;
   }
   if (joining !== j) return;
-  j.read = read;
+  // A link's summary is taken only while it is the one shown; the join with the shown token says if another replaced it.
+  if (!j.fromLink || (read?.ok === true && "token" in read && read.token === j.token)) j.read = read;
   await joinNow(j, r.staged.id, r.notice, true);
 }
 

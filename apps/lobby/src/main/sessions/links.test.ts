@@ -203,7 +203,8 @@ describe("invitation links", () => {
       await expect(call(PENDING, frame)).rejects.toThrow(REFUSED);
     }
     const answer = await call(PENDING, settingsFrame);
-    expect(answer).toEqual({ ok: true, microapp: { id: "notes", name: "Notes <b>from the host</b>" }, relayHost: "relay.example.com:8443", have: true });
+    expect(answer).toEqual({ ok: true, microapp: { id: "notes", name: "Notes <b>from the host</b>" }, relayHost: "relay.example.com:8443", have: true,
+      token: expect.stringMatching(/^[0-9a-f]{32}$/) });
     const json = JSON.stringify(answer);
     for (const secret of [keyText, text, session, RELAY]) expect(json).not.toContain(secret);
     // Reading it leaves it pending for the join step; clearing it leaves nothing to read.

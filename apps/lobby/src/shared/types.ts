@@ -34,6 +34,9 @@ export type InvitationRead =
     have: boolean;        // installed, with the folder digest the invitation names
   }
   | { ok: false; reason: string };
+// The invitation a lobby: link brought, as readInvitation gives it, with a token Lobby made for that one link and that says
+// nothing of it (Task 101): joinPending joins the pending invitation only while it is still the one this token names.
+export type PendingInvitationRead = (Extract<InvitationRead, { ok: true }> & { token: string }) | Extract<InvitationRead, { ok: false }>;
 export interface SharedPerson {
   participant: number;
   /** Other people's words: text they typed, to show as plain text only. */
