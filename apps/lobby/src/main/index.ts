@@ -140,7 +140,7 @@ let inMenuBar: () => boolean = () => false;
 const links = createLinks({
   openJoinStep: () => {
     showWindow();
-    settings?.open();
+    settings?.open("join");
   },
 });
 let heldLinks: string[] | undefined = [];
@@ -715,6 +715,7 @@ async function start(): Promise<void> {
       prepareJoin({ installed: registry, importer: imports, digestOf, fetch: sharedSessions.fetchFolder, stagingDir }, invitation),
     clipboard,
     pending: () => links.pending(),
+    clearPending: () => links.clear(),
     // The relay's check from settings (Task 115) goes through the socket, limits and loopback rule a session uses.
     connect: (url: string) => boundedSocket(url, { maxText: MAX_TEXT_BYTES, maxBinary: () => LOBBY_MAX_MESSAGE_BYTES, allowLoopback }),
   };
