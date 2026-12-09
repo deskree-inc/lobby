@@ -37,6 +37,7 @@ export interface Importer {
   remove(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
   discardAll(): Promise<void>;                                   // at quit and at start
   onRemove(cb: (id: string) => Promise<void>): () => void;       // Tasks 54 and 72 forget their own records here
+  onApproved(cb: (id: string) => void): () => void;              // told once an approve answered ok: installed and its switches written
   removing(id: string): boolean;                                 // while remove(id) runs: every start path refuses new work for it
 }
 
@@ -83,6 +84,7 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
   const ownDir = dirname(stagingDir);
   const reviews = new Map<string, Review>();
   const listeners = new Set<(id: string) => Promise<void>>();
+  const approvedListeners = new Set<(id: string) => void>();
   const removingIds = new Set<string>();
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -385,7 +387,17 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       reviews.delete(token);
       return queued(async () => {
         try {
-          return await approveNow(review, on);
+          const answer = await approveNow(review, on);
+          if (answer.ok) {
+            for (const cb of [...approvedListeners]) {
+              try {
+                cb(answer.id);
+              } catch {
+                // One listener's failure never changes the answer, nor stops the other listeners.
+              }
+            }
+          }
+          return answer;
         } catch {
           return { ok: false, reason: NOT_ADDED };
         } finally {
@@ -421,6 +433,12 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       const own = (id: string) => cb(id);
       listeners.add(own);
       return () => { listeners.delete(own); };
+    },
+
+    onApproved(cb) {
+      const own = (id: string) => cb(id);
+      approvedListeners.add(own);
+      return () => { approvedListeners.delete(own); };
     },
 
     removing(id) {

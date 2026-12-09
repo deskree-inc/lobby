@@ -59,7 +59,7 @@ test.afterEach(async () => {
   temps = [];
 });
 
-function board(widgets: { id: string; size: string }[]): void {
+function board(widgets: { id: string; size: string; column?: number; row?: number }[]): void {
   fs.writeFileSync(path.join(userData, "board.json"), JSON.stringify({ widgets }));
 }
 
@@ -86,9 +86,9 @@ function seedImport(id: string, source: Record<string, unknown> = { kind: "folde
   return dir;
 }
 
-// An imported microapp with its widget on the board and two permissions, agent-read on and sessions off, whose
-// lobby.json was then edited on disk: it asks for a new domain and says something new. Its manifest as approved is given
-// back.
+// An imported microapp with its widget on the board at column 3, row 1, after widget-only's, and two permissions,
+// agent-read on and sessions off, whose lobby.json was then edited on disk: it asks for a new domain and says something
+// new. Its manifest as approved is given back.
 function seedChanged(id: string): { dir: string; manifest: Record<string, unknown> } {
   const from = path.join(temp("lobby-e2e-source-"), id);
   fs.cpSync(path.join(fixtures, "widget-only"), from, { recursive: true });
@@ -97,7 +97,7 @@ function seedChanged(id: string): { dir: string; manifest: Record<string, unknow
   fs.writeFileSync(file, JSON.stringify(manifest));
   const dir = seedImport(id, { kind: "folder", path: from }, from);
   fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify({ [id]: { "agent-read": true, sessions: false } }));
-  board([{ id, size: "small" }]);
+  board([{ id: "widget-only", size: "small", column: 0, row: 0 }, { id, size: "small", column: 3, row: 1 }]);
   fs.writeFileSync(path.join(dir, "lobby.json"), JSON.stringify({ ...manifest, description: "Changed on disk.", network: ["api.example.com"] }));
   return { dir, manifest };
 }
@@ -137,6 +137,14 @@ async function restart(): Promise<Page> {
 }
 
 const widget = (page: Page, id: string) => page.frameLocator(`iframe[data-microapp="${id}"]`);
+
+// A board command run from the board page, as its own script runs one.
+type BoardRun = (name: string, input?: unknown) => Promise<{ ok: boolean; value?: unknown }>;
+const runOnBoard = (page: Page, name: string, input?: unknown) =>
+  page.evaluate(([n, i]) => (window as unknown as { lobbyBoard: { run: BoardRun } }).lobbyBoard.run(n as string, i), [name, input] as const);
+// The board's widgets as read_board gives them; none while the page reloads, so a poll reads again.
+const readBoard = (page: Page) =>
+  runOnBoard(page, "read_board").then((r) => (r.value as { widgets: unknown[] }).widgets, () => [] as unknown[]);
 
 async function firstFeed(page: Page, granted = true): Promise<void> {
   await expect(widget(page, "sessions-probe").getByText(`granted: ${granted};`)).toBeVisible(LOADED);
@@ -483,6 +491,8 @@ test("a microapp changed on disk shows Review again and nothing else", async () 
   expect(fs.readFileSync(path.join(userData, "installed.json")).equals(installed)).toBe(true);
   expect(fs.readFileSync(path.join(userData, "grants.json")).equals(grants)).toBe(true);
   await expect(page.locator(`iframe[data-microapp="${microapp}"]`)).toHaveCount(0);
+  // Its saved place is kept for when it is approved again.
+  expect(readJson("board.json").widgets).toContainEqual({ id: microapp, size: "small", column: 3, row: 1 });
 });
 
 test("Review again on a microapp changed on disk, then Update, lets it run again", async () => {
@@ -493,6 +503,9 @@ test("Review again on a microapp changed on disk, then Update, lets it run again
   const id = await openPage(page, microapp);
   // Blocked, so its widget is not on the board.
   await expect(page.locator(`iframe[data-microapp="${microapp}"]`)).toHaveCount(0);
+  // A board command while it is blocked keeps its saved place.
+  expect(await runOnBoard(page, "add_widget", { id: "both" })).toMatchObject({ ok: true });
+  expect(readJson("board.json").widgets).toContainEqual({ id: microapp, size: "small", column: 3, row: 1 });
 
   await click(id, `[data-key="review-again:${microapp}"]`);
   await expect.poll(() => has(id, `[data-key="confirm-update:${microapp}"]`), LOADED).toBe(true);
@@ -507,9 +520,15 @@ test("Review again on a microapp changed on disk, then Update, lets it run again
   expect(readJson("grants.json")[microapp].sessions).toBe(false);
   expect(dialogs).toEqual([]);
 
-  // The board places widgets at start: after a restart it is listed as any other, and its widget is back.
+  // Its widget is back on the board at once, at the cell and size it had, with widget-only still where it was.
+  await expect(page.locator(`iframe[data-microapp="${microapp}"]`)).toBeAttached(LOADED);
+  await expect.poll(() => readBoard(page), LOADED).toContainEqual({ id: microapp, size: "small", column: 3, row: 1 });
+  expect(await readBoard(page)).toContainEqual({ id: "widget-only", size: "small", column: 0, row: 0 });
+
+  // After a restart it is listed as any other, and its widget is at the same cell.
   const again = await restart();
   await expect(again.locator(`iframe[data-microapp="${microapp}"]`)).toBeAttached(LOADED);
+  await expect.poll(() => readBoard(again), LOADED).toContainEqual({ id: microapp, size: "small", column: 3, row: 1 });
   const after = await openFromGear(again);
   await click(after, '[data-key="side:microapps"]');
   await expect.poll(() => has(after, `[data-key="open:${microapp}"]`), LOADED).toBe(true);
