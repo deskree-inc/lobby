@@ -18,14 +18,8 @@ html, body { height: 100%; margin: 0; background: transparent; color: var(--lobb
   flex-direction: column;
   gap: var(--lobby-space-8);
   padding: var(--lobby-space-12);
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
   cursor: pointer;
 }
-.widget:focus-visible { outline: var(--lobby-border-2) solid var(--lobby-color-focus); outline-offset: -2px; border-radius: var(--lobby-radius-12); }
 
 .name { font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); color: var(--lobby-color-text-muted); }
 
@@ -54,5 +48,11 @@ html, body { height: 100%; margin: 0; background: transparent; color: var(--lobb
 
 @media (prefers-reduced-motion: reduce) { .block { transition: none; } }
 
-/* Before the first measurement: the same block, the words smaller. */
-.value.is-none { font-size: var(--lobby-text-14); line-height: var(--lobby-leading-14); letter-spacing: 0; }
+/* Before the first measurement: the block grey, its words 13 muted over Allow, or "Measuring" with a spinner, or
+   "Not measured" once allowed. */
+[hidden] { display: none !important; }
+.value.is-none { font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); letter-spacing: var(--lobby-tracking-13); font-weight: var(--lobby-weight-400); color: var(--lobby-color-text-muted); white-space: normal; }
+.is-grey .block { flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 10px; padding: var(--lobby-space-12); background: color-mix(in srgb, var(--lobby-color-text) 7%, var(--lobby-color-bg)); color: var(--lobby-color-text); }
+.is-grey .widget:hover .block { background: color-mix(in srgb, var(--lobby-color-text) 10%, var(--lobby-color-bg)); }
+.need { font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); letter-spacing: var(--lobby-tracking-13); color: var(--lobby-color-text-muted); }
+.measuring { display: flex; align-items: center; gap: 8px; font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); color: var(--lobby-color-text-muted); }

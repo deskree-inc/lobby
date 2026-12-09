@@ -84,7 +84,7 @@ async function askWindow(): Promise<Page> {
 
 test("Footprint is listed as shipped, its widget says it needs permission, and neither switch is on", async () => {
   const board = await launch();
-  await expect(widget(board).getByText("Need permission")).toBeVisible(LOADED);
+  await expect(widget(board).getByText("Needs permission to measure")).toBeVisible(LOADED);
   expect(held().sessions).not.toBe(true);
   expect(held().commands).not.toBe(true);
 });

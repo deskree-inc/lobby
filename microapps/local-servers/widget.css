@@ -5,7 +5,10 @@
    Four cells: the icon with the count beside it (the number 32 at 550, the word 13 muted), then "Recent" (12 faint)
    over the 5 most recent servers in 32px rows with a hairline between: the running ones first, the latest started on
    top, then the stopped ones dimmed; a solid stop or play on the left, the server's name, its project on the right.
-   The icon is 30% white as one shape (opacity on the whole icon), so where its strokes meet is no brighter. */
+   The icon is 30% white as one shape (opacity on the whole icon), so where its strokes meet is no brighter.
+   Before the servers switch is on: "Needs permission to see your servers" (13 muted) and Allow. One cell: the line over
+   Allow at the bottom, no icon. Two wide and four cells: the icon in its place, the line beside it, Allow at the end;
+   no "Recent". */
 @font-face { font-family: "Space Grotesk"; src: url("/_lobby/fonts/space-grotesk-latin.woff2") format("woff2"); font-weight: 300 700; font-display: block; }
 
 :root { color-scheme: dark; --row: 32px; }
@@ -51,4 +54,17 @@ p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .head { display: flex; align-items: center; gap: 14px; }
   .running, .allow { margin-top: 0; }
   .running { font-size: var(--lobby-text-18); line-height: var(--lobby-leading-18); letter-spacing: var(--lobby-tracking-18); }
+}
+
+/* before the switch is on */
+.need { font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); letter-spacing: var(--lobby-tracking-13); color: var(--lobby-color-text-muted); white-space: normal; }
+.is-off .recent { display: none; }
+@media (max-width: 239px) {
+  .is-off .icon { display: none; }
+  .is-off .head { display: flex; flex-direction: column; align-items: flex-start; }
+}
+@media (min-width: 240px) {
+  .is-off .head { display: flex; align-items: center; gap: 14px; }
+  .is-off .need { flex: 1; min-width: 0; }
+  .is-off .allow { margin-top: 0; flex: none; }
 }

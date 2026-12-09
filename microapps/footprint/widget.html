@@ -8,9 +8,13 @@
 <script type="module" src="widget.js"></script>
 </head>
 <body>
-<button class="widget" id="open" type="button" aria-label="Open Footprint">
+<link rel="stylesheet" href="/_lobby/components.css">
+<div class="widget">
 <span class="name">Footprint</span>
-<span class="block"><span class="value" id="total"></span></span>
-</button>
+<span class="block"><span class="value" id="total"></span>
+<span class="need" hidden>Needs permission to measure</span>
+<button class="c-btn allow" type="button" hidden>Allow</button>
+<span class="measuring" hidden><svg class="c-spin" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6" opacity=".25"/><path d="M14 8a6 6 0 00-6-6"/></svg>Measuring</span></span>
+</div>
 </body>
 </html>

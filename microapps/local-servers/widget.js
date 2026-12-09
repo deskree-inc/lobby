@@ -2,7 +2,8 @@
 // that count beside the icon. Four cells: the count, then under "Recent" the 5 most recent servers: the running ones
 // first, the latest started on top, then the stopped ones dimmed, each with a stop or play that acts right here.
 // Lobby's own process is left out. A click on a button only acts; anywhere else it opens the page. Before the servers
-// switch is on, Allow asks for it. Read on open, after each stop or start, and every 20 s while in view.
+// switch is on, one line says what it needs, and Allow asks for it: under the line in one cell, with no icon; beside the
+// icon, in its own place, in the other two sizes. Read on open, after each stop or start, and every 20 s while in view.
 import { allRows, el } from "./shared.js";
 
 const RECENT = 5;
@@ -12,6 +13,7 @@ const lobby = window.lobby;
 const running = document.getElementById("running");
 const list = document.getElementById("list");
 const allow = document.querySelector(".allow");
+const need = document.querySelector(".need");
 let board;
 let busy = false;
 
@@ -49,7 +51,9 @@ async function load() {
 function draw() {
   if (board === undefined) return;
   const off = board === null;
+  document.body.classList.toggle("is-off", off);
   allow.hidden = !off;
+  need.hidden = !off;
   running.hidden = off;
   if (off) {
     list.replaceChildren();
