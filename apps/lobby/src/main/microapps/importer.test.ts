@@ -964,6 +964,18 @@ describe("importer", () => {
     // Nothing is installed or switched before approve.
     expect(again.installed.get("edited")).toBeUndefined();
     expect(again.installed.changedOnDisk()).toEqual([{ id: "edited", name: "Imported" }]);
+    await again.importer.discard(staged.token);
+
+    // With grants.json unreadable, every key counts as added and none starts on.
+    await rm(join(userData, "grants.json"));
+    await mkdir(join(userData, "grants.json"));
+    const unreadable = await world();
+    const blind = await unreadable.importer.stageUpdate("edited");
+    expect(blind.update).toMatchObject({ added: ["agent-read", "camera", "microphone", "domain:api.example.com", "domain:cdn.example.com", "folder:0"],
+      removed: [], needsApproval: true });
+    expect(blind.asks.filter((a) => a.startOn)).toEqual([]);
+    await unreadable.importer.discard(blind.token);
+    expect(await entries(stagingDir)).toEqual([]);
   });
 
   it("approving a microapp changed on disk records its new digest and lists it again, also after a reload", async () => {

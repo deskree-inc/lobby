@@ -201,8 +201,9 @@ export function microappPages(kit: PageKit) {
     return withProblem(row("Hourly limit", "The most tasks this app can start with your agent in one hour.", input), at);
   }
 
-  // Check for update and Review again: stages the microapp again from its source. A refusal is discarded at once and
-  // shown under the button; anything else opens the review. An answer that comes after the person left is discarded.
+  // Check for update stages the microapp again from its source, and Review again stages Lobby's own copy of it. A refusal
+  // is discarded at once and shown under the button; anything else opens the review. An answer that comes after the
+  // person left is discarded.
   function check(m: Microapp, at: string): void {
     if (checking !== undefined || review !== undefined) return;
     checking = at;

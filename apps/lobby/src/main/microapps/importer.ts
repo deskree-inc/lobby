@@ -28,7 +28,7 @@ export interface Staged {
 export interface Importer {
   // source defaults to { kind: "folder", path }; with updates, the review is an update of that id
   stageFolder(path: string, source?: Source, opts?: { updates?: string }): Promise<Staged>;
-  stageUpdate(id: string): Promise<Staged>;                      // from the recorded source
+  stageUpdate(id: string): Promise<Staged>;                      // from the recorded source; changed on disk, from Lobby's copy
   // fetched with deps.fetchGit once the address is checked
   stageGit(url: string, subfolder?: string, opts?: { updates?: string }): Promise<Staged>;
   stagedDigest(token: string): Promise<string | undefined>;      // folderDigest of an open review's copy
