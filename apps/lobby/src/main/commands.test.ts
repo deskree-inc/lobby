@@ -1,12 +1,12 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import fc from "fast-check";
 import { BOARD_COLUMNS, cellsFor } from "../shared/board-places";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { BoardLayout } from "./board/layout";
+import { loadHeld, loadLayout, type BoardLayout } from "./board/layout";
 import { COMMAND_NAMES, createCommands, type Result, type Surfaces, type Where } from "./commands";
 import { folderRegistry, type MicroappRegistry } from "./microapps/registry";
 
@@ -65,6 +65,41 @@ function value<T>(result: Result<unknown>): T {
 }
 
 const TAKES_INPUT = ["add_widget", "remove_widget", "move_widget", "open_microapp", "close_microapp"];
+
+// The fixtures, with each id in `hidden` unlisted and blocked, as a microapp changed on disk is, until the test lists
+// it (an approval) or unblocks it (a removal).
+function gated(hidden: string[]) {
+  const unlisted = new Set(hidden);
+  const blockedIds = new Set(hidden);
+  const gatedRegistry: MicroappRegistry = {
+    list: () => registry.list().filter((m) => !unlisted.has(m.id)),
+    get: (id) => (unlisted.has(id) ? undefined : registry.get(id)),
+  };
+  return {
+    registry: gatedRegistry,
+    blocked: (id: string) => blockedIds.has(id),
+    list: (id: string) => { unlisted.delete(id); blockedIds.delete(id); },
+    unblock: (id: string) => { blockedIds.delete(id); },
+  };
+}
+
+// board.json as given, loaded as index.ts loads it at start, and the commands over it.
+async function heldSetup(saved: unknown[], hidden: string[], opts: { removing?(id: string): boolean } = {}) {
+  await writeFile(boardFile(), JSON.stringify({ widgets: saved }));
+  const gate = gated(hidden);
+  const layout = await loadLayout(dir, gate.registry, []);
+  const held = await loadHeld(dir, gate.registry, gate.blocked);
+  const commands = createCommands({ registry: gate.registry, dir, layout, surfaces: fakeSurfaces(), held, blocked: gate.blocked,
+    ...(opts.removing ? { removing: opts.removing } : {}) });
+  const changes: BoardLayout[] = [];
+  commands.onBoardChange((l) => changes.push(l));
+  return { commands, changes, gate };
+}
+
+type Entry = { id: string; size?: string; column?: number; row?: number };
+const savedEntries = async (): Promise<Entry[]> => ((await savedBoard()) as { widgets: Entry[] }).widgets;
+const board = async (commands: { run: (name: string, input: unknown) => Promise<Result<unknown>> }) =>
+  value<BoardLayout>(await commands.run("read_board", undefined));
 
 describe("commands", () => {
   it("list_microapps reports onBoard and open for each", async () => {
@@ -443,4 +478,194 @@ describe("commands", () => {
       }
     }), { numRuns: 150 });
   }, 60_000);
+
+  it("a blocked microapp's saved place survives adding, moving, resizing and removing other widgets, in board.json and after loadHeld and loadLayout", async () => {
+    const kept = { id: "tool-probe", size: "small", column: 4, row: 2 };
+    const { commands, gate } = await heldSetup([
+      { id: "widget-only", size: "small", column: 0, row: 0 }, kept, { id: "both", size: "medium", column: 1, row: 0 },
+    ], ["tool-probe"]);
+    const steps: [string, unknown, string[]][] = [
+      ["add_widget", { id: "agent-probe" }, ["widget-only", "tool-probe", "both", "agent-probe"]],
+      ["move_widget", { id: "both", column: 0, row: 3 }, ["widget-only", "tool-probe", "both", "agent-probe"]],
+      ["move_widget", { id: "both", size: "large" }, ["widget-only", "tool-probe", "both", "agent-probe"]],
+      ["remove_widget", { id: "widget-only" }, ["tool-probe", "both", "agent-probe"]],
+      ["remove_widget", { id: "agent-probe" }, ["tool-probe", "both"]],
+    ];
+    for (const [name, input, order] of steps) {
+      value(await commands.run(name, input));
+      const entries = await savedEntries();
+      expect(entries.map((e) => e.id), name).toEqual(order);
+      expect(entries.find((e) => e.id === "tool-probe"), name).toEqual(kept);
+      expect((await board(commands)).widgets.map((w) => w.id), name).toEqual(order.filter((id) => id !== "tool-probe"));
+    }
+    // As the next start reads it.
+    expect(await loadHeld(dir, gate.registry, gate.blocked)).toEqual([{ ...kept, at: 0 }]);
+    expect(await loadLayout(dir, gate.registry, [])).toEqual(await board(commands));
+    expect(await board(commands)).toEqual({ widgets: [{ id: "both", size: "large", column: 0, row: 3 }] });
+  });
+
+  it("a held widget is in no read_board, list_microapps, command result or listener, and recheckHeld while still blocked changes nothing", async () => {
+    const { commands, changes } = await heldSetup([
+      { id: "widget-only", size: "small", column: 0, row: 0 }, { id: "tool-probe", size: "small", column: 4, row: 2 },
+    ], ["tool-probe"]);
+    expect(await board(commands)).toEqual({ widgets: [{ id: "widget-only", size: "small", column: 0, row: 0 }] });
+    const infos = value<{ id: string; onBoard: boolean }[]>(await commands.run("list_microapps", undefined));
+    expect(infos.map((m) => m.id)).not.toContain("tool-probe");
+    expect(infos.filter((m) => m.onBoard).map((m) => m.id)).toEqual(["widget-only"]);
+    const added = value<BoardLayout>(await commands.run("add_widget", { id: "both" }));
+    expect(added.widgets.map((w) => w.id)).toEqual(["widget-only", "both"]);
+    expect(changes.map((c) => c.widgets.map((w) => w.id))).toEqual([["widget-only", "both"]]);
+    expect(refused(await commands.run("remove_widget", { id: "tool-probe" }))).toBe("There is no installed microapp with that id.");
+    expect(refused(await commands.run("add_widget", { id: "tool-probe" }))).toBe("There is no installed microapp with that id.");
+
+    // The state Cancel leaves: still blocked, so no save and no listener. Nor for an id with nothing held.
+    const before = await stat(boardFile());
+    const text = await readFile(boardFile(), "utf8");
+    for (const id of ["tool-probe", "widget-only", "nope"]) expect(await commands.recheckHeld(id)).toBeUndefined();
+    expect((await stat(boardFile())).ino).toBe(before.ino);
+    expect(await readFile(boardFile(), "utf8")).toBe(text);
+    expect(changes).toHaveLength(1);
+    expect(await board(commands)).toEqual(added);
+  });
+
+  it("recheckHeld puts a listed microapp's held widget back at its saved cell and size, saves it, and tells each listener once", async () => {
+    const { commands, changes, gate } = await heldSetup([
+      { id: "widget-only", size: "small", column: 0, row: 0 }, { id: "both", size: "large", column: 3, row: 1 },
+      { id: "agent-probe", size: "small", column: 1, row: 0 },
+    ], ["both"]);
+    const other: BoardLayout[] = [];
+    commands.onBoardChange((l) => other.push(l));
+    gate.list("both");
+    await commands.recheckHeld("both");
+    const back = { widgets: [
+      { id: "widget-only", size: "small", column: 0, row: 0 }, { id: "both", size: "large", column: 3, row: 1 },
+      { id: "agent-probe", size: "small", column: 1, row: 0 },
+    ] };
+    expect(await board(commands)).toEqual(back);
+    expect(await savedBoard()).toEqual(back);
+    expect(changes).toEqual([back]);
+    expect(other).toEqual([back]);
+    expect(await loadHeld(dir, gate.registry, gate.blocked)).toEqual([]);
+    expect(await loadLayout(dir, gate.registry, [])).toEqual(back);
+    // Put back once: a second recheck has nothing held.
+    await commands.recheckHeld("both");
+    expect(changes).toHaveLength(1);
+  });
+
+  it("a held widget whose cell was taken meanwhile is settled in board order, as loadLayout settles board.json", async () => {
+    const { commands, gate } = await heldSetup([
+      { id: "widget-only", size: "small", column: 0, row: 0 }, { id: "both", size: "medium", column: 3, row: 1 },
+      { id: "agent-probe", size: "small", column: 2, row: 0 }, { id: "tool-probe", size: "small", column: 0, row: 0 },
+    ], ["both", "tool-probe"]);
+    // Taken while blocked: both's cell by a widget after it in the order, tool-probe's by one before it.
+    value(await commands.run("move_widget", { id: "agent-probe", column: 4, row: 1 }));
+    value(await commands.run("add_widget", { id: "command-probe", column: 3, row: 1 }));
+    for (const id of ["both", "tool-probe"]) {
+      gate.list(id);
+      await commands.recheckHeld(id);
+      expect(await board(commands), id).toEqual(await loadLayout(dir, gate.registry, []));
+    }
+    const placed = (await board(commands)).widgets;
+    expect(placed.map((w) => w.id)).toEqual(["widget-only", "both", "agent-probe", "tool-probe", "command-probe"]);
+    // The earlier entry wins its cell; a later one on it goes to the free cell nearest it.
+    expect(placed.find((w) => w.id === "widget-only")).toMatchObject({ column: 0, row: 0 });
+    expect(placed.find((w) => w.id === "both")).toMatchObject({ column: 3, row: 1 });
+    expect(placed.find((w) => w.id === "tool-probe")).not.toMatchObject({ column: 0, row: 0 });
+    for (const id of ["agent-probe", "command-probe"]) {
+      const w = placed.find((p) => p.id === id)!;
+      expect(w.row === 1 && w.column >= 3, id).toBe(false);
+    }
+  });
+
+  it("a held widget whose size is no longer listed comes back at the first listed size, and one whose microapp has no widget is dropped", async () => {
+    const { commands, changes, gate } = await heldSetup([
+      { id: "both", size: "small", column: 0, row: 0 }, { id: "page-only", size: "small", column: 2, row: 0 },
+    ], ["both", "page-only"]);
+    gate.list("page-only");
+    await commands.recheckHeld("page-only");
+    expect(await savedEntries()).toEqual([{ id: "both", size: "small", column: 0, row: 0 }]);
+    expect(changes).toEqual([]);
+    gate.list("both");
+    await commands.recheckHeld("both");
+    const back = { widgets: [{ id: "both", size: "medium", column: 0, row: 0 }] };
+    expect(await board(commands)).toEqual(back);
+    expect(await savedBoard()).toEqual(back);
+    expect(changes).toEqual([back]);
+  });
+
+  it("a held entry is dropped once its microapp is neither listed nor blocked, and a later listing of the id does not place it", async () => {
+    const start = { widgets: [{ id: "widget-only", size: "small", column: 0, row: 0 }] };
+    const { commands, changes, gate } = await heldSetup([...start.widgets, { id: "tool-probe", size: "small", column: 4, row: 2 }], ["tool-probe"]);
+    gate.unblock("tool-probe");
+    await commands.recheckHeld("tool-probe");
+    expect(await savedBoard()).toEqual(start);
+    expect(changes).toEqual([]);
+    gate.list("tool-probe");
+    await commands.recheckHeld("tool-probe");
+    expect(await board(commands)).toEqual(start);
+    expect(await savedBoard()).toEqual(start);
+    expect(changes).toEqual([]);
+  });
+
+  it("add_widget of an id that still has a held entry writes it once", async () => {
+    const { commands, gate } = await heldSetup([
+      { id: "tool-probe", size: "small", column: 4, row: 2 }, { id: "widget-only", size: "small", column: 0, row: 0 },
+    ], ["tool-probe"]);
+    // Listed and still held, as an update whose switches could not be saved leaves it.
+    gate.list("tool-probe");
+    value(await commands.run("add_widget", { id: "tool-probe" }));
+    const written = { widgets: [{ id: "widget-only", size: "small", column: 0, row: 0 }, { id: "tool-probe", size: "small", column: 1, row: 0 }] };
+    expect(await savedBoard()).toEqual(written);
+    // Nothing is held for it any more.
+    await commands.recheckHeld("tool-probe");
+    expect(await savedBoard()).toEqual(written);
+    expect(await board(commands)).toEqual(written);
+  });
+
+  it("a held entry whose microapp is listed and being removed is dropped, not placed", async () => {
+    const start = { widgets: [{ id: "widget-only", size: "small", column: 0, row: 0 }] };
+    const { commands, changes, gate } = await heldSetup([...start.widgets, { id: "tool-probe", size: "small", column: 4, row: 2 }], ["tool-probe"],
+      { removing: (id) => id === "tool-probe" });
+    gate.list("tool-probe");
+    await commands.recheckHeld("tool-probe");
+    expect(await board(commands)).toEqual(start);
+    expect(await savedBoard()).toEqual(start);
+    expect(changes).toEqual([]);
+  });
+
+  it("a failed save while putting a held widget back changes nothing and tells no listener", async () => {
+    const saved = [
+      { id: "widget-only", size: "small", column: 0, row: 0 }, { id: "both", size: "large", column: 3, row: 1 },
+      { id: "page-only", size: "small", column: 2, row: 0 },
+    ];
+    const { commands, changes, gate } = await heldSetup(saved, ["both", "page-only"]);
+    const text = await readFile(boardFile(), "utf8");
+    gate.list("both");
+    gate.list("page-only");
+    await chmod(dir, 0o500);
+    try {
+      // A put-back and a drop, each refused by the save.
+      expect(await commands.recheckHeld("both")).toBeUndefined();
+      expect(await commands.recheckHeld("page-only")).toBeUndefined();
+    } finally {
+      await chmod(dir, 0o700);
+    }
+    expect(await readFile(boardFile(), "utf8")).toBe(text);
+    expect(await board(commands)).toEqual({ widgets: [saved[0]] });
+    expect(changes).toEqual([]);
+    // Both are still held: the next save writes them, and a recheck now puts one back and drops the other.
+    await commands.recheckHeld("both");
+    expect(await savedEntries()).toEqual(saved);
+    expect(changes).toHaveLength(1);
+    await commands.recheckHeld("page-only");
+    expect(await savedEntries()).toEqual(saved.slice(0, 2));
+    expect(value(await commands.run("read_board", undefined))).toEqual({ widgets: saved.slice(0, 2) });
+  });
+
+  it("recheckHeld is not a command", async () => {
+    const { commands } = await heldSetup([{ id: "both", size: "large", column: 3, row: 1 }], ["both"]);
+    expect(refused(await commands.run("recheckHeld", { id: "both" }))).toBe("There is no command of that name.");
+    expect(COMMAND_NAMES).toEqual(["list_microapps", "read_board", "add_widget", "remove_widget",
+      "move_widget", "open_microapp", "close_microapp", "bring_forward"]);
+  });
 });

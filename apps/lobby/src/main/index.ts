@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, Tray, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
 import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_OPEN_TASKS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDIT_LAYOUT, BOARD_USAGE, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_TOOL_RUN } from "../shared/ipc";
-import { loadLayout } from "./board/layout";
+import { loadHeld, loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
 import { acpConnector } from "./connectors/acp";
@@ -600,10 +600,13 @@ async function start(): Promise<void> {
   // Decision 6: the first-sight grant is keyed on the folder a microapp was loaded from, never on its id.
   const grants = await loadGrants(userData, registry, { firstSightGrant: (id) => registry.sourceOf(id)?.kind === "shipped" });
   const layout = await loadLayout(userData, registry, FIRST_HOME);
+  // The saved widgets of microapps blocked as changed on disk, kept in board.json until approved again or removed.
+  const blocked = (id: string) => registry.changedRecordOf(id) !== undefined;
+  const heldWidgets = await loadHeld(userData, registry, blocked);
   // Made below, once the services it removes from exist. Until then nothing is being removed.
   let importer: Importer | undefined;
   const removing = (id: string) => importer?.removing(id) === true;
-  const commands = createCommands({ registry, dir: userData, layout, surfaces, removing });
+  const commands = createCommands({ registry, dir: userData, layout, surfaces, removing, held: heldWidgets, blocked });
   await recordOpen(userData, today());
 
   // Each microapp's state sits in a folder only the person's account can open, whatever mode it had before.
@@ -680,6 +683,10 @@ async function start(): Promise<void> {
       fetchFromGit(systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env }), url, subfolder, stagingDir),
   });
   importer = imports;
+  // A held widget goes back once its microapp is approved again, after its switches are written, and its entry goes
+  // when the microapp is removed.
+  imports.onApproved((id) => void commands.recheckHeld(id));
+  imports.onRemove((id) => commands.recheckHeld(id));
   await imports.discardAll();
   discardStaged = () => imports.discardAll();
   // The pages nobody sees that run a session's host.js (stage 4 Task 89).
