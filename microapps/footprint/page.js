@@ -2,7 +2,7 @@
 // space, every project by its dependencies, or the shared caches outside any project. Picking a tile shows what it is
 // made of. The numbers come from the last measurement (scan.js), kept in state. Before the first one the page shows
 // what it needs and Allow. Every piece of text goes on as text.
-import { measure } from "./scan.js";
+import { measureAndKeep, measuring, settled } from "./scan.js";
 import "./tip.js";
 
 // The numbers on show: the last measurement saved in state, until a new one comes in.
@@ -403,11 +403,21 @@ function showEmpty(measuring, failed = "") {
 }
 
 let shown = false;
+// A saved measurement that looks whole.
+const whole = (saved) => saved && Array.isArray(saved.projects) && Array.isArray(saved.caches) && saved.totals && typeof saved.at === "number";
+
 async function measureNow() {
   if (!shown) showEmpty(true);
-  const result = await measure();
+  // The widget is measuring: wait for it and show what it found, rather than asking a second time.
+  if (await measuring()) {
+    await settled();
+    const saved = await window.lobby?.state?.get("measured").catch(() => undefined);
+    if (whole(saved)) { show(saved); shown = true; }
+    else if (!shown) showEmpty(false);
+    return;
+  }
+  const result = await measureAndKeep();
   if (result.ok) {
-    await window.lobby?.state?.set("measured", result.data).catch(() => undefined);
     show(result.data);
     shown = true;
     showLoading(map, byId("detail"));
@@ -428,7 +438,7 @@ document.querySelector(".allow").addEventListener("click", () => {
     return;
   }
   const saved = await window.lobby?.state?.get("measured").catch(() => undefined);
-  if (saved && Array.isArray(saved.projects) && Array.isArray(saved.caches) && saved.totals && typeof saved.at === "number") {
+  if (whole(saved)) {
     show(saved);
     shown = true;
   }

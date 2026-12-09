@@ -107,3 +107,32 @@ export async function measure() {
   const data = parse(result.stdout, worktrees);
   return data ? { ok: true, data } : { ok: false, off: false, declined: false, reason: "The measuring found no projects." };
 }
+
+// One measuring at a time, page or widget: the one running marks it in state, so the other shows it measuring and
+// waits for it instead of asking again. A mark older than the run's 5-minute limit is a run that never finished.
+const BUSY = "measuring";
+const STALE_MS = 6 * 60 * 1000;
+const state = () => window.lobby?.state;
+
+export async function measuring() {
+  const at = await state()?.get(BUSY).catch(() => undefined);
+  return typeof at === "number" && Date.now() - at < STALE_MS;
+}
+
+// Measures, keeps the result as "measured", and clears the mark however it ends.
+export async function measureAndKeep() {
+  await state()?.set(BUSY, Date.now()).catch(() => undefined);
+  try {
+    const result = await measure();
+    if (result.ok) await state()?.set("measured", result.data).catch(() => undefined);
+    return result;
+  } finally {
+    await state()?.remove(BUSY).catch(() => undefined);
+  }
+}
+
+// Resolves once no measuring is under way, checking every 2 seconds.
+export async function settled() {
+  while (await measuring()) await new Promise((r) => setTimeout(r, 2000));
+}
+
