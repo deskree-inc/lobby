@@ -51,7 +51,7 @@ vi.mock("electron", () => ({
   WebContentsView: FakeView,
 }));
 
-const { createTransport } = await import("./transport");
+const { CLOSE_BOUND_MS, createTransport } = await import("./transport");
 const { callerCheck, handleFor } = await import("./callers");
 
 const PRELOAD = "/app/out/preload/transport.js";
@@ -82,6 +82,7 @@ async function load(view: FakeView): Promise<WebFrameMain> {
 }
 
 beforeEach(() => {
+  vi.useRealTimers();
   views.length = 0;
   handlers.clear();
   sent.length = 0;
@@ -117,11 +118,14 @@ describe("transport", () => {
     expect(view.webContents.isDestroyed()).toBe(true);
     expect(events.state.mock.calls).toEqual([[OTHER, 0, "failed"]]);
 
-    // A later connect makes a new one, and a local close of its last peer ends it.
+    // A later connect makes a new one, and a local close of its last peer ends it once the page has had its bound.
+    vi.useFakeTimers();
     transport.connect(SESSION, 1, "callee");
     expect(views).toHaveLength(2);
     transport.close(SESSION, 1);
+    vi.advanceTimersByTime(CLOSE_BOUND_MS);
     expect(views[1]!.webContents.isDestroyed()).toBe(true);
+    vi.useRealTimers();
 
     // A page whose process goes away fails every peer it held, and the next connect makes a fresh one.
     transport.connect(SESSION, 1, "caller");
@@ -153,6 +157,45 @@ describe("transport", () => {
     expect(() => transport.signal(SESSION, 1, OFFER)).not.toThrow();
     transport.connect(SESSION, 1, "caller");
     expect(views).toHaveLength(2);
+  });
+
+  it("the last close gives the old page a bound to tell the other end, and it is no page of this transport's meanwhile", async () => {
+    vi.useFakeTimers();
+    const { transport, events } = setup();
+    transport.connect(SESSION, 1, "caller");
+    const old = views[0]!;
+    const page = await load(old);
+    await call("transport:on-state", page, SESSION, 1, "direct");
+    sent.length = 0;
+
+    // The close is delivered, and the old contents stay open so the page can send it on.
+    transport.close(SESSION);
+    expect(sent).toEqual([{ channel: "transport:close", args: [SESSION] }]);
+    expect(old.webContents.isDestroyed()).toBe(false);
+    // Nothing more is handed to it, and its own calls are refused, so nothing it says is reported.
+    expect(transport.send(SESSION, 1, "reliable", new Uint8Array([1]))).toBe(false);
+    transport.signal(SESSION, 1, CANDIDATE);
+    await expect(call("transport:on-state", page, SESSION, 1, "closed")).rejects.toThrow("This call is not allowed from this page.");
+    expect(sent).toHaveLength(1);
+
+    // A connect while it waits makes a new page and never reuses the old one.
+    transport.connect(SESSION, 2, "callee");
+    expect(views).toHaveLength(2);
+    const fresh = views[1]!;
+    // The old page's process going while it waits reports nothing and leaves the new page alone.
+    old.webContents.emit("render-process-gone", {}, { reason: "crashed" });
+    old.webContents.emit("destroyed");
+    expect(fresh.webContents.isDestroyed()).toBe(false);
+
+    // The page never answers, and its contents are closed when the bound runs out, not before.
+    vi.advanceTimersByTime(CLOSE_BOUND_MS - 1);
+    expect(old.webContents.isDestroyed()).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(old.webContents.isDestroyed()).toBe(true);
+    expect(fresh.webContents.isDestroyed()).toBe(false);
+    // The end that closed reported nothing for its close.
+    expect(events.state.mock.calls).toEqual([[SESSION, 1, "direct"]]);
+    vi.useRealTimers();
   });
 
   it("the page is a transport caller and every other channel refuses it", async () => {
