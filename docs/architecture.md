@@ -123,7 +123,7 @@ All **Planned**. Paths are under `apps/lobby/`.
 | Board page | The board, the microapps view with search, and the header of an open microapp. Plain TypeScript, no framework | `src/renderer/board/` | 24, 25, 26 |
 | Preload | One file for the window: the board's calls in the board's frame, the library everywhere else | `src/preload/lobby.ts` | 24 |
 | Microapps | Reads each `lobby.json`, lists what is installed, and holds which permissions each microapp has | `src/main/microapps/` | 23 |
-| Saved board | Which widgets are on the board, in what order and at what size | `src/main/board/layout.ts` | 23 |
+| Saved board | Which widgets are on the board, in what order and at what size. It also keeps the place and size of the widget of a microapp blocked as changed on disk | `src/main/board/layout.ts` | 23 |
 | Commands | The eight named actions of the board. The board's buttons and the agent's tools both call them | `src/main/commands.ts` | 23 |
 | Microapp host | Serves each microapp from its own site with its policy, knows which frame is which microapp, stops a frame leaving its site, and answers the library | `src/main/host/` | 24, 26 |
 | Sessions service | Config, the hook endpoint, the store, the snapshot and each harness's status, in one place | `src/main/sessions.ts` | 22 |
@@ -163,7 +163,7 @@ All **Planned** in the [stage 3 plan](superpowers/plans/2026-12-02-stage-3-micro
 | Agent gate | The switch for a microapp's agent tasks and the optional hourly cap, counted across restarts. A record it cannot read refuses every start | `src/main/microapps/agent-gate.ts` | 37 | 0007, 0025 |
 | Permission words | What each permission says in the import review and in settings, with its weight | `src/main/microapps/words.ts` | 38 | Stage 3 plan, decision 4 |
 | Grants | Every permission key, each with its own switch. An imported microapp holds nothing until the person approves it. The first-sight grant is for the shipped folder only, and never covers `commands`, `agent-act` or `outside-tools` | `src/main/microapps/grants.ts` | 39 | 0007, 0016, 0023; stage 3 plan, decision 7 |
-| Installed microapps | Shipped and imported microapps behind one registry. An imported copy is pinned by its manifest's digest and is not listed once it changes on disk. The board reloads when one is installed or removed | `src/main/microapps/installed.ts` | 40 | 0007, 0023 |
+| Installed microapps | Shipped and imported microapps behind one registry. An imported copy is pinned by its manifest's digest and is not listed once it changes on disk. The board reloads when one is installed or removed. Once such a microapp is approved again, its widget is put back where it was, without a restart | `src/main/microapps/installed.ts` | 40 | 0007, 0023 |
 | Importer | Stages a folder, shows what it asks for and installs it on "Add"; updates and removes. A git address is checked, then cloned with no transport but `https`, no submodule, hook or filter, and none of the person's own git settings | `src/main/microapps/importer.ts`, `src/main/microapps/git.ts` | 41, 42 | 0001, 0007, 0023; stage 3 plan, decision 27 |
 | Tool registry | Takes each tool's name, description and inputs from the manifest and only the function from the page. Refuses a tool the manifest does not list and an input its schema refuses, and caps a call's result and time | `src/main/microapps/tools.ts` | 43 | 0004, 0014; stage 3 plan, decisions 27 and 30 |
 | Library types | The library's public types, the one source of the template's `lobby.d.ts` | `src/shared/library.ts`, `scripts/library-types.mjs`, `templates/microapp/lobby.d.ts` | 44 | 0001, 0004 |
@@ -210,7 +210,7 @@ Each piece of state has one writer. A second writer is a bug.
 | A glance row for a session started outside Lobby | Hook events, through the glance store | |
 | A glance row for a task Lobby started | The connector that started it. Hook events for that session are ignored | The hook path, so the row never appears twice |
 | A pending permission request | The permission broker | The task view, which only shows it and returns the answer. The board page never sees one |
-| The board: which widgets, their order and sizes | The main process, changed only through the eight commands (0021) | The board page, which draws it and owns nothing |
+| The board: which widgets, their order and sizes | The main process, changed only through the eight commands (0021), and through Lobby putting back a re-approved microapp's widget from its saved entry, the start-time load done late. That put-back is no command and is reachable by no page or agent | The board page, which draws it and owns nothing |
 | Which microapp a frame is | The main process, from the frame's place in the tree and its document's token | Anything the page says, and the address the frame reports |
 | Lobby's entry in a harness's MCP configuration | The connector's installer | Every entry that is not Lobby's |
 | Lobby's entries in a harness settings file | The hook installer | Every entry that is not Lobby's, which it never edits or reorders |
@@ -329,7 +329,7 @@ sequenceDiagram
 | Lobby's own folder: `hook-forward.sh` | The forwarding script | Executable | Hook installer, Task 10 |
 | Lobby's own folder: `opens.log` | One date per day Lobby was started. After the Privacy page's Clear it holds one `cleared <date>` line first: no day on or before that date counts | | Record of opens, Task 22; the Clear, widget board plan Task 113 |
 | Lobby's own folder: `snapshot.json` | Session ids, folder paths, titles and states, saved on quit. The Privacy page's Clear empties it at once | Owner only | Sessions service, Task 22; the Clear, widget board plan Task 113 |
-| Lobby's own folder: `board.json` | The widgets on the board, their order and sizes | Owner only | Commands, Task 23 |
+| Lobby's own folder: `board.json` | The widgets on the board, their order and sizes. It also holds the entries of blocked microapps' widgets | Owner only | Commands, Task 23 |
 | Lobby's own folder: `grants.json` | Which permissions each microapp holds | Owner only | Grants, Task 23 |
 | Lobby's own folder: `config.json`, two more fields | The Lobby connector's port and secret, made when its switch is first turned on | Owner only | Connector, Task 29 |
 | Lobby's own folder: `general.json` | Open at login, the menu bar, sound, the Dock badge and theme | Owner only | General settings, Task 111 |
