@@ -87,7 +87,15 @@ const AGENT_KEYS = new Set(["agent-read", "agent-act"]);
 // Permissions whose words are short enough to be the row's only line.
 // A domain and another microapp's tools are said in their label alone: "Connect to api.example.com".
 export const ONE_LINE = (key: string) => key.startsWith("domain:") || key.startsWith("uses:");
-const TAGS: Partial<Record<Weight, string>> = { strong: "Strong", strongest: "Strongest" };
+export const TAGS: Partial<Record<Weight, string>> = { strong: "Strong", strongest: "Strongest" };
+
+// Where the staged copy came from: a folder's path, or a git address at its commit.
+export function from(source: Staged["source"]): string {
+  if (source.kind === "git") {
+    return `${source.url ?? ""}${source.commit === undefined ? "" : ` at ${source.commit}`}${source.subfolder ? ` · ${source.subfolder}` : ""}`;
+  }
+  return source.path ?? "";
+}
 
 export function microappPages(kit: PageKit) {
   const { api, el, icon, button, toggle, row, group, heading } = kit;
@@ -296,14 +304,6 @@ export function microappPages(kit: PageKit) {
     return row(title(kit.permissionTitle(a.label, a.weight)), a.text, ...tag, toggle(a.label, r.on.has(a.key), key, set));
   }
 
-  // Where the staged copy came from: a folder's path, or a git address at its commit.
-  function from(source: Staged["source"]): string {
-    if (source.kind === "git") {
-      return `${source.url ?? ""}${source.commit === undefined ? "" : ` at ${source.commit}`}${source.subfolder ? ` · ${source.subfolder}` : ""}`;
-    }
-    return source.path ?? "";
-  }
-
   function renderReview(m: Microapp, r: NonNullable<typeof review>): Node[] {
     const { staged } = r;
     const update = staged.update;
@@ -420,6 +420,7 @@ export function microappPages(kit: PageKit) {
   return {
     renderMicroapps,
     renderMicroapp,
+    crumbs,
     // Leaving the page, for another section or because the microapp is gone: an open review is discarded and a check
     // still waiting is answered into nothing.
     leave(): void {
