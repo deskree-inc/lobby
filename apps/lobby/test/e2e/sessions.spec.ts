@@ -726,12 +726,17 @@ async function addAndJoin(lobby: Lobby, view: number): Promise<void> {
   await click(lobby, view, "join:approve");
 }
 // Presses the given buttons, in the settings page itself, the moment an element matching `when` holds `text`: as soon as
-// it is drawn, which no click from outside the page could be. window.pressedSoon is true once they are pressed.
+// it is drawn, which no click from outside the page could be. An input is pressed with Enter. window.pressedSoon is true
+// once they are pressed.
 const pressAsSoonAs = (lobby: Lobby, view: number, when: string, text: string, keys: string[]) => inSettings(lobby, view, `(() => {
   const watch = new MutationObserver(() => {
     if (![...document.querySelectorAll(${JSON.stringify(when)})].some((e) => e.textContent === ${JSON.stringify(text)})) return;
     watch.disconnect();
-    for (const key of ${JSON.stringify(keys)}) document.querySelector('[data-key="' + key + '"]').click();
+    for (const key of ${JSON.stringify(keys)}) {
+      const e = document.querySelector('[data-key="' + key + '"]');
+      if (e instanceof HTMLInputElement) e.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      else e.click();
+    }
     window.pressedSoon = true;
   });
   watch.observe(document.querySelector(".s-content"), { childList: true, subtree: true });
@@ -1031,8 +1036,10 @@ test("a link that replaces the invitation on screen says so, and a press on Join
   await expect.poll(async () => (await joinPage(two!.guest, view)).primary, LOADED).toEqual({ text: "Join", disabled: false });
   const before = two!.accepted();
 
-  // A link arrives while the person is looking at it, and Join is pressed the moment the link's invitation is drawn.
-  await pressAsSoonAs(two!.guest, view, ".c-callout > span", FROM_LINK, ["join:go"]);
+  // A link arrives while the person is looking at it, and Join and Enter in the name field are pressed the moment the
+  // link's invitation is drawn, with a name in the field.
+  expect(await inSettings(two!.guest, view, `document.querySelector('[data-key="join:name"]').value`)).toBe("Guest");
+  await pressAsSoonAs(two!.guest, view, ".c-callout > span", FROM_LINK, ["join:go", "join:name"]);
   const { text, secrets } = linkInvitation();
   await secondStart(two!.guest, text);
   await expect.poll(() => inSettings(two!.guest, view, "window.pressedSoon === true"), LOADED).toBe(true);
@@ -1044,6 +1051,8 @@ test("a link that replaces the invitation on screen says so, and a press on Join
   expect(page.said).toBe("Session probe");
   expect(page.relay).toBe("relay.example.com");
   expect(page.primary).toEqual({ text: "Review and join…", disabled: false });
+  expect(page.crumbs.at(-1)).toBe("Join a session");
+  expect(page.nameError).toBe("");
   expect(page.area).toBe("");
   for (const secret of secrets) for (const value of [page.text, ...page.values]) expect(value).not.toContain(secret);
   expect(two!.accepted()).toBe(before);
