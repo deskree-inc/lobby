@@ -3,6 +3,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { MARKER } from "../../src/main/launcher";
 import { launchLobby } from "./launch-lobby";
 import { BIN, passThrough, startRelay } from "./two-lobbys";
 
@@ -979,4 +980,115 @@ test("settings has no Gemini CLI row and no switch for invitation links", async 
   expect(await has(id, "open-links")).toBe(false);
   expect(await inView(id, `!!document.querySelector('[aria-label="Open invitation links in Lobby"]')`)).toBe(false);
   expect(await content()).not.toContain("Open invitation links");
+});
+
+// ---- the lobby command (Task 76). Each test launches with HOME at a temp folder of its own, so the launcher reads and
+// writes only there.
+
+const COMMAND_DETAIL = "Adds the lobby command, to make and check microapps from Terminal.";
+const FOREIGN = "A lobby command that Lobby did not write is already in .local/bin. Lobby left it as it is.";
+const PROFILE_LINE = 'export PATH="$HOME/.local/bin:$PATH"';
+
+// The settings view with HOME at a new temp folder, once its row is drawn from the status it read. Before anything is
+// clicked, the launcher must point into that folder, so a launch that did not get the temp HOME stops here.
+async function commandView(onPath: boolean, before?: (file: string) => void): Promise<{ id: number; home: string; file: string }> {
+  const home = temp("lobby-e2e-home-");
+  const file = path.join(home, ".local", "bin", "lobby");
+  before?.(file);
+  const pathVar = onPath ? `${path.dirname(file)}:${process.env.PATH ?? ""}` : (process.env.PATH ?? "");
+  const id = await openFromBoard(await launch({ HOME: home, PATH: pathVar }));
+  expect((await value<{ path: string }>(id, "launcherStatus()")).path).toBe(path.join(home, ".local", "bin", "lobby"));
+  await expect.poll(() => inView<boolean | null>(id, `${at("lobby-command")}?.disabled ?? null`)).toBe(false);
+  return { id, home, file };
+}
+
+// The Terminal group's row, as the page draws it.
+const commandRow = (id: number) => inView<{
+  label: string; status: boolean; on: boolean; detail: string; button: string; top: boolean; note: string | null; code: string | null;
+  error: string | null;
+}>(id, `(() => {
+  const row = ${at("lobby-command")}.closest(".x-set");
+  return {
+    label: row.querySelector(".grow > .l").textContent,
+    status: row.querySelector(".s-status") !== null,
+    on: row.querySelector(".grow > .l .s-status.on") !== null,
+    detail: row.querySelector(".grow > .d").textContent,
+    button: ${at("lobby-command")}.textContent,
+    top: row.classList.contains("top"),
+    note: row.querySelector(".s-note")?.textContent ?? null,
+    code: row.querySelector(".s-note pre.c-code")?.textContent ?? null,
+    error: row.querySelector(".grow > .d > .s-error")?.textContent ?? null,
+  };
+})()`);
+
+const pageHtml = (id: number) => inView<string>(id, "document.body.innerHTML");
+
+test("Install puts the launcher in place and the row says installed", async () => {
+  const { id, home, file } = await commandView(true);
+  expect(await commandRow(id)).toMatchObject({ detail: COMMAND_DETAIL, button: "Install", status: false, error: null });
+  expect(fs.existsSync(file)).toBe(false);
+
+  await clickKey(id, "lobby-command");
+  await expect.poll(async () => (await commandRow(id)).button).toBe("Remove");
+  const info = fs.lstatSync(file);
+  expect(info.isFile()).toBe(true);
+  expect(info.mode & 0o777).toBe(0o755);
+  expect(fs.readFileSync(file, "utf8").split("\n")).toContain(MARKER);
+  expect(await commandRow(id)).toMatchObject({
+    label: expect.stringContaining("Installed"), on: true, detail: "~/.local/bin/lobby", top: false, note: null, code: null,
+  });
+  expect(await pageHtml(id)).not.toContain(home);
+});
+
+test("Remove takes it away", async () => {
+  const { id, home, file } = await commandView(true);
+  await clickKey(id, "lobby-command");
+  await expect.poll(async () => (await commandRow(id)).button).toBe("Remove");
+  expect(fs.existsSync(file)).toBe(true);
+  expect(await pageHtml(id)).not.toContain(home);
+
+  await clickKey(id, "lobby-command");
+  await expect.poll(async () => (await commandRow(id)).button).toBe("Install");
+  expect(fs.existsSync(file)).toBe(false);
+  expect(await commandRow(id)).toMatchObject({ detail: COMMAND_DETAIL, status: false, error: null });
+  expect(await pageHtml(id)).not.toContain(home);
+});
+
+test("a folder not on the path shows the note", async () => {
+  const { id, home, file } = await commandView(false);
+  await clickKey(id, "lobby-command");
+  await expect.poll(async () => (await commandRow(id)).button).toBe("Remove");
+  expect(fs.existsSync(file)).toBe(true);
+  const shown = await commandRow(id);
+  expect(shown).toMatchObject({ label: expect.stringContaining("Installed"), on: true, top: true, code: PROFILE_LINE });
+  expect(shown.note).toMatch(/^The folder \.local\/bin is not on your PATH/);
+  expect(await pageHtml(id)).not.toContain(home);
+});
+
+test("someone else's lobby file is left as it is and the row says so", async () => {
+  const other = "#!/bin/sh\necho not Lobby's\n";
+  const { id, home, file } = await commandView(true, (lobby) => {
+    fs.mkdirSync(path.dirname(lobby), { recursive: true });
+    fs.writeFileSync(lobby, other, { mode: 0o755 });
+  });
+  const before = fs.readFileSync(file);
+  expect(await commandRow(id)).toMatchObject({ button: "Install", status: false, error: FOREIGN });
+  expect((await commandRow(id)).detail.startsWith(COMMAND_DETAIL)).toBe(true);
+
+  // The row is marked, so its redraw after the click's answer can be told from the one before it.
+  await inView(id, `${at("lobby-command")}.closest(".x-set").dataset.before = "1"; true`);
+  await clickKey(id, "lobby-command");
+  await expect.poll(() => inView<string | null>(id, `${at("lobby-command")}.closest(".x-set").dataset.before ?? null`)).toBeNull();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(fs.readFileSync(file)).toEqual(before);
+  expect(await commandRow(id)).toMatchObject({ button: "Install", status: false, error: FOREIGN });
+  expect(await pageHtml(id)).not.toContain(home);
+});
+
+test("a launch with no HOME of its own reads the lobby command from a temp home, not the real one", async () => {
+  const id = await openFromBoard(await launch());
+  const { path: file } = await value<{ path: string }>(id, "launcherStatus()");
+  expect(file.endsWith(path.join(".local", "bin", "lobby"))).toBe(true);
+  expect(file.startsWith(os.homedir() + path.sep)).toBe(false);
+  expect(path.basename(path.dirname(path.dirname(path.dirname(file)))).startsWith("lobby-e2e-home-")).toBe(true);
 });

@@ -42,7 +42,8 @@ test.afterEach(async () => {
 async function launch(): Promise<Page> {
   app = await electron.launch({
     args: ["."],
-    env: { ...process.env, LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings },
+    // A temp home folder, as launchLobby gives: the settings page reads the lobby command's status from it.
+    env: { ...process.env, HOME: temp("lobby-e2e-home-"), LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings },
   });
   const page = await app.firstWindow();
   page.on("dialog", (dialog) => {

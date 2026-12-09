@@ -97,6 +97,9 @@ button { font: inherit; letter-spacing: inherit; }
 .s-empty { color: var(--lobby-color-text-muted); }
 .s-error { color: var(--lobby-color-danger); }
 .x-set .d.s-error[data-refusal] { color: var(--lobby-color-danger); } /* why a session setting was refused, over the row's muted colour */
+/* The lobby command's note when its folder is not on the PATH, with the profile line in a block of its own. */
+.s-note { margin-top: var(--lobby-space-8); }
+.s-note .c-code { margin-top: var(--lobby-space-6); font-size: var(--lobby-text-11); }
 
 /* A switch is a button, so it is reached and toggled from the keyboard. */
 button.c-switch { padding: 0; border: 0; }
