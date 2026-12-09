@@ -2002,7 +2002,7 @@
         "T123"
       ],
       "doneWhen": [
-        "Footprint ships in `microapps/footprint` with no recorded measurement, measures Lobby's project list, and measures on its own once allowed"
+        "Footprint ships in `microapps/footprint` with no recorded measurement, measures the folders Lobby lists as projects, and measures on its own once allowed"
       ]
     },
     {

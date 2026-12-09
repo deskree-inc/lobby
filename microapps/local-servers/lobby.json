@@ -2,7 +2,7 @@
   "id": "local-servers",
   "name": "Local servers",
   "version": "1.0.0",
-  "description": "Every project's dev servers and what's running, started and stopped with a click.",
+  "description": "Start and stop your dev servers",
   "page": "page.html",
   "widget": { "file": "widget.html", "sizes": ["small", "medium", "large"] },
   "permissions": ["servers"]

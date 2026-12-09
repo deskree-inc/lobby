@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Footprint</title>
+<link rel="stylesheet" href="/_lobby/tokens.css">
+<link rel="stylesheet" href="/_lobby/components.css">
+<link rel="stylesheet" href="page.css">
+<script type="module" src="page.js"></script>
+</head>
+<body>
+<main class="page-empty" hidden>
+<div class="box">
+<p class="lead">Footprint shows how much disk space your projects and their caches use.</p>
+<p class="notes">Requires: Permission to see your agent sessions and run programs</p>
+<button class="c-btn allow" type="button">Allow</button>
+</div>
+<p class="measuring"><svg class="c-spin" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6" opacity=".25"/><path d="M14 8a6 6 0 00-6-6"/></svg>Measuring your projects</p>
+</main>
+<main class="layout" hidden>
+<section class="left" aria-labelledby="title">
+<div class="head">
+<h1 class="title" id="title"></h1>
+<div class="select"><select id="agent" aria-label="Which agent's work to show"><option value="all">All agents</option><option value="claude">Claude Code</option><option value="codex">Codex</option></select><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div>
+</div>
+<div class="map" id="map"></div>
+<div class="map-foot" id="map-foot">
+<div class="scale" id="scale" aria-label="Tile colour by last activity, from recent to older"><span>Recent</span><span class="scale-bar" aria-hidden="true"><span class="age-0"></span><span class="age-1"></span><span class="age-2"></span><span class="age-3"></span></span><span>Older</span></div>
+</div>
+</section>
+<aside class="right">
+<div class="head">
+<div class="search"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input type="search" id="search" placeholder="Search projects" aria-label="Search the map" autocomplete="off" spellcheck="false"><button class="search-clear" id="search-clear" type="button" aria-label="Clear search" hidden><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+</div>
+<ul class="cards" aria-label="What the map shows">
+<li><button class="card" type="button" data-view="total"><span class="card-label">Total</span><span class="card-value" id="total-size"></span><span class="card-sub" id="total-projects"></span></button></li>
+<li><button class="card" type="button" data-view="deps"><span class="card-label">Dependencies</span><span class="card-value" id="total-deps"></span><span class="card-sub" id="total-deps-projects"></span></button></li>
+<li><button class="card" type="button" data-view="caches"><span class="card-label">Shared caches</span><span class="card-value" id="total-caches"></span><span class="card-sub" id="total-caches-sub"></span></button></li>
+</ul>
+<!-- Add is-card to put the detail back on its own filled card. -->
+<section class="detail" id="detail" aria-live="polite">
+<h2 class="detail-name" id="d-name-text"></h2>
+<button class="detail-path" id="d-path" type="button" data-tip="Open folder"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span id="d-path-text"></span></button>
+<dl class="stats">
+<div><dt>On disk</dt><dd id="d-total"></dd></div>
+<div><dt id="d-second-label"></dt><dd id="d-second"></dd></div>
+</dl>
+<div class="bar" id="bar" aria-hidden="true"><span class="seg seg-deps" id="b-deps"></span><span class="seg seg-build" id="b-build"></span><span class="seg seg-yours" id="b-yours"></span></div>
+<ul class="parts" id="parts"></ul>
+<ul class="members" id="members"></ul>
+<p class="detail-when" id="d-when"></p>
+</section>
+</aside>
+</main>
+</body>
+</html>

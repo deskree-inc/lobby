@@ -148,8 +148,8 @@ The product owner, 2026-12-08: the Run dialog drops "Show full command". It show
 
 The empty state is approved (`docs/mockups/footprint-empty.html`, 2026-12-08): "Footprint shows how much disk space your projects and their caches use.", then "Requires: Permission to see your agent sessions and run programs", then a secondary Allow button. Allow asks for both in Lobby's dialog ("Footprint wants to see your agent sessions and run programs. It sees where your agents work, and runs programs as you."); once allowed, Footprint measures on its own: the Run dialog for its scan, then "Measuring your projects" with a spinner. The mockup draws each step.
 
-- [ ] **Step 1:** Check the measured page against Lobby's tokens and components and mock any change it needs (the sample page loads its own font and colours).
-- [ ] **Step 2:** The product owner approves it.
+- [x] **Step 1:** Settled without a mockup. The product owner, 2026-12-08: "Everything we have in the Footprint app should be there, we dont need to mock it." The measured page ships as the sample draws it, agent picker included.
+- [x] **Step 2:** The product owner approves it (the same words).
 
 ### Task 124: Footprint, shipped
 
@@ -158,9 +158,9 @@ The empty state is approved (`docs/mockups/footprint-empty.html`, 2026-12-08): "
 - Modify: the shipped-microapps test
 
 - [ ] **Step 1:** Remove the recorded measurement. The page opens on the empty state until the first measure, which is then kept in its state as today.
-- [ ] **Step 2:** The scan measures the projects on Lobby's list (Decision 2), read with `window.lobby.sessions.projects()`, not `~/Desktop/Projects`, and measures unpushed commits and worktrees each time instead of carrying them over from the recording.
+- [ ] **Step 2:** The scan measures the projects on Lobby's list (Decision 2), not `~/Desktop/Projects`, and measures unpushed commits and worktrees each time instead of carrying them over from the recording. Re-planned 2026-12-08 (writer's call): the list cannot be handed to the script, since the Run dialog's bound (ADR 0038) leaves no room for the paths, so the script finds the same folders Lobby does: each Claude Code and Codex session's working folder, taken up to its git repository's main folder, leaving out the home folder, `~/Library` and any folder that holds another project. It fits the bound with one row to spare.
 - [ ] **Step 3:** Give `lobby.json` a description and the `sessions` permission beside `commands`. Nothing runs before the person allows it; once allowed, it measures on its own, and again each time the page opens.
-- [ ] **Step 4: Write and run the end-to-end tests:** `Footprint is listed as shipped`, `it opens on the empty state`, `Allow asks for sessions and commands in Lobby's dialog`, `once allowed it measures without another click, through the Run dialog`. Expected: PASS.
+- [ ] **Step 4: Write and run the end-to-end tests:** `Footprint is listed as shipped, its widget says it needs permission, and neither switch is on`, `its page opens on the empty state`, `Allow asks for sessions and commands in Lobby's dialog, and once allowed it measures through the Run dialog`. Expected: PASS.
 - [ ] **Step 5:** Commit with message `feat: Footprint ships with Lobby`.
 
 ### Task 125: The check
