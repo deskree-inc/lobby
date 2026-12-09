@@ -2,7 +2,7 @@
 // Before the permissions are on, a grey block says what it needs, and Allow asks for both in Lobby's dialog, then
 // measures right here, through the Run dialog. While the page or the widget measures, the block says "Measuring".
 // Allowed but never measured: the grey block says so. A click anywhere else opens the full page.
-import { measureAndKeep, measuring } from "./scan.js";
+import { measureAndKeep, measuring, switchedOff } from "./scan.js";
 
 const size = (mb) => (mb >= 1000 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
 const $ = (s) => document.querySelector(s);
@@ -10,14 +10,17 @@ const total = $("#total");
 let mine = false;                        // this widget's own measuring is under way
 let waiting;                             // the next check while the page measures
 
-// state: "need" (a permission is off), "measuring", "none" (allowed, never measured) or the total in MB.
+// state: "need" (a permission is off), "measuring", "none" (allowed as far as the widget knows, never measured) or the
+// total in MB. Both "need" and "none" have the button: Allow or Measure, which asks for any switch still off first.
 function show(state) {
   const number = typeof state === "number";
   document.body.classList.toggle("is-grey", !number);
   total.hidden = !(number || state === "none");
   total.textContent = number ? size(state) : "Not measured";
   total.classList.toggle("is-none", !number);
-  $(".need").hidden = $(".allow").hidden = state !== "need";
+  $(".need").hidden = state !== "need";
+  $(".allow").hidden = state !== "need" && state !== "none";
+  $(".allow").textContent = state === "need" ? "Allow" : "Measure";
   $(".measuring").hidden = state !== "measuring";
 }
 
@@ -35,7 +38,7 @@ async function draw() {
     return;
   }
   const feed = await window.lobby?.sessions?.read().catch(() => undefined);
-  show(feed?.granted ? "none" : "need");
+  show(feed?.granted && !(await switchedOff()) ? "none" : "need");
 }
 
 $(".allow").addEventListener("click", (event) => {

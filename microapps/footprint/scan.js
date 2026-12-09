@@ -119,12 +119,21 @@ export async function measuring() {
   return typeof at === "number" && Date.now() - at < STALE_MS;
 }
 
-// Measures, keeps the result as "measured", and clears the mark however it ends.
+// Whether the last run was refused because the commands switch is off. Lobby tells a microapp no switch's state, so
+// this is the only way the widget knows the page's Allow is needed.
+export async function switchedOff() {
+  return (await state()?.get(OFF).catch(() => undefined)) === true;
+}
+const OFF = "commands-off";
+
+// Measures, keeps the result as "measured" (or that the switch was off), and clears the mark however it ends.
 export async function measureAndKeep() {
   await state()?.set(BUSY, Date.now()).catch(() => undefined);
   try {
     const result = await measure();
     if (result.ok) await state()?.set("measured", result.data).catch(() => undefined);
+    if (result.ok || !result.off) await state()?.remove(OFF).catch(() => undefined);
+    else await state()?.set(OFF, true).catch(() => undefined);
     return result;
   } finally {
     await state()?.remove(BUSY).catch(() => undefined);
