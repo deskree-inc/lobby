@@ -11,7 +11,7 @@ import { launchLobby } from "./launch-lobby";
 // of it on another, so a test can cut every connection, swap the relay for one that remembers nothing, or stop it, while
 // every app keeps one relay address: the pass-through's. Each app gets temp folders of its own: the profile, a copy of
 // the fixture microapps, a Claude Code settings path that does not exist, the file the first-open dialog's stand-in
-// writes to, and a folder first on PATH whose `claude` runs the fake. The host has session-probe, with shared-sessions
+// writes to, a home folder, and a folder first on PATH whose `claude` runs the fake. The host has session-probe, with shared-sessions
 // on; the guest does not have it. Both have relay-only on unless a test opts out for either, with
 // startTwoLobbys({ host: { relayOnly: false } }) or the same for guest; an app with it off may then go direct to the
 // other through its transport page. The discovery address is always empty, so a direct attempt offers only this
@@ -30,12 +30,14 @@ export interface Lobby {
   app: ElectronApplication;
   board: Page;
   userData: string;
+  env: Record<string, string>;                     // what it was launched with, for a second start with a link
   closed: boolean;
 }
 
 export interface Lobbys {
   lobbies: Lobby[];
   relay: string;                                   // the pass-through's address, the only one any app is given
+  accepted(): number;                              // every connection the pass-through has taken, from any app
   cut(ms: number): Promise<void>;                  // resolves once it forwards again
   restartRelay(): Promise<void>;
   stopRelay(): Promise<void>;
@@ -171,6 +173,7 @@ export async function startLobbys(specs: LobbySpec[]): Promise<Lobbys> {
     const claudeSettings = path.join(temp("lobby-e2e-claude-"), "settings.json");
     const asked = path.join(temp("lobby-e2e-asked-"), "asked");
     const bin = temp("lobby-e2e-bin-");
+    const home = temp("lobby-e2e-home-");
     // exec, so the fake is the process Lobby starts and ends.
     fs.writeFileSync(path.join(bin, "claude"), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_CLAUDE}" "$@"\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(userData, "board.json"), JSON.stringify({ widgets: [] }));
@@ -181,21 +184,20 @@ export async function startLobbys(specs: LobbySpec[]): Promise<Lobbys> {
       fs.rmSync(path.join(microapps, PROBE), { recursive: true });
       fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify({}));
     }
-    const app = await launchLobby({
-      args: ["."],
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH ?? ""}`,
-        LOBBY_USER_DATA: userData,
-        LOBBY_MICROAPPS_DIR: microapps,
-        LOBBY_CLAUDE_SETTINGS: claudeSettings,
-        LOBBY_TEST_SESSION_ANSWER: "allow",
-        LOBBY_TEST_SESSION_ASKED: asked,
-        LOBBY_TEST_RELAY_LOOPBACK: "1",
-        LOBBY_E2E_SESSIONS: "1",
-      },
-    });
-    const lobby: Lobby = { name, app, board: await app.firstWindow(), userData, closed: false };
+    const env: Record<string, string> = {
+      ...process.env as Record<string, string>,
+      HOME: home,
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
+      LOBBY_USER_DATA: userData,
+      LOBBY_MICROAPPS_DIR: microapps,
+      LOBBY_CLAUDE_SETTINGS: claudeSettings,
+      LOBBY_TEST_SESSION_ANSWER: "allow",
+      LOBBY_TEST_SESSION_ASKED: asked,
+      LOBBY_TEST_RELAY_LOOPBACK: "1",
+      LOBBY_E2E_SESSIONS: "1",
+    };
+    const app = await launchLobby({ args: ["."], env });
+    const lobby: Lobby = { name, app, board: await app.firstWindow(), userData, env, closed: false };
     lobbies.push(lobby);
     await expect.poll(() => lobby.board.evaluate(() => typeof (window as unknown as { lobbyBoard?: unknown }).lobbyBoard), LOADED).toBe("object");
     // Every ending of session-probe's session is kept from here on, so a test can read its words.
@@ -210,6 +212,7 @@ export async function startLobbys(specs: LobbySpec[]): Promise<Lobbys> {
     for (const spec of specs) await launch(spec);
     return {
       lobbies: [...lobbies], relay,
+      accepted: () => pass.accepted(),
       cut: (ms) => pass.cut(ms),
       // The old relay goes, and with it every connection through the pass-through; the new one knows no session.
       restartRelay: async () => {

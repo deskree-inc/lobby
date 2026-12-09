@@ -16,11 +16,11 @@ const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s
 const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeTab",
   "discardImport", "forgetAlwaysRun", "general", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus",
   "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "microapps", "onFullScreen",
-  "onHarnessStatus", "onMicroappsChange", "onShown", "onTabs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
+  "onHarnessStatus", "onJoinStep", "onMicroappsChange", "onShown", "onTabs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
   "removeMicroapp", "separate", "sessions", "setCap", "setGeneral", "setPermission", "setTaskModel", "stageDraft", "startDraft",
-  "tabs", "taskModel"];
+  "tabs", "taskModel", "usage"];
 // window.lobbySettings.sessions's keys (stage 4 Task 93).
-const SESSION_NAMES = ["checkRelay", "copyInvitation", "join", "leave", "list", "pendingInvitation", "readInvitation", "remove",
+const SESSION_NAMES = ["checkRelay", "copyInvitation", "join", "joinPending", "leave", "list", "pendingInvitation", "readInvitation", "remove",
   "setSettings", "settings"];
 // window.lobbySettings.privacy's keys (Task 113).
 const PRIVACY_NAMES = ["backups", "clearOpens", "clearSessions", "showBackups", "showFolder"];
@@ -261,9 +261,9 @@ test("the board's globals and window.lobby hold none of the new calls", async ()
     "approveImport", "discardImport", "checkForUpdate", "removeMicroapp", "startDraft", "stageDraft", "launcherStatus",
     "installLauncher", "removeLauncher", "onMicroappsChange", "general", "setGeneral"];
   // window.lobbyBoard's keys, as host.spec.ts pins them.
-  const boardKeys = ["chrome", "copyInvitation", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
+  const boardKeys = ["chrome", "copyInvitation", "editing", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
     "onEditLayout", "onFullScreen", "onSurface", "openBehind", "openSettings", "openTasks", "prepareSettings", "removeFromSession",
-    "run", "separate", "session", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu", "usage"];
+    "run", "separate", "session", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu"];
   const page = await launch();
   await firstFeed(page);
   expect(await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort())).toEqual(boardKeys);

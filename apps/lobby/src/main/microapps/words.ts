@@ -28,6 +28,11 @@ const NAMED: Record<Exclude<PermissionName, "shared-sessions">, { label: string;
     text: "Run any program on this Mac as you.",
     weight: "strongest",
   },
+  servers: {
+    label: "Start and stop local servers",
+    text: "It starts and stops the dev servers in your projects.",
+    weight: "strong",
+  },
   "outside-tools": {
     label: "Share tools with your agents",
     text: "Agent sessions outside Lobby can use this app's tools.",

@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-01
 - **Decided by:** the product owner (the core as light as possible and without dependencies where possible; microapps not limited; Lobby may show what each uses; replace the MCP library if that is doable). The details the writer proposed are listed apart below.
-- **Amended by:** 0028 (the window's add-on), 0030 (settings is also made while the pointer is on the gear), 0032 (packaging tools, as development dependencies only)
+- **Amended by:** 0028 (the window's add-on), 0030 (settings is also made while the pointer is on the gear), 0032 (packaging tools, as development dependencies only), 0039 (the usage numbers show on a microapp's settings page, not on Home)
 - **Amends:** 0018
 - **Design section:** 4 of the Lobby design; sections 1, 3, 6.8 and 6.9 of [the widget board design](../superpowers/specs/2026-12-01-widget-board-design.md)
 

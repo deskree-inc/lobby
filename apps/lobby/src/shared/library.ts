@@ -36,6 +36,26 @@ export interface SharedNow {
   path: "direct" | "relay";
 }
 
+/** A project on Lobby's list: a git repository with its main folder and each worktree, or a folder outside git. */
+export interface Project { id: string; name: string; places: { folder: string; branch: string | null; worktree: boolean }[] }
+
+/** A running process tree: rss in bytes, cpu as a share of the whole machine in percent, age in seconds. self is Lobby's own, never stopped. */
+/** entry: on a loose run, the launch.json entry it is another copy of (the same command on another port). */
+export interface ServerRun { pid: number; ports: number[]; rss: number; cpu: number; age: number; self: boolean; command: string; cwd: string; entry?: string }
+/** A server a project's .claude/launch.json names, and what runs it now. */
+export interface ServerEntry { name: string; port: number | null; running: ServerRun | null }
+/** A project's main folder or a worktree: its entries, what runs there that no entry names (loose), and why its launch.json could not be read. missing: the folder was deleted while something still runs in it. */
+export interface ServerPlace { folder: string; branch: string | null; worktree: boolean; missing: boolean; error: string | null; servers: ServerEntry[]; loose: ServerRun[] }
+export interface ServerProject { id: string; name: string; running: number; rss: number; places: ServerPlace[] }
+/** Every project with a server or something running; quiet counts the projects left out. */
+export interface ServersBoard { projects: ServerProject[]; quiet: number; totals: { running: number; over24h: number; rss: number; cpu: number } }
+/** What start answered. taken names the port, the next free one, and what holds it (its entry's name, or "" with its command), never Lobby itself. log: the server's last lines, when it did not get ready. */
+export type ServerStart =
+  | { ok: true }
+  | { ok: false; reason: "taken"; port: number; next: number | null; holder: { pid: number; name: string; project: string; command: string } | null }
+  | { ok: false; reason: "quit" | "timeout" | "elsewhere"; log?: string }
+  | { ok: false; reason: "no-program" | "not-found" | "unreadable" | "self" | "off" };
+
 /** window.lobby in a microapp's frame. */
 export interface LobbyLibrary {
   sessions: {
@@ -45,6 +65,8 @@ export interface LobbyLibrary {
     onChange(cb: (feed: SessionsFeed) => void): () => void;
     /** Copies the command that resumes the session with this key; resolves to false when nothing was copied. */
     copyResumeCommand(key: string): Promise<boolean>;
+    /** Every project a connected agent worked in, each with its worktrees; empty without the sessions permission. */
+    projects(): Promise<Project[]>;
   };
   /** This microapp's own saved state, key to JSON value. A call that is refused rejects with the reason. */
   state: {
@@ -74,6 +96,22 @@ export interface LobbyLibrary {
   commands: {
     /** Runs argv[0] with the rest as its arguments, never through a shell, after the person says yes in Lobby's dialog. purpose, one line of at most 120 characters, is shown in that dialog as this microapp's words on what the command is for. Resolves with its exit code and output, or with the reason it did not run or was ended. */
     run(argv: string[], opts?: { timeoutMs?: number; purpose?: string }): Promise<{ ok: true; code: number; stdout: string; stderr: string; truncated: boolean } | { ok: false; reason: string }>;
+  };
+  /** Permissions this microapp's lobby.json declares. */
+  permissions: {
+    /** Asks the person, in Lobby's own dialog, to turn on these permissions (names from lobby.json's permissions, not shared sessions or folders). Only right after the person clicks or presses a key in this frame. Resolves to true when they allowed it or it was already on, else false: Don't allow, Open settings, no click just before, or a name the manifest does not declare. */
+    request(names: string[]): Promise<boolean>;
+  };
+  /** The dev servers in the person's projects, with the servers permission. Turning it off ends nothing that runs. */
+  servers: {
+    /** What runs, and what each project's .claude/launch.json names; null without the permission. */
+    board(): Promise<ServersBoard | null>;
+    /** Starts the launch.json entry with this name in that project folder, on its own port or opts.port this once; replace first stops what holds the port. Only right after the person clicks or presses a key in this frame: resolves to false otherwise. */
+    start(folder: string, name: string, opts?: { port?: number; replace?: boolean }): Promise<ServerStart | false>;
+    /** Stops a running tree by its pid, as the board gives it. Only right after a click or key press; resolves to false otherwise, or when nothing was stopped. */
+    stop(pid: number): Promise<boolean>;
+    /** Stops everything the board lists. Only right after a click or key press; resolves with how many were stopped, or false. */
+    stopAll(): Promise<number | false>;
   };
   /** Other microapps' tools. Each call needs uses:<microapp> and the tool in this microapp's manifest's uses. */
   tools: {

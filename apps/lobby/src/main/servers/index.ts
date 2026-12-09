@@ -1,0 +1,288 @@
+// The servers service (ADR 0036, Task 118): the board Local servers shows, and starting and stopping. No Electron here;
+// index.ts wires it to `window.lobby.servers` behind the `servers` permission (Task 119).
+//
+// The board is every project on Lobby's list that has a server in a `launch.json` or something running, each with its
+// places (the main folder and every worktree), each place's entries and what runs each one, and what runs there that
+// no entry names. Something running in a folder that is on no project is shown under its repository's main folder, in
+// the place it runs: the main folder or a worktree. A folder deleted while something still runs in it is shown under
+// the nearest folder that is still there, marked missing. One in an app's own data folder (~/.some-app/…,
+// ~/.local/share/…, ~/Library/Application Support/…) is shown under that app. Lobby's own process is left out.
+import { execFile } from "node:child_process";
+import { availableParallelism } from "node:os";
+import { stat } from "node:fs/promises";
+import { basename, dirname, resolve } from "node:path";
+import type { ServerPlace, ServerProject, ServerRun, ServersBoard, ServerStart } from "../../shared/library";
+import { assign, readLaunch, runs as runsEntry, type LaunchServer } from "./launch";
+import type { Projects } from "./projects";
+import { inside, parseLsof, portsOf, scan, type Run, type Running } from "./scan";
+import { answers, freePort, readStarted, startServer, stopTree, usualDirs } from "./start";
+
+export type BoardRun = ServerRun;
+export type Board = ServersBoard;
+export type StartAnswer = Exclude<ServerStart, { reason: "off" }>;
+type BoardProject = ServerProject;
+// The project list and what runs, read once and handed on.
+type Read = { list: Awaited<ReturnType<Projects["list"]>>; live: Running[] };
+type BoardPlace = ServerPlace;
+type Holder = { pid: number; name: string; project: string; command: string };
+
+export interface Servers {
+  board(): Promise<Board>;
+  start(folder: string, name: string, opts?: { port?: number; replace?: boolean }): Promise<StartAnswer>;
+  stop(pid: number): Promise<boolean>;
+  stopAll(): Promise<number>;
+  isProjectFolder(folder: string): Promise<boolean>;
+}
+
+const DAY = 86_400;
+
+export function systemRun(env: NodeJS.ProcessEnv): Run {
+  return (program, args) => new Promise((ok) => {
+    execFile(program, args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 15_000, env }, (_e, out) => ok(String(out ?? "")));
+  });
+}
+
+export function createServers(opts: {
+  stateDir: string; home: string; projects: Projects; run: Run; now(): number;
+  self: number; env: NodeJS.ProcessEnv; shell?: string;
+}): Servers {
+  const { stateDir, home, projects, run, now } = opts;
+  const cores = Math.max(1, availableParallelism());
+
+  // The person's PATH, read once from their login shell, then the usual install folders.
+  let pathDirs: Promise<string[]> | undefined;
+  const dirs = () => (pathDirs ??= (async () => {
+    const shell = opts.shell ?? opts.env.SHELL;
+    const fromShell = shell ? (await run(shell, ["-lic", 'printf "\\n%s" "$PATH"'])).split("\n").at(-1) ?? "" : "";
+    return [...new Set([...fromShell.split(":"), ...(opts.env.PATH ?? "").split(":"), ...usualDirs(home)].filter((d) => d.startsWith("/")))];
+  })());
+
+  // Electron's and Lobby's own variables never reach a server.
+  const baseEnv = Object.fromEntries(Object.entries(opts.env).filter(([k]) => !k.startsWith("ELECTRON_") && !k.startsWith("LOBBY_")));
+
+  const running = async () => scan({ run, home, self: opts.self, cores, started: await readStarted(stateDir) });
+  const view = (r: Running): BoardRun => ({ pid: r.pid, ports: r.ports, rss: r.rss, cpu: r.cpu, age: r.age, self: r.self, command: r.command, cwd: r.cwd });
+  const placeOf = (cwd: string, folders: string[]) => folders.filter((f) => inside(cwd, f)).sort((a, b) => b.length - a.length)[0] ?? null;
+
+  async function launchesOf(folder: string): Promise<{ servers: LaunchServer[]; error: string | null }> {
+    return readLaunch(folder);
+  }
+
+  // Where a process on no listed place belongs: its repository's main folder, and the place it runs in, which is the
+  // repository's own top folder, a worktree's, or for a deleted folder the first missing one under the nearest that is
+  // still there. A folder in no repository is its own main folder and place.
+  type Home = { main: string; place: string; worktree: boolean; branch: string | null; missing: boolean };
+  const homes = new Map<string, { at: number; v: Home }>();
+  // (asked of git once a minute at most for each folder: the board is read every few seconds)
+  // gone: the folder is not there now, so a cached answer from while it was is not used.
+  async function homeOf(cwd: string, gone: boolean): Promise<Home> {
+    const hit = homes.get(cwd);
+    if (hit && now() - hit.at < 60_000 && hit.v.missing === gone) return hit.v;
+    const found = await findHome(cwd);
+    // The home folder is no project: a folder deleted right under it, or one in a home folder that is a repository,
+    // is a project of its own.
+    const v = found.main === home ? { ...found, main: found.place === home ? cwd : found.place, worktree: false } : found;
+    if (homes.size > 500) homes.clear();
+    homes.set(cwd, { at: now(), v });
+    return v;
+  }
+  async function findHome(cwd: string): Promise<Home> {
+    let at = cwd;
+    let place = cwd;
+    while (!(await isDir(at)) && at !== home && dirname(at) !== at) {
+      place = at;
+      at = dirname(at);
+    }
+    const missing = at !== cwd;
+    const [top, common] = (await run("/usr/bin/git", ["-C", at, "rev-parse", "--show-toplevel", "--git-common-dir"])).trim().split("\n");
+    if (!top) {
+      const app = appFolderOf(at, home);
+      if (app !== undefined) return { main: app, place: missing ? place : app, worktree: missing, branch: null, missing };
+      return { main: missing ? at : cwd, place, worktree: missing, branch: null, missing };
+    }
+    const git = resolve(at, common ?? ".git");
+    const main = basename(git) === ".git" ? dirname(git) : top;
+    if (missing) return { main, place, worktree: place !== main, branch: null, missing };
+    const branch = (await run("/usr/bin/git", ["-C", top, "branch", "--show-current"])).trim() || null;
+    return { main, place: top, worktree: top !== main, branch, missing };
+  }
+
+  // read: the project list and what runs, when the caller has just read them.
+  async function board(read?: Read): Promise<Board> {
+    const { list, live }: Read = read ?? await Promise.all([projects.list(), running()]).then(([list, live]) => ({ list, live }));
+    const allFolders = list.flatMap((p) => p.places.map((pl) => pl.folder));
+    // A process whose folder was deleted is in no listed place, even inside one: it goes under its folder, missing.
+    const there = await Promise.all(live.map((r) => isDir(r.cwd)));
+    const gone = new Set(live.filter((_r, i) => !there[i]));
+    const placeFor = (r: Running) => (gone.has(r) ? null : placeOf(r.cwd, allFolders));
+    const used = new Set<Running>();
+    const out: BoardProject[] = [];
+    for (const p of list) {
+      const places: BoardPlace[] = [];
+      for (const pl of p.places) {
+        const { servers, error } = await launchesOf(pl.folder);
+        const match = assign(live, pl.folder, placeFor, servers, used);
+        places.push({ ...pl, missing: false, error, loose: [],
+          servers: servers.map((s) => ({ name: s.name, port: s.port, running: match.has(s) ? view(match.get(s)!) : null })) });
+      }
+      out.push({ id: p.id, name: p.name, running: 0, rss: 0, places });
+    }
+    // What runs in a project's place with no entry: in that place. Anywhere else under the home folder: under its
+    // repository's main folder, a listed project's when it is one, else a project of its own; in its own place.
+    // A listed folder in no repository (a folder of projects, where a session once ran) holds a repository under it
+    // only as that repository's own project.
+    const outside = new Map<string, BoardProject>();
+    for (const r of live) {
+      if (used.has(r) || r.self) continue;
+      const folder = placeFor(r);
+      const at = await homeOf(r.cwd, gone.has(r));
+      // (a worktree too new for the list's last read of git is its own place, not its main folder)
+      const listedPlace = folder !== null && !(at.main !== folder && inside(at.main, folder)) && !(at.worktree && at.place !== folder)
+        ? out.flatMap((p) => p.places).find((pl) => pl.folder === folder) : undefined;
+      if (listedPlace) { listedPlace.loose.push(view(r)); continue; }
+      const listed = out.find((p) => p.places.some((pl) => pl.folder === at.main));
+      const project = listed ?? outside.get(at.main) ?? { id: at.main, name: basename(at.main).replace(/^\./, ""), running: 0, rss: 0, places: [] };
+      let place = project.places.find((pl) => pl.folder === at.place);
+      if (!place) {
+        place = { folder: at.place, branch: at.branch, worktree: at.worktree, missing: at.missing, error: null, servers: [], loose: [] };
+        project.places.push(place);
+      }
+      place.loose.push(view(r));
+      if (!listed) outside.set(at.main, project);
+    }
+    // A place not on the list still has its launch.json: what runs there by an entry goes by that entry's name. Its
+    // stopped entries are left out, since Lobby starts only what is in a listed project.
+    for (const p of outside.values()) {
+      for (const pl of p.places) {
+        if (pl.missing) continue;
+        const { servers } = await launchesOf(pl.folder);
+        const here = pl.loose.map((v) => live.find((r) => r.pid === v.pid)).filter((r): r is Running => r !== undefined);
+        const match = assign(here, pl.folder, () => pl.folder, servers);
+        for (const [s, r] of match) {
+          pl.servers.push({ name: s.name, port: s.port, running: view(r) });
+          pl.loose = pl.loose.filter((v) => v.pid !== r.pid);
+        }
+      }
+    }
+    // Another copy of an entry, running on another port, goes by the entry's name, still as a loose run.
+    for (const pl of [...out, ...outside.values()].flatMap((p) => p.places)) {
+      if (pl.missing || pl.loose.length === 0) continue;
+      const { servers } = await launchesOf(pl.folder);
+      for (const v of pl.loose) {
+        const r = live.find((x) => x.pid === v.pid);
+        const s = r && servers.find((e) => (r.chain ?? [r.command]).some((c) => runsEntry(c, e, true)));
+        if (s) v.entry = s.name;
+      }
+    }
+    const all = [...out, ...outside.values()].map((p) => {
+      const runs = p.places.flatMap((pl) => [...pl.servers.flatMap((s) => (s.running ? [s.running] : [])), ...pl.loose]);
+      // The main folder first, then worktrees, then deleted folders.
+      const rank = (pl: BoardPlace) => (pl.missing ? 2 : pl.worktree ? 1 : 0);
+      const places = p.places.filter((pl) => pl.servers.length > 0 || pl.loose.length > 0 || pl.error !== null)
+        .sort((a, b) => rank(a) - rank(b));
+      return { ...p, places, running: runs.length, rss: runs.reduce((n, r) => n + r.rss, 0) };
+    });
+    const shown = all.filter((p) => p.places.length > 0).sort((a, b) => b.running - a.running || a.name.localeCompare(b.name));
+    const runs = shown.flatMap((p) => p.places.flatMap((pl) => [...pl.servers.flatMap((s) => (s.running ? [s.running] : [])), ...pl.loose]));
+    return {
+      projects: shown, quiet: all.length - shown.length,
+      totals: { running: runs.length, over24h: runs.filter((r) => r.age >= DAY).length, rss: runs.reduce((n, r) => n + r.rss, 0),
+        cpu: Math.round(runs.reduce((n, r) => n + r.cpu, 0) * 10) / 10 },
+    };
+  }
+
+  async function isProjectFolder(folder: string): Promise<boolean> {
+    return (await projects.list()).some((p) => p.places.some((pl) => pl.folder === folder));
+  }
+
+  async function treeOf(root: number): Promise<number[]> {
+    const kids = new Map<number, number[]>();
+    for (const line of (await run("/bin/ps", ["-axo", "pid=,ppid="])).split("\n")) {
+      const [p, pp] = line.trim().split(/\s+/).map(Number);
+      if (p) kids.set(pp, [...(kids.get(pp) ?? []), p]);
+    }
+    const all = [root];
+    for (let i = 0; i < all.length; i++) all.push(...(kids.get(all[i]) ?? []));
+    return all;
+  }
+  async function listensOn(pids: number[]): Promise<number[]> {
+    const out = await run("/usr/sbin/lsof", ["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-Fpn", "-p", pids.join(",")]);
+    return portsOf([...parseLsof(out).values()].flat());
+  }
+  async function holderInside(port: number, folder: string): Promise<boolean> {
+    const pids = (await run("/usr/sbin/lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"])).split("\n").map(Number).filter(Boolean);
+    if (pids.length === 0) return true;
+    const cwds = parseLsof(await run("/usr/sbin/lsof", ["-a", "-d", "cwd", "-Fpn", "-p", pids.join(",")]));
+    return [...cwds.values()].some((names) => names[0] !== undefined && inside(names[0], folder));
+  }
+
+  // What holds a port, as the board shows it: its project, and its entry's name or "" with its command.
+  async function holderOf(r: Running, read: Read): Promise<Holder> {
+    for (const p of (await board(read)).projects) {
+      for (const pl of p.places) {
+        const s = pl.servers.find((x) => x.running?.pid === r.pid);
+        if (s) return { pid: r.pid, name: s.name, project: p.name, command: r.command };
+        const v = pl.loose.find((x) => x.pid === r.pid);
+        if (v) return { pid: r.pid, name: v.entry ?? "", project: p.name, command: r.command };
+      }
+    }
+    return { pid: r.pid, name: "", project: basename(r.cwd), command: r.command };
+  }
+
+  return {
+    board,
+    isProjectFolder,
+    async start(folder, name, o = {}) {
+      if (!(await isProjectFolder(folder))) return { ok: false, reason: "not-found" };
+      const { servers, error } = await launchesOf(folder);
+      const server = servers.find((s) => s.name === name);
+      if (!server) return { ok: false, reason: error === null ? "not-found" : "unreadable" };
+      const live = await running();
+      const list = await projects.list();
+      const allFolders = list.flatMap((p) => p.places.map((pl) => pl.folder));
+      const already = assign(live, folder, (r) => placeOf(r.cwd, allFolders), servers).get(server);
+      if (already && (o.port === undefined || already.ports.includes(o.port))) return { ok: true };
+      const port = o.port ?? server.port;
+      if (port !== null && (await answers(port))) {
+        // (Lobby itself is never offered to be stopped)
+        const found = live.find((r) => r.ports.includes(port));
+        const holder = found && !found.self ? found : null;
+        if (o.replace && holder) {
+          if (!(await stopTree(holder))) return { ok: false, reason: "self" };
+        } else {
+          return { ok: false, reason: "taken", port, next: await freePort(port), holder: holder ? await holderOf(holder, { list, live }) : null };
+        }
+      }
+      return startServer({ stateDir, folder, server, port, baseEnv, pathDirs: await dirs(), now, listensOn, treeOf, holderInside });
+    },
+    async stop(pid) {
+      const r = (await running()).find((x) => x.pid === pid);
+      return r ? stopTree(r) : false;
+    },
+    async stopAll() {
+      const live = (await board()).projects.flatMap((p) => p.places.flatMap((pl) => [...pl.servers.flatMap((s) => (s.running ? [s.running] : [])), ...pl.loose]));
+      const all = await running();
+      let n = 0;
+      for (const v of live) {
+        const r = all.find((x) => x.pid === v.pid);
+        if (r && (await stopTree(r))) n++;
+      }
+      return n;
+    },
+  };
+}
+
+async function isDir(path: string): Promise<boolean> {
+  try { return (await stat(path)).isDirectory(); } catch { return false; }
+}
+
+// The folder an app keeps for itself, when cwd is in one: a hidden folder in the home folder (~/.some-app), or the
+// app's own folder in ~/.local/share, ~/.config or ~/Library/Application Support. Anything else is undefined.
+export function appFolderOf(cwd: string, home: string): string | undefined {
+  if (!cwd.startsWith(`${home}/`)) return undefined;
+  const parts = cwd.slice(home.length + 1).split("/");
+  for (const base of [[".local", "share"], [".config"], ["Library", "Application Support"]]) {
+    if (parts.length > base.length && base.every((b, i) => parts[i] === b)) return [home, ...parts.slice(0, base.length + 1)].join("/");
+  }
+  return parts[0].startsWith(".") && parts[0] !== ".local" && parts[0] !== ".config" ? `${home}/${parts[0]}` : undefined;
+}

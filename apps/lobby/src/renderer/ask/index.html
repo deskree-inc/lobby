@@ -12,16 +12,15 @@
     <main class="c-modal a-modal" role="alertdialog" aria-labelledby="a-title" aria-describedby="a-note">
       <h3 id="a-title"></h3>
       <p class="a-note" id="a-note"></p>
-      <button class="a-toggle" id="a-toggle" type="button" aria-expanded="false" aria-controls="a-command">Show full command</button>
-      <div class="a-command" id="a-command" hidden>
-        <dl id="a-lines"></dl>
-        <p class="a-why" id="a-why" hidden></p>
-      </div>
-      <p class="a-always" id="a-always" hidden>Always: it runs without asking from now on. You can stop it in Settings.</p>
-      <div class="actions">
+      <div class="actions" id="a-command-actions">
         <button class="c-btn" id="a-dont" type="button">Don't run</button>
         <button class="c-btn" id="a-once" type="button">Run once</button>
         <button class="c-btn primary" id="a-always-btn" type="button" hidden>Always run</button>
+      </div>
+      <div class="actions a-permission" id="a-permission-actions" hidden>
+        <button class="c-btn ghost a-settings" id="a-settings" type="button">Open settings</button>
+        <button class="c-btn" id="a-dont-allow" type="button">Don't allow</button>
+        <button class="c-btn primary" id="a-allow" type="button">Allow</button>
       </div>
     </main>
   </body>

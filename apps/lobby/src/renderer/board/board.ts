@@ -7,7 +7,7 @@ import { addAt, cellsFor, emptyCells, moveTo, rowsUsed, samePlaces, settle, type
 import { iconSvg, type IconName } from "../../shared/icons";
 import type { SharedSession } from "../../shared/types";
 import { cellAt, fitting } from "./grid";
-import { matches, usageText, type Usage } from "./microapps-view";
+import { matches } from "./microapps-view";
 import { canRemove, headLine, letterOf, readsSessions, sessionStatus, trail } from "./session-view";
 import { dragTab, settleDraggedTab } from "./tab-drag";
 import { easeTabs, tabPlaces } from "./tab-join";
@@ -25,6 +25,7 @@ interface BoardApi {
   openTasks(): void;
   prepareSettings(on: boolean): void;
   homeMenu(): void;
+  editing(on: boolean): void;
   onEditLayout(cb: () => void): () => void;
   chrome(): Promise<{ barHeight: number; inset: number; fullScreen: boolean }>;
   onFullScreen(cb: (full: boolean) => void): () => void;
@@ -37,7 +38,6 @@ interface BoardApi {
   splitDrop(id: string): void;
   splitRatio(ratio: number): void;
   separate(id: string): void;
-  usage(): Promise<Usage[]>;
   session(microapp: string): Promise<SharedSession | undefined>;
   copyInvitation(microapp: string): Promise<void>;
   removeFromSession(microapp: string, participant: number): Promise<void>;
@@ -733,6 +733,28 @@ function draw(): void {
   layOut();
 }
 
+// A microapp open in its own window gets "Bring back into Lobby" on its row, on a line of its own under its name;
+// changed in place each time Lobby says what is open outside.
+function showBringBack(row: HTMLElement): void {
+  const id = row.dataset.id ?? "";
+  const holder = row.querySelector<HTMLElement>(":scope > .x-bringback");
+  if (!open.outside.includes(id)) {
+    holder?.remove();
+    return;
+  }
+  if (holder) return;
+  const back = textButton("c-btn", "Bring back into Lobby", "bring-back", () => void api.run("open_microapp", { id, where: "inside" }));
+  back.setAttribute("aria-label", `Bring back into Lobby: ${infos.get(id)!.name}`);
+  // The row's own open never runs too: not on a click, and not on Enter or Space, which it would cancel first.
+  back.addEventListener("click", (event) => event.stopPropagation());
+  back.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+  });
+  const line = el("div", "x-bringback");
+  line.append(back);
+  row.append(line);
+}
+
 // The apps that can be opened, filtered by the search box: every microapp with a page. A microapp that only has a
 // widget is made for Home and lives on the grid, not here.
 function drawApps(): void {
@@ -756,7 +778,6 @@ function drawApps(): void {
     text.append(el("span", "t", m.name));
     if (m.description.trim() !== "") text.append(el("span", "d", m.description));
     row.append(lead, text);
-    showUsage(row);
     row.tabIndex = 0;
     row.title = `Open ${m.name}`;
     // Cmd-click (or Cmd-Enter) opens its tab behind and stays on Home, as a browser's Cmd-click does.
@@ -766,56 +787,13 @@ function drawApps(): void {
     };
     row.addEventListener("click", open);
     onActivate(row, open);
+    showBringBack(row);
     return row;
   });
   if (rows.length === 0) {
     appList.replaceChildren(el("div", "x-applist-none", all.length === 0 ? "No apps are installed yet." : `No app matches "${search.value.trim()}".`));
   } else {
     appList.replaceChildren(...rows);
-  }
-}
-
-// What each running microapp is using, beside its row: read only while the list is in sight, so never while Lobby is
-// idle (design 6.8). In sight means the list is not hidden, no app is in front, and the page is visible: its window is
-// not hidden or minimised. One timer reads it every 5 seconds from the moment it comes into sight until it goes out
-// of it. The numbers are only shown: nothing compares them or acts on them, for any microapp.
-const USAGE_EVERY_MS = 5_000;
-let usage = new Map<string, Usage>();
-let usageTimer: number | undefined;
-let appsDrawn = false;                          // the first list is drawn at the end of start()
-
-const listInSight = () => appsDrawn && !main.classList.contains("is-collapsed") && !document.body.classList.contains("has-front")
-  && document.visibilityState === "visible";
-
-// A row's numbers from the last reading, changed in place; a microapp not in it has none.
-function showUsage(row: HTMLElement): void {
-  const u = usage.get(row.dataset.id ?? "");
-  const note = row.querySelector<HTMLElement>(":scope > .x-usage");
-  if (!u) {
-    note?.remove();
-    return;
-  }
-  const text = usageText(u);
-  if (!note) row.append(el("span", "x-usage", text));
-  else if (note.textContent !== text) note.textContent = text;
-}
-
-// A failed read keeps the last numbers, and the timer.
-function readUsage(): void {
-  api.usage().then((next) => {
-    usage = new Map(next.map((u) => [u.id, u]));
-    for (const row of appList.querySelectorAll<HTMLElement>(":scope > .c-item")) showUsage(row);
-  }, () => undefined);
-}
-
-function watchUsage(): void {
-  const inSight = listInSight();
-  if (inSight && usageTimer === undefined) {
-    readUsage();
-    usageTimer = window.setInterval(readUsage, USAGE_EVERY_MS);
-  } else if (!inSight && usageTimer !== undefined) {
-    window.clearInterval(usageTimer);
-    usageTimer = undefined;
   }
 }
 
@@ -834,6 +812,7 @@ void document.fonts.ready.then(markClippedTabs);
 function showOpenApps(next: OpenInside): void {
   open = next;
   heardOpen = true;
+  for (const row of appList.querySelectorAll<HTMLElement>(":scope > .c-item")) showBringBack(row);
   if (next.front !== null) cancelEdit();
   const key = (t: OpenInside["tabs"][number]) => `${t.id}\n${t.name}\n${t.split ?? ""}`;
   // The same tabs in the same order and pairs: only which is in front (or a divider) changed, so the tabs stay as they
@@ -933,7 +912,6 @@ function markFront(next: OpenInside, tabsChanged = false): void {
   // Home is hidden under an app in front, so the gaps round a split show the plain ground, not Home's widgets.
   document.body.classList.toggle("has-front", next.front !== null);
   placeDivider();
-  watchUsage();
   drawSessions();
   watchSessions(tabsChanged);
 }
@@ -1225,6 +1203,7 @@ function setEditing(on: boolean): void {
     root.style.setProperty("--lobby-board-done-width", `${width}px`);
   }
   root.classList.toggle("is-editing", on);
+  api.editing(on);
   // Edit mode started from a right-click inside a widget leaves the keys with that widget's frame; Home takes them
   // back, so Esc reaches it.
   if (on && document.activeElement instanceof HTMLIFrameElement) {
@@ -1280,7 +1259,6 @@ function setCollapsed(on: boolean, focus = false): void {
     // A page that may not keep it shows the list next time.
   }
   if (focus) collapseButton.focus();
-  watchUsage();
 }
 function collapsedBefore(): boolean {
   try {
@@ -1342,10 +1320,11 @@ async function start(): Promise<void> {
   editButton.addEventListener("click", () => setEditing(false));
   document.querySelector<HTMLButtonElement>(".x-bar > .tasks")!.addEventListener("click", () => api.openTasks());
   api.onEditLayout(() => { if (!editing) setEditing(true); });
-  // A right-click on Home asks Lobby for Home's menu; one inside a widget reaches Lobby without the board.
+  // A right-click on Home asks Lobby for Home's menu; one inside a widget reaches Lobby without the board. In edit mode
+  // its one item has nothing to do, so there is no menu.
   home.addEventListener("contextmenu", (event) => {
     event.preventDefault();
-    api.homeMenu();
+    if (!editing) api.homeMenu();
   });
   addButton.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -1410,9 +1389,6 @@ async function start(): Promise<void> {
   }
   draw();
   drawApps();
-  appsDrawn = true;
-  document.addEventListener("visibilitychange", watchUsage);
-  watchUsage();
   document.addEventListener("visibilitychange", () => watchSessions());
   sessionControl.addEventListener("click", () => (sessionRow ? closeSessionRow() : openSessionRow()));
   // A mouse wheel scrolls the people in the session row sideways once they no longer fit, as it does the tabs.

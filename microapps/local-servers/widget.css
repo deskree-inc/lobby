@@ -1,0 +1,73 @@
+/* Local servers on Home, in three sizes, as the sample widget drew them.
+   One cell: its name on top (13 muted); at the bottom Lucide's server icon, 40px at a 1.25 stroke, and under it how
+   many run: the number in full white at 550, the word muted, both 13.
+   Two cells wide: the icon with the count beside it at 18.
+   Four cells: the icon with the count beside it (the number 32 at 550, the word 13 muted), then "Recent" (12 faint)
+   over the 5 most recent servers in 32px rows with a hairline between: the running ones first, the latest started on
+   top, then the stopped ones dimmed; a solid stop or play on the left, the server's name, its project on the right.
+   The icon is 30% white as one shape (opacity on the whole icon), so where its strokes meet is no brighter.
+   Before the servers switch is on: "Needs permission to see your servers" (13 muted) and Allow. One cell: the line over
+   Allow at the bottom, no icon. Two wide and four cells: the icon in its place, the line beside it, Allow at the end;
+   no "Recent". */
+@font-face { font-family: "Space Grotesk"; src: url("/_lobby/fonts/space-grotesk-latin.woff2") format("woff2"); font-weight: 300 700; font-display: block; }
+
+:root { color-scheme: dark; --row: 32px; }
+html, body { height: 100%; margin: 0; background: transparent; color: var(--lobby-color-text); font-family: var(--lobby-font-ui); -webkit-font-smoothing: antialiased; }
+html { cursor: pointer; }
+body { box-sizing: border-box; padding: var(--lobby-space-16); display: flex; flex-direction: column; justify-content: space-between; }
+p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[hidden] { display: none !important; }
+
+.label, .running { font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); letter-spacing: var(--lobby-tracking-13); color: var(--lobby-color-text-muted); }
+.icon { display: block; flex: none; color: var(--lobby-color-text); opacity: 0.3; }
+.running { margin-top: 10px; }
+.running b { color: var(--lobby-color-text); font-weight: var(--lobby-weight-550); font-variant-numeric: tabular-nums; }
+.running.is-zero b { color: inherit; }
+.allow { margin-top: 10px; align-self: flex-start; }
+.list, .recent { display: none; }
+
+/* four cells */
+@media (min-height: 240px) {
+  body { justify-content: flex-start; }
+  .head { display: flex; align-items: center; gap: 14px; margin: 12px 0 10px; }
+  .running, .allow { margin-top: 0; }
+  .running b { margin-right: 6px; font-size: var(--lobby-text-32); line-height: var(--lobby-leading-32); letter-spacing: var(--lobby-tracking-32); }
+  /* (the list sits on the card's bottom edge, so what height is left falls between the icon row and "Recent") */
+  .recent { display: block; margin-top: auto; margin-bottom: var(--lobby-space-4); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); letter-spacing: var(--lobby-tracking-12); color: var(--lobby-color-text-faint); }
+  .list { display: block; flex: none; margin: 0; padding: 0; list-style: none; }
+}
+.list li { display: flex; align-items: center; gap: 10px; height: var(--row); box-sizing: border-box; border-top: var(--lobby-border-1) solid var(--lobby-color-border); font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); }
+.list li:first-child { border-top: 0; }
+.list .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list .project { flex: none; max-width: 45%; font-size: var(--lobby-text-12); color: var(--lobby-color-text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list li.is-stopped .name { color: var(--lobby-color-text-faint); }
+
+.act { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px; cursor: pointer; font: inherit; }
+.act svg { display: block; }
+.act.stop { background: color-mix(in srgb, var(--lobby-color-danger) 16%, transparent); color: var(--lobby-color-danger); }
+.act.play { background: var(--lobby-color-hover); color: var(--lobby-color-text); }
+.act:hover { filter: brightness(1.25); }
+.act:disabled { opacity: 0.5; cursor: default; }
+
+/* two cells wide, one tall: the count at 18, beside the icon, as in four cells */
+@media (min-width: 240px) and (max-height: 239px) {
+  .head { display: flex; align-items: center; gap: 14px; }
+  .running, .allow { margin-top: 0; }
+  .running { font-size: var(--lobby-text-18); line-height: var(--lobby-leading-18); letter-spacing: var(--lobby-tracking-18); }
+}
+
+/* before the switch is on */
+.need { font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); letter-spacing: var(--lobby-tracking-13); color: var(--lobby-color-text-muted); white-space: normal; }
+.is-off .recent { display: none; }
+@media (max-width: 239px) {
+  .is-off .icon { display: none; }
+  .is-off .head { display: flex; flex-direction: column; align-items: flex-start; }
+}
+@media (min-width: 240px) {
+  .is-off .head { display: flex; align-items: center; gap: 14px; }
+  .is-off .need { flex: 1; min-width: 0; }
+  .is-off .allow { margin-top: 0; flex: none; }
+}
+/* nothing to list in four cells: no "Recent" either */
+.is-none .recent { display: none; }
+.list .project.fail { color: var(--lobby-color-danger); }

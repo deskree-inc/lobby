@@ -9,8 +9,9 @@ body { box-sizing: border-box; padding: var(--lobby-space-16); display: flex; fl
 p { margin: 0; }
 
 .weekday { font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); letter-spacing: var(--lobby-tracking-13); color: var(--lobby-color-text-muted); }
+/* the day sits at the card's 16, as other widgets' first line does; the time 12 below it */
 .time {
-  margin-top: var(--lobby-space-4);
+  margin-top: var(--lobby-space-12);
   font-size: var(--lobby-text-48); line-height: var(--lobby-leading-48); letter-spacing: var(--lobby-tracking-48);
   font-weight: var(--lobby-weight-550);
 }
