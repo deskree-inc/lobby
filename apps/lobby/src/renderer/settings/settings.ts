@@ -6,7 +6,8 @@
 import type { LauncherStatus } from "../../main/launcher";
 import { directWords } from "../../main/microapps/words";
 import type { RelayCheck } from "../../main/sessions/relay-check";
-import type { HarnessStatus, InvitationRead, PendingInvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
+import type { PendingInvitationRead } from "../../main/settings/sessions";
+import type { HarnessStatus, InvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
 import { from, microappPages, ONE_LINE, TAGS, type Microapp, type MicroappApi, type Staged, type Weight } from "./microapp-page";
 import { SAMPLES, type SampleHarness, type StartAs } from "./samples";

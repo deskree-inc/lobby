@@ -10,7 +10,7 @@ import {
   SETTINGS_SESSIONS_COPY_INVITATION, SETTINGS_SESSIONS_JOIN, SETTINGS_SESSIONS_JOIN_PENDING, SETTINGS_SESSIONS_LEAVE, SETTINGS_SESSIONS_LIST, SETTINGS_SESSIONS_PENDING_INVITATION,
   SETTINGS_SESSIONS_READ_INVITATION, SETTINGS_SESSIONS_REMOVE, SETTINGS_SESSIONS_SET_SETTINGS, SETTINGS_SESSIONS_SETTINGS,
 } from "../../shared/ipc";
-import type { InvitationRead, PendingInvitationRead, SharedSession, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
+import type { InvitationRead, SharedSession, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { handleFor, type Caller, type CallerCheck } from "../host/callers";
 import type { Importer, Staged } from "../microapps/importer";
 import { readInvitation, type Invitation } from "../sessions/invitation";
@@ -21,6 +21,9 @@ import type { SessionSettings } from "../sessions/settings";
 import type { JoinStep } from "../sessions/transfer";
 
 export type JoinAnswer = { ok: true } | { review: Staged } | { ok: false; reason: string };
+// The invitation a lobby: link brought, as readInvitation gives it, with a token Lobby made for that one link and that says
+// nothing of it (Task 101): joinPending joins the pending invitation only while it is still the one this token names.
+export type PendingInvitationRead = (Extract<InvitationRead, { ok: true }> & { token: string }) | Extract<InvitationRead, { ok: false }>;
 // joinPending's answer when the pending invitation is no longer the one the page was shown: what it says now, to show first.
 export type JoinPendingAnswer = JoinAnswer | { ok: false; reason: string; pending: PendingInvitationRead | undefined };
 export interface SessionChannelDeps {
