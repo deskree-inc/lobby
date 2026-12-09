@@ -683,6 +683,28 @@ function draw(): void {
   layOut();
 }
 
+// A microapp open in its own window gets "Bring back into Lobby" on its row, on a line of its own under its name;
+// changed in place each time Lobby says what is open outside.
+function showBringBack(row: HTMLElement): void {
+  const id = row.dataset.id ?? "";
+  const holder = row.querySelector<HTMLElement>(":scope > .x-bringback");
+  if (!open.outside.includes(id)) {
+    holder?.remove();
+    return;
+  }
+  if (holder) return;
+  const back = textButton("c-btn", "Bring back into Lobby", "bring-back", () => void api.run("open_microapp", { id, where: "inside" }));
+  back.setAttribute("aria-label", `Bring back into Lobby: ${infos.get(id)!.name}`);
+  // The row's own open never runs too: not on a click, and not on Enter or Space, which it would cancel first.
+  back.addEventListener("click", (event) => event.stopPropagation());
+  back.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+  });
+  const line = el("div", "x-bringback");
+  line.append(back);
+  row.append(line);
+}
+
 // The apps that can be opened, filtered by the search box: every microapp with a page. A microapp that only has a
 // widget is made for Home and lives on the grid, not here.
 function drawApps(): void {
@@ -716,6 +738,7 @@ function drawApps(): void {
     };
     row.addEventListener("click", open);
     onActivate(row, open);
+    showBringBack(row);
     return row;
   });
   if (rows.length === 0) {
@@ -784,6 +807,7 @@ void document.fonts.ready.then(markClippedTabs);
 function showOpenApps(next: OpenInside): void {
   open = next;
   heardOpen = true;
+  for (const row of appList.querySelectorAll<HTMLElement>(":scope > .c-item")) showBringBack(row);
   if (next.front !== null) cancelEdit();
   const key = (t: OpenInside["tabs"][number]) => `${t.id}\n${t.name}\n${t.split ?? ""}`;
   // The same tabs in the same order and pairs: only which is in front (or a divider) changed, so the tabs stay as they

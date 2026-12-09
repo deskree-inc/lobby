@@ -419,6 +419,55 @@ test("onSurface lists a microapp open outside, and drops it when it comes back o
   await expect.poll(last).toEqual({ tabs: [], front: null, outside: [] });
 });
 
+test("Bring back into Lobby in the apps list moves an outside microapp inside with its state kept", async () => {
+  const board = await launch();
+  const row = (id: string) => board.locator(`.x-applist > .c-item[data-id="${id}"]`);
+  const bringBack = board.getByRole("button", { name: "Bring back into Lobby: Keeps state", exact: true });
+  await run(board, "open_microapp", { id: "keeps-state" });
+  const page = await pageOf(KEEPS);
+  const { id } = (await contentsOf(KEEPS))!;
+  await typeAndRaise(page);
+
+  await run(board, "open_microapp", { id: "keeps-state", where: "outside" });
+  await expect(bringBack).toBeVisible();
+  await expect(bringBack).toHaveText("Bring back into Lobby");
+  await expect(row("keeps-state").locator(".x-bringback")).toHaveCount(1);
+  await expect(row("page-only").locator(".x-bringback")).toHaveCount(0);
+  // On a line of its own under the name, inside the row, and the name keeps its width.
+  const rowBox = (await row("keeps-state").boundingBox())!;
+  const body = (await row("keeps-state").locator(".body").boundingBox())!;
+  const control = (await bringBack.boundingBox())!;
+  expect(body.width).toBeGreaterThan(0);
+  expect(control.y).toBeGreaterThanOrEqual(body.y + body.height);
+  expect(control.x).toBeCloseTo(body.x, 0);
+  expect(control.x + control.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
+  expect(control.y + control.height).toBeLessThanOrEqual(rowBox.y + rowBox.height);
+
+  // The keyboard.
+  await bringBack.focus();
+  await expect(bringBack).toBeFocused();
+  await bringBack.press("Enter");
+  await expect.poll(windowCount).toBe(1);
+  expect(await openOf(board, "keeps-state")).toBe("inside");
+  expect((await contentsOf(KEEPS))!.id).toBe(id);
+  expect(await state(page)).toEqual({ text: "kept text", count: "2" });
+  await expect(bringBack).toHaveCount(0);
+
+  // Opened straight outside, and its window closed: the tabs stay empty throughout.
+  await run(board, "close_microapp", { id: "keeps-state" });
+  await run(board, "open_microapp", { id: "keeps-state", where: "outside" });
+  await expect(bringBack).toBeVisible();
+  await app!.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows().find((w) => w.getTitle() === "Keeps state")!.close();
+  });
+  await expect(bringBack).toHaveCount(0);
+  // The mouse.
+  await run(board, "open_microapp", { id: "keeps-state", where: "outside" });
+  await bringBack.click();
+  await expect.poll(windowCount).toBe(1);
+  expect(await openOf(board, "keeps-state")).toBe("inside");
+});
+
 test("the outside window's title is the microapp's name, and a name that holds markup shows as those characters", async () => {
   const name = "<img src=x onerror=alert(1)>";
   const manifest = path.join(microapps, "keeps-state", "lobby.json");
