@@ -1,4 +1,5 @@
 // Starts the stand-in server (test/fake-server.mjs) for real, through ps and lsof, in a temp "home" folder.
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -85,6 +86,35 @@ describe("servers", () => {
     expect(await make().start(join(home, "elsewhere"), "web")).toEqual({ ok: false, reason: "not-found" });
     expect(await make().start(folder, "nope")).toEqual({ ok: false, reason: "not-found" });
   });
+
+  it("a server on no listed project shows under its repository's main folder: a worktree as its place, a deleted folder marked missing", async () => {
+    const atlas = join(home, "atlas");
+    const worktree = join(home, "atlas-wt");
+    const gone = join(atlas, ".wt", "gone");
+    await mkdir(join(gone, "apps"), { recursive: true });
+    const git = (...args: string[]) => execFileSync("/usr/bin/git", ["-C", atlas, ...args], { stdio: "ignore" });
+    git("init", "-q", "-b", "main");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first");
+    git("worktree", "add", "-q", worktree, "-b", "feature");
+    const children: ChildProcess[] = [];
+    try {
+      for (const cwd of [worktree, join(gone, "apps")]) {
+        const port = await freeTcpPort();
+        children.push(spawn(process.execPath, [FAKE, String(port)], { cwd, stdio: "ignore" }));
+        await expect.poll(() => answers(port), { timeout: 10_000 }).toBe(true);
+      }
+      await rm(gone, { recursive: true, force: true });
+      const project = (await make().board()).projects.find((p) => p.id === atlas);
+      expect(project?.name).toBe("atlas");
+      expect(project?.places.map((pl) => ({ folder: pl.folder, worktree: pl.worktree, branch: pl.branch, missing: pl.missing, loose: pl.loose.length })))
+        .toEqual([
+          { folder: worktree, worktree: true, branch: "feature", missing: false, loose: 1 },
+          { folder: gone, worktree: true, branch: null, missing: true, loose: 1 },
+        ]);
+    } finally {
+      for (const c of children) c.kill("SIGKILL");
+    }
+  }, 30_000);
 
   it("never stops the process that asks", async () => {
     expect(await make().stop(process.pid)).toBe(false);

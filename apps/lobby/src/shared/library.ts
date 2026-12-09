@@ -43,8 +43,8 @@ export interface Project { id: string; name: string; places: { folder: string; b
 export interface ServerRun { pid: number; ports: number[]; rss: number; cpu: number; age: number; self: boolean; command: string; cwd: string }
 /** A server a project's .claude/launch.json names, and what runs it now. */
 export interface ServerEntry { name: string; port: number | null; running: ServerRun | null }
-/** A project's main folder or a worktree: its entries, what runs there that no entry names (loose), and why its launch.json could not be read. */
-export interface ServerPlace { folder: string; branch: string | null; worktree: boolean; error: string | null; servers: ServerEntry[]; loose: ServerRun[] }
+/** A project's main folder or a worktree: its entries, what runs there that no entry names (loose), and why its launch.json could not be read. missing: the folder was deleted while something still runs in it. */
+export interface ServerPlace { folder: string; branch: string | null; worktree: boolean; missing: boolean; error: string | null; servers: ServerEntry[]; loose: ServerRun[] }
 export interface ServerProject { id: string; name: string; running: number; rss: number; places: ServerPlace[] }
 /** Every project with a server or something running; quiet counts the projects left out. */
 export interface ServersBoard { projects: ServerProject[]; quiet: number; totals: { running: number; over24h: number; rss: number; cpu: number } }

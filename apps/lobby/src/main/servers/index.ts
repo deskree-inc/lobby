@@ -3,10 +3,13 @@
 //
 // The board is every project on Lobby's list that has a server in a `launch.json` or something running, each with its
 // places (the main folder and every worktree), each place's entries and what runs each one, and what runs there that
-// no entry names. Something running in a folder that is on no project is shown under its own repository.
+// no entry names. Something running in a folder that is on no project is shown under its repository's main folder, in
+// the place it runs: the main folder or a worktree. A folder deleted while something still runs in it is shown under
+// the nearest folder that is still there, marked missing.
 import { execFile } from "node:child_process";
 import { availableParallelism } from "node:os";
-import { basename } from "node:path";
+import { stat } from "node:fs/promises";
+import { basename, dirname, resolve } from "node:path";
 import type { ServerPlace, ServerProject, ServerRun, ServersBoard, ServerStart } from "../../shared/library";
 import { assign, readLaunch, type LaunchServer } from "./launch";
 import type { Projects } from "./projects";
@@ -62,6 +65,26 @@ export function createServers(opts: {
     return readLaunch(folder);
   }
 
+  // Where a process on no listed place belongs: its repository's main folder, and the place it runs in, which is the
+  // repository's own top folder, a worktree's, or for a deleted folder the first missing one under the nearest that is
+  // still there. A folder in no repository is its own main folder and place.
+  async function homeOf(cwd: string): Promise<{ main: string; place: string; worktree: boolean; branch: string | null; missing: boolean }> {
+    let at = cwd;
+    let place = cwd;
+    while (!(await isDir(at)) && at !== home && dirname(at) !== at) {
+      place = at;
+      at = dirname(at);
+    }
+    const missing = at !== cwd;
+    const [top, common] = (await run("/usr/bin/git", ["-C", at, "rev-parse", "--show-toplevel", "--git-common-dir"])).trim().split("\n");
+    if (!top) return { main: missing ? at : cwd, place, worktree: missing, branch: null, missing };
+    const git = resolve(at, common ?? ".git");
+    const main = basename(git) === ".git" ? dirname(git) : top;
+    if (missing) return { main, place, worktree: place !== main, branch: null, missing };
+    const branch = (await run("/usr/bin/git", ["-C", top, "branch", "--show-current"])).trim() || null;
+    return { main, place: top, worktree: top !== main, branch, missing };
+  }
+
   async function board(): Promise<Board> {
     const [list, live] = await Promise.all([projects.list(), running()]);
     const allFolders = list.flatMap((p) => p.places.map((pl) => pl.folder));
@@ -73,28 +96,36 @@ export function createServers(opts: {
       for (const pl of p.places) {
         const { servers, error } = await launchesOf(pl.folder);
         const match = assign(live, pl.folder, placeFor, servers, used);
-        places.push({ ...pl, error, loose: [],
+        places.push({ ...pl, missing: false, error, loose: [],
           servers: servers.map((s) => ({ name: s.name, port: s.port, running: match.has(s) ? view(match.get(s)!) : null })) });
       }
       out.push({ id: p.id, name: p.name, running: 0, rss: 0, places });
     }
-    // What runs in a project's place with no entry: in that place. Anywhere else under the home folder: under its own
-    // folder, as a project of its own.
+    // What runs in a project's place with no entry: in that place. Anywhere else under the home folder: under its
+    // repository's main folder, a listed project's when it is one, else a project of its own; in its own place.
     const outside = new Map<string, BoardProject>();
     for (const r of live) {
       if (used.has(r)) continue;
       const folder = placeFor(r);
-      const place = out.flatMap((p) => p.places).find((pl) => pl.folder === folder);
-      if (place) { place.loose.push(view(r)); continue; }
-      const root = (await run("/usr/bin/git", ["-C", r.cwd, "rev-parse", "--show-toplevel"])).trim() || r.cwd;
-      const project = outside.get(root) ?? { id: root, name: basename(root), running: 0, rss: 0,
-        places: [{ folder: root, branch: null, worktree: false, error: null, servers: [], loose: [] }] };
-      project.places[0].loose.push(view(r));
-      outside.set(root, project);
+      const listedPlace = out.flatMap((p) => p.places).find((pl) => pl.folder === folder);
+      if (listedPlace) { listedPlace.loose.push(view(r)); continue; }
+      const at = await homeOf(r.cwd);
+      const listed = out.find((p) => p.places.some((pl) => pl.folder === at.main));
+      const project = listed ?? outside.get(at.main) ?? { id: at.main, name: basename(at.main), running: 0, rss: 0, places: [] };
+      let place = project.places.find((pl) => pl.folder === at.place);
+      if (!place) {
+        place = { folder: at.place, branch: at.branch, worktree: at.worktree, missing: at.missing, error: null, servers: [], loose: [] };
+        project.places.push(place);
+      }
+      place.loose.push(view(r));
+      if (!listed) outside.set(at.main, project);
     }
     const all = [...out, ...outside.values()].map((p) => {
       const runs = p.places.flatMap((pl) => [...pl.servers.flatMap((s) => (s.running ? [s.running] : [])), ...pl.loose]);
-      const places = p.places.filter((pl) => pl.servers.length > 0 || pl.loose.length > 0 || pl.error !== null);
+      // The main folder first, then worktrees, then deleted folders.
+      const rank = (pl: BoardPlace) => (pl.missing ? 2 : pl.worktree ? 1 : 0);
+      const places = p.places.filter((pl) => pl.servers.length > 0 || pl.loose.length > 0 || pl.error !== null)
+        .sort((a, b) => rank(a) - rank(b));
       return { ...p, places, running: runs.length, rss: runs.reduce((n, r) => n + r.rss, 0) };
     });
     const shown = all.filter((p) => p.places.length > 0).sort((a, b) => b.running - a.running || a.name.localeCompare(b.name));
@@ -183,4 +214,8 @@ export function createServers(opts: {
       return n;
     },
   };
+}
+
+async function isDir(path: string): Promise<boolean> {
+  try { return (await stat(path)).isDirectory(); } catch { return false; }
 }

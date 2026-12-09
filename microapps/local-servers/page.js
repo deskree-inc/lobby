@@ -95,7 +95,7 @@ function projectOf(p) {
     drawProjects();
   });
   const body = el("div", "project-body");
-  const labelled = p.places.length > 1 || p.places.some((pl) => pl.worktree);
+  const labelled = p.places.length > 1 || p.places.some((pl) => pl.worktree || pl.missing);
   for (const place of p.places) body.append(placeOf(place, labelled));
   li.append(head, body);
   return li;
@@ -105,7 +105,9 @@ function placeOf(place, labelled) {
   const section = el("section", "place");
   if (labelled) {
     const folder = place.folder.split("/").filter(Boolean).at(-1) ?? place.folder;
-    section.append(el("h3", "place-name", place.worktree ? `Worktree · ${place.branch ?? folder}` : "Main folder"));
+    // A deleted folder is named by its own folder name: nothing else is left to read.
+    const name = place.missing ? `${folder} · Folder deleted` : place.worktree ? `Worktree · ${place.branch ?? folder}` : "Main folder";
+    section.append(el("h3", "place-name", name));
   }
   if (place.error !== null) section.append(el("p", "place-error", place.error));
   const list = el("ul");
