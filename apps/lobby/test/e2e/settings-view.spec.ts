@@ -780,8 +780,16 @@ test("stay on the relay is a switch that survives a restart", async () => {
   expect(savedSessions().relayOnly).toBe(true);
 });
 
-test("with no relay set the page says sessions need one", async () => {
+// Only reads the page: it never clicks Check again and opens or joins nothing, so nothing reaches the main relay.
+test("with nothing set the page shows the main relay, not checked", async () => {
   const id = await sessionSettings({ name: "Ada" });
+  expect(await inView(id, `${byKey("relay-address")}.value`)).toBe("wss://relay.lobby.deskree.com");
+  expect(await relayLine(id)).toEqual({ word: "Not checked", cls: "s-status", detail: "", disabled: false, group: "Relay" });
+  expect(await accessKeyLine(id)).toEqual({ word: "None", button: "Add…" });
+});
+
+test("with a saved address Lobby refuses the page says sessions need one", async () => {
+  const id = await sessionSettings({ relay: "ws://relay.example.com", name: "Ada" });
   expect(await relayLine(id)).toEqual({ word: "No relay", cls: "s-status", detail: NO_RELAY, disabled: true, group: "Relay" });
   expect(await inView(id, `[${byKey("relay-address")}.value, ${byKey("relay-address")}.placeholder]`)).toEqual(["", "wss://relay.example.com"]);
 });

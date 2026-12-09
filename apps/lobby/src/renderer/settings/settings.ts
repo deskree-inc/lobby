@@ -1259,7 +1259,7 @@ function followSessions(): void {
 }
 
 // The relay's Reachable line. It checks only on the person's click; the reason shown is Lobby's own words. With no relay
-// saved there is nothing to check.
+// in effect (only a saved address Lobby refuses) there is nothing to check.
 function relayLine(): Node {
   const at = "check-relay";
   const c = relayCheck;
@@ -1492,7 +1492,8 @@ function keyLine(): Node {
 function renderShared(): Node[] {
   drawingShared = true;
   queueMicrotask(() => (drawingShared = false));
-  // The relay's address and access key, laid out as the mockup's own relay (no main relay yet: Task 106).
+  // The relay's address and access key, laid out as the mockup's own relay. With nothing saved the address is the main
+  // relay's (Task 106).
   const sub = el("div", "grow s-sub");
   sub.append(subLine("Address", sharedInput("Relay address", "relay", "is-wide s-mono", "relay-address", "wss://relay.example.com")));
   const refused = refusal("relay");

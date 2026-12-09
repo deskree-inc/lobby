@@ -55,7 +55,7 @@ import type { Invitation } from "./sessions/invitation";
 import { createLinks, linkIn, registerForLinks } from "./sessions/links";
 import { LOBBY_MAX_MESSAGE_BYTES, MAX_TEXT_BYTES, openOnRelay } from "./sessions/relay-client";
 import { createSessions } from "./sessions/service";
-import { loadSessionSettings, testSessionSettings } from "./sessions/settings";
+import { loadSessionSettings, MAIN_RELAY, testSessionSettings } from "./sessions/settings";
 import { boundedSocket } from "./sessions/socket";
 import { prepareJoin } from "./sessions/transfer";
 import { createPrivacy } from "./settings/privacy";
@@ -743,9 +743,10 @@ async function start(): Promise<void> {
   discardStaged = () => imports.discardAll();
   // The pages nobody sees that run a session's host.js (stage 4 Task 89).
   const hostPages = createHostPages({ registry, preload: join(__dirname, "../preload/lobby.js"), loadTimeoutMs: HOST_LOAD_TIMEOUT_MS });
-  // Shared sessions (stage 4 Tasks 88, 90 and 93), over the relay the person set: Lobby ships with none (decision 1).
-  // Nothing contacts a relay until a session is opened. A removal ends the microapp's session before anything else.
-  const sessionSettings = await loadSessionSettings(userData, { allowLoopback });
+  // Shared sessions (stage 4 Tasks 88, 90 and 93), over the relay the person set, or the main relay when they set none
+  // (Task 106). Nothing contacts a relay until a session is opened. A removal ends the microapp's session before
+  // anything else.
+  const sessionSettings = await loadSessionSettings(userData, { defaultRelay: MAIN_RELAY, allowLoopback });
   const digestOf = (id: string) => {
     const m = registry.get(id);
     return m === undefined ? Promise.reject(new Error("That microapp is not installed.")) : folderDigest(m.dir);

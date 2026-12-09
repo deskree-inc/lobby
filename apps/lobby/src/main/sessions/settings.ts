@@ -2,7 +2,8 @@
 // relay-only, the address-discovery service, the name a guest joins with, and each microapp the person allowed to open
 // sessions, with the install of it they allowed (decision 17). Reading it contacts nothing. A relay address
 // is checked by relayAddressProblem before it is saved and again when it is read back, so a hand-edited file cannot
-// name one Lobby would refuse.
+// name one Lobby would refuse. Clearing the relay also clears its access key, unless the same change sets a new one,
+// so a key meant for the person's own relay is never sent to the default one.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writePrivate } from "../private-file";
@@ -17,6 +18,7 @@ export interface SessionSettings {
   forgetOpen(id: string): Promise<void>;
 }
 export const DEFAULT_DISCOVERY = "stun:stun.l.google.com:19302";   // decision 9; the person can change or empty it
+export const MAIN_RELAY = "wss://relay.lobby.deskree.com";          // Task 106: the main relay, docs/relay/main-relay.md
 
 // openAllowed: microapp id to the install identity the person allowed to open sessions.
 interface Saved { relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string; openAllowed?: Record<string, string> }
@@ -87,8 +89,12 @@ export async function loadSessionSettings(dir: string, opts: { defaultRelay?: st
 
     const next: Saved = { ...saved };
     if (patch.relay !== undefined) {
-      if (patch.relay === "") delete next.relay;
-      else next.relay = patch.relay;
+      if (patch.relay === "") {
+        delete next.relay;
+        delete next.accessKey;                                     // its key goes with it; a new one below is kept
+      } else {
+        next.relay = patch.relay;
+      }
     }
     if (patch.accessKey !== undefined) {
       if (patch.accessKey === "") delete next.accessKey;
