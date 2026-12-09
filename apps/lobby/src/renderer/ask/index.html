@@ -12,6 +12,10 @@
     <main class="c-modal a-modal" role="alertdialog" aria-labelledby="a-title" aria-describedby="a-note">
       <h3 id="a-title"></h3>
       <p class="a-note" id="a-note"></p>
+      <button class="a-toggle" id="a-toggle" type="button" aria-expanded="false" aria-controls="a-command" hidden>Show command</button>
+      <div class="a-command" id="a-command" hidden>
+        <dl id="a-lines"></dl>
+      </div>
       <div class="actions" id="a-command-actions">
         <button class="c-btn" id="a-dont" type="button">Don't run</button>
         <button class="c-btn" id="a-once" type="button">Run once</button>
@@ -21,6 +25,10 @@
         <button class="c-btn ghost a-settings" id="a-settings" type="button">Open settings</button>
         <button class="c-btn" id="a-dont-allow" type="button">Don't allow</button>
         <button class="c-btn primary" id="a-allow" type="button">Allow</button>
+      </div>
+      <div class="actions" id="a-server-actions" hidden>
+        <button class="c-btn" id="a-dont-start" type="button">Don't start</button>
+        <button class="c-btn primary" id="a-start" type="button">Start</button>
       </div>
     </main>
   </body>

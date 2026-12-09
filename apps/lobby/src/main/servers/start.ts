@@ -1,6 +1,7 @@
 // Starting and stopping a server (ADR 0036). A server is started from its `launch.json` entry alone: its program, its
 // arguments and its environment, in its folder, detached in a process group of its own so it outlives Lobby, with its
-// output in a log in Lobby's own folder. Lobby notes what it started, so the scan knows it after a restart. Stopping
+// output in a log in Lobby's own folder. The loader and runtime variables in the entry's environment (DYLD_*, LD_*,
+// NODE_OPTIONS and the like) are dropped first, since they change what an otherwise harmless program loads. Lobby notes what it started, so the scan knows it after a restart. Stopping
 // sends SIGTERM to the whole tree, then SIGKILL to what is left after 3 s, and never reaches Lobby or anything above it.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -80,8 +81,27 @@ export function moved(s: LaunchServer, port: number | null): { args: string[]; e
   return { args: s.runtimeArgs.map(swap), env };
 }
 
+// Variables that change how a program loads or what it runs first, dropped from an entry's env (issue #294).
+const LOADER_ENV = new Set(["NODE_OPTIONS", "BASH_ENV", "ENV", "PYTHONSTARTUP", "PYTHONPATH", "PERL5OPT", "PERL5LIB", "RUBYOPT", "RUBYLIB", "GIT_SSH_COMMAND"]);
+
+export function dropLoaderEnv(env: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith("DYLD_") && !k.startsWith("LD_") && !LOADER_ENV.has(k)));
+}
+
+// What Lobby will start for an entry: the program found, the arguments and environment on this port, and the folder.
+// It is worked out once; the same value is asked about, remembered and started.
+export type Launch = { program: string; args: string[]; env: Record<string, string>; cwd: string };
+
+export async function launchOf(folder: string, server: LaunchServer, port: number | null, pathDirs: string[]): Promise<Launch | null> {
+  const cwd = server.cwd ? join(folder, server.cwd) : folder;
+  const program = await findProgram(server.runtimeExecutable, cwd, pathDirs);
+  if (program === null) return null;
+  const { args, env } = moved(server, port);
+  return { program, args, env: dropLoaderEnv(env), cwd };
+}
+
 // log: the last lines the server wrote, when it did not get ready.
-export type StartResult = { ok: true } | { ok: false; reason: "quit" | "timeout" | "elsewhere" | "no-program"; log?: string };
+export type StartResult = { ok: true } | { ok: false; reason: "quit" | "timeout" | "elsewhere"; log?: string };
 
 // The last 8 lines of a log, its colour codes taken out, at most 1200 characters. Only its last 16 KB is read: a server
 // left running after a timeout may have written a great deal.
@@ -106,24 +126,20 @@ async function tailOf(log: string): Promise<string> {
 }
 
 export async function startServer(input: {
-  stateDir: string; folder: string; server: LaunchServer; port: number | null;
+  stateDir: string; folder: string; server: LaunchServer; launch: Launch; port: number | null;
   baseEnv: NodeJS.ProcessEnv; pathDirs: string[]; now(): number;
   listensOn(pids: number[]): Promise<number[]>; treeOf(pid: number): Promise<number[]>;
   holderInside(port: number, folder: string): Promise<boolean>;
 }): Promise<StartResult> {
-  const { stateDir, folder, server, port } = input;
-  const cwd = server.cwd ? join(folder, server.cwd) : folder;
-  const program = await findProgram(server.runtimeExecutable, cwd, input.pathDirs);
-  if (program === null) return { ok: false, reason: "no-program" };
-  const { args, env } = moved(server, port);
+  const { stateDir, folder, server, launch, port } = input;
   const logs = join(stateDir, "logs");
   await mkdir(logs, { recursive: true, mode: 0o700 });
   const log = join(logs, `${createHash("sha1").update(JSON.stringify([folder, server.name])).digest("hex").slice(0, 16)}.log`);
   const fd = openSync(log, "w", 0o600);
-  const pathEnv = [dirname(program), ...input.pathDirs].join(":");
+  const pathEnv = [dirname(launch.program), ...input.pathDirs].join(":");
   let child;
   try {
-    child = spawn(program, args, { cwd, env: { ...input.baseEnv, ...env, PATH: pathEnv }, detached: true, stdio: ["ignore", fd, fd] });
+    child = spawn(launch.program, launch.args, { cwd: launch.cwd, env: { ...input.baseEnv, ...launch.env, PATH: pathEnv }, detached: true, stdio: ["ignore", fd, fd] });
   } finally {
     closeSync(fd);
   }

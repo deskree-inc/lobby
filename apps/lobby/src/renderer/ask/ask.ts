@@ -1,15 +1,22 @@
-// Lobby's own dialog before a direct command runs (ADR 0034), or when a microapp asks for a permission (ADR 0037).
-// The main process hands it what to show; the page draws it with text only and sends back one answer. "Don't run" or
-// "Don't allow" has the focus, and Escape or closing the window is that answer. The buttons that say yes wait half a
-// second after the dialog shows, so a click meant for the microapp's page cannot land on one.
+// Lobby's own dialog before a direct command runs (ADR 0034), when a microapp asks for a permission (ADR 0037), or
+// before Lobby starts a launch.json entry it has no approval for (issue #294). The main process hands it what to show;
+// the page draws it with text only and sends back one answer. "Don't run", "Don't allow" or "Don't start" has the
+// focus, and Escape or closing the window is that answer. The buttons that say yes wait half a second after the dialog
+// shows, so a click meant for the microapp's page cannot land on one.
 type Permission = { kind: "permission"; title: string; note: string };
-type Details = Permission | {
+type Server = {
+  kind: "server";
+  title: string;              // "<microapp> wants to start <entry> in <folder name>."
+  note: string;               // Lobby's own line under it
+  command: [string, string][]; // label and value: the program and each argument, escaped
+};
+type Details = Permission | Server | {
   kind: "command";
   title: string;              // "<name> wants to run a command to <purpose>." or, with no purpose, "… on this Mac."
   note: string;               // Lobby's own line under it
   always: boolean;            // "Always run" is offered
 };
-type Choice = "dont-run" | "run-once" | "always" | "dont-allow" | "allow" | "settings";
+type Choice = "dont-run" | "run-once" | "always" | "dont-allow" | "allow" | "settings" | "dont-start" | "start";
 type Ask = {
   details(): Promise<Details | undefined>;
   answer(choice: Choice): Promise<void>;
@@ -18,6 +25,8 @@ type Ask = {
 const ask = (window as unknown as { lobbyAsk: Ask }).lobbyAsk;
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
+const toggle = byId<HTMLButtonElement>("a-toggle");
+const command = byId<HTMLDivElement>("a-command");
 const buttons = { dont: byId<HTMLButtonElement>("a-dont"), once: byId<HTMLButtonElement>("a-once"), always: byId<HTMLButtonElement>("a-always-btn") };
 const ARM_MS = 500;
 
@@ -30,6 +39,14 @@ function answer(choice: Choice): void {
 
 const fit = () => ask.fit(Math.ceil(document.querySelector("main")!.getBoundingClientRect().height));
 
+// "Show command" opens the command and "Hide command" closes it; the window is fitted to it each time.
+function show(open: boolean): Promise<void> {
+  command.hidden = !open;
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.textContent = open ? "Hide command" : "Show command";
+  return fit();
+}
+
 async function start(): Promise<void> {
   const d = await ask.details();
   if (!d) {
@@ -40,6 +57,10 @@ async function start(): Promise<void> {
   byId("a-note").textContent = d.note;
   if (d.kind === "permission") {
     await askPermission(d);
+    return;
+  }
+  if (d.kind === "server") {
+    await askServer(d);
     return;
   }
   buttons.always.hidden = !d.always;
@@ -79,6 +100,34 @@ async function askPermission(d: Permission): Promise<void> {
   await fit();
   dont.focus();
   setTimeout(() => { allow.disabled = false; }, ARM_MS);
+}
+
+// A server start: the sentence, Lobby's line, the program and each argument under a closed "Show command", then Don't
+// start and Start.
+async function askServer(d: Server): Promise<void> {
+  document.title = "Start a server?";
+  byId("a-command-actions").hidden = true;
+  byId("a-server-actions").hidden = false;
+  byId("a-lines").replaceChildren(...d.command.flatMap(([label, value]) => {
+    const dt = document.createElement("dt");
+    dt.textContent = label;
+    const dd = document.createElement("dd");
+    dd.textContent = value;
+    return [dt, dd];
+  }));
+  toggle.hidden = false;
+  toggle.addEventListener("click", () => void show(command.hidden !== false));
+  const dont = byId<HTMLButtonElement>("a-dont-start");
+  const go = byId<HTMLButtonElement>("a-start");
+  dont.addEventListener("click", () => answer("dont-start"));
+  go.addEventListener("click", () => answer("start"));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") answer("dont-start");
+  });
+  go.disabled = true;
+  await fit();
+  dont.focus();
+  setTimeout(() => { go.disabled = false; }, ARM_MS);
 }
 
 void start();

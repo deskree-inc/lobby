@@ -1,10 +1,13 @@
 // Lobby's own dialogs: before a direct command runs (ADR 0034, as amended by 0038), one plain sentence with the
 // microapp's purpose, a line on whose access it runs with, and the answer buttons, never the command itself;
-// and when a microapp asks for a permission on the person's click (ADR 0037), the permission's label and words with
-// Open settings, Don't allow and Allow. It is a window of Lobby's own, a sheet on Lobby's window, served from lobby-app://ask/ with a preload that answers
+// when a microapp asks for a permission on the person's click (ADR 0037), the permission's label and words with
+// Open settings, Don't allow and Allow; and before Lobby starts a launch.json entry it has no approval for (issue #294),
+// "<microapp> wants to start <entry> in <folder>.", the program and each argument under a closed "Show command", with
+// Don't start and Start. It is a window of Lobby's own, a sheet on Lobby's window, served from lobby-app://ask/ with a preload that answers
 // only its own window, so no microapp can draw it, read it or click it. One dialog shows at a time; the others wait.
-// Closing it, Escape, or anything but a valid answer from its own page is "Don't run", or "Don't allow".
+// Closing it, Escape, or anything but a valid answer from its own page is "Don't run", "Don't allow" or "Don't start".
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from "electron";
+import type { ServerDetails } from "../servers/approvals";
 import { shown, type CommandAnswer } from "./run-command";
 
 const ASK_URL = "lobby-app://ask/";
@@ -35,17 +38,20 @@ export function askDetails(name: string, noAlways: string | undefined, purpose: 
 // A permission ask: "<name> wants to <label>", then the permission's words.
 export interface PermissionDetails { kind: "permission"; title: string; note: string }
 export type PermissionAnswer = "allow" | "dont-allow" | "settings";
+export type ServerAnswer = "start" | "dont-start";
 
 export interface AskWindow {
   command(details: AskDetails): Promise<CommandAnswer>;
   permission(details: PermissionDetails): Promise<PermissionAnswer>;
+  server(details: ServerDetails): Promise<ServerAnswer>;
 }
 
 // quiet: the end-to-end tests' quiet mode, where the dialog is shown without taking focus from the person.
 export function createAskWindow(deps: { preload: string; parent(): BrowserWindow | undefined; quiet?: boolean }): AskWindow {
   const reveal = (w: BrowserWindow) => (deps.quiet ? w.showInactive() : w.show());
-  type Answer = CommandAnswer | PermissionAnswer;
-  type Open = { details: AskDetails | PermissionDetails; window: BrowserWindow; done(answer: Answer): void; valid(choice: unknown): Answer };
+  type Answer = CommandAnswer | PermissionAnswer | ServerAnswer;
+  type Details = AskDetails | PermissionDetails | ServerDetails;
+  type Open = { details: Details; window: BrowserWindow; done(answer: Answer): void; valid(choice: unknown): Answer };
   const open = new Map<number, Open>();
   // Only the dialog's own window, and only its main frame.
   const of = (event: IpcMainInvokeEvent): Open | undefined => {
@@ -67,7 +73,7 @@ export function createAskWindow(deps: { preload: string; parent(): BrowserWindow
   });
 
   let queue: Promise<unknown> = Promise.resolve();
-  function ask<A extends Answer>(details: AskDetails | PermissionDetails, no: A, valid: (choice: unknown) => A): Promise<A> {
+  function ask<A extends Answer>(details: Details, no: A, valid: (choice: unknown) => A): Promise<A> {
     const asked = queue.then(() => new Promise<A>((resolve) => {
       const parent = deps.parent();
       const window = new BrowserWindow({
@@ -110,5 +116,6 @@ export function createAskWindow(deps: { preload: string; parent(): BrowserWindow
       choice === "run-once" || (choice === "always" && details.always) ? choice : "dont-run"),
     permission: (details) => ask<PermissionAnswer>(details, "dont-allow", (choice) =>
       choice === "allow" || choice === "settings" ? choice : "dont-allow"),
+    server: (details) => ask<ServerAnswer>(details, "dont-start", (choice) => (choice === "start" ? "start" : "dont-start")),
   };
 }

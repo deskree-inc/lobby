@@ -7,7 +7,8 @@ import { launchLobby, loadedWithoutClick, withoutClick } from "./launch-lobby";
 
 // Each launch gets temp folders of its own, and a temp home folder: Lobby lists servers only from folders inside the
 // home folder, so the project the test starts a server in lives there, on Lobby's project list from the start. The
-// servers probe is copied in beside the shipped fixtures. Nothing reads the person's own home folder.
+// servers probe is copied in beside the shipped fixtures. Nothing reads the person's own home folder. Lobby's dialog
+// before a start is answered by the test stand-in (LOBBY_TEST_SERVER_ANSWER), which notes each ask in a file.
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const probe = path.join(__dirname, "../fixtures/servers-probe");
 const fakeServer = path.join(__dirname, "../fake-server.mjs");
@@ -19,6 +20,7 @@ let microapps: string;
 let home: string;
 let project: string;
 let port: number;
+let asked: string;
 let app: ElectronApplication | undefined;
 
 const temp = (prefix: string) => {
@@ -43,6 +45,7 @@ test.beforeEach(async () => {
   home = temp("lobby-e2e-home-");
   project = path.join(home, "orbit");
   port = await freePort();
+  asked = path.join(temp("lobby-e2e-asked-"), "asked");
   fs.mkdirSync(path.join(project, ".claude"), { recursive: true });
   fs.writeFileSync(path.join(project, ".claude", "launch.json"), JSON.stringify({
     configurations: [{ name: "web", runtimeExecutable: process.execPath, runtimeArgs: [fakeServer, String(port)], port }],
@@ -68,7 +71,7 @@ test.afterEach(async () => {
 const grant = (on: boolean) =>
   fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify({ "servers-probe": { servers: on } }));
 
-async function launch(): Promise<Page> {
+async function launch(answer: "start" | "dont-start" = "start"): Promise<Page> {
   app = await launchLobby({
     args: ["."],
     env: {
@@ -77,6 +80,8 @@ async function launch(): Promise<Page> {
       LOBBY_USER_DATA: userData,
       LOBBY_MICROAPPS_DIR: microapps,
       LOBBY_CLAUDE_SETTINGS: path.join(temp("lobby-e2e-claude-"), "settings.json"),
+      LOBBY_TEST_SERVER_ANSWER: answer,
+      LOBBY_TEST_SERVER_ASKED: asked,
     },
   });
   return app.firstWindow();
@@ -105,6 +110,7 @@ test("start without a click does nothing", async () => {
   const result = await withoutClick(app!, "servers-probe", `window.lobby.servers.start(${JSON.stringify(project)}, "web")`);
   expect(result).toBe(false);
   expect(await answers(port)).toBe(false);
+  expect(fs.existsSync(asked)).toBe(false);
 });
 
 test("start after a click starts the fake server, and stop ends it", async () => {
@@ -118,6 +124,33 @@ test("start after a click starts the fake server, and stop ends it", async () =>
   await w.getByRole("button", { name: "Stop" }).click();
   await expect(w.locator(".out")).toHaveText("true", LOADED);
   expect(await answers(port)).toBe(false);
+  expect(fs.readFileSync(asked, "utf8")).toBe("asked\n");
+});
+
+test("a second start of the unchanged entry asks nothing", async () => {
+  grant(true);
+  const page = await launch();
+  const w = page.frameLocator('iframe[data-microapp="servers-probe"]');
+  await frameOf(page);
+  await w.getByRole("button", { name: "Start" }).click();
+  await expect(w.locator(".out")).toHaveText('{"ok":true}', LOADED);
+  await w.getByRole("button", { name: "Stop" }).click();
+  await expect(w.locator(".out")).toHaveText("true", LOADED);
+  await w.getByRole("button", { name: "Start" }).click();
+  await expect(w.locator(".out")).toHaveText('{"ok":true}', LOADED);
+  expect(await answers(port)).toBe(true);
+  expect(fs.readFileSync(asked, "utf8")).toBe("asked\n");
+});
+
+test("Don't start starts nothing", async () => {
+  grant(true);
+  const page = await launch("dont-start");
+  const w = page.frameLocator('iframe[data-microapp="servers-probe"]');
+  await frameOf(page);
+  await w.getByRole("button", { name: "Start" }).click();
+  await expect(w.locator(".out")).toHaveText('{"ok":false,"reason":"declined"}', LOADED);
+  expect(await answers(port)).toBe(false);
+  expect(fs.readFileSync(asked, "utf8")).toBe("asked\n");
 });
 
 test("a folder not on the project list is refused", async () => {
@@ -131,4 +164,5 @@ test("a folder not on the project list is refused", async () => {
   const result = await frame.evaluate((folder) => (window as unknown as Lobby).lobby.servers.start(folder, "web"), elsewhere);
   expect(result).toEqual({ ok: false, reason: "not-found" });
   expect(await answers(port)).toBe(false);
+  expect(fs.existsSync(asked)).toBe(false);
 });
