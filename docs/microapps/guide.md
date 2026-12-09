@@ -35,7 +35,7 @@ An import is also refused when a microapp with the same `id` is already installe
 | `icon` | string | no | A relative path to a `.png` or `.svg` file inside the folder. The board serves an icon only with one of those two extensions. |
 | `page` | string | no | A relative path to the full page's HTML file inside the folder. |
 | `widget` | object | no | The widget: `file` and `sizes`, below. |
-| `permissions` | list of strings | no | The permission names it asks for: `sessions`, `agent-read`, `agent-act`, `commands`, `outside-tools`, `camera`, `microphone`. Any other name is ignored. |
+| `permissions` | list of strings | no | The permission names it asks for: `sessions`, `agent-read`, `agent-act`, `commands`, `servers`, `outside-tools`, `camera`, `microphone`. Any other name is ignored. |
 | `tools` | list of objects | no | The tools it serves: `name`, `description` and `inputSchema` each, below. |
 | `uses` | list of objects | no | Other microapps whose tools it calls: `microapp` and `tools` each, below. |
 | `network` | list of strings | no | The outside host names it connects to, below. |
@@ -148,6 +148,8 @@ The person's agent sessions, from every harness Lobby watches. A session record 
 - `window.lobby.sessions.onChange`, called as `onChange(cb)`, needs `sessions` to see anything. Calls `cb` with a new feed, in the same shape, each time the sessions change and each time the person switches a permission of this microapp. It reaches the widget and the open full page. Returns a function that stops the calls.
 - `window.lobby.sessions.copyResumeCommand`, called as `copyResumeCommand(key)`, needs `sessions`. Copies the command that resumes the Claude Code session with this `key` to the clipboard (`claude --resume <session id>`). Resolves to `true` when it copied, and to `false` when nothing was copied: no permission, no such session, or a session of another harness.
 
+- `window.lobby.sessions.projects`, called as `projects()`, needs `sessions`. Resolves to every project a connected agent worked in, as `{ id, name, places }`, each place being `{ folder, branch, worktree }`: a git repository's main folder and each of its worktrees, or a folder outside git. Without the permission it resolves to `[]`.
+
 ### State
 
 This microapp's own saved values, key to JSON value. No permission is needed: each microapp reads and writes only its own. A call that is refused rejects with the reason. See "State" below for the limits.
@@ -171,6 +173,16 @@ This microapp's own saved values, key to JSON value. No permission is needed: ea
 ### Direct commands
 
 - `window.lobby.commands.run`, called as `run(argv, { timeoutMs, purpose })`, needs `commands`. Runs `argv[0]` with the rest of `argv` as its arguments, after the person says yes. `timeoutMs` and `purpose` are optional. Resolves to `{ ok: true, code, stdout, stderr, truncated }` when the program ran, or `{ ok: false, reason }` when it did not run or was ended; it does not reject for a refusal. See "Direct commands" below.
+
+### Local servers
+
+These need `servers` (ADR 0036). Each reads or acts only while its switch is on; turning it off ends nothing that runs, since the servers are the person's.
+
+- `window.lobby.servers.board`, called as `board()`. Resolves to every project with a server in its `.claude/launch.json` or something listening on a port, each with its places, each place's entries (`{ name, port, running }`) and what runs there that no entry names (`loose`), and the totals. `running` holds `pid`, `ports`, `rss` in bytes, `cpu` in percent of the whole machine, `age` in seconds and `self`, true for Lobby's own. Without the permission it resolves to `null`.
+- `window.lobby.servers.start`, called as `start(folder, name, { port, replace })`. Starts the entry called `name` in that place's own `.claude/launch.json`, with its program, arguments and environment and nothing of the microapp's. `port` runs it on another port this once; `replace` first stops what holds the port. Resolves to `{ ok: true }` once the port answers, or `{ ok: false, reason }`: `taken` (with `port`, the `next` free one and the `holder` when it is in a project), `quit`, `timeout`, `elsewhere`, `no-program`, `not-found` or `off`.
+- `window.lobby.servers.stop`, called as `stop(pid)`, stops a tree the board lists, and `window.lobby.servers.stopAll()` every one. Never Lobby's own.
+
+`start`, `stop` and `stopAll` work only right after the person clicked or pressed a key in the same frame, and resolve to `false` otherwise. A server Lobby starts outlives Lobby; its output goes to a log in Lobby's folder.
 
 ### Other microapps' tools
 
@@ -257,6 +269,7 @@ The review lists them under the title `Permissions`; a microapp that asks for no
 | `agent-read` | `permissions` | normal | `Read files with your agent` | `Your agent reads this app's folder and answers.` When the person has set a cap, Lobby adds `Up to <cap> an hour.` |
 | `agent-act` | `permissions` | strong | `Edit files with your agent` | `Your agent edits files and runs commands in this app's folder.` |
 | `commands` | `permissions` | strongest | `Run programs` | `Run any program on this Mac as you.` |
+| `servers` | `permissions` | strong | `Start and stop local servers` | `It starts and stops the dev servers in your projects.` |
 | `outside-tools` | `permissions` | strong | `Share tools with your agents` | `Agent sessions outside Lobby can use this app's tools.` |
 | `camera` | `permissions` | strong | `Use the camera` | `It can send the video to other machines.` |
 | `microphone` | `permissions` | strong | `Use the microphone` | `It can send the audio to other machines.` |

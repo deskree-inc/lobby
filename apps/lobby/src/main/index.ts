@@ -2,7 +2,7 @@ import { X509Certificate } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, Tray, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
 import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_OPEN_TASKS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDIT_LAYOUT, BOARD_USAGE, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
@@ -45,6 +45,8 @@ import { createToolRegistry, type ToolRegistry, type ToolRunner } from "./microa
 import { recordOpen } from "./opens";
 import { PermissionBroker } from "./permissions/broker";
 import { startPermissionEndpoint } from "./permissions/mcp-endpoint";
+import { createServers, systemRun } from "./servers";
+import { createProjects } from "./servers/projects";
 import { startSessions } from "./sessions";
 import { folderDigest } from "./sessions/digest";
 import type { Invitation } from "./sessions/invitation";
@@ -668,6 +670,28 @@ async function start(): Promise<void> {
     for (const m of registry.list()) directCommands.stopAll(m.id);
   };
 
+  // Lobby's project list and the dev servers in it (ADR 0036). The list grows from each session's folder, and once a
+  // launch, while Claude Code is connected, from the folders its past sessions ran in. A server Lobby starts outlives it.
+  const runProgram = systemRun(process.env);
+  const serversDir = join(userData, "servers");
+  await mkdir(serversDir, { recursive: true, mode: 0o700 });
+  const projects = await createProjects({ dir: userData, home: homedir(), run: runProgram, now: Date.now });
+  let pastRead = false;
+  let checking = false;
+  const learnFolders = () => {
+    for (const r of sessions.store.snapshot()) projects.add(r.cwd);
+    if (pastRead || checking) return;
+    checking = true;
+    void sessions.state().then((s) => {
+      if (!s.harnesses.some((h) => h.id === "claude-code" && h.hooks !== "not-installed")) return;
+      pastRead = true;
+      return projects.addPast(dirname(claudeSettingsPath()));
+    }).catch(() => undefined).finally(() => { checking = false; });
+  };
+  learnFolders();
+  sessions.onChange(learnFolders);
+  const servers = createServers({ stateDir: serversDir, home: homedir(), projects, run: runProgram, now: Date.now, self: process.pid, env: process.env });
+
   // Importing, updating and removing a microapp (Tasks 41 and 42). Its staged copies and git clones sit in a folder
   // only the person's account can open; a copy left by an earlier run goes at start (decision 21).
   const stagingDir = join(userData, "staging");
@@ -872,6 +896,8 @@ async function start(): Promise<void> {
     state,
     agent,
     commands: directCommands,
+    projects,
+    servers,
     tools: {
       registry: tools,
       servesTools: (frame, id) => {

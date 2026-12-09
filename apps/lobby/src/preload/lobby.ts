@@ -299,6 +299,7 @@ if (onBoard) {
         };
       },
       copyResumeCommand: (key: unknown) => ipcRenderer.invoke("lobby:copy-resume", key),
+      projects: () => ipcRenderer.invoke("lobby:sessions-projects"),
     },
     openSettings: () => ipcRenderer.invoke("lobby:open-settings"),
     // Only right after the person clicked or pressed a key in this frame, so a widget cannot pull them away unasked.
@@ -324,6 +325,20 @@ if (onBoard) {
     },
     commands: {
       run: (argv: unknown, opts?: unknown) => ipcRenderer.invoke("lobby:commands-run", argv, opts),
+    },
+    // Reading needs no click; starting and stopping only right after a click or key press in this frame, read here
+    // where the page cannot reach it, so a microapp never starts or stops a server on its own (ADR 0036).
+    servers: {
+      board: () => ipcRenderer.invoke("lobby:servers-board"),
+      start: (folder: unknown, name: unknown, opts?: unknown) => navigator.userActivation.isActive
+        ? ipcRenderer.invoke("lobby:servers-start", folder, name, opts)
+        : Promise.resolve(false as const),
+      stop: (pid: unknown) => navigator.userActivation.isActive
+        ? ipcRenderer.invoke("lobby:servers-stop", pid) as Promise<boolean>
+        : Promise.resolve(false),
+      stopAll: () => navigator.userActivation.isActive
+        ? ipcRenderer.invoke("lobby:servers-stop-all") as Promise<number | false>
+        : Promise.resolve(false as const),
     },
     tools: {
       call: toolCall,

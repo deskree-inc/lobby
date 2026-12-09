@@ -8,7 +8,7 @@
 import { clipboard, type WebFrameMain } from "electron";
 import {
   LOBBY_AGENT_CANCEL, LOBBY_AGENT_EVENT, LOBBY_AGENT_RUN, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_HOST_END, LOBBY_HOST_EVENT, LOBBY_HOST_PEOPLE,
-  LOBBY_HOST_REMOVE, LOBBY_HOST_SEND, LOBBY_OPEN_PAGE, LOBBY_OPEN_SETTINGS, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_READ, LOBBY_SHARED_CURRENT, LOBBY_SHARED_EVENT,
+  LOBBY_HOST_REMOVE, LOBBY_HOST_SEND, LOBBY_OPEN_PAGE, LOBBY_OPEN_SETTINGS, LOBBY_SERVERS_BOARD, LOBBY_SERVERS_START, LOBBY_SERVERS_STOP, LOBBY_SERVERS_STOP_ALL, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_PROJECTS, LOBBY_SESSIONS_READ, LOBBY_SHARED_CURRENT, LOBBY_SHARED_EVENT,
   LOBBY_SHARED_LEAVE, LOBBY_SHARED_OPEN, LOBBY_SHARED_SEND, LOBBY_SHOW_FOLDER, LOBBY_STATE_GET, LOBBY_STATE_KEYS, LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL,
   LOBBY_TOOL_REGISTER, LOBBY_TOOL_REPLY, LOBBY_TOOL_UNREGISTER,
 } from "../../shared/ipc";
@@ -17,6 +17,8 @@ import type { SessionRecord } from "../../shared/types";
 import type { MicroappTasks } from "../microapps/agent";
 import type { Grants } from "../microapps/grants";
 import type { MicroappState, StateResult } from "../microapps/state";
+import type { Servers } from "../servers";
+import type { Projects } from "../servers/projects";
 import type { ToolRegistry } from "../microapps/tools";
 import type { SessionsService, SessionsState } from "../sessions";
 import type { Person, SessionEvent, Sessions } from "../sessions/service";
@@ -87,6 +89,16 @@ function kindOf(opts: unknown): Kind | undefined {
   return fast === true ? "fast" : "reliable";
 }
 
+// start's options: none, or a plain object with a port from 1 to 65535 and replace as a boolean, each optional.
+function startOptions(opts: unknown): { port?: number; replace?: boolean } | undefined {
+  if (opts === undefined) return {};
+  if (typeof opts !== "object" || opts === null || Array.isArray(opts)) return undefined;
+  const { port, replace } = opts as { port?: unknown; replace?: unknown };
+  if (port !== undefined && !(Number.isInteger(port) && (port as number) > 0 && (port as number) < 65_536)) return undefined;
+  if (replace !== undefined && typeof replace !== "boolean") return undefined;
+  return { ...(port !== undefined ? { port: port as number } : {}), ...(replace !== undefined ? { replace } : {}) };
+}
+
 const isParticipant = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
 
 export function startLibrary(deps: {
@@ -101,6 +113,8 @@ export function startLibrary(deps: {
   state: MicroappState;
   agent?: MicroappTasks;
   commands?: DirectCommands;
+  projects?: Pick<Projects, "list">;
+  servers?: Servers;
   tools?: {
     registry: ToolRegistry;
     servesTools(frame: WebFrameMain, id: string): boolean;  // this microapp's widget, open full page or background page, by node and token
@@ -194,6 +208,31 @@ export function startLibrary(deps: {
     // run checks the arguments, and nothing in them names who the caller is.
     handleFor("microapp", LOBBY_COMMANDS_RUN, check, (caller, argv, opts) =>
       commands.run(caller.id, argv as string[], opts as { timeoutMs?: number; purpose?: string } | undefined));
+  }
+
+  // Lobby's project list, under sessions: the folders it holds are the ones each session's record already shows.
+  if (deps.projects) {
+    const projects = deps.projects;
+    handleFor("microapp", LOBBY_SESSIONS_PROJECTS, check, (caller) =>
+      grants.has(caller.id, "sessions") ? projects.list() : Promise.resolve([]));
+  }
+
+  // The servers (ADR 0036), each call under the switch, asked again on every call. The preload sends start, stop and
+  // stopAll only right after a click or key press in the frame. start takes a project folder and an entry's name, and
+  // the service starts only an entry of that folder's own launch.json, in a folder on Lobby's list.
+  if (deps.servers) {
+    const servers = deps.servers;
+    const on = (id: string) => grants.has(id, "servers");
+    handleFor("microapp", LOBBY_SERVERS_BOARD, check, (caller) => (on(caller.id) ? servers.board() : Promise.resolve(null)));
+    handleFor("microapp", LOBBY_SERVERS_START, check, async (caller, folder, name, opts) => {
+      if (!on(caller.id)) return { ok: false, reason: "off" };
+      const o = startOptions(opts);
+      if (typeof folder !== "string" || typeof name !== "string" || o === undefined) return { ok: false, reason: "not-found" };
+      return servers.start(folder, name, o);
+    });
+    handleFor("microapp", LOBBY_SERVERS_STOP, check, (caller, pid) =>
+      on(caller.id) && Number.isInteger(pid) && (pid as number) > 1 ? servers.stop(pid as number) : Promise.resolve(false));
+    handleFor("microapp", LOBBY_SERVERS_STOP_ALL, check, (caller) => (on(caller.id) ? servers.stopAll() : Promise.resolve(false)));
   }
 
   if (deps.tools) {

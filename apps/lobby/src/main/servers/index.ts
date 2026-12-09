@@ -7,22 +7,18 @@
 import { execFile } from "node:child_process";
 import { availableParallelism } from "node:os";
 import { basename } from "node:path";
+import type { ServerPlace, ServerProject, ServerRun, ServersBoard, ServerStart } from "../../shared/library";
 import { assign, readLaunch, type LaunchServer } from "./launch";
 import type { Projects } from "./projects";
 import { inside, parseLsof, portsOf, scan, type Run, type Running } from "./scan";
 import { answers, freePort, readStarted, startServer, stopTree, usualDirs } from "./start";
 
-export interface BoardRun { pid: number; ports: number[]; rss: number; cpu: number; age: number; self: boolean; command: string; cwd: string }
-export interface BoardServer { name: string; port: number | null; running: BoardRun | null }
-export interface BoardPlace { folder: string; branch: string | null; worktree: boolean; error: string | null; servers: BoardServer[]; loose: BoardRun[] }
-export interface BoardProject { id: string; name: string; running: number; rss: number; places: BoardPlace[] }
-export interface Board { projects: BoardProject[]; quiet: number; totals: { running: number; over24h: number; rss: number; cpu: number } }
-
-export interface Holder { pid: number; name: string; project: string }
-export type StartAnswer =
-  | { ok: true }
-  | { ok: false; reason: "taken"; port: number; next: number | null; holder: Holder | null }
-  | { ok: false; reason: "quit" | "timeout" | "elsewhere" | "no-program" | "not-found" | "self" };
+export type BoardRun = ServerRun;
+export type Board = ServersBoard;
+export type StartAnswer = Exclude<ServerStart, { reason: "off" }>;
+type BoardProject = ServerProject;
+type BoardPlace = ServerPlace;
+type Holder = { pid: number; name: string; project: string };
 
 export interface Servers {
   board(): Promise<Board>;

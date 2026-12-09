@@ -102,6 +102,77 @@ interface SharedNow {
     /** "direct" once this end's messages go straight to the other end (for a host, to every guest); "relay" otherwise. */
     path: "direct" | "relay";
 }
+/** A project on Lobby's list: a git repository with its main folder and each worktree, or a folder outside git. */
+interface Project {
+    id: string;
+    name: string;
+    places: {
+        folder: string;
+        branch: string | null;
+        worktree: boolean;
+    }[];
+}
+/** A running process tree: rss in bytes, cpu as a share of the whole machine in percent, age in seconds. self is Lobby's own, never stopped. */
+interface ServerRun {
+    pid: number;
+    ports: number[];
+    rss: number;
+    cpu: number;
+    age: number;
+    self: boolean;
+    command: string;
+    cwd: string;
+}
+/** A server a project's .claude/launch.json names, and what runs it now. */
+interface ServerEntry {
+    name: string;
+    port: number | null;
+    running: ServerRun | null;
+}
+/** A project's main folder or a worktree: its entries, what runs there that no entry names (loose), and why its launch.json could not be read. */
+interface ServerPlace {
+    folder: string;
+    branch: string | null;
+    worktree: boolean;
+    error: string | null;
+    servers: ServerEntry[];
+    loose: ServerRun[];
+}
+interface ServerProject {
+    id: string;
+    name: string;
+    running: number;
+    rss: number;
+    places: ServerPlace[];
+}
+/** Every project with a server or something running; quiet counts the projects left out. */
+interface ServersBoard {
+    projects: ServerProject[];
+    quiet: number;
+    totals: {
+        running: number;
+        over24h: number;
+        rss: number;
+        cpu: number;
+    };
+}
+/** What start answered. taken names the port, the next free one, and what holds it when it is in a project. */
+type ServerStart = {
+    ok: true;
+} | {
+    ok: false;
+    reason: "taken";
+    port: number;
+    next: number | null;
+    holder: {
+        pid: number;
+        name: string;
+        project: string;
+    } | null;
+} | {
+    ok: false;
+    reason: "quit" | "timeout" | "elsewhere" | "no-program" | "not-found" | "self" | "off";
+};
 /** window.lobby in a microapp's frame. */
 interface LobbyLibrary {
     sessions: {
@@ -111,6 +182,8 @@ interface LobbyLibrary {
         onChange(cb: (feed: SessionsFeed) => void): () => void;
         /** Copies the command that resumes the session with this key; resolves to false when nothing was copied. */
         copyResumeCommand(key: string): Promise<boolean>;
+        /** Every project a connected agent worked in, each with its worktrees; empty without the sessions permission. */
+        projects(): Promise<Project[]>;
     };
     /** This microapp's own saved state, key to JSON value. A call that is refused rejects with the reason. */
     state: {
@@ -162,6 +235,20 @@ interface LobbyLibrary {
             ok: false;
             reason: string;
         }>;
+    };
+    /** The dev servers in the person's projects, with the servers permission. Turning it off ends nothing that runs. */
+    servers: {
+        /** What runs, and what each project's .claude/launch.json names; null without the permission. */
+        board(): Promise<ServersBoard | null>;
+        /** Starts the launch.json entry with this name in that project folder, on its own port or opts.port this once; replace first stops what holds the port. Only right after the person clicks or presses a key in this frame: resolves to false otherwise. */
+        start(folder: string, name: string, opts?: {
+            port?: number;
+            replace?: boolean;
+        }): Promise<ServerStart | false>;
+        /** Stops a running tree by its pid, as the board gives it. Only right after a click or key press; resolves to false otherwise, or when nothing was stopped. */
+        stop(pid: number): Promise<boolean>;
+        /** Stops everything the board lists. Only right after a click or key press; resolves with how many were stopped, or false. */
+        stopAll(): Promise<number | false>;
     };
     /** Other microapps' tools. Each call needs uses:<microapp> and the tool in this microapp's manifest's uses. */
     tools: {
