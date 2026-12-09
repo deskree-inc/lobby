@@ -12,6 +12,7 @@ export interface Grants {
   onChange(cb: (id: string, p: PermissionKey, on: boolean) => void): () => void;
   approve(id: string, on: PermissionKey[]): Promise<void>;     // every declared key written: those in `on` on, the rest off
   keys(id: string): { key: PermissionKey; on: boolean }[];     // every declared key, in permissionsOf's order
+  stored(id: string): { key: string; on: boolean }[] | undefined;  // the id's entry as the file holds it, listed or not
   forget(id: string): Promise<void>;
 }
 
@@ -138,6 +139,13 @@ export async function loadGrants(dir: string, registry: MicroappRegistry, opts?:
     },
     keys(id) {
       return declaredKeys(id).map((key) => ({ key, on: has(id, key) }));
+    },
+    // Read only, so a microapp changed on disk can be reviewed against the switches it had; has still grants it nothing.
+    // [] when the file holds no entry for the id, undefined when the file could not be read.
+    stored(id) {
+      if (!store) return undefined;
+      const entry = store.get(id);
+      return isPlainObject(entry) ? Object.entries(entry).map(([key, value]) => ({ key, on: value === true })) : [];
     },
     forget(id) {
       return queued(() => forgetNow(id));

@@ -199,6 +199,10 @@ body {
 .x-applist > * { flex: none; }
 /* The hover fill as far round the icon at the sides as above and below it: 8 all round, not the list piece's 12 by 8. */
 .x-applist > .c-item { padding: var(--lobby-item-padding-y); }
+/* "Bring back into Lobby" on the row of an app open in its own window: a line of its own after everything else on the
+   row, the usage numbers included, starting where the name starts. */
+.x-applist > .c-item:has(> .x-bringback) { flex-wrap: wrap; }
+.x-applist > .c-item > .x-bringback { flex-basis: 100%; order: 1; padding-left: calc(var(--lobby-size-28) + var(--lobby-item-gap)); }
 .x-appicon { display: grid; place-items: center; width: var(--lobby-size-28); height: var(--lobby-size-28); border-radius: var(--lobby-radius-6); background: var(--lobby-color-hover); color: var(--lobby-color-text-muted); font-size: var(--lobby-text-12); font-weight: var(--lobby-weight-550); overflow: hidden; }
 .x-appicon > img { width: var(--lobby-size-18); height: var(--lobby-size-18); }
 .x-applist-none { padding: var(--lobby-space-8); color: var(--lobby-color-text-muted); }

@@ -98,6 +98,7 @@ function standIns() {
   const drafts = { start: vi.fn(async () => ({ ok: true, draft: "1", sessionId: "s" })), stage: vi.fn(async () => ({})) };
   const launcher = { status: vi.fn(async () => ({})), install: vi.fn(async () => ({})), remove: vi.fn(async () => ({})) };
   const chooseFolder = vi.fn(async (): Promise<string | null> => "/made-up/chosen");
+  const openTasks = vi.fn();
   // The shared sessions' deps (stage 4 Task 93), every one a spy.
   const shared = {
     sessions: { of: vi.fn(() => undefined), invitation: vi.fn(() => undefined), join: vi.fn(async () => ({ ok: true })), remove: vi.fn(),
@@ -109,6 +110,7 @@ function standIns() {
     installed: vi.fn(() => ["notes"]),
     clipboard: { writeText: vi.fn() },
     pending: vi.fn(() => undefined),
+    clearPending: vi.fn(),
     connect: vi.fn(),
   };
   // The general settings (Task 111).
@@ -119,7 +121,7 @@ function standIns() {
     clearSessions: vi.fn(async () => {}), clearOpens: vi.fn(async () => {}), backups: vi.fn(() => [{ path: "/made-up/settings.json.lobby-backup", savedAt: 0 }]),
     showBackups: vi.fn(), showFolder: vi.fn(),
   };
-  return { sessions, microapps, unsubscribeMicroapps, drafts, launcher, chooseFolder, shared, general, privacy };
+  return { sessions, microapps, unsubscribeMicroapps, drafts, launcher, chooseFolder, openTasks, shared, general, privacy };
 }
 
 function make() {
@@ -133,6 +135,7 @@ function make() {
     launcher: s.launcher as unknown as Launcher,
     chooseFolder: s.chooseFolder,
     usage: () => [],
+    openTasks: s.openTasks,
     dir: "/nonexistent",
     today: () => "2026-12-01",
     shared: { ...s.shared, allowLoopback: false } as unknown as Omit<SessionChannelDeps, "check">,
@@ -158,7 +161,7 @@ beforeEach(() => {
 
 describe("settings view", () => {
   it("every settings channel is registered for the settings caller only", async () => {
-    const { host, sessions, microapps, drafts, launcher, chooseFolder, shared, general, privacy } = make();
+    const { host, sessions, microapps, drafts, launcher, chooseFolder, openTasks, shared, general, privacy } = make();
     // Open, so a settings frame exists while the others call; opening adds its two listeners, cleared here.
     host.open();
     sessions.onChange.mockClear();
@@ -173,8 +176,8 @@ describe("settings view", () => {
     }
     const used = [sessions.state, sessions.onChange, sessions.harnessPlan, sessions.harnessConnect, sessions.harnessDisconnect,
       sessions.taskModel, sessions.setTaskModel, ...Object.values(microapps), ...Object.values(drafts), ...Object.values(launcher),
-      chooseFolder, ...Object.values(shared.sessions), ...Object.values(shared.settings), shared.prepare, shared.digestOf, shared.installed,
-      shared.clipboard.writeText, shared.pending, shared.connect, ...Object.values(general), ...Object.values(privacy)];
+      chooseFolder, openTasks, ...Object.values(shared.sessions), ...Object.values(shared.settings), shared.prepare, shared.digestOf, shared.installed,
+      shared.clipboard.writeText, shared.pending, shared.clearPending, shared.connect, ...Object.values(general), ...Object.values(privacy)];
     for (const fn of used) expect(fn).not.toHaveBeenCalled();
 
     // Every channel the preload invokes is among those registered here, and the new ones are all there.
@@ -194,8 +197,11 @@ describe("settings view", () => {
       expect(invoked).toContain(channel);
       expect(channels).toContain(channel);
     }
-    // The push is never a registered channel.
+    // The pushes are never registered channels.
     expect(channels).not.toContain("settings:microapps-changed");
+    expect(channels).not.toContain("settings:join-step");
+    expect(invoked).toContain("settings:sessions-join-pending");
+    expect(channels).toContain("settings:sessions-join-pending");
 
     // The push is sent, never registered.
     expect(electron.ipcMain.on).not.toHaveBeenCalled();
@@ -349,6 +355,42 @@ describe("settings view", () => {
     host.close();
     expect(unsubscribeMicroapps).toHaveBeenCalledTimes(1);
     expect(microapps.onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("open(\"join\") while the view is open sends the join step to the settings frame only", () => {
+    const { host } = make();
+    // Opened on the join step, it loads that address; nothing is pushed while it opens.
+    host.open("join");
+    expect(views).toHaveLength(1);
+    const view = views[0]!;
+    expect(view.webContents.loadURL).toHaveBeenCalledWith("lobby-app://settings/#join");
+    const main = view.webContents.mainFrame;
+    expect(main.send).not.toHaveBeenCalledWith("settings:join-step");
+
+    // A second link while it is open: the same view is told, once, and nothing is loaded again.
+    host.open("join");
+    expect(views).toHaveLength(1);
+    expect(view.webContents.loadURL).toHaveBeenCalledTimes(1);
+    expect(main.send.mock.calls.filter((c) => c[0] === "settings:join-step")).toEqual([["settings:join-step"]]);
+
+    // Any other open of the open view pushes nothing.
+    host.open();
+    host.open("microapps");
+    expect(main.send.mock.calls.filter((c) => c[0] === "settings:join-step")).toHaveLength(1);
+
+    // A frame that is no longer the recorded one is sent nothing.
+    main.frameToken = "token-2";
+    host.open("join");
+    expect(main.send.mock.calls.filter((c) => c[0] === "settings:join-step")).toHaveLength(1);
+    main.frameToken = "token-1";
+
+    // Closed, the next open("join") makes a new view on the join step and pushes nothing to the old one.
+    host.close();
+    host.open("join");
+    expect(views).toHaveLength(2);
+    expect(views[1]!.webContents.loadURL).toHaveBeenCalledWith("lobby-app://settings/#join");
+    expect(main.send.mock.calls.filter((c) => c[0] === "settings:join-step")).toHaveLength(1);
+    expect(views[1]!.webContents.mainFrame.send).not.toHaveBeenCalledWith("settings:join-step");
   });
 
   it("nothing is created until open", () => {

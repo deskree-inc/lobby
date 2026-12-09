@@ -66,6 +66,7 @@ export interface PageKit {
   confirmAsk(question: string, detail: string, yesText: string, yesCls: string): Promise<boolean>;
   confirmTurnOn(label: string, warning: string): Promise<boolean>;
   addWays(): HTMLElement;
+  draftGroup(): HTMLElement | undefined;
 }
 
 // What removing deletes (importer.ts removeMarked), and what is left after, by where the app came from.
@@ -88,7 +89,15 @@ const AGENT_KEYS = new Set(["agent-read", "agent-act"]);
 // Permissions whose words are short enough to be the row's only line.
 // A domain and another microapp's tools are said in their label alone: "Connect to api.example.com".
 export const ONE_LINE = (key: string) => key.startsWith("domain:") || key.startsWith("uses:");
-const TAGS: Partial<Record<Weight, string>> = { strong: "Strong", strongest: "Strongest" };
+export const TAGS: Partial<Record<Weight, string>> = { strong: "Strong", strongest: "Strongest" };
+
+// Where the staged copy came from: a folder's path, or a git address at its commit.
+export function from(source: Staged["source"]): string {
+  if (source.kind === "git") {
+    return `${source.url ?? ""}${source.commit === undefined ? "" : ` at ${source.commit}`}${source.subfolder ? ` · ${source.subfolder}` : ""}`;
+  }
+  return source.path ?? "";
+}
 
 export function microappPages(kit: PageKit) {
   const { api, el, icon, button, toggle, row, group, heading } = kit;
@@ -142,6 +151,9 @@ export function microappPages(kit: PageKit) {
   function renderMicroapps(): Node[] {
     const microapps = kit.microapps();
     const out: Node[] = [...heading("Microapps"), kit.addWays()];
+    // The drafts this page started, between the ways to add one and the installed list.
+    const drafts = kit.draftGroup();
+    if (drafts !== undefined) out.push(drafts);
     if (microapps.length === 0) return [...out, el("p", "s-empty", "No microapps are installed.")];
     const rows = microapps.map((m) => {
       const from = SOURCES[m.source];
@@ -203,8 +215,9 @@ export function microappPages(kit: PageKit) {
     return withProblem(row("Hourly limit", "The most tasks this app can start with your agent in one hour.", input), at);
   }
 
-  // Check for update and Review again: stages the microapp again from its source. A refusal is discarded at once and
-  // shown under the button; anything else opens the review. An answer that comes after the person left is discarded.
+  // Check for update stages the microapp again from its source, and Review again stages Lobby's own copy of it. A refusal
+  // is discarded at once and shown under the button; anything else opens the review. An answer that comes after the
+  // person left is discarded.
   function check(m: Microapp, at: string): void {
     if (checking !== undefined || review !== undefined) return;
     checking = at;
@@ -293,14 +306,6 @@ export function microappPages(kit: PageKit) {
     return row(title(kit.permissionTitle(a.label, a.weight)), a.text, ...tag, toggle(a.label, r.on.has(a.key), key, set));
   }
 
-  // Where the staged copy came from: a folder's path, or a git address at its commit.
-  function from(source: Staged["source"]): string {
-    if (source.kind === "git") {
-      return `${source.url ?? ""}${source.commit === undefined ? "" : ` at ${source.commit}`}${source.subfolder ? ` · ${source.subfolder}` : ""}`;
-    }
-    return source.path ?? "";
-  }
-
   function renderReview(m: Microapp, r: NonNullable<typeof review>): Node[] {
     const { staged } = r;
     const update = staged.update;
@@ -313,7 +318,8 @@ export function microappPages(kit: PageKit) {
         ["Update"]),
       ...heading(staged.name, update === undefined ? staged.version : `${staged.version} · Update from ${update.fromVersion}`),
     ];
-    const about = [row("From", el("span", "s-mono", from(staged.source)))];
+    // Review again stages Lobby's own copy, never the source it was first added from.
+    const about = [row("From", m.changedOnDisk ? "Lobby's copy, as it is on disk now" : el("span", "s-mono", from(staged.source)))];
     if (staged.description !== "") about.push(row("Description", staged.description));
     out.push(group(undefined, ...about));
     if (update !== undefined && (update.added.length > 0 || update.toolsChanged.length > 0)) {
@@ -440,6 +446,7 @@ export function microappPages(kit: PageKit) {
   return {
     renderMicroapps,
     renderMicroapp,
+    crumbs,
     // Leaving the page, for another section or because the microapp is gone: an open review is discarded and a check
     // still waiting is answered into nothing.
     leave(): void {

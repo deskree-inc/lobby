@@ -75,7 +75,7 @@ function make() {
   const join = vi.spyOn(sessions, "join");
   const importer = {
     stageFolder: vi.fn(), stageUpdate: vi.fn(), stageGit: vi.fn(), stagedDigest: vi.fn(), approve: vi.fn(), discard: vi.fn(),
-    remove: vi.fn(), discardAll: vi.fn(), onRemove: vi.fn(), removing: vi.fn(),
+    remove: vi.fn(), discardAll: vi.fn(), onRemove: vi.fn(), onApproved: vi.fn(), removing: vi.fn(),
   } satisfies Record<keyof Importer, unknown>;
   const prepare = vi.fn(async (_invitation: Invitation): Promise<JoinStep> => {
     await importer.stageFolder("staged");
@@ -91,7 +91,8 @@ function make() {
   const connect = vi.fn();
   registerSessionChannels({
     check, sessions: sessions as Sessions, settings, prepare, digestOf: async () => DIGEST, installed: () => ["notes"],
-    clipboard: { writeText: vi.fn() }, allowLoopback: false, pending: () => links.pending(), connect,
+    clipboard: { writeText: vi.fn() }, allowLoopback: false, pending: () => links.pending(),
+    clearPending: () => links.clear(), connect,
   });
   const reached = () => [relay, connect, host.start, join, prepare, ...Object.values(importer)].filter((fn) => fn.mock.calls.length > 0);
   return { links, openJoinStep, sessions, reached };
@@ -202,7 +203,8 @@ describe("invitation links", () => {
       await expect(call(PENDING, frame)).rejects.toThrow(REFUSED);
     }
     const answer = await call(PENDING, settingsFrame);
-    expect(answer).toEqual({ ok: true, microapp: { id: "notes", name: "Notes <b>from the host</b>" }, relayHost: "relay.example.com:8443", have: true });
+    expect(answer).toEqual({ ok: true, microapp: { id: "notes", name: "Notes <b>from the host</b>" }, relayHost: "relay.example.com:8443", have: true,
+      token: expect.stringMatching(/^[0-9a-f]{32}$/) });
     const json = JSON.stringify(answer);
     for (const secret of [keyText, text, session, RELAY]) expect(json).not.toContain(secret);
     // Reading it leaves it pending for the join step; clearing it leaves nothing to read.

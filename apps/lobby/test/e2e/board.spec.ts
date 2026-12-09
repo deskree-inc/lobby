@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { launchLobby } from "./launch-lobby";
+import { painted } from "./widget-frame";
 
 // Home, driven as the person drives it: clicks, keys and the real pointer. Every launch gets temp folders of its
 // own: the profile, a microapps folder holding only what the test installs (copies of the fixtures, or small
@@ -346,6 +347,7 @@ test("a widget's text is not selected by a drag or a right-click, and nothing in
   const { page, errors } = await launch();
   const widget = widgetFrame(page, "words");
   await expect(widget.getByText("words")).toBeVisible();
+  await painted(page, "words");
   const box = await page.locator('.x-widget[data-id="words"]').boundingBox();
   // A drag across the widget's text, then a right-click on it: nothing is selected.
   await page.mouse.move(box!.x + 4, box!.y + 4);
