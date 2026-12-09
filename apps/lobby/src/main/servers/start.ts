@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, openSync } from "node:fs";
-import { mkdir, readFile, stat } from "node:fs/promises";
+import { mkdir, open, readFile, stat } from "node:fs/promises";
 import { connect } from "node:net";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { writePrivate } from "../private-file";
@@ -83,11 +83,23 @@ export function moved(s: LaunchServer, port: number | null): { args: string[]; e
 // log: the last lines the server wrote, when it did not get ready.
 export type StartResult = { ok: true } | { ok: false; reason: "quit" | "timeout" | "elsewhere" | "no-program"; log?: string };
 
-// The last 8 lines of a log, its colour codes taken out, at most 1200 characters.
+// The last 8 lines of a log, its colour codes taken out, at most 1200 characters. Only its last 16 KB is read: a server
+// left running after a timeout may have written a great deal.
 async function tailOf(log: string): Promise<string> {
+  const TAIL = 16 * 1024;
   try {
-    const text = (await readFile(log, "utf8")).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim();
-    return text.split("\n").slice(-8).join("\n").slice(-1200);
+    const file = await open(log, "r");
+    try {
+      const { size } = await file.stat();
+      const buf = Buffer.alloc(Math.min(size, TAIL));
+      await file.read(buf, 0, buf.length, size - buf.length);
+      const lines = buf.toString("utf8").split("\n");
+      if (size > TAIL) lines.shift();                       // (the first line read is cut)
+      const text = lines.join("\n").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim();
+      return text.split("\n").slice(-8).join("\n").slice(-1200);
+    } finally {
+      await file.close();
+    }
   } catch {
     return "";
   }

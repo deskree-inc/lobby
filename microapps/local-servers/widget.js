@@ -4,7 +4,7 @@
 // Lobby's own process is left out. A click on a button only acts; anywhere else it opens the page. Before the servers
 // switch is on, one line says what it needs, and Allow asks for it: under the line in one cell, with no icon; beside the
 // icon, in its own place, in the other two sizes. Read on open, after each stop or start, and every 20 s while in view.
-import { allRows, el } from "./shared.js";
+import { allRows, el, keyOf } from "./shared.js";
 
 const RECENT = 5;
 const REFRESH_MS = 20_000;
@@ -17,7 +17,6 @@ const need = document.querySelector(".need");
 let board;
 let busy = false;
 let failedKey = "";                              // the row whose start just failed: "Couldn't start" in its place
-
 
 function glyph(kind) {
   const svg = document.createElementNS(NS, "svg");
@@ -62,6 +61,8 @@ function draw() {
     return;
   }
   const { on, list: all } = rows();
+  // A row that failed and runs now (started from the page) has nothing left to say.
+  if (on.some((r) => r.entry && keyOf(r.place.folder, r.entry.name) === failedKey)) failedKey = "";
   running.replaceChildren(el("b", "", String(on.length)), " running");
   running.classList.toggle("is-zero", on.length === 0);
   // None at one or two cells, where the list isn't shown.
@@ -85,14 +86,14 @@ function rowOf(r) {
     const asked = r.run ? lobby.servers.stop(r.run.pid) : lobby.servers.start(r.place.folder, r.entry.name);
     busy = true;
     draw();
-    const key = r.entry ? `${r.place.folder}\u0000${r.entry.name}` : "";
+    const key = r.entry ? keyOf(r.place.folder, r.entry.name) : "";
     void asked.catch(() => false).then(async (answer) => {
       busy = false;
       // A start that needs the person (a taken port, a failure): the row says so, and the page, which tells why and
       // asks about a taken port, gets the answer from state; it opens now if the click is still fresh enough.
       if (key && answer && typeof answer === "object" && !answer.ok && answer.reason !== "off") {
         failedKey = key;
-        await lobby.state?.set("failed", { folder: r.place.folder, name: r.entry.name, answer }).catch(() => undefined);
+        await lobby.state?.set("failed", { folder: r.place.folder, name: r.entry.name, answer, at: Date.now() }).catch(() => undefined);
         lobby.openPage().catch(() => undefined);
       } else if (key) failedKey = "";
       return load();
@@ -100,7 +101,7 @@ function rowOf(r) {
   });
   const name = el("span", "name", r.name);
   if (r.run) name.title = r.run.command;
-  const failedHere = !r.run && r.entry && `${r.place.folder}\u0000${r.entry.name}` === failedKey;
+  const failedHere = !r.run && r.entry && keyOf(r.place.folder, r.entry.name) === failedKey;
   li.append(btn, name, failedHere ? el("span", "project fail", "Couldn't start") : el("span", "project", r.project.name));
   return li;
 }

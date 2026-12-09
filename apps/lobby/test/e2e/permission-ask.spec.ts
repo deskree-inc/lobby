@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
-import { launchLobby } from "./launch-lobby";
+import { launchLobby, loadedWithoutClick, withoutClick } from "./launch-lobby";
 
 // The permission probe asks for servers, which it declares, or for commands, which it does not. The dialog is Lobby's
 // real ask window, driven here as the person would: no stand-in answers for it.
@@ -70,22 +70,11 @@ async function frameOf(page: Page): Promise<Frame> {
   return frame;
 }
 
-// Runs code in a microapp's frame the way a page's own timer would: with no click behind it. Playwright's evaluate,
-// and any locator check inside the frame, counts as one for 5 seconds, so these tests never touch the frame through
-// Playwright: they wait for it here too. Undefined while the frame is not there.
-async function withoutClick(id: string, code: string): Promise<unknown> {
-  return app!.evaluate(({ BrowserWindow }, [id, code]) => {
-    const frame = BrowserWindow.getAllWindows()[0]?.webContents.mainFrame.framesInSubtree.find((f) => f.url.startsWith(`lobby-app://m-${id}/`));
-    return frame?.executeJavaScript(code, false);
-  }, [id, code] as const);
-}
-const loadedWithoutClick = (id: string) =>
-  expect.poll(() => withoutClick(id, `document.readyState === "complete" && typeof window.lobby === "object" && !navigator.userActivation.isActive`), LOADED).toBe(true);
 
 test("request without a click shows nothing", async () => {
   await launch();
-  await loadedWithoutClick("permission-probe");
-  const result = await withoutClick("permission-probe", `window.lobby.permissions.request(["servers"])`);
+  await loadedWithoutClick(app!, "permission-probe");
+  const result = await withoutClick(app!, "permission-probe", `window.lobby.permissions.request(["servers"])`);
   expect(result).toBe(false);
   await new Promise((r) => setTimeout(r, 500));
   expect(askWindows()).toHaveLength(0);

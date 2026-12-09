@@ -21,6 +21,8 @@ export type BoardRun = ServerRun;
 export type Board = ServersBoard;
 export type StartAnswer = Exclude<ServerStart, { reason: "off" }>;
 type BoardProject = ServerProject;
+// The project list and what runs, read once and handed on.
+type Read = { list: Awaited<ReturnType<Projects["list"]>>; live: Running[] };
 type BoardPlace = ServerPlace;
 type Holder = { pid: number; name: string; project: string; command: string };
 
@@ -72,9 +74,10 @@ export function createServers(opts: {
   type Home = { main: string; place: string; worktree: boolean; branch: string | null; missing: boolean };
   const homes = new Map<string, { at: number; v: Home }>();
   // (asked of git once a minute at most for each folder: the board is read every few seconds)
-  async function homeOf(cwd: string): Promise<Home> {
+  // gone: the folder is not there now, so a cached answer from while it was is not used.
+  async function homeOf(cwd: string, gone: boolean): Promise<Home> {
     const hit = homes.get(cwd);
-    if (hit && now() - hit.at < 60_000) return hit.v;
+    if (hit && now() - hit.at < 60_000 && hit.v.missing === gone) return hit.v;
     const found = await findHome(cwd);
     // The home folder is no project: a folder deleted right under it, or one in a home folder that is a repository,
     // is a project of its own.
@@ -104,12 +107,13 @@ export function createServers(opts: {
     return { main, place: top, worktree: top !== main, branch, missing };
   }
 
-  async function board(): Promise<Board> {
-    const [list, live] = await Promise.all([projects.list(), running()]);
+  // read: the project list and what runs, when the caller has just read them.
+  async function board(read?: Read): Promise<Board> {
+    const { list, live }: Read = read ?? await Promise.all([projects.list(), running()]).then(([list, live]) => ({ list, live }));
     const allFolders = list.flatMap((p) => p.places.map((pl) => pl.folder));
     // A process whose folder was deleted is in no listed place, even inside one: it goes under its folder, missing.
-    const gone = new Set<Running>();
-    for (const r of live) if (!(await isDir(r.cwd))) gone.add(r);
+    const there = await Promise.all(live.map((r) => isDir(r.cwd)));
+    const gone = new Set(live.filter((_r, i) => !there[i]));
     const placeFor = (r: Running) => (gone.has(r) ? null : placeOf(r.cwd, allFolders));
     const used = new Set<Running>();
     const out: BoardProject[] = [];
@@ -131,7 +135,7 @@ export function createServers(opts: {
     for (const r of live) {
       if (used.has(r) || r.self) continue;
       const folder = placeFor(r);
-      const at = await homeOf(r.cwd);
+      const at = await homeOf(r.cwd, gone.has(r));
       // (a worktree too new for the list's last read of git is its own place, not its main folder)
       const listedPlace = folder !== null && !(at.main !== folder && inside(at.main, folder)) && !(at.worktree && at.place !== folder)
         ? out.flatMap((p) => p.places).find((pl) => pl.folder === folder) : undefined;
@@ -213,8 +217,8 @@ export function createServers(opts: {
   }
 
   // What holds a port, as the board shows it: its project, and its entry's name or "" with its command.
-  async function holderOf(r: Running): Promise<Holder> {
-    for (const p of (await board()).projects) {
+  async function holderOf(r: Running, read: Read): Promise<Holder> {
+    for (const p of (await board(read)).projects) {
       for (const pl of p.places) {
         const s = pl.servers.find((x) => x.running?.pid === r.pid);
         if (s) return { pid: r.pid, name: s.name, project: p.name, command: r.command };
@@ -234,7 +238,8 @@ export function createServers(opts: {
       const server = servers.find((s) => s.name === name);
       if (!server) return { ok: false, reason: error === null ? "not-found" : "unreadable" };
       const live = await running();
-      const allFolders = (await projects.list()).flatMap((p) => p.places.map((pl) => pl.folder));
+      const list = await projects.list();
+      const allFolders = list.flatMap((p) => p.places.map((pl) => pl.folder));
       const already = assign(live, folder, (r) => placeOf(r.cwd, allFolders), servers).get(server);
       if (already && (o.port === undefined || already.ports.includes(o.port))) return { ok: true };
       const port = o.port ?? server.port;
@@ -245,7 +250,7 @@ export function createServers(opts: {
         if (o.replace && holder) {
           if (!(await stopTree(holder))) return { ok: false, reason: "self" };
         } else {
-          return { ok: false, reason: "taken", port, next: await freePort(port), holder: holder ? await holderOf(holder) : null };
+          return { ok: false, reason: "taken", port, next: await freePort(port), holder: holder ? await holderOf(holder, { list, live }) : null };
         }
       }
       return startServer({ stateDir, folder, server, port, baseEnv, pathDirs: await dirs(), now, listensOn, treeOf, holderInside });

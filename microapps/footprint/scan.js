@@ -1,7 +1,8 @@
 // Measuring. The page sends scan.sh, word for word, to /bin/sh through Lobby's direct commands, so it runs only after
 // the person says yes in the Run dialog. The script finds the projects the way Lobby does: the folder each Claude Code
-// and Codex session ran in, taken up to its git repository's main folder, leaving out the home folder and any folder
-// that holds another project; parse leaves out ~/Library, as Lobby's list does. Lobby takes the script as one argument
+// and Codex session ran in, taken up to its git repository's main folder, keeping only folders inside the home folder
+// (not the home folder itself) and leaving out any folder that holds another project; parse leaves out ~/Library, as
+// Lobby's list does. Lobby takes the script as one argument
 // of at most 1000 characters, inside the Run dialog's bound: Lobby's footprint-scan.test.ts checks both.
 // Its output is one fact per line:
 //   <session file>:"cwd":"<folder>"   a session's working folder; the file's path says which agent

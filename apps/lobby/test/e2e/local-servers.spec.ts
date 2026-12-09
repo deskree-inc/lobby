@@ -143,11 +143,12 @@ test("the widget counts what runs, lists it under Recent, and stops it", async (
   await openOrbit(page);
   await page.locator(".server", { hasText: "Web app" }).getByRole("button", { name: "Start" }).click();
   await expect(page.locator(".server", { hasText: "Web app" }).getByRole("button", { name: "Stop" })).toBeVisible(LOADED);
-  // The widget reads again when it comes back into view: say it did, rather than wait 20 s. (A reload would replace
-  // its document, and Lobby refuses a replaced document's calls.)
+  // The widget reads every 20 s; have it read now. (A reload would replace its document, and Lobby refuses a replaced
+  // document's calls.)
   await board.getByRole("tab", { name: "Home" }).click();
   const frame = await (await board.locator('iframe[data-microapp="local-servers"]').elementHandle())?.contentFrame();
-  await frame?.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  if (!frame) throw new Error("no frame for local-servers");
+  await frame.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(widget(board).locator("#running")).toHaveText("1 running", LOADED);
   const item = widget(board).locator(".list li", { hasText: "Web app" });
   await expect(item.locator(".project")).toHaveText("orbit");

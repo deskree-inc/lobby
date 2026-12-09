@@ -1,7 +1,7 @@
 // Local servers' full page: the four numbers, every project with a server or something running, each place's servers
 // with ▶ or ■ first, and Stop all. Before the servers switch is on, one line and Allow, which asks in Lobby's own
 // dialog. The board is read when the page opens, after each action, and every 20 s while the page is in view.
-import { actButton, age, allRows, bytes, bytesText, CLOCK, el, failText, looseName, mainPort } from "./shared.js";
+import { actButton, age, allRows, bytes, bytesText, CLOCK, el, failText, keyOf, looseName, mainPort } from "./shared.js";
 
 const REFRESH_MS = 20_000;
 const lobby = window.lobby;
@@ -24,7 +24,6 @@ const openIds = () => opened ?? board.projects.filter((p) => p.running > 0).map(
 const busy = new Set();      // the rows being started or stopped
 const failed = new Map();    // a row's key → why its start failed
 
-const keyOf = (folder, name) => `${folder}\u0000${name}`;
 const runKey = (pid) => `pid:${pid}`;
 
 async function load() {
@@ -48,6 +47,8 @@ async function fromWidget() {
   const kept = await lobby.state?.get("failed").catch(() => undefined);
   if (!kept || !board) return;
   await lobby.state.remove("failed").catch(() => undefined);
+  // (one older than 2 minutes is from a page that never opened, and its free port may be gone)
+  if (!(Date.now() - kept.at < 2 * 60 * 1000)) return;
   const place = board.projects.flatMap((p) => p.places).find((pl) => pl.folder === kept.folder);
   const s = place?.servers.find((x) => x.name === kept.name);
   if (!place || !s || s.running) return;
@@ -79,12 +80,12 @@ function showEmpty(lead, notes, allow) {
   $(".allow").hidden = !allow;
 }
 
-// Lobby's own process, when an entry runs it, is left out of the numbers and of Stop all, as the widget leaves it out.
+// What Stop all stops: everything running but Lobby's own process.
 const stoppable = () => allRows(board).filter((r) => r.run && !r.run.self);
 
 function drawStats() {
   const t = board.totals;
-  $(".s-running").textContent = String(stoppable().length);
+  $(".s-running").textContent = String(t.running);
   $(".s-day").textContent = String(t.over24h);
   const [ram, unit] = bytes(t.rss);
   $(".s-ram").replaceChildren(ram, el("small", "", unit));
@@ -130,6 +131,7 @@ function projectOf(p) {
   if (p.rss > 0) head.append(el("span", "mem", bytesText(p.rss)));
   if (p.running > 0) head.append(el("span", "c-pill count", String(p.running)));
   head.addEventListener("click", () => {
+    if (query !== "") return;                  // (a search shows what it finds open)
     opened = isOpen ? openIds().filter((id) => id !== p.id) : [...openIds(), p.id];
     void lobby.state?.set("open", opened).catch(() => undefined);
     drawProjects();

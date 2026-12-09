@@ -71,4 +71,3 @@ p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* nothing to list in four cells: no "Recent" either */
 .is-none .recent { display: none; }
 .list .project.fail { color: var(--lobby-color-danger); }
-

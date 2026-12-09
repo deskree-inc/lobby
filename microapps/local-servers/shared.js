@@ -43,7 +43,11 @@ export const CLOCK = () => {
   return s;
 };
 
-// ▶ to start, ■ to stop, a spinner while either is under way. Lobby's own process, run by an entry, gets an empty slot.
+// A row's key: its place's folder and its entry's name.
+export const keyOf = (folder, name) => `${folder}\u0000${name}`;
+
+// ▶ to start, ■ to stop, a spinner while either is under way. Lobby's own process, run by an entry, gets a dimmed ■
+// that does nothing.
 export function actButton(kind, onClick) {
   const b = el("button", kind === "stop" ? "act stop" : kind === "self" ? "act stop self" : "act");
   b.type = "button";

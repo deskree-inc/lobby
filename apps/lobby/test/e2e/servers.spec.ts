@@ -3,7 +3,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
-import { launchLobby } from "./launch-lobby";
+import { launchLobby, loadedWithoutClick, withoutClick } from "./launch-lobby";
 
 // Each launch gets temp folders of its own, and a temp home folder: Lobby lists servers only from folders inside the
 // home folder, so the project the test starts a server in lives there, on Lobby's project list from the start. The
@@ -97,23 +97,12 @@ test("a shipped microapp does not hold servers at first sight, and board is refu
   expect(JSON.parse(fs.readFileSync(path.join(userData, "grants.json"), "utf8"))["servers-probe"]).toEqual({ servers: false });
 });
 
-// Runs code in a microapp's frame the way a page's own timer would: with no click behind it. Playwright's evaluate,
-// and any locator check inside the frame, counts as one for 5 seconds, so these tests never touch the frame through
-// Playwright: they wait for it here too. Undefined while the frame is not there.
-async function withoutClick(id: string, code: string): Promise<unknown> {
-  return app!.evaluate(({ BrowserWindow }, [id, code]) => {
-    const frame = BrowserWindow.getAllWindows()[0]?.webContents.mainFrame.framesInSubtree.find((f) => f.url.startsWith(`lobby-app://m-${id}/`));
-    return frame?.executeJavaScript(code, false);
-  }, [id, code] as const);
-}
-const loadedWithoutClick = (id: string) =>
-  expect.poll(() => withoutClick(id, `document.readyState === "complete" && typeof window.lobby === "object" && !navigator.userActivation.isActive`), LOADED).toBe(true);
 
 test("start without a click does nothing", async () => {
   grant(true);
   await launch();
-  await loadedWithoutClick("servers-probe");
-  const result = await withoutClick("servers-probe", `window.lobby.servers.start(${JSON.stringify(project)}, "web")`);
+  await loadedWithoutClick(app!, "servers-probe");
+  const result = await withoutClick(app!, "servers-probe", `window.lobby.servers.start(${JSON.stringify(project)}, "web")`);
   expect(result).toBe(false);
   expect(await answers(port)).toBe(false);
 });
