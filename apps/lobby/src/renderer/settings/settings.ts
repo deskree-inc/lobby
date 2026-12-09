@@ -7,32 +7,13 @@ import type { LauncherStatus } from "../../main/launcher";
 import type { RelayCheck } from "../../main/sessions/relay-check";
 import type { HarnessStatus, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
+import { microappPages, ONE_LINE, type Microapp, type MicroappApi, type Staged, type Weight } from "./microapp-page";
 import { SAMPLES, type SampleHarness, type StartAs } from "./samples";
 
-type Weight = "normal" | "strong" | "strongest";
-interface Permission { key: string; label: string; text: string; weight: Weight; on: boolean }
-interface Folder { index: number; purpose: string; write: boolean; path?: string; on: boolean }
-interface Remembered { argv: string[]; cwd: string; since: number }
-interface Microapp {
-  id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft" | "session"; changedOnDisk: boolean;
-  permissions: Permission[]; cap: number | null; startsInWindow: number; folders: Folder[]; alwaysRun: Remembered[];
-  removable: boolean;
-  mixed?: string;                                       // decision 7's warning, when it declares the switches it names
-}
-// A microapp under review, as the importer stages it (src/main/microapps/importer.ts). One with a refusal cannot be
-// added, and the dialog shows why on the step it came from instead of a review.
-interface Staged {
-  token: string; id: string; name: string; version: string; description: string;
-  source: { kind: string; path?: string; url?: string; subfolder?: string };
-  heading: string;
-  asks: { key: string; label: string; text: string; weight: Weight; startOn: boolean }[];
-  findings: { level: "error" | "warning"; code: string; message: string }[];
-  refusal?: string;
-}
 type Theme = "system" | "light" | "dark";
 interface General { openAtLogin: boolean; menuBar: boolean; sound: boolean; dockBadge: boolean; theme: Theme }
 type SharedPatch = { relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string };
-interface SettingsApi {
+interface SettingsApi extends MicroappApi {
   harnessStatus(): Promise<HarnessStatus[]>;
   onHarnessStatus(cb: (all: HarnessStatus[]) => void): () => void;
   harnessPlan(id: string): Promise<string>;
@@ -53,17 +34,9 @@ interface SettingsApi {
     showBackups(): Promise<void>;
     showFolder(): Promise<void>;
   };
-  microapps(): Promise<Microapp[]>;
-  setPermission(id: string, key: string, on: boolean): Promise<void>;
-  setCap(id: string, cap: number | null): Promise<void>;
-  chooseFolderFor(id: string, index: number): Promise<void>;
-  forgetAlwaysRun(id: string, argv: string[]): Promise<void>;
-  removeMicroapp(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
   chooseFolderToImport(): Promise<Staged | null>;
   importDroppedFolder(file: File): Promise<Staged>;
   importGit(url: string, subfolder?: string): Promise<Staged>;
-  approveImport(token: string, on: string[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
-  discardImport(token: string): Promise<void>;
   sessions: {
     list(): Promise<SharedSessionEntry[]>; leave(microapp: string): Promise<void>; checkRelay(): Promise<RelayCheck>;
     settings(): Promise<SharedSessionSettings>;
@@ -89,30 +62,12 @@ const content = document.querySelector<HTMLElement>(".s-content")!;
 
 const HARNESS_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor" };
 const HARNESS_LOGOS: Record<string, string> = { "claude-code": "CC", codex: "CX", cursor: "CU" };
-// What removing deletes (importer.ts removeMarked), and what is left after, by where the app came from.
-const REMOVE_GONE = "Lobby stops anything it's running and deletes its files, saved data and permissions.";
-const REMOVE_WORDS: Record<Microapp["source"], string> = {
-  shipped: REMOVE_GONE,
-  folder: `${REMOVE_GONE} The folder you added it from stays as it is.`,
-  git: `${REMOVE_GONE} You can add it again from its git address.`,
-  draft: REMOVE_GONE,
-  session: REMOVE_GONE,
-};
-
-// Where a microapp came from, said only for one the person added; one that comes with Lobby shows its version alone.
-const SOURCES: Record<Microapp["source"], string | undefined> = {
-  shipped: undefined, folder: "Added from a folder", git: "Added from git", draft: "Made with your agent", session: undefined,
-};
-const AGENT_KEYS = new Set(["agent-read", "agent-act"]);
 // The theme as the Theme row names it, and the value each is saved as.
 const THEMES = { System: "system", Light: "light", Dark: "dark" } as const satisfies Record<string, Theme>;
 type ThemeName = keyof typeof THEMES;
 // Claude Code's models as the menu names them, and the id each is saved as.
 const CLAUDE_MODELS: Record<string, string> = { Sonnet: "sonnet", Opus: "opus", Haiku: "haiku" };
 const TASK_HARNESS = "Claude Code"; // the one agent tasks really run on; the others in the menu are samples
-// Permissions whose words are short enough to be the row's only line.
-// A domain and another microapp's tools are said in their label alone: "Connect to api.example.com".
-const ONE_LINE = (key: string) => key.startsWith("domain:") || key.startsWith("uses:");
 // A confirm button ignores a click this soon after it appears: a click meant for something else lands on nothing.
 const SETTLE_MS = 400;
 // The line the launcher's note ends with when its folder is not on the PATH, shown in a block of its own.
@@ -181,7 +136,6 @@ function icon(name: IconName, cls = "ic"): SVGSVGElement {
   return template.content.firstElementChild as SVGSVGElement;
 }
 
-const CHEVRON_RIGHT: IconName = "chevron-right";
 const CHEVRON_DOWN: IconName = "chevron-down";
 const TICK: IconName = "check";
 
@@ -705,16 +659,6 @@ function renderAgents(): Node[] {
 
 // ---- Microapps ----
 
-function summary(m: Microapp): string {
-  if (m.changedOnDisk) return "Changed on disk. Review it before it runs again.";
-  const total = m.permissions.length;
-  if (total === 0) return "Asks for nothing.";
-  const on = m.permissions.filter((p) => p.on).length;
-  if (on === total) return total === 1 ? "Its one permission is on." : `All ${total} permissions on.`;
-  if (on === 0) return total === 1 ? "Its one permission is off." : `All ${total} permissions off.`;
-  return `${on} of ${total} permissions on.`;
-}
-
 // Two letters for a microapp's tile: its first two words' first letters, or its first two letters.
 function initials(name: string): string {
   const first = name.trim().split(/\s+/).map((w) => Array.from(w)[0] ?? "").join("");
@@ -749,130 +693,11 @@ function addWays(): HTMLElement {
   return ways;
 }
 
-function renderMicroapps(): Node[] {
-  const out: Node[] = [...heading("Microapps"), addWays()];
-  if (microapps.length === 0) return [...out, el("p", "s-empty", "No microapps are installed.")];
-  const rows = microapps.map((m) => {
-    const from = SOURCES[m.source];
-    const r = row(m.name, from === undefined ? summary(m) : `${summary(m)} ${from}.`, icon(CHEVRON_RIGHT, "chev"));
-    r.prepend(logo(initials(m.name)));
-    r.classList.add("is-link");
-    r.tabIndex = 0;
-    r.setAttribute("role", "link");
-    r.dataset.key = `open:${m.id}`;
-    activates(r, () => show({ kind: "microapp", id: m.id }));
-    return r;
-  });
-  return [...out, group(`Installed · ${microapps.length}`, ...rows)];
-}
-
-function permissionRow(m: Microapp, p: Permission): Node {
-  const label = p.label;
-  const at = `perm:${m.id}:${p.key}`;
-  const folder = p.key.startsWith("folder:") ? m.folders.find((f) => `folder:${f.index}` === p.key) : undefined;
-  const isOn = (k: string) => m.permissions.some((x) => x.key === k && x.on);
-  const save = (on: boolean) => void attempt(at, () => api.setPermission(m.id, p.key, on));
-  const set = (on: boolean) => {
-    if (on && m.mixed !== undefined && completesMix(isOn, p.key)) void confirmTurnOn(label, m.mixed).then((yes) => yes && save(true));
-    else save(on);
-  };
-  let r: HTMLElement;
-  if (folder) {
-    // Why it wants one until a folder is chosen, then the folder.
-    const detail = folder.path ?? p.text;
-    const choose = button(folder.path === undefined ? "Choose…" : "Change…", "ghost", `choose:${m.id}:${folder.index}`,
-      () => void attempt(at, () => api.chooseFolderFor(m.id, folder.index)));
-    r = row(label, detail, choose, toggle(label, p.on, `switch:${m.id}:${p.key}`, set, folder.path === undefined));
-  } else if (ONE_LINE(p.key)) {
-    r = row(label, undefined, toggle(label, p.on, `switch:${m.id}:${p.key}`, set));
-  } else {
-    r = row(permissionTitle(label, p.weight), p.text, toggle(label, p.on, `switch:${m.id}:${p.key}`, set));
-  }
-  const failed = problemFor(at);
-  if (failed) r.querySelector(".grow")!.append(failed);
-  return r;
-}
-
-function capRow(m: Microapp): Node {
-  const at = `cap:${m.id}`;
-  const input = el("input", "c-input s-input is-number");
-  input.type = "number";
-  input.min = "1";
-  input.max = "100";
-  input.placeholder = "No limit";
-  input.value = m.cap === null ? "" : String(m.cap);
-  input.setAttribute("aria-label", "Hourly limit");
-  input.dataset.key = at;
-  input.addEventListener("change", () => {
-    const text = input.value.trim();
-    const cap = text === "" ? null : Number(text);
-    void attempt(at, () => api.setCap(m.id, cap));
-  });
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") input.blur();
-  });
-  const r = row("Hourly limit", "The most tasks this app can start with your agent in one hour.", input);
-  const failed = problemFor(at);
-  if (failed) r.querySelector(".grow")!.append(failed);
-  return r;
-}
-
-function renderMicroapp(m: Microapp): Node[] {
-  const crumbs = el("nav", "c-crumbs");
-  crumbs.setAttribute("aria-label", "Breadcrumb");
-  const back = el("button", undefined, "Microapps");
-  back.type = "button";
-  back.dataset.key = "crumb:microapps";
-  back.addEventListener("click", () => show({ kind: "microapps" }));
-  const sep = el("span", "sep");
-  sep.append(icon(CHEVRON_RIGHT));
-  crumbs.append(back, sep, el("span", "cur", m.name));
-
-  const from = SOURCES[m.source];
-  const out: Node[] = [crumbs, ...heading(m.name, from === undefined ? m.version : `${m.version} · ${from}`)];
-  if (m.changedOnDisk) {
-    out.push(el("div", "c-callout warning", "This microapp changed on disk. Lobby won't run it until you review it again."));
-    return out;
-  }
-  out.push(m.permissions.length === 0
-    ? group("Permissions", emptyRow("Needs no permissions"))
-    : group("Permissions", ...m.permissions.map((p) => permissionRow(m, p))));
-  if (m.permissions.some((p) => AGENT_KEYS.has(p.key))) out.push(group("Agent tasks", capRow(m)));
-  if (m.alwaysRun.length > 0) {
-    out.push(group("Programs it runs without asking", ...m.alwaysRun.map((c) => {
-      const at = `forget:${m.id}:${c.argv.join("\u0000")}`;
-      // Always the app's own work folder (workDir in main), so the folder isn't shown.
-      const r = row(el("pre", "c-code s-command", commandLine(c.argv)), undefined,
-        button("Stop allowing", "ghost", at, () => void attempt(at, () => api.forgetAlwaysRun(m.id, c.argv))));
-      const failed = problemFor(at);
-      if (failed) r.querySelector(".grow")!.append(failed);
-      return r;
-    })));
-  }
-  {
-    const at = `remove:${m.id}`;
-    const wrap = el("div", "s-remove");
-    const remove = button("Remove app", "danger solid", at, () => {
-      void confirmAsk(`Remove ${m.name}?`, REMOVE_WORDS[m.source], "Remove", "danger solid").then((yes) => {
-        if (yes) void attempt(at, async () => {
-          const answer = await api.removeMicroapp(m.id);
-          if (!answer.ok) throw new Error(answer.reason);
-          section = { kind: "microapps" };
-          microapps = await api.microapps();
-        });
-      });
-    });
-    wrap.append(remove);
-    if (!m.removable) {
-      remove.disabled = true;
-      wrap.append(el("p", "s-remove-note", "This app comes with Lobby and cannot be removed."));
-    }
-    const failed = problemFor(at);
-    if (failed) wrap.append(failed);
-    out.push(wrap);
-  }
-  return out;
-}
+const microappPage = microappPages({
+  api, microapps: () => microapps, reload: loadMicroapps,
+  render, show, attempt, problemFor, settleMs: SETTLE_MS, el, icon, button, toggle, row, group, heading, emptyRow, activates, logo,
+  initials, commandLine, permissionTitle, completesMix, confirmAsk, confirmTurnOn, addWays,
+});
 
 // ---- Adding a microapp: a dialog over settings ----
 
@@ -1632,12 +1457,14 @@ function render(): void {
   if (section.kind === "microapp") {
     const id = section.id;
     const m = microapps.find((x) => x.id === id);
-    if (m === undefined) section = { kind: "microapps" };
-    else content.replaceChildren(...renderMicroapp(m));
+    if (m === undefined) {
+      section = { kind: "microapps" };
+      microappPage.leave();
+    } else content.replaceChildren(...microappPage.renderMicroapp(m));
   }
   if (section.kind !== "agents") picking = undefined;
   const pages: Record<Page, () => Node[]> = {
-    general: renderGeneral, agents: renderAgents, microapps: renderMicroapps, shared: renderShared, privacy: renderPrivacy, updates: renderUpdates,
+    general: renderGeneral, agents: renderAgents, microapps: microappPage.renderMicroapps, shared: renderShared, privacy: renderPrivacy, updates: renderUpdates,
   };
   if (section.kind !== "microapp") content.replaceChildren(...pages[section.kind]());
   drawAdd();
@@ -1656,6 +1483,7 @@ function show(next: Section): void {
   picking = undefined;
   drafts = {};
   newKey = undefined;
+  microappPage.leave();
   render();
   content.scrollTop = 0;
   followSessions();
@@ -1766,6 +1594,10 @@ document.addEventListener("keydown", (event) => {
   }
   if (picking !== undefined) {
     closePick();
+    return;
+  }
+  if (microappPage.escape()) {
+    render();
     return;
   }
   if (ending !== undefined) {
