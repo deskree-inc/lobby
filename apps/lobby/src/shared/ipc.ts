@@ -44,6 +44,8 @@ export const BOARD_FULL_SCREEN = "board:full-screen" as const;
 // The library in a microapp's frame, registered for microapp callers only.
 export const LOBBY_SESSIONS_READ = "lobby:sessions-read" as const;
 export const LOBBY_SESSIONS_CHANGED = "lobby:sessions-changed" as const;
+// Home back in front of the pages open over it: each widget's frame is told, so it reads again.
+export const LOBBY_HOME_SHOWN = "lobby:home-shown" as const;
 export const LOBBY_COPY_RESUME = "lobby:copy-resume" as const;
 export const LOBBY_OPEN_SETTINGS = "lobby:open-settings" as const;
 export const LOBBY_OPEN_PAGE = "lobby:open-page" as const;

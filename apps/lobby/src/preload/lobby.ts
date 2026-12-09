@@ -167,6 +167,11 @@ if (onHome) {
   const unselectable = () => document.documentElement?.style.setProperty("user-select", "none");
   if (document.documentElement) unselectable();
   else document.addEventListener("DOMContentLoaded", unselectable, { once: true });
+  // A page open over Home leaves the board's document visible, so a widget gets no visibilitychange when Home comes
+  // back in front. Lobby says so, and the widget gets one then, as it would for the window coming back into view.
+  ipcRenderer.on("lobby:home-shown", () => {
+    if (document.visibilityState === "visible") document.dispatchEvent(new Event("visibilitychange"));
+  });
 }
 
 if (onBoard) {

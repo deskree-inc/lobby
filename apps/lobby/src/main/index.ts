@@ -4,7 +4,7 @@ import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, Tray, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_OPEN_TASKS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_OPEN_TASKS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_HOME_SHOWN, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadHeld, loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -486,6 +486,18 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
     main.send(BOARD_SURFACE, now);
   };
   pages.onChange(sendSurface);
+  // Home back in front of the pages over it: each widget on it is told, so it reads again (a page left the board's
+  // document visible, so no visibilitychange of its own fired).
+  let homeInFront = true;
+  pages.onChange(() => {
+    const now = pages.current().front === null;
+    if (now && !homeInFront) {
+      for (const frame of mainFrame()?.frames ?? []) {
+        if (identity.microappOf(frame) !== undefined) { try { frame.send(LOBBY_HOME_SHOWN); } catch { /* gone */ } }
+      }
+    }
+    homeInFront = now;
+  });
   // A board page that loads again learns what is open inside, and whether Home is in front of it.
   mainWindow.webContents.on("did-finish-load", () => {
     toldSurface = NOTHING_OPEN;

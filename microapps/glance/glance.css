@@ -7,9 +7,12 @@ html { height: 100%; }
 body { margin: 0; color: var(--lobby-color-text); font-family: var(--lobby-font-ui); -webkit-font-smoothing: antialiased; }
 p { margin: 0; }
 
-/* The widget fills its frame: the header stays, the list scrolls down inside it and never sideways. */
-.widget { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: transparent; padding-top: var(--lobby-space-4); }
-.widget .c-sh { flex: none; }
+/* The widget fills its frame: the header stays, the list scrolls down inside it and never sideways. The header's and
+   the rows' text both start at the card's 16: the frame keeps 4 at the sides, so a row's hover reaches near the edge,
+   and the header takes the rows' own 12. */
+.widget { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: transparent;
+  padding: var(--lobby-card-padding) var(--lobby-space-4) var(--lobby-space-4); cursor: pointer; }
+.widget .c-sh { flex: none; height: auto; padding: 0 var(--lobby-session-row-padding-x) var(--lobby-space-4); }
 .widget .feed { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
 
 /* The full page: the window's own background, the list below its header. */
