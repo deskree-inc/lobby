@@ -1,6 +1,6 @@
 # 0032. Lobby updates itself
 
-- **Status:** Proposed. It becomes Accepted when the experiment in the planning item for releases shows a signed build of Lobby updating itself, and the product owner has answered the open questions below.
+- **Status:** Proposed, amended by 0036 (an unsigned preview ships first, packaged with `@electron/packager` `20.3.1`). It becomes Accepted when the experiment in the planning item for releases shows a signed build of Lobby updating itself, and the product owner has answered the open questions below.
 - **Date:** 2026-12-07
 - **Decided by:** the product owner, 2026-12-07, in chat: Lobby updates itself in v1, and releases and the update feed live on the Lobby repository's GitHub Releases. The mechanism below is the writer's call.
 - **Amends:** 0010 (what leaves the machine), 0020 (packaging tools are added, as development dependencies only)
