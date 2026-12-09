@@ -79,6 +79,14 @@ async function frameOf(page: Page, id: string): Promise<Frame> {
   return frame;
 }
 
+// A click reaches a widget only once its page has been drawn. Before its first paint the click goes to the board's
+// page, on the iframe element, and the widget never hears it, data-done or not; under load that gap is long enough
+// for the test's click to land in it.
+async function painted(page: Page, id: string): Promise<void> {
+  const frame = await frameOf(page, id);
+  await frame.waitForFunction(() => performance.getEntriesByName("first-contentful-paint").length > 0, undefined, LOADED);
+}
+
 function launches(): { pid: number; args: string[] }[] {
   if (!fs.existsSync(argsOut)) return [];
   return fs.readFileSync(argsOut, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
@@ -114,6 +122,7 @@ test("agent-probe runs a read-only task and shows its text", async () => {
   board([{ id: "agent-probe", size: "small" }]);
   const page = await launch("allow-flow");
   await done(page, "agent-probe");
+  await painted(page, "agent-probe");
   const probe = widget(page, "agent-probe");
   await probe.getByRole("button", { name: "Run" }).click();
   await expect(probe.getByText("text: <scrubbed>")).toBeVisible(LOADED);
@@ -159,6 +168,7 @@ test("with a cap of 1 the second run comes back refused with the gate's words", 
   board([{ id: "agent-probe", size: "small" }]);
   const page = await launch("allow-flow");
   await done(page, "agent-probe");
+  await painted(page, "agent-probe");
   const probe = widget(page, "agent-probe");
   await probe.getByRole("button", { name: "Run" }).click();
   await expect(probe.getByText("done: completed")).toBeVisible(LOADED);
