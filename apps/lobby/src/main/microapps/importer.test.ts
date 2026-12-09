@@ -1,4 +1,5 @@
-import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,6 +46,9 @@ const NAME_LOBBY = "The name in lobby.json can't start with Lobby.";
 const NO_REVIEW = "There is no open review with that token.";
 const NOT_ASKED = "One of those permissions is not one this microapp asks for.";
 const NOT_FORGOTTEN = "The microapp is removed, but Lobby could not forget everything it kept for it.";
+const NO_UPDATE = "There is no imported microapp with that id to update.";
+const NOT_COPIED = "Lobby couldn't copy this folder. Check you can open everything in it.";
+const OTHER_ID = "This folder now holds a different app.";
 
 let tmp: string;
 let shippedDir: string;
@@ -127,6 +131,26 @@ async function imported(w: World, from: string, keys: PermissionKey[] = [], sour
   const result = await w.importer.approve(staged.token, keys);
   expect(result).toEqual({ ok: true, id: staged.id });
   return staged.id;
+}
+
+// Lobby's copy of an imported microapp, its lobby.json written again after approval, as a hand edit leaves it. The next
+// world() reads it as changed on disk.
+async function editInstalled(id: string, fields: Record<string, unknown> = {}): Promise<void> {
+  await app(join(importedDir, id), { id, ...fields });
+}
+
+const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+type Recorded = { id: string; version: string; source: Record<string, unknown>; manifestDigest: string };
+const recordOf = async (id: string): Promise<Recorded | undefined> =>
+  (JSON.parse(await readFile(join(userData, "installed.json"), "utf8")) as Recorded[]).find((r) => r.id === id);
+
+// The bytes of every file Review again's cancel must leave as they were: the installed folder, installed.json and
+// grants.json.
+async function snapshot(id: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const name of await entries(join(importedDir, id))) out[name] = await readFile(join(importedDir, id, name), "base64");
+  for (const name of ["installed.json", "grants.json"]) out[name] = await readFile(join(userData, name), "base64");
+  return out;
 }
 
 // Every file under dir, by name, whatever its depth.
@@ -912,6 +936,288 @@ describe("importer", () => {
     expect(on(w, "readded")).toEqual(["agent-read"]);
   });
 
+  it("Review again stages Lobby's own copy of a microapp changed on disk as an update from its recorded version", async () => {
+    const w = await world();
+    const tool = { name: "add_note", description: "Adds a note.", inputSchema: { type: "object", properties: { text: { type: "string" } } } };
+    const from = await app(join(sources, "edited"), { id: "edited", permissions: ["agent-read", "camera", "sessions"], network: ["api.example.com"],
+      folders: [{ purpose: "notes", write: false }], tools: [tool] });
+    await imported(w, from, ["agent-read", "camera", "domain:api.example.com"]);
+    // The source folder is gone: Review again never reads it.
+    await rm(from, { recursive: true });
+    await editInstalled("edited", { version: "2.0.0", permissions: ["agent-read", "camera", "microphone"], network: ["api.example.com", "cdn.example.com"],
+      folders: [{ purpose: "notes", write: false }], tools: [tool, { ...tool, name: "read_notes" }] });
+
+    const again = await world();
+    expect(again.installed.changedOnDisk()).toEqual([{ id: "edited", name: "Imported" }]);
+    checked.dirs = [];
+    const staged = await again.importer.stageUpdate("edited");
+    expect(staged.refusal).toBeUndefined();
+    expect(staged).toMatchObject({ id: "edited", version: "2.0.0", source: { kind: "folder", path: from } });
+    expect(staged.update).toEqual({ fromVersion: "1.0.0", added: ["microphone", "domain:cdn.example.com", "folder:0"], removed: ["sessions"],
+      toolsChanged: ["add_note", "read_notes"], needsApproval: true });
+    // A stored switch is kept, an added normal key starts on, and an added strong key and every folder start off.
+    expect(staged.asks.map((a) => [a.key, a.startOn])).toEqual([["agent-read", true], ["camera", true], ["microphone", false],
+      ["domain:api.example.com", true], ["domain:cdn.example.com", true], ["folder:0", false]]);
+    expect(checked.dirs).toHaveLength(1);
+    expect(checked.dirs[0]!.startsWith(stagingDir + sep)).toBe(true);
+    expect(await entries(stagingDir)).toHaveLength(1);
+    // Nothing is installed or switched before approve.
+    expect(again.installed.get("edited")).toBeUndefined();
+    expect(again.installed.changedOnDisk()).toEqual([{ id: "edited", name: "Imported" }]);
+  });
+
+  it("approving a microapp changed on disk records its new digest and lists it again, also after a reload", async () => {
+    const w = await world();
+    await imported(w, await app(join(sources, "approved-again"), { id: "approved-again", permissions: ["agent-read"] }), ["agent-read"]);
+    await editInstalled("approved-again", { version: "1.1.0", description: "Changed on disk.", permissions: ["agent-read"] });
+
+    const again = await world();
+    expect(again.installed.get("approved-again")).toBeUndefined();
+    const staged = await again.importer.stageUpdate("approved-again");
+    expect(await again.importer.approve(staged.token, ["agent-read"])).toEqual({ ok: true, id: "approved-again" });
+    for (const view of [again, await world()]) {
+      expect(view.installed.get("approved-again")?.version).toBe("1.1.0");
+      expect(view.installed.get("approved-again")?.description).toBe("Changed on disk.");
+      expect(view.installed.changedOnDisk()).toEqual([]);
+      expect(on(view, "approved-again")).toEqual(["agent-read"]);
+    }
+    const record = await recordOf("approved-again");
+    expect(record?.version).toBe("1.1.0");
+    expect(record?.manifestDigest).toBe(sha256(await readFile(join(importedDir, "approved-again", "lobby.json"))));
+    expect(await entries(stagingDir)).toEqual([]);
+  });
+
+  it("cancelling the review of a microapp changed on disk leaves its folder, installed.json and grants.json byte for byte and keeps it blocked", async () => {
+    const w = await world();
+    await imported(w, await app(join(sources, "cancelled"), { id: "cancelled", permissions: ["agent-read", "camera"] }), ["agent-read"]);
+    await editInstalled("cancelled", { version: "2.0.0", permissions: ["agent-read", "camera"], network: ["api.example.com"] });
+
+    const again = await world();
+    const before = await snapshot("cancelled");
+    const staged = await again.importer.stageUpdate("cancelled");
+    expect(staged.refusal).toBeUndefined();
+    await again.importer.discard(staged.token);
+    expect(await snapshot("cancelled")).toEqual(before);
+    expect(await entries(stagingDir)).toEqual([]);
+    for (const view of [again, await world()]) {
+      expect(view.installed.changedOnDisk()).toEqual([{ id: "cancelled", name: "Imported" }]);
+      expect(view.installed.get("cancelled")).toBeUndefined();
+      expect(view.grants.has("cancelled", "agent-read")).toBe(false);
+    }
+    expect(await again.importer.approve(staged.token, ["agent-read"])).toEqual({ ok: false, reason: NO_REVIEW });
+  });
+
+  it("a permission switched off before a microapp changed on disk stays off after it is approved again", async () => {
+    const w = await world();
+    await imported(w, await app(join(sources, "kept-off-again"), { id: "kept-off-again", permissions: ["agent-read", "camera"] }), ["agent-read", "camera"]);
+    await w.grants.set("kept-off-again", "agent-read", false);
+    await w.grants.set("kept-off-again", "camera", false);
+    await editInstalled("kept-off-again", { version: "2.0.0", permissions: ["agent-read", "camera"] });
+
+    const again = await world();
+    const staged = await again.importer.stageUpdate("kept-off-again");
+    expect(staged.update?.added).toEqual([]);
+    expect(staged.asks.map((a) => [a.key, a.weight, a.startOn])).toEqual([["agent-read", "normal", false], ["camera", "strong", false]]);
+    expect(await again.importer.approve(staged.token, ["agent-read", "camera"])).toEqual({ ok: true, id: "kept-off-again" });
+    expect(on(again, "kept-off-again")).toEqual([]);
+    expect((await grantsFile())["kept-off-again"]).toEqual({ "agent-read": false, camera: false });
+  });
+
+  it("every folder of a microapp changed on disk is off after it is approved again", async () => {
+    const w = await world();
+    const folders = [{ purpose: "notes", write: false }, { purpose: "drafts", write: true }];
+    await imported(w, await app(join(sources, "folders-again"), { id: "folders-again", permissions: ["agent-read"], folders }), ["agent-read"]);
+    for (const index of [0, 1]) {
+      const chosen = join(tmp, `chosen-again-${index}`);
+      await mkdir(chosen);
+      expect(await w.folders.choose("folders-again", index, await realpath(chosen))).toEqual({ ok: true });
+    }
+    expect(on(w, "folders-again")).toEqual(["agent-read", "folder:0", "folder:1"]);
+    // The same folder entries: still counted as added, since their purpose was not kept.
+    await editInstalled("folders-again", { version: "2.0.0", permissions: ["agent-read"], folders });
+
+    const again = await world();
+    const staged = await again.importer.stageUpdate("folders-again");
+    expect(staged.update?.added).toEqual(["folder:0", "folder:1"]);
+    expect(staged.asks.map((a) => [a.key, a.startOn])).toEqual([["agent-read", true], ["folder:0", false], ["folder:1", false]]);
+    expect(await again.importer.approve(staged.token, ["agent-read", "folder:0", "folder:1"])).toEqual({ ok: true, id: "folders-again" });
+    expect(on(again, "folders-again")).toEqual(["agent-read"]);
+    expect((await grantsFile())["folders-again"]).toEqual({ "agent-read": true, "folder:0": false, "folder:1": false });
+  });
+
+  it("a microapp changed on disk with no tools and no new keys still needs approval", async () => {
+    const w = await world();
+    await imported(w, await app(join(sources, "plain-again"), { id: "plain-again", permissions: ["agent-read"] }), ["agent-read"]);
+    await editInstalled("plain-again", { description: "Only the words changed.", permissions: ["agent-read"] });
+
+    const again = await world();
+    const staged = await again.importer.stageUpdate("plain-again");
+    expect(staged.update).toEqual({ fromVersion: "1.0.0", added: [], removed: [], toolsChanged: [], needsApproval: true });
+    expect(staged.asks.map((a) => [a.key, a.startOn])).toEqual([["agent-read", true]]);
+    expect(await again.importer.approve(staged.token, ["agent-read"])).toEqual({ ok: true, id: "plain-again" });
+    expect(on(again, "plain-again")).toEqual(["agent-read"]);
+  });
+
+  it("a microapp changed on disk whose lobby.json is missing, invalid or holds another id is refused with fixed words and leaves nothing staged", async () => {
+    const w = await world();
+    for (const id of ["no-manifest", "bad-json", "other-id"]) await imported(w, await app(join(sources, id), { id }));
+    await rm(join(importedDir, "no-manifest", "lobby.json"));
+    await writeFile(join(importedDir, "bad-json", "lobby.json"), "{ not json");
+    await editInstalled("other-id", { id: "someone-else" });
+
+    const again = await world();
+    const before = { installed: await readFile(join(userData, "installed.json"), "utf8"), grants: await readFile(join(userData, "grants.json"), "utf8") };
+    const refusals: Record<string, string> = { "no-manifest": "There's no lobby.json in this folder.", "bad-json": "lobby.json isn't valid JSON.",
+      "other-id": OTHER_ID };
+    for (const [id, refusal] of Object.entries(refusals)) {
+      const staged = await again.importer.stageUpdate(id);
+      expect(staged.refusal, id).toBe(refusal);
+      expect(staged.asks).toEqual([]);
+      expect(await again.importer.approve(staged.token, [])).toEqual({ ok: false, reason: refusal });
+    }
+    expect(await entries(stagingDir)).toEqual([]);
+    expect(await readFile(join(userData, "installed.json"), "utf8")).toBe(before.installed);
+    expect(await readFile(join(userData, "grants.json"), "utf8")).toBe(before.grants);
+    expect(again.installed.changedOnDisk().map((c) => c.id)).toEqual(["no-manifest", "bad-json", "other-id"]);
+  });
+
+  it("a microapp changed on disk whose folder is now a link is refused and nothing it points to is staged", async () => {
+    const w = await world();
+    for (const id of ["linked", "filed"]) await imported(w, await app(join(sources, id), { id }));
+    // The folder swapped for a link to a folder holding a valid microapp of the same id, and for a plain file.
+    const elsewhere = await app(join(tmp, "elsewhere"), { id: "linked", version: "9.0.0" });
+    await rename(join(importedDir, "linked"), join(tmp, "linked-aside"));
+    await symlink(elsewhere, join(importedDir, "linked"));
+    await rm(join(importedDir, "filed"), { recursive: true });
+    await writeFile(join(importedDir, "filed"), "made-up");
+
+    const again = await world();
+    expect(again.installed.changedOnDisk().map((c) => c.id)).toEqual(["linked", "filed"]);
+    checked.dirs = [];
+    for (const id of ["linked", "filed"]) {
+      const staged = await again.importer.stageUpdate(id);
+      expect(staged.refusal, id).toBe(NOT_COPIED);
+      expect(await again.importer.approve(staged.token, [])).toEqual({ ok: false, reason: NOT_COPIED });
+    }
+    expect(checked.dirs).toEqual([]);
+    expect(await entries(stagingDir)).toEqual([]);
+    expect(again.installed.get("linked")).toBeUndefined();
+  });
+
+  it("every imported kind changed on disk can be reviewed again, and its record then claims no commit or digest", async () => {
+    const w = await world();
+    const kinds: Record<string, Source> = {
+      "kind-folder": { kind: "folder", path: join(sources, "kind-folder") },
+      "kind-git": { kind: "git", url: "https://example.com/made-up.git", commit: "a".repeat(40), subfolder: "app" },
+      "kind-draft": { kind: "draft", draft: "made-up-draft" },
+      "kind-session": { kind: "session", digest: "d".repeat(64) },
+    };
+    for (const [id, source] of Object.entries(kinds)) {
+      await w.installed.install(await app(join(sources, id), { id }), source);
+      await editInstalled(id, { version: "2.0.0" });
+    }
+    const after: Record<string, Source> = { ...kinds, "kind-git": { kind: "git", url: "https://example.com/made-up.git", subfolder: "app" },
+      "kind-session": { kind: "session" } };
+
+    // The recorded source is never fetched.
+    const fetchGit = vi.fn(async () => ({ dir: await app(join(sources, "never")), source: { kind: "git", url: "", commit: "" } as Source }));
+    const again = await world({ fetchGit });
+    for (const id of Object.keys(kinds)) {
+      const staged = await again.importer.stageUpdate(id);
+      expect(staged.refusal, id).toBeUndefined();
+      expect(staged.source, id).toEqual(after[id]);
+      expect(await again.importer.approve(staged.token, []), id).toEqual({ ok: true, id });
+      expect(again.installed.sourceOf(id), id).toEqual(after[id]);
+    }
+    expect(fetchGit).not.toHaveBeenCalled();
+    expect(again.installed.changedOnDisk()).toEqual([]);
+    expect((await recordOf("kind-git"))?.source).not.toHaveProperty("commit");
+    expect((await recordOf("kind-git"))?.source).toEqual(after["kind-git"]);
+    expect((await recordOf("kind-session"))?.source).not.toHaveProperty("digest");
+    expect((await recordOf("kind-session"))?.source).toEqual({ kind: "session" });
+    expect((await recordOf("kind-folder"))?.source).toEqual(kinds["kind-folder"]);
+    expect((await recordOf("kind-draft"))?.source).toEqual(kinds["kind-draft"]);
+    for (const id of Object.keys(kinds)) expect((await world()).installed.get(id)?.version, id).toBe("2.0.0");
+  });
+
+  it("a review of a microapp changed on disk is refused at approve once the id is listed again or removed", async () => {
+    const w = await world();
+    for (const id of ["listed-again", "removed-meanwhile"]) {
+      await imported(w, await app(join(sources, id), { id, permissions: ["agent-read"] }), ["agent-read"]);
+      await editInstalled(id, { version: "2.0.0", permissions: ["agent-read"] });
+    }
+
+    const again = await world();
+    const first = await again.importer.stageUpdate("listed-again");
+    const second = await again.importer.stageUpdate("listed-again");
+    expect(await again.importer.approve(first.token, ["agent-read"])).toEqual({ ok: true, id: "listed-again" });
+    expect(await again.importer.approve(second.token, ["agent-read"])).toEqual({ ok: false, reason: NO_UPDATE });
+
+    const staged = await again.importer.stageUpdate("removed-meanwhile");
+    expect(staged.refusal).toBeUndefined();
+    expect(await again.importer.remove("removed-meanwhile")).toEqual({ ok: true });
+    expect(await again.importer.approve(staged.token, ["agent-read"])).toEqual({ ok: false, reason: NO_UPDATE });
+    expect(again.installed.sourceOf("removed-meanwhile")).toBeUndefined();
+    expect(await entries(importedDir)).toEqual(["listed-again"]);
+    expect(await entries(stagingDir)).toEqual([]);
+  });
+
+  it("a key an earlier update dropped, still stored on, is kept on when a microapp changed on disk declares it again", async () => {
+    const w = await world();
+    const from = await app(join(sources, "dropped-again"), { id: "dropped-again", permissions: ["agent-read", "camera"] });
+    await imported(w, from, ["agent-read", "camera"]);
+    // Version 2 drops the camera, which leaves its old "on" in grants.json.
+    await app(from, { id: "dropped-again", version: "2.0.0", permissions: ["agent-read"] });
+    expect(await w.importer.approve((await w.importer.stageUpdate("dropped-again")).token, ["agent-read"])).toEqual({ ok: true, id: "dropped-again" });
+    expect((await grantsFile())["dropped-again"]).toEqual({ "agent-read": true, camera: true });
+    // A hand edit asks for it again: without the earlier manifest, the stored switch is all there is to go on.
+    await editInstalled("dropped-again", { version: "2.0.1", permissions: ["agent-read", "camera"] });
+
+    const again = await world();
+    const staged = await again.importer.stageUpdate("dropped-again");
+    expect(staged.update).toMatchObject({ fromVersion: "2.0.0", added: [], removed: [], needsApproval: true });
+    expect(staged.asks.map((a) => [a.key, a.startOn])).toEqual([["agent-read", true], ["camera", true]]);
+    expect(await again.importer.approve(staged.token, ["agent-read", "camera"])).toEqual({ ok: true, id: "dropped-again" });
+    expect(on(again, "dropped-again")).toEqual(["agent-read", "camera"]);
+  });
+
+  it("Check for update works from the recorded folder after a microapp changed on disk is approved again", async () => {
+    const w = await world();
+    const from = await app(join(sources, "updated-again"), { id: "updated-again", permissions: ["agent-read"] });
+    await imported(w, from, ["agent-read"]);
+    const git: Source = { kind: "git", url: "https://example.com/made-up.git", commit: "a".repeat(40) };
+    await w.installed.install(await app(join(sources, "cloned-again"), { id: "cloned-again" }), git);
+    await editInstalled("updated-again", { version: "1.0.1", permissions: ["agent-read"] });
+    await editInstalled("cloned-again", { version: "1.0.1" });
+
+    const fetched = await app(join(userData, "fetched", "cloned-again"), { id: "cloned-again", version: "2.0.0" });
+    const newer: Source = { ...git, commit: "b".repeat(40) };
+    const calls: unknown[][] = [];
+    const again = await world({ fetchGit: async (url, subfolder) => { calls.push([url, subfolder]); return { dir: fetched, source: newer }; } });
+    const keys: Record<string, PermissionKey[]> = { "updated-again": ["agent-read"], "cloned-again": [] };
+    for (const [id, on] of Object.entries(keys)) {
+      expect(await again.importer.approve((await again.importer.stageUpdate(id)).token, on)).toEqual({ ok: true, id });
+    }
+    expect(calls).toEqual([]);
+
+    // The folder it was added from gets a new version: Check for update stages it from there, as for any listed import.
+    await app(from, { id: "updated-again", version: "2.0.0", permissions: ["agent-read", "camera"] });
+    const staged = await again.importer.stageUpdate("updated-again");
+    expect(staged.refusal).toBeUndefined();
+    expect(staged.source).toEqual({ kind: "folder", path: from });
+    expect(staged.update).toEqual({ fromVersion: "1.0.1", added: ["camera"], removed: [], toolsChanged: [], needsApproval: true });
+    expect(await again.importer.approve(staged.token, ["agent-read"])).toEqual({ ok: true, id: "updated-again" });
+    expect(again.installed.get("updated-again")?.version).toBe("2.0.0");
+    expect(on(again, "updated-again")).toEqual(["agent-read"]);
+
+    // A git one is fetched again from its recorded address, which re-approval kept.
+    const cloned = await again.importer.stageUpdate("cloned-again");
+    expect(calls).toEqual([["https://example.com/made-up.git", undefined]]);
+    expect(cloned.update).toMatchObject({ fromVersion: "1.0.1", needsApproval: false });
+    expect(await again.importer.approve(cloned.token, [])).toEqual({ ok: true, id: "cloned-again" });
+    expect(again.installed.sourceOf("cloned-again")).toEqual(newer);
+  });
+
   it("no review field and no reason holds the staging folder's path or the source's path", async () => {
     const w = await world({ importLimits: { maxFiles: 5, maxBytes: 1024 * 1024 } });
     const outside = await app(join(sources, "outside-link"), { id: "outside-link" });
@@ -948,6 +1254,34 @@ describe("importer", () => {
       for (const path of [tmp, realTmp, stagingDir, sources, basename(tmp)]) expect(text, r.refusal).not.toContain(path);
     }
     for (const reason of reasons) {
+      expect(reason).not.toContain(basename(tmp));
+      expect(reason).not.toContain(sep);
+    }
+
+    // Review again, from Lobby's own copy: one review that opens and one refused. The opened one's second token is
+    // refused at approve. Only a folder source's path, the recorded one, is in a review.
+    await imported(w, await app(join(sources, "again-opens"), { id: "again-opens" }));
+    await imported(w, await app(join(sources, "again-refused"), { id: "again-refused" }));
+    await editInstalled("again-opens", { version: "2.0.0" });
+    await writeFile(join(importedDir, "again-refused", "lobby.json"), "{ not json");
+    const later = await world({ importLimits: { maxFiles: 5, maxBytes: 1024 * 1024 } });
+    const again = [await later.importer.stageUpdate("again-opens"), await later.importer.stageUpdate("again-opens"),
+      await later.importer.stageUpdate("again-refused")];
+    expect(again.map((r) => r.refusal === undefined)).toEqual([true, true, false]);
+    const againReasons: string[] = [];
+    for (const r of again) {
+      const result = await later.importer.approve(r.token, []);
+      if (!result.ok) againReasons.push(result.reason);
+    }
+    expect(againReasons).toHaveLength(2);
+    const realImported = await realpath(importedDir);
+    for (const r of again) {
+      const { source, ...rest } = r;
+      expect(source).toEqual({ kind: "folder", path: join(sources, r.refusal === undefined ? "again-opens" : "again-refused") });
+      for (const path of [importedDir, realImported, stagingDir]) expect(JSON.stringify(r), r.refusal).not.toContain(path);
+      for (const path of [tmp, realTmp, sources, basename(tmp)]) expect(JSON.stringify(rest), r.refusal).not.toContain(path);
+    }
+    for (const reason of againReasons) {
       expect(reason).not.toContain(basename(tmp));
       expect(reason).not.toContain(sep);
     }

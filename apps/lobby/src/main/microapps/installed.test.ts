@@ -406,6 +406,26 @@ describe("installed", () => {
     expect(installed.recordOf("imported")).not.toEqual(record);
   });
 
+  it("changedRecordOf gives the record and folder of a microapp changed on disk, and nothing for a listed, unknown or shipped one", async () => {
+    await app(join(shippedDir, "zz-shipped"), { id: "zz-shipped", name: "Zz shipped" });
+    const first = await load();
+    await first.install(await app(join(tmp, "from-changed"), { id: "changed" }), folder);
+    await first.install(await app(join(tmp, "from-listed"), { id: "listed" }), folder);
+    // An import under the shipped id, changed on disk too: the shipped one still answers to the id.
+    await first.install(await app(join(tmp, "from-shipped"), { id: "zz-shipped" }), folder);
+    const record = first.recordOf("changed");
+    for (const id of ["changed", "zz-shipped"]) await writeFile(join(importedDir, id, "lobby.json"), JSON.stringify({ id, edited: true }));
+
+    const installed = await load();
+    expect(installed.changedOnDisk().map((c) => c.id)).toEqual(["changed", "zz-shipped"]);
+    expect(installed.changedRecordOf("changed")).toEqual({ record, dir: join(importedDir, "changed") });
+    for (const id of ["listed", "not-installed", "zz-shipped"]) expect(installed.changedRecordOf(id), id).toBeUndefined();
+    // Everything else answers as before.
+    expect(installed.get("changed")).toBeUndefined();
+    expect(installed.recordOf("changed")).toBeUndefined();
+    expect(ids(installed)).toEqual(["zz-shipped", "listed"]);
+  });
+
   it("an install whose record cannot be saved puts back the folder it replaced and leaves nothing new", async () => {
     const installed = await load();
     const first = await app(join(tmp, "first"), { name: "First" });

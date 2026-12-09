@@ -311,7 +311,8 @@ export function microappPages(kit: PageKit) {
         ["Update"]),
       ...heading(staged.name, update === undefined ? staged.version : `${staged.version} · Update from ${update.fromVersion}`),
     ];
-    const about = [row("From", el("span", "s-mono", from(staged.source)))];
+    // Review again stages Lobby's own copy, never the source it was first added from.
+    const about = [row("From", m.changedOnDisk ? "Lobby's copy, as it is on disk now" : el("span", "s-mono", from(staged.source)))];
     if (staged.description !== "") about.push(row("Description", staged.description));
     out.push(group(undefined, ...about));
     if (update !== undefined && (update.added.length > 0 || update.toolsChanged.length > 0)) {

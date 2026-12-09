@@ -159,6 +159,25 @@ describe("grants", () => {
     expect(await readJson()).toEqual({ app: { sessions: true }, gone: { sessions: false, camera: true } });
   });
 
+  it("stored reads the switches kept for an id that is not listed, and has still answers false", async () => {
+    const listed = memoryRegistry([{ id: "app", permissions: ["sessions"] }]);
+    await writeFile(file(), JSON.stringify({ app: { sessions: true }, gone: { camera: true, "agent-read": false, sessions: 1 }, odd: true }));
+    const bytes = await readFile(file(), "utf8");
+    const grants = await loadGrants(dir, listed, { firstSightGrant: () => false });
+    // In the file's order, and on only when the value is exactly true.
+    expect(grants.stored("gone")).toEqual([{ key: "camera", on: true }, { key: "agent-read", on: false }, { key: "sessions", on: false }]);
+    expect(grants.stored("app")).toEqual([{ key: "sessions", on: true }]);
+    for (const id of ["never-seen", "odd"]) expect(grants.stored(id), id).toEqual([]);
+    // Read only: an unlisted id holds nothing and the file is as it was.
+    expect(grants.has("gone", "camera")).toBe(false);
+    expect(grants.keys("gone")).toEqual([]);
+    expect(await readFile(file(), "utf8")).toBe(bytes);
+
+    await rm(file());
+    await mkdir(file());
+    expect((await loadGrants(dir, listed)).stored("gone")).toBeUndefined();
+  });
+
   it("a set for an id not installed or a permission not declared rejects, writes nothing and fires nothing", async () => {
     const grants = await loadGrants(dir, registry);
     const bytes = await readFile(file(), "utf8");

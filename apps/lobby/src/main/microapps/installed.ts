@@ -13,21 +13,22 @@ import { tooLarge, tooManyFiles } from "./limit-words";
 export type Source =
   | { kind: "shipped" }
   | { kind: "folder"; path: string }
-  | { kind: "git"; url: string; commit: string; subfolder?: string }
+  | { kind: "git"; url: string; commit?: string; subfolder?: string }
   | { kind: "draft"; draft: string }
-  | { kind: "session"; digest: string };
+  | { kind: "session"; digest?: string };
 export interface InstalledRecord { id: string; version: string; source: Source; approvedAt: number; manifestDigest: string }
 export interface InstalledMicroapps extends MicroappRegistry {
   sourceOf(id: string): Source | undefined;
   recordOf(id: string): InstalledRecord | undefined;          // a listed imported microapp's record; undefined for a shipped one
   changedOnDisk(): { id: string; name: string }[];           // imported, manifest no longer matching its digest; not listed
+  changedRecordOf(id: string): { record: InstalledRecord; dir: string } | undefined;  // one changedOnDisk lists: its record and folder
   install(fromDir: string, source: Source): Promise<void>;     // copies a checked folder in
   uninstall(id: string): Promise<void>;                        // the files and the record
   onChange(cb: () => void): () => void;
 }
 
-// An imported microapp as its record and its folder left it: listed, changed on disk since approval, or neither
-// (its manifest matches but no longer parses as the same id).
+// An imported microapp as its record and its folder left it: listed, changed on disk since approval (its record kept
+// for Review again), or neither (its manifest matches but no longer parses as the same id).
 interface Imported { source: Source; microapp?: Microapp; changed?: string; record?: InstalledRecord }
 
 // The records as they were read, those ignored included, so a rewrite keeps them. undefined when the file
@@ -173,6 +174,11 @@ export async function loadInstalled(opts: { shippedDir: string; importedDir: str
     changedOnDisk: () => [...imported.entries()]
       .filter(([, entry]) => entry.changed !== undefined)
       .map(([id, entry]) => ({ id, name: entry.changed! })),
+    changedRecordOf(id) {
+      const entry = imported.get(id);
+      if (shipped.get(id) !== undefined || entry?.changed === undefined || entry.record === undefined) return undefined;
+      return { record: entry.record, dir: join(importedDir, id) };
+    },
     install(fromDir, source) {
       return queued(() => installNow(fromDir, source));
     },
@@ -209,14 +215,14 @@ async function readImported(importedDir: string, record: InstalledRecord): Promi
   const dir = join(importedDir, record.id);
   // The copy holds no link, so a folder that is now one, like a lobby.json that is, counts as missing.
   const bytes = (await isFolder(dir)) ? await readPlain(join(dir, "lobby.json")) : undefined;
-  if (bytes === undefined) return { source: record.source, changed: record.id };
+  if (bytes === undefined) return { source: record.source, changed: record.id, record };
   let m: Microapp | undefined;
   try {
     m = parseManifest(JSON.parse(bytes.toString("utf8")), dir);
   } catch {
     m = undefined;
   }
-  if (digest(bytes) !== record.manifestDigest) return { source: record.source, changed: m?.name ?? record.id };
+  if (digest(bytes) !== record.manifestDigest) return { source: record.source, changed: m?.name ?? record.id, record };
   return m !== undefined && m.id === record.id ? { source: record.source, microapp: m, record } : { source: record.source };
 }
 
