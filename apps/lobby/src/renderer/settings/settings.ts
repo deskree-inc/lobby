@@ -992,6 +992,8 @@ async function makeDraft(a: Extract<Adding, { step: "make" }>): Promise<void> {
   dialog.querySelector<HTMLElement>('[data-key="add:describe"]')?.focus();
 }
 
+// Laid out as the approved mockup's "Make one with my agent" (docs/mockups/stage-3.html, makeGroup): the field, then one
+// line holding the note on the left and the buttons on the right.
 function addMake(a: Extract<Adding, { step: "make" }>): Node[] {
   const field = el("div", "c-field s-field");
   const label = el("label", "c-label", "Describe the microapp");
@@ -1003,7 +1005,7 @@ function addMake(a: Extract<Adding, { step: "make" }>): Node[] {
   text.placeholder = "What should it do?";
   text.disabled = a.busy;
   text.dataset.key = "add:describe";
-  const go = button("Make it", "primary s-wide", "add:make", () => void makeDraft(a));
+  const go = button("Make it", "primary", "add:make", () => void makeDraft(a));
   go.disabled = a.busy || a.text.trim() === "";
   if (a.busy) go.replaceChildren(spinner(), "Starting…");
   text.addEventListener("input", () => {
@@ -1021,12 +1023,14 @@ function addMake(a: Extract<Adding, { step: "make" }>): Node[] {
     why.setAttribute("role", "alert");
     field.append(why);
   }
-  field.append(el("div", "c-help", "Your own agent can also ask Lobby for a draft folder."));
   const head = dialogHead("Make one with my agent", "Lobby gives your agent a new folder, the template and the guide, and it writes the microapp there.");
   const cancel = button("Cancel", "", "add:cancel", closeAdd);
   // While it starts, nothing closes the dialog: the draft's row would come with no dialog to say so.
   for (const b of [head.querySelector<HTMLButtonElement>(".s-dialog-x")!, cancel]) b.disabled = a.busy;
-  return [head, field, actions(cancel, go)];
+  const under = el("div", "s-under");
+  under.append(el("div", "c-help", "Your own agent can also ask Lobby for a draft folder."), cancel, go);
+  field.append(under);
+  return [head, field];
 }
 
 // Where the microapp under review came from, with a folder or git icon; nothing when the importer gave neither.
