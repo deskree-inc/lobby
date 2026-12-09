@@ -63,7 +63,7 @@ There is no signed release yet. If you can read this repository, you can install
 3. Open Lobby. macOS refuses it the first time, because the preview is signed only ad hoc and is not notarised by Apple.
 4. Go to System Settings → Privacy & Security, find the line about Lobby, and choose "Open Anyway". Confirm, and Lobby opens. You do this once.
 
-The preview never updates itself. To move to a newer one, download it again. [Decision record 0036](docs/adr/0036-an-unsigned-preview-for-people-with-access.md) says why it is built this way.
+The preview never updates itself. To move to a newer one, download it again. [Decision record 0041](docs/adr/0041-an-unsigned-preview-for-people-with-access.md) says why it is built this way.
 
 To build it yourself from a clone: `pnpm install`, then `pnpm --filter lobby package`. The app and the zip are written to `apps/lobby/dist/`.
 

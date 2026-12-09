@@ -1,4 +1,4 @@
-# 0036. An unsigned preview for people with access to the repository
+# 0041. An unsigned preview for people with access to the repository
 
 - **Status:** Accepted
 - **Date:** 2026-12-09
