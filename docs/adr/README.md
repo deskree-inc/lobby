@@ -52,13 +52,15 @@ Each record says whether the product owner made the decision in conversation, or
 | [0033](0033-a-microapp-can-show-a-folder-without-asking.md) | A microapp can show a folder without asking | Accepted |
 | [0034](0034-always-run-comes-back-in-a-new-empty-folder.md) | "Always run" comes back, in a new, empty folder | Accepted, amended by 0038 |
 | [0035](0035-shorter-permission-words.md) | Shorter permission words, and the shared-session warning as a confirmation | Accepted |
-| [0036](0036-lobby-starts-and-stops-dev-servers.md) | Lobby starts and stops dev servers, behind a `servers` permission | Accepted, amended by 0040 |
+| [0036](0036-lobby-starts-and-stops-dev-servers.md) | Lobby starts and stops dev servers, behind a `servers` permission | Accepted, amended by 0040 and 0044 |
 | [0037](0037-a-microapp-asks-for-a-permission-in-lobbys-dialog.md) | A microapp asks for a permission in Lobby's own dialog | Accepted |
-| [0038](0038-the-run-dialog-shows-the-purpose-not-the-command.md) | The Run dialog shows the purpose, not the command | Accepted |
+| [0038](0038-the-run-dialog-shows-the-purpose-not-the-command.md) | The Run dialog shows the purpose, not the command | Accepted, amended by 0043 |
 | [0039](0039-a-microapps-usage-shows-on-its-settings-page.md) | A microapp's memory and processor use shows on its settings page, not on Home | Accepted |
 | [0040](0040-the-project-list-reads-every-agents-past-sessions.md) | The project list reads every agent's past sessions, connected or not | Accepted |
 | [0041](0041-an-unsigned-preview-for-people-with-access.md) | An unsigned preview for people with access to the repository | Accepted |
 | [0042](0042-codex-moves-past-v1.md) | Codex moves past v1 | Accepted |
+| [0043](0043-the-run-dialog-marks-the-purpose-and-folds-the-command.md) | The Run dialog marks the purpose as the microapp's, and folds the command in when Always is offered | Accepted |
+| [0044](0044-lobby-confirms-a-server-entry-it-has-not-seen.md) | Lobby confirms a server entry it has not seen before starting it | Accepted |
 
 ## Template
 
