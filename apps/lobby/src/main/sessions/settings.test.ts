@@ -138,12 +138,11 @@ describe("session settings", () => {
     expect(reloaded.accessKey()).toBeUndefined();
     expect(reloaded.relay()).toBe(MAIN_RELAY);
 
-    // A new key in the same patch is saved, and still not given while the main relay is in effect.
+    // Clearing the relay while setting a new key is refused, and changes nothing.
     expect(await settings.set({ relay: "wss://relay.example.com/lobby", accessKey: "k1" })).toEqual({ ok: true });
-    expect(await settings.set({ relay: "", accessKey: "k2" })).toEqual({ ok: true });
-    expect(JSON.parse(await readFile(file(), "utf8"))).toEqual({ accessKey: "k2" });
-    expect(settings.accessKey()).toBeUndefined();
-    expect(settings.relay()).toBe(MAIN_RELAY);
+    expect(await settings.set({ relay: "", accessKey: "k2" })).toEqual({ ok: false, reason: "Set your own relay first." });
+    expect(JSON.parse(await readFile(file(), "utf8"))).toEqual({ relay: "wss://relay.example.com/lobby", accessKey: "k1" });
+    expect(settings.accessKey()).toBe("k1");
   });
 
   it("a saved access key with no saved relay is never sent to the main relay", async () => {
@@ -151,10 +150,11 @@ describe("session settings", () => {
     await writeFile(file(), JSON.stringify({ accessKey: "k1" }));
     const settings = await loadSessionSettings(dir, { defaultRelay: MAIN_RELAY, allowLoopback: false });
     expect(settings.relay()).toBe(MAIN_RELAY);
+    expect(settings.ownRelay()).toBe(false);
     expect(settings.accessKey()).toBeUndefined();
-    // A key typed in while no relay is saved is kept, and not given either.
-    expect(await settings.set({ accessKey: "k2" })).toEqual({ ok: true });
-    expect(JSON.parse(await readFile(file(), "utf8"))).toEqual({ accessKey: "k2" });
+    // A key cannot be saved while no relay of the person's own is, which is why the page disables Add… then.
+    expect(await settings.set({ accessKey: "k2" })).toEqual({ ok: false, reason: "Set your own relay first." });
+    expect(JSON.parse(await readFile(file(), "utf8"))).toEqual({ accessKey: "k1" });
     expect(settings.accessKey()).toBeUndefined();
 
     const { sessions, openOn } = withSettings(settings);
@@ -163,13 +163,17 @@ describe("session settings", () => {
     expect(openOn.mock.calls[0][1]).toMatchObject({ relay: MAIN_RELAY, as: "host" });
     expect(openOn.mock.calls[0][1]).not.toHaveProperty("accessKey");
 
-    // A key is given once the person saves a relay of their own, and not for a saved address Lobby refuses.
+    // A key is saved and given once the person saves a relay of their own, and not for a saved address Lobby refuses.
     expect(await settings.set({ relay: "wss://relay.example.com/lobby" })).toEqual({ ok: true });
+    expect(settings.ownRelay()).toBe(true);
+    expect(await settings.set({ accessKey: "k2" })).toEqual({ ok: true });
     expect(settings.accessKey()).toBe("k2");
     await writeFile(file(), JSON.stringify({ relay: "ws://relay.example.com", accessKey: "k1" }));
     const refused = await loadSessionSettings(dir, { defaultRelay: MAIN_RELAY, allowLoopback: false });
     expect(refused.relay()).toBeUndefined();
+    expect(refused.ownRelay()).toBe(false);
     expect(refused.accessKey()).toBeUndefined();
+    expect(await refused.set({ accessKey: "k3" })).toEqual({ ok: false, reason: "Set your own relay first." });
   });
 
   it("the file has mode 0600", async () => {

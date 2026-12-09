@@ -156,7 +156,7 @@ export function registerSessionChannels(deps: SessionChannelDeps): string[] {
   };
   return registerAll("settings", check, {
     [SETTINGS_SESSIONS_SETTINGS]: (): Promise<SharedSessionSettings> => ask(() => ({
-      relay: settings.relay(), accessKeySet: settings.accessKey() !== undefined, relayOnly: settings.relayOnly(),
+      relay: settings.relay(), ownRelay: settings.ownRelay(), accessKeySet: settings.accessKey() !== undefined, relayOnly: settings.relayOnly(),
       discovery: settings.discovery(), name: settings.name(),
     })),
     [SETTINGS_SESSIONS_SET_SETTINGS]: async (patch) => {

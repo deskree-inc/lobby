@@ -63,7 +63,7 @@ function make() {
   const registry: MicroappRegistry = { list: () => [...apps], get: (id) => apps.find((m) => m.id === id) };
   const grants = { has: () => true, onChange: () => () => {} } as unknown as Grants;
   const settings = {
-    relay: () => RELAY, accessKey: () => undefined, relayOnly: () => false, discovery: () => undefined, name: () => "Ada",
+    relay: () => RELAY, accessKey: () => undefined, relayOnly: () => false, discovery: () => undefined, ownRelay: () => true, name: () => "Ada",
     set: async () => ({ ok: true }), openAllowed: () => true, allowOpen: async () => ({ ok: true }), forgetOpen: async () => undefined,
   } as SessionSettings;
   const relay = vi.fn<typeof openOnRelay>(async () => ({ ok: false, reason: "No relay here." }));

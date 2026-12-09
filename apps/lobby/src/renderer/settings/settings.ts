@@ -1442,7 +1442,8 @@ function under(r: HTMLElement, failed: Node | undefined): HTMLElement {
 }
 
 // The access key's line. The page is never given a key, only whether one is set. One the person types is kept only while
-// the line is open: Save, Cancel and leaving the section drop it.
+// the line is open: Save, Cancel and leaving the section drop it. A key goes with a relay of the person's own, so with
+// none saved (the main relay is in effect) Add… is disabled and the line says why.
 function keyLine(): Node {
   const at = "relay-key";
   if (newKey === undefined) {
@@ -1453,8 +1454,13 @@ function keyLine(): Node {
       render();
       document.querySelector<HTMLElement>('[data-key="relay-key-input"]')?.focus();
     });
-    change.disabled = shared === undefined;
-    return subLine("Access key", el("span", "s-muted", set ? "Set" : "None"), change);
+    const own = shared?.ownRelay === true;
+    change.disabled = shared === undefined || !own;
+    const word = el("span", "s-muted", set ? "Set" : "None");
+    if (shared === undefined || own) return subLine("Access key", word, change);
+    const why = el("span", "s-muted", "Set your own relay first.");
+    why.dataset.key = "relay-key-hint";
+    return subLine("Access key", word, change, why);
   }
   const done = () => {
     newKey = undefined;
