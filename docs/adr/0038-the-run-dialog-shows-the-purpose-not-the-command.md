@@ -1,6 +1,6 @@
 # 0038. The Run dialog shows the purpose, not the command
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0043](0043-the-run-dialog-marks-the-purpose-and-folds-the-command.md) (the purpose is marked as the microapp's, and the command is folded in when Always is offered)
 - **Date:** 2026-12-08
 - **Decided by:** the product owner, 2026-12-08, in chat, reviewing the Footprint mockup: "lets not show unnecessary 'Show command' there", then, asked whether for Footprint or for every microapp, "Every Run dialog". Keeping the size bound and the settings list as they are is the writer's call.
 - **Amends:** 0024 (the dialog shows the program, each argument and the folder); 0034 (the dialog's "Show full command")
