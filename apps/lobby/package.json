@@ -1,6 +1,7 @@
 {
   "name": "lobby",
   "private": true,
+  "version": "0.1.0",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite build && electron .",
@@ -10,11 +11,16 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build:cli": "vite build --config vite.cli.config.ts --logLevel warn",
     "cli": "pnpm run --silent build:cli && node out/cli/lobby.mjs",
-    "build:native": "node-gyp rebuild --directory native/window-style --target=45.5.0 --dist-url=https://electronjs.org/headers"
+    "build:native": "node-gyp rebuild --directory native/window-style --target=45.5.0 --dist-url=https://electronjs.org/headers",
+    "package": "electron-vite build && pnpm run build:native && node scripts/package.mjs",
+    "e2e:packaged": "pnpm run package && playwright test --config test/e2e/packaged.config.ts packaged-static",
+    "e2e:packaged-launch": "pnpm run package && playwright test --config test/e2e/packaged.config.ts packaged-launch",
+    "publish:preview": "node scripts/publish-preview.mjs"
   },
   "dependencies": {},
   "devDependencies": {
     "@agentclientprotocol/sdk": "2.12.0",
+    "@electron/packager": "20.3.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@playwright/test": "1.65.1",
     "electron": "45.5.0",
