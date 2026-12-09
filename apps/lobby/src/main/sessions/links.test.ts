@@ -91,7 +91,8 @@ function make() {
   const connect = vi.fn();
   registerSessionChannels({
     check, sessions: sessions as Sessions, settings, prepare, digestOf: async () => DIGEST, installed: () => ["notes"],
-    clipboard: { writeText: vi.fn() }, allowLoopback: false, pending: () => links.pending(), connect,
+    clipboard: { writeText: vi.fn() }, allowLoopback: false, pending: () => links.pending(),
+    clearPending: () => links.clear(), connect,
   });
   const reached = () => [relay, connect, host.start, join, prepare, ...Object.values(importer)].filter((fn) => fn.mock.calls.length > 0);
   return { links, openJoinStep, sessions, reached };

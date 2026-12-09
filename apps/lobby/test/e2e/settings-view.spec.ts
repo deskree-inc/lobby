@@ -16,11 +16,11 @@ const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s
 const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeTab",
   "discardImport", "forgetAlwaysRun", "general", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus",
   "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "microapps", "onFullScreen",
-  "onHarnessStatus", "onMicroappsChange", "onShown", "onTabs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
+  "onHarnessStatus", "onJoinStep", "onMicroappsChange", "onShown", "onTabs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
   "removeMicroapp", "separate", "sessions", "setCap", "setGeneral", "setPermission", "setTaskModel", "stageDraft", "startDraft",
   "tabs", "taskModel"];
 // window.lobbySettings.sessions's keys (stage 4 Task 93).
-const SESSION_NAMES = ["checkRelay", "copyInvitation", "join", "leave", "list", "pendingInvitation", "readInvitation", "remove",
+const SESSION_NAMES = ["checkRelay", "copyInvitation", "join", "joinPending", "leave", "list", "pendingInvitation", "readInvitation", "remove",
   "setSettings", "settings"];
 // window.lobbySettings.privacy's keys (Task 113).
 const PRIVACY_NAMES = ["backups", "clearOpens", "clearSessions", "showBackups", "showFolder"];

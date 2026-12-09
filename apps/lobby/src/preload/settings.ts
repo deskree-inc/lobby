@@ -58,6 +58,8 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     // The invitation a lobby: link brought, as readInvitation gives it, or undefined (Task 108).
     pendingInvitation: () => ipcRenderer.invoke("settings:sessions-pending-invitation"),
     join: (text: unknown, name: unknown, opts: unknown) => ipcRenderer.invoke("settings:sessions-join", text, name, opts),
+    // join for the invitation a link brought, whose text stays in the main process (Task 101).
+    joinPending: (name: unknown, opts: unknown) => ipcRenderer.invoke("settings:sessions-join-pending", name, opts),
     list: () => ipcRenderer.invoke("settings:sessions-list"),
     copyInvitation: (microapp: unknown) => ipcRenderer.invoke("settings:sessions-copy-invitation", microapp),
     remove: (microapp: unknown, participant: unknown) => ipcRenderer.invoke("settings:sessions-remove", microapp, participant),
@@ -106,6 +108,14 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     ipcRenderer.on("settings:shown", listener);
     return () => {
       ipcRenderer.removeListener("settings:shown", listener);
+    };
+  },
+  // A lobby: link came while settings was open: the page shows the join step again (Task 101).
+  onJoinStep(cb: () => void): () => void {
+    const listener = () => cb();
+    ipcRenderer.on("settings:join-step", listener);
+    return () => {
+      ipcRenderer.removeListener("settings:join-step", listener);
     };
   },
   onFullScreen(cb: (full: boolean) => void): () => void {

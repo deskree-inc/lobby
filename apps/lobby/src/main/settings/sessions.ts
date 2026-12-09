@@ -6,7 +6,7 @@
 // Lobby's words. The names in an answer are other people's words, passed on as plain strings.
 import {
   BOARD_SESSION, BOARD_SESSION_COPY_INVITATION, BOARD_SESSION_LEAVE, BOARD_SESSION_REMOVE, SETTINGS_SESSIONS_CHECK_RELAY,
-  SETTINGS_SESSIONS_COPY_INVITATION, SETTINGS_SESSIONS_JOIN, SETTINGS_SESSIONS_LEAVE, SETTINGS_SESSIONS_LIST, SETTINGS_SESSIONS_PENDING_INVITATION,
+  SETTINGS_SESSIONS_COPY_INVITATION, SETTINGS_SESSIONS_JOIN, SETTINGS_SESSIONS_JOIN_PENDING, SETTINGS_SESSIONS_LEAVE, SETTINGS_SESSIONS_LIST, SETTINGS_SESSIONS_PENDING_INVITATION,
   SETTINGS_SESSIONS_READ_INVITATION, SETTINGS_SESSIONS_REMOVE, SETTINGS_SESSIONS_SET_SETTINGS, SETTINGS_SESSIONS_SETTINGS,
 } from "../../shared/ipc";
 import type { InvitationRead, SharedSession, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
@@ -28,6 +28,7 @@ export interface SessionChannelDeps {
   clipboard: { writeText(text: string): void };
   allowLoopback: boolean;
   pending(): string | undefined;                  // the invitation a lobby: link brought (Task 108), if any
+  clearPending(): void;                           // forgets it, once joinPending has joined it (Task 101)
   connect(url: string): Socket;                   // the bounded socket a session uses, for the relay's check (Task 115)
 }
 
@@ -37,6 +38,7 @@ const FAILED = "Lobby could not do that. Try again.";
 const NOT_IN_SESSION = "That microapp is not in a session.";
 const NOT_HOST = "Only the session's host can copy its invitation.";
 const NO_RELAY = "Set a relay in settings first.";
+const NO_PENDING = "No invitation from a link is waiting. Paste one instead.";
 const PATCH_KEYS: readonly string[] = ["relay", "accessKey", "relayOnly", "discovery", "name"];
 
 const isString = (value: unknown): value is string => typeof value === "string";
@@ -105,7 +107,7 @@ function registerAll(kind: Caller["kind"], check: CallerCheck, calls: Record<str
 }
 
 export function registerSessionChannels(deps: SessionChannelDeps): string[] {
-  const { check, sessions, settings, prepare, digestOf, installed, allowLoopback, pending, connect } = deps;
+  const { check, sessions, settings, prepare, digestOf, installed, allowLoopback, pending, clearPending, connect } = deps;
   const shared = callsOf(deps);
   // The microapp's id and name, the relay's host and whether the person has it at that version: never the key, the
   // session's id, the relay's full address or the text.
@@ -122,6 +124,17 @@ export function registerSessionChannels(deps: SessionChannelDeps): string[] {
       }
     }
     return { ok: true, microapp: { id, name }, relayHost: new URL(read.invitation.relay).host, have };
+  };
+  // The session's id is not given back; a microapp the person lacks goes to the normal review and joins nothing. The
+  // address notice counts as seen only when opts is exactly { sawAddressNotice: true }.
+  const joinWith = async (text: string, name: string, opts: unknown): Promise<JoinAnswer> => {
+    const read = readInvitation(text, { allowLoopback });
+    if (!read.ok) return { ok: false, reason: read.reason };
+    const step = await ask(() => prepare(read.invitation));
+    if (step.step === "review") return { review: step.staged };
+    if (step.step === "refused") return { ok: false, reason: step.reason };
+    const joined = await ask(() => sessions.join(read.invitation, name, { sawAddressNotice: sawAddressNotice(opts) }));
+    return joined.ok ? { ok: true } : { ok: false, reason: joined.reason };
   };
   return registerAll("settings", check, {
     [SETTINGS_SESSIONS_SETTINGS]: (): Promise<SharedSessionSettings> => ask(() => ({
@@ -142,17 +155,19 @@ export function registerSessionChannels(deps: SessionChannelDeps): string[] {
       const text = await ask(() => pending());
       return text === undefined ? undefined : summaryOf(text);
     },
-    // The session's id is not given back; a microapp the person lacks goes to the normal review and joins nothing. The
-    // address notice counts as seen only when opts is exactly { sawAddressNotice: true }.
     [SETTINGS_SESSIONS_JOIN]: async (text, name, opts): Promise<JoinAnswer> => {
       valid(isString(text) && isString(name));
-      const read = readInvitation(text as string, { allowLoopback });
-      if (!read.ok) return { ok: false, reason: read.reason };
-      const step = await ask(() => prepare(read.invitation));
-      if (step.step === "review") return { review: step.staged };
-      if (step.step === "refused") return { ok: false, reason: step.reason };
-      const joined = await ask(() => sessions.join(read.invitation, name as string, { sawAddressNotice: sawAddressNotice(opts) }));
-      return joined.ok ? { ok: true } : { ok: false, reason: joined.reason };
+      return joinWith(text as string, name as string, opts);
+    },
+    // The invitation a link brought, joined as join joins pasted text: its text stays in the main process, so a page never
+    // holds it. Once joined it is no longer pending.
+    [SETTINGS_SESSIONS_JOIN_PENDING]: async (name, opts): Promise<JoinAnswer> => {
+      valid(isString(name));
+      const text = await ask(() => pending());
+      if (text === undefined) return { ok: false, reason: NO_PENDING };
+      const answer = await joinWith(text, name as string, opts);
+      if ("ok" in answer && answer.ok) clearPending();
+      return answer;
     },
     [SETTINGS_SESSIONS_LIST]: (): Promise<SharedSessionEntry[]> => ask(() => installed().flatMap((microapp) => {
       const now = sessions.of(microapp);
