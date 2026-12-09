@@ -53,7 +53,7 @@ html, body {
   background: var(--lobby-color-code);
 }
 .a-command dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--lobby-space-4) var(--lobby-space-12); }
-.a-command dt { color: var(--lobby-color-text-faint); font-size: var(--lobby-text-11); line-height: var(--lobby-leading-12); }
+.a-command dt { color: var(--lobby-color-text-muted); font-size: var(--lobby-text-11); line-height: var(--lobby-leading-12); }
 .a-command dd {
   margin: 0;
   font-family: var(--lobby-font-mono);
