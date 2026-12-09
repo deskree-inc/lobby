@@ -82,10 +82,14 @@ type Section = { kind: Page } | { kind: "microapp"; id: string };
 // with that way's dialog open. It opens on Shared sessions at #shared, which nothing in Lobby sets while that section is
 // out of the sidebar.
 const ADD_FROM_HASH = location.hash === "#add-folder" ? "folder" : location.hash === "#add-git" ? "git" : undefined;
-let section: Section = { kind: location.hash === "#microapps" || ADD_FROM_HASH !== undefined ? "microapps" : location.hash === "#shared" ? "shared" : "general" };
+// #microapp:<id> opens on that microapp's own page, from its permission ask's Open settings.
+const MICROAPP_FROM_HASH = /^#microapp:([a-z0-9][a-z0-9-]{0,39})$/.exec(location.hash)?.[1];
+let section: Section = MICROAPP_FROM_HASH !== undefined ? { kind: "microapp", id: MICROAPP_FROM_HASH }
+  : { kind: location.hash === "#microapps" || ADD_FROM_HASH !== undefined ? "microapps" : location.hash === "#shared" ? "shared" : "general" };
 let harnesses: HarnessStatus[] = [];
 let model = "";
 let microapps: Microapp[] = [];
+let microappsRead = false;   // until the list is first read, a microapp's page from the address waits for it
 let opened: number | undefined;
 // The general settings as last saved, or undefined when they could not be read.
 let general: General | undefined;
@@ -1457,7 +1461,9 @@ function render(): void {
   if (section.kind === "microapp") {
     const id = section.id;
     const m = microapps.find((x) => x.id === id);
-    if (m === undefined) {
+    if (m === undefined && !microappsRead) {
+      content.replaceChildren();
+    } else if (m === undefined) {
       section = { kind: "microapps" };
       microappPage.leave();
     } else content.replaceChildren(...microappPage.renderMicroapp(m));
@@ -1504,6 +1510,7 @@ async function loadMicroapps(): Promise<void> {
   } catch {
     microapps = [];
   }
+  microappsRead = true;
 }
 
 async function chrome(): Promise<void> {
@@ -1613,6 +1620,8 @@ document.addEventListener("pointerup", () => (pressing = false), true);
 // A hash change keeps the document, and its frame: #shared shows Shared sessions.
 window.addEventListener("hashchange", () => {
   if (location.hash === "#shared") show({ kind: "shared" });
+  const id = /^#microapp:([a-z0-9][a-z0-9-]{0,39})$/.exec(location.hash)?.[1];
+  if (id !== undefined) show({ kind: "microapp", id });
 });
 // A click anywhere but an open menu puts it away.
 document.addEventListener("click", () => {

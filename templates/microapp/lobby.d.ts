@@ -236,6 +236,11 @@ interface LobbyLibrary {
             reason: string;
         }>;
     };
+    /** Permissions this microapp's lobby.json declares. */
+    permissions: {
+        /** Asks the person, in Lobby's own dialog, to turn on these permissions (names from lobby.json's permissions, not shared sessions or folders). Only right after the person clicks or presses a key in this frame. Resolves to true when they allowed it or it was already on, else false: Don't allow, Open settings, no click just before, or a name the manifest does not declare. */
+        request(names: string[]): Promise<boolean>;
+    };
     /** The dev servers in the person's projects, with the servers permission. Turning it off ends nothing that runs. */
     servers: {
         /** What runs, and what each project's .claude/launch.json names; null without the permission. */

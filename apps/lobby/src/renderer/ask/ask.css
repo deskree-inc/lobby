@@ -19,10 +19,17 @@ html, body {
 }
 .a-modal h3 { overflow-wrap: anywhere; }
 
-.a-note, .a-always, .a-why {
+.a-always, .a-why {
   margin: 0;
   font-size: var(--lobby-text-12);
   line-height: var(--lobby-leading-12);
+  color: var(--lobby-color-text-muted);
+}
+/* The line under the title, and a permission's words: 14px, as the microapps' own pages say them. */
+.a-note {
+  margin: 0;
+  font-size: var(--lobby-text-14);
+  line-height: var(--lobby-leading-14);
   color: var(--lobby-color-text-muted);
 }
 .a-always { color: var(--lobby-color-text-faint); }
@@ -66,3 +73,6 @@ html, body {
 .a-why { margin-top: var(--lobby-space-12); }
 
 .actions { margin-top: var(--lobby-space-8); }
+.actions[hidden], .a-toggle[hidden] { display: none; }
+/* Open settings sits on the left, apart from the answers. */
+.a-settings { margin-right: auto; }

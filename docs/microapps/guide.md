@@ -174,6 +174,10 @@ This microapp's own saved values, key to JSON value. No permission is needed: ea
 
 - `window.lobby.commands.run`, called as `run(argv, { timeoutMs, purpose })`, needs `commands`. Runs `argv[0]` with the rest of `argv` as its arguments, after the person says yes. `timeoutMs` and `purpose` are optional. Resolves to `{ ok: true, code, stdout, stderr, truncated }` when the program ran, or `{ ok: false, reason }` when it did not run or was ended; it does not reject for a refusal. See "Direct commands" below.
 
+### Asking for a permission
+
+- `window.lobby.permissions.request`, called as `request(names)`, needs nothing. Asks the person to turn on permissions this microapp's `lobby.json` declares, by name (`"servers"`, `["sessions", "commands"]`), in Lobby's own dialog: "<name> wants to <the labels>", their words, then Open settings, Don't allow and Allow. Works only right after the person clicked or pressed a key in the same frame. Resolves to `true` when they allowed it or it was already on, and `false` otherwise: Don't allow, Escape, Open settings (which opens your page in settings), no click just before, or a name the manifest does not declare. Shared sessions and folders cannot be asked for this way, nor `agent-act` or `commands` while shared sessions is on. Use it from the button in your empty state, so the person sees what they are allowing and why (ADR 0037).
+
 ### Local servers
 
 These need `servers` (ADR 0036). Each reads or acts only while its switch is on; turning it off ends nothing that runs, since the servers are the person's.

@@ -326,6 +326,12 @@ if (onBoard) {
     commands: {
       run: (argv: unknown, opts?: unknown) => ipcRenderer.invoke("lobby:commands-run", argv, opts),
     },
+    // Only right after a click or key press in this frame, so a microapp cannot put Lobby's dialog up on its own.
+    permissions: {
+      request: (names: unknown) => navigator.userActivation.isActive
+        ? ipcRenderer.invoke("lobby:permissions-request", names) as Promise<boolean>
+        : Promise.resolve(false),
+    },
     // Reading needs no click; starting and stopping only right after a click or key press in this frame, read here
     // where the page cannot reach it, so a microapp never starts or stops a server on its own (ADR 0036).
     servers: {

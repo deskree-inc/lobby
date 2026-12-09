@@ -23,7 +23,9 @@ import { networkGuard } from "./host/network-guard";
 import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme";
 import { showFolder } from "./host/show-folder";
 import { createSurfaces, type SurfaceHost } from "./host/surfaces";
-import { askDetails, createAskWindow, type AskDetails } from "./host/ask-window";
+import { askDetails, createAskWindow, type AskWindow, type PermissionAnswer } from "./host/ask-window";
+import { wordsFor } from "./microapps/words";
+import type { Microapp, PermissionName } from "./microapps/manifest";
 import { createDirectCommands, NOT_OFFERED, shown, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { frameToolRunner } from "./host/tool-runner";
 import { createTransport } from "./host/transport";
@@ -233,7 +235,7 @@ let tasksView: TasksHost | undefined;
 // plain sentence, and "Show full command" opens the program, each argument and the folder, every character that does
 // not print as itself escaped. "Don't run" has the focus, and Escape or closing the dialog is "Don't run" too.
 // "Always" is offered only when `noAlways` gives no reason.
-let askInWindow: ((details: AskDetails) => Promise<CommandAnswer>) | undefined;
+let askInWindow: AskWindow | undefined;
 async function askToRun(name: string, argv: string[], cwd: string, noAlways: string | undefined, purpose?: string): Promise<CommandAnswer> {
   if (testAnswer) {
     // Nothing of the argv or the folder is written.
@@ -241,7 +243,18 @@ async function askToRun(name: string, argv: string[], cwd: string, noAlways: str
     return testAnswer.answer;
   }
   if (!askInWindow) return "dont-run";
-  return askInWindow(askDetails(name, argv, cwd, noAlways, purpose, NOT_OFFERED));
+  return askInWindow.command(askDetails(name, argv, cwd, noAlways, purpose, NOT_OFFERED));
+}
+
+// Asks the person to turn on permissions a microapp declares, on their click, in the same dialog (ADR 0037): "<name>
+// wants to <label>", the labels joined, then each permission's words. "Don't allow" has the focus; Escape or closing it
+// is "Don't allow".
+async function askForPermissions(m: Microapp, names: PermissionName[], lookup: (id: string) => { name: string } | undefined): Promise<PermissionAnswer> {
+  if (!askInWindow) return "dont-allow";
+  const words = names.map((n) => wordsFor(n, { microapp: m, lookup }));
+  const labels = words.map((w) => w.label.charAt(0).toLowerCase() + w.label.slice(1));
+  const said = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}` : labels[0];
+  return askInWindow.permission({ kind: "permission", title: `${shown(m.name)} wants to ${said}`, note: words.map((w) => w.text).join(" ") });
 }
 
 // Asks the person the first time a microapp opens a session (decision 17). "Not now" is the default, and Escape or
@@ -898,6 +911,12 @@ async function start(): Promise<void> {
     commands: directCommands,
     projects,
     servers,
+    manifestOf: (id) => registry.get(id),
+    askPermission: async (id, names) => {
+      const m = registry.get(id);
+      return m === undefined ? "dont-allow" : askForPermissions(m, names, (other) => registry.get(other));
+    },
+    openMicroappSettings: (id) => settings?.open(`microapp:${id}`),
     tools: {
       registry: tools,
       servesTools: (frame, id) => {

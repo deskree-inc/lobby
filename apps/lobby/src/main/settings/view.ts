@@ -27,7 +27,8 @@ import { registerSessionChannels, type SessionChannelDeps } from "./sessions";
 // `prepare` makes the view ahead of a likely open (the pointer or the keyboard on the gear), hidden; `open` then shows
 // it at once. Prepared and never opened, it goes again soon after the gear is left.
 // Where settings opens: Microapps, or Microapps with "Add from a folder" or "Add from git" open (from Home's add menu).
-export type SettingsSection = "microapps" | "add-folder" | "add-git";
+// A microapp's own page in settings is microapp:<id>, opened when a microapp's permission ask says Open settings.
+export type SettingsSection = "microapps" | "add-folder" | "add-git" | `microapp:${string}`;
 export interface SettingsView { open(section?: SettingsSection): void; prepare(on: boolean): void; close(): void; isOpen(): boolean }
 export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean }
 

@@ -8,7 +8,7 @@
 import { clipboard, type WebFrameMain } from "electron";
 import {
   LOBBY_AGENT_CANCEL, LOBBY_AGENT_EVENT, LOBBY_AGENT_RUN, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_HOST_END, LOBBY_HOST_EVENT, LOBBY_HOST_PEOPLE,
-  LOBBY_HOST_REMOVE, LOBBY_HOST_SEND, LOBBY_OPEN_PAGE, LOBBY_OPEN_SETTINGS, LOBBY_SERVERS_BOARD, LOBBY_SERVERS_START, LOBBY_SERVERS_STOP, LOBBY_SERVERS_STOP_ALL, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_PROJECTS, LOBBY_SESSIONS_READ, LOBBY_SHARED_CURRENT, LOBBY_SHARED_EVENT,
+  LOBBY_HOST_REMOVE, LOBBY_HOST_SEND, LOBBY_OPEN_PAGE, LOBBY_OPEN_SETTINGS, LOBBY_PERMISSIONS_REQUEST, LOBBY_SERVERS_BOARD, LOBBY_SERVERS_START, LOBBY_SERVERS_STOP, LOBBY_SERVERS_STOP_ALL, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_PROJECTS, LOBBY_SESSIONS_READ, LOBBY_SHARED_CURRENT, LOBBY_SHARED_EVENT,
   LOBBY_SHARED_LEAVE, LOBBY_SHARED_OPEN, LOBBY_SHARED_SEND, LOBBY_SHOW_FOLDER, LOBBY_STATE_GET, LOBBY_STATE_KEYS, LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL,
   LOBBY_TOOL_REGISTER, LOBBY_TOOL_REPLY, LOBBY_TOOL_UNREGISTER,
 } from "../../shared/ipc";
@@ -16,6 +16,7 @@ import type { JsonValue, MicroappTaskEvent, SessionsFeed, SharedNow } from "../.
 import type { SessionRecord } from "../../shared/types";
 import type { MicroappTasks } from "../microapps/agent";
 import type { Grants } from "../microapps/grants";
+import { permissionsOf, type Microapp, type PermissionName } from "../microapps/manifest";
 import type { MicroappState, StateResult } from "../microapps/state";
 import type { Servers } from "../servers";
 import type { Projects } from "../servers/projects";
@@ -89,6 +90,9 @@ function kindOf(opts: unknown): Kind | undefined {
   return fast === true ? "fast" : "reliable";
 }
 
+// The names a microapp may ask for in place: every named permission but shared sessions.
+const ASKABLE: ReadonlySet<string> = new Set<PermissionName>(["sessions", "agent-read", "agent-act", "commands", "servers", "outside-tools", "camera", "microphone"]);
+
 // start's options: none, or a plain object with a port from 1 to 65535 and replace as a boolean, each optional.
 function startOptions(opts: unknown): { port?: number; replace?: boolean } | undefined {
   if (opts === undefined) return {};
@@ -106,6 +110,7 @@ export function startLibrary(deps: {
   grants: Grants;
   sessions: SessionsService;
   identity: Pick<FrameIdentity, "microappOf">;
+  manifestOf?(id: string): Microapp | undefined;
   widgets(): WebFrameMain[];                               // the board's direct children and the open full pages' main frames
   openSettings(): void;
   openPage(id: string): Promise<boolean>;               // this microapp's own full page, inside, in front; false when it has none
@@ -114,6 +119,9 @@ export function startLibrary(deps: {
   agent?: MicroappTasks;
   commands?: DirectCommands;
   projects?: Pick<Projects, "list">;
+  // Asks the person about these permissions in Lobby's own dialog (ADR 0037).
+  askPermission?(id: string, names: PermissionName[]): Promise<"allow" | "dont-allow" | "settings">;
+  openMicroappSettings?(id: string): void;
   servers?: Servers;
   tools?: {
     registry: ToolRegistry;
@@ -208,6 +216,39 @@ export function startLibrary(deps: {
     // run checks the arguments, and nothing in them names who the caller is.
     handleFor("microapp", LOBBY_COMMANDS_RUN, check, (caller, argv, opts) =>
       commands.run(caller.id, argv as string[], opts as { timeoutMs?: number; purpose?: string } | undefined));
+  }
+
+  // A permission asked for on the person's click, in Lobby's own dialog (ADR 0037). Only named permissions the caller's
+  // manifest declares; never shared sessions or a folder, which keep their own ways. Agent edits and programs are not
+  // asked here while shared sessions is on, since that pair is said only in settings with its warning. One ask at a time
+  // per microapp; Allow turns on exactly the switches settings shows, and nothing else changes.
+  if (deps.askPermission && deps.manifestOf) {
+    const askPermission = deps.askPermission;
+    const manifestOf = deps.manifestOf;
+    const asking = new Set<string>();
+    handleFor("microapp", LOBBY_PERMISSIONS_REQUEST, check, async (caller, names) => {
+      const m = manifestOf(caller.id);
+      if (m === undefined || !Array.isArray(names) || names.length === 0 || names.length > 8) return false;
+      const declared: string[] = permissionsOf(m);
+      const wanted = [...new Set(names)];
+      if (!wanted.every((n): n is PermissionName => typeof n === "string" && ASKABLE.has(n) && declared.includes(n))) return false;
+      const missing = wanted.filter((n) => !grants.has(caller.id, n));
+      if (missing.length === 0) return true;
+      if (grants.has(caller.id, "shared-sessions") && missing.some((n) => n === "agent-act" || n === "commands")) return false;
+      if (asking.has(caller.id)) return false;
+      asking.add(caller.id);
+      try {
+        const answer = await askPermission(caller.id, missing);
+        if (answer === "settings") deps.openMicroappSettings?.(caller.id);
+        if (answer !== "allow") return false;
+        for (const n of missing) await grants.set(caller.id, n, true);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        asking.delete(caller.id);
+      }
+    });
   }
 
   // Lobby's project list, under sessions: the folders it holds are the ones each session's record already shows.

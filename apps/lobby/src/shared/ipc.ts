@@ -57,6 +57,7 @@ export const LOBBY_AGENT_CANCEL = "lobby:agent-cancel" as const;
 export const LOBBY_AGENT_EVENT = "lobby:agent-event" as const;
 export const LOBBY_COMMANDS_RUN = "lobby:commands-run" as const;
 export const LOBBY_SESSIONS_PROJECTS = "lobby:sessions-projects" as const;
+export const LOBBY_PERMISSIONS_REQUEST = "lobby:permissions-request" as const;
 export const LOBBY_SERVERS_BOARD = "lobby:servers-board" as const;
 export const LOBBY_SERVERS_START = "lobby:servers-start" as const;
 export const LOBBY_SERVERS_STOP = "lobby:servers-stop" as const;

@@ -95,6 +95,11 @@ export interface LobbyLibrary {
     /** Runs argv[0] with the rest as its arguments, never through a shell, after the person says yes in Lobby's dialog. purpose, one line of at most 120 characters, is shown in that dialog as this microapp's words on what the command is for. Resolves with its exit code and output, or with the reason it did not run or was ended. */
     run(argv: string[], opts?: { timeoutMs?: number; purpose?: string }): Promise<{ ok: true; code: number; stdout: string; stderr: string; truncated: boolean } | { ok: false; reason: string }>;
   };
+  /** Permissions this microapp's lobby.json declares. */
+  permissions: {
+    /** Asks the person, in Lobby's own dialog, to turn on these permissions (names from lobby.json's permissions, not shared sessions or folders). Only right after the person clicks or presses a key in this frame. Resolves to true when they allowed it or it was already on, else false: Don't allow, Open settings, no click just before, or a name the manifest does not declare. */
+    request(names: string[]): Promise<boolean>;
+  };
   /** The dev servers in the person's projects, with the servers permission. Turning it off ends nothing that runs. */
   servers: {
     /** What runs, and what each project's .claude/launch.json names; null without the permission. */
