@@ -28,7 +28,7 @@ What the Electron documentation says, read on 2026-12-07:
 
 ## Open questions for the product owner
 
-- Are automatic checks on by default? The page shows the switch. On by default sends the check above without the person asking.
+- Are automatic checks on by default? The page shows the switch. On by default sends the check above without the person asking. *Answered 2026-12-09 by the product owner (issue #229): on by default.* A signed release checks for updates without being asked, the Updates section says so in plain words next to the switch, and one click turns it off; after that Lobby checks only when the person clicks Check now. The writer had recommended off by default.
 - Where does signing run, and who holds the Developer ID certificate: the product owner's Mac, or a release workflow with the certificate as a repository secret?
 - Which milestone holds the release tasks? The writer put them in a new milestone, "Releases and updates".
 
