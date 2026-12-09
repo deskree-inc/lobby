@@ -25,6 +25,7 @@ interface BoardApi {
   openTasks(): void;
   prepareSettings(on: boolean): void;
   homeMenu(): void;
+  editing(on: boolean): void;
   onEditLayout(cb: () => void): () => void;
   chrome(): Promise<{ barHeight: number; inset: number; fullScreen: boolean }>;
   onFullScreen(cb: (full: boolean) => void): () => void;
@@ -1128,6 +1129,7 @@ function setEditing(on: boolean): void {
     root.style.setProperty("--lobby-board-done-width", `${width}px`);
   }
   root.classList.toggle("is-editing", on);
+  api.editing(on);
   // Edit mode started from a right-click inside a widget leaves the keys with that widget's frame; Home takes them
   // back, so Esc reaches it.
   if (on && document.activeElement instanceof HTMLIFrameElement) {
@@ -1244,10 +1246,11 @@ async function start(): Promise<void> {
   editButton.addEventListener("click", () => setEditing(false));
   document.querySelector<HTMLButtonElement>(".x-bar > .tasks")!.addEventListener("click", () => api.openTasks());
   api.onEditLayout(() => { if (!editing) setEditing(true); });
-  // A right-click on Home asks Lobby for Home's menu; one inside a widget reaches Lobby without the board.
+  // A right-click on Home asks Lobby for Home's menu; one inside a widget reaches Lobby without the board. In edit mode
+  // its one item has nothing to do, so there is no menu.
   home.addEventListener("contextmenu", (event) => {
     event.preventDefault();
-    api.homeMenu();
+    if (!editing) api.homeMenu();
   });
   addButton.addEventListener("click", (event) => {
     event.stopPropagation();

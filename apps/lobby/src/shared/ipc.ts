@@ -36,6 +36,7 @@ export const BOARD_SPLIT_DROP = "board:split-drop" as const;
 export const BOARD_SPLIT_RATIO = "board:split-ratio" as const;
 export const BOARD_SEPARATE = "board:separate" as const;
 export const BOARD_HOME_MENU = "board:home-menu" as const;
+export const BOARD_EDITING = "board:editing" as const;
 export const BOARD_EDIT_LAYOUT = "board:edit-layout" as const;
 export const BOARD_CHROME = "board:chrome" as const;
 export const BOARD_FULL_SCREEN = "board:full-screen" as const;

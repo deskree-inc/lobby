@@ -192,6 +192,9 @@ if (onBoard) {
     homeMenu(): void {
       ipcRenderer.invoke("board:home-menu").catch(() => undefined);
     },
+    editing(on: boolean): void {
+      ipcRenderer.invoke("board:editing", on === true).catch(() => undefined);
+    },
     onEditLayout(cb: () => void): () => void {
       const listener = () => cb();
       ipcRenderer.on("board:edit-layout", listener);

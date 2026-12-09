@@ -4,7 +4,7 @@ import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, Tray, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_OPEN_TASKS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_OPEN_TASKS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -285,10 +285,14 @@ function isBoard(frame: WebFrameMain): boolean {
     && frame.frameTreeNodeId === main.frameTreeNodeId && frame.frameToken === current.boardToken;
 }
 
+// Whether Home is in edit mode, as the board last said; a board that loads again starts out of it.
+let homeEditing = false;
+
 // Home's menu, shown where the person right-clicks on Home or on a widget. Its one item puts Home in edit mode; more
-// may follow, by widget. It asks the board, which owns edit mode, and acts on nothing itself.
+// may follow, by widget. It asks the board, which owns edit mode, and acts on nothing itself. In edit mode there is
+// nothing for it to do, so it is not shown.
 function popHomeMenu(): void {
-  if (!current || current.window.isDestroyed()) return;
+  if (!current || current.window.isDestroyed() || homeEditing) return;
   Menu.buildFromTemplate([{
     label: "Edit widget layout",
     click: () => {
@@ -485,6 +489,7 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   // A board page that loads again learns what is open inside, and whether Home is in front of it.
   mainWindow.webContents.on("did-finish-load", () => {
     toldSurface = NOTHING_OPEN;
+    homeEditing = false;
     sendSurface();
   });
   // A right-click inside a widget reaches only the widget's own page, so Lobby shows Home's menu from here. The
@@ -852,6 +857,7 @@ async function start(): Promise<void> {
     settings?.prepare(on === true);
   });
   handleFor("board", BOARD_HOME_MENU, check, () => popHomeMenu());
+  handleFor("board", BOARD_EDITING, check, (_caller, on) => { homeEditing = on === true; });
   // The menu of a tab: only a page open inside has one, so any other id shows nothing.
   handleFor("board", BOARD_SURFACE_MENU, check, (_caller, id) => {
     if (typeof id === "string") host?.popUpMenu(id);
