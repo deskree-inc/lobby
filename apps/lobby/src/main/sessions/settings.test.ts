@@ -7,7 +7,7 @@ import type { Microapp } from "../microapps/manifest";
 import { relayAddressProblem } from "./invitation";
 import type { openOnRelay } from "./relay-client";
 import { createSessions } from "./service";
-import { DEFAULT_DISCOVERY, loadSessionSettings, MAIN_RELAY, testSessionSettings } from "./settings";
+import { DEFAULT_DISCOVERY, loadSessionSettings, MAIN_RELAY, type SessionSettings, testSessionSettings } from "./settings";
 import { boundedSocket } from "./socket";
 
 // No test makes a socket: the real socket is replaced by a spy.
@@ -25,6 +25,20 @@ afterEach(async () => {
 
 const file = () => join(dir, "sessions.json");
 const exists = async (path: string) => stat(path).then(() => true, () => false);
+
+// The session service over these settings, with one installed microapp allowed to open sessions and a stubbed relay
+// that refuses, so open's call to it can be read without any socket.
+function withSettings(settings: SessionSettings) {
+  const app = { id: "probe", name: "Probe", version: "1.0.0", description: "", permissions: [], dir: "apps/probe" } as Microapp;
+  const openOn = vi.fn<typeof openOnRelay>(async () => ({ ok: false, reason: "The relay could not be reached." }));
+  const sessions = createSessions({
+    registry: { list: () => [app], get: (id) => (id === "probe" ? app : undefined) },
+    grants: { has: () => true, onChange: () => () => {} } as unknown as Grants,
+    settings, host: { start: vi.fn(), stop: vi.fn() }, openOnRelay: openOn, digestOf: vi.fn(async () => "d".repeat(64)),
+    removing: () => false, now: () => Date.now(), importLimits: { maxFiles: 2000, maxBytes: 50 * 1024 * 1024 },
+  });
+  return { sessions, openOn };
+}
 
 describe("session settings", () => {
   it("with nothing saved the discovery address is the default, and an emptied one stays empty", async () => {
@@ -94,14 +108,7 @@ describe("session settings", () => {
     await rm(file());
     const fresh = await loadSessionSettings(dir, { defaultRelay: MAIN_RELAY, allowLoopback: false });
     expect(await exists(file())).toBe(false);
-    const app = { id: "probe", name: "Probe", version: "1.0.0", description: "", permissions: [], dir: "apps/probe" } as Microapp;
-    const openOn = vi.fn<typeof openOnRelay>(async () => ({ ok: false, reason: "The relay could not be reached." }));
-    const sessions = createSessions({
-      registry: { list: () => [app], get: (id) => (id === "probe" ? app : undefined) },
-      grants: { has: () => true, onChange: () => () => {} } as unknown as Grants,
-      settings: fresh, host: { start: vi.fn(), stop: vi.fn() }, openOnRelay: openOn, digestOf: vi.fn(async () => "d".repeat(64)),
-      removing: () => false, now: () => Date.now(), importLimits: { maxFiles: 2000, maxBytes: 50 * 1024 * 1024 },
-    });
+    const { sessions, openOn } = withSettings(fresh);
     expect(sessions.of("probe")).toBeUndefined();
     expect(sessions.inSession("probe")).toBe(false);
     sessions.onPage("probe", () => {});
@@ -131,11 +138,38 @@ describe("session settings", () => {
     expect(reloaded.accessKey()).toBeUndefined();
     expect(reloaded.relay()).toBe(MAIN_RELAY);
 
-    // A new key in the same patch is kept.
+    // A new key in the same patch is saved, and still not given while the main relay is in effect.
     expect(await settings.set({ relay: "wss://relay.example.com/lobby", accessKey: "k1" })).toEqual({ ok: true });
     expect(await settings.set({ relay: "", accessKey: "k2" })).toEqual({ ok: true });
-    expect(settings.accessKey()).toBe("k2");
+    expect(JSON.parse(await readFile(file(), "utf8"))).toEqual({ accessKey: "k2" });
+    expect(settings.accessKey()).toBeUndefined();
     expect(settings.relay()).toBe(MAIN_RELAY);
+  });
+
+  it("a saved access key with no saved relay is never sent to the main relay", async () => {
+    // A file written before keys went with their relay, or by hand.
+    await writeFile(file(), JSON.stringify({ accessKey: "k1" }));
+    const settings = await loadSessionSettings(dir, { defaultRelay: MAIN_RELAY, allowLoopback: false });
+    expect(settings.relay()).toBe(MAIN_RELAY);
+    expect(settings.accessKey()).toBeUndefined();
+    // A key typed in while no relay is saved is kept, and not given either.
+    expect(await settings.set({ accessKey: "k2" })).toEqual({ ok: true });
+    expect(JSON.parse(await readFile(file(), "utf8"))).toEqual({ accessKey: "k2" });
+    expect(settings.accessKey()).toBeUndefined();
+
+    const { sessions, openOn } = withSettings(settings);
+    expect(await sessions.open("probe")).toEqual({ ok: false, reason: "The relay could not be reached." });
+    expect(openOn).toHaveBeenCalledTimes(1);
+    expect(openOn.mock.calls[0][1]).toMatchObject({ relay: MAIN_RELAY, as: "host" });
+    expect(openOn.mock.calls[0][1]).not.toHaveProperty("accessKey");
+
+    // A key is given once the person saves a relay of their own, and not for a saved address Lobby refuses.
+    expect(await settings.set({ relay: "wss://relay.example.com/lobby" })).toEqual({ ok: true });
+    expect(settings.accessKey()).toBe("k2");
+    await writeFile(file(), JSON.stringify({ relay: "ws://relay.example.com", accessKey: "k1" }));
+    const refused = await loadSessionSettings(dir, { defaultRelay: MAIN_RELAY, allowLoopback: false });
+    expect(refused.relay()).toBeUndefined();
+    expect(refused.accessKey()).toBeUndefined();
   });
 
   it("the file has mode 0600", async () => {

@@ -3,7 +3,8 @@
 // sessions, with the install of it they allowed (decision 17). Reading it contacts nothing. A relay address
 // is checked by relayAddressProblem before it is saved and again when it is read back, so a hand-edited file cannot
 // name one Lobby would refuse. Clearing the relay also clears its access key, unless the same change sets a new one,
-// so a key meant for the person's own relay is never sent to the default one.
+// and a saved key is given only while the person's own saved relay is the one in effect, so a key meant for their
+// relay is never sent to the default one.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writePrivate } from "../private-file";
@@ -111,7 +112,8 @@ export async function loadSessionSettings(dir: string, opts: { defaultRelay?: st
 
   return {
     relay: () => allowed(saved.relay ?? opts.defaultRelay),
-    accessKey: () => (saved.accessKey === "" ? undefined : saved.accessKey),
+    // A key is given only while the relay in effect is one the person saved, never with the default.
+    accessKey: () => (saved.accessKey === "" || allowed(saved.relay) === undefined ? undefined : saved.accessKey),
     relayOnly: () => saved.relayOnly ?? false,
     discovery: () => {
       const value = saved.discovery ?? opts.defaultDiscovery ?? DEFAULT_DISCOVERY;
