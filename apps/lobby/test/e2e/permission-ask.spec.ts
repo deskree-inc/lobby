@@ -90,7 +90,7 @@ test("request on a click shows Lobby's dialog with the permission's words", asyn
   expect(await d.locator("#a-note").evaluate((el) => getComputedStyle(el).fontSize)).toBe("14px");
   await expect(d.getByRole("button", { name: "Open settings" })).toBeVisible();
   await expect(d.getByRole("button", { name: "Don't allow" })).toBeFocused();
-  await expect(d.getByRole("button", { name: "Show full command" })).toBeHidden();
+  await expect(d.getByRole("button", { name: "Show command" })).toBeHidden();
 });
 
 test("Allow turns the switch on", async () => {

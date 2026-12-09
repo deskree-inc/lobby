@@ -12,5 +12,5 @@ const script = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../..
 it("Footprint's scan fits in one argument and in the Run dialog's bound, even from a long folder", () => {
   expect(script.length).toBeLessThanOrEqual(1000);
   const folder = "/Users/a-rather-long-account-name/Library/Application Support/lobby/microapp-data/footprint/work";
-  expect(fitsDialog(commandDialog("Footprint", ["/bin/sh", "-c", script], folder, undefined, "measure disk space used by your projects"))).toBe(true);
+  expect(fitsDialog(commandDialog("Footprint", ["/bin/sh", "-c", script], folder, undefined, "to measure disk space used by your projects"))).toBe(true);
 });

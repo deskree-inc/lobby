@@ -1,13 +1,16 @@
-// Lobby's own dialog before a direct command runs (ADR 0034), or when a microapp asks for a permission (ADR 0037).
-// The main process hands it what to show; the page draws it with text only and sends back one answer. "Don't run" or
+// Lobby's own dialog before a direct command runs (ADR 0034, as amended by 0038 and by the product owner's decision of
+// 2026-12-09, issue #281), or when a microapp asks for a permission (ADR 0037). The main process hands it what to show;
+// the page draws it with text only and sends back one answer. "Don't run" or
 // "Don't allow" has the focus, and Escape or closing the window is that answer. The buttons that say yes wait half a
 // second after the dialog shows, so a click meant for the microapp's page cannot land on one.
 type Permission = { kind: "permission"; title: string; note: string };
 type Details = Permission | {
   kind: "command";
-  title: string;              // "<name> wants to run a command to <purpose>." or, with no purpose, "… on this Mac."
+  title: string;              // "<name> wants to run a command." or, with no purpose, "… on this Mac."
+  says?: string;              // "It says: <purpose>.", the microapp's own words, when it gave a purpose
   note: string;               // Lobby's own line under it
   always: boolean;            // "Always run" is offered
+  command?: [string, string][]; // only when Always is offered: label and value, the program and each argument, escaped
 };
 type Choice = "dont-run" | "run-once" | "always" | "dont-allow" | "allow" | "settings";
 type Ask = {
@@ -18,6 +21,8 @@ type Ask = {
 const ask = (window as unknown as { lobbyAsk: Ask }).lobbyAsk;
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
+const toggle = byId<HTMLButtonElement>("a-toggle");
+const command = byId<HTMLDivElement>("a-command");
 const buttons = { dont: byId<HTMLButtonElement>("a-dont"), once: byId<HTMLButtonElement>("a-once"), always: byId<HTMLButtonElement>("a-always-btn") };
 const ARM_MS = 500;
 
@@ -30,6 +35,14 @@ function answer(choice: Choice): void {
 
 const fit = () => ask.fit(Math.ceil(document.querySelector("main")!.getBoundingClientRect().height));
 
+// "Show command" opens the command and "Hide command" closes it; the window is fitted to it each time.
+function show(open: boolean): Promise<void> {
+  command.hidden = !open;
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.textContent = open ? "Hide command" : "Show command";
+  return fit();
+}
+
 async function start(): Promise<void> {
   const d = await ask.details();
   if (!d) {
@@ -41,6 +54,22 @@ async function start(): Promise<void> {
   if (d.kind === "permission") {
     await askPermission(d);
     return;
+  }
+  if (d.says) {
+    const says = byId("a-says");
+    says.textContent = d.says;
+    says.hidden = false;
+  }
+  if (d.command) {
+    byId("a-lines").replaceChildren(...d.command.flatMap(([label, value]) => {
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      dd.textContent = value;
+      return [dt, dd];
+    }));
+    toggle.hidden = false;
+    toggle.addEventListener("click", () => void show(command.hidden !== false));
   }
   buttons.always.hidden = !d.always;
 
