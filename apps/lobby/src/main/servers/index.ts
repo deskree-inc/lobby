@@ -7,19 +7,22 @@
 // the place it runs: the main folder or a worktree. A folder deleted while something still runs in it is shown under
 // the nearest folder that is still there, marked missing. One in an app's own data folder (~/.some-app/…,
 // ~/.local/share/…, ~/Library/Application Support/…) is shown under that app. Lobby's own process is left out.
+//
+// A start Lobby has no approval for is asked about first, in Lobby's own dialog (approvals.ts, issue #294): only once
+// nothing else stands in its way, and before anything holding its port is stopped.
 import { execFile } from "node:child_process";
 import { availableParallelism } from "node:os";
 import { stat } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import type { ServerPlace, ServerProject, ServerRun, ServersBoard, ServerStart } from "../../shared/library";
+import { launchDigest, type Approvals } from "./approvals";
 import { assign, readLaunch, runs as runsEntry, type LaunchServer } from "./launch";
 import type { Projects } from "./projects";
 import { inside, parseLsof, portsOf, scan, type Run, type Running } from "./scan";
-import { answers, freePort, readStarted, startServer, stopTree, usualDirs } from "./start";
+import { answers, freePort, launchOf, readStarted, startServer, stopTree, usualDirs, type Launch } from "./start";
 
 export type BoardRun = ServerRun;
 export type Board = ServersBoard;
-export type StartAnswer = Exclude<ServerStart, { reason: "off" }>;
 type BoardProject = ServerProject;
 // The project list and what runs, read once and handed on.
 type Read = { list: Awaited<ReturnType<Projects["list"]>>; live: Running[] };
@@ -28,7 +31,7 @@ type Holder = { pid: number; name: string; project: string; command: string };
 
 export interface Servers {
   board(): Promise<Board>;
-  start(folder: string, name: string, opts?: { port?: number; replace?: boolean }): Promise<StartAnswer>;
+  start(caller: string, folder: string, name: string, opts?: { port?: number; replace?: boolean }): Promise<ServerStart>;
   stop(pid: number): Promise<boolean>;
   stopAll(): Promise<number>;
   isProjectFolder(folder: string): Promise<boolean>;
@@ -45,6 +48,9 @@ export function systemRun(env: NodeJS.ProcessEnv): Run {
 export function createServers(opts: {
   stateDir: string; home: string; projects: Projects; run: Run; now(): number;
   self: number; env: NodeJS.ProcessEnv; shell?: string;
+  approvals: Pick<Approvals, "has" | "add">;
+  confirm(caller: string, ask: { folder: string; name: string; launch: Launch }): Promise<"start" | "dont-start">;  // Lobby's dialog
+  allowed(caller: string): boolean;                       // the caller still holds servers and is not being removed
 }): Servers {
   const { stateDir, home, projects, run, now } = opts;
   const cores = Math.max(1, availableParallelism());
@@ -216,6 +222,15 @@ export function createServers(opts: {
     return [...cwds.values()].some((names) => names[0] !== undefined && inside(names[0], folder));
   }
 
+  // What holds a port, when Lobby may stop it: never Lobby itself.
+  const holderAt = (live: Running[], port: number) => {
+    const found = live.find((r) => r.ports.includes(port));
+    return found && !found.self ? found : null;
+  };
+
+  // The microapps whose start is being asked about: one dialog per microapp at a time.
+  const asking = new Set<string>();
+
   // What holds a port, as the board shows it: its project, and its entry's name or "" with its command.
   async function holderOf(r: Running, read: Read): Promise<Holder> {
     for (const p of (await board(read)).projects) {
@@ -232,7 +247,7 @@ export function createServers(opts: {
   return {
     board,
     isProjectFolder,
-    async start(folder, name, o = {}) {
+    async start(caller, folder, name, o = {}) {
       if (!(await isProjectFolder(folder))) return { ok: false, reason: "not-found" };
       const { servers, error } = await launchesOf(folder);
       const server = servers.find((s) => s.name === name);
@@ -243,17 +258,48 @@ export function createServers(opts: {
       const already = assign(live, folder, (r) => placeOf(r.cwd, allFolders), servers).get(server);
       if (already && (o.port === undefined || already.ports.includes(o.port))) return { ok: true };
       const port = o.port ?? server.port;
+      // A taken port is said before any ask, and nothing is stopped yet.
       if (port !== null && (await answers(port))) {
         // (Lobby itself is never offered to be stopped)
-        const found = live.find((r) => r.ports.includes(port));
-        const holder = found && !found.self ? found : null;
-        if (o.replace && holder) {
-          if (!(await stopTree(holder))) return { ok: false, reason: "self" };
-        } else {
+        const holder = holderAt(live, port);
+        if (!(o.replace && holder)) {
           return { ok: false, reason: "taken", port, next: await freePort(port), holder: holder ? await holderOf(holder, { list, live }) : null };
         }
       }
-      return startServer({ stateDir, folder, server, port, baseEnv, pathDirs: await dirs(), now, listensOn, treeOf, holderInside });
+      const pathDirs = await dirs();
+      const launch = await launchOf(folder, server, port, pathDirs);
+      if (launch === null) return { ok: false, reason: "no-program" };
+
+      // Lobby's dialog, unless the person approved exactly this start before. "Start" is remembered only while the
+      // caller still holds the switch; a failed write starts it this once and asks again next time.
+      const digest = launchDigest(launch);
+      if (!opts.approvals.has(caller, folder, name, digest)) {
+        if (asking.has(caller)) return { ok: false, reason: "declined" };
+        asking.add(caller);
+        let answer: unknown;
+        try {
+          answer = await opts.confirm(caller, { folder, name, launch });
+        } catch {
+          answer = "dont-start";
+        } finally {
+          asking.delete(caller);
+        }
+        if (answer !== "start") return { ok: false, reason: "declined" };
+        if (!opts.allowed(caller)) return { ok: false, reason: "off" };
+        await opts.approvals.add(caller, folder, name, digest).catch(() => undefined);
+      }
+
+      // Only now is what holds the port stopped, read again, since the dialog may have been open a while.
+      if (port !== null && (await answers(port))) {
+        const fresh = await running();
+        const holder = holderAt(fresh, port);
+        if (o.replace && holder) {
+          if (!(await stopTree(holder))) return { ok: false, reason: "self" };
+        } else {
+          return { ok: false, reason: "taken", port, next: await freePort(port), holder: holder ? await holderOf(holder, { list, live: fresh }) : null };
+        }
+      }
+      return startServer({ stateDir, folder, server, launch, port, baseEnv, pathDirs, now, listensOn, treeOf, holderInside });
     },
     async stop(pid) {
       const r = (await running()).find((x) => x.pid === pid);

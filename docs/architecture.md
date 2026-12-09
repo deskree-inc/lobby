@@ -346,6 +346,7 @@ sequenceDiagram
 | Lobby's own folder: `agent-starts.json` | Stage 3. Each microapp's hourly cap, if one is set, and the times of its starts in the last hour | Owner only, 0600 | Agent gate, Task 37 |
 | Lobby's own folder: `folder-grants.json` | Stage 3. The folder the person picked for each folder a microapp declared | Owner only, 0600 | Folder grants, Task 72 |
 | Lobby's own folder: `always-run.json` | Stage 3. The commands the person chose to always run, per microapp: the program, its arguments and the folder. Never their output | Owner only, 0600 | Direct commands, Task 54 |
+| Lobby's own folder: `servers/approved.json` | Stage 3. The launch.json entries the person chose to start, per microapp: the folder, the entry's name and a digest of what it starts. Never its output | Owner only, 0600 | Servers, issue #294 |
 | Lobby's own folder: Chromium's web storage for `lobby-app://m-<id>` | Stage 3. All the web storage of the full page of a microapp that declares the camera or the microphone, the only microapp page with an origin of its own (decision 16): localStorage, IndexedDB, Cache Storage and the origin private file system included. Removing the microapp clears it, through `clearPageStorage` in `src/main/host/scheme.ts` (threat-model row 18) | Chromium's own | The page itself, through Chromium, from Task 52 |
 | `~/.local/bin/lobby` | Stage 3. The launcher that puts `lobby` on the person's path. Written only on the person's click in settings, and removed the same way | Executable, 0755 | The `lobby` launcher, Tasks 75 and 76 |
 

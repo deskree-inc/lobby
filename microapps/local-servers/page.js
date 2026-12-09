@@ -193,7 +193,7 @@ function start(place, s, opts) {
     busy.delete(key);
     if (r !== false && !r.ok) {
       if (r.reason === "taken") askTaken(place, s, r);
-      else if (r.reason !== "off") failed.set(key, { text: failText(r.reason, opts?.port ?? s.port), log: r.log ?? "" });
+      else if (r.reason !== "off" && r.reason !== "declined") failed.set(key, { text: failText(r.reason, opts?.port ?? s.port), log: r.log ?? "" });
     }
     await load();
   });

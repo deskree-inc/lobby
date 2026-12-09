@@ -90,8 +90,9 @@ function rowOf(r) {
     void asked.catch(() => false).then(async (answer) => {
       busy = false;
       // A start that needs the person (a taken port, a failure): the row says so, and the page, which tells why and
-      // asks about a taken port, gets the answer from state; it opens now if the click is still fresh enough.
-      if (key && answer && typeof answer === "object" && !answer.ok && answer.reason !== "off") {
+      // asks about a taken port, gets the answer from state; it opens now if the click is still fresh enough. Don't
+      // start in Lobby's dialog is the person's own answer, not a failure.
+      if (key && answer && typeof answer === "object" && !answer.ok && answer.reason !== "off" && answer.reason !== "declined") {
         failedKey = key;
         await lobby.state?.set("failed", { folder: r.place.folder, name: r.entry.name, answer, at: Date.now() }).catch(() => undefined);
         lobby.openPage().catch(() => undefined);

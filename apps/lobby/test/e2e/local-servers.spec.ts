@@ -6,7 +6,8 @@ import { expect, test, type ElectronApplication, type Page } from "@playwright/t
 import { launchLobby } from "./launch-lobby";
 
 // Local servers as it ships, from the repository's microapps folder, against the stand-in server. Each launch gets temp
-// folders and a temp home folder holding one project with a .claude/launch.json, already on Lobby's project list.
+// folders and a temp home folder holding one project with a .claude/launch.json, already on Lobby's project list. A
+// start meets Lobby's real dialog, answered here as the person would.
 const shipped = path.join(__dirname, "../../../../microapps");
 const fakeServer = path.join(__dirname, "../fake-server.mjs");
 const PAGE = "lobby-app://m-local-servers/page.html";
@@ -128,12 +129,31 @@ test("with servers on, play starts the fake server and the row shows its port; s
   const row = page.locator(".server", { hasText: "Web app" });
   await expect(row).toBeVisible(LOADED);
   await row.getByRole("button", { name: "Start" }).click();
+  const ask = await askWindow();
+  await expect(ask.locator("#a-title")).toHaveText("Local servers wants to start Web app in orbit.");
+  await expect(ask.locator("#a-note")).toHaveText("It runs with your account's access.");
+  // (the e2e quiet mode shows the dialog without focus, so the page's own focus is read)
+  await expect.poll(() => ask.evaluate(() => document.activeElement?.id)).toBe("a-dont-start");
+  const toggle = ask.getByRole("button", { name: "Show command" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(ask.locator("#a-command")).toBeHidden();
+  await toggle.click();
+  await expect(ask.getByRole("button", { name: "Hide command" })).toHaveAttribute("aria-expanded", "true");
+  await expect(ask.locator("#a-lines dt")).toHaveText(["Program", "Argument", "Argument"]);
+  await ask.getByRole("button", { name: "Start", exact: true }).click();
   await expect(row.getByRole("button", { name: "Stop" })).toBeVisible(LOADED);
   await expect(row.locator(".port")).toHaveText(`:${port}`);
   expect(await answers(port)).toBe(true);
   await row.getByRole("button", { name: "Stop" }).click();
   await expect(row.getByRole("button", { name: "Start" })).toBeVisible(LOADED);
   expect(await answers(port)).toBe(false);
+  // The same entry again: approved, so no dialog.
+  const opened: Page[] = [];
+  app!.on("window", (w) => opened.push(w));
+  await row.getByRole("button", { name: "Start" }).click();
+  await expect(row.getByRole("button", { name: "Stop" })).toBeVisible(LOADED);
+  expect(opened.filter((w) => w.url().startsWith(ASK_URL))).toEqual([]);
+  expect(app!.windows().filter((w) => w.url().startsWith(ASK_URL))).toEqual([]);
 });
 
 test("the widget counts what runs, lists it under Recent, and stops it", async () => {
@@ -142,6 +162,7 @@ test("the widget counts what runs, lists it under Recent, and stops it", async (
   const page = await openPage(board);
   await openOrbit(page);
   await page.locator(".server", { hasText: "Web app" }).getByRole("button", { name: "Start" }).click();
+  await (await askWindow()).getByRole("button", { name: "Start", exact: true }).click();
   await expect(page.locator(".server", { hasText: "Web app" }).getByRole("button", { name: "Stop" })).toBeVisible(LOADED);
   // Home back in front: Lobby tells the widget, and it reads again at once, well before its 20 s timer.
   await board.getByRole("tab", { name: "Home" }).click();
@@ -152,5 +173,20 @@ test("the widget counts what runs, lists it under Recent, and stops it", async (
   await expect(item.getByRole("button", { name: "Start Web app" })).toBeVisible(LOADED);
   await expect(item).toHaveClass(/is-stopped/);
   await expect(widget(board).locator("#running")).toHaveText("0 running");
+  expect(await answers(port)).toBe(false);
+});
+
+test("Don't start in Lobby's dialog starts nothing, and the row shows no failure", async () => {
+  grant(true);
+  const page = await openPage(await launch());
+  await openOrbit(page);
+  const row = page.locator(".server", { hasText: "Web app" });
+  await expect(row).toBeVisible(LOADED);
+  await row.getByRole("button", { name: "Start" }).click();
+  const ask = await askWindow();
+  await ask.getByRole("button", { name: "Don't start" }).click();
+  await expect.poll(() => app!.windows().some((w) => w.url().startsWith(ASK_URL)), LOADED).toBe(false);
+  await expect(row.getByRole("button", { name: "Start" })).toBeEnabled(LOADED);
+  await expect(page.getByText("Couldn't start")).toHaveCount(0);
   expect(await answers(port)).toBe(false);
 });

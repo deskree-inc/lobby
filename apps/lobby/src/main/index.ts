@@ -48,7 +48,9 @@ import { recordOpen } from "./opens";
 import { PermissionBroker } from "./permissions/broker";
 import { startPermissionEndpoint } from "./permissions/mcp-endpoint";
 import { createServers, systemRun } from "./servers";
+import { createApprovals, startDetails, testServerAnswer } from "./servers/approvals";
 import { createProjects } from "./servers/projects";
+import type { Launch } from "./servers/start";
 import { startSessions } from "./sessions";
 import { folderDigest } from "./sessions/digest";
 import type { Invitation } from "./sessions/invitation";
@@ -176,6 +178,8 @@ if (testNet) app.commandLine.appendSwitch("host-resolver-rules", testNet.hostRul
 
 // The end-to-end tests' stand-in for the command dialog, never a packaged app's.
 const testAnswer = checking ? undefined : testCommandAnswer(app.isPackaged, process.env);
+// The end-to-end tests' stand-in for the server-start dialog, never a packaged app's.
+const testServer = checking ? undefined : testServerAnswer(app.isPackaged, process.env);
 // The end-to-end tests' stand-in for the first-open dialog, and their relay on loopback, never a packaged app's.
 const testSession = checking ? undefined : testSessionSettings(app.isPackaged, process.env);
 const allowLoopback = testSession?.allowLoopback === true;
@@ -245,6 +249,19 @@ async function askToRun(name: string, argv: string[], _cwd: string, noAlways: st
   }
   if (!askInWindow) return "dont-run";
   return askInWindow.command(askDetails(name, argv, noAlways, purpose));
+}
+
+// Asks the person before Lobby starts a launch.json entry it has no approval for, in the same dialog (issue #294):
+// "<microapp> wants to start <entry> in <folder>.", with the program, each argument and each variable's name under
+// "Show command". "Don't start" has the focus; Escape or closing it is "Don't start".
+async function askToStart(name: string, ask: { folder: string; name: string; launch: Launch }): Promise<"start" | "dont-start"> {
+  if (testServer) {
+    // Nothing of the command is written.
+    if (testServer.askedFile) await appendFile(testServer.askedFile, "asked\n");
+    return testServer.answer;
+  }
+  if (!askInWindow) return "dont-start";
+  return askInWindow.server(startDetails(name, ask.name, ask.folder, ask.launch));
 }
 
 // Asks the person to turn on permissions a microapp declares, on their click, in the same dialog (ADR 0037): "<name>
@@ -722,7 +739,11 @@ async function start(): Promise<void> {
   };
   learnFolders();
   sessions.onChange(learnFolders);
-  const servers = createServers({ stateDir: serversDir, home: homedir(), projects, run: runProgram, now: Date.now, self: process.pid, env: process.env });
+  // A start Lobby has no approval for is asked about in its dialog first; switching servers off forgets the approvals.
+  const approvals = createApprovals({ dir: serversDir, grants });
+  const servers = createServers({ stateDir: serversDir, home: homedir(), projects, run: runProgram, now: Date.now, self: process.pid, env: process.env,
+    approvals, confirm: (id, ask) => askToStart(registry.get(id)?.name ?? id, ask),
+    allowed: (id) => grants.has(id, "servers") && !removing(id) });
 
   // Importing, updating and removing a microapp (Tasks 41 and 42). Its staged copies and git clones sit in a folder
   // only the person's account can open; a copy left by an earlier run goes at start (decision 21).
@@ -801,6 +822,8 @@ async function start(): Promise<void> {
   imports.onRemove(async (id) => hostPages.removed(id));
   // The person's yes to opening sessions also goes when the microapp is removed.
   imports.onRemove((id) => sessionSettings.forgetOpen(id));
+  // And its approved server starts.
+  imports.onRemove((id) => approvals.forget(id));
   // A frame's microapp: a widget's frame, or the main frame of an open full page, a background page or a host page.
   const microappOf = (frame: WebFrameMain | null): string | undefined =>
     identity.microappOf(frame) ?? host?.microappOf(frame) ?? background.microappOf(frame) ?? hostPages.microappOf(frame);

@@ -160,7 +160,7 @@ interface ServersBoard {
         cpu: number;
     };
 }
-/** What start answered. taken names the port, the next free one, and what holds it (its entry's name, or "" with its command), never Lobby itself. log: the server's last lines, when it did not get ready. */
+/** What start answered. taken names the port, the next free one, and what holds it (its entry's name, or "" with its command), never Lobby itself. log: the server's last lines, when it did not get ready. declined: the person chose Don't start in Lobby's dialog, or another start of this microapp was being asked about. */
 type ServerStart = {
     ok: true;
 } | {
@@ -180,7 +180,7 @@ type ServerStart = {
     log?: string;
 } | {
     ok: false;
-    reason: "no-program" | "not-found" | "unreadable" | "self" | "off";
+    reason: "no-program" | "not-found" | "unreadable" | "self" | "off" | "declined";
 };
 /** window.lobby in a microapp's frame. */
 interface LobbyLibrary {
