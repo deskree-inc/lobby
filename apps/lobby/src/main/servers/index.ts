@@ -5,7 +5,8 @@
 // places (the main folder and every worktree), each place's entries and what runs each one, and what runs there that
 // no entry names. Something running in a folder that is on no project is shown under its repository's main folder, in
 // the place it runs: the main folder or a worktree. A folder deleted while something still runs in it is shown under
-// the nearest folder that is still there, marked missing.
+// the nearest folder that is still there, marked missing. One in an app's own data folder (~/.obysphere/…,
+// ~/.local/share/…, ~/Library/Application Support/…) is shown under that app. Lobby's own process is left out.
 import { execFile } from "node:child_process";
 import { availableParallelism } from "node:os";
 import { stat } from "node:fs/promises";
@@ -77,7 +78,11 @@ export function createServers(opts: {
     }
     const missing = at !== cwd;
     const [top, common] = (await run("/usr/bin/git", ["-C", at, "rev-parse", "--show-toplevel", "--git-common-dir"])).trim().split("\n");
-    if (!top) return { main: missing ? at : cwd, place, worktree: missing, branch: null, missing };
+    if (!top) {
+      const app = appFolderOf(at, home);
+      if (app !== undefined) return { main: app, place: missing ? place : app, worktree: missing, branch: null, missing };
+      return { main: missing ? at : cwd, place, worktree: missing, branch: null, missing };
+    }
     const git = resolve(at, common ?? ".git");
     const main = basename(git) === ".git" ? dirname(git) : top;
     if (missing) return { main, place, worktree: place !== main, branch: null, missing };
@@ -105,13 +110,13 @@ export function createServers(opts: {
     // repository's main folder, a listed project's when it is one, else a project of its own; in its own place.
     const outside = new Map<string, BoardProject>();
     for (const r of live) {
-      if (used.has(r)) continue;
+      if (used.has(r) || r.self) continue;
       const folder = placeFor(r);
       const listedPlace = out.flatMap((p) => p.places).find((pl) => pl.folder === folder);
       if (listedPlace) { listedPlace.loose.push(view(r)); continue; }
       const at = await homeOf(r.cwd);
       const listed = out.find((p) => p.places.some((pl) => pl.folder === at.main));
-      const project = listed ?? outside.get(at.main) ?? { id: at.main, name: basename(at.main), running: 0, rss: 0, places: [] };
+      const project = listed ?? outside.get(at.main) ?? { id: at.main, name: basename(at.main).replace(/^\./, ""), running: 0, rss: 0, places: [] };
       let place = project.places.find((pl) => pl.folder === at.place);
       if (!place) {
         place = { folder: at.place, branch: at.branch, worktree: at.worktree, missing: at.missing, error: null, servers: [], loose: [] };
@@ -218,4 +223,15 @@ export function createServers(opts: {
 
 async function isDir(path: string): Promise<boolean> {
   try { return (await stat(path)).isDirectory(); } catch { return false; }
+}
+
+// The folder an app keeps for itself, when cwd is in one: a hidden folder in the home folder (~/.obysphere), or the
+// app's own folder in ~/.local/share, ~/.config or ~/Library/Application Support. Anything else is undefined.
+export function appFolderOf(cwd: string, home: string): string | undefined {
+  if (!cwd.startsWith(`${home}/`)) return undefined;
+  const parts = cwd.slice(home.length + 1).split("/");
+  for (const base of [[".local", "share"], [".config"], ["Library", "Application Support"]]) {
+    if (parts.length > base.length && base.every((b, i) => parts[i] === b)) return [home, ...parts.slice(0, base.length + 1)].join("/");
+  }
+  return parts[0].startsWith(".") && parts[0] !== ".local" && parts[0] !== ".config" ? `${home}/${parts[0]}` : undefined;
 }

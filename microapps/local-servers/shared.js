@@ -43,7 +43,7 @@ export const CLOCK = () => {
   return s;
 };
 
-// ▶ to start, ■ to stop, a spinner while either is under way. Lobby's own process gets an empty slot.
+// ▶ to start, ■ to stop, a spinner while either is under way. Lobby's own process, run by an entry, gets an empty slot.
 export function actButton(kind, onClick) {
   const b = el("button", kind === "stop" ? "act stop" : kind === "self" ? "act self" : "act");
   b.type = "button";
