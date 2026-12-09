@@ -77,7 +77,8 @@ function standIns() {
   };
   const launcher = { status: vi.fn(async () => STATUS), install: vi.fn(async () => STATUS), remove: vi.fn(async () => STATUS) };
   const chooseFolder = vi.fn(async (): Promise<string | null> => "/made-up/chosen");
-  return { microapps, drafts, launcher, chooseFolder };
+  const openTasks = vi.fn();
+  return { microapps, drafts, launcher, chooseFolder, openTasks };
 }
 
 function make() {
@@ -95,6 +96,7 @@ function make() {
     drafts: s.drafts as unknown as Pick<Drafts, "start" | "stage">,
     launcher: s.launcher as unknown as Launcher,
     chooseFolder: s.chooseFolder,
+    openTasks: s.openTasks,
   });
   const asked = () => [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder]
     .filter((fn) => fn.mock.calls.length > 0);
@@ -202,6 +204,25 @@ describe("settings channels for microapps", () => {
     expect(s.microapps.setCap).toHaveBeenLastCalledWith("notes", null);
     await call("settings:import-git", settingsFrame, "https://example.com/made-up.git");
     expect(s.microapps.stageGit).toHaveBeenLastCalledWith("https://example.com/made-up.git", undefined);
+  });
+
+  it("a startDraft that succeeds opens the task view, and a refused one opens nothing", async () => {
+    const started = make();
+    await expect(call("settings:start-draft", settingsFrame, "A made-up tea timer")).resolves.toStrictEqual({ ok: true, draft: "1" });
+    expect(started.openTasks).toHaveBeenCalledTimes(1);
+
+    // Each case registers the channels afresh.
+    handlers.clear();
+    const refused = make();
+    refused.drafts.start.mockResolvedValueOnce({ ok: false, reason: "R" } as never);
+    await expect(call("settings:start-draft", settingsFrame, "A made-up tea timer")).resolves.toStrictEqual({ ok: false, reason: "R" });
+    expect(refused.openTasks).not.toHaveBeenCalled();
+
+    handlers.clear();
+    const board = make();
+    await expect(call("settings:start-draft", boardFrame, "A made-up tea timer")).rejects.toThrow(REFUSED);
+    expect(board.drafts.start).not.toHaveBeenCalled();
+    expect(board.openTasks).not.toHaveBeenCalled();
   });
 
   it("a service's own error reaches the page as Lobby's words", async () => {

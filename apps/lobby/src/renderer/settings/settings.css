@@ -222,7 +222,9 @@ button.c-switch { padding: 0; border: 0; }
 .s-dialog .c-btn.s-wide { min-width: 96px; }
 .s-dialog p.s-error { margin: 0; }
 .s-field { width: 100%; }
-.s-field .c-input { width: 100%; }
+.s-field .c-input, .s-field .c-textarea { width: 100%; }
+/* The make step's description, red as the git step's address when its draft was refused. */
+.s-field .c-textarea.is-error { border-color: var(--lobby-color-danger); box-shadow: none; }
 .s-field .c-label { display: flex; align-items: baseline; }
 .s-field .c-label .s-optional { margin-left: auto; font-weight: var(--lobby-weight-400); color: var(--lobby-color-text-faint); }
 
