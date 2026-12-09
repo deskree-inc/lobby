@@ -1,0 +1,58 @@
+@font-face {
+  font-family: "Space Grotesk";
+  src: url(/_lobby/fonts/space-grotesk-latin.woff2) format("woff2");
+  font-weight: 300 700;
+  font-display: block;
+}
+
+/* The page's "this week" green: the widget is the map shrunk to one tile. */
+:root { color-scheme: dark; --fp-green: #2c7d4b; }
+
+html, body { height: 100%; margin: 0; background: transparent; color: var(--lobby-color-text); font-family: var(--lobby-font-ui); -webkit-font-smoothing: antialiased; }
+
+.widget {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--lobby-space-8);
+  padding: var(--lobby-space-12);
+  cursor: pointer;
+}
+
+.name { font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); color: var(--lobby-color-text-muted); }
+
+.block {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: var(--lobby-space-8) var(--lobby-space-12);
+  border-radius: var(--lobby-radius-8);
+  background: var(--fp-green);
+  color: color-mix(in srgb, var(--fp-green) 10%, white);
+  transition: background-color 200ms ease-out;
+}
+.widget:hover .block { background: color-mix(in srgb, var(--fp-green) 88%, white); }
+
+.value {
+  font-size: var(--lobby-text-24);
+  line-height: var(--lobby-leading-24);
+  letter-spacing: var(--lobby-tracking-24);
+  font-weight: var(--lobby-weight-550);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) { .block { transition: none; } }
+
+/* Before the first measurement: the block grey, its words 13 muted over Allow, or "Measuring" with a spinner, or
+   "Not measured" once allowed. */
+[hidden] { display: none !important; }
+.value.is-none { font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); letter-spacing: var(--lobby-tracking-13); font-weight: var(--lobby-weight-400); color: var(--lobby-color-text-muted); white-space: normal; }
+.is-grey .block { flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 10px; padding: var(--lobby-space-12); background: color-mix(in srgb, var(--lobby-color-text) 7%, var(--lobby-color-bg)); color: var(--lobby-color-text); }
+.is-grey .widget:hover .block { background: color-mix(in srgb, var(--lobby-color-text) 10%, var(--lobby-color-bg)); }
+.need { font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); letter-spacing: var(--lobby-tracking-13); color: var(--lobby-color-text-muted); }
+.measuring { display: flex; align-items: center; gap: 8px; font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); color: var(--lobby-color-text-muted); }

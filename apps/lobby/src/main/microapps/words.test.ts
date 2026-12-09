@@ -23,6 +23,7 @@ describe("permission words", () => {
       "agent-read": ["Read files with your agent", "Your agent reads this app's folder and answers.", "normal"],
       "agent-act": ["Edit files with your agent", "Your agent edits files and runs commands in this app's folder.", "strong"],
       commands: ["Run programs", "Run any program on this Mac as you.", "strongest"],
+      servers: ["Start and stop local servers", "It starts and stops the dev servers in your projects.", "strong"],
       "outside-tools": ["Share tools with your agents", "Agent sessions outside Lobby can use this app's tools.", "strong"],
       camera: ["Use the camera", "It can send the video to other machines.", "strong"],
       microphone: ["Use the microphone", "It can send the audio to other machines.", "strong"],

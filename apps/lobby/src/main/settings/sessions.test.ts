@@ -9,6 +9,7 @@ import type { MicroappRegistry } from "../microapps/registry";
 import { directWords } from "../microapps/words";
 import { readInvitation, writeInvitation, type Invitation } from "../sessions/invitation";
 import type { openOnRelay, RelayLink, Socket } from "../sessions/relay-client";
+import { boundedSocketWith } from "../sessions/socket";
 import { newSessionKey } from "../sessions/seal";
 import { createSessions, type Sessions } from "../sessions/service";
 import type { SessionSettings } from "../sessions/settings";
@@ -50,6 +51,7 @@ const SETTINGS_CALLS: Record<string, unknown[]> = {
   "settings:sessions-remove": ["notes", 1],
   "settings:sessions-leave": ["notes"],
   "settings:sessions-check-relay": [],
+  "settings:sessions-join-pending": ["Ada", "made-up-token"],
 };
 const BOARD_CALLS: Record<string, unknown[]> = {
   "board:session": ["notes"],
@@ -66,10 +68,10 @@ const transportFrame = { frameTreeNodeId: 4, frameToken: "transport" } as unknow
 const settingsFrame = { frameTreeNodeId: 5, frameToken: "settings" } as unknown as WebFrameMain;
 
 // An invitation as a host's Lobby writes it, with the parts a page must never see.
-function invitation(id = "notes") {
+function invitation(id = "notes", relay = RELAY) {
   const key = newSessionKey();
   const session = randomBytes(16).toString("hex");
-  const text = writeInvitation({ relay: RELAY, session, key, microapp: { id, name: "Notes <b>from the host</b>", digest: DIGEST } });
+  const text = writeInvitation({ relay, session, key, microapp: { id, name: "Notes <b>from the host</b>", digest: DIGEST } });
   return { text, session, keyText: Buffer.from(key.bytes).toString("base64url") };
 }
 
@@ -90,8 +92,9 @@ function standIns() {
   const installed = vi.fn(() => ["notes"]);
   const clipboard = { writeText: vi.fn() };
   const pending = vi.fn((): string | undefined => undefined);
+  const clearPending = vi.fn();
   const connect = vi.fn((_url: string): Socket => ({ send: vi.fn(), close: vi.fn(), on: vi.fn() }));
-  return { sessions, settings, prepare, digestOf, installed, clipboard, pending, connect };
+  return { sessions, settings, prepare, digestOf, installed, clipboard, pending, clearPending, connect };
 }
 
 function make() {
@@ -105,12 +108,13 @@ function make() {
   });
   const deps = {
     check, sessions: s.sessions as unknown as Sessions, settings: s.settings as unknown as SessionSettings, prepare: s.prepare,
-    digestOf: s.digestOf, installed: s.installed, clipboard: s.clipboard, allowLoopback: false, pending: s.pending, connect: s.connect,
+    digestOf: s.digestOf, installed: s.installed, clipboard: s.clipboard, allowLoopback: false, pending: s.pending, clearPending: s.clearPending,
+    connect: s.connect,
   };
   const settingsNames = registerSessionChannels(deps);
   const boardNames = registerBoardSessionChannels(deps);
   const asked = () => [...Object.values(s.sessions), ...Object.values(s.settings), s.prepare, s.digestOf, s.installed, s.clipboard.writeText, s.pending,
-    s.connect]
+    s.clearPending, s.connect]
     .filter((fn) => fn.mock.calls.length > 0);
   return { settingsNames, boardNames, asked, ...s };
 }
@@ -310,6 +314,119 @@ describe("session channels", () => {
     // Seen, the join goes on to the relay.
     await expect(call("settings:sessions-join", settingsFrame, text, "Ada", { sawAddressNotice: true })).resolves.toEqual({ ok: false, reason: "The relay could not be reached." });
     expect(scripted).toHaveBeenCalledTimes(1);
+  });
+
+  it("joinPending joins the pending invitation, returns no text and clears it once joined", async () => {
+    const { sessions, prepare, pending, clearPending } = make();
+    const { text, session, keyText } = invitation();
+    pending.mockReturnValue(text);
+    // The summary the page shows, with the token that names this link and nothing of it.
+    const shown = await call("settings:sessions-pending-invitation", settingsFrame) as { token: string };
+    expect(shown).toEqual({ ok: true, microapp: { id: "notes", name: "Notes <b>from the host</b>" }, relayHost: "relay.example.com:8443", have: true,
+      token: expect.stringMatching(/^[0-9a-f]{32}$/) });
+    for (const secret of [keyText, text, session, RELAY]) expect(JSON.stringify(shown)).not.toContain(secret);
+    const { token } = shown;
+
+    // A microapp the person lacks: the review, nothing joined, and the invitation still pending.
+    const staged = { token: "t", id: "notes", name: "Notes", version: "1.0.0", description: "", source: { kind: "session", digest: DIGEST },
+      heading: "", asks: [], findings: [] } as unknown as Staged;
+    prepare.mockResolvedValueOnce({ step: "review", staged });
+    await expect(call("settings:sessions-join-pending", settingsFrame, "Ada", token)).resolves.toEqual({ review: staged });
+    expect(sessions.join).not.toHaveBeenCalled();
+    expect(clearPending).not.toHaveBeenCalled();
+
+    // A refusal from the service leaves it pending too.
+    sessions.join.mockResolvedValueOnce({ ok: false, reason: "Someone in this session already uses that name." } as never);
+    await expect(call("settings:sessions-join-pending", settingsFrame, "Ada", token, { sawAddressNotice: true }))
+      .resolves.toEqual({ ok: false, reason: "Someone in this session already uses that name." });
+    expect(clearPending).not.toHaveBeenCalled();
+
+    // Joined: the same invitation, the name as given, the notice by the same rule as join, and then it is cleared.
+    const answer = await call("settings:sessions-join-pending", settingsFrame, "Ada", token, { sawAddressNotice: true });
+    expect(answer).toEqual({ ok: true });
+    expect(prepare).toHaveBeenLastCalledWith(expect.objectContaining({ session, relay: RELAY }));
+    expect(sessions.join).toHaveBeenLastCalledWith(expect.objectContaining({ session }), "Ada", { sawAddressNotice: true });
+    expect(clearPending).toHaveBeenCalledTimes(1);
+    for (const secret of [keyText, text, session, RELAY]) expect(JSON.stringify(answer)).not.toContain(secret);
+
+    // A link that comes while a join is under way stays pending once that join is done.
+    const later = invitation("other");
+    sessions.join.mockImplementationOnce(async () => {
+      pending.mockReturnValue(later.text);
+      return { ok: true, session: "0".repeat(32) } as const;
+    });
+    await expect(call("settings:sessions-join-pending", settingsFrame, "Ada", token)).resolves.toEqual({ ok: true });
+    expect(clearPending).toHaveBeenCalledTimes(1);
+    pending.mockReturnValue(text);
+
+    // A name or a token that is not text asks nothing.
+    prepare.mockClear();
+    pending.mockClear();
+    for (const [name, t] of [[undefined, token], [5, token], [null, token], [["Ada"], token], ["Ada", undefined], ["Ada", 5], ["Ada", null]]) {
+      await expect(call("settings:sessions-join-pending", settingsFrame, name, t)).rejects.toThrow("That call was not given what it needs.");
+    }
+    expect(pending).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it("joinPending with nothing pending gives Lobby's own words and asks no service", async () => {
+    const { sessions, prepare, pending, clearPending, digestOf } = make();
+    await expect(call("settings:sessions-join-pending", settingsFrame, "Ada", "made-up-token"))
+      .resolves.toEqual({ ok: false, reason: "No invitation from a link is waiting. Paste one instead." });
+    expect(pending).toHaveBeenCalledTimes(1);
+    for (const fn of [prepare, sessions.join, clearPending, digestOf]) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("joinPending joins nothing when another link replaced the one shown, and gives what the new one says", async () => {
+    const { sessions, prepare, pending, clearPending } = make();
+    const first = invitation();
+    pending.mockReturnValue(first.text);
+    const shown = await call("settings:sessions-pending-invitation", settingsFrame) as { token: string };
+
+    // A second link arrives between the summary being drawn and Join: the first one's token joins nothing.
+    const second = invitation("other");
+    pending.mockReturnValue(second.text);
+    const answer = await call("settings:sessions-join-pending", settingsFrame, "Ada", shown.token) as { pending: { token: string } };
+    expect(answer).toEqual({
+      ok: false, reason: "Another invitation came from a link. Check what it says now, then press Join again.",
+      pending: { ok: true, microapp: { id: "other", name: "Notes <b>from the host</b>" }, relayHost: "relay.example.com:8443", have: false,
+        token: expect.stringMatching(/^[0-9a-f]{32}$/) },
+    });
+    expect(answer.pending.token).not.toBe(shown.token);
+    for (const secret of [second.keyText, second.text, second.session, RELAY]) expect(JSON.stringify(answer)).not.toContain(secret);
+    for (const fn of [prepare, sessions.join, clearPending]) expect(fn).not.toHaveBeenCalled();
+
+    // The token the new summary gave joins the new one; the old token stays refused.
+    await expect(call("settings:sessions-join-pending", settingsFrame, "Ada", shown.token)).resolves.toMatchObject({ ok: false });
+    expect(prepare).not.toHaveBeenCalled();
+    await expect(call("settings:sessions-join-pending", settingsFrame, "Ada", answer.pending.token)).resolves.toEqual({ ok: true });
+    expect(sessions.join).toHaveBeenCalledWith(expect.objectContaining({ session: second.session }), "Ada", { sawAddressNotice: false });
+    expect(clearPending).toHaveBeenCalledTimes(1);
+  });
+
+  it("the relay host shown is the host Lobby connects to, also with a backslash in a wss address", async () => {
+    make();
+    // A real backslash: a wss address's host ends there, so the part after it is the path.
+    const relay = "wss://good.example\\@evil.example/lobby";
+    const { text } = invitation("notes", relay);
+    const answer = await call("settings:sessions-read-invitation", settingsFrame, text) as { ok: boolean; relayHost: string };
+    expect(answer).toMatchObject({ ok: true, relayHost: "good.example" });
+
+    // The socket a session uses looks up and dials that same host, for the same address.
+    const lookups: string[] = [];
+    const dialled: { host: string; port: number; servername?: string }[] = [];
+    const socket = boundedSocketWith(relay, { maxText: 1_024, maxBinary: () => 1_024, allowLoopback: false }, {
+      lookup: async (host) => (lookups.push(host), ["8.8.8.8"]),
+      tlsConnect: (o) => {
+        dialled.push(o);
+        throw new Error("no connection in a unit test");
+      },
+    });
+    await until(() => dialled.length > 0);
+    socket.close();
+    expect(lookups).toEqual(["good.example"]);
+    expect(dialled).toEqual([{ host: "8.8.8.8", port: 443, servername: "good.example" }]);
+    for (const seen of [answer.relayHost, ...lookups, ...dialled.map((d) => d.servername)]) expect(seen).not.toContain("evil.example");
   });
 
   it("removing a microapp ends its session first", async () => {

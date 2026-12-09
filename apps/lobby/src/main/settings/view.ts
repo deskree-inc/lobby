@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { ipcMain, WebContentsView, type BrowserWindow, type Event, type WebFrameMain } from "electron";
 import {
   CONFIG_OPENED_DAYS, CONFIG_SET_TASK_MODEL, CONFIG_TASK_MODEL, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
-  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_FULL_SCREEN, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED,
+  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED,
   SETTINGS_GENERAL, SETTINGS_SET_GENERAL,
   SETTINGS_PRIVACY_BACKUPS, SETTINGS_PRIVACY_CLEAR_OPENS, SETTINGS_PRIVACY_CLEAR_SESSIONS, SETTINGS_PRIVACY_SHOW_BACKUPS,
   SETTINGS_PRIVACY_SHOW_FOLDER,
@@ -26,8 +26,10 @@ import { registerSessionChannels, type SessionChannelDeps } from "./sessions";
 
 // `prepare` makes the view ahead of a likely open (the pointer or the keyboard on the gear), hidden; `open` then shows
 // it at once. Prepared and never opened, it goes again soon after the gear is left.
-// Where settings opens: Microapps, or Microapps with "Add from a folder" or "Add from git" open (from Home's add menu).
-export type SettingsSection = "microapps" | "add-folder" | "add-git";
+// Where settings opens: Microapps, or Microapps with "Add from a folder" or "Add from git" open (from Home's add menu), or
+// the join step a lobby: link fills in (Task 101). A microapp's own page in settings is microapp:<id>, opened when a
+// microapp's permission ask says Open settings.
+export type SettingsSection = "microapps" | "add-folder" | "add-git" | "join" | `microapp:${string}`;
 export interface SettingsView { open(section?: SettingsSection): void; prepare(on: boolean): void; close(): void; isOpen(): boolean }
 export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean }
 
@@ -42,6 +44,9 @@ function harnessId(id: unknown): HarnessId {
 export function createSettingsView(deps: {
   window: BrowserWindow; sessions: SessionsService; microapps: MicroappSettings; drafts: Pick<Drafts, "start" | "stage">;
   launcher: Launcher; chooseFolder: () => Promise<string | null>; dir: string; today(): string;
+  usage: () => unknown;                                                // what each running microapp uses, read when asked
+  // The task view, brought up over settings when a draft this page asked for has started.
+  openTasks: () => void;
   shared: Omit<SessionChannelDeps, "check">;
   // Open at login, the menu bar, sound, the Dock badge and the theme (Task 111): read and changed from here only.
   general: Pick<ReturnType<typeof createGeneral>, "get" | "set">;
@@ -103,10 +108,15 @@ export function createSettingsView(deps: {
   }
 
   // Opens on its first section, or on Microapps when asked (from Home's add menu); the page reads which from its address.
-  // A view prepared for the same section is shown at once; one for another section is replaced.
+  // A view prepared for the same section is shown at once; one for another section is replaced. A view already open stays
+  // as it is, except that the join step is pushed to its page, with nothing in it: the page asks for the invitation.
   function show(section?: SettingsSection): void {
     if (window.isDestroyed()) return;
-    if (open !== undefined && open.wanted) return;
+    if (open !== undefined && open.wanted) {
+      const contents = open.view.webContents;
+      if (section === "join" && !contents.isDestroyed() && isSettings(contents.mainFrame)) contents.mainFrame.send(SETTINGS_JOIN_STEP);
+      return;
+    }
     if (open !== undefined && open.section !== section) close();
     const state = open ?? make(section);
     state.wanted = true;
@@ -259,7 +269,8 @@ export function createSettingsView(deps: {
   handle(SETTINGS_PRIVACY_SHOW_BACKUPS, () => deps.privacy.showBackups());
   handle(SETTINGS_PRIVACY_SHOW_FOLDER, () => deps.privacy.showFolder());
   channels.push(...registerMicroappChannels({
-    check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder,
+    check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder, usage: deps.usage,
+    openTasks: deps.openTasks,
   }));
   channels.push(...registerSessionChannels({ check, ...deps.shared }));
   // The bar's size and whether the window is full screen: how the page lays out its bar, nothing more.
