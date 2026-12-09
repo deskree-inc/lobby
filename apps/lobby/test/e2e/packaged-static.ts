@@ -1,0 +1,97 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+import { APP_NAME, zipName } from "../../scripts/preview-names.mjs";
+
+// The packaged preview (issue #264), read from its zip and never started: the signature, Info.plist, what the app
+// holds, and that no file in it holds the builder's home folder or an updater. `pnpm --filter lobby e2e:packaged`
+// packages first. Not a *.spec.ts, so only packaged.config.ts runs it.
+const LOBBY = path.join(__dirname, "../..");
+const ROOT = path.join(LOBBY, "../..");
+const VERSION = (JSON.parse(fs.readFileSync(path.join(LOBBY, "package.json"), "utf8")) as { version: string }).version;
+const ADDON = "native/window-style/build/Release/window_style.node";
+// The app's own folder holds these and nothing else.
+const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", ADDON];
+const UPDATER = ["autoUpdater", "setFeedURL", "checkForUpdates", "update.electronjs.org"];
+
+let temp: string;
+let app: string;
+
+const tracked = (folder: string) =>
+  execFileSync("git", ["ls-files", "-z", "--", folder], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
+
+// Every entry under a folder, symbolic links not followed: a framework's Versions/Current is read once, as Versions/A.
+const entries = (dir: string): fs.Dirent[] =>
+  fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? [e, ...entries(path.join(dir, e.name))] : [e]);
+const files = (dir: string) => entries(dir).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name));
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(() => {
+  temp = fs.mkdtempSync(path.join(os.tmpdir(), "lobby-packaged-"));
+  execFileSync("ditto", ["-x", "-k", path.join(LOBBY, "dist", zipName(VERSION)), temp]);
+  app = path.join(temp, APP_NAME);
+});
+
+test.afterAll(() => {
+  if (temp !== undefined) fs.rmSync(temp, { recursive: true, force: true });
+});
+
+test("the app and the add-on are signed ad hoc, and the signature verifies", () => {
+  expect(spawnSync("codesign", ["--verify", "--deep", "--strict", app]).status).toBe(0);
+  for (const file of [app, path.join(app, "Contents/Resources/app", ADDON)]) {
+    const shown = spawnSync("codesign", ["-dv", file], { encoding: "utf8" });
+    expect(shown.status).toBe(0);
+    expect(shown.stderr).toContain("Signature=adhoc");
+    expect(shown.stderr).not.toContain("Authority=");
+  }
+});
+
+test("Info.plist names the version and the bundle id, declares lobby: and names no update feed", () => {
+  const json = execFileSync("plutil", ["-convert", "json", "-o", "-", path.join(app, "Contents/Info.plist")], { encoding: "utf8" });
+  const plist = JSON.parse(json) as Record<string, unknown> & { CFBundleURLTypes?: { CFBundleURLSchemes?: string[] }[] };
+  expect(plist.CFBundleShortVersionString).toBe(VERSION);
+  expect(plist.CFBundleIdentifier).toBe("com.deskree.lobby");
+  expect((plist.CFBundleURLTypes ?? []).some((type) => type.CFBundleURLSchemes?.includes("lobby"))).toBe(true);
+  expect(plist).not.toHaveProperty("SUFeedURL");
+});
+
+test("the app holds what a packaged start reads, and its own folder nothing else", () => {
+  const resources = path.join(app, "Contents/Resources");
+  for (const folder of ["microapps", "design", "templates/microapp", "docs/microapps/guide.md"]) {
+    const sources = tracked(folder);
+    expect(sources.length).toBeGreaterThan(0);
+    for (const file of sources) expect(fs.readFileSync(path.join(resources, file))).toEqual(fs.readFileSync(path.join(ROOT, file)));
+  }
+  const own = tracked("apps/lobby/resources");
+  expect(own.length).toBeGreaterThan(0);
+  for (const file of own) {
+    expect(fs.readFileSync(path.join(resources, path.basename(file)))).toEqual(fs.readFileSync(path.join(ROOT, file)));
+  }
+  expect(fs.statSync(path.join(resources, "hook-forward.sh")).mode & 0o111).toBe(0o111);
+
+  const inApp = path.join(resources, "app");
+  const outside = files(inApp).map((file) => path.relative(inApp, file))
+    .filter((file) => !APP_FILES.some((allowed) => file === allowed || file.startsWith(`${allowed}/`)));
+  expect(outside).toEqual([]);
+  for (const file of ["package.json", "out/main/index.js", ADDON]) expect(fs.existsSync(path.join(inApp, file))).toBe(true);
+  expect(entries(app).filter((e) => e.isDirectory() && e.name === "samples")).toEqual([]);
+  expect(execFileSync("lipo", ["-archs", path.join(inApp, ADDON)], { encoding: "utf8" }).trim()).toBe("arm64");
+});
+
+test("no file in the app holds the home folder's path", () => {
+  const home = Buffer.from(os.homedir());
+  const hits = files(app).filter((file) => fs.readFileSync(file).includes(home)).map((file) => path.relative(temp, file));
+  expect(hits).toEqual([]);
+});
+
+test("no file of Lobby's own names an updater or an update feed", () => {
+  // Electron's frameworks ship Squirrel and are not scanned: only what Lobby put in the app's own folder.
+  const hits = files(path.join(app, "Contents/Resources/app")).flatMap((file) => {
+    const bytes = fs.readFileSync(file);
+    return UPDATER.filter((word) => bytes.includes(word)).map((word) => `${path.relative(temp, file)}: ${word}`);
+  });
+  expect(hits).toEqual([]);
+});
