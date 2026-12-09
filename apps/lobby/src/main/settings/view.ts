@@ -43,6 +43,7 @@ function harnessId(id: unknown): HarnessId {
 export function createSettingsView(deps: {
   window: BrowserWindow; sessions: SessionsService; microapps: MicroappSettings; drafts: Pick<Drafts, "start" | "stage">;
   launcher: Launcher; chooseFolder: () => Promise<string | null>; dir: string; today(): string;
+  usage: () => unknown;                                                // what each running microapp uses, read when asked
   shared: Omit<SessionChannelDeps, "check">;
   // Open at login, the menu bar, sound, the Dock badge and the theme (Task 111): read and changed from here only.
   general: Pick<ReturnType<typeof createGeneral>, "get" | "set">;
@@ -260,7 +261,7 @@ export function createSettingsView(deps: {
   handle(SETTINGS_PRIVACY_SHOW_BACKUPS, () => deps.privacy.showBackups());
   handle(SETTINGS_PRIVACY_SHOW_FOLDER, () => deps.privacy.showFolder());
   channels.push(...registerMicroappChannels({
-    check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder,
+    check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder, usage: deps.usage,
   }));
   channels.push(...registerSessionChannels({ check, ...deps.shared }));
   // The bar's size and whether the window is full screen: how the page lays out its bar, nothing more.

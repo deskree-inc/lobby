@@ -4,7 +4,7 @@ import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, Tray, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_OPEN_TASKS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDIT_LAYOUT, BOARD_USAGE, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_OPEN_TASKS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -890,9 +890,6 @@ async function start(): Promise<void> {
   });
   // The bar's size and whether the window is full screen: how the board lays out its title bar, nothing more.
   handleFor("board", BOARD_CHROME, check, () => ({ ...bar, fullScreen: current?.window.isFullScreen() ?? false }));
-  // What each microapp is using, read only when the board asks (Task 30b). Nothing here acts on a number.
-  handleFor("board", BOARD_USAGE, check, () =>
-    usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes(), hostPages.processes())));
   registerBoardSessionChannels({ check, ...shared });
   commands.onBoardChange((next) => {
     const main = mainFrame();
@@ -974,6 +971,7 @@ async function start(): Promise<void> {
       separate: (id) => host?.separate(id),
     },
     chooseFolder: chooseFolderIn(window),
+    usage: () => usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes(), hostPages.processes())),
   });
   const tasksFor = (window: BrowserWindow) => createTasksView({
     window, tasks: panelTasks, feed: asks, chooseFolder: chooseFolderIn(window), chrome: () => bar,

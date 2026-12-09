@@ -36,7 +36,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0017](0017-rust-relay-and-a-main-relay-run-by-the-project.md) | The relay is written in Rust, and the project runs a main relay | Accepted, amended by 0027 and 0031 |
 | [0018](0018-lobby-stays-as-light-as-its-shell-allows.md) | Lobby stays as light as its shell allows | Accepted, amended by 0020 |
 | [0019](0019-the-home-screen-is-a-board-and-the-glance-is-a-microapp.md) | The home screen is a board of widgets, and the session glance is a microapp | Accepted, amended by 0023 and 0037 |
-| [0020](0020-the-limits-bind-the-core-and-the-core-ships-no-package.md) | The limits bind the core, and the core ships no runtime package | Accepted, amended by 0028, 0030 and 0032 |
+| [0020](0020-the-limits-bind-the-core-and-the-core-ships-no-package.md) | The limits bind the core, and the core ships no runtime package | Accepted, amended by 0028, 0030, 0032 and 0039 |
 | [0021](0021-board-actions-are-commands-and-the-lobby-connector-ships-in-stage-2.md) | Every board action is a command, and the Lobby connector ships in stage 2 | Accepted (experiment 8 decides how far it reaches) |
 | [0022](0022-a-microapps-acting-tasks-start-on-the-grant-given-at-import.md) | A microapp's acting tasks start on the grant given at import | Accepted |
 | [0023](0023-how-a-microapp-is-imported-and-where-it-lives.md) | How a microapp is imported, and where it lives | Accepted |
@@ -55,6 +55,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0036](0036-lobby-starts-and-stops-dev-servers.md) | Lobby starts and stops dev servers, behind a `servers` permission | Accepted |
 | [0037](0037-a-microapp-asks-for-a-permission-in-lobbys-dialog.md) | A microapp asks for a permission in Lobby's own dialog | Accepted |
 | [0038](0038-the-run-dialog-shows-the-purpose-not-the-command.md) | The Run dialog shows the purpose, not the command | Accepted |
+| [0039](0039-a-microapps-usage-shows-on-its-settings-page.md) | A microapp's memory and processor use shows on its settings page, not on Home | Accepted |
 
 ## Template
 

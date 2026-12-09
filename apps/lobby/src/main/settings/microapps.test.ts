@@ -31,6 +31,7 @@ const CALLS: Record<string, unknown[]> = {
   "settings:microapps": [],
   "settings:set-permission": ["notes", "sessions", true],
   "settings:set-cap": ["notes", 5],
+  "settings:usage": [],
   "settings:choose-folder-for": ["notes", 0],
   "settings:forget-always-run": ["notes", ["ls"]],
   "settings:choose-folder-to-import": [],
@@ -95,6 +96,7 @@ function make() {
     drafts: s.drafts as unknown as Pick<Drafts, "start" | "stage">,
     launcher: s.launcher as unknown as Launcher,
     chooseFolder: s.chooseFolder,
+    usage: () => [],
   });
   const asked = () => [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder]
     .filter((fn) => fn.mock.calls.length > 0);

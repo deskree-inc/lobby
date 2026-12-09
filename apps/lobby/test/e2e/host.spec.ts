@@ -339,14 +339,26 @@ test("window.lobbyBoard is undefined in a widget's frame, and window.lobby is un
   expect(await page.evaluate(() => typeof (window as unknown as { lobbyBoard?: unknown }).lobbyBoard)).toBe("object");
 });
 
-const usage = (page: Page) =>
-  page.evaluate(() => (window as unknown as { lobbyBoard: { usage(): Promise<{ id: string; memoryMB: number; cpuPercent: number }[]> } })
-    .lobbyBoard.usage());
+// settings:usage, called as a frame would call it: the settings view's own, or a widget's. A widget's preload has no
+// such call, so the registered handler is called with that frame. Settings is opened first, so its view exists.
+async function usageAs(page: Page, who: "settings" | "widget"): Promise<unknown> {
+  await page.evaluate(() => (window as unknown as { lobbyBoard: { openSettings(): void } }).lobbyBoard.openSettings());
+  await expect.poll(() => app!.evaluate(({ webContents }) => webContents.getAllWebContents()
+    .some((w) => w.getURL().startsWith("lobby-app://settings/"))), { timeout: 15_000 }).toBe(true);
+  return app!.evaluate(async ({ BrowserWindow, webContents, ipcMain }, who) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (event: unknown) => unknown> })._invokeHandlers;
+    const handle = handlers.get("settings:usage")!;
+    const frame = who === "settings"
+      ? webContents.getAllWebContents().find((w) => w.getURL().startsWith("lobby-app://settings/"))!.mainFrame
+      : BrowserWindow.getAllWindows()[0]!.webContents.mainFrame.frames.find((f) => f.url.startsWith("lobby-app://m-sessions-probe/"))!;
+    return Promise.resolve().then(() => handle({ senderFrame: frame })).catch((e: Error) => e.message);
+  }, who);
+}
 
-test("usage from the board names a microapp whose widget is on the board, with a memory above zero", async () => {
+test("settings:usage names a microapp whose widget is on the board, with a memory above zero", async () => {
   const { page } = await launch();
   await firstFeed(page);
-  const entries = await usage(page);
+  const entries = await usageAs(page, "settings") as { id: string; memoryMB: number; cpuPercent: number }[];
   expect(entries.find((u) => u.id === "sessions-probe")?.memoryMB).toBeGreaterThan(0);
   for (const entry of entries) {
     expect(Object.keys(entry).sort()).toEqual(["cpuPercent", "id", "memoryMB"]);
@@ -354,22 +366,11 @@ test("usage from the board names a microapp whose widget is on the board, with a
   }
 });
 
-test("usage from a widget's frame is refused", async () => {
+test("settings:usage is refused from a widget's frame, and the board has no usage call", async () => {
   const { page } = await launch();
   await firstFeed(page);
-  const frame = await frameOf(page, "sessions-probe");
-  expect(await frame.evaluate(() => typeof (window as unknown as { lobbyBoard?: unknown }).lobbyBoard)).toBe("undefined");
-  // A widget's preload has no usage call, so the registered handler is called with the widget's own frame.
-  const outcome = await app!.evaluate(async ({ BrowserWindow, ipcMain }) => {
-    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (event: unknown) => unknown> })._invokeHandlers;
-    const handle = handlers.get("board:usage")!;
-    const mainFrame = BrowserWindow.getAllWindows()[0]!.webContents.mainFrame;
-    const widgetFrame = mainFrame.frames.find((f) => f.url.startsWith("lobby-app://m-sessions-probe/"))!;
-    const fromWidget = await Promise.resolve().then(() => handle({ senderFrame: widgetFrame })).then(() => "answered", (e: Error) => e.message);
-    const fromBoard = await handle({ senderFrame: mainFrame });
-    return { fromWidget, fromBoard: Array.isArray(fromBoard) };
-  });
-  expect(outcome).toEqual({ fromWidget: "This call is not allowed from this page.", fromBoard: true });
+  expect(await page.evaluate(() => typeof (window as unknown as { lobbyBoard: { usage?: unknown } }).lobbyBoard.usage)).toBe("undefined");
+  expect(await usageAs(page, "widget")).toBe("This call is not allowed from this page.");
 });
 
 test("board:chrome is refused from a widget's frame and answered for the board", async () => {
@@ -392,9 +393,7 @@ test("the main process starts no timer for usage", async () => {
   test.setTimeout(60_000);
   const { page } = await launch();
   await firstFeed(page);
-  // The board asks for usage while its apps list shows; hidden, only this test asks. A read already sent lands first.
-  await page.getByRole("button", { name: "Hide apps" }).click();
-  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  // Only a microapp's settings page asks for usage, and none is open: only this test asks.
   // Counted in the main process, by wrapping the call usage() makes.
   await app!.evaluate(({ app: electronApp }) => {
     const read = electronApp.getAppMetrics.bind(electronApp);
@@ -408,7 +407,7 @@ test("the main process starts no timer for usage", async () => {
   const calls = () => app!.evaluate(() => (globalThis as unknown as { metricsCalls: number }).metricsCalls);
   await new Promise((resolve) => setTimeout(resolve, 10_000));
   expect(await calls()).toBe(0);
-  await usage(page);
+  await usageAs(page, "settings");
   expect(await calls()).toBe(1);
 });
 

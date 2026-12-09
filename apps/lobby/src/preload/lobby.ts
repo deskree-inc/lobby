@@ -228,7 +228,6 @@ if (onBoard) {
     moveTab(id: string, to: number): void {
       ipcRenderer.invoke("board:move-tab", id, to).catch(() => undefined);
     },
-    usage: () => ipcRenderer.invoke("board:usage"),
     chrome: () => ipcRenderer.invoke("board:chrome"),
     onFullScreen(cb: (full: boolean) => void): () => void {
       const listener = (_event: IpcRendererEvent, full: boolean) => cb(full === true);

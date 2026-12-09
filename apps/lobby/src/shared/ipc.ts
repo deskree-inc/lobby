@@ -37,7 +37,6 @@ export const BOARD_SPLIT_RATIO = "board:split-ratio" as const;
 export const BOARD_SEPARATE = "board:separate" as const;
 export const BOARD_HOME_MENU = "board:home-menu" as const;
 export const BOARD_EDIT_LAYOUT = "board:edit-layout" as const;
-export const BOARD_USAGE = "board:usage" as const;
 export const BOARD_CHROME = "board:chrome" as const;
 export const BOARD_FULL_SCREEN = "board:full-screen" as const;
 
@@ -102,6 +101,7 @@ export const SETTINGS_FULL_SCREEN = "settings:full-screen" as const;   // main t
 // The settings view's calls for microapps, importing, drafts and the lobby command (stage 3 Task 63), registered for
 // the settings caller only, beside the two above.
 export const SETTINGS_SET_CAP = "settings:set-cap" as const;
+export const SETTINGS_USAGE = "settings:usage" as const;          // what each running microapp uses, read only when asked
 export const SETTINGS_CHOOSE_FOLDER_FOR = "settings:choose-folder-for" as const;
 export const SETTINGS_FORGET_ALWAYS_RUN = "settings:forget-always-run" as const;
 export const SETTINGS_CHOOSE_FOLDER_TO_IMPORT = "settings:choose-folder-to-import" as const;

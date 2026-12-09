@@ -132,6 +132,7 @@ function make() {
     drafts: s.drafts as unknown as Pick<Drafts, "start" | "stage">,
     launcher: s.launcher as unknown as Launcher,
     chooseFolder: s.chooseFolder,
+    usage: () => [],
     dir: "/nonexistent",
     today: () => "2026-12-01",
     shared: { ...s.shared, allowLoopback: false } as unknown as Omit<SessionChannelDeps, "check">,
@@ -181,7 +182,7 @@ describe("settings view", () => {
     const invoked = [...preload.matchAll(/ipcRenderer\.invoke\("([^"]+)"/g)].map((m) => m[1]);
     expect(invoked.length).toBeGreaterThan(0);
     for (const channel of invoked) expect(channels).toContain(channel);
-    for (const channel of ["settings:microapps", "settings:set-permission", "settings:set-cap", "settings:choose-folder-for",
+    for (const channel of ["settings:microapps", "settings:set-permission", "settings:set-cap", "settings:usage", "settings:choose-folder-for",
       "settings:forget-always-run", "settings:choose-folder-to-import", "settings:import-dropped-folder", "settings:import-git",
       "settings:approve-import", "settings:discard-import", "settings:check-for-update", "settings:remove-microapp",
       "settings:start-draft", "settings:stage-draft", "settings:launcher-status", "settings:install-launcher",

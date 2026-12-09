@@ -259,6 +259,40 @@ test("the microapp's page lists every declared permission with its switch", asyn
   expect(await has(id, '[data-key="cap:full-manifest"]')).toBe(true);
 });
 
+// What a microapp uses (ADR 0039): its own settings page reads it after the version, every 5 seconds while it shows.
+test("a running microapp's page shows its memory and processor use after the version, and stops reading once left", async () => {
+  test.setTimeout(60_000);
+  board([{ id: "both", size: "medium" }]);
+  const page = await launch();
+  const id = await openPage(page, "both");
+  await expect.poll(() => text(id, ".s-lead"), { timeout: 15_000 }).toMatch(/ · \d+\.\d MB · \d+\.\d% CPU$/);
+
+  // Counted in the main process, by wrapping the call usage() makes.
+  await app!.evaluate(({ app: electronApp }) => {
+    const read = electronApp.getAppMetrics.bind(electronApp);
+    const counter = globalThis as unknown as { metricsCalls: number };
+    counter.metricsCalls = 0;
+    electronApp.getAppMetrics = () => {
+      counter.metricsCalls += 1;
+      return read();
+    };
+  });
+  const calls = () => app!.evaluate(() => (globalThis as unknown as { metricsCalls: number }).metricsCalls);
+  await expect.poll(calls, { timeout: 7_000 }).toBeGreaterThanOrEqual(1);
+  await click(id, '[data-key="crumb:microapps"]');
+  await expect.poll(() => has(id, '[data-key="open:both"]'), LOADED).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const left = await calls();
+  await new Promise((resolve) => setTimeout(resolve, 6_000));
+  expect(await calls()).toBe(left);
+
+  // One not running shows its version alone.
+  await click(id, '[data-key="open:page-only"]');
+  await expect.poll(() => has(id, '[data-key="crumb:microapps"]')).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  expect(await text(id, ".s-lead")).not.toContain("MB");
+});
+
 test("switching agent-act off on the page cancels the running task of agent-probe", async () => {
   test.setTimeout(60_000);
   editManifest("agent-probe", { permissions: ["agent-read", "agent-act"] });

@@ -7,7 +7,7 @@ import {
   SETTINGS_APPROVE_IMPORT, SETTINGS_CHECK_FOR_UPDATE, SETTINGS_CHOOSE_FOLDER_FOR, SETTINGS_CHOOSE_FOLDER_TO_IMPORT,
   SETTINGS_DISCARD_IMPORT, SETTINGS_FORGET_ALWAYS_RUN, SETTINGS_IMPORT_DROPPED_FOLDER, SETTINGS_IMPORT_GIT,
   SETTINGS_INSTALL_LAUNCHER, SETTINGS_LAUNCHER_STATUS, SETTINGS_MICROAPPS, SETTINGS_REMOVE_LAUNCHER,
-  SETTINGS_REMOVE_MICROAPP, SETTINGS_SET_CAP, SETTINGS_SET_PERMISSION, SETTINGS_STAGE_DRAFT, SETTINGS_START_DRAFT,
+  SETTINGS_REMOVE_MICROAPP, SETTINGS_SET_CAP, SETTINGS_SET_PERMISSION, SETTINGS_STAGE_DRAFT, SETTINGS_START_DRAFT, SETTINGS_USAGE,
 } from "../../shared/ipc";
 import { handleFor, type CallerCheck } from "../host/callers";
 import type { Launcher } from "../launcher";
@@ -43,8 +43,9 @@ function done(answer: { ok: true } | { ok: false; reason: string }): void {
 export function registerMicroappChannels(deps: {
   check: CallerCheck; microapps: MicroappSettings; drafts: Pick<Drafts, "start" | "stage">; launcher: Launcher;
   chooseFolder: () => Promise<string | null>;
+  usage: () => unknown;
 }): string[] {
-  const { check, microapps, drafts, launcher, chooseFolder } = deps;
+  const { check, microapps, drafts, launcher, chooseFolder, usage } = deps;
   const channels: string[] = [];
   const handle = (channel: string, fn: (...args: unknown[]) => unknown) => {
     handleFor("settings", channel, check, (_caller, ...args) => fn(...args));
@@ -52,6 +53,8 @@ export function registerMicroappChannels(deps: {
   };
 
   handle(SETTINGS_MICROAPPS, () => ask(() => microapps.list()));
+  // What each running microapp is using, read only when a microapp's page asks. Nothing here acts on a number.
+  handle(SETTINGS_USAGE, () => ask(usage));
   handle(SETTINGS_SET_PERMISSION, async (id, key, on) => {
     valid(isString(id) && isString(key) && typeof on === "boolean");
     done(await ask(() => microapps.setPermission(id as string, key as PermissionKey, on as boolean)));
