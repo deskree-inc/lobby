@@ -807,6 +807,49 @@ test("your name is saved and refuses an empty name", async () => {
   expect(savedSessions().name).toBe("Grace");
 });
 
+// A token's colour as the settings view resolves it, in the same rgb() form getComputedStyle gives an element.
+const tokenColor = (id: number, token: string) => inView<string>(id, `(() => {
+  const probe = document.createElement("div");
+  probe.style.color = "var(${token})";
+  document.body.append(probe);
+  const color = getComputedStyle(probe).color;
+  probe.remove();
+  return color;
+})()`);
+
+const colorOf = (id: number, element: string) => inView<string>(id, `getComputedStyle(${element}).color`);
+
+test("every reason under a settings row is in the error colour, and a plain detail line stays muted", async () => {
+  // Not JSON, in the temp settings file only: the harness's status then carries the installer's reason.
+  fs.writeFileSync(claudeSettings, "not json");
+  fs.writeFileSync(sessionsFile(), JSON.stringify({ discovery: "" }), { mode: 0o600 });
+  const id = await openFromBoard(await launch());
+  const danger = await tokenColor(id, "--lobby-color-danger");
+  expect(danger).not.toBe(await tokenColor(id, "--lobby-color-text-muted"));
+
+  // Agents: the harness row's own reason, muted on main before this rule.
+  await expect.poll(() => inView<boolean>(id, `!!${byKey("side:agents")}`)).toBe(true);
+  await inView(id, `${byKey("side:agents")}.click(); true`);
+  const reason = `document.querySelector('[data-harness="claude-code"] .d.s-error')`;
+  await expect.poll(() => inView<string>(id, `${reason}?.textContent ?? ""`), FIRST_FEED)
+    .toMatch(/^The hook settings file is not a valid JSON object/);
+  expect(await colorOf(id, reason)).toBe(danger);
+
+  // Shared sessions: a refused name.
+  await toShared(id);
+  await typeInto(id, "your-name", "  Grace  ", "Enter");
+  await expect.poll(() => savedSessions().name).toBe("Grace");
+  await typeInto(id, "your-name", "", "blur");
+  const refused = `document.querySelector('[data-refusal="name"]')`;
+  await expect.poll(() => inView<string>(id, `${refused}?.textContent ?? ""`)).toBe("Choose a name others will see.");
+  expect(await colorOf(id, refused)).toBe(danger);
+
+  // The same row's own detail line keeps the muted colour.
+  const detail = `${byKey("your-name")}.closest(".x-set").querySelector(".d:not(.s-error)")`;
+  expect(await inView(id, `${detail}.textContent`)).toBe("Shown to others in a session.");
+  expect(await colorOf(id, detail)).toBe(await tokenColor(id, "--lobby-color-text-muted"));
+});
+
 test("the address-discovery field saves, and empty means none is used", async () => {
   const id = await sessionSettings({ name: "Ada" });
   const discovery = async () => (await value<{ discovery?: string }>(id, "sessions.settings()")).discovery;
