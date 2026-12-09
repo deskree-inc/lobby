@@ -167,6 +167,11 @@ if (onHome) {
   const unselectable = () => document.documentElement?.style.setProperty("user-select", "none");
   if (document.documentElement) unselectable();
   else document.addEventListener("DOMContentLoaded", unselectable, { once: true });
+  // A page open over Home leaves the board's document visible, so a widget gets no visibilitychange when Home comes
+  // back in front. Lobby says so, and the widget gets one then, as it would for the window coming back into view.
+  ipcRenderer.on("lobby:home-shown", () => {
+    if (document.visibilityState === "visible") document.dispatchEvent(new Event("visibilitychange"));
+  });
 }
 
 if (onBoard) {
@@ -191,6 +196,9 @@ if (onBoard) {
     },
     homeMenu(): void {
       ipcRenderer.invoke("board:home-menu").catch(() => undefined);
+    },
+    editing(on: boolean): void {
+      ipcRenderer.invoke("board:editing", on === true).catch(() => undefined);
     },
     onEditLayout(cb: () => void): () => void {
       const listener = () => cb();
@@ -228,7 +236,6 @@ if (onBoard) {
     moveTab(id: string, to: number): void {
       ipcRenderer.invoke("board:move-tab", id, to).catch(() => undefined);
     },
-    usage: () => ipcRenderer.invoke("board:usage"),
     chrome: () => ipcRenderer.invoke("board:chrome"),
     onFullScreen(cb: (full: boolean) => void): () => void {
       const listener = (_event: IpcRendererEvent, full: boolean) => cb(full === true);
@@ -299,6 +306,7 @@ if (onBoard) {
         };
       },
       copyResumeCommand: (key: unknown) => ipcRenderer.invoke("lobby:copy-resume", key),
+      projects: () => ipcRenderer.invoke("lobby:sessions-projects"),
     },
     openSettings: () => ipcRenderer.invoke("lobby:open-settings"),
     // Only right after the person clicked or pressed a key in this frame, so a widget cannot pull them away unasked.
@@ -324,6 +332,26 @@ if (onBoard) {
     },
     commands: {
       run: (argv: unknown, opts?: unknown) => ipcRenderer.invoke("lobby:commands-run", argv, opts),
+    },
+    // Only right after a click or key press in this frame, so a microapp cannot put Lobby's dialog up on its own.
+    permissions: {
+      request: (names: unknown) => navigator.userActivation.isActive
+        ? ipcRenderer.invoke("lobby:permissions-request", names) as Promise<boolean>
+        : Promise.resolve(false),
+    },
+    // Reading needs no click; starting and stopping only right after a click or key press in this frame, read here
+    // where the page cannot reach it, so a microapp never starts or stops a server on its own (ADR 0036).
+    servers: {
+      board: () => ipcRenderer.invoke("lobby:servers-board"),
+      start: (folder: unknown, name: unknown, opts?: unknown) => navigator.userActivation.isActive
+        ? ipcRenderer.invoke("lobby:servers-start", folder, name, opts)
+        : Promise.resolve(false as const),
+      stop: (pid: unknown) => navigator.userActivation.isActive
+        ? ipcRenderer.invoke("lobby:servers-stop", pid) as Promise<boolean>
+        : Promise.resolve(false),
+      stopAll: () => navigator.userActivation.isActive
+        ? ipcRenderer.invoke("lobby:servers-stop-all") as Promise<number | false>
+        : Promise.resolve(false as const),
     },
     tools: {
       call: toolCall,

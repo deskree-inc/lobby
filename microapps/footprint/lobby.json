@@ -1,0 +1,9 @@
+{
+  "id": "footprint",
+  "name": "Footprint",
+  "version": "1.0.0",
+  "description": "Disk space your projects use",
+  "page": "page.html",
+  "widget": { "file": "widget.html", "sizes": ["small"] },
+  "permissions": ["sessions", "commands"]
+}

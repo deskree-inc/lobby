@@ -2,6 +2,7 @@
 // word that came from a microapp (its name, description, version, a path, a tool's name, a finding, a refusal) is put on
 // the page as text, never as markup. Nothing here decides anything: each change is a call the main process checks. It
 // gets the page's building blocks from settings.ts, which it never imports: that file starts the page when loaded.
+import { usageText, type Usage } from "./usage";
 import type { IconName } from "../../shared/icons";
 
 export type Weight = "normal" | "strong" | "strongest";
@@ -36,6 +37,7 @@ export interface MicroappApi {
   checkForUpdate(id: string): Promise<Staged>;
   approveImport(token: string, on: string[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
   discardImport(token: string): Promise<void>;
+  usage(): Promise<Usage[]>;
 }
 // What the page needs from settings.ts.
 export interface PageKit {
@@ -355,12 +357,36 @@ export function microappPages(kit: PageKit) {
     return out;
   }
 
+  // What a microapp uses while it runs, after its lead: read when its page shows and every 5 seconds while that page
+  // is in sight, never otherwise (ADR 0039). The numbers are only shown: nothing compares them or acts on them.
+  const USAGE_EVERY_MS = 5_000;
+  let usageTimer: number | undefined;
+  function watchUsage(id: string, lead: Element, words: string): void {
+    window.clearInterval(usageTimer);
+    const read = () => {
+      if (!lead.isConnected) {
+        window.clearInterval(usageTimer);
+        usageTimer = undefined;
+        return;
+      }
+      if (document.visibilityState !== "visible") return;
+      api.usage().then((all) => {
+        const u = all.find((x) => x.id === id);
+        lead.textContent = u === undefined ? words : `${words} · ${usageText(u)}`;
+      }, () => undefined);
+    };
+    read();
+    usageTimer = window.setInterval(read, USAGE_EVERY_MS);
+  }
+
   function renderMicroapp(m: Microapp): Node[] {
     if (review?.id === m.id) return renderReview(m, review);
     const source = SOURCES[m.source];
     // A microapp changed on disk has no version: its lead is where it came from alone.
     const lead = [m.version, source].filter((x) => x !== undefined && x !== "").join(" · ");
-    const out: Node[] = [crumbs(["Microapps", "crumb:microapps", () => kit.show({ kind: "microapps" })], [m.name]), ...heading(m.name, lead)];
+    const head = heading(m.name, lead);
+    if (!m.changedOnDisk && head[1] instanceof Element) watchUsage(m.id, head[1], lead);
+    const out: Node[] = [crumbs(["Microapps", "crumb:microapps", () => kit.show({ kind: "microapps" })], [m.name]), ...head];
     if (m.changedOnDisk) {
       const at = `review-again:${m.id}`;
       const callout = el("div", "c-callout warning");

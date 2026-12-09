@@ -31,6 +31,7 @@ const CALLS: Record<string, unknown[]> = {
   "settings:microapps": [],
   "settings:set-permission": ["notes", "sessions", true],
   "settings:set-cap": ["notes", 5],
+  "settings:usage": [],
   "settings:choose-folder-for": ["notes", 0],
   "settings:forget-always-run": ["notes", ["ls"]],
   "settings:choose-folder-to-import": [],
@@ -77,8 +78,9 @@ function standIns() {
   };
   const launcher = { status: vi.fn(async () => STATUS), install: vi.fn(async () => STATUS), remove: vi.fn(async () => STATUS) };
   const chooseFolder = vi.fn(async (): Promise<string | null> => "/made-up/chosen");
+  const usage = vi.fn((): unknown => []);
   const openTasks = vi.fn();
-  return { microapps, drafts, launcher, chooseFolder, openTasks };
+  return { microapps, drafts, launcher, chooseFolder, usage, openTasks };
 }
 
 function make() {
@@ -96,9 +98,10 @@ function make() {
     drafts: s.drafts as unknown as Pick<Drafts, "start" | "stage">,
     launcher: s.launcher as unknown as Launcher,
     chooseFolder: s.chooseFolder,
+    usage: s.usage,
     openTasks: s.openTasks,
   });
-  const asked = () => [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder]
+  const asked = () => [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.usage]
     .filter((fn) => fn.mock.calls.length > 0);
   return { names, asked, ...s };
 }
@@ -228,7 +231,7 @@ describe("settings channels for microapps", () => {
   it("a service's own error reaches the page as Lobby's words", async () => {
     const s = make();
     const raw = () => { throw new Error("EACCES: permission denied, open '/tmp/x/y'"); };
-    for (const fn of [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder]) {
+    for (const fn of [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.usage]) {
       fn.mockImplementation(raw as never);
     }
     for (const [channel, args] of Object.entries(CALLS)) {

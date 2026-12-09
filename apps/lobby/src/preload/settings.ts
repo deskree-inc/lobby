@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld("lobbySettings", {
   microapps: () => ipcRenderer.invoke("settings:microapps"),
   setPermission: (id: unknown, key: unknown, on: unknown) => ipcRenderer.invoke("settings:set-permission", id, key, on),
   setCap: (id: unknown, cap: unknown) => ipcRenderer.invoke("settings:set-cap", id, cap),
+  usage: () => ipcRenderer.invoke("settings:usage"),
   chooseFolderFor: (id: unknown, index: unknown) => ipcRenderer.invoke("settings:choose-folder-for", id, index),
   forgetAlwaysRun: (id: unknown, argv: unknown) => ipcRenderer.invoke("settings:forget-always-run", id, argv),
   chooseFolderToImport: () => ipcRenderer.invoke("settings:choose-folder-to-import"),

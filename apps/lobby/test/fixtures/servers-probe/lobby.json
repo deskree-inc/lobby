@@ -1,0 +1,8 @@
+{
+  "id": "servers-probe",
+  "name": "Servers probe",
+  "version": "1.0.0",
+  "description": "A fixture that reads the servers board and starts and stops its first entry.",
+  "widget": { "file": "widget.html", "sizes": ["small"] },
+  "permissions": ["servers"]
+}
