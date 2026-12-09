@@ -1,0 +1,151 @@
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { launchLobby } from "./launch-lobby";
+
+// Local servers as it ships, from the repository's microapps folder, against the stand-in server. Each launch gets temp
+// folders and a temp home folder holding one project with a .claude/launch.json, already on Lobby's project list.
+const shipped = path.join(__dirname, "../../../../microapps");
+const fakeServer = path.join(__dirname, "../fake-server.mjs");
+const PAGE = "lobby-app://m-local-servers/page.html";
+const ASK_URL = "lobby-app://ask/";
+const LOADED = { timeout: 15_000 };
+
+let temps: string[] = [];
+let userData: string;
+let home: string;
+let project: string;
+let port: number;
+let app: ElectronApplication | undefined;
+
+const temp = (prefix: string) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  temps.push(dir);
+  return dir;
+};
+const freePort = () => new Promise<number>((ok) => {
+  const s = net.createServer().listen(0, "127.0.0.1", () => { const p = (s.address() as net.AddressInfo).port; s.close(() => ok(p)); });
+});
+const answers = (p: number) => new Promise<boolean>((ok) => {
+  const c = net.connect({ host: "127.0.0.1", port: p }, () => { c.destroy(); ok(true); });
+  c.on("error", () => ok(false));
+});
+
+test.beforeEach(async () => {
+  userData = temp("lobby-e2e-");
+  home = temp("lobby-e2e-home-");
+  project = path.join(home, "orbit");
+  port = await freePort();
+  fs.mkdirSync(path.join(project, ".claude"), { recursive: true });
+  fs.writeFileSync(path.join(project, ".claude", "launch.json"), JSON.stringify({
+    configurations: [{ name: "Web app", runtimeExecutable: process.execPath, runtimeArgs: [fakeServer, String(port)], port }],
+  }));
+  fs.writeFileSync(path.join(userData, "projects.json"), JSON.stringify({ folders: [project] }));
+  fs.writeFileSync(path.join(userData, "board.json"), JSON.stringify({ widgets: [{ id: "local-servers", size: "medium" }] }));
+});
+
+test.afterEach(async () => {
+  await app?.close();
+  app = undefined;
+  // A server started here outlives Lobby by design; the test ends it.
+  const started = path.join(userData, "servers", "started.json");
+  if (fs.existsSync(started)) {
+    for (const pid of Object.keys(JSON.parse(fs.readFileSync(started, "utf8")))) {
+      try { process.kill(Number(pid), "SIGKILL"); } catch { /* gone */ }
+    }
+  }
+  for (const dir of temps) fs.rmSync(dir, { recursive: true, force: true });
+  temps = [];
+});
+
+const grant = (on: boolean) =>
+  fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify({ "local-servers": { servers: on } }));
+const held = () => JSON.parse(fs.readFileSync(path.join(userData, "grants.json"), "utf8"))["local-servers"]?.servers;
+
+async function launch(): Promise<Page> {
+  app = await launchLobby({
+    args: ["."],
+    env: {
+      ...process.env,
+      HOME: home,
+      LOBBY_USER_DATA: userData,
+      LOBBY_MICROAPPS_DIR: shipped,
+      LOBBY_CLAUDE_SETTINGS: path.join(temp("lobby-e2e-claude-"), "settings.json"),
+    },
+  });
+  return app.firstWindow();
+}
+
+const widget = (board: Page) => board.frameLocator('iframe[data-microapp="local-servers"]');
+
+type Run = (name: string, input?: unknown) => Promise<{ ok: boolean }>;
+async function openPage(board: Page): Promise<Page> {
+  await expect(board.locator('iframe[data-microapp="local-servers"]')).toBeAttached(LOADED);
+  expect(await board.evaluate(() =>
+    (window as unknown as { lobbyBoard: { run: Run } }).lobbyBoard.run("open_microapp", { id: "local-servers" }))).toMatchObject({ ok: true });
+  let found: Page | undefined;
+  await expect.poll(() => (found = app!.windows().find((p) => !p.isClosed() && p.url().startsWith(PAGE))) !== undefined, LOADED).toBe(true);
+  await found!.waitForLoadState("load");
+  return found!;
+}
+
+async function askWindow(): Promise<Page> {
+  let found: Page | undefined;
+  await expect.poll(() => (found = app!.windows().find((w) => w.url().startsWith(ASK_URL))) !== undefined, LOADED).toBe(true);
+  await expect(found!.locator("#a-title")).not.toBeEmpty(LOADED);
+  return found!;
+}
+
+test("Local servers ships, without the servers switch at first sight", async () => {
+  const board = await launch();
+  await expect(widget(board).getByText("Starts and stops the dev servers in your projects.")).toBeVisible(LOADED);
+  await expect(widget(board).getByRole("button", { name: "Allow" })).toBeVisible();
+  expect(held()).toBe(false);
+});
+
+test("its page opens on the empty state while servers is off, and Allow asks for it", async () => {
+  const page = await openPage(await launch());
+  await expect(page.getByText("Local servers starts and stops the dev servers in your projects.")).toBeVisible(LOADED);
+  await expect(page.getByText("Requires: Permission to start and stop local servers")).toBeVisible();
+  await page.getByRole("button", { name: "Allow" }).click();
+  const ask = await askWindow();
+  await expect(ask.locator("#a-title")).toHaveText("Local servers wants to start and stop local servers");
+  await ask.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Local servers" })).toBeVisible(LOADED);
+  await expect(page.getByText("Web app")).toBeVisible();
+  expect(held()).toBe(true);
+});
+
+test("with servers on, play starts the fake server and the row shows its port; stop ends it", async () => {
+  grant(true);
+  const page = await openPage(await launch());
+  const row = page.locator(".server", { hasText: "Web app" });
+  await expect(row).toBeVisible(LOADED);
+  await row.getByRole("button", { name: "Start" }).click();
+  await expect(row.getByRole("button", { name: "Stop" })).toBeVisible(LOADED);
+  await expect(row.locator(".port")).toHaveText(`:${port}`);
+  expect(await answers(port)).toBe(true);
+  await row.getByRole("button", { name: "Stop" }).click();
+  await expect(row.getByRole("button", { name: "Start" })).toBeVisible(LOADED);
+  expect(await answers(port)).toBe(false);
+});
+
+test("the widget lists what runs, and stops it", async () => {
+  grant(true);
+  const board = await launch();
+  const page = await openPage(board);
+  await page.locator(".server", { hasText: "Web app" }).getByRole("button", { name: "Start" }).click();
+  await expect(page.locator(".server", { hasText: "Web app" }).getByRole("button", { name: "Stop" })).toBeVisible(LOADED);
+  // The widget reads again when it comes back into view; reload it rather than wait 20 s.
+  await board.bringToFront();
+  const frame = await (await board.locator('iframe[data-microapp="local-servers"]').elementHandle())?.contentFrame();
+  await frame?.evaluate(() => location.reload());
+  const item = widget(board).locator(".list li", { hasText: "Web app" });
+  await expect(item).toBeVisible(LOADED);
+  await expect(item.locator(".port")).toHaveText(`:${port}`);
+  await item.getByRole("button", { name: "Stop" }).click();
+  await expect(widget(board).getByText("Nothing running.")).toBeVisible(LOADED);
+  expect(await answers(port)).toBe(false);
+});

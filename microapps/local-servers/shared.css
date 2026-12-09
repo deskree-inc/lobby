@@ -1,0 +1,33 @@
+/* What the page and the widget share: the font, the base text, and a server's row with ▶ or ■ first. The pieces that
+   are the design system's (button, input, pill, modal) come from components.css; every value here is a token. */
+@font-face { font-family: "Space Grotesk"; src: url("/_lobby/fonts/space-grotesk-latin.woff2") format("woff2"); font-weight: 300 700; font-display: block; }
+
+html { height: 100%; }
+body { margin: 0; color: var(--lobby-color-text); font-family: var(--lobby-font-ui); font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p, ul { margin: 0; padding: 0; }
+ul { list-style: none; }
+button { font: inherit; }
+[hidden] { display: none !important; }
+.ic { width: 14px; height: 14px; flex: none; }
+
+/* A server: ▶ or ■ first, then its name, memory, time running and port, each in a column. */
+.line { display: flex; align-items: center; gap: var(--lobby-space-12); min-width: 0; }
+.act { flex: none; display: grid; place-items: center; width: 28px; height: 26px; padding: 0; border: 0; border-radius: var(--lobby-radius-6);
+  background: var(--lobby-color-hover); color: var(--lobby-color-text); cursor: pointer; }
+.act:hover:not(:disabled) { background: var(--lobby-color-selected); }
+.act.stop { background: color-mix(in srgb, var(--lobby-color-danger) 16%, transparent); color: var(--lobby-color-danger); }
+.act.stop:hover:not(:disabled) { background: color-mix(in srgb, var(--lobby-color-danger) 24%, transparent); }
+.act:disabled { cursor: default; }
+.act:focus-visible { outline: var(--lobby-border-2) solid var(--lobby-color-focus); outline-offset: 2px; }
+.act svg { width: 10px; height: 10px; }
+.act .c-spin { width: 12px; height: 12px; }
+/* Lobby's own process: shown, never stopped. */
+.act.self { visibility: hidden; }
+.name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name small { margin-left: var(--lobby-space-6); color: var(--lobby-color-text-faint); font-size: var(--lobby-text-12); }
+.ram, .up, .port { flex: none; font-size: var(--lobby-text-12); font-variant-numeric: tabular-nums; color: var(--lobby-color-text-faint); }
+.ram { min-width: 44px; text-align: right; }
+.up { min-width: 40px; display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--lobby-space-4); }
+.up .ic { width: 12px; height: 12px; }
+.port { min-width: 34px; text-align: right; color: var(--lobby-color-text-muted); }
+.fail { color: var(--lobby-color-danger); }

@@ -1,0 +1,7 @@
+/* Local servers' widget: the header stays, the list scrolls inside the frame and never sideways. */
+.widget { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: transparent; padding-top: var(--lobby-space-4); }
+.widget .c-sh { flex: none; }
+.list { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 0 var(--lobby-session-row-padding-x); }
+.list li { padding: var(--lobby-space-6) 0; }
+.list li + li { border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
+.empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--lobby-space-8); padding: var(--lobby-space-8) var(--lobby-session-row-padding-x); color: var(--lobby-color-text-muted); }

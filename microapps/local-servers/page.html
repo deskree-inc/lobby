@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Local servers</title>
+<link rel="stylesheet" href="/_lobby/tokens.css">
+<link rel="stylesheet" href="/_lobby/components.css">
+<link rel="stylesheet" href="shared.css">
+<link rel="stylesheet" href="page.css">
+<script type="module" src="page.js"></script>
+</head>
+<body class="page">
+<main class="page-full" hidden>
+<div class="col">
+<div class="head">
+<h1 class="title">Local servers</h1>
+<button class="c-btn danger stop-all" type="button" hidden>Stop all</button>
+</div>
+<div class="stats">
+<p class="stat"><span>Running</span><b class="s-running">0</b></p>
+<p class="stat"><span>Running over 24h</span><b class="s-day">0</b></p>
+<p class="stat"><span>RAM used</span><b class="s-ram">0</b></p>
+<p class="stat"><span>CPU used</span><b class="s-cpu">0</b></p>
+</div>
+<label class="search c-input-wrap">
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+<input class="c-input" type="search" placeholder="Search projects and servers" spellcheck="false" aria-label="Search projects and servers">
+</label>
+<ul class="projects"></ul>
+<p class="quiet" hidden></p>
+</div>
+</main>
+
+<main class="page-empty" hidden>
+<div class="box">
+<p class="lead"></p>
+<p class="notes"></p>
+<button class="c-btn allow" type="button" hidden>Allow</button>
+</div>
+</main>
+
+<div class="scrim" hidden>
+<div class="c-modal" role="dialog" aria-labelledby="taken-title">
+<div><h3 id="taken-title"></h3><p class="taken-text"></p></div>
+<div class="actions"><button class="c-btn ghost cancel" type="button">Cancel</button><button class="c-btn replace" type="button"></button><button class="c-btn primary elsewhere" type="button"></button></div>
+</div>
+</div>
+</body>
+</html>
