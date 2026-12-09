@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
@@ -934,6 +935,55 @@ describe("importer", () => {
     });
     expect(w.installed.get("readded")?.version).toBe("3.0.0");
     expect(on(w, "readded")).toEqual(["agent-read"]);
+  });
+
+  it("onApproved is told after the switches are written, for an import, an update and a review again, and never on a refusal, an unsaved update or a cancel", async () => {
+    // Each listener reads grants.json the moment it is told.
+    const listen = (w: World) => {
+      const told: [string, unknown][] = [];
+      w.importer.onApproved((id) => { told.push([id, JSON.parse(readFileSync(join(userData, "grants.json"), "utf8"))[id]]); });
+      return told;
+    };
+    const w = await world();
+    w.importer.onApproved(() => { throw new Error("made-up failure"); });
+    const told = listen(w);
+    const gone: string[] = [];
+    w.importer.onApproved((id) => { gone.push(id); })();
+
+    const from = await app(join(sources, "told"), { id: "told", permissions: ["agent-read", "camera"] });
+    await imported(w, from, ["agent-read"]);
+    expect(told).toEqual([["told", { "agent-read": true, camera: false }]]);
+
+    // A refusal and a cancel are not told.
+    const refusedImport = await w.importer.stageFolder(await app(join(sources, "never"), { id: "never", permissions: ["agent-read"] }));
+    expect(await w.importer.approve(refusedImport.token, ["camera"])).toMatchObject({ ok: false });
+    expect(await w.importer.approve("no-such-token", [])).toEqual({ ok: false, reason: NO_REVIEW });
+    await app(from, { id: "told", version: "2.0.0", permissions: ["agent-read", "camera"], network: ["api.example.com"] });
+    await w.importer.discard((await w.importer.stageUpdate("told")).token);
+    expect(told).toHaveLength(1);
+
+    // An update.
+    expect(await w.importer.approve((await w.importer.stageUpdate("told")).token, ["agent-read", "camera", "domain:api.example.com"]))
+      .toEqual({ ok: true, id: "told" });
+    expect(told).toEqual([["told", { "agent-read": true, camera: false }],
+      ["told", { "agent-read": true, camera: false, "domain:api.example.com": true }]]);
+
+    // An update whose switches could not be saved is not told.
+    await app(from, { id: "told", version: "2.1.0", permissions: ["agent-read", "camera"], network: ["api.example.com", "cdn.example.com"] });
+    vi.spyOn(w.grants, "approve").mockRejectedValueOnce(new Error("made-up failure"));
+    expect(await w.importer.approve((await w.importer.stageUpdate("told")).token, ["agent-read", "camera", "domain:api.example.com",
+      "domain:cdn.example.com"])).toMatchObject({ ok: false, reason: "The update is installed, but its permissions could not be saved. Everything it added is off." });
+    expect(told).toHaveLength(2);
+
+    // A review again: cancelled first, then approved.
+    await editInstalled("told", { version: "3.0.0", permissions: ["agent-read", "camera"], network: ["api.example.com"] });
+    const again = await world();
+    const toldAgain = listen(again);
+    await again.importer.discard((await again.importer.stageUpdate("told")).token);
+    expect(toldAgain).toEqual([]);
+    expect(await again.importer.approve((await again.importer.stageUpdate("told")).token, ["agent-read"])).toEqual({ ok: true, id: "told" });
+    expect(toldAgain).toEqual([["told", { "agent-read": true, camera: false, "domain:api.example.com": false }]]);
+    expect(gone).toEqual([]);
   });
 
   it("Review again stages Lobby's own copy of a microapp changed on disk as an update from its recorded version", async () => {

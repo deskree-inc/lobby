@@ -1,7 +1,7 @@
 // The eight commands the person's board and the agent share. Each checks its own input, and anything wrong or
 // impossible comes back as a fixed plain sentence that never echoes the input or an underlying error.
-import { addAt, BOARD_COLUMNS, isSpot, moveTo } from "../shared/board-places";
-import { saveLayout, type BoardLayout, type Placed } from "./board/layout";
+import { addAt, BOARD_COLUMNS, isSpot, moveTo, settle, withPlaces } from "../shared/board-places";
+import { saveLayout, type BoardLayout, type Held, type Placed } from "./board/layout";
 import type { Microapp, WidgetSize } from "./microapps/manifest";
 import type { MicroappRegistry } from "./microapps/registry";
 
@@ -25,6 +25,8 @@ export interface Commands {
   run(name: string, input: unknown): Promise<Result<unknown>>;
   onBoardChange(cb: (layout: BoardLayout) => void): () => void;
 }
+// recheckHeld is Lobby's own, not a command: no page and no agent reaches it.
+export type BoardCommands = Commands & { recheckHeld(id: string): Promise<void> };
 
 // Thrown inside a command to refuse it with that sentence.
 class Refusal extends Error {}
@@ -51,11 +53,14 @@ const REASONS = {
 const copy = (layout: BoardLayout): BoardLayout => ({ widgets: layout.widgets.map(({ id, size, column, row }) => ({ id, size, column, row })) });
 
 // removing is the importer's (Task 41): while it says true, the microapp is being removed and is neither opened nor
-// added to the board.
+// added to the board. held are the saved entries of widgets whose microapp blocked(id) says is blocked: never on the
+// board, written back on every save in their place in the order, and put back by recheckHeld once it is listed again.
 export function createCommands(deps: { registry: MicroappRegistry; dir: string; layout: BoardLayout; surfaces: Surfaces;
-  removing?(id: string): boolean }): Commands {
+  removing?(id: string): boolean; held?: Held[]; blocked?(id: string): boolean }): BoardCommands {
   const { registry, dir, surfaces } = deps;
+  const blocked = deps.blocked ?? (() => false);
   let board = copy(deps.layout);
+  let held: Held[] = (deps.held ?? []).map((h) => ({ ...h }));
   const listeners = new Set<(layout: BoardLayout) => void>();
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -82,14 +87,20 @@ export function createCommands(deps: { registry: MicroappRegistry; dir: string; 
     return listed;
   };
 
-  // Saved first; only a save that succeeded changes the board in memory and tells the listeners.
-  const change = async (next: BoardLayout): Promise<BoardLayout> => {
+  // Saved first; only a save that succeeded changes the board and the held entries in memory.
+  const save = async (next: BoardLayout, nextHeld: Held[]): Promise<void> => {
     try {
-      await saveLayout(dir, next);
+      await saveLayout(dir, next, nextHeld);
     } catch {
       throw new Refusal(REASONS.save);
     }
     board = next;
+    held = nextHeld;
+  };
+
+  // Only a save that succeeded tells the listeners.
+  const change = async (next: BoardLayout, nextHeld: Held[] = held): Promise<BoardLayout> => {
+    await save(next, nextHeld);
     for (const cb of [...listeners]) {
       try {
         cb(copy(board));
@@ -105,6 +116,17 @@ export function createCommands(deps: { registry: MicroappRegistry; dir: string; 
     if (input.column === undefined && input.row === undefined) return undefined;
     if (!isSpot(input.column, input.row) || (input.column as number) >= BOARD_COLUMNS) throw new Refusal(REASONS.badPlace);
     return { column: input.column as number, row: input.row as number };
+  };
+
+  // The held entries with the entry at `at` in board.json's order gone: the ones after it move up one.
+  const without = (from: Held[], at: number): Held[] =>
+    from.filter((h) => h.at !== at).map((h) => (h.at > at ? { ...h, at: h.at - 1 } : h));
+
+  // Where the board's widget at index i sits in board.json's order, held entries counted.
+  const savedIndex = (i: number): number => {
+    let at = i;
+    for (const h of [...held].sort((a, b) => a.at - b.at)) if (h.at <= at) at++;
+    return at;
   };
 
   const indexOnBoard = (id: string): number => {
@@ -132,12 +154,15 @@ export function createCommands(deps: { registry: MicroappRegistry; dir: string; 
       if (!m.widget) throw new Refusal(REASONS.noWidget);
       if (board.widgets.some((w) => w.id === m.id)) throw new Refusal(REASONS.onBoard);
       const added = { id: m.id, size: size(m, input.size) ?? m.widget.sizes[0]! };
-      return change({ widgets: addAt(copy(board).widgets, added, spot(input), BOARD_COLUMNS) as Placed[] });
+      // An entry still held for the id goes in the same save, so board.json never holds it twice.
+      const stale = held.find((h) => h.id === m.id);
+      return change({ widgets: addAt(copy(board).widgets, added, spot(input), BOARD_COLUMNS) as Placed[] },
+        stale === undefined ? held : without(held, stale.at));
     }],
     ["remove_widget", async (raw) => {
       const { m } = target(raw);
-      indexOnBoard(m.id);
-      return change({ widgets: copy(board).widgets.filter((w) => w.id !== m.id) });
+      const i = indexOnBoard(m.id);
+      return change({ widgets: copy(board).widgets.filter((w) => w.id !== m.id) }, without(held, savedIndex(i)));
     }],
     ["move_widget", async (raw) => {
       const { m, input } = target(raw);
@@ -178,10 +203,41 @@ export function createCommands(deps: { registry: MicroappRegistry; dir: string; 
     }
   }
 
+  // The start-time load done late (loadLayout's rules): a held widget whose microapp is listed again goes back on the
+  // board at its saved place in the order, with its saved cell and size, and the whole board is settled in that order.
+  // A held entry whose microapp is still blocked stays; any other is dropped, with no listener told, since the board did
+  // not change. A failed save changes nothing.
+  async function recheck(id: string): Promise<void> {
+    try {
+      const h = held.find((x) => x.id === id);
+      if (h === undefined) return;
+      const m = registry.get(id);
+      if (m === undefined && blocked(id)) return;
+      if (m?.widget && deps.removing?.(id) !== true && !board.widgets.some((w) => w.id === id)) {
+        const sizes = m.widget.sizes;
+        const place = h.column !== undefined && h.row !== undefined ? { column: h.column, row: h.row } : {};
+        const back = { id, size: sizes.find((s) => s === h.size) ?? sizes[0]!, ...place };
+        const widgets: { id: string; size: WidgetSize; column?: number; row?: number }[] = copy(board).widgets;
+        widgets.splice(h.at - held.filter((x) => x.at < h.at).length, 0, back);
+        // Back in the order, so the held entries after it keep their `at`.
+        await change({ widgets: withPlaces(widgets, settle(widgets, BOARD_COLUMNS)) as Placed[] }, held.filter((x) => x !== h));
+      } else {
+        await save(board, without(held, h.at));
+      }
+    } catch {
+      // A refused save leaves the board and the held entry as they were; recheckHeld never rejects.
+    }
+  }
+
   return {
     // One after another: each run waits for every earlier one, its save and its surface call included.
     run(name, input) {
       const result = queue.then(() => execute(name, input));
+      queue = result;
+      return result;
+    },
+    recheckHeld(id) {
+      const result = queue.then(() => recheck(id));
       queue = result;
       return result;
     },

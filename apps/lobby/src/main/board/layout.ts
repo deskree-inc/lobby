@@ -9,6 +9,8 @@ import { writePrivate } from "../private-file";
 
 export interface Placed { id: string; size: WidgetSize; column: number; row: number }
 export interface BoardLayout { widgets: Placed[] }             // the array's order settles clashes: earlier wins
+// The saved entry of a widget whose microapp is blocked now: kept in board.json, never on the board.
+export interface Held { id: string; size?: string; column?: number; row?: number; at: number }
 
 const FILE = "board.json";
 
@@ -28,8 +30,40 @@ export async function loadLayout(dir: string, registry: MicroappRegistry, firstS
   return { widgets: withPlaces(widgets, settle(widgets, BOARD_COLUMNS)) as Placed[] };
 }
 
-export async function saveLayout(dir: string, layout: BoardLayout): Promise<void> {
-  const widgets = layout.widgets.map(({ id, size, column, row }) => ({ id, size, column, row }));
+// Writes nothing. `at` counts the entries loadLayout keeps and the ones held here together, in file order, so each held
+// entry inserted at its `at`, in ascending order, gives back the file's order.
+export async function loadHeld(dir: string, registry: MicroappRegistry, blocked: (id: string) => boolean): Promise<Held[]> {
+  const saved = await read(dir);
+  if (saved === undefined) return [];
+  const held: Held[] = [];
+  const seen = new Set<string>();
+  let at = 0;
+  for (const entry of saved) {
+    if (!isPlainObject(entry) || typeof entry.id !== "string" || seen.has(entry.id)) continue;
+    const m = registry.get(entry.id);
+    if (m?.widget) {
+      // An entry loadLayout keeps.
+      seen.add(entry.id);
+      at++;
+    } else if (m === undefined && blocked(entry.id)) {
+      seen.add(entry.id);
+      held.push({
+        id: entry.id,
+        ...(typeof entry.size === "string" ? { size: entry.size } : {}),
+        ...(isSpot(entry.column, entry.row) ? { column: entry.column as number, row: entry.row as number } : {}),
+        at: at++,
+      });
+    }
+  }
+  return held;
+}
+
+export async function saveLayout(dir: string, layout: BoardLayout, held: Held[] = []): Promise<void> {
+  const widgets: { id: string; size?: string; column?: number; row?: number }[] =
+    layout.widgets.map(({ id, size, column, row }) => ({ id, size, column, row }));
+  for (const { id, size, column, row, at } of [...held].sort((a, b) => a.at - b.at)) {
+    widgets.splice(at, 0, { id, ...(size !== undefined ? { size } : {}), ...(column !== undefined && row !== undefined ? { column, row } : {}) });
+  }
   await writePrivate(dir, FILE, `${JSON.stringify({ widgets }, null, 2)}\n`);
 }
 
