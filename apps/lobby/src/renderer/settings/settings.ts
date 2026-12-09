@@ -2,17 +2,23 @@
 // chosen section on the right. Every word that came from outside Lobby (a status reason, the plan, a microapp's name,
 // a path) is put on the page as text, never as markup. Nothing here decides anything: each change is a call the main
 // process checks. The parts with no backend yet show the sample values in samples.ts and change only this page; Shared
-// sessions' settings are real (Task 100).
+// sessions' settings are real (Task 100), and so is joining a session with an invitation (Task 101).
 import type { LauncherStatus } from "../../main/launcher";
+import { directWords } from "../../main/microapps/words";
 import type { RelayCheck } from "../../main/sessions/relay-check";
-import type { HarnessStatus, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
+import type { PendingInvitationRead } from "../../main/settings/sessions";
+import type { HarnessStatus, InvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
-import { microappPages, ONE_LINE, type Microapp, type MicroappApi, type Staged, type Weight } from "./microapp-page";
+import { from, microappPages, ONE_LINE, TAGS, type Microapp, type MicroappApi, type Staged, type Weight } from "./microapp-page";
 import { SAMPLES, type SampleHarness, type StartAs } from "./samples";
 
 type Theme = "system" | "light" | "dark";
 interface General { openAtLogin: boolean; menuBar: boolean; sound: boolean; dockBadge: boolean; theme: Theme }
 type SharedPatch = { relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string };
+// What a join gives back: joined, the review of a microapp the person lacks, or why not (src/main/settings/sessions.ts),
+// with what the pending invitation says now when another link replaced the one shown.
+type JoinAnswer = { ok: true } | { review: Staged } | { ok: false; reason: string; pending?: PendingInvitationRead };
+type SeenNotice = { sawAddressNotice: true } | undefined;
 interface SettingsApi extends MicroappApi {
   harnessStatus(): Promise<HarnessStatus[]>;
   onHarnessStatus(cb: (all: HarnessStatus[]) => void): () => void;
@@ -37,10 +43,16 @@ interface SettingsApi extends MicroappApi {
   chooseFolderToImport(): Promise<Staged | null>;
   importDroppedFolder(file: File): Promise<Staged>;
   importGit(url: string, subfolder?: string): Promise<Staged>;
+  startDraft(description: string): Promise<{ ok: true; draft: string } | { ok: false; reason: string }>;
+  stageDraft(draft: string): Promise<Staged>;
   sessions: {
     list(): Promise<SharedSessionEntry[]>; leave(microapp: string): Promise<void>; checkRelay(): Promise<RelayCheck>;
     settings(): Promise<SharedSessionSettings>;
     setSettings(patch: SharedPatch): Promise<{ ok: true } | { ok: false; reason: string }>;
+    readInvitation(text: string): Promise<InvitationRead>;
+    pendingInvitation(): Promise<PendingInvitationRead | undefined>;
+    join(text: string, name: string, opts: SeenNotice): Promise<JoinAnswer>;
+    joinPending(name: string, token: string, opts: SeenNotice): Promise<JoinAnswer>;
   };
   onMicroappsChange(cb: () => void): () => void;
   chrome(): Promise<{ barHeight: number; inset: number; fullScreen: boolean }>;
@@ -52,6 +64,7 @@ interface SettingsApi extends MicroappApi {
   closeTab(id: string): void;
   separate(id: string): void;
   onShown(cb: () => void): () => void;
+  onJoinStep(cb: () => void): () => void;
   close(): void;
 }
 
@@ -77,15 +90,20 @@ const PROFILE_LINE = 'export PATH="$HOME/.local/bin:$PATH"';
 const LIST_MS = 1_000;
 
 type Page = "general" | "agents" | "microapps" | "shared" | "privacy" | "updates";
-type Section = { kind: Page } | { kind: "microapp"; id: string };
+type Section = { kind: Page } | { kind: "microapp"; id: string } | { kind: "join" };
 // Settings opens on General, or on Microapps when Home's add menu asked for it: #microapps, or #add-folder and #add-git
 // with that way's dialog open. It opens on Shared sessions at #shared, which nothing in Lobby sets while that section is
-// out of the sidebar.
+// out of the sidebar, and on the join step at #join, which a lobby: link opens (Task 101).
 const ADD_FROM_HASH = location.hash === "#add-folder" ? "folder" : location.hash === "#add-git" ? "git" : undefined;
-let section: Section = { kind: location.hash === "#microapps" || ADD_FROM_HASH !== undefined ? "microapps" : location.hash === "#shared" ? "shared" : "general" };
+// #microapp:<id> opens on that microapp's own page, from its permission ask's Open settings.
+const MICROAPP_FROM_HASH = /^#microapp:([a-z0-9][a-z0-9-]{0,39})$/.exec(location.hash)?.[1];
+let section: Section = MICROAPP_FROM_HASH !== undefined ? { kind: "microapp", id: MICROAPP_FROM_HASH }
+  : location.hash === "#join" ? { kind: "join" }
+  : { kind: location.hash === "#microapps" || ADD_FROM_HASH !== undefined ? "microapps" : location.hash === "#shared" ? "shared" : "general" };
 let harnesses: HarnessStatus[] = [];
 let model = "";
 let microapps: Microapp[] = [];
+let microappsRead = false;   // until the list is first read, a microapp's page from the address waits for it
 let opened: number | undefined;
 // The general settings as last saved, or undefined when they could not be read.
 let general: General | undefined;
@@ -115,6 +133,10 @@ let drawingShared = false;
 // Whether a pointer is pressed. A blur from pressing something else saves only once that press has made its click: the
 // redraw after a save would otherwise take the pressed control away first.
 let pressing = false;
+// The drafts this page started, newest first, by the name startDraft gave, and the one whose Review… is waiting. Kept in
+// this page's memory only: nothing lists drafts.
+let drafted: string[] = [];
+let reviewing: string | undefined;
 // The sample values, as this page has changed them. A copy, so samples.ts stays as written.
 const mock = structuredClone(SAMPLES);
 // The model chosen for each sample agent; Claude Code's is the saved one, in `model`.
@@ -368,14 +390,14 @@ const PAGES: { kind: Page; name: string; icon: IconName }[] = [
   { kind: "agents", name: "Agents", icon: "square-terminal" },
   { kind: "microapps", name: "Microapps", icon: "layout-grid" },
   // Shared sessions is hidden until they are built (the product owner, 2026-12-04). Its settings (Task 100), Relay line
-  // and Open now list (Task 115) are real; its invitations are still samples. renderShared stays, to show again with its
-  // final name: { kind: "shared", name: …, icon: "users" }.
+  // and Open now list (Task 115) and its join page (Task 101) are real. renderShared stays, to show again with its final
+  // name: { kind: "shared", name: …, icon: "users" }.
   { kind: "privacy", name: "Privacy", icon: "lock" },
   { kind: "updates", name: "Updates", icon: "arrow-down-to-line" },
 ];
 
 function renderSide(): void {
-  const here: Page = section.kind === "microapp" ? "microapps" : section.kind;
+  const here: Page = section.kind === "microapp" ? "microapps" : section.kind === "join" ? "shared" : section.kind;
   side.replaceChildren(...PAGES.map((p) => {
     const current = p.kind === here;
     const b = el("button", `c-row${current ? " on" : ""}`);
@@ -667,8 +689,8 @@ function initials(name: string): string {
   return letters.slice(0, 2).join("").toUpperCase() || "?";
 }
 
-// The three ways to add one, above the installed list (the product owner, 2026-12-07). A folder and git open the add
-// dialog; making one with your agent waits for the task view (stage 1-2 Task 13), so its card shows and does nothing.
+// The three ways to add one, above the installed list (the product owner, 2026-12-07). Each opens the add dialog on its
+// step: a folder, a git address, or a description for your agent (Task 67).
 function addWays(): HTMLElement {
   const ways = el("div", "s-ways");
   ways.setAttribute("role", "group");
@@ -688,24 +710,68 @@ function addWays(): HTMLElement {
   ways.append(
     way("folder", "folder", "From a folder", () => openAdd("folder")),
     way("git", "git-branch", "From git", () => openAdd("git")),
-    way("agent", "sparkle", "With your agent"),
+    way("agent", "sparkle", "With your agent", () => openAdd("make")),
   );
   return ways;
+}
+
+// One row for each draft this page started. Its task may still be running: Review… then shows stageDraft's refusal.
+function draftGroup(): HTMLElement | undefined {
+  if (drafted.length === 0) return undefined;
+  return group("Drafts", ...drafted.map((draft) => {
+    const at = `draft:${draft}`;
+    const review = button("Review…", "", `draft:review:${draft}`, () => reviewDraft(draft));
+    review.disabled = reviewing === draft;
+    const r = row("New microapp", `Your agent writes it in drafts/${draft}. Review it once it has finished.`, review);
+    const failed = problemFor(at);
+    if (failed) r.querySelector(".grow")!.append(failed);
+    return r;
+  }));
+}
+
+// Stages the draft for the add dialog's review. A refusal (its task still runs) is discarded at once and shown under the
+// row; an answer that comes after the person left Microapps or opened the dialog is discarded.
+function reviewDraft(draft: string): void {
+  if (reviewing !== undefined || adding !== undefined) return;
+  reviewing = draft;
+  problem = undefined;
+  render();
+  const at = `draft:${draft}`;
+  void attempt(at, async () => {
+    let result: Staged;
+    try {
+      result = await api.stageDraft(draft);
+    } finally {
+      reviewing = undefined;
+    }
+    if (result.refusal !== undefined || adding !== undefined || section.kind !== "microapps") {
+      void api.discardImport(result.token).catch(() => undefined);
+      if (result.refusal !== undefined) throw new Error(result.refusal);
+      return;
+    }
+    adding = { step: "review", from: "draft", draft, staged: result, busy: false,
+      on: new Set(result.asks.filter((x) => x.startOn).map((x) => x.key)) };
+  }).then(() => {
+    // The button was disabled while it waited, which lost the focus: it goes back to it, unless the review opened.
+    if (adding === undefined) document.querySelector<HTMLElement>(`[data-key="${CSS.escape(`draft:review:${draft}`)}"]`)?.focus();
+  });
 }
 
 const microappPage = microappPages({
   api, microapps: () => microapps, reload: loadMicroapps,
   render, show, attempt, problemFor, settleMs: SETTLE_MS, el, icon, button, toggle, row, group, heading, emptyRow, activates, logo,
-  initials, commandLine, permissionTitle, completesMix, confirmAsk, confirmTurnOn, addWays,
+  initials, commandLine, permissionTitle, completesMix, confirmAsk, confirmTurnOn, addWays, draftGroup,
 });
 
 // ---- Adding a microapp: a dialog over settings ----
 
-// The dialog's step: choosing a folder, typing a git address, or the review both lead to. Drawn again on each render.
+// The dialog's step: choosing a folder, typing a git address, describing a microapp for your agent, or the review a
+// folder, an address or a draft leads to. A draft's review carries the draft's name. Drawn again on each render.
 type Adding =
   | { step: "folder"; busy: boolean; over: boolean; error?: string }
   | { step: "git"; url: string; subfolder: string; busy: boolean; error?: string }
-  | { step: "review"; from: "folder" | "git"; staged: Staged; on: Set<string>; busy: boolean; error?: string };
+  | { step: "make"; text: string; busy: boolean; error?: string }
+  | { step: "review"; from: "folder" | "git" | "draft"; draft?: string; staged: Staged; on: Set<string>; busy: boolean; error?: string };
 let adding: Adding | undefined;
 const dialog = el("dialog", "c-modal s-dialog");
 dialog.setAttribute("aria-labelledby", "s-dialog-title");
@@ -720,8 +786,9 @@ function spinner(): SVGSVGElement {
   return template.content.firstElementChild as SVGSVGElement;
 }
 
-function openAdd(way: "folder" | "git"): void {
-  adding = way === "folder" ? { step: "folder", busy: false, over: false } : { step: "git", url: "", subfolder: "", busy: false };
+function openAdd(way: "folder" | "git" | "make"): void {
+  adding = way === "folder" ? { step: "folder", busy: false, over: false }
+    : way === "git" ? { step: "git", url: "", subfolder: "", busy: false } : { step: "make", text: "", busy: false };
   render();
 }
 
@@ -914,6 +981,74 @@ function addGit(a: Extract<Adding, { step: "git" }>): Node[] {
     actions(button("Cancel", "", "add:cancel", closeAdd), go)];
 }
 
+// Make it: a drafting task on your agent in a new draft folder. Started, the main process opens the task view over
+// settings, and the draft gets its row; the row is added even when the dialog was closed meanwhile, as the task runs
+// either way. A refusal stays on this step, under the field.
+async function makeDraft(a: Extract<Adding, { step: "make" }>): Promise<void> {
+  if (adding !== a || a.busy || a.text.trim() === "") return;
+  a.busy = true;
+  a.error = undefined;
+  render();
+  let answer: { ok: true; draft: string } | { ok: false; reason: string };
+  try {
+    answer = await api.startDraft(a.text);
+  } catch (error) {
+    answer = { ok: false, reason: messageOf(error) };
+  }
+  if (answer.ok) {
+    drafted = [answer.draft, ...drafted.filter((d) => d !== answer.draft)];
+    if (adding === a) adding = undefined;
+    render();
+    return;
+  }
+  if (adding !== a) return;
+  a.busy = false;
+  a.error = answer.reason;
+  render();
+  dialog.querySelector<HTMLElement>('[data-key="add:describe"]')?.focus();
+}
+
+// Laid out as the approved mockup's "Make one with my agent" (docs/mockups/stage-3.html, makeGroup): the field, then one
+// line holding the note on the left and the buttons on the right.
+function addMake(a: Extract<Adding, { step: "make" }>): Node[] {
+  const field = el("div", "c-field s-field");
+  const label = el("label", "c-label", "Describe the microapp");
+  label.htmlFor = "s-add-describe";
+  const text = el("textarea", `c-textarea${a.error !== undefined ? " is-error" : ""}`);
+  text.id = "s-add-describe";
+  text.rows = 3;
+  text.value = a.text;
+  text.placeholder = "What should it do?";
+  text.disabled = a.busy;
+  text.dataset.key = "add:describe";
+  const go = button("Make it", "primary", "add:make", () => void makeDraft(a));
+  go.disabled = a.busy || a.text.trim() === "";
+  if (a.busy) go.replaceChildren(spinner(), "Starting…");
+  text.addEventListener("input", () => {
+    a.text = text.value;
+    go.disabled = a.text.trim() === "";
+    // Typing again clears the last error in place; a render would take the focus away.
+    if (a.error === undefined) return;
+    a.error = undefined;
+    text.classList.remove("is-error");
+    dialog.querySelector(".s-add-err")?.remove();
+  });
+  field.append(label, text);
+  if (a.error !== undefined) {
+    const why = el("div", "c-help err s-add-err", a.error);
+    why.setAttribute("role", "alert");
+    field.append(why);
+  }
+  const head = dialogHead("Make one with my agent", "Lobby gives your agent a new folder, the template and the guide, and it writes the microapp there.");
+  const cancel = button("Cancel", "", "add:cancel", closeAdd);
+  // While it starts, nothing closes the dialog: the draft's row would come with no dialog to say so.
+  for (const b of [head.querySelector<HTMLButtonElement>(".s-dialog-x")!, cancel]) b.disabled = a.busy;
+  const under = el("div", "s-under");
+  under.append(el("div", "c-help", "Your own agent can also ask Lobby for a draft folder."), cancel, go);
+  field.append(under);
+  return [head, field];
+}
+
 // Where the microapp under review came from, with a folder or git icon; nothing when the importer gave neither.
 function sourceLine(s: Staged): HTMLElement | undefined {
   const text = s.source.kind === "git" && s.source.url !== undefined
@@ -964,7 +1099,8 @@ function addReview(a: Extract<Adding, { step: "review" }>): Node[] {
     add.disabled = true;
     add.replaceChildren(spinner(), "Adding…");
   }
-  const back = button("Back", "ghost", "add:back", () => {
+  // A draft's review has no step before it to go back to.
+  const back = a.from === "draft" ? undefined : button("Back", "ghost", "add:back", () => {
     void api.discardImport(s.token).catch(() => undefined);
     // Back to the address and subfolder as typed, so a wrong subfolder is one edit away.
     adding = a.from === "folder" ? { step: "folder", busy: false, over: false }
@@ -972,9 +1108,10 @@ function addReview(a: Extract<Adding, { step: "review" }>): Node[] {
     render();
   });
   // While it is being added, nothing closes the dialog: Esc already doesn't, and the app would be added unseen.
-  for (const b of [x, close, back]) b.disabled = a.busy;
+  for (const b of [x, close, back]) if (b !== undefined) b.disabled = a.busy;
   const foot = el("div", "actions s-dialog-foot");
-  foot.append(back, el("span", "grow"), close, add);
+  if (back !== undefined) foot.append(back);
+  foot.append(el("span", "grow"), close, add);
   out.push(foot);
   return out;
 }
@@ -998,6 +1135,8 @@ async function approve(a: Extract<Adding, { step: "review" }>): Promise<void> {
     return;
   }
   adding = undefined;
+  // An added draft is installed: its row goes.
+  if (a.draft !== undefined) drafted = drafted.filter((d) => d !== a.draft);
   await loadMicroapps();
   show({ kind: "microapp", id: answer.id });
 }
@@ -1013,13 +1152,15 @@ function drawAdd(): void {
   const newStep = dialog.dataset.step !== adding.step;
   dialog.dataset.step = adding.step;
   dialog.classList.toggle("is-review", adding.step === "review");
-  dialog.replaceChildren(...(adding.step === "folder" ? addFolder(adding) : adding.step === "git" ? addGit(adding) : addReview(adding)));
+  dialog.replaceChildren(...(adding.step === "folder" ? addFolder(adding) : adding.step === "git" ? addGit(adding)
+    : adding.step === "make" ? addMake(adding) : addReview(adding)));
   // A new step starts at its top; a redraw of the same step (a switch flipped) keeps where the person had scrolled.
   if (newStep) dialog.scrollTop = 0;
   if (opening) {
     dialog.showModal();
     // Without preventScroll, focusing the review's pinned Add would scroll the dialog to its end.
-    dialog.querySelector<HTMLElement>(adding.step === "git" ? "input" : ".primary, .c-btn")?.focus({ preventScroll: true });
+    const first = adding.step === "git" ? "input" : adding.step === "make" ? "textarea" : ".primary, .c-btn";
+    dialog.querySelector<HTMLElement>(first)?.focus({ preventScroll: true });
   }
   markScroll();
 }
@@ -1028,7 +1169,7 @@ function drawAdd(): void {
 function markScroll(): void {
   dialog.classList.toggle("is-under", dialog.scrollTop + dialog.clientHeight < dialog.scrollHeight - 1);
 }
-// A click on the dim area around the folder or git step closes it, as Cancel does. The review asks for Cancel, so a
+// A click on the dim area around the folder, git or make step closes it, as Cancel does, unless a draft is starting. The review asks for Cancel, so a
 // stray click never throws away what is being reviewed. Pressed and let go outside, so a text selection dragged out of
 // a field doesn't close it.
 let pressedOutside = false;
@@ -1042,7 +1183,8 @@ dialog.addEventListener("mousedown", (event) => {
 dialog.addEventListener("click", (event) => {
   const was = pressedOutside;
   pressedOutside = false;
-  if (was && event.target === dialog && outside(event) && (adding?.step === "folder" || adding?.step === "git")) closeAdd();
+  if (!was || event.target !== dialog || !outside(event)) return;
+  if (adding?.step === "folder" || adding?.step === "git" || (adding?.step === "make" && !adding.busy)) closeAdd();
 });
 dialog.addEventListener("scroll", markScroll, { passive: true });
 window.addEventListener("resize", markScroll);
@@ -1372,9 +1514,357 @@ function renderShared(): Node[] {
       under(row("Address discovery", "A STUN server that helps Macs connect directly. Leave empty to use none.",
         sharedInput("Address discovery", "discovery", "is-wide s-mono", "discovery")), refusal("discovery"))),
     group("Invitations",
-      row("Join with an invitation", undefined, inert("Paste invitation…", "", "paste-invitation"))),
+      row("Join with an invitation", undefined, button("Paste invitation…", "", "paste-invitation", () => void showJoin(false)))),
     group("Open now", ...sessionRows()),
   ];
+}
+
+// ---- Joining a session (Task 101) ----
+
+const JOIN_LEAD = "Paste the invitation someone sent you. Nothing connects until you press Join.";
+const FROM_LINK = "This invitation came from a link. Nothing has joined yet.";
+const HAVE = "The microapp's name, as the person who invited you wrote it. You have this microapp.";
+const LACK = "The microapp's name, as the person who invited you wrote it. You don't have it: you review it before anything of it runs.";
+// The session service's own words (src/main/sessions/service.ts): the page refuses an empty name with them before any call,
+// and both go under the name field.
+const JOIN_NO_NAME = "Choose a name to join with.";
+const NAME_TAKEN = "Someone in this session already uses that name.";
+const NOTHING_DONE = " Nothing was added or opened.";
+const ADD_AND_JOIN = "Nothing is granted before you press Add and join. To join, turn on Shared sessions.";
+const REPLACED = "Another invitation came from a link and replaced the one you were looking at. Check what it says before you join.";
+
+// The join step while it is on screen. The text is what the person pasted; an invitation a link brought is never on this
+// page, only its summary and the token that names it, and is joined in the main process (joinPending) only while it is
+// still the one shown. The text field is kept across redraws, so typing in it keeps its caret. `noticeDrawn` is whether
+// the address notice is on screen now: Join says it was seen only then. A review of a microapp the person lacks replaces
+// the step until it is approved or cancelled. `shownAt` is when a link last put an invitation on screen, and a review's
+// when it was drawn: Join, Enter in the name field and Add and join ignore a press sooner than SETTLE_MS after it, so a
+// click meant for what was there before never acts on what a link just put there; both restart when the view is shown.
+// `replaced` says a link replaced the invitation the person was looking at, and `replacing` that a link doing so is still
+// being read, so a link right behind it replaces that one too.
+interface JoinReview { staged: Staged; on: Set<string>; busy: boolean; error?: string; notice: boolean; shownAt: number }
+interface Joining {
+  area: HTMLTextAreaElement;
+  text: string;
+  fromLink: boolean;
+  token: string | undefined;
+  read: InvitationRead | undefined;
+  reading: number;
+  name: string;
+  nameError?: string;
+  refusal?: string;
+  busy: boolean;
+  noticeDrawn: boolean;
+  shownAt: number;
+  replaced: boolean;
+  replacing: boolean;
+  review?: JoinReview;
+}
+let joining: Joining | undefined;
+
+function newJoining(): Joining {
+  const area = el("textarea", "c-textarea s-mono");
+  area.id = "s-join-text";
+  area.placeholder = "lobby:join#…";
+  area.spellcheck = false;
+  area.autocomplete = "off";
+  area.dataset.key = "join:text";
+  const j: Joining = { area, text: "", fromLink: false, token: undefined, read: undefined, reading: 0, name: shared?.name ?? "", busy: false,
+    noticeDrawn: false, shownAt: -SETTLE_MS, replaced: false, replacing: false };
+  area.addEventListener("input", () => void readPasted(j));
+  return j;
+}
+
+// The join step, empty, or with what the invitation a link brought says. A staged review on screen is discarded by show().
+// `replacing` when it takes the place of an invitation the person was looking at, or of a step that was still doing so or
+// already said so: links back to back, even the same link twice, keep the warning.
+async function showJoin(fromLink: boolean, replacing = false): Promise<void> {
+  const was = section.kind === "join" ? joining : undefined;
+  const carried = replacing || was?.replaced === true || was?.replacing === true;
+  show({ kind: "join" });
+  if (fromLink) await fillFromLink(joining!, carried);
+}
+
+// Whether the join step has an invitation on screen, as a summary or its review.
+const invitationShown = () => section.kind === "join" && joining !== undefined && (joining.read?.ok === true || joining.review !== undefined);
+
+async function fillFromLink(j: Joining, replacing = false): Promise<void> {
+  j.replacing = replacing;
+  let read: PendingInvitationRead | undefined;
+  try {
+    read = await api.sessions.pendingInvitation();
+  } catch {
+    read = undefined;
+  }
+  // Typed into meanwhile: from then on it is the pasted text's step.
+  if (joining !== j || j.text !== "") return;
+  if (read?.ok === true) {
+    j.fromLink = true;
+    j.token = read.token;
+    j.read = read;
+  }
+  j.replaced = replacing;
+  j.replacing = false;
+  j.shownAt = performance.now();
+  render();
+}
+
+// Text typed or pasted is read in the main process, and nothing else is asked until Join. A late answer to an earlier text
+// is dropped.
+async function readPasted(j: Joining): Promise<void> {
+  j.text = j.area.value;
+  j.fromLink = false;
+  j.token = undefined;
+  j.read = undefined;
+  j.refusal = undefined;
+  j.replaced = false;
+  j.replacing = false;
+  const mine = ++j.reading;
+  render();
+  if (j.text === "") return;
+  let read: InvitationRead;
+  try {
+    read = await api.sessions.readInvitation(j.text);
+  } catch (error) {
+    read = { ok: false, reason: messageOf(error) };
+  }
+  if (joining !== j || j.reading !== mine) return;
+  j.read = read;
+  render();
+}
+
+function callout(kind: string, ic: IconName, text: string): HTMLElement {
+  const c = el("div", `c-callout ${kind}`.trim());
+  c.append(icon(ic), el("span", undefined, text));
+  const wrap = el("div", "s-callouts");
+  wrap.append(c);
+  return wrap;
+}
+
+// Join, as the person pressed it. A press too soon after a link put an invitation on screen does nothing. An empty name is
+// refused here, before anything is read, prepared or fetched; any other name goes as typed, and the session service trims
+// it and cuts it to 32 characters.
+function pressJoin(j: Joining, event: Event): void {
+  if (joining !== j || j.busy || j.review !== undefined || j.read?.ok !== true) return;
+  if (event.timeStamp - j.shownAt < SETTLE_MS) return;
+  j.refusal = undefined;
+  if (j.name.trim() === "") {
+    j.nameError = JOIN_NO_NAME;
+    render();
+    return;
+  }
+  j.nameError = undefined;
+  void joinNow(j, j.read.microapp.id, j.noticeDrawn, false);
+}
+
+// One join of the invitation on screen, pasted or from a link. `notice` is whether the address notice was on screen when
+// Join was pressed, and `approved` whether the microapp was added for this join.
+async function joinNow(j: Joining, id: string, notice: boolean, approved: boolean): Promise<void> {
+  j.busy = true;
+  render();
+  const opts: SeenNotice = notice ? { sawAddressNotice: true } : undefined;
+  let answer: JoinAnswer;
+  try {
+    answer = j.fromLink ? await api.sessions.joinPending(j.name, j.token ?? "", opts) : await api.sessions.join(j.text, j.name, opts);
+  } catch (error) {
+    answer = { ok: false, reason: messageOf(error) };
+  }
+  if (joining !== j) {
+    if ("review" in answer) void api.discardImport(answer.review.token).catch(() => undefined);
+    return;
+  }
+  j.busy = false;
+  if ("review" in answer) {
+    const staged = answer.review;
+    j.review = { staged, on: new Set(staged.asks.filter((a) => a.startOn).map((a) => a.key)), busy: false, notice, shownAt: performance.now() };
+  } else if (answer.ok) {
+    // Settings closes, and the microapp's page opens in the session.
+    api.openTab(id);
+  } else if (answer.reason === directWords()) {
+    // The setting changed behind the page: read again, the notice is drawn, and Join can be pressed again.
+    await loadShared();
+    if (joining !== j) return;
+    if (shared?.relayOnly !== false) j.refusal = approved ? answer.reason : `${answer.reason}${NOTHING_DONE}`;
+  } else if (answer.reason === NAME_TAKEN || answer.reason === JOIN_NO_NAME) {
+    j.nameError = answer.reason;
+  } else {
+    if ("pending" in answer) {
+      // Another link replaced the one shown: nothing was asked, and what it says now is shown with the page's own words.
+      j.read = answer.pending;
+      j.token = answer.pending?.ok === true ? answer.pending.token : undefined;
+      j.replaced = true;
+      j.shownAt = performance.now();
+    } else j.refusal = approved ? answer.reason : `${answer.reason}${NOTHING_DONE}`;
+  }
+  render();
+}
+
+// Add and join: the review's approval, then the summary read again, so the step says the person has it, then the same
+// join again, with the same name and notice. A refusal after that shows on the step, where it can be corrected.
+async function addAndJoin(j: Joining, event: Event): Promise<void> {
+  const r = j.review;
+  if (r === undefined || r.busy || !r.on.has("shared-sessions") || event.timeStamp - r.shownAt < SETTLE_MS) return;
+  r.busy = true;
+  r.error = undefined;
+  render();
+  let answer: { ok: true; id: string } | { ok: false; reason: string };
+  try {
+    answer = await api.approveImport(r.staged.token, [...r.on]);
+  } catch (error) {
+    answer = { ok: false, reason: messageOf(error) };
+  }
+  if (joining !== j || j.review !== r) return;
+  if (!answer.ok) {
+    r.busy = false;
+    r.error = answer.reason;
+    render();
+    return;
+  }
+  j.review = undefined;
+  let read: PendingInvitationRead | InvitationRead | undefined;
+  try {
+    read = j.fromLink ? await api.sessions.pendingInvitation() : await api.sessions.readInvitation(j.text);
+  } catch {
+    read = undefined;
+  }
+  if (joining !== j) return;
+  // A link's summary is taken only while it is the one shown; the join with the shown token says if another replaced it.
+  if (!j.fromLink || (read?.ok === true && "token" in read && read.token === j.token)) j.read = read;
+  await joinNow(j, r.staged.id, r.notice, true);
+}
+
+// Cancel in the review: its staged copy goes, and the step is back as it was.
+function cancelReview(j: Joining): void {
+  const r = j.review;
+  if (r === undefined || r.busy) return;
+  j.review = undefined;
+  void api.discardImport(r.staged.token).catch(() => undefined);
+  render();
+}
+
+// The name to join with: the saved one at first, used for this join only. Typing clears its refusal in place.
+function joinName(j: Joining): HTMLInputElement {
+  const input = el("input", `c-input s-input is-name${j.nameError !== undefined ? " is-error" : ""}`);
+  input.type = "text";
+  input.value = j.name;
+  input.placeholder = "Your name";
+  input.spellcheck = false;
+  input.autocomplete = "off";
+  input.disabled = j.busy;
+  input.setAttribute("aria-label", "Your name");
+  input.dataset.key = "join:name";
+  input.addEventListener("input", () => {
+    j.name = input.value;
+    if (j.nameError === undefined) return;
+    j.nameError = undefined;
+    input.classList.remove("is-error");
+    document.querySelector('[data-refusal="join-name"]')?.remove();
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") pressJoin(j, event);
+  });
+  return input;
+}
+
+function renderJoin(): Node[] {
+  const j = joining ??= newJoining();
+  if (j.review !== undefined) return renderJoinReview(j, j.review);
+  const out: Node[] = [
+    microappPage.crumbs(["Shared sessions", "crumb:shared", () => show({ kind: "shared" })], ["Join a session"]),
+    ...heading("Join a session", JOIN_LEAD),
+  ];
+  if (j.replaced) out.push(callout("warning", "triangle-alert", REPLACED));
+  if (j.fromLink) out.push(callout("", "link", FROM_LINK));
+  const read = j.read;
+  const refused = !j.fromLink && read?.ok === false ? read.reason : undefined;
+  if (j.area.value !== j.text) j.area.value = j.text;
+  j.area.disabled = j.busy;
+  const box = el("div", "s-paste");
+  const label = el("label", "c-label", "Invitation");
+  label.htmlFor = j.area.id;
+  box.append(label, j.area);
+  if (refused !== undefined) box.append(el("div", "c-help err", refused));
+  out.push(group(undefined, box));
+  const ok = read?.ok === true ? read : undefined;
+  j.noticeDrawn = false;
+  if (ok !== undefined) {
+    // The microapp's name is the inviter's words, set as text; the relay's host is the one Lobby would connect to.
+    out.push(group("What the invitation says",
+      row(words(el("span", "s-said", ok.microapp.name), el("span", "c-tag", "Their words")), ok.have ? HAVE : LACK,
+        el("span", "s-badge", ok.have ? "On this Mac" : "Not on this Mac")),
+      row("Relay", el("span", "s-mono", ok.relayHost))));
+    if (shared?.relayOnly === false) {
+      out.push(callout("warning", "triangle-alert", directWords()));
+      j.noticeDrawn = true;
+    }
+    let nameError: HTMLElement | undefined;
+    if (j.nameError !== undefined) {
+      nameError = el("div", "d s-error", j.nameError);
+      nameError.dataset.refusal = "join-name";
+    }
+    out.push(group(undefined, under(row("Your name", "Shown to others in a session.", joinName(j)), nameError)));
+  }
+  if (j.refusal !== undefined) out.push(callout("danger", "triangle-alert", j.refusal));
+  const go = button(ok?.have === false ? "Review and join…" : "Join", "primary", "join:go", (event) => pressJoin(j, event));
+  go.disabled = ok === undefined || j.busy;
+  if (j.busy) go.replaceChildren(spinner(), "Joining…");
+  const acts = el("div", "s-actions");
+  acts.append(button("Cancel", "ghost", "join:cancel", () => show({ kind: "shared" })), go);
+  out.push(acts);
+  return out;
+}
+
+// The review of a microapp the person lacks, as the in-page update review lays it out: where it came from, decision 7's
+// warning when it applies, and one switch per ask, starting where the importer says.
+function renderJoinReview(j: Joining, r: JoinReview): Node[] {
+  const s = r.staged;
+  const title = el("h1");
+  title.append(el("span", "s-said", s.name));
+  const out: Node[] = [
+    microappPage.crumbs(["Shared sessions", "crumb:shared", () => show({ kind: "shared" })],
+      ["Join a session", "crumb:join", () => cancelReview(j)], ["Review"]),
+    title,
+    el("p", "s-lead", s.source.kind === "session" ? `${s.version} · From a session` : s.version),
+  ];
+  let source: Node;
+  if (s.source.kind === "session") {
+    const f = document.createDocumentFragment();
+    f.append("A session on ", el("span", "s-mono", j.read?.ok === true ? j.read.relayHost : ""),
+      ". It was sent by the host's Lobby and checked against the invitation.");
+    source = f;
+  } else source = el("span", "s-mono", from(s.source));
+  out.push(group(undefined, row("From", source)));
+  const mixed = s.findings.find((f) => f.code === "sessions-with-acting")?.message;
+  if (mixed !== undefined) out.push(callout("warning", "triangle-alert", mixed));
+  out.push(el("p", "s-asks-head", s.heading));
+  const rows = s.asks.length === 0 ? [emptyRow("Needs no permissions")] : s.asks.map((ask) => {
+    const label = ask.label;
+    const flip = (next: boolean) => {
+      if (next) r.on.add(ask.key);
+      else r.on.delete(ask.key);
+      render();
+    };
+    const set = (next: boolean) => {
+      if (next && mixed !== undefined && completesMix((k) => r.on.has(k), ask.key)) {
+        void confirmTurnOn(label, mixed).then((yes) => yes && flip(true));
+      } else flip(next);
+    };
+    const tag = TAGS[ask.weight] === undefined ? [] : [el("span", `c-tag is-${ask.weight}`, TAGS[ask.weight])];
+    const sw = toggle(label, r.on.has(ask.key), `join:switch:${ask.key}`, set, r.busy);
+    if (ONE_LINE(ask.key)) return row(label, undefined, ...tag, sw);
+    return row(permissionTitle(label, ask.weight), ask.text, ...tag, sw);
+  });
+  out.push(group(undefined, ...rows));
+  if (r.error !== undefined) out.push(el("p", "s-error", r.error));
+  const add = button("Add and join", "primary", "join:approve", (event) => void addAndJoin(j, event));
+  add.disabled = r.busy || !r.on.has("shared-sessions");
+  if (r.busy) add.replaceChildren(spinner(), "Adding…");
+  const cancel = button("Cancel", "ghost", "join:cancel-review", () => cancelReview(j));
+  cancel.disabled = r.busy;
+  const foot = el("div", "s-foot");
+  foot.append(el("div", "d", ADD_AND_JOIN), cancel, add);
+  out.push(foot);
+  return out;
 }
 
 // ---- Privacy ----
@@ -1457,7 +1947,9 @@ function render(): void {
   if (section.kind === "microapp") {
     const id = section.id;
     const m = microapps.find((x) => x.id === id);
-    if (m === undefined) {
+    if (m === undefined && !microappsRead) {
+      content.replaceChildren();
+    } else if (m === undefined) {
       section = { kind: "microapps" };
       microappPage.leave();
     } else content.replaceChildren(...microappPage.renderMicroapp(m));
@@ -1466,7 +1958,8 @@ function render(): void {
   const pages: Record<Page, () => Node[]> = {
     general: renderGeneral, agents: renderAgents, microapps: microappPage.renderMicroapps, shared: renderShared, privacy: renderPrivacy, updates: renderUpdates,
   };
-  if (section.kind !== "microapp") content.replaceChildren(...pages[section.kind]());
+  if (section.kind === "join") content.replaceChildren(...renderJoin());
+  else if (section.kind !== "microapp") content.replaceChildren(...pages[section.kind]());
   drawAdd();
   if (focused !== undefined) {
     const again = document.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`);
@@ -1478,6 +1971,8 @@ function show(next: Section): void {
   section = next;
   if (adding?.step === "review") void api.discardImport(adding.staged.token).catch(() => undefined);
   adding = undefined;
+  if (joining?.review !== undefined) void api.discardImport(joining.review.staged.token).catch(() => undefined);
+  joining = next.kind === "join" ? newJoining() : undefined;
   ending = undefined;
   problem = undefined;
   picking = undefined;
@@ -1504,6 +1999,7 @@ async function loadMicroapps(): Promise<void> {
   } catch {
     microapps = [];
   }
+  microappsRead = true;
 }
 
 async function chrome(): Promise<void> {
@@ -1589,7 +2085,7 @@ document.addEventListener("keydown", (event) => {
   }
   if (adding !== undefined) {
     event.preventDefault();
-    if (!adding.busy || adding.step !== "review") closeAdd();
+    if (!adding.busy || (adding.step !== "review" && adding.step !== "make")) closeAdd();
     return;
   }
   if (picking !== undefined) {
@@ -1605,15 +2101,24 @@ document.addEventListener("keydown", (event) => {
     render();
     return;
   }
+  if (joining?.review !== undefined) {
+    cancelReview(joining);
+    return;
+  }
   close();
 });
 document.addEventListener("visibilitychange", followSessions);
 document.addEventListener("pointerdown", () => (pressing = true), true);
 document.addEventListener("pointerup", () => (pressing = false), true);
-// A hash change keeps the document, and its frame: #shared shows Shared sessions.
+// A hash change keeps the document, and its frame: #shared shows Shared sessions, and #join the join step.
 window.addEventListener("hashchange", () => {
   if (location.hash === "#shared") show({ kind: "shared" });
+  const id = /^#microapp:([a-z0-9][a-z0-9-]{0,39})$/.exec(location.hash)?.[1];
+  if (id !== undefined) show({ kind: "microapp", id });
+  if (location.hash === "#join") void showJoin(true);
 });
+// A lobby: link came while settings was open: the join step replaces whatever was on screen (Task 101).
+api.onJoinStep(() => void showJoin(true, invitationShown()));
 // A click anywhere but an open menu puts it away.
 document.addEventListener("click", () => {
   if (picking === undefined) return;
@@ -1628,6 +2133,9 @@ document.addEventListener("click", () => {
 api.onShown(() => {
   void getComputedStyle(document.body).opacity;
   root.classList.add("is-shown");
+  // A link's invitation put on the join step while the view was hidden settles from now, when it can be seen.
+  if (joining?.fromLink === true) joining.shownAt = performance.now();
+  if (joining?.review !== undefined) joining.review.shownAt = performance.now();
 });
 
 async function start(): Promise<void> {
@@ -1646,6 +2154,11 @@ async function start(): Promise<void> {
   general = g;
   launcher = l;
   if (ADD_FROM_HASH !== undefined) adding = ADD_FROM_HASH === "folder" ? { step: "folder", busy: false, over: false } : { step: "git", url: "", subfolder: "", busy: false };
+  // Opened on the join step, it is filled in from a link before the view is shown.
+  if (section.kind === "join") {
+    joining = newJoining();
+    await fillFromLink(joining);
+  }
   render();
   followSessions();
   await showTabs();

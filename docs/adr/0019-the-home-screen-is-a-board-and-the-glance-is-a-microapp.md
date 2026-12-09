@@ -4,7 +4,7 @@
 - **Date:** 2026-12-01
 - **Decided by:** the product owner (the board, widgets as live pages, widgets being optional, the microapps view with search, the glance as a microapp, opening inside Lobby by default with the choice of opening outside, and "seamless"). The details the writer proposed are listed apart below.
 - **Supersedes:** 0015
-- **Amended by:** 0023 (the first-sight grant)
+- **Amended by:** 0023 (the first-sight grant), 0037 (a microapp asks for a permission in Lobby's dialog)
 - **Amends:** 0009 (the glance is again a microapp, this time with no privilege of its own)
 - **Design section:** 6.1 to 6.4 and 6.6 of the Lobby design; the whole of [the widget board design](../superpowers/specs/2026-12-01-widget-board-design.md)
 
@@ -54,3 +54,7 @@ People are put off by what a full board costs, a second widget wants something t
 ## Amended by 0023 (2026-12-02)
 
 The detail "a microapp that ships with Lobby is granted what its manifest declares when it is first added" now holds only for the folder that ships inside the app, and never grants direct commands, acting agent tasks or tools for outside sessions. An imported microapp gets nothing until the person approves it in the import review. See [0023](0023-how-a-microapp-is-imported-and-where-it-lives.md).
+
+## Amended by 0037 (2026-12-08)
+
+"Only the settings view can connect a harness or change a setting" now has one exception: a microapp may ask, on the person's click, for permissions its manifest declares, in Lobby's own dialog, and Allow turns those switches on. Nothing else changes outside settings, and only settings turns a switch off. See [0037](0037-a-microapp-asks-for-a-permission-in-lobbys-dialog.md).

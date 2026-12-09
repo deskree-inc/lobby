@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
 import { launchLobby } from "./launch-lobby";
+import { painted } from "./widget-frame";
 
 // The glance as it ships: every launch loads the repository's own microapps folder, with a temp profile and a Claude
 // Code settings path that does not exist. Nothing here reads or writes a real one. That settings file never exists, so
@@ -218,6 +219,7 @@ test("Copy resume command puts claude --resume <sessionId> on the clipboard", as
   await postHook({ ...fixture("PermissionRequest"), session_id: id });
   const row = widget(board).locator(".x-session").filter({ hasText: "Waiting" });
   await expect(row).toBeVisible();
+  await painted(board, "glance");
   await row.getByRole("button", { name: "Copy resume command" }).click();
   await expect.poll(getClipboard).toBe(`claude --resume ${id}`);
   expect(problems).toEqual([]);
@@ -228,6 +230,7 @@ test("with no harness connected the widget says so, and its button opens setting
   const board = await launch();
   await firstDrawn(board);
   await expect(widget(board).locator(".x-session")).toHaveCount(0);
+  await painted(board, "glance");
   await widget(board).getByRole("button", { name: "Open settings" }).click();
   await pageOf(SETTINGS);
   expect(problems).toEqual([]);

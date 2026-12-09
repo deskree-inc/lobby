@@ -36,14 +36,16 @@ export const BOARD_SPLIT_DROP = "board:split-drop" as const;
 export const BOARD_SPLIT_RATIO = "board:split-ratio" as const;
 export const BOARD_SEPARATE = "board:separate" as const;
 export const BOARD_HOME_MENU = "board:home-menu" as const;
+export const BOARD_EDITING = "board:editing" as const;
 export const BOARD_EDIT_LAYOUT = "board:edit-layout" as const;
-export const BOARD_USAGE = "board:usage" as const;
 export const BOARD_CHROME = "board:chrome" as const;
 export const BOARD_FULL_SCREEN = "board:full-screen" as const;
 
 // The library in a microapp's frame, registered for microapp callers only.
 export const LOBBY_SESSIONS_READ = "lobby:sessions-read" as const;
 export const LOBBY_SESSIONS_CHANGED = "lobby:sessions-changed" as const;
+// Home back in front of the pages open over it: each widget's frame is told, so it reads again.
+export const LOBBY_HOME_SHOWN = "lobby:home-shown" as const;
 export const LOBBY_COPY_RESUME = "lobby:copy-resume" as const;
 export const LOBBY_OPEN_SETTINGS = "lobby:open-settings" as const;
 export const LOBBY_OPEN_PAGE = "lobby:open-page" as const;
@@ -56,6 +58,12 @@ export const LOBBY_AGENT_RUN = "lobby:agent-run" as const;
 export const LOBBY_AGENT_CANCEL = "lobby:agent-cancel" as const;
 export const LOBBY_AGENT_EVENT = "lobby:agent-event" as const;
 export const LOBBY_COMMANDS_RUN = "lobby:commands-run" as const;
+export const LOBBY_SESSIONS_PROJECTS = "lobby:sessions-projects" as const;
+export const LOBBY_PERMISSIONS_REQUEST = "lobby:permissions-request" as const;
+export const LOBBY_SERVERS_BOARD = "lobby:servers-board" as const;
+export const LOBBY_SERVERS_START = "lobby:servers-start" as const;
+export const LOBBY_SERVERS_STOP = "lobby:servers-stop" as const;
+export const LOBBY_SERVERS_STOP_ALL = "lobby:servers-stop-all" as const;
 export const LOBBY_TOOL_REGISTER = "lobby:tool-register" as const;
 export const LOBBY_TOOL_UNREGISTER = "lobby:tool-unregister" as const;
 export const LOBBY_TOOL_CALL = "lobby:tool-call" as const;
@@ -96,6 +104,7 @@ export const SETTINGS_FULL_SCREEN = "settings:full-screen" as const;   // main t
 // The settings view's calls for microapps, importing, drafts and the lobby command (stage 3 Task 63), registered for
 // the settings caller only, beside the two above.
 export const SETTINGS_SET_CAP = "settings:set-cap" as const;
+export const SETTINGS_USAGE = "settings:usage" as const;          // what each running microapp uses, read only when asked
 export const SETTINGS_CHOOSE_FOLDER_FOR = "settings:choose-folder-for" as const;
 export const SETTINGS_FORGET_ALWAYS_RUN = "settings:forget-always-run" as const;
 export const SETTINGS_CHOOSE_FOLDER_TO_IMPORT = "settings:choose-folder-to-import" as const;
@@ -129,6 +138,8 @@ export const SETTINGS_SESSIONS_COPY_INVITATION = "settings:sessions-copy-invitat
 export const SETTINGS_SESSIONS_REMOVE = "settings:sessions-remove" as const;
 export const SETTINGS_SESSIONS_LEAVE = "settings:sessions-leave" as const;
 export const SETTINGS_SESSIONS_CHECK_RELAY = "settings:sessions-check-relay" as const;   // Task 115
+export const SETTINGS_SESSIONS_JOIN_PENDING = "settings:sessions-join-pending" as const;   // Task 101
+export const SETTINGS_JOIN_STEP = "settings:join-step" as const;   // main to the settings view: a push, never registered (Task 101)
 export const BOARD_SESSION = "board:session" as const;
 export const BOARD_SESSION_COPY_INVITATION = "board:session-copy-invitation" as const;
 export const BOARD_SESSION_REMOVE = "board:session-remove" as const;

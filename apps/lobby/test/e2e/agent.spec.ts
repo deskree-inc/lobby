@@ -4,6 +4,7 @@ import path from "node:path";
 import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
 import { gateWords } from "../../src/main/microapps/words";
 import { launchLobby } from "./launch-lobby";
+import { painted } from "./widget-frame";
 
 // Every launch gets temp folders of its own: the profile, a copy of the fixture microapps, a Claude Code settings
 // path that does not exist, and a folder first on PATH whose `claude` runs the fake. The real program is never
@@ -114,6 +115,7 @@ test("agent-probe runs a read-only task and shows its text", async () => {
   board([{ id: "agent-probe", size: "small" }]);
   const page = await launch("allow-flow");
   await done(page, "agent-probe");
+  await painted(page, "agent-probe");
   const probe = widget(page, "agent-probe");
   await probe.getByRole("button", { name: "Run" }).click();
   await expect(probe.getByText("text: <scrubbed>")).toBeVisible(LOADED);
@@ -159,6 +161,7 @@ test("with a cap of 1 the second run comes back refused with the gate's words", 
   board([{ id: "agent-probe", size: "small" }]);
   const page = await launch("allow-flow");
   await done(page, "agent-probe");
+  await painted(page, "agent-probe");
   const probe = widget(page, "agent-probe");
   await probe.getByRole("button", { name: "Run" }).click();
   await expect(probe.getByText("done: completed")).toBeVisible(LOADED);

@@ -165,6 +165,18 @@ button.c-switch { padding: 0; border: 0; }
 .s-sub .line { display: flex; align-items: center; gap: var(--lobby-space-8); }
 .s-sub .s-sub-label { width: 88px; color: var(--lobby-color-text-muted); }
 
+/* Joining a session (Task 101): the pasted invitation in a box of its own, what it says, and the way in at the end. */
+.s-paste { padding: var(--lobby-space-12); }
+.s-paste .c-label { display: block; margin-bottom: var(--lobby-space-8); }
+.s-paste .c-textarea { display: block; width: 100%; overflow-wrap: anywhere; }
+.s-paste .c-help { margin-top: var(--lobby-space-4); }
+/* Another person's words: the microapp's name as the invitation gives it, in quotes and never styled from inside. */
+.s-said { font-weight: var(--lobby-weight-550); }
+.s-said::before { content: "\201C"; color: var(--lobby-color-text-faint); }
+.s-said::after { content: "\201D"; color: var(--lobby-color-text-faint); }
+.x-set .l .c-tag { font-weight: var(--lobby-weight-400); }
+.s-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--lobby-space-8); margin-top: var(--lobby-space-24); }
+
 /* The people in a shared session, their letters overlapping. */
 .s-people { display: flex; }
 .s-people > span { display: grid; place-items: center; width: 20px; height: 20px; margin-left: -6px; border-radius: 50%; border: var(--lobby-border-1) solid var(--lobby-color-bg); background: var(--lobby-color-hover); color: var(--lobby-color-text-muted); font-size: 10px; }
@@ -222,7 +234,14 @@ button.c-switch { padding: 0; border: 0; }
 .s-dialog .c-btn.s-wide { min-width: 96px; }
 .s-dialog p.s-error { margin: 0; }
 .s-field { width: 100%; }
-.s-field .c-input { width: 100%; }
+.s-field .c-input, .s-field .c-textarea { width: 100%; }
+/* The make step, as the mockup's makeGroup: a textarea that keeps its three rows, red as the git step's address when its
+   draft was refused, then one line with the note on the left and the buttons on the right, 10px under the field with
+   the field's own gap. */
+.s-field .c-textarea { display: block; resize: none; }
+.s-field .c-textarea.is-error { border-color: var(--lobby-color-danger); box-shadow: none; }
+.s-under { display: flex; align-items: center; gap: var(--lobby-space-12); margin-top: var(--lobby-space-2); }
+.s-under .c-help { flex: 1; margin: 0; }
 .s-field .c-label { display: flex; align-items: baseline; }
 .s-field .c-label .s-optional { margin-left: auto; font-weight: var(--lobby-weight-400); color: var(--lobby-color-text-faint); }
 

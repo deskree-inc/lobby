@@ -2,6 +2,7 @@
 // word that came from a microapp (its name, description, version, a path, a tool's name, a finding, a refusal) is put on
 // the page as text, never as markup. Nothing here decides anything: each change is a call the main process checks. It
 // gets the page's building blocks from settings.ts, which it never imports: that file starts the page when loaded.
+import { usageText, type Usage } from "./usage";
 import type { IconName } from "../../shared/icons";
 
 export type Weight = "normal" | "strong" | "strongest";
@@ -36,6 +37,7 @@ export interface MicroappApi {
   checkForUpdate(id: string): Promise<Staged>;
   approveImport(token: string, on: string[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
   discardImport(token: string): Promise<void>;
+  usage(): Promise<Usage[]>;
 }
 // What the page needs from settings.ts.
 export interface PageKit {
@@ -64,6 +66,7 @@ export interface PageKit {
   confirmAsk(question: string, detail: string, yesText: string, yesCls: string): Promise<boolean>;
   confirmTurnOn(label: string, warning: string): Promise<boolean>;
   addWays(): HTMLElement;
+  draftGroup(): HTMLElement | undefined;
 }
 
 // What removing deletes (importer.ts removeMarked), and what is left after, by where the app came from.
@@ -86,7 +89,15 @@ const AGENT_KEYS = new Set(["agent-read", "agent-act"]);
 // Permissions whose words are short enough to be the row's only line.
 // A domain and another microapp's tools are said in their label alone: "Connect to api.example.com".
 export const ONE_LINE = (key: string) => key.startsWith("domain:") || key.startsWith("uses:");
-const TAGS: Partial<Record<Weight, string>> = { strong: "Strong", strongest: "Strongest" };
+export const TAGS: Partial<Record<Weight, string>> = { strong: "Strong", strongest: "Strongest" };
+
+// Where the staged copy came from: a folder's path, or a git address at its commit.
+export function from(source: Staged["source"]): string {
+  if (source.kind === "git") {
+    return `${source.url ?? ""}${source.commit === undefined ? "" : ` at ${source.commit}`}${source.subfolder ? ` · ${source.subfolder}` : ""}`;
+  }
+  return source.path ?? "";
+}
 
 export function microappPages(kit: PageKit) {
   const { api, el, icon, button, toggle, row, group, heading } = kit;
@@ -140,6 +151,9 @@ export function microappPages(kit: PageKit) {
   function renderMicroapps(): Node[] {
     const microapps = kit.microapps();
     const out: Node[] = [...heading("Microapps"), kit.addWays()];
+    // The drafts this page started, between the ways to add one and the installed list.
+    const drafts = kit.draftGroup();
+    if (drafts !== undefined) out.push(drafts);
     if (microapps.length === 0) return [...out, el("p", "s-empty", "No microapps are installed.")];
     const rows = microapps.map((m) => {
       const from = SOURCES[m.source];
@@ -292,14 +306,6 @@ export function microappPages(kit: PageKit) {
     return row(title(kit.permissionTitle(a.label, a.weight)), a.text, ...tag, toggle(a.label, r.on.has(a.key), key, set));
   }
 
-  // Where the staged copy came from: a folder's path, or a git address at its commit.
-  function from(source: Staged["source"]): string {
-    if (source.kind === "git") {
-      return `${source.url ?? ""}${source.commit === undefined ? "" : ` at ${source.commit}`}${source.subfolder ? ` · ${source.subfolder}` : ""}`;
-    }
-    return source.path ?? "";
-  }
-
   function renderReview(m: Microapp, r: NonNullable<typeof review>): Node[] {
     const { staged } = r;
     const update = staged.update;
@@ -351,12 +357,36 @@ export function microappPages(kit: PageKit) {
     return out;
   }
 
+  // What a microapp uses while it runs, after its lead: read when its page shows and every 5 seconds while that page
+  // is in sight, never otherwise (ADR 0039). The numbers are only shown: nothing compares them or acts on them.
+  const USAGE_EVERY_MS = 5_000;
+  let usageTimer: number | undefined;
+  function watchUsage(id: string, lead: Element, words: string): void {
+    window.clearInterval(usageTimer);
+    const read = () => {
+      if (!lead.isConnected) {
+        window.clearInterval(usageTimer);
+        usageTimer = undefined;
+        return;
+      }
+      if (document.visibilityState !== "visible") return;
+      api.usage().then((all) => {
+        const u = all.find((x) => x.id === id);
+        lead.textContent = u === undefined ? words : `${words} · ${usageText(u)}`;
+      }, () => undefined);
+    };
+    read();
+    usageTimer = window.setInterval(read, USAGE_EVERY_MS);
+  }
+
   function renderMicroapp(m: Microapp): Node[] {
     if (review?.id === m.id) return renderReview(m, review);
     const source = SOURCES[m.source];
     // A microapp changed on disk has no version: its lead is where it came from alone.
     const lead = [m.version, source].filter((x) => x !== undefined && x !== "").join(" · ");
-    const out: Node[] = [crumbs(["Microapps", "crumb:microapps", () => kit.show({ kind: "microapps" })], [m.name]), ...heading(m.name, lead)];
+    const head = heading(m.name, lead);
+    if (!m.changedOnDisk && head[1] instanceof Element) watchUsage(m.id, head[1], lead);
+    const out: Node[] = [crumbs(["Microapps", "crumb:microapps", () => kit.show({ kind: "microapps" })], [m.name]), ...head];
     if (m.changedOnDisk) {
       const at = `review-again:${m.id}`;
       const callout = el("div", "c-callout warning");
@@ -416,6 +446,7 @@ export function microappPages(kit: PageKit) {
   return {
     renderMicroapps,
     renderMicroapp,
+    crumbs,
     // Leaving the page, for another section or because the microapp is gone: an open review is discarded and a check
     // still waiting is answered into nothing.
     leave(): void {
