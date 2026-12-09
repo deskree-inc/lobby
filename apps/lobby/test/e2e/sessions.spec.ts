@@ -754,12 +754,16 @@ async function secondStart(lobby: Lobby, link: string): Promise<void> {
     if (child.exitCode === null && child.signalCode === null) child.kill();
   }
 }
+// Links handed to the running app back to back, in one turn of its main process, as macOS gives each lobby: link it opens.
+const linksAtOnce = (lobby: Lobby, links: string[]) => lobby.app.evaluate(({ app }, all) => {
+  for (const url of all) app.emit("open-url", { preventDefault: () => undefined }, url);
+}, links);
 // A link's invitation to session-probe on a made-up relay, which a link must name: it is read without the tests' loopback
 // flag. Nothing contacts that relay.
-function linkInvitation(): { text: string; secrets: string[] } {
+function linkInvitation(host = "relay.example.com"): { text: string; secrets: string[] } {
   const key = newSessionKey();
   const text = writeInvitation({
-    relay: "wss://relay.example.com/lobby", session: randomBytes(16).toString("hex"), key,
+    relay: `wss://${host}/lobby`, session: randomBytes(16).toString("hex"), key,
     microapp: { id: PROBE, name: "Session probe", digest: "d".repeat(64) },
   });
   return { text, secrets: [text.slice(PREFIX.length), Buffer.from(key.bytes).toString("base64url")] };
@@ -1061,5 +1065,45 @@ test("a link that replaces the invitation on screen says so, and a press on Join
   expect(two!.accepted()).toBe(before);
   expect(await list(two!.guest, view)).toEqual([]);
   expect(hasPage(two!.guest)).toBe(false);
+  expect(await peopleOf(hostPage)).toEqual(["Host"]);
+});
+
+test("two links back to back, also the same link twice, still say they replaced the invitation on screen", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(120_000);
+  const { hostPage, invitation } = await hosting();
+  const view = await joinView(two!.guest);
+  const before = two!.accepted();
+  const pasted = async () => {
+    await paste(two!.guest, view, invitation);
+    await expect.poll(async () => (await joinPage(two!.guest, view)).relay, LOADED).toMatch(/^127\.0\.0\.1:/);
+    expect((await joinPage(two!.guest, view)).callouts).toEqual([]);
+  };
+
+  // The same link twice, while the pasted invitation is on screen.
+  await pasted();
+  const same = linkInvitation("relay-one.example.com");
+  await linksAtOnce(two!.guest, [same.text, same.text]);
+  await expect.poll(async () => (await joinPage(two!.guest, view)).relay, LOADED).toBe("relay-one.example.com");
+  const once = await joinPage(two!.guest, view);
+  expect(once.callouts).toEqual([{ kind: "warning", text: REPLACED }, { kind: "", text: FROM_LINK }]);
+  expect(once.area).toBe("");
+
+  // Two links, while a pasted invitation is on screen again: the second is shown, with the warning.
+  await click(two!.guest, view, "join:cancel");
+  const again = await joinView(two!.guest, view);
+  expect(again).toBe(view);
+  await pasted();
+  const first = linkInvitation("relay-two.example.com");
+  const second = linkInvitation("relay-three.example.com");
+  await linksAtOnce(two!.guest, [first.text, second.text]);
+  await expect.poll(async () => (await joinPage(two!.guest, view)).relay, LOADED).toBe("relay-three.example.com");
+  const page = await joinPage(two!.guest, view);
+  expect(page.callouts).toEqual([{ kind: "warning", text: REPLACED }, { kind: "", text: FROM_LINK }]);
+  for (const secret of [...same.secrets, ...first.secrets, ...second.secrets]) {
+    for (const value of [page.text, ...page.values]) expect(value).not.toContain(secret);
+  }
+  expect(two!.accepted()).toBe(before);
+  expect(await list(two!.guest, view)).toEqual([]);
   expect(await peopleOf(hostPage)).toEqual(["Host"]);
 });

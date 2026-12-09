@@ -1535,8 +1535,9 @@ const REPLACED = "Another invitation came from a link and replaced the one you w
 // the address notice is on screen now: Join says it was seen only then. A review of a microapp the person lacks replaces
 // the step until it is approved or cancelled. `shownAt` is when a link last put an invitation on screen, and a review's
 // when it was drawn: Join, Enter in the name field and Add and join ignore a press sooner than SETTLE_MS after it, so a
-// click meant for what was there before never acts on what a link just put there. `replaced` says a link replaced the
-// invitation the person was looking at.
+// click meant for what was there before never acts on what a link just put there; both restart when the view is shown.
+// `replaced` says a link replaced the invitation the person was looking at, and `replacing` that a link doing so is still
+// being read, so a link right behind it replaces that one too.
 interface JoinReview { staged: Staged; on: Set<string>; busy: boolean; error?: string; notice: boolean; shownAt: number }
 interface Joining {
   area: HTMLTextAreaElement;
@@ -1552,6 +1553,7 @@ interface Joining {
   noticeDrawn: boolean;
   shownAt: number;
   replaced: boolean;
+  replacing: boolean;
   review?: JoinReview;
 }
 let joining: Joining | undefined;
@@ -1564,22 +1566,26 @@ function newJoining(): Joining {
   area.autocomplete = "off";
   area.dataset.key = "join:text";
   const j: Joining = { area, text: "", fromLink: false, token: undefined, read: undefined, reading: 0, name: shared?.name ?? "", busy: false,
-    noticeDrawn: false, shownAt: -SETTLE_MS, replaced: false };
+    noticeDrawn: false, shownAt: -SETTLE_MS, replaced: false, replacing: false };
   area.addEventListener("input", () => void readPasted(j));
   return j;
 }
 
 // The join step, empty, or with what the invitation a link brought says. A staged review on screen is discarded by show().
-// `replacing` when it takes the place of an invitation the person was looking at.
+// `replacing` when it takes the place of an invitation the person was looking at, or of a step that was still doing so or
+// already said so: links back to back, even the same link twice, keep the warning.
 async function showJoin(fromLink: boolean, replacing = false): Promise<void> {
+  const was = section.kind === "join" ? joining : undefined;
+  const carried = replacing || was?.replaced === true || was?.replacing === true;
   show({ kind: "join" });
-  if (fromLink) await fillFromLink(joining!, replacing);
+  if (fromLink) await fillFromLink(joining!, carried);
 }
 
 // Whether the join step has an invitation on screen, as a summary or its review.
 const invitationShown = () => section.kind === "join" && joining !== undefined && (joining.read?.ok === true || joining.review !== undefined);
 
 async function fillFromLink(j: Joining, replacing = false): Promise<void> {
+  j.replacing = replacing;
   let read: PendingInvitationRead | undefined;
   try {
     read = await api.sessions.pendingInvitation();
@@ -1594,6 +1600,7 @@ async function fillFromLink(j: Joining, replacing = false): Promise<void> {
     j.read = read;
   }
   j.replaced = replacing;
+  j.replacing = false;
   j.shownAt = performance.now();
   render();
 }
@@ -1607,6 +1614,7 @@ async function readPasted(j: Joining): Promise<void> {
   j.read = undefined;
   j.refusal = undefined;
   j.replaced = false;
+  j.replacing = false;
   const mine = ++j.reading;
   render();
   if (j.text === "") return;
@@ -2116,6 +2124,9 @@ document.addEventListener("click", () => {
 api.onShown(() => {
   void getComputedStyle(document.body).opacity;
   root.classList.add("is-shown");
+  // A link's invitation put on the join step while the view was hidden settles from now, when it can be seen.
+  if (joining?.fromLink === true) joining.shownAt = performance.now();
+  if (joining?.review !== undefined) joining.review.shownAt = performance.now();
 });
 
 async function start(): Promise<void> {
