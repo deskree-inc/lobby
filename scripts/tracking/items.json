@@ -2847,16 +2847,14 @@
       ],
       "title": "Decide where signing runs and who holds the Developer ID certificate",
       "runBy": "The product owner",
-      "context": "A release has to be signed and notarised with the Developer ID certificate. It can run on the product owner's Mac, or in a release workflow that holds the certificate as a repository secret (ADR 0032).",
+      "context": "A release has to be signed and notarised with the Developer ID certificate. It can run on the product owner's Mac, or in a release workflow that holds the certificate as a repository secret (ADR 0032). The product owner answered it on 2026-12-09, ahead of D4: a release workflow (ADR 0032).",
       "options": [
         "On the product owner's Mac: the certificate never leaves it, and each release needs them.",
         "In a release workflow on a tag: releases need nobody's Mac, and the certificate is a repository secret."
       ],
       "recommendation": "On the product owner's Mac for the first releases, then move to a workflow once the steps are proven.",
       "adr": "0032",
-      "blockedBy": [
-        "D4"
-      ],
+      "blockedBy": [],
       "doneWhen": [
         "The choice is written into ADR 0032"
       ]
