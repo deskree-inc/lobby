@@ -1,6 +1,6 @@
 # 0013. The harness test order is Claude Code, then Cursor, then Codex
 
-- **Status:** Accepted, amended by 0037 (Codex moves past v1)
+- **Status:** Accepted, amended by 0042 (Codex moves past v1)
 - **Date:** 2026-11-26
 - **Decided by:** the product owner (the order, and showing Cursor sessions in the glance in a limited form)
 - **Amends:** 0002 (which harness is tested second) and 0009 (which harnesses the glance covers)

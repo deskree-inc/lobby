@@ -1,4 +1,4 @@
-# 0037. Codex moves past v1
+# 0042. Codex moves past v1
 
 - **Status:** Accepted
 - **Date:** 2026-12-09
