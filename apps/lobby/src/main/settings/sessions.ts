@@ -187,7 +187,8 @@ export function registerSessionChannels(deps: SessionChannelDeps): string[] {
       if (text === undefined) return { ok: false, reason: NO_PENDING };
       if (tokenFor(text) !== token) return { ok: false, reason: LINK_CHANGED, pending: await pendingSummary(text) };
       const answer = await joinWith(text, name as string, opts);
-      if ("ok" in answer && answer.ok) clearPending();
+      // Cleared only while it is still the one joined: a link that came during the join stays pending.
+      if ("ok" in answer && answer.ok && pending() === text) clearPending();
       return answer;
     },
     [SETTINGS_SESSIONS_LIST]: (): Promise<SharedSessionEntry[]> => ask(() => installed().flatMap((microapp) => {

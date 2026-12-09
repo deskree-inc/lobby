@@ -1401,13 +1401,17 @@ const JOIN_NO_NAME = "Choose a name to join with.";
 const NAME_TAKEN = "Someone in this session already uses that name.";
 const NOTHING_DONE = " Nothing was added or opened.";
 const ADD_AND_JOIN = "Nothing is granted before you press Add and join. To join, turn on Shared sessions.";
+const REPLACED = "Another invitation came from a link and replaced the one you were looking at. Check what it says before you join.";
 
 // The join step while it is on screen. The text is what the person pasted; an invitation a link brought is never on this
 // page, only its summary and the token that names it, and is joined in the main process (joinPending) only while it is
-// still the one shown. The text field is kept across redraws, so
-// typing in it keeps its caret. `noticeDrawn` is whether the address notice is on screen now: Join says it was seen only
-// then. A review of a microapp the person lacks replaces the step until it is approved or cancelled.
-interface JoinReview { staged: Staged; on: Set<string>; busy: boolean; error?: string; notice: boolean }
+// still the one shown. The text field is kept across redraws, so typing in it keeps its caret. `noticeDrawn` is whether
+// the address notice is on screen now: Join says it was seen only then. A review of a microapp the person lacks replaces
+// the step until it is approved or cancelled. `shownAt` is when a link last put an invitation on screen, and a review's
+// when it was drawn: Join, Enter in the name field and Add and join ignore a press sooner than SETTLE_MS after it, so a
+// click meant for what was there before never acts on what a link just put there. `replaced` says a link replaced the
+// invitation the person was looking at.
+interface JoinReview { staged: Staged; on: Set<string>; busy: boolean; error?: string; notice: boolean; shownAt: number }
 interface Joining {
   area: HTMLTextAreaElement;
   text: string;
@@ -1420,6 +1424,8 @@ interface Joining {
   refusal?: string;
   busy: boolean;
   noticeDrawn: boolean;
+  shownAt: number;
+  replaced: boolean;
   review?: JoinReview;
 }
 let joining: Joining | undefined;
@@ -1431,18 +1437,23 @@ function newJoining(): Joining {
   area.spellcheck = false;
   area.autocomplete = "off";
   area.dataset.key = "join:text";
-  const j: Joining = { area, text: "", fromLink: false, token: undefined, read: undefined, reading: 0, name: shared?.name ?? "", busy: false, noticeDrawn: false };
+  const j: Joining = { area, text: "", fromLink: false, token: undefined, read: undefined, reading: 0, name: shared?.name ?? "", busy: false,
+    noticeDrawn: false, shownAt: -SETTLE_MS, replaced: false };
   area.addEventListener("input", () => void readPasted(j));
   return j;
 }
 
 // The join step, empty, or with what the invitation a link brought says. A staged review on screen is discarded by show().
-async function showJoin(fromLink: boolean): Promise<void> {
+// `replacing` when it takes the place of an invitation the person was looking at.
+async function showJoin(fromLink: boolean, replacing = false): Promise<void> {
   show({ kind: "join" });
-  if (fromLink) await fillFromLink(joining!);
+  if (fromLink) await fillFromLink(joining!, replacing);
 }
 
-async function fillFromLink(j: Joining): Promise<void> {
+// Whether the join step has an invitation on screen, as a summary or its review.
+const invitationShown = () => section.kind === "join" && joining !== undefined && (joining.read?.ok === true || joining.review !== undefined);
+
+async function fillFromLink(j: Joining, replacing = false): Promise<void> {
   let read: PendingInvitationRead | undefined;
   try {
     read = await api.sessions.pendingInvitation();
@@ -1456,6 +1467,8 @@ async function fillFromLink(j: Joining): Promise<void> {
     j.token = read.token;
     j.read = read;
   }
+  j.replaced = replacing;
+  j.shownAt = performance.now();
   render();
 }
 
@@ -1467,6 +1480,7 @@ async function readPasted(j: Joining): Promise<void> {
   j.token = undefined;
   j.read = undefined;
   j.refusal = undefined;
+  j.replaced = false;
   const mine = ++j.reading;
   render();
   if (j.text === "") return;
@@ -1489,10 +1503,12 @@ function callout(kind: string, ic: IconName, text: string): HTMLElement {
   return wrap;
 }
 
-// Join, as the person pressed it. An empty name is refused here, before anything is read, prepared or fetched; any other
-// name goes as typed, and the session service trims it and cuts it to 32 characters.
-function pressJoin(j: Joining): void {
+// Join, as the person pressed it. A press too soon after a link put an invitation on screen does nothing. An empty name is
+// refused here, before anything is read, prepared or fetched; any other name goes as typed, and the session service trims
+// it and cuts it to 32 characters.
+function pressJoin(j: Joining, event: Event): void {
   if (joining !== j || j.busy || j.review !== undefined || j.read?.ok !== true) return;
+  if (event.timeStamp - j.shownAt < SETTLE_MS) return;
   j.refusal = undefined;
   if (j.name.trim() === "") {
     j.nameError = JOIN_NO_NAME;
@@ -1522,7 +1538,7 @@ async function joinNow(j: Joining, id: string, notice: boolean, approved: boolea
   j.busy = false;
   if ("review" in answer) {
     const staged = answer.review;
-    j.review = { staged, on: new Set(staged.asks.filter((a) => a.startOn).map((a) => a.key)), busy: false, notice };
+    j.review = { staged, on: new Set(staged.asks.filter((a) => a.startOn).map((a) => a.key)), busy: false, notice, shownAt: performance.now() };
   } else if (answer.ok) {
     // Settings closes, and the microapp's page opens in the session.
     api.openTab(id);
@@ -1534,21 +1550,22 @@ async function joinNow(j: Joining, id: string, notice: boolean, approved: boolea
   } else if (answer.reason === NAME_TAKEN || answer.reason === JOIN_NO_NAME) {
     j.nameError = answer.reason;
   } else {
-    // Another link replaced the one shown: what it says now is shown, and nothing was asked.
     if ("pending" in answer) {
+      // Another link replaced the one shown: nothing was asked, and what it says now is shown with the page's own words.
       j.read = answer.pending;
       j.token = answer.pending?.ok === true ? answer.pending.token : undefined;
-    }
-    j.refusal = approved ? answer.reason : `${answer.reason}${NOTHING_DONE}`;
+      j.replaced = true;
+      j.shownAt = performance.now();
+    } else j.refusal = approved ? answer.reason : `${answer.reason}${NOTHING_DONE}`;
   }
   render();
 }
 
 // Add and join: the review's approval, then the summary read again, so the step says the person has it, then the same
 // join again, with the same name and notice. A refusal after that shows on the step, where it can be corrected.
-async function addAndJoin(j: Joining): Promise<void> {
+async function addAndJoin(j: Joining, event: Event): Promise<void> {
   const r = j.review;
-  if (r === undefined || r.busy || !r.on.has("shared-sessions")) return;
+  if (r === undefined || r.busy || !r.on.has("shared-sessions") || event.timeStamp - r.shownAt < SETTLE_MS) return;
   r.busy = true;
   r.error = undefined;
   render();
@@ -1606,7 +1623,7 @@ function joinName(j: Joining): HTMLInputElement {
     document.querySelector('[data-refusal="join-name"]')?.remove();
   });
   input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") pressJoin(j);
+    if (event.key === "Enter") pressJoin(j, event);
   });
   return input;
 }
@@ -1618,6 +1635,7 @@ function renderJoin(): Node[] {
     microappPage.crumbs(["Shared sessions", "crumb:shared", () => show({ kind: "shared" })], ["Join a session"]),
     ...heading("Join a session", JOIN_LEAD),
   ];
+  if (j.replaced) out.push(callout("warning", "triangle-alert", REPLACED));
   if (j.fromLink) out.push(callout("", "link", FROM_LINK));
   const read = j.read;
   const refused = !j.fromLink && read?.ok === false ? read.reason : undefined;
@@ -1649,7 +1667,7 @@ function renderJoin(): Node[] {
     out.push(group(undefined, under(row("Your name", "Shown to others in a session.", joinName(j)), nameError)));
   }
   if (j.refusal !== undefined) out.push(callout("danger", "triangle-alert", j.refusal));
-  const go = button(ok?.have === false ? "Review and join…" : "Join", "primary", "join:go", () => pressJoin(j));
+  const go = button(ok?.have === false ? "Review and join…" : "Join", "primary", "join:go", (event) => pressJoin(j, event));
   go.disabled = ok === undefined || j.busy;
   if (j.busy) go.replaceChildren(spinner(), "Joining…");
   const acts = el("div", "s-actions");
@@ -1700,7 +1718,7 @@ function renderJoinReview(j: Joining, r: JoinReview): Node[] {
   });
   out.push(group(undefined, ...rows));
   if (r.error !== undefined) out.push(el("p", "s-error", r.error));
-  const add = button("Add and join", "primary", "join:approve", () => void addAndJoin(j));
+  const add = button("Add and join", "primary", "join:approve", (event) => void addAndJoin(j, event));
   add.disabled = r.busy || !r.on.has("shared-sessions");
   if (r.busy) add.replaceChildren(spinner(), "Adding…");
   const cancel = button("Cancel", "ghost", "join:cancel-review", () => cancelReview(j));
@@ -1957,7 +1975,7 @@ window.addEventListener("hashchange", () => {
   if (location.hash === "#join") void showJoin(true);
 });
 // A lobby: link came while settings was open: the join step replaces whatever was on screen (Task 101).
-api.onJoinStep(() => void showJoin(true));
+api.onJoinStep(() => void showJoin(true, invitationShown()));
 // A click anywhere but an open menu puts it away.
 document.addEventListener("click", () => {
   if (picking === undefined) return;

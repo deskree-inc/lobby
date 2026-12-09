@@ -349,6 +349,16 @@ describe("session channels", () => {
     expect(clearPending).toHaveBeenCalledTimes(1);
     for (const secret of [keyText, text, session, RELAY]) expect(JSON.stringify(answer)).not.toContain(secret);
 
+    // A link that comes while a join is under way stays pending once that join is done.
+    const later = invitation("other");
+    sessions.join.mockImplementationOnce(async () => {
+      pending.mockReturnValue(later.text);
+      return { ok: true, session: "0".repeat(32) } as const;
+    });
+    await expect(call("settings:sessions-join-pending", settingsFrame, "Ada", token)).resolves.toEqual({ ok: true });
+    expect(clearPending).toHaveBeenCalledTimes(1);
+    pending.mockReturnValue(text);
+
     // A name or a token that is not text asks nothing.
     prepare.mockClear();
     pending.mockClear();

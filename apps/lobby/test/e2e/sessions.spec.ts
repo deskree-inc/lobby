@@ -637,6 +637,9 @@ const NOT_INVITATION = "An invitation must start with lobby:join# and hold an in
 const NO_NAME = "Choose a name to join with.";
 const NAME_TAKEN = "Someone in this session already uses that name.";
 const FROM_LINK = "This invitation came from a link. Nothing has joined yet.";
+const REPLACED = "Another invitation came from a link and replaced the one you were looking at. Check what it says before you join.";
+// Longer than the page's SETTLE_MS (400 ms): a press sooner than that after an invitation is put on screen does nothing.
+const SETTLED = 500;
 const PREFIX = "lobby:join#";
 const LONG_NAME = "0123456789".repeat(4);
 // The Electron executable and the app's folder, for a second start with a link, as links.spec.ts makes one.
@@ -714,12 +717,44 @@ function rewrite(invitation: string, change: (fields: { relay: string; microapp:
   change(fields);
   return PREFIX + Buffer.from(JSON.stringify(fields), "utf8").toString("base64url");
 }
-// The review on the page: shared-sessions switched on, then Add and join.
+// The review on the page: shared-sessions switched on, then Add and join once the review has settled.
 async function addAndJoin(lobby: Lobby, view: number): Promise<void> {
   await expect.poll(async () => (await joinPage(lobby, view)).crumbs.at(-1), LOADED).toBe("Review");
   await click(lobby, view, "join:switch:shared-sessions");
   await expect.poll(async () => (await joinPage(lobby, view)).primary, LOADED).toEqual({ text: "Add and join", disabled: false });
+  await lobby.board.waitForTimeout(SETTLED);
   await click(lobby, view, "join:approve");
+}
+// Presses the given buttons, in the settings page itself, the moment an element matching `when` holds `text`: as soon as
+// it is drawn, which no click from outside the page could be. window.pressedSoon is true once they are pressed.
+const pressAsSoonAs = (lobby: Lobby, view: number, when: string, text: string, keys: string[]) => inSettings(lobby, view, `(() => {
+  const watch = new MutationObserver(() => {
+    if (![...document.querySelectorAll(${JSON.stringify(when)})].some((e) => e.textContent === ${JSON.stringify(text)})) return;
+    watch.disconnect();
+    for (const key of ${JSON.stringify(keys)}) document.querySelector('[data-key="' + key + '"]').click();
+    window.pressedSoon = true;
+  });
+  watch.observe(document.querySelector(".s-content"), { childList: true, subtree: true });
+  return true;
+})()`);
+// A second start of the app with a lobby: link, which hands it to the running app and exits, as links.spec.ts shows.
+async function secondStart(lobby: Lobby, link: string): Promise<void> {
+  const child = spawn(ELECTRON, [LOBBY, link], { env: { ...lobby.env, LOBBY_E2E_QUIET: "1" }, stdio: "ignore" });
+  try {
+    expect(await new Promise<number | null>((resolve) => child.on("close", (c) => resolve(c)))).toBe(0);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+  }
+}
+// A link's invitation to session-probe on a made-up relay, which a link must name: it is read without the tests' loopback
+// flag. Nothing contacts that relay.
+function linkInvitation(): { text: string; secrets: string[] } {
+  const key = newSessionKey();
+  const text = writeInvitation({
+    relay: "wss://relay.example.com/lobby", session: randomBytes(16).toString("hex"), key,
+    microapp: { id: PROBE, name: "Session probe", digest: "d".repeat(64) },
+  });
+  return { text, secrets: [text.slice(PREFIX.length), Buffer.from(key.bytes).toString("base64url")] };
 }
 
 test("pasting an invitation shows the microapp's name as plain text and the relay's host, and joins nothing yet", async () => {
@@ -788,7 +823,22 @@ test("a guest who lacks the microapp sees the normal import review, and after ap
   expect(await installed(two!.guest, view)).not.toContain(PROBE);
   expect(await list(two!.guest, view)).toEqual([]);
 
-  await addAndJoin(two!.guest, view);
+  // Shared sessions switched on and Add and join pressed the moment the review is drawn: too soon, so nothing is added.
+  await click(two!.guest, view, "join:cancel-review");
+  await expect.poll(async () => (await joinPage(two!.guest, view)).crumbs, LOADED).toEqual(["Shared sessions", "Join a session"]);
+  await pressAsSoonAs(two!.guest, view, ".c-crumbs .cur", "Review", ["join:switch:shared-sessions", "join:approve"]);
+  await two!.guest.board.waitForTimeout(SETTLED);
+  await click(two!.guest, view, "join:go");
+  await expect.poll(() => inSettings(two!.guest, view, "window.pressedSoon === true"), LOADED).toBe(true);
+  await two!.guest.board.waitForTimeout(1_000);
+  const early = await joinPage(two!.guest, view);
+  expect(early.crumbs.at(-1)).toBe("Review");
+  expect(early.switches).toContainEqual({ key: "join:switch:shared-sessions", on: true });
+  expect(early.primary).toEqual({ text: "Add and join", disabled: false });
+  expect(await installed(two!.guest, view)).not.toContain(PROBE);
+
+  // Pressed again once it has settled, it adds the microapp and joins.
+  await click(two!.guest, view, "join:approve");
   await expect.poll(() => peopleOf(hostPage), LOADED).toHaveLength(2);
   await expect.poll(() => settingsViews(two!.guest), LOADED).toBe(0);
   const again = await settingsView(two!.guest);
@@ -902,21 +952,8 @@ test("an invitation that arrived as a link is already filled in, and nothing has
   test.setTimeout(120_000);
   two = await startTwoLobbys();
   const before = two.accepted();
-  // A link is read without the tests' loopback flag, so it names a made-up relay that nothing contacts.
-  const key = newSessionKey();
-  const text = writeInvitation({
-    relay: "wss://relay.example.com/lobby", session: randomBytes(16).toString("hex"), key,
-    microapp: { id: PROBE, name: "Session probe", digest: "d".repeat(64) },
-  });
-  const secrets = [text.slice(PREFIX.length), Buffer.from(key.bytes).toString("base64url")];
-
-  // A second start of the guest app with the link hands it over and exits, as links.spec.ts shows.
-  const child = spawn(ELECTRON, [LOBBY, text], { env: { ...two.guest.env, LOBBY_E2E_QUIET: "1" }, stdio: "ignore" });
-  try {
-    expect(await new Promise<number | null>((resolve) => child.on("close", (c) => resolve(c)))).toBe(0);
-  } finally {
-    if (child.exitCode === null && child.signalCode === null) child.kill();
-  }
+  const { text, secrets } = linkInvitation();
+  await secondStart(two.guest, text);
 
   const view = await openedSettings(two.guest);
   await expect.poll(async () => (await joinPage(two!.guest, view)).said, LOADED).toBe("Session probe");
@@ -977,4 +1014,40 @@ test("the address notice is shown before Join, and not with stay on the relay on
   await addAndJoin(two!.guest, view);
   await expect.poll(() => peopleOf(again.hostPage), LOADED).toEqual(["Host", "Guest"]);
   await expect.poll(() => settingsViews(two!.guest), LOADED).toBe(0);
+});
+
+test("a link that replaces the invitation on screen says so, and a press on Join right after it joins nothing", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(120_000);
+  const { hostPage, invitation } = await hosting();
+  // The guest has the microapp, so a press on Join for the host's invitation would join at once.
+  const first = await settingsView(two!.guest);
+  const offered = await join(first, invitation);
+  if (!("review" in offered)) throw new Error(`no review: ${JSON.stringify(offered)}`);
+  expect(await inSettings(two!.guest, first, `window.lobbySettings.approveImport(${JSON.stringify(offered.review.token)}, ["shared-sessions"])`))
+    .toEqual({ ok: true, id: PROBE });
+  const view = await joinView(two!.guest);
+  await paste(two!.guest, view, invitation);
+  await expect.poll(async () => (await joinPage(two!.guest, view)).primary, LOADED).toEqual({ text: "Join", disabled: false });
+  const before = two!.accepted();
+
+  // A link arrives while the person is looking at it, and Join is pressed the moment the link's invitation is drawn.
+  await pressAsSoonAs(two!.guest, view, ".c-callout > span", FROM_LINK, ["join:go"]);
+  const { text, secrets } = linkInvitation();
+  await secondStart(two!.guest, text);
+  await expect.poll(() => inSettings(two!.guest, view, "window.pressedSoon === true"), LOADED).toBe(true);
+  await two!.guest.board.waitForTimeout(1_000);
+
+  // The page says the invitation was replaced, shows what the new one says, and the press did nothing.
+  const page = await joinPage(two!.guest, view);
+  expect(page.callouts).toEqual([{ kind: "warning", text: REPLACED }, { kind: "", text: FROM_LINK }]);
+  expect(page.said).toBe("Session probe");
+  expect(page.relay).toBe("relay.example.com");
+  expect(page.primary).toEqual({ text: "Review and join…", disabled: false });
+  expect(page.area).toBe("");
+  for (const secret of secrets) for (const value of [page.text, ...page.values]) expect(value).not.toContain(secret);
+  expect(two!.accepted()).toBe(before);
+  expect(await list(two!.guest, view)).toEqual([]);
+  expect(hasPage(two!.guest)).toBe(false);
+  expect(await peopleOf(hostPage)).toEqual(["Host"]);
 });
