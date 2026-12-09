@@ -80,7 +80,18 @@ export function moved(s: LaunchServer, port: number | null): { args: string[]; e
   return { args: s.runtimeArgs.map(swap), env };
 }
 
-export type StartResult = { ok: true } | { ok: false; reason: "quit" | "timeout" | "elsewhere" | "no-program" };
+// log: the last lines the server wrote, when it did not get ready.
+export type StartResult = { ok: true } | { ok: false; reason: "quit" | "timeout" | "elsewhere" | "no-program"; log?: string };
+
+// The last 8 lines of a log, its colour codes taken out, at most 1200 characters.
+async function tailOf(log: string): Promise<string> {
+  try {
+    const text = (await readFile(log, "utf8")).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim();
+    return text.split("\n").slice(-8).join("\n").slice(-1200);
+  } catch {
+    return "";
+  }
+}
 
 export async function startServer(input: {
   stateDir: string; folder: string; server: LaunchServer; port: number | null;
@@ -125,14 +136,15 @@ export async function startServer(input: {
     const ports = await input.listensOn(tree);
     if (ports.includes(port)) return { ok: true };
     if ((await answers(port)) && (await input.holderInside(port, folder))) return { ok: true };
-    if (ports.length > 0) {
+    // (Node's inspector, 9229 to 9240, opens first and says nothing of where the server will listen)
+    if (ports.some((p) => p < 9229 || p > 9240)) {
       elsewhereSince ??= waited;
-      if (waited - elsewhereSince >= 5_000) { await stopPids(tree); return { ok: false, reason: "elsewhere" }; }
+      if (waited - elsewhereSince >= 5_000) { await stopPids(tree); return { ok: false, reason: "elsewhere", log: await tailOf(log) }; }
     }
-    if (gone) return { ok: false, reason: "quit" };
+    if (gone) return { ok: false, reason: "quit", log: await tailOf(log) };
     await new Promise((r) => setTimeout(r, POLL_MS));
   }
-  return { ok: false, reason: "timeout" };
+  return { ok: false, reason: "timeout", log: await tailOf(log) };
 }
 
 // Ends a tree: SIGTERM to each, deepest first, then SIGKILL to whatever is left after the grace.

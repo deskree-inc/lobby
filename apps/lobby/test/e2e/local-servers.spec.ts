@@ -78,6 +78,9 @@ async function launch(): Promise<Page> {
   return app.firstWindow();
 }
 
+// A project with nothing running starts closed, as the sample's did: open orbit to see its servers.
+const openOrbit = (page: Page) => page.getByRole("button", { name: "orbit" }).click(LOADED);
+
 const widget = (board: Page) => board.frameLocator('iframe[data-microapp="local-servers"]');
 
 type Run = (name: string, input?: unknown) => Promise<{ ok: boolean }>;
@@ -113,6 +116,7 @@ test("its page opens on the empty state while servers is off, and Allow asks for
   await expect(ask.locator("#a-title")).toHaveText("Local servers wants to start and stop local servers");
   await ask.getByRole("button", { name: "Allow", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Local servers" })).toBeVisible(LOADED);
+  await openOrbit(page);
   await expect(page.getByText("Web app")).toBeVisible();
   expect(held()).toBe(true);
 });
@@ -120,6 +124,7 @@ test("its page opens on the empty state while servers is off, and Allow asks for
 test("with servers on, play starts the fake server and the row shows its port; stop ends it", async () => {
   grant(true);
   const page = await openPage(await launch());
+  await openOrbit(page);
   const row = page.locator(".server", { hasText: "Web app" });
   await expect(row).toBeVisible(LOADED);
   await row.getByRole("button", { name: "Start" }).click();
@@ -135,12 +140,14 @@ test("the widget counts what runs, lists it under Recent, and stops it", async (
   grant(true);
   const board = await launch();
   const page = await openPage(board);
+  await openOrbit(page);
   await page.locator(".server", { hasText: "Web app" }).getByRole("button", { name: "Start" }).click();
   await expect(page.locator(".server", { hasText: "Web app" }).getByRole("button", { name: "Stop" })).toBeVisible(LOADED);
-  // The widget reads again when it comes back into view; reload it rather than wait 20 s.
-  await board.bringToFront();
+  // The widget reads again when it comes back into view: say it did, rather than wait 20 s. (A reload would replace
+  // its document, and Lobby refuses a replaced document's calls.)
+  await board.getByRole("tab", { name: "Home" }).click();
   const frame = await (await board.locator('iframe[data-microapp="local-servers"]').elementHandle())?.contentFrame();
-  await frame?.evaluate(() => location.reload());
+  await frame?.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(widget(board).locator("#running")).toHaveText("1 running", LOADED);
   const item = widget(board).locator(".list li", { hasText: "Web app" });
   await expect(item.locator(".project")).toHaveText("orbit");

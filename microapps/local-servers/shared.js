@@ -112,6 +112,7 @@ export function failText(reason, port) {
     case "elsewhere": return port ? `Couldn't start. It listened on another port, not :${port}.` : "Couldn't start. It listened on another port.";
     case "no-program": return "Couldn't start. Its program wasn't found.";
     case "not-found": return "Couldn't start. It's no longer in launch.json.";
+    case "unreadable": return "Couldn't start. Its .claude/launch.json couldn't be read.";
     default: return "Couldn't start.";
   }
 }

@@ -1,8 +1,8 @@
 // Footprint's widget: the disk space every project takes, together, on one green block, from the last measurement.
 // Before the permissions are on, a grey block says what it needs, and Allow asks for both in Lobby's dialog, then
 // measures right here, through the Run dialog. While the page or the widget measures, the block says "Measuring".
-// Allowed but never measured: the grey block says so. A click anywhere else opens the full page.
-import { measureAndKeep, measuring, switchedOff } from "./scan.js";
+// Allowed (a run got past the commands switch) but never measured: the grey block says so. A click anywhere else opens the full page.
+import { commandsOn, measureAndKeep, measuring } from "./scan.js";
 
 const size = (mb) => (mb >= 1000 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
 const $ = (s) => document.querySelector(s);
@@ -38,7 +38,7 @@ async function draw() {
     return;
   }
   const feed = await window.lobby?.sessions?.read().catch(() => undefined);
-  show(feed?.granted && !(await switchedOff()) ? "none" : "need");
+  show(feed?.granted && (await commandsOn()) ? "none" : "need");
 }
 
 $(".allow").addEventListener("click", (event) => {

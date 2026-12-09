@@ -78,7 +78,8 @@ function standIns() {
   };
   const launcher = { status: vi.fn(async () => STATUS), install: vi.fn(async () => STATUS), remove: vi.fn(async () => STATUS) };
   const chooseFolder = vi.fn(async (): Promise<string | null> => "/made-up/chosen");
-  return { microapps, drafts, launcher, chooseFolder };
+  const usage = vi.fn((): unknown => []);
+  return { microapps, drafts, launcher, chooseFolder, usage };
 }
 
 function make() {
@@ -96,9 +97,9 @@ function make() {
     drafts: s.drafts as unknown as Pick<Drafts, "start" | "stage">,
     launcher: s.launcher as unknown as Launcher,
     chooseFolder: s.chooseFolder,
-    usage: () => [],
+    usage: s.usage,
   });
-  const asked = () => [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder]
+  const asked = () => [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.usage]
     .filter((fn) => fn.mock.calls.length > 0);
   return { names, asked, ...s };
 }
@@ -209,7 +210,7 @@ describe("settings channels for microapps", () => {
   it("a service's own error reaches the page as Lobby's words", async () => {
     const s = make();
     const raw = () => { throw new Error("EACCES: permission denied, open '/tmp/x/y'"); };
-    for (const fn of [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder]) {
+    for (const fn of [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.usage]) {
       fn.mockImplementation(raw as never);
     }
     for (const [channel, args] of Object.entries(CALLS)) {

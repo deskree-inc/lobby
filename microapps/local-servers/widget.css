@@ -68,3 +68,7 @@ p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .is-off .need { flex: 1; min-width: 0; }
   .is-off .allow { margin-top: 0; flex: none; }
 }
+/* nothing to list in four cells: no "Recent" either */
+.is-none .recent { display: none; }
+.list .project.fail { color: var(--lobby-color-danger); }
+

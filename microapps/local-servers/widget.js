@@ -16,6 +16,8 @@ const allow = document.querySelector(".allow");
 const need = document.querySelector(".need");
 let board;
 let busy = false;
+let failedKey = "";                              // the row whose start just failed: "Couldn't start" in its place
+
 
 function glyph(kind) {
   const svg = document.createElementNS(NS, "svg");
@@ -43,7 +45,7 @@ async function load() {
   try {
     board = await lobby.servers.board();
   } catch {
-    board = null;
+    return;                                    // a read that fails keeps what is shown (null is the switch being off)
   }
   draw();
 }
@@ -65,6 +67,7 @@ function draw() {
   // None at one or two cells, where the list isn't shown.
   const fit = getComputedStyle(list).display === "none" ? 0 : RECENT;
   list.replaceChildren(...all.slice(0, fit).map(rowOf));
+  document.body.classList.toggle("is-none", all.length === 0);
 }
 
 function rowOf(r) {
@@ -82,16 +85,23 @@ function rowOf(r) {
     const asked = r.run ? lobby.servers.stop(r.run.pid) : lobby.servers.start(r.place.folder, r.entry.name);
     busy = true;
     draw();
-    void asked.catch(() => false).then((answer) => {
+    const key = r.entry ? `${r.place.folder}\u0000${r.entry.name}` : "";
+    void asked.catch(() => false).then(async (answer) => {
       busy = false;
-      // A start that needs the person (a taken port, a failure) is told on the page.
-      if (answer && typeof answer === "object" && !answer.ok && answer.reason !== "off") lobby.openPage().catch(() => undefined);
+      // A start that needs the person (a taken port, a failure): the row says so, and the page, which tells why and
+      // asks about a taken port, gets the answer from state; it opens now if the click is still fresh enough.
+      if (key && answer && typeof answer === "object" && !answer.ok && answer.reason !== "off") {
+        failedKey = key;
+        await lobby.state?.set("failed", { folder: r.place.folder, name: r.entry.name, answer }).catch(() => undefined);
+        lobby.openPage().catch(() => undefined);
+      } else if (key) failedKey = "";
       return load();
     });
   });
   const name = el("span", "name", r.name);
   if (r.run) name.title = r.run.command;
-  li.append(btn, name, el("span", "project", r.project.name));
+  const failedHere = !r.run && r.entry && `${r.place.folder}\u0000${r.entry.name}` === failedKey;
+  li.append(btn, name, failedHere ? el("span", "project fail", "Couldn't start") : el("span", "project", r.project.name));
   return li;
 }
 

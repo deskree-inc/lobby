@@ -113,6 +113,7 @@ interface Project {
     }[];
 }
 /** A running process tree: rss in bytes, cpu as a share of the whole machine in percent, age in seconds. self is Lobby's own, never stopped. */
+/** entry: on a loose run, the launch.json entry it is another copy of (the same command on another port). */
 interface ServerRun {
     pid: number;
     ports: number[];
@@ -122,6 +123,7 @@ interface ServerRun {
     self: boolean;
     command: string;
     cwd: string;
+    entry?: string;
 }
 /** A server a project's .claude/launch.json names, and what runs it now. */
 interface ServerEntry {
@@ -129,11 +131,12 @@ interface ServerEntry {
     port: number | null;
     running: ServerRun | null;
 }
-/** A project's main folder or a worktree: its entries, what runs there that no entry names (loose), and why its launch.json could not be read. */
+/** A project's main folder or a worktree: its entries, what runs there that no entry names (loose), and why its launch.json could not be read. missing: the folder was deleted while something still runs in it. */
 interface ServerPlace {
     folder: string;
     branch: string | null;
     worktree: boolean;
+    missing: boolean;
     error: string | null;
     servers: ServerEntry[];
     loose: ServerRun[];
@@ -156,7 +159,7 @@ interface ServersBoard {
         cpu: number;
     };
 }
-/** What start answered. taken names the port, the next free one, and what holds it when it is in a project. */
+/** What start answered. taken names the port, the next free one, and what holds it (its entry's name, or "" with its command), never Lobby itself. log: the server's last lines, when it did not get ready. */
 type ServerStart = {
     ok: true;
 } | {
@@ -168,10 +171,15 @@ type ServerStart = {
         pid: number;
         name: string;
         project: string;
+        command: string;
     } | null;
 } | {
     ok: false;
-    reason: "quit" | "timeout" | "elsewhere" | "no-program" | "not-found" | "self" | "off";
+    reason: "quit" | "timeout" | "elsewhere";
+    log?: string;
+} | {
+    ok: false;
+    reason: "no-program" | "not-found" | "unreadable" | "self" | "off";
 };
 /** window.lobby in a microapp's frame. */
 interface LobbyLibrary {

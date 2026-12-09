@@ -5,7 +5,7 @@
 // places (the main folder and every worktree), each place's entries and what runs each one, and what runs there that
 // no entry names. Something running in a folder that is on no project is shown under its repository's main folder, in
 // the place it runs: the main folder or a worktree. A folder deleted while something still runs in it is shown under
-// the nearest folder that is still there, marked missing. One in an app's own data folder (~/.obysphere/…,
+// the nearest folder that is still there, marked missing. One in an app's own data folder (~/.some-app/…,
 // ~/.local/share/…, ~/Library/Application Support/…) is shown under that app. Lobby's own process is left out.
 import { execFile } from "node:child_process";
 import { availableParallelism } from "node:os";
@@ -22,7 +22,7 @@ export type Board = ServersBoard;
 export type StartAnswer = Exclude<ServerStart, { reason: "off" }>;
 type BoardProject = ServerProject;
 type BoardPlace = ServerPlace;
-type Holder = { pid: number; name: string; project: string };
+type Holder = { pid: number; name: string; project: string; command: string };
 
 export interface Servers {
   board(): Promise<Board>;
@@ -69,7 +69,21 @@ export function createServers(opts: {
   // Where a process on no listed place belongs: its repository's main folder, and the place it runs in, which is the
   // repository's own top folder, a worktree's, or for a deleted folder the first missing one under the nearest that is
   // still there. A folder in no repository is its own main folder and place.
-  async function homeOf(cwd: string): Promise<{ main: string; place: string; worktree: boolean; branch: string | null; missing: boolean }> {
+  type Home = { main: string; place: string; worktree: boolean; branch: string | null; missing: boolean };
+  const homes = new Map<string, { at: number; v: Home }>();
+  // (asked of git once a minute at most for each folder: the board is read every few seconds)
+  async function homeOf(cwd: string): Promise<Home> {
+    const hit = homes.get(cwd);
+    if (hit && now() - hit.at < 60_000) return hit.v;
+    const found = await findHome(cwd);
+    // The home folder is no project: a folder deleted right under it, or one in a home folder that is a repository,
+    // is a project of its own.
+    const v = found.main === home ? { ...found, main: found.place === home ? cwd : found.place, worktree: false } : found;
+    if (homes.size > 500) homes.clear();
+    homes.set(cwd, { at: now(), v });
+    return v;
+  }
+  async function findHome(cwd: string): Promise<Home> {
     let at = cwd;
     let place = cwd;
     while (!(await isDir(at)) && at !== home && dirname(at) !== at) {
@@ -93,7 +107,10 @@ export function createServers(opts: {
   async function board(): Promise<Board> {
     const [list, live] = await Promise.all([projects.list(), running()]);
     const allFolders = list.flatMap((p) => p.places.map((pl) => pl.folder));
-    const placeFor = (r: Running) => placeOf(r.cwd, allFolders);
+    // A process whose folder was deleted is in no listed place, even inside one: it goes under its folder, missing.
+    const gone = new Set<Running>();
+    for (const r of live) if (!(await isDir(r.cwd))) gone.add(r);
+    const placeFor = (r: Running) => (gone.has(r) ? null : placeOf(r.cwd, allFolders));
     const used = new Set<Running>();
     const out: BoardProject[] = [];
     for (const p of list) {
@@ -115,7 +132,8 @@ export function createServers(opts: {
       if (used.has(r) || r.self) continue;
       const folder = placeFor(r);
       const at = await homeOf(r.cwd);
-      const listedPlace = folder !== null && !(at.main !== folder && inside(at.main, folder))
+      // (a worktree too new for the list's last read of git is its own place, not its main folder)
+      const listedPlace = folder !== null && !(at.main !== folder && inside(at.main, folder)) && !(at.worktree && at.place !== folder)
         ? out.flatMap((p) => p.places).find((pl) => pl.folder === folder) : undefined;
       if (listedPlace) { listedPlace.loose.push(view(r)); continue; }
       const listed = out.find((p) => p.places.some((pl) => pl.folder === at.main));
@@ -194,18 +212,17 @@ export function createServers(opts: {
     return [...cwds.values()].some((names) => names[0] !== undefined && inside(names[0], folder));
   }
 
+  // What holds a port, as the board shows it: its project, and its entry's name or "" with its command.
   async function holderOf(r: Running): Promise<Holder> {
-    const list = await projects.list();
-    const project = list.find((p) => p.places.some((pl) => inside(r.cwd, pl.folder)));
-    let name = r.started?.name ?? basename(r.command.trim().split(/\s+/)[0] ?? "");
-    for (const p of list) {
+    for (const p of (await board()).projects) {
       for (const pl of p.places) {
-        const { servers } = await launchesOf(pl.folder);
-        const s = assign([r], pl.folder, (x) => placeOf(x.cwd, [pl.folder]), servers).keys().next().value;
-        if (s) name = s.name;
+        const s = pl.servers.find((x) => x.running?.pid === r.pid);
+        if (s) return { pid: r.pid, name: s.name, project: p.name, command: r.command };
+        const v = pl.loose.find((x) => x.pid === r.pid);
+        if (v) return { pid: r.pid, name: v.entry ?? "", project: p.name, command: r.command };
       }
     }
-    return { pid: r.pid, name, project: project?.name ?? basename(r.cwd) };
+    return { pid: r.pid, name: "", project: basename(r.cwd), command: r.command };
   }
 
   return {
@@ -213,16 +230,18 @@ export function createServers(opts: {
     isProjectFolder,
     async start(folder, name, o = {}) {
       if (!(await isProjectFolder(folder))) return { ok: false, reason: "not-found" };
-      const { servers } = await launchesOf(folder);
+      const { servers, error } = await launchesOf(folder);
       const server = servers.find((s) => s.name === name);
-      if (!server) return { ok: false, reason: "not-found" };
+      if (!server) return { ok: false, reason: error === null ? "not-found" : "unreadable" };
       const live = await running();
       const allFolders = (await projects.list()).flatMap((p) => p.places.map((pl) => pl.folder));
       const already = assign(live, folder, (r) => placeOf(r.cwd, allFolders), servers).get(server);
       if (already && (o.port === undefined || already.ports.includes(o.port))) return { ok: true };
       const port = o.port ?? server.port;
       if (port !== null && (await answers(port))) {
-        const holder = live.find((r) => r.ports.includes(port)) ?? null;
+        // (Lobby itself is never offered to be stopped)
+        const found = live.find((r) => r.ports.includes(port));
+        const holder = found && !found.self ? found : null;
         if (o.replace && holder) {
           if (!(await stopTree(holder))) return { ok: false, reason: "self" };
         } else {
@@ -252,7 +271,7 @@ async function isDir(path: string): Promise<boolean> {
   try { return (await stat(path)).isDirectory(); } catch { return false; }
 }
 
-// The folder an app keeps for itself, when cwd is in one: a hidden folder in the home folder (~/.obysphere), or the
+// The folder an app keeps for itself, when cwd is in one: a hidden folder in the home folder (~/.some-app), or the
 // app's own folder in ~/.local/share, ~/.config or ~/Library/Application Support. Anything else is undefined.
 export function appFolderOf(cwd: string, home: string): string | undefined {
   if (!cwd.startsWith(`${home}/`)) return undefined;

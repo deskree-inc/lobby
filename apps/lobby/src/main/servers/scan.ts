@@ -85,16 +85,22 @@ export function trees(input: {
   const { ps, listening, cwds, started, home, self, cores } = input;
   const kids = new Map<number, number[]>();
   for (const p of ps.values()) kids.set(p.ppid, [...(kids.get(p.ppid) ?? []), p.pid]);
-  // Lobby, every process above it and every process under it (its own helpers): never a server to stop. A server Lobby
-  // started stays its child until Lobby quits, and is not one of those.
+  // Lobby, every process above it and its own helpers under it, the ones that run from its app bundle: never a server to
+  // stop. Anything else under it (a server it started, an agent's or a command's) is a server like any other.
   const selfLine = new Set<number>();
   for (let p = ps.get(self); p; p = ps.get(p.ppid)) {
     selfLine.add(p.pid);
     if (p.ppid <= 1) break;
   }
+  const bundle = /^(.*?\.app\/)/.exec(ps.get(self)?.cmd ?? "")?.[1];
+  const ofBundle = (cmd: string) => bundle === undefined || cmd.includes(bundle);
   const below = [self];
   for (let i = 0; i < below.length; i++) {
-    for (const k of kids.get(below[i]) ?? []) if (!started[String(k)]) { selfLine.add(k); below.push(k); }
+    for (const k of kids.get(below[i]) ?? []) {
+      if (started[String(k)] || !ofBundle(ps.get(k)?.cmd ?? "")) continue;
+      selfLine.add(k);
+      below.push(k);
+    }
   }
   const found = new Map<number, { root: Proc; ports: Set<number>; cwd: string; chain: string[]; own: number; started?: Started }>();
   for (const [pid, names] of listening) {

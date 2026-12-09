@@ -39,6 +39,8 @@
 .server + .server { border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
 /* Under a row: why a start failed, in line with the name. */
 .under { margin: var(--lobby-space-10) 0 var(--lobby-space-2) 40px; }
+/* a failed start's last lines, as the server wrote them */
+.fail-log { margin: var(--lobby-space-6) 0 0; padding: var(--lobby-space-8) var(--lobby-space-10); max-height: 160px; overflow: auto; border-radius: var(--lobby-radius-8); background: color-mix(in srgb, var(--lobby-color-text) 5%, transparent); font: var(--lobby-text-12)/1.5 var(--lobby-font-mono); color: var(--lobby-color-text-muted); white-space: pre-wrap; word-break: break-word; }
 .place-error { margin: var(--lobby-space-6) 0; color: var(--lobby-color-text-muted); }
 
 .quiet { margin-top: var(--lobby-space-16); color: var(--lobby-color-text-muted); }

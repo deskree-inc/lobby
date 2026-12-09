@@ -75,10 +75,10 @@ describe("servers", () => {
     }
   }, 30_000);
 
-  it("a server that quits before it is ready says only that", async () => {
+  it("a server that quits before it is ready says so, with the last lines it wrote, colour codes taken out", async () => {
     const port = await freeTcpPort();
     await launch([{ name: "web", runtimeExecutable: process.execPath, runtimeArgs: [FAKE, String(port)], port, env: { QUIT_AT_ONCE: "1" } }]);
-    expect(await make().start(folder, "web")).toEqual({ ok: false, reason: "quit" });
+    expect(await make().start(folder, "web")).toEqual({ ok: false, reason: "quit", log: "Error: Cannot find module 'made-up'" });
   }, 30_000);
 
   it("a folder not on the project list, or an entry not in its launch.json, is refused", async () => {

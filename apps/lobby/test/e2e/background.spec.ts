@@ -103,7 +103,17 @@ const run = (page: Page, name: string, input?: unknown) =>
   page.evaluate(([n, i]) => (window as unknown as { lobbyBoard: { run: Run } }).lobbyBoard.run(n as string, i), [name, input] as const);
 
 type Usage = { id: string; memoryMB: number; cpuPercent: number };
-const usage = (page: Page) => page.evaluate(() => (window as unknown as { lobbyBoard: { usage(): Promise<Usage[]> } }).lobbyBoard.usage());
+// The usage numbers, as the settings view reads them (ADR 0039): settings is opened first, so its view exists.
+async function usage(page: Page): Promise<Usage[]> {
+  await page.evaluate(() => (window as unknown as { lobbyBoard: { prepareSettings(on: boolean): void } }).lobbyBoard.prepareSettings(true));
+  await expect.poll(() => app!.evaluate(({ webContents }) => webContents.getAllWebContents()
+    .some((w) => w.getURL().startsWith("lobby-app://settings/"))), { timeout: 15_000 }).toBe(true);
+  return app!.evaluate(async ({ webContents, ipcMain }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (event: unknown) => unknown> })._invokeHandlers;
+    const frame = webContents.getAllWebContents().find((w) => w.getURL().startsWith("lobby-app://settings/"))!.mainFrame;
+    return handlers.get("settings:usage")!({ senderFrame: frame }) as Usage[];
+  });
+}
 
 // The Playwright page of a microapp's full page, found by the address it loaded.
 async function pageOf(url: string): Promise<Page> {

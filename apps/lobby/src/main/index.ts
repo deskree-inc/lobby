@@ -675,6 +675,7 @@ async function start(): Promise<void> {
   askInWindow = createAskWindow({
     preload: join(__dirname, "../preload/ask.js"),
     parent: () => (current && !current.window.isDestroyed() ? current.window : undefined),
+    quiet,
   });
   const directCommands = createDirectCommands({
     dir: userData, grants, registry, workDir: (id) => join(userData, "microapp-data", id, "work"),
@@ -694,8 +695,10 @@ async function start(): Promise<void> {
   const runProgram = systemRun(process.env);
   const serversDir = join(userData, "servers");
   await mkdir(serversDir, { recursive: true, mode: 0o700 });
-  // (Claude Code's own folder and the one CLAUDE_CONFIG_DIR names, when it names another; Codex's, or CODEX_HOME)
-  const claudeDirs = [...new Set([join(homedir(), ".claude"), ...(process.env.CLAUDE_CONFIG_DIR ? [process.env.CLAUDE_CONFIG_DIR] : [])])];
+  // (Claude Code's own folder, the one CLAUDE_CONFIG_DIR names and the one beside the settings file Lobby connects, when
+  // either is another; Codex's, or CODEX_HOME)
+  const claudeDirs = [...new Set([join(homedir(), ".claude"), ...(process.env.CLAUDE_CONFIG_DIR ? [process.env.CLAUDE_CONFIG_DIR] : []),
+    dirname(claudeSettingsPath())])];
   const codexDirs = [process.env.CODEX_HOME || join(homedir(), ".codex")];
   const projects = await createProjects({ dir: userData, home: homedir(), run: runProgram, now: Date.now, past: { claude: claudeDirs, codex: codexDirs } });
   const learnFolders = () => {
@@ -1026,6 +1029,9 @@ const startCheckMode = () => runCheckMode({
 app.whenReady().then(() => {
   // An accessory app never becomes the active app on its own, so no window opened below takes the front.
   if (quiet) app.setActivationPolicy("accessory");
+  // And every window it opens is see-through and lets the person's clicks pass to what is under it: a test drives its
+  // pages directly, so it needs them shown, never seen. (Shown, not hidden, so pages stay "visible" and unthrottled.)
+  if (quiet) app.on("browser-window-created", (_event, win) => { win.setOpacity(0); win.setIgnoreMouseEvents(true); });
   return checking ? startCheckMode() : start();
 }).catch((error: unknown) => {
   process.stderr.write(`lobby: could not start: ${(error as Error).message}\n`);

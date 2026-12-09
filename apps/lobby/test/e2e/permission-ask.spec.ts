@@ -70,10 +70,22 @@ async function frameOf(page: Page): Promise<Frame> {
   return frame;
 }
 
+// Runs code in a microapp's frame the way a page's own timer would: with no click behind it. Playwright's evaluate,
+// and any locator check inside the frame, counts as one for 5 seconds, so these tests never touch the frame through
+// Playwright: they wait for it here too. Undefined while the frame is not there.
+async function withoutClick(id: string, code: string): Promise<unknown> {
+  return app!.evaluate(({ BrowserWindow }, [id, code]) => {
+    const frame = BrowserWindow.getAllWindows()[0]?.webContents.mainFrame.framesInSubtree.find((f) => f.url.startsWith(`lobby-app://m-${id}/`));
+    return frame?.executeJavaScript(code, false);
+  }, [id, code] as const);
+}
+const loadedWithoutClick = (id: string) =>
+  expect.poll(() => withoutClick(id, `document.readyState === "complete" && typeof window.lobby === "object" && !navigator.userActivation.isActive`), LOADED).toBe(true);
+
 test("request without a click shows nothing", async () => {
-  const frame = await frameOf(await launch());
-  const result = await frame.evaluate(() =>
-    (window as unknown as { lobby: { permissions: { request(n: string[]): Promise<boolean> } } }).lobby.permissions.request(["servers"]));
+  await launch();
+  await loadedWithoutClick("permission-probe");
+  const result = await withoutClick("permission-probe", `window.lobby.permissions.request(["servers"])`);
   expect(result).toBe(false);
   await new Promise((r) => setTimeout(r, 500));
   expect(askWindows()).toHaveLength(0);
@@ -106,7 +118,8 @@ test("Allow turns the switch on", async () => {
 
 for (const [how, act] of [
   ["Don't allow", (d: Page) => d.getByRole("button", { name: "Don't allow" }).click()],
-  ["Escape", (d: Page) => d.keyboard.press("Escape")],
+  // (the dialog closes on the key, before Playwright is done pressing it)
+  ["Escape", (d: Page) => d.keyboard.press("Escape").catch(() => undefined)],
   ["closing", (d: Page) => d.close()],
 ] as const) {
   test(`${how} leaves it off`, async () => {

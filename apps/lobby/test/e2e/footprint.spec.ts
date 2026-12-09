@@ -82,10 +82,11 @@ async function askWindow(): Promise<Page> {
   return found!;
 }
 
-test("Footprint is listed as shipped, its widget says it needs permission, and neither switch is on", async () => {
+// (sessions is held at first sight, as for every shipped microapp; commands never is)
+test("Footprint is listed as shipped, its widget says it needs permission, and commands is off", async () => {
   const board = await launch();
   await expect(widget(board).getByText("Needs permission to measure")).toBeVisible(LOADED);
-  expect(held().sessions).not.toBe(true);
+  expect(held().sessions).toBe(true);
   expect(held().commands).not.toBe(true);
 });
 

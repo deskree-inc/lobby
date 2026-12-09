@@ -41,7 +41,9 @@ export interface AskWindow {
   permission(details: PermissionDetails): Promise<PermissionAnswer>;
 }
 
-export function createAskWindow(deps: { preload: string; parent(): BrowserWindow | undefined }): AskWindow {
+// quiet: the end-to-end tests' quiet mode, where the dialog is shown without taking focus from the person.
+export function createAskWindow(deps: { preload: string; parent(): BrowserWindow | undefined; quiet?: boolean }): AskWindow {
+  const reveal = (w: BrowserWindow) => (deps.quiet ? w.showInactive() : w.show());
   type Answer = CommandAnswer | PermissionAnswer;
   type Open = { details: AskDetails | PermissionDetails; window: BrowserWindow; done(answer: Answer): void; valid(choice: unknown): Answer };
   const open = new Map<number, Open>();
@@ -61,7 +63,7 @@ export function createAskWindow(deps: { preload: string; parent(): BrowserWindow
     const found = of(event);
     if (!found || typeof height !== "number" || !Number.isFinite(height)) return;
     found.window.setContentSize(WIDTH, Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.ceil(height))));
-    if (!found.window.isVisible()) found.window.show();
+    if (!found.window.isVisible()) reveal(found.window);
   });
 
   let queue: Promise<unknown> = Promise.resolve();
@@ -93,7 +95,7 @@ export function createAskWindow(deps: { preload: string; parent(): BrowserWindow
       // Shown once its page has sized it; if the page never does, shown a second after it loads anyway, so a dialog
       // can never wait unseen and hold every later one back. Closing it is then Don't run.
       contents.once("did-finish-load", () => {
-        setTimeout(() => { if (!window.isDestroyed() && !window.isVisible()) window.show(); }, 1000);
+        setTimeout(() => { if (!window.isDestroyed() && !window.isVisible()) reveal(window); }, 1000);
       });
       // Its own page failed to load (not a navigation it was stopped from making): nothing to answer with.
       contents.on("did-fail-load", (_event, code, _text, _url, isMainFrame) => { if (isMainFrame && code !== -3) done(no); });

@@ -15,9 +15,10 @@ const PS = [
   "  400     1  10000   0.0    01:00 /Users/person/Library/Helper/agent",
   "  500     1  10000   0.0    01:00 /usr/local/bin/redis-server",
   "  600   100  10000   0.0    01:00 node /Applications/Lobby.app/ingest.js",
+  "  610   100  10000   0.0    01:00 node /work/orbit/node_modules/.bin/vite",
 ].join("\n");
-const LISTEN = ["p202", "n127.0.0.1:5173", "p300", "n*:8080", "n*:9229", "p400", "n127.0.0.1:7000", "p500", "n*:6379", "p600", "n127.0.0.1:4800"].join("\n");
-const CWDS = ["p202", `n${HOME}/code/orbit`, "p300", `n${HOME}/code/orbit-api`, "p400", `n${HOME}/Library/Helper`, "p500", "n/usr/local/var", "p600", `n${HOME}/code/orbit`].join("\n");
+const LISTEN = ["p202", "n127.0.0.1:5173", "p300", "n*:8080", "n*:9229", "p400", "n127.0.0.1:7000", "p500", "n*:6379", "p600", "n127.0.0.1:4800", "p610", "n127.0.0.1:5180"].join("\n");
+const CWDS = ["p202", `n${HOME}/code/orbit`, "p300", `n${HOME}/code/orbit-api`, "p400", `n${HOME}/Library/Helper`, "p500", "n/usr/local/var", "p600", `n${HOME}/code/orbit`, "p610", `n${HOME}/code/orbit`].join("\n");
 
 const run = (started = {}) => trees({
   ps: parsePs(PS), listening: parseLsof(LISTEN),
@@ -55,6 +56,8 @@ describe("scan", () => {
 
   it("Lobby and what it runs are marked as Lobby, never as a server to stop", () => {
     expect(run().find((r) => r.ports.includes(4800))?.self).toBe(true);
+    // a server something under Lobby started, an agent's or a command's, is not Lobby's own
+    expect(run().find((r) => r.ports.includes(5180))?.self).toBe(false);
     expect(run().find((r) => r.pid === 300)?.self).toBe(false);
   });
 

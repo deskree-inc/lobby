@@ -49,11 +49,12 @@ export interface ServerPlace { folder: string; branch: string | null; worktree: 
 export interface ServerProject { id: string; name: string; running: number; rss: number; places: ServerPlace[] }
 /** Every project with a server or something running; quiet counts the projects left out. */
 export interface ServersBoard { projects: ServerProject[]; quiet: number; totals: { running: number; over24h: number; rss: number; cpu: number } }
-/** What start answered. taken names the port, the next free one, and what holds it when it is in a project. */
+/** What start answered. taken names the port, the next free one, and what holds it (its entry's name, or "" with its command), never Lobby itself. log: the server's last lines, when it did not get ready. */
 export type ServerStart =
   | { ok: true }
-  | { ok: false; reason: "taken"; port: number; next: number | null; holder: { pid: number; name: string; project: string } | null }
-  | { ok: false; reason: "quit" | "timeout" | "elsewhere" | "no-program" | "not-found" | "self" | "off" };
+  | { ok: false; reason: "taken"; port: number; next: number | null; holder: { pid: number; name: string; project: string; command: string } | null }
+  | { ok: false; reason: "quit" | "timeout" | "elsewhere"; log?: string }
+  | { ok: false; reason: "no-program" | "not-found" | "unreadable" | "self" | "off" };
 
 /** window.lobby in a microapp's frame. */
 export interface LobbyLibrary {

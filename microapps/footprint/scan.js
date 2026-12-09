@@ -41,7 +41,9 @@ const SESSION = /^\.(claude|codex)\/[^:]*:"cwd":"(.*)"$/;
 
 // The numbers in a measurement, or undefined when the output holds no project at all. worktrees maps a project's
 // main folder to its worktree count, from Lobby's project list.
-export function parse(out, worktrees = new Map(), now = Date.now()) {
+// err is what the run wrote to stderr: a folder macOS would not let it read is named there, and a project holding one
+// has noAccess, its size not known.
+export function parse(out, worktrees = new Map(), now = Date.now(), err = "") {
   const found = [];
   const cwds = { claude: [], codex: [] };
   const kb = new Map();
@@ -52,7 +54,8 @@ export function parse(out, worktrees = new Map(), now = Date.now()) {
       continue;
     }
     const [tag, ...f] = line.split("\t");
-    if (tag === "P" && f.length === 6 && !/^\/Users\/[^/]+\/Library\//.test(f[0])) found.push(f);
+    // (the script ends each project's folder with a slash, so app and app-2 sort apart)
+    if (tag === "P" && f.length === 6 && !/^\/Users\/[^/]+\/Library\//.test(f[0])) found.push([f[0].replace(/(.)\/+$/, "$1"), ...f.slice(1)]);
     else if (/^\d+$/.test(tag) && f.length === 1) kb.set(f[0], Number(tag));
   }
   if (found.length === 0) return undefined;
@@ -61,10 +64,13 @@ export function parse(out, worktrees = new Map(), now = Date.now()) {
   const home = /^\/Users\/[^/]+/.exec(found[0][0])?.[0];
   const tilde = (path) => (home !== undefined && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path);
 
+  const denied = [...err.matchAll(/^\w+: (.+): Operation not permitted$/gm)].map((m) => m[1]);
   const projects = found.map(([path, total, deps, build, changed, unpushed]) => {
     const commits = Number(unpushed);
     const git = unpushed !== "";
+    const noAccess = denied.some((d) => d === path || d.startsWith(`${path}/`));
     return {
+      ...(noAccess ? { noAccess } : {}),
       name: path.split("/").pop(), path: tilde(path), total: mb(total), deps: mb(deps), build: mb(build),
       days: Math.max(0, Math.floor((now / 1000 - Number(changed)) / DAY)), sessions: 0, codex: 0,
       backup: !git ? "no git" : commits > 0 ? `${commits} unpushed ${commits === 1 ? "commit" : "commits"}` : "",
@@ -101,17 +107,21 @@ export async function measure() {
   const script = (await fetch("scan.sh").then((r) => r.text())).trim();
   const result = await run(["/bin/sh", "-c", script], { timeoutMs: 5 * 60 * 1000, purpose: PURPOSE });
   if (!result.ok) return { ok: false, off: /switched off/.test(result.reason), declined: /chose not to run/.test(result.reason), reason: result.reason };
+  // Output past Lobby's 1 MiB is cut, and the projects come last: a cut run measured nothing it can show.
+  if (result.truncated) return { ok: false, off: false, declined: false, reason: "There are too many sessions to measure in one run." };
   // Each project's worktrees, from Lobby's list: the script has no room left to count them.
   const list = await window.lobby?.sessions?.projects?.().catch(() => []) ?? [];
   const worktrees = new Map(list.map((p) => [p.places.find((pl) => !pl.worktree)?.folder ?? p.id, p.places.filter((pl) => pl.worktree).length]));
-  const data = parse(result.stdout, worktrees);
+  const data = parse(result.stdout, worktrees, Date.now(), result.stderr);
   return data ? { ok: true, data } : { ok: false, off: false, declined: false, reason: "The measuring found no projects." };
 }
 
 // One measuring at a time, page or widget: the one running marks it in state, so the other shows it measuring and
-// waits for it instead of asking again. A mark older than the run's 5-minute limit is a run that never finished.
+// waits for it instead of asking again. The mark is renewed every 30 seconds while the run lasts (the Run dialog
+// included) and taken off when the frame goes, so one not renewed for 90 seconds is a run that never finished.
 const BUSY = "measuring";
-const STALE_MS = 6 * 60 * 1000;
+const STALE_MS = 90 * 1000;
+const RENEW_MS = 30 * 1000;
 const state = () => window.lobby?.state;
 
 export async function measuring() {
@@ -119,23 +129,35 @@ export async function measuring() {
   return typeof at === "number" && Date.now() - at < STALE_MS;
 }
 
-// Whether the last run was refused because the commands switch is off. Lobby tells a microapp no switch's state, so
-// this is the only way the widget knows the page's Allow is needed.
-export async function switchedOff() {
-  return (await state()?.get(OFF).catch(() => undefined)) === true;
+// Whether the last run got past the commands switch (it ran, or the person chose not to run it). Lobby tells a
+// microapp no switch's state, so until a run says so the widget asks for Allow, as the page does.
+export async function commandsOn() {
+  return (await state()?.get(ON).catch(() => undefined)) === true;
 }
-const OFF = "commands-off";
+const ON = "commands-on";
 
-// Measures, keeps the result as "measured" (or that the switch was off), and clears the mark however it ends.
-export async function measureAndKeep() {
-  await state()?.set(BUSY, Date.now()).catch(() => undefined);
+// Measures, keeps the result as "measured" (and whether the switch let it run), and clears the mark however it ends. A second
+// call while one runs in this frame (a double click) gets the first one's answer.
+let running = null;
+export function measureAndKeep() {
+  running ??= keepOne().finally(() => { running = null; });
+  return running;
+}
+const unmark = () => { void state()?.remove(BUSY).catch(() => undefined); };
+async function keepOne() {
+  const mark = () => state()?.set(BUSY, Date.now()).catch(() => undefined);
+  await mark();
+  const renew = setInterval(mark, RENEW_MS);
+  window.addEventListener("pagehide", unmark);
   try {
     const result = await measure();
     if (result.ok) await state()?.set("measured", result.data).catch(() => undefined);
-    if (result.ok || !result.off) await state()?.remove(OFF).catch(() => undefined);
-    else await state()?.set(OFF, true).catch(() => undefined);
+    if (result.off) await state()?.remove(ON).catch(() => undefined);
+    else await state()?.set(ON, true).catch(() => undefined);
     return result;
   } finally {
+    clearInterval(renew);
+    window.removeEventListener("pagehide", unmark);
     await state()?.remove(BUSY).catch(() => undefined);
   }
 }
