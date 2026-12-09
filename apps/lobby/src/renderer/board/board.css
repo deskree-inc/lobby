@@ -87,14 +87,25 @@ body {
 /* Arranging: the lifted widget follows the pointer above the others, which glide to their new places. */
 .x-widget.is-lifted { z-index: 3; box-shadow: var(--lobby-shadow-modal); border-color: var(--lobby-color-border-hover); }
 .x-widget.is-lifted .x-widget-edit { cursor: grabbing; }
-.x-widget.is-lifted .x-remove, .x-widget.is-lifted .x-resize { opacity: 0; transition: opacity .15s; }
+.x-widget.is-lifted .x-remove, .x-widget.is-lifted .x-move, .x-widget.is-lifted .x-resize { opacity: 0; transition: opacity .15s; }
 .is-arranging .x-widget-edit { cursor: grabbing; }
 
 .x-widget-edit { display: none; position: absolute; inset: 0; border-radius: inherit; cursor: grab; }
 .is-editing .x-widget-edit { display: block; }
-.x-remove { position: absolute; top: calc(-1 * var(--lobby-space-6)); left: calc(-1 * var(--lobby-space-6)); display: grid; place-items: center; width: var(--lobby-size-20); height: var(--lobby-size-20); padding: 0; border: var(--lobby-border-1) solid var(--lobby-color-border-strong); border-radius: var(--lobby-radius-full); background: var(--lobby-color-surface-raised); color: var(--lobby-color-text); cursor: pointer; }
-.x-remove .ic { width: var(--lobby-size-12); height: var(--lobby-size-12); }
+.x-remove, .x-move { position: absolute; top: calc(-1 * var(--lobby-space-6)); display: grid; place-items: center; width: var(--lobby-size-20); height: var(--lobby-size-20); padding: 0; border: var(--lobby-border-1) solid var(--lobby-color-border-strong); border-radius: var(--lobby-radius-full); background: var(--lobby-color-surface-raised); color: var(--lobby-color-text); cursor: pointer; }
+.x-remove { left: calc(-1 * var(--lobby-space-6)); }
+.x-remove .ic, .x-move .ic { width: var(--lobby-size-12); height: var(--lobby-size-12); }
 .x-remove:hover { background: var(--lobby-color-danger); border-color: var(--lobby-color-danger); }
+/* The menu button that moves a widget from the keyboard: Remove's badge mirrored at the top-right corner. Pointed at, or
+   with its menu open, it takes the hover fill over its own ground. */
+.x-move { right: calc(-1 * var(--lobby-space-6)); }
+.x-move:hover, .x-move[aria-expanded="true"] { background: linear-gradient(var(--lobby-color-hover), var(--lobby-color-hover)), var(--lobby-color-surface-raised); }
+/* Its menu opens under it, leftwards from its right edge, and as wide as its words, so it stays in the window from any
+   column. The card holding it is raised over its neighbours. */
+.x-movemenu { position: absolute; z-index: 2; top: calc(var(--lobby-size-20) - var(--lobby-space-6) + var(--lobby-space-4)); right: calc(-1 * var(--lobby-space-6)); min-width: 0; white-space: nowrap; cursor: default; }
+.x-widget:has(> .x-widget-edit > .x-movemenu) { z-index: 3; }
+.x-movemenu .mi[aria-disabled="true"] { color: var(--lobby-color-text-muted); }
+.x-movemenu .mi[aria-disabled="true"]:hover { background: transparent; }
 /* The resize handle: a 4 px arc 2 px outside the card's 16 px corner, with 8 px of each edge, round ends. Its box is
    36 px, 6 past the card's outer corner (the cover it sits in is inside the card's 1 px border); only the stroke and a wider clear band along it take the pointer. */
 .x-resize { position: absolute; right: calc(-6px - var(--lobby-border-1)); bottom: calc(-6px - var(--lobby-border-1)); width: 36px; height: 36px; border-radius: 0 0 22px 0; pointer-events: none; outline: none; }

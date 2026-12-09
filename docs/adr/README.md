@@ -29,7 +29,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0010](0010-electron-macos-typescript-apache-no-telemetry.md) | Electron, macOS only, TypeScript, Apache-2.0, no telemetry, bring your own harness | Accepted, amended by 0017 and 0032 |
 | [0011](0011-use-nothing-from-obysphere-in-v1.md) | Use nothing from Obysphere in v1 | Accepted |
 | [0012](0012-meeting-microapp-is-solo-in-v1.md) | The meeting microapp serves one person in v1 and reads Claude's meeting transcript | Proposed (experiment 1) |
-| [0013](0013-test-order-claude-code-cursor-codex.md) | The harness test order is Claude Code, then Cursor, then Codex | Accepted |
+| [0013](0013-test-order-claude-code-cursor-codex.md) | The harness test order is Claude Code, then Cursor, then Codex | Accepted, amended by 0042 |
 | [0014](0014-the-manifest-owns-a-tools-definition.md) | The manifest owns a tool's definition | Accepted |
 | [0015](0015-the-session-glance-stays-in-the-shell.md) | The session glance stays in the shell | Superseded by 0019 |
 | [0016](0016-capabilities-are-toolkit-permissions-switchable-per-microapp.md) | Every capability is a toolkit permission, switchable per microapp at any time | Accepted, amended by 0024 |
@@ -48,7 +48,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0029](0029-the-bar-starts-16-px-past-the-traffic-lights.md) | The bar starts 16 px past the traffic lights | Accepted |
 | [0030](0030-settings-is-made-when-the-pointer-reaches-the-gear.md) | Settings is made when the pointer reaches the gear | Accepted |
 | [0031](0031-what-the-settings-view-holds.md) | What the settings view holds | Accepted |
-| [0032](0032-lobby-updates-itself.md) | Lobby updates itself | Proposed (an Apple account, a public repository and an experiment) |
+| [0032](0032-lobby-updates-itself.md) | Lobby updates itself | Proposed (an Apple account, a public repository and an experiment), amended by 0041 |
 | [0033](0033-a-microapp-can-show-a-folder-without-asking.md) | A microapp can show a folder without asking | Accepted |
 | [0034](0034-always-run-comes-back-in-a-new-empty-folder.md) | "Always run" comes back, in a new, empty folder | Accepted, amended by 0038 |
 | [0035](0035-shorter-permission-words.md) | Shorter permission words, and the shared-session warning as a confirmation | Accepted |
@@ -57,6 +57,8 @@ Each record says whether the product owner made the decision in conversation, or
 | [0038](0038-the-run-dialog-shows-the-purpose-not-the-command.md) | The Run dialog shows the purpose, not the command | Accepted |
 | [0039](0039-a-microapps-usage-shows-on-its-settings-page.md) | A microapp's memory and processor use shows on its settings page, not on Home | Accepted |
 | [0040](0040-the-project-list-reads-every-agents-past-sessions.md) | The project list reads every agent's past sessions, connected or not | Accepted |
+| [0041](0041-an-unsigned-preview-for-people-with-access.md) | An unsigned preview for people with access to the repository | Accepted |
+| [0042](0042-codex-moves-past-v1.md) | Codex moves past v1 | Accepted |
 
 ## Template
 

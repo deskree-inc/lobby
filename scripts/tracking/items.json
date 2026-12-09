@@ -75,6 +75,11 @@
       "key": "v1",
       "title": "v1 success",
       "description": "The success conditions and the stop rule from design section 9."
+    },
+    {
+      "key": "later",
+      "title": "After v1",
+      "description": "Work the product owner moved past v1. It does not hold up any stage. Since 2026-12-09: Codex (plan Tasks 17 and 18), because Claude Code and Cursor cover v1 and Codex's adapter would be a package the app ships (ADR 0020)."
     }
   ],
   "items": [
@@ -507,13 +512,13 @@
     {
       "id": "T17",
       "task": "17",
-      "milestone": "s2",
+      "milestone": "later",
       "labels": [
         "build",
         "needs-owner"
       ],
       "runBy": "Executor, after the product owner installs Codex and signs in.",
-      "note": "Codex comes last in the test order. This task does not hold up the whole-stage check. Open since 2026-12-01: its adapter would be a package the app ships, which needs a decision record or another route first (ADR 0020).",
+      "note": "Moved past v1 on 2026-12-09 by the product owner: Claude Code and Cursor cover v1, and Codex's adapter would be a package the app ships, which needs a decision record or another route first (ADR 0020).",
       "blockedBy": [
         "T14"
       ],
@@ -526,7 +531,7 @@
     {
       "id": "T18",
       "task": "18",
-      "milestone": "s2",
+      "milestone": "later",
       "labels": [
         "build",
         "needs-owner",
@@ -534,7 +539,7 @@
       ],
       "runBy": "Executor, after the product owner installs Codex and signs in.",
       "realConfig": "Installs Lobby's hooks into `~/.codex/hooks.json`, on the product owner's go-ahead, with the installer's backup. Disconnecting must leave the file matching the backup.",
-      "note": "Codex comes last in the test order. This task does not hold up the whole-stage check.",
+      "note": "Codex comes last in the test order. Moved past v1 on 2026-12-09 by the product owner: Claude Code and Cursor cover v1, and Codex's adapter would be a package the app ships, which needs a decision record or another route first (ADR 0020).",
       "blockedBy": [
         "T15",
         "T17"
@@ -686,11 +691,10 @@
       "task": "25b",
       "milestone": "s2",
       "labels": [
-        "build",
-        "needs-owner"
+        "build"
       ],
       "runBy": "Executor",
-      "note": "Split out of Task 25 on 2026-12-02 by the product owner. Prerequisite: the product owner decides how a keyboard move looks.",
+      "note": "Split out of Task 25 on 2026-12-02 by the product owner. Prerequisite: the product owner decides how a keyboard move looks. The product owner decided the look on 2026-12-09: Move earlier and Move later in each widget's menu.",
       "blockedBy": [
         "T25"
       ],
