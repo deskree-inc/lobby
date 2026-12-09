@@ -1,10 +1,11 @@
 // The page that holds direct connections (Task 96). A peer connection exists only in a page, so Lobby keeps one page of
 // its own for them: a WebContentsView attached to no window, served from lobby-app://transport/, with a preload of its
 // own that gives window.lobbyTransport and no window.lobby. It exists only while some session has a peer, and is
-// destroyed when the last one goes. Its main frame is known by its place and the token of its first document, as the
-// settings view's is, and its calls are registered for the transport caller alone. The page is handed only session
-// ids, participants, which end it is, a kind, signals, the discovery address and the sealed bytes given to send: never
-// a key, an invitation or a plain message. Everything it sends back is checked here before it reaches on().
+// destroyed when the last one goes; after a close from here its contents stay open at most CLOSE_BOUND_MS, so it can
+// tell the other ends. Its main frame is known by its place and the token of its first document, as the settings
+// view's is, and its calls are registered for the transport caller alone. The page is handed only session ids,
+// participants, which end it is, a kind, signals, the discovery address and the sealed bytes given to send: never a
+// key, an invitation or a plain message. Everything it sends back is checked here before it reaches on().
 import { WebContentsView, type Event, type WebFrameMain } from "electron";
 import type { Kind, Participant, SessionId } from "../sessions/wire";
 import { callerCheck, handleFor } from "./callers";
@@ -30,6 +31,11 @@ const MAX_SIGNAL_CHARS = 65_536;
 // Signals for one peer held while the page loads. The other end chooses how many it sends, so past this they are
 // dropped rather than held.
 const MAX_HELD_SIGNALS = 64;
+// How long the page has, after a close of its last peer from here, to tell the other ends before its contents are
+// closed. Closed in the same turn, its process could end before its peer connections sent their close, and the other
+// end saw its connection fail some 15 s later rather than close. The close goes out within 13 ms even on a loaded
+// machine. This is a bound, not a wait for an answer, and it stays well under the 5 s a test polls for.
+export const CLOSE_BOUND_MS = 500;
 
 type Events = Parameters<Transport["on"]>[0];
 interface Peer { direct: boolean; held: number }
@@ -89,12 +95,18 @@ export function createTransport(deps: { preload: string; discovery(): string | u
     else page.held.push({ channel, args });
   }
 
-  // Ends the page: its contents and so its process. Removing it from no window is not needed; it was never in one. A
-  // view already torn down has no contents left to close.
-  function destroy(): void {
+  // Ends the page: its contents and so its process, at once or after bound ms. From now on it is no caller, is handed
+  // nothing and reports nothing, and a connect makes a new one. Removing it from no window is not needed; it was never
+  // in one. A view already torn down has no contents left to close.
+  function destroy(bound = 0): void {
     const contents = page?.view.webContents;
     page = undefined;
-    if (contents !== undefined && !contents.isDestroyed()) contents.close();
+    if (contents === undefined) return;
+    const end = () => {
+      if (!contents.isDestroyed()) contents.close();
+    };
+    if (bound > 0) setTimeout(end, bound);
+    else end();
   }
 
   function forget(session: SessionId, peer: Participant): void {
@@ -216,7 +228,8 @@ export function createTransport(deps: { preload: string; discovery(): string | u
         if (list.size === 0) peers.delete(session);
         deliver("transport:close", session, peer);
       }
-      if (peers.size === 0) destroy();
+      // The page closes its peer connections on the close just delivered, and has the bound to get that out.
+      if (peers.size === 0) destroy(CLOSE_BOUND_MS);
     },
 
     on(e) {
