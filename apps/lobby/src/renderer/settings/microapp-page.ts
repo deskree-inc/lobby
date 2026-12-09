@@ -64,6 +64,7 @@ export interface PageKit {
   confirmAsk(question: string, detail: string, yesText: string, yesCls: string): Promise<boolean>;
   confirmTurnOn(label: string, warning: string): Promise<boolean>;
   addWays(): HTMLElement;
+  draftGroup(): HTMLElement | undefined;
 }
 
 // What removing deletes (importer.ts removeMarked), and what is left after, by where the app came from.
@@ -140,6 +141,9 @@ export function microappPages(kit: PageKit) {
   function renderMicroapps(): Node[] {
     const microapps = kit.microapps();
     const out: Node[] = [...heading("Microapps"), kit.addWays()];
+    // The drafts this page started, between the ways to add one and the installed list.
+    const drafts = kit.draftGroup();
+    if (drafts !== undefined) out.push(drafts);
     if (microapps.length === 0) return [...out, el("p", "s-empty", "No microapps are installed.")];
     const rows = microapps.map((m) => {
       const from = SOURCES[m.source];

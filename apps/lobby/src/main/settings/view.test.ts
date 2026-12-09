@@ -98,6 +98,7 @@ function standIns() {
   const drafts = { start: vi.fn(async () => ({ ok: true, draft: "1", sessionId: "s" })), stage: vi.fn(async () => ({})) };
   const launcher = { status: vi.fn(async () => ({})), install: vi.fn(async () => ({})), remove: vi.fn(async () => ({})) };
   const chooseFolder = vi.fn(async (): Promise<string | null> => "/made-up/chosen");
+  const openTasks = vi.fn();
   // The shared sessions' deps (stage 4 Task 93), every one a spy.
   const shared = {
     sessions: { of: vi.fn(() => undefined), invitation: vi.fn(() => undefined), join: vi.fn(async () => ({ ok: true })), remove: vi.fn(),
@@ -119,7 +120,7 @@ function standIns() {
     clearSessions: vi.fn(async () => {}), clearOpens: vi.fn(async () => {}), backups: vi.fn(() => [{ path: "/made-up/settings.json.lobby-backup", savedAt: 0 }]),
     showBackups: vi.fn(), showFolder: vi.fn(),
   };
-  return { sessions, microapps, unsubscribeMicroapps, drafts, launcher, chooseFolder, shared, general, privacy };
+  return { sessions, microapps, unsubscribeMicroapps, drafts, launcher, chooseFolder, openTasks, shared, general, privacy };
 }
 
 function make() {
@@ -132,6 +133,7 @@ function make() {
     drafts: s.drafts as unknown as Pick<Drafts, "start" | "stage">,
     launcher: s.launcher as unknown as Launcher,
     chooseFolder: s.chooseFolder,
+    openTasks: s.openTasks,
     dir: "/nonexistent",
     today: () => "2026-12-01",
     shared: { ...s.shared, allowLoopback: false } as unknown as Omit<SessionChannelDeps, "check">,
@@ -157,7 +159,7 @@ beforeEach(() => {
 
 describe("settings view", () => {
   it("every settings channel is registered for the settings caller only", async () => {
-    const { host, sessions, microapps, drafts, launcher, chooseFolder, shared, general, privacy } = make();
+    const { host, sessions, microapps, drafts, launcher, chooseFolder, openTasks, shared, general, privacy } = make();
     // Open, so a settings frame exists while the others call; opening adds its two listeners, cleared here.
     host.open();
     sessions.onChange.mockClear();
@@ -172,7 +174,7 @@ describe("settings view", () => {
     }
     const used = [sessions.state, sessions.onChange, sessions.harnessPlan, sessions.harnessConnect, sessions.harnessDisconnect,
       sessions.taskModel, sessions.setTaskModel, ...Object.values(microapps), ...Object.values(drafts), ...Object.values(launcher),
-      chooseFolder, ...Object.values(shared.sessions), ...Object.values(shared.settings), shared.prepare, shared.digestOf, shared.installed,
+      chooseFolder, openTasks, ...Object.values(shared.sessions), ...Object.values(shared.settings), shared.prepare, shared.digestOf, shared.installed,
       shared.clipboard.writeText, shared.pending, shared.connect, ...Object.values(general), ...Object.values(privacy)];
     for (const fn of used) expect(fn).not.toHaveBeenCalled();
 
