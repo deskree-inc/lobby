@@ -153,7 +153,7 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
     const keys = permissionsOf(m);
     const stored = opts.again === undefined ? [] : grants.stored(m.id);
     const before = opts.updates === undefined || opts.again !== undefined ? undefined : installed.get(opts.updates);
-    const added = opts.again !== undefined ? addedAgain(keys, stored) : before === undefined ? keys : addedKeys(before, m);
+    const added = opts.again !== undefined ? addedAgain(m, keys, stored) : before === undefined ? keys : addedKeys(before, m);
     const current = opts.again !== undefined ? stored ?? [] : opts.updates === undefined ? [] : grants.keys(opts.updates);
     staged.heading = importHeading(m, keys);
     staged.asks = keys.map((key) => {
@@ -204,7 +204,7 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       if (changed === undefined || !IMPORTED_KINDS.includes(changed.record.source.kind)) return { ok: false, reason: NO_UPDATE };
       // Read again now, so a key switched off while the review was open stays off. A folder is added, so it ends off.
       const stored = grants.stored(updates);
-      added = addedAgain(asked, stored);
+      added = addedAgain(m, asked, stored);
       const isOn = (k: PermissionKey) => stored?.some((s) => s.key === k && s.on) === true;
       keys = asked.filter((k) => (added.includes(k) ? wanted.includes(k) : isOn(k) && wanted.includes(k)));
     } else {
@@ -450,10 +450,12 @@ function addedKeys(before: Microapp, after: Microapp): PermissionKey[] {
   });
 }
 
-// The keys a microapp changed on disk declares that grants.json holds no name for, and every folder:<n>, whose purpose
-// was not kept, so it can never be shown unchanged. With grants.json unreadable, every key.
-function addedAgain(keys: PermissionKey[], stored: { key: string; on: boolean }[] | undefined): PermissionKey[] {
-  return keys.filter((k) => stored === undefined || k.startsWith("folder:") || !stored.some((s) => s.key === k));
+// The keys a microapp changed on disk declares that grants.json holds no name for, every folder:<n>, whose purpose was
+// not kept, so it can never be shown unchanged, and every strong key, which must be switched on again whatever is
+// stored (the product owner, 2026-12-08). With grants.json unreadable, every key.
+function addedAgain(m: Microapp, keys: PermissionKey[], stored: { key: string; on: boolean }[] | undefined): PermissionKey[] {
+  const strong = (k: PermissionKey) => wordsFor(k, { microapp: m, lookup: () => undefined }).weight !== "normal";
+  return keys.filter((k) => stored === undefined || k.startsWith("folder:") || strong(k) || !stored.some((s) => s.key === k));
 }
 
 // The source recorded again for a microapp changed on disk: its files no longer match a git commit or a session's

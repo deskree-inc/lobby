@@ -953,10 +953,11 @@ describe("importer", () => {
     const staged = await again.importer.stageUpdate("edited");
     expect(staged.refusal).toBeUndefined();
     expect(staged).toMatchObject({ id: "edited", version: "2.0.0", source: { kind: "folder", path: from } });
-    expect(staged.update).toEqual({ fromVersion: "1.0.0", added: ["microphone", "domain:cdn.example.com", "folder:0"], removed: ["sessions"],
+    expect(staged.update).toEqual({ fromVersion: "1.0.0", added: ["camera", "microphone", "domain:cdn.example.com", "folder:0"], removed: ["sessions"],
       toolsChanged: ["add_note", "read_notes"], needsApproval: true });
-    // A stored switch is kept, an added normal key starts on, and an added strong key and every folder start off.
-    expect(staged.asks.map((a) => [a.key, a.startOn])).toEqual([["agent-read", true], ["camera", true], ["microphone", false],
+    // A stored normal switch is kept and an added normal key starts on; every strong key, stored on or not, and every folder
+    // start off.
+    expect(staged.asks.map((a) => [a.key, a.startOn])).toEqual([["agent-read", true], ["camera", false], ["microphone", false],
       ["domain:api.example.com", true], ["domain:cdn.example.com", true], ["folder:0", false]]);
     expect(checked.dirs).toHaveLength(1);
     expect(checked.dirs[0]!.startsWith(stagingDir + sep)).toBe(true);
@@ -1028,9 +1029,11 @@ describe("importer", () => {
 
     const again = await world();
     const staged = await again.importer.stageUpdate("kept-off-again");
-    expect(staged.update?.added).toEqual([]);
+    // A strong key counts as added, so it starts off and stays off unless switched on in the review.
+    expect(staged.update?.added).toEqual(["camera"]);
     expect(staged.asks.map((a) => [a.key, a.weight, a.startOn])).toEqual([["agent-read", "normal", false], ["camera", "strong", false]]);
-    expect(await again.importer.approve(staged.token, ["agent-read", "camera"])).toEqual({ ok: true, id: "kept-off-again" });
+    // A normal key stored off stays off, though on names it.
+    expect(await again.importer.approve(staged.token, ["agent-read"])).toEqual({ ok: true, id: "kept-off-again" });
     expect(on(again, "kept-off-again")).toEqual([]);
     expect((await grantsFile())["kept-off-again"]).toEqual({ "agent-read": false, camera: false });
   });
@@ -1174,23 +1177,47 @@ describe("importer", () => {
     expect(await entries(stagingDir)).toEqual([]);
   });
 
-  it("a key an earlier update dropped, still stored on, is kept on when a microapp changed on disk declares it again", async () => {
+  it("a strong key an earlier update dropped, still stored on, starts off when a microapp changed on disk declares it again, and a normal one is kept on", async () => {
     const w = await world();
-    const from = await app(join(sources, "dropped-again"), { id: "dropped-again", permissions: ["agent-read", "camera"] });
-    await imported(w, from, ["agent-read", "camera"]);
-    // Version 2 drops the camera, which leaves its old "on" in grants.json.
+    const from = await app(join(sources, "dropped-again"), { id: "dropped-again", permissions: ["agent-read", "camera"], network: ["api.example.com"] });
+    await imported(w, from, ["agent-read", "camera", "domain:api.example.com"]);
+    // Version 2 drops the camera and the domain, which leaves their old "on" in grants.json.
     await app(from, { id: "dropped-again", version: "2.0.0", permissions: ["agent-read"] });
     expect(await w.importer.approve((await w.importer.stageUpdate("dropped-again")).token, ["agent-read"])).toEqual({ ok: true, id: "dropped-again" });
-    expect((await grantsFile())["dropped-again"]).toEqual({ "agent-read": true, camera: true });
-    // A hand edit asks for it again: without the earlier manifest, the stored switch is all there is to go on.
-    await editInstalled("dropped-again", { version: "2.0.1", permissions: ["agent-read", "camera"] });
+    expect((await grantsFile())["dropped-again"]).toEqual({ "agent-read": true, camera: true, "domain:api.example.com": true });
+    // A hand edit asks for both again. The camera is strong, so it counts as added whatever is stored. Without the earlier
+    // manifest, the domain's stored switch is all there is to go on, so it is kept on.
+    await editInstalled("dropped-again", { version: "2.0.1", permissions: ["agent-read", "camera"], network: ["api.example.com"] });
 
     const again = await world();
     const staged = await again.importer.stageUpdate("dropped-again");
-    expect(staged.update).toMatchObject({ fromVersion: "2.0.0", added: [], removed: [], needsApproval: true });
-    expect(staged.asks.map((a) => [a.key, a.startOn])).toEqual([["agent-read", true], ["camera", true]]);
-    expect(await again.importer.approve(staged.token, ["agent-read", "camera"])).toEqual({ ok: true, id: "dropped-again" });
-    expect(on(again, "dropped-again")).toEqual(["agent-read", "camera"]);
+    expect(staged.update).toMatchObject({ fromVersion: "2.0.0", added: ["camera"], removed: [], needsApproval: true });
+    expect(staged.asks.map((a) => [a.key, a.startOn])).toEqual([["agent-read", true], ["camera", false], ["domain:api.example.com", true]]);
+    // Approved with the switches as the review starts them.
+    const keys = staged.asks.filter((a) => a.startOn).map((a) => a.key);
+    expect(await again.importer.approve(staged.token, keys)).toEqual({ ok: true, id: "dropped-again" });
+    expect(on(again, "dropped-again")).toEqual(["agent-read", "domain:api.example.com"]);
+  });
+
+  it("a strong permission stored on starts off when a microapp changed on disk is reviewed again", async () => {
+    const w = await world();
+    for (const id of ["strong-left-off", "strong-switched-on"]) {
+      await imported(w, await app(join(sources, id), { id, permissions: ["agent-read", "camera", "commands"] }), ["agent-read", "camera", "commands"]);
+      await editInstalled(id, { version: "2.0.0", permissions: ["agent-read", "camera", "commands"] });
+    }
+
+    const again = await world();
+    const on1 = await again.importer.stageUpdate("strong-left-off");
+    expect(on1.update?.added).toEqual(["commands", "camera"]);
+    expect(on1.asks.map((a) => [a.key, a.weight, a.startOn])).toEqual([["agent-read", "normal", true], ["commands", "strongest", false],
+      ["camera", "strong", false]]);
+    // Left as the review starts them, both strong keys end off.
+    expect(await again.importer.approve(on1.token, ["agent-read"])).toEqual({ ok: true, id: "strong-left-off" });
+    expect((await grantsFile())["strong-left-off"]).toEqual({ "agent-read": true, camera: false, commands: false });
+    // Switched on again in the review, a strong key is on.
+    const on2 = await again.importer.stageUpdate("strong-switched-on");
+    expect(await again.importer.approve(on2.token, ["agent-read", "camera"])).toEqual({ ok: true, id: "strong-switched-on" });
+    expect(on(again, "strong-switched-on")).toEqual(["agent-read", "camera"]);
   });
 
   it("Check for update works from the recorded folder after a microapp changed on disk is approved again", async () => {
