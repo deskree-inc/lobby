@@ -201,8 +201,9 @@ export function microappPages(kit: PageKit) {
     return withProblem(row("Hourly limit", "The most tasks this app can start with your agent in one hour.", input), at);
   }
 
-  // Check for update and Review again: stages the microapp again from its source. A refusal is discarded at once and
-  // shown under the button; anything else opens the review. An answer that comes after the person left is discarded.
+  // Check for update stages the microapp again from its source, and Review again stages Lobby's own copy of it. A refusal
+  // is discarded at once and shown under the button; anything else opens the review. An answer that comes after the
+  // person left is discarded.
   function check(m: Microapp, at: string): void {
     if (checking !== undefined || review !== undefined) return;
     checking = at;
@@ -311,7 +312,8 @@ export function microappPages(kit: PageKit) {
         ["Update"]),
       ...heading(staged.name, update === undefined ? staged.version : `${staged.version} · Update from ${update.fromVersion}`),
     ];
-    const about = [row("From", el("span", "s-mono", from(staged.source)))];
+    // Review again stages Lobby's own copy, never the source it was first added from.
+    const about = [row("From", m.changedOnDisk ? "Lobby's copy, as it is on disk now" : el("span", "s-mono", from(staged.source)))];
     if (staged.description !== "") about.push(row("Description", staged.description));
     out.push(group(undefined, ...about));
     if (update !== undefined && (update.added.length > 0 || update.toolsChanged.length > 0)) {

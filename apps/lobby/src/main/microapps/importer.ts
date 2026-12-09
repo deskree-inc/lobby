@@ -2,7 +2,7 @@
 // A folder is copied into Lobby's staging folder first and only that copy is checked, so the bytes the person
 // reviews are the bytes installed. Nothing in a folder runs, and nothing is installed or granted before approve.
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Commands } from "../commands";
 import { folderDigest } from "../sessions/digest";
@@ -10,7 +10,7 @@ import type { AgentGate } from "./agent-gate";
 import { checkFolder, type CheckFinding, type CheckReport } from "./check";
 import { checkGitUrl, GitError } from "./git";
 import type { Grants } from "./grants";
-import { copyIn, InstallError, type InstalledMicroapps, type Source } from "./installed";
+import { copyIn, InstallError, type InstalledMicroapps, type InstalledRecord, type Source } from "./installed";
 import { permissionsOf, type Microapp, type PermissionKey } from "./manifest";
 import type { MicroappState } from "./state";
 import { importHeading, laterWords, wordsFor, type PermissionWords } from "./words";
@@ -28,7 +28,7 @@ export interface Staged {
 export interface Importer {
   // source defaults to { kind: "folder", path }; with updates, the review is an update of that id
   stageFolder(path: string, source?: Source, opts?: { updates?: string }): Promise<Staged>;
-  stageUpdate(id: string): Promise<Staged>;                      // from the recorded source
+  stageUpdate(id: string): Promise<Staged>;                      // from the recorded source; changed on disk, from Lobby's copy
   // fetched with deps.fetchGit once the address is checked
   stageGit(url: string, subfolder?: string, opts?: { updates?: string }): Promise<Staged>;
   stagedDigest(token: string): Promise<string | undefined>;      // folderDigest of an open review's copy
@@ -71,8 +71,9 @@ const SHOWN_NAME = /^[^\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]+$/u;
 const MAX_NAME = 60;
 const IMPORTED_KINDS: readonly string[] = ["folder", "git", "draft", "session"];
 
-// An open review: its staged copy, and for an update the id it updates. A refused review keeps no copy.
-interface Review { staged: Staged; copy?: string; microapp?: Microapp; updates?: string }
+// An open review: its staged copy, and for an update the id it updates; `again` marks the review of a microapp changed
+// on disk. A refused review keeps no copy.
+interface Review { staged: Staged; copy?: string; microapp?: Microapp; updates?: string; again?: true }
 
 export function createImporter(deps: { installed: InstalledMicroapps; grants: Grants; state: MicroappState; gate: AgentGate;
   commands: Commands; stagingDir: string; importLimits: { maxFiles: number; maxBytes: number };
@@ -93,8 +94,11 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
     return staged;
   }
 
-  // `updates` is the id an update review replaces; `inside` is false only for a folder that is Lobby's own.
-  async function stage(path: string, source: Source, opts: { updates?: string; inside: boolean }): Promise<Staged> {
+  // `updates` is the id an update review replaces; `inside` is false only for a folder that is Lobby's own. `again` is
+  // the record of a microapp changed on disk, reviewed again from Lobby's own copy: its earlier manifest is not kept, so
+  // the review is built from the record and the switches grants.json still holds.
+  async function stage(path: string, source: Source,
+    opts: { updates?: string; inside: boolean; again?: InstalledRecord }): Promise<Staged> {
     const staged: Staged = { token: randomBytes(32).toString("hex"), id: "", name: "", version: "", description: "", source,
       heading: "", asks: [], findings: [] };
     const refuse = (refusal: string): Staged => open({ ...staged, refusal });
@@ -147,29 +151,39 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
     if (opts.updates !== undefined && m.id !== opts.updates) return refuseAndClear(OTHER_ID);
 
     const keys = permissionsOf(m);
-    const before = opts.updates === undefined ? undefined : installed.get(opts.updates);
-    const added = before === undefined ? keys : addedKeys(before, m);
-    const current = opts.updates === undefined ? [] : grants.keys(opts.updates);
+    const stored = opts.again === undefined ? [] : grants.stored(m.id);
+    const before = opts.updates === undefined || opts.again !== undefined ? undefined : installed.get(opts.updates);
+    const added = opts.again !== undefined ? addedAgain(m, keys, stored) : before === undefined ? keys : addedKeys(before, m);
+    const current = opts.again !== undefined ? stored ?? [] : opts.updates === undefined ? [] : grants.keys(opts.updates);
     staged.heading = importHeading(m, keys);
     staged.asks = keys.map((key) => {
       const words = wordsFor(key, { microapp: m, lookup: (id) => installed.get(id), cap: gate.capOf(m.id) });
-      // A key declared before keeps its switch; a new one starts as decision 5 says, and a folder never on.
+      // A key declared before keeps its switch; a new one starts as decision 5 says, and a folder never on. Reviewed
+      // again with grants.json unreadable, nothing starts on.
       const startOn = added.includes(key)
-        ? words.weight === "normal" && !key.startsWith("folder:")
+        ? words.weight === "normal" && !key.startsWith("folder:") && stored !== undefined
         : current.some((c) => c.key === key && c.on);
       return { ...words, startOn };
     });
-    if (before !== undefined) {
+    if (opts.again !== undefined) {
+      // Every tool counts as changed, so the review always needs approval.
+      const version = opts.again.version;
+      staged.update = { fromVersion: typeof version === "string" ? version : "", added,
+        removed: (stored ?? []).map((s) => s.key as PermissionKey).filter((k) => !keys.includes(k)),
+        toolsChanged: (m.tools ?? []).map((t) => t.name), needsApproval: true };
+    } else if (before !== undefined) {
       const was = permissionsOf(before);
       const toolsChanged = changedTools(before, m);
       staged.update = { fromVersion: before.version, added, removed: was.filter((k) => !keys.includes(k)), toolsChanged,
         needsApproval: added.length > 0 || toolsChanged.length > 0 };
     }
-    return open(staged, opts.updates === undefined ? { copy, microapp: m } : { copy, microapp: m, updates: opts.updates });
+    if (opts.updates === undefined) return open(staged, { copy, microapp: m });
+    const review = { copy, microapp: m, updates: opts.updates };
+    return open(staged, opts.again === undefined ? review : { ...review, again: true });
   }
 
   async function approveNow(review: Review, on: PermissionKey[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
-    const { staged, copy, microapp: m, updates } = review;
+    const { staged, copy, microapp: m, updates, again } = review;
     if (staged.refusal !== undefined) return { ok: false, reason: staged.refusal };
     if (copy === undefined || m === undefined) return { ok: false, reason: NO_REVIEW };
     // A folder is granted only by picking it (Task 72), so a folder key in `on` is dropped.
@@ -184,6 +198,15 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
     if (updates === undefined) {
       if (installed.sourceOf(m.id) !== undefined) return { ok: false, reason: ALREADY };
       keys = wanted;
+    } else if (again) {
+      // Still changed on disk: once listed again, by another review or an install, or removed, this review is stale.
+      const changed = installed.changedRecordOf(updates);
+      if (changed === undefined || !IMPORTED_KINDS.includes(changed.record.source.kind)) return { ok: false, reason: NO_UPDATE };
+      // Read again now, so a key switched off while the review was open stays off. A folder is added, so it ends off.
+      const stored = grants.stored(updates);
+      added = addedAgain(m, asked, stored);
+      const isOn = (k: PermissionKey) => stored?.some((s) => s.key === k && s.on) === true;
+      keys = asked.filter((k) => (added.includes(k) ? wanted.includes(k) : isOn(k) && wanted.includes(k)));
     } else {
       // Read again now, not at stage time, so a key switched off while the review was open stays off. Read before
       // install, which changes the keys grants reads from the registry.
@@ -294,6 +317,16 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
     }
   }
 
+  // Review again (decision 31): Lobby's own copy of a microapp changed on disk is staged as an update of its id. The
+  // recorded source is never fetched or read. copyIn follows a link at the root, so the folder is first checked to be a
+  // plain one, and it lies inside Lobby's own folder, so only the "holds it" half of the own-folder rule applies.
+  async function stageAgain(id: string, record: InstalledRecord, dir: string): Promise<Staged> {
+    const source = sourceAgain(record.source);
+    const plain = await lstat(dir).then((s) => s.isDirectory(), () => false);
+    if (!plain) return refusedReview(source, NOT_COPIED);
+    return stage(dir, source, { updates: id, inside: false, again: record });
+  }
+
   // approve and remove run one at a time, in the order they were called.
   function queued<T>(run: () => Promise<T>): Promise<T> {
     const result = queue.then(run);
@@ -310,6 +343,8 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
 
     async stageUpdate(id) {
       const source = installed.get(id) !== undefined && isImported(id) ? installed.sourceOf(id) : undefined;
+      const changed = source === undefined ? installed.changedRecordOf(id) : undefined;
+      if (changed !== undefined && IMPORTED_KINDS.includes(changed.record.source.kind)) return stageAgain(id, changed.record, changed.dir);
       const refused = (refusal: string): Staged => refusedReview(source ?? { kind: "folder", path: "" }, refusal);
       if (source === undefined || source.kind === "shipped") return refused(NO_UPDATE);
       if (source.kind === "draft") return refused(DRAFT);
@@ -413,6 +448,26 @@ function addedKeys(before: Microapp, after: Microapp): PermissionKey[] {
     const now = after.folders?.[n];
     return old?.purpose !== now?.purpose || old?.write !== now?.write;
   });
+}
+
+// The keys a microapp changed on disk declares that grants.json holds no name for, every folder:<n>, whose purpose was
+// not kept, so it can never be shown unchanged, and every strong key, which must be switched on again whatever is
+// stored (the product owner, 2026-12-08). With grants.json unreadable, every key.
+function addedAgain(m: Microapp, keys: PermissionKey[], stored: { key: string; on: boolean }[] | undefined): PermissionKey[] {
+  const strong = (k: PermissionKey) => wordsFor(k, { microapp: m, lookup: () => undefined }).weight !== "normal";
+  return keys.filter((k) => stored === undefined || k.startsWith("folder:") || strong(k) || !stored.some((s) => s.key === k));
+}
+
+// The source recorded again for a microapp changed on disk: its files no longer match a git commit or a session's
+// digest, so neither is kept. A folder or draft names where it came from and claims nothing about its bytes.
+function sourceAgain(source: Source): Source {
+  if (source.kind === "git") {
+    return source.subfolder === undefined ? { kind: "git", url: source.url } : { kind: "git", url: source.url, subfolder: source.subfolder };
+  }
+  if (source.kind === "session") return { kind: "session" };
+  if (source.kind === "folder") return { kind: "folder", path: source.path };
+  if (source.kind === "draft") return { kind: "draft", draft: source.draft };
+  return source;
 }
 
 // The new manifest's tools that are new, or whose description or input schema differs, in its order.
