@@ -318,8 +318,9 @@ test("stopping the relay while direct leaves the session running", async () => {
 
 type Row = { label: string; detail: string; people: { text: string; title: string }[]; keys: string[] };
 // Each app's settings view switched to Shared sessions with its hash: the same document, never reloaded.
-async function sharedView(lobby: Lobby): Promise<number> {
-  const view = await settingsView(lobby);
+// In the settings view given, or in one opened from the board.
+async function sharedView(lobby: Lobby, open?: number): Promise<number> {
+  const view = open ?? await settingsView(lobby);
   await inSettings(lobby, view, `location.hash = "#shared"; true`);
   await expect.poll(() => inSettings<string>(lobby, view, "document.querySelector('.s-content h1')?.textContent ?? ''"), LOADED)
     .toBe("Shared sessions");
@@ -679,8 +680,10 @@ const joinPage = (lobby: Lobby, view: number) => inSettings<JoinPage>(lobby, vie
 })()`);
 
 // The join page, reached as the person reaches it: Shared sessions, then its Paste invitation button.
-async function joinView(lobby: Lobby): Promise<number> {
-  const view = await sharedView(lobby);
+// The board reloads its widgets after a microapp is added, so a test that has just added one goes on in the settings view
+// it added it from, which stays open, rather than asking the board for another.
+async function joinView(lobby: Lobby, open?: number): Promise<number> {
+  const view = await sharedView(lobby, open);
   await click(lobby, view, "paste-invitation");
   await expect.poll(async () => (await joinPage(lobby, view)).h1, LOADED).toBe("Join a session");
   return view;
@@ -863,7 +866,7 @@ test("joining opens the microapp's page in the session", async () => {
     .toEqual({ ok: true, id: PROBE });
   expect(hasPage(two!.guest)).toBe(false);
 
-  const view = await joinView(two!.guest);
+  const view = await joinView(two!.guest, first);
   await paste(two!.guest, view, invitation);
   await expect.poll(async () => (await joinPage(two!.guest, view)).primary, LOADED).toEqual({ text: "Join", disabled: false });
   expect((await joinPage(two!.guest, view)).said).toBe("Session probe");
@@ -1031,7 +1034,7 @@ test("a link that replaces the invitation on screen says so, and a press on Join
   if (!("review" in offered)) throw new Error(`no review: ${JSON.stringify(offered)}`);
   expect(await inSettings(two!.guest, first, `window.lobbySettings.approveImport(${JSON.stringify(offered.review.token)}, ["shared-sessions"])`))
     .toEqual({ ok: true, id: PROBE });
-  const view = await joinView(two!.guest);
+  const view = await joinView(two!.guest, first);
   await paste(two!.guest, view, invitation);
   await expect.poll(async () => (await joinPage(two!.guest, view)).primary, LOADED).toEqual({ text: "Join", disabled: false });
   const before = two!.accepted();
