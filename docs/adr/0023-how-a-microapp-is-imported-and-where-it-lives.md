@@ -1,6 +1,6 @@
 # 0023. How a microapp is imported, and where it lives
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0050](0050-a-private-github-repository-through-the-persons-gh-login.md) (a private github.com repository through the person's gh login, behind a switch)
 - **Date:** 2026-12-02
 - **Decided by:** the product owner, 2026-12-02. Two details are the planner's calls, accepted by the product owner the same day and open to correction; they are listed apart below.
 - **Amends:** 0019 (its writer's detail that a shipped microapp is granted what its manifest declares when first added)
