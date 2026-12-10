@@ -1,8 +1,9 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { expect, test, type ElectronApplication } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { APP_NAME, zipName } from "../../scripts/preview-names.mjs";
 import { launchLobby } from "./launch-lobby";
 
@@ -17,11 +18,19 @@ import { launchLobby } from "./launch-lobby";
 // preference naming com.deskree.lobby, and macOS and Chromium may keep records under that id in the account's
 // Library. The product owner accepts those before this test is run; it never runs in `pnpm --filter lobby e2e`.
 // Whoever runs it on the factory Mac takes /tmp/lobby-factory-e2e.lock first, as factory/checks.sh does.
+//
+// After the board, it opens the shipped Local servers on a seeded project and presses Start, so the real start dialog
+// (issue #303) is seen and screenshotted in the packaged app, then answers Don't start: nothing is ever started.
 const LOBBY = path.join(__dirname, "../..");
 const VERSION = (JSON.parse(fs.readFileSync(path.join(LOBBY, "package.json"), "utf8")) as { version: string }).version;
 const ADDON = "native/window-style/build/Release/window_style.node";
 const LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 const SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
+const PAGE = "lobby-app://m-local-servers/page.html";
+const ASK_URL = "lobby-app://ask/";
+const LOADED = { timeout: 15_000 };
+
+type Run = (name: string, input?: unknown) => Promise<{ ok: boolean }>;
 
 let temps: string[] = [];
 
@@ -30,6 +39,13 @@ const temp = (prefix: string) => {
   temps.push(dir);
   return dir;
 };
+const freePort = () => new Promise<number>((ok) => {
+  const s = net.createServer().listen(0, "127.0.0.1", () => { const p = (s.address() as net.AddressInfo).port; s.close(() => ok(p)); });
+});
+const answers = (p: number) => new Promise<boolean>((ok) => {
+  const c = net.connect({ host: "127.0.0.1", port: p }, () => { c.destroy(); ok(true); });
+  c.on("error", () => ok(false));
+});
 
 // Launch Services through the system's own JavaScript for Automation: no package. `handler` is the bundle id of the
 // default handler for `lobby:`, or "" when there is none; `opener` is the path of the app a `lobby:join` link opens.
@@ -61,14 +77,27 @@ test("the packaged app starts from its zip on the board, with the window add-on 
   }
 
   // Built by hand, not from process.env: nothing of the person's own environment reaches the packaged app.
+  const home = fs.realpathSync(temp("lobby-packaged-home-"));
   const env: Record<string, string> = {
-    HOME: temp("lobby-packaged-home-"),
+    HOME: home,
     LOBBY_USER_DATA: temp("lobby-packaged-profile-"),
     CLAUDE_CONFIG_DIR: temp("lobby-packaged-claude-config-"),
     LOBBY_CLAUDE_SETTINGS: path.join(temp("lobby-packaged-claude-"), "settings.json"),
     PATH: SYSTEM_PATH,
   };
   for (const name of ["TMPDIR", "LANG"]) if (process.env[name] !== undefined) env[name] = process.env[name]!;
+
+  // For the start dialog: one project, orbit, whose one entry runs a program every Mac has, already on Lobby's list,
+  // and Local servers on the board with its switch on.
+  const orbit = path.join(home, "orbit");
+  const port = await freePort();
+  fs.mkdirSync(path.join(orbit, ".claude"), { recursive: true });
+  fs.writeFileSync(path.join(orbit, ".claude", "launch.json"), JSON.stringify({
+    configurations: [{ name: "Web app", runtimeExecutable: "/bin/sleep", runtimeArgs: ["600"], port }],
+  }));
+  fs.writeFileSync(path.join(env.LOBBY_USER_DATA, "projects.json"), JSON.stringify({ folders: [orbit] }));
+  fs.writeFileSync(path.join(env.LOBBY_USER_DATA, "board.json"), JSON.stringify({ widgets: [{ id: "local-servers", size: "large" }] }));
+  fs.writeFileSync(path.join(env.LOBBY_USER_DATA, "grants.json"), JSON.stringify({ "local-servers": { servers: true } }));
 
   let app: ElectronApplication | undefined;
   try {
@@ -87,6 +116,30 @@ test("the packaged app starts from its zip on the board, with the window add-on 
     const addon = fs.realpathSync(path.join(lobby, "Contents/Resources/app", ADDON));
     const pid = String(app.process().pid);
     expect(execFileSync("lsof", ["-n", "-P", "-p", pid, "-F", "n"], { encoding: "utf8" }).split("\n")).toContain(`n${addon}`);
+
+    // The shipped Local servers' page, orbit's Start, and Lobby's real start dialog, answered Don't start.
+    await expect(page.locator('iframe[data-microapp="local-servers"]')).toBeAttached(LOADED);
+    expect(await page.evaluate(() =>
+      (window as unknown as { lobbyBoard: { run: Run } }).lobbyBoard.run("open_microapp", { id: "local-servers" }))).toMatchObject({ ok: true });
+    let servers: Page | undefined;
+    await expect.poll(() => (servers = app!.windows().find((p) => !p.isClosed() && p.url().startsWith(PAGE))) !== undefined, LOADED).toBe(true);
+    await servers!.waitForLoadState("load");
+    await servers!.getByRole("button", { name: "orbit" }).click(LOADED);
+    const row = servers!.locator(".server", { hasText: "Web app" });
+    await expect(row).toBeVisible(LOADED);
+    await row.getByRole("button", { name: "Start" }).click();
+    let ask: Page | undefined;
+    await expect.poll(() => (ask = app!.windows().find((w) => w.url().startsWith(ASK_URL))) !== undefined, LOADED).toBe(true);
+    await expect(ask!.locator("#a-title")).toHaveText("Local servers wants to start Web app in orbit.", LOADED);
+    await expect(ask!.locator("#a-note")).toHaveText("It runs with your account's access.");
+    await expect.poll(() => ask!.evaluate(() => document.activeElement?.id)).toBe("a-dont-start");
+    await ask!.screenshot({ path: test.info().outputPath("packaged-start-dialog-closed.png") });
+    await ask!.getByRole("button", { name: "Show command" }).click();
+    await expect(ask!.getByRole("button", { name: "Hide command" })).toHaveAttribute("aria-expanded", "true");
+    await ask!.screenshot({ path: test.info().outputPath("packaged-start-dialog-open.png") });
+    await ask!.getByRole("button", { name: "Don't start" }).click();
+    await expect.poll(() => app!.windows().some((w) => !w.isClosed() && w.url().startsWith(ASK_URL)), LOADED).toBe(false);
+    expect(await answers(port)).toBe(false);
   } finally {
     await app?.close().catch(() => undefined);
     spawnSync(LSREGISTER, ["-u", lobby]);

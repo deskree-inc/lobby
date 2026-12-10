@@ -1,0 +1,30 @@
+{
+  "id": "proof-game",
+  "name": "Glimmer Run",
+  "version": "0.1.0",
+  "description": "A two-player race on a shared grid. Each player steers a token with the arrow keys; whoever reaches a glimmer first takes it and scores a point.",
+  "icon": "icon.svg",
+  "page": "page.html",
+  "widget": { "file": "widget.html", "sizes": ["small"] },
+  "sharedSessions": true,
+  "tools": [
+    {
+      "name": "get_scores",
+      "description": "Gives back the current game: whether this person is in a session, each player's name, score and grid position, and how many glimmers are left on the map.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+    },
+    {
+      "name": "move_token",
+      "description": "Moves this person's own token on the grid by up to 10 steps in one direction, one step at a time, and gives back the game afterwards. Works only while this person is one of the two players in a session.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "direction": { "type": "string", "enum": ["up", "down", "left", "right"], "description": "Which way to move." },
+          "steps": { "type": "integer", "minimum": 1, "maximum": 10, "description": "How many cells to move; 1 when left out." }
+        },
+        "required": ["direction"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApprovals } from "./approvals";
 import { createServers, systemRun } from "./index";
 import type { Projects } from "./projects";
-import { answers } from "./start";
+import { answers, type Launch } from "./start";
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fake-server.mjs");
 
@@ -54,11 +54,11 @@ const projects = (): Projects => ({
   async saved() {},
 });
 type Confirm = Parameters<typeof createServers>[0]["confirm"];
-const make = (over: { confirm?: Confirm; allowed?: () => boolean } = {}) => createServers({ stateDir: state, home, projects: projects(),
+const make = (over: { confirm?: Confirm; allowed?: () => boolean; versionOf?: () => string | undefined } = {}) => createServers({ stateDir: state, home, projects: projects(),
   run: systemRun(process.env), now: Date.now, self: process.pid, env: { PATH: dirname(process.execPath) }, shell: "/usr/bin/false",
   approvals: createApprovals({ dir: state, grants: { onChange: () => () => undefined } }),
   confirm: over.confirm ?? (async () => { asks++; return answer; }),
-  allowed: over.allowed ?? (() => true) });
+  allowed: over.allowed ?? (() => true), versionOf: over.versionOf ?? (() => "1.0.0") });
 const approved = async () => (existsSync(join(state, "approved.json")) ? JSON.parse(await readFile(join(state, "approved.json"), "utf8")).probe ?? [] : []);
 
 async function launch(entries: unknown[]) {
@@ -242,6 +242,85 @@ describe("asking before a start", () => {
     expect(asks).toBe(1);
     expect(await answers(port)).toBe(false);
     expect(await approved()).toEqual([]);
+  }, 30_000);
+
+  // A server of the person's own on the port, in a folder on no project, started from a shell that leaves at once, so
+  // it is no child of this process and is gone, not a zombie, once it exits.
+  async function holdPort(port: number): Promise<number> {
+    const elsewhere = join(home, "elsewhere");
+    await mkdir(elsewhere, { recursive: true });
+    const pid = Number(execFileSync("/bin/sh", ["-c", `"$0" "$1" "$2" >/dev/null 2>&1 & echo $!`, process.execPath, FAKE, String(port)], { cwd: elsewhere, encoding: "utf8" }).trim());
+    await expect.poll(() => answers(port), { timeout: 10_000 }).toBe(true);
+    return pid;
+  }
+  // (as start.ts judges it: replace's stop returns, short of its SIGKILL, only once this is false for the holder)
+  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const startedPids = async () => (existsSync(join(state, "started.json")) ? Object.keys(JSON.parse(await readFile(join(state, "started.json"), "utf8"))) : []);
+
+  it("a switch turned off between replace's stop and the start starts nothing, and what was stopped stays stopped", async () => {
+    const port = await freeTcpPort();
+    await launch([web(port)]);
+    const holder = await holdPort(port);
+    try {
+      const before = await startedPids();
+      // (the switch goes off once the holder is gone: after the stop, before the spawn)
+      const s = make({ allowed: () => alive(holder) });
+      expect(await s.start("probe", folder, "web", { replace: true })).toEqual({ ok: false, reason: "off" });
+      expect(asks).toBe(1);
+      expect(alive(holder)).toBe(false);
+      expect(await answers(port)).toBe(false);
+      expect(await startedPids()).toEqual(before);
+    } finally {
+      try { process.kill(holder, "SIGKILL"); } catch { /* gone */ }
+    }
+  }, 30_000);
+
+  it("with a remembered approval, a switch turned off between replace's stop and the start starts nothing and asks nothing", async () => {
+    const port = await freeTcpPort();
+    await launch([web(port)]);
+    expect(await make().start("probe", folder, "web")).toEqual({ ok: true });
+    await make().stopAll();
+    await expect.poll(() => answers(port)).toBe(false);
+    expect(asks).toBe(1);
+    const holder = await holdPort(port);
+    try {
+      const before = await startedPids();
+      const s = make({ allowed: () => alive(holder) });
+      expect(await s.start("probe", folder, "web", { replace: true })).toEqual({ ok: false, reason: "off" });
+      expect(asks).toBe(1);
+      expect(alive(holder)).toBe(false);
+      expect(await answers(port)).toBe(false);
+      expect(await startedPids()).toEqual(before);
+    } finally {
+      try { process.kill(holder, "SIGKILL"); } catch { /* gone */ }
+    }
+  }, 30_000);
+
+  it("the same version does not ask again, and another version of the microapp asks again", async () => {
+    const port = await freeTcpPort();
+    await launch([web(port)]);
+    const asked: Launch[] = [];
+    let version = "1.0.0";
+    const s = make({ confirm: async (_caller, ask) => { asks++; asked.push(ask.launch); return "start"; }, versionOf: () => version });
+    expect(await s.start("probe", folder, "web")).toEqual({ ok: true });
+    await s.stopAll();
+    await expect.poll(() => answers(port)).toBe(false);
+    expect(await s.start("probe", folder, "web")).toEqual({ ok: true });
+    expect(asks).toBe(1);
+    await s.stopAll();
+    await expect.poll(() => answers(port)).toBe(false);
+    version = "1.1.0";
+    expect(await s.start("probe", folder, "web")).toEqual({ ok: true });
+    expect(asks).toBe(2);
+    expect(asked[1]).toEqual(asked[0]);
+  }, 30_000);
+
+  it("a microapp Lobby has no version for starts nothing and asks nothing", async () => {
+    const port = await freeTcpPort();
+    await launch([web(port)]);
+    expect(await make({ versionOf: () => undefined }).start("probe", folder, "web")).toEqual({ ok: false, reason: "off" });
+    expect(asks).toBe(0);
+    expect(await answers(port)).toBe(false);
   }, 30_000);
 
   it("a second start while one is being asked about is declined without a second dialog", async () => {
