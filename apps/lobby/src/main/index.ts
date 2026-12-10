@@ -1027,9 +1027,10 @@ async function start(): Promise<void> {
     chooseFolder: chooseFolderIn(window),
     usage: () => usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes(), hostPages.processes())),
     openTasks: () => tasksView?.open(),
+    quiet,
   });
   const tasksFor = (window: BrowserWindow) => createTasksView({
-    window, tasks: panelTasks, feed: asks, chooseFolder: chooseFolderIn(window), chrome: () => bar,
+    window, tasks: panelTasks, feed: asks, chooseFolder: chooseFolderIn(window), chrome: () => bar, quiet,
   });
   createWindow(identity, registry, commands, settingsFor, tasksFor, tools, grants);
   // Decision 22: the board loads again when a microapp is installed or removed, so its policy lists the sites of now.

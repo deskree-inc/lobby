@@ -184,6 +184,8 @@ export function createSurfaces(deps: {
   const showFront = () => {
     showVisible();
     const page = front === undefined ? undefined : pages.get(front);
+    // In quiet mode nothing is focused: focusing a page would make Lobby the active app.
+    if (quiet) return;
     if (page) page.view.webContents.focus();
     else if (!window.isDestroyed()) window.webContents.focus();
   };

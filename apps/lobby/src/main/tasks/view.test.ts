@@ -79,7 +79,7 @@ function standIns() {
   return { tasks, unsubscribeEvents, feed, unsubscribeAsks, chooseFolder };
 }
 
-function make(over: { feed?: Parameters<typeof createTasksView>[0]["feed"] } = {}) {
+function make(over: { feed?: Parameters<typeof createTasksView>[0]["feed"]; quiet?: boolean } = {}) {
   const window = new FakeWindow();
   const s = standIns();
   const host = createTasksView({
@@ -88,6 +88,7 @@ function make(over: { feed?: Parameters<typeof createTasksView>[0]["feed"] } = {
     feed: over.feed ?? s.feed,
     chooseFolder: s.chooseFolder,
     chrome: () => ({ barHeight: 52 }),
+    ...(over.quiet === undefined ? {} : { quiet: over.quiet }),
   });
   return { window, host, ...s };
 }
@@ -127,6 +128,18 @@ beforeEach(() => {
 });
 
 describe("task view", () => {
+  it("in quiet mode the view is never focused, opened or brought back; out of it, it is each time", () => {
+    for (const quiet of [true, false]) {
+      views.length = 0;
+      handlers.clear();
+      const { host } = make({ quiet });
+      host.open();
+      host.open();
+      expect(views[0]!.webContents.focus).toHaveBeenCalledTimes(quiet ? 0 : 2);
+      host.close();
+    }
+  });
+
   it("every tasks channel is registered for the tasks caller only", async () => {
     const { host } = make();
     host.open();
