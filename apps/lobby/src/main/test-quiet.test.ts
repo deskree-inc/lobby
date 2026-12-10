@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { quietCrashes, testQuiet } from "./test-quiet";
+import { keepInBackground, quietCrashes, testQuiet } from "./test-quiet";
 
 describe("testQuiet", () => {
   it("quiet mode is on only in an unpackaged app with LOBBY_E2E_QUIET=1", () => {
@@ -36,5 +36,21 @@ describe("quietCrashes", () => {
     expect(write).toHaveBeenCalledTimes(1);
     expect(write.mock.calls[0]![0]).toContain("TypeError: a distinctive failure");
     expect(proc.exit).toHaveBeenCalledWith(1);
+  });
+});
+
+describe("keepInBackground", () => {
+  it("makes a quiet app an accessory and nothing else", () => {
+    const app = { setActivationPolicy: vi.fn() };
+    keepInBackground(true, app);
+    expect(app.setActivationPolicy.mock.calls).toEqual([["accessory"]]);
+  });
+
+  it("makes no call in any other app", () => {
+    for (const [isPackaged, env] of [[true, { LOBBY_E2E_QUIET: "1" }], [false, {}], [false, { LOBBY_E2E_QUIET: "0" }]] as const) {
+      const app = { setActivationPolicy: vi.fn() };
+      keepInBackground(testQuiet(isPackaged, env), app);
+      expect(app.setActivationPolicy).not.toHaveBeenCalled();
+    }
   });
 });

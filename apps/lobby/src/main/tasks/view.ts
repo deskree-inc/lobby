@@ -64,6 +64,8 @@ export function createTasksView(deps: {
   chooseFolder(): Promise<string | null>;
   // The window's bar, as the board gets it: the view sits below it.
   chrome(): { barHeight: number };
+  // The end-to-end tests' quiet mode: focusing the view would make Lobby the active app, so it is never focused.
+  quiet?: boolean;
 }): TasksHost {
   const { window, tasks } = deps;
 
@@ -100,7 +102,7 @@ export function createTasksView(deps: {
     if (window.isDestroyed()) return;
     if (open !== undefined) {
       window.contentView.addChildView(open.view);
-      open.view.webContents.focus();
+      if (!deps.quiet) open.view.webContents.focus();
       return;
     }
     make();
@@ -158,7 +160,7 @@ export function createTasksView(deps: {
     window.contentView.addChildView(view);
     fit();
     void contents.loadURL(TASKS_URL).catch(() => undefined);
-    contents.focus();
+    if (!deps.quiet) contents.focus();
   }
 
   // Only this view's frame is a caller of these channels.

@@ -51,8 +51,9 @@ const temp = (prefix: string) => {
 
 function run(command: string, args: string[]): Promise<Run> {
   return new Promise((resolve, reject) => {
+    // Quiet, as launchLobby's starts are: the app `check --tools` starts never takes the front.
     const child = spawn(command, args, { cwd: LOBBY, env: { ...process.env, LOBBY_USER_DATA: temp("lobby-e2e-cli-"),
-      LOBBY_CLAUDE_SETTINGS: path.join(temp("lobby-e2e-cli-claude-"), "settings.json") } });
+      LOBBY_CLAUDE_SETTINGS: path.join(temp("lobby-e2e-cli-claude-"), "settings.json"), LOBBY_E2E_QUIET: "1" } });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString("utf8"); });
