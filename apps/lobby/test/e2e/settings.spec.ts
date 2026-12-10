@@ -139,11 +139,10 @@ async function toAgents(id: number): Promise<void> {
 
 const CLAUDE_ROW = '[data-harness="claude-code"]';
 
-// A key press, as the keyboard sends it.
+// A key press, as the keyboard sends it, straight to the view: focusing the view would make Lobby the active app.
 async function press(id: number, key: string, modifiers: string[] = []): Promise<void> {
   await app!.evaluate(({ webContents }, [wcId, keyCode, mods]) => {
     const contents = webContents.fromId(wcId as number)!;
-    contents.focus();
     const m = mods as ("shift" | "meta")[];
     contents.sendInputEvent({ type: "keyDown", keyCode: keyCode as string, modifiers: m });
     // Enter and printable keys also send the character they type, which is what activates a button or fills a field.

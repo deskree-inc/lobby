@@ -890,11 +890,10 @@ async function toPrivacy(id: number): Promise<void> {
   await expect.poll(() => inView(id, "document.querySelector('.s-content h1')?.innerText")).toBe("Privacy");
 }
 
-// Esc, as the keyboard sends it to the settings view.
+// Esc, as the keyboard sends it, straight to the settings view: focusing the view would make Lobby the active app.
 async function pressEscape(id: number): Promise<void> {
   await app!.evaluate(({ webContents }, wcId) => {
     const contents = webContents.fromId(wcId)!;
-    contents.focus();
     contents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
     contents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
   }, id);
