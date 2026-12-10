@@ -70,6 +70,9 @@ function setup() {
     }),
   };
   const allowed = new Map<string, string>();
+  // The host's address notice counts as seen, and relay-only as off, unless a test says otherwise.
+  let relayOnly = false;
+  let noticeSeen = true;
   const settings = {
     relay: () => relay,
     openAllowed: (id: string, install: string) => allowed.get(id) === install,
@@ -77,10 +80,16 @@ function setup() {
       allowed.set(id, install);
       return { ok: true as const };
     }),
+    relayOnly: () => relayOnly,
+    hostNoticeSeen: () => noticeSeen,
+    sawHostNotice: vi.fn(async () => {
+      noticeSeen = true;
+      return { ok: true as const };
+    }),
   };
   let install = "shipped:probe";
   let answer: (a: "allow" | "not-now") => void = () => undefined;
-  const ask = vi.fn(() => new Promise<"allow" | "not-now">((resolve) => {
+  const ask = vi.fn((_id: string, _needs: { open: boolean; notice: boolean }) => new Promise<"allow" | "not-now">((resolve) => {
     answer = resolve;
   }));
 
@@ -113,6 +122,9 @@ function setup() {
     answer: (a: "allow" | "not-now") => answer(a),
     noRelay: () => { relay = undefined; },
     update: () => { install = "imported:2:new"; },
+    noticeUnseen: () => { noticeSeen = false; },
+    relayOnlyOn: () => { relayOnly = true; },
+    noticeSeen: () => noticeSeen,
   };
 }
 
@@ -128,7 +140,7 @@ describe("the library's shared sessions", () => {
   it("Not now, Escape and closing the dialog open nothing, and nothing is kept", async () => {
     const opening = t.call("lobby:shared-open", t.page);
     await flush();
-    expect(t.ask).toHaveBeenCalledWith("probe");
+    expect(t.ask).toHaveBeenCalledWith("probe", { open: true, notice: false });
     t.answer("not-now");
     expect(await opening).toEqual(DECLINED);
     expect(t.sessions.open).not.toHaveBeenCalled();
@@ -192,9 +204,73 @@ describe("the library's shared sessions", () => {
     const opening = t.call("lobby:shared-open", t.page);
     await flush();
     expect(t.ask).toHaveBeenCalledTimes(1);
+    expect(t.ask).toHaveBeenCalledWith("probe", { open: true, notice: false });
     t.answer("allow");
     expect(await opening).toEqual({ ok: true });
     expect(t.allowed.get("probe")).toBe("imported:2:new");
+  });
+
+  it("with relay-only off the first open asks with the address notice, and Not now keeps nothing", async () => {
+    t.noticeUnseen();
+    const opening = t.call("lobby:shared-open", t.page);
+    await flush();
+    expect(t.ask).toHaveBeenCalledWith("probe", { open: true, notice: true });
+    t.answer("not-now");
+    expect(await opening).toEqual(DECLINED);
+    // A dialog that fails is a no too.
+    t.ask.mockRejectedValueOnce(new Error("The dialog went away."));
+    expect(await t.call("lobby:shared-open", t.page)).toEqual(DECLINED);
+    expect(t.ask).toHaveBeenCalledTimes(2);
+    expect(t.settings.allowOpen).not.toHaveBeenCalled();
+    expect(t.settings.sawHostNotice).not.toHaveBeenCalled();
+    expect(t.noticeSeen()).toBe(false);
+    expect(t.sessions.open).not.toHaveBeenCalled();
+  });
+
+  it("a notice seen once is not shown again, and with relay-only on it is never shown or kept", async () => {
+    t.noticeUnseen();
+    const opening = t.call("lobby:shared-open", t.page);
+    await flush();
+    expect(t.ask).toHaveBeenCalledWith("probe", { open: true, notice: true });
+    t.answer("allow");
+    expect(await opening).toEqual({ ok: true });
+    expect(t.settings.allowOpen).toHaveBeenCalledWith("probe", "shipped:probe");
+    expect(t.settings.sawHostNotice).toHaveBeenCalledTimes(1);
+    await t.call("lobby:shared-leave", t.page);
+    expect(await t.call("lobby:shared-open", t.page)).toEqual({ ok: true });
+    expect(t.ask).toHaveBeenCalledTimes(1);
+    expect(t.sessions.open).toHaveBeenCalledTimes(2);
+
+    // Relay-only on and a fresh install: only the open is asked, and the notice is not kept.
+    const r = setup();
+    r.noticeUnseen();
+    r.relayOnlyOn();
+    const relayOnly = r.call("lobby:shared-open", r.page);
+    await flush();
+    expect(r.ask).toHaveBeenCalledWith("probe", { open: true, notice: false });
+    r.answer("allow");
+    expect(await relayOnly).toEqual({ ok: true });
+    expect(r.settings.allowOpen).toHaveBeenCalledWith("probe", "shipped:probe");
+    expect(r.settings.sawHostNotice).not.toHaveBeenCalled();
+    expect(r.noticeSeen()).toBe(false);
+    // With the open allowed, it opens without asking at all.
+    await r.call("lobby:shared-leave", r.page);
+    expect(await r.call("lobby:shared-open", r.page)).toEqual({ ok: true });
+    expect(r.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("an open already allowed still asks with the notice alone when it was never seen", async () => {
+    t.noticeUnseen();
+    t.allowed.set("probe", "shipped:probe");
+    const opening = t.call("lobby:shared-open", t.page);
+    await flush();
+    expect(t.ask).toHaveBeenCalledWith("probe", { open: false, notice: true });
+    expect(t.sessions.open).not.toHaveBeenCalled();
+    t.answer("allow");
+    expect(await opening).toEqual({ ok: true });
+    expect(t.settings.sawHostNotice).toHaveBeenCalledTimes(1);
+    expect(t.settings.allowOpen).not.toHaveBeenCalled();
+    expect(t.sessions.open).toHaveBeenCalledTimes(1);
   });
 
   it("open is refused from a page loaded for a tool call, and nobody is asked", async () => {

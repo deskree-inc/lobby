@@ -177,6 +177,7 @@ function inSessions() {
     relay: () => "wss://relay.example.com/lobby", accessKey: () => undefined, relayOnly: () => false, discovery: () => undefined,
     ownRelay: () => true, name: () => "Host", set: async () => ({ ok: true }),
     openAllowed: () => false, allowOpen: async () => ({ ok: true }), forgetOpen: async () => undefined,
+    hostNoticeSeen: () => true, sawHostNotice: async () => ({ ok: true }),
   };
   const link: RelayLink = {
     you: 0, limits: { maxMessageBytes: 65_536, bytesPerSecond: 1_048_576 },

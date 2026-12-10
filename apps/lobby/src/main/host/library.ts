@@ -131,12 +131,12 @@ export function startLibrary(deps: {
   };
   shared?: {
     sessions: Sessions;
-    settings: Pick<SessionSettings, "relay" | "openAllowed" | "allowOpen">;
+    settings: Pick<SessionSettings, "relay" | "openAllowed" | "allowOpen" | "relayOnly" | "hostNoticeSeen" | "sawHostNotice">;
     hostPages: Pick<HostPages, "sessionOf" | "frames">;
     background: { microappOf(frame: WebFrameMain | null): string | undefined };   // pages loaded unseen for tool calls
     removing(id: string): boolean;
     installOf(id: string): string | undefined;               // changes with each update, so a yes is for one install
-    ask(id: string): Promise<"allow" | "not-now">;           // the first-open dialog
+    ask(id: string, needs: { open: boolean; notice: boolean }): Promise<"allow" | "not-now">;   // the first-open dialog
   };
 }): () => void {
   const { check, grants, sessions, identity } = deps;
@@ -373,7 +373,9 @@ export function startLibrary(deps: {
     };
 
     // Asked once per install (decision 17). Refusals that need no dialog come first, in the service's own words: open
-    // refuses each of them before it awaits anything, so it is asked in the same tick they are checked in.
+    // refuses each of them before it awaits anything, so it is asked in the same tick they are checked in. With
+    // relay-only off, the address notice for hosts is asked once, beside the first-open question in the same dialog
+    // (issue #305), and kept only on Allow.
     const asking = new Set<string>();
     handleShared(LOBBY_SHARED_OPEN, async (id, frame) => {
       if (background.microappOf(frame) !== undefined) throw new Error(NOT_ALLOWED);
@@ -381,12 +383,13 @@ export function startLibrary(deps: {
         return resultOf(await sessions.open(id));
       }
       const install = shared.installOf(id);
-      if (install !== undefined && settings.openAllowed(id, install)) return open(id);
+      const needs = { open: !(install !== undefined && settings.openAllowed(id, install)), notice: !settings.relayOnly() && !settings.hostNoticeSeen() };
+      if (!needs.open && !needs.notice) return open(id);
       if (asking.has(id)) return { ok: false, reason: ASKING };
       asking.add(id);
       let answer: "allow" | "not-now";
       try {
-        answer = await shared.ask(id);
+        answer = await shared.ask(id, needs);
       } catch {
         answer = "not-now";
       } finally {
@@ -394,7 +397,8 @@ export function startLibrary(deps: {
       }
       if (answer !== "allow") return { ok: false, reason: DECLINED };
       // Kept only for the install the person was asked about, and only while it may still open sessions.
-      if (install !== undefined && grants.has(id, "shared-sessions") && !shared.removing(id)) await settings.allowOpen(id, install);
+      if (needs.open && install !== undefined && grants.has(id, "shared-sessions") && !shared.removing(id)) await settings.allowOpen(id, install);
+      if (needs.notice) await settings.sawHostNotice();
       return open(id);
     });
     handleShared(LOBBY_SHARED_CURRENT, (id) => nowOf(id));

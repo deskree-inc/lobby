@@ -958,6 +958,9 @@ export function createSessions(deps: {
       if (relay === undefined) return refuse(NO_RELAY);
       const relayProblem = relayAddressProblem(relay, { allowLoopback });
       if (relayProblem !== undefined) return refuse(relayProblem);
+      // No host's address is shown before they were told (design 6.8, and the product owner's decision of 2026-12-09,
+      // issue #305): only the yes kept in session settings counts, and nothing is contacted until then.
+      if (!deps.settings.relayOnly() && !deps.settings.hostNoticeSeen()) return refuse(directWords());
       const name = deps.registry.get(microapp)!.name;
       const attempt = { cancelled: false };
       attempts.set(microapp, attempt);

@@ -117,7 +117,9 @@ describe("session settings", () => {
     expect(boundedSocket).not.toHaveBeenCalled();
     expect(await exists(file())).toBe(false);
 
-    // Opening a session is what reaches the main relay, with no access key.
+    // Opening a session is what reaches the main relay, with no access key, once the person accepted the host's address
+    // notice.
+    expect(await fresh.sawHostNotice()).toEqual({ ok: true });
     expect(await sessions.open("probe")).toEqual({ ok: false, reason: "The relay could not be reached." });
     expect(openOn).toHaveBeenCalledTimes(1);
     const [, place] = openOn.mock.calls[0];
@@ -158,6 +160,7 @@ describe("session settings", () => {
     expect(settings.accessKey()).toBeUndefined();
 
     const { sessions, openOn } = withSettings(settings);
+    expect(await settings.sawHostNotice()).toEqual({ ok: true });
     expect(await sessions.open("probe")).toEqual({ ok: false, reason: "The relay could not be reached." });
     expect(openOn).toHaveBeenCalledTimes(1);
     expect(openOn.mock.calls[0][1]).toMatchObject({ relay: MAIN_RELAY, as: "host" });
@@ -250,6 +253,40 @@ describe("session settings", () => {
     expect(settings.openAllowed("session-probe", "shipped:/a")).toBe(true);
     expect(JSON.parse(await readFile(file(), "utf8"))).toEqual({ name: "Ada", relayOnly: true, openAllowed: { "session-probe": "shipped:/a" } });
     expect((await loadSessionSettings(dir, { allowLoopback: false })).openAllowed("session-probe", "shipped:/a")).toBe(true);
+  });
+
+  it("the host's address notice is kept once seen, survives other changes, and set cannot write it", async () => {
+    const settings = await loadSessionSettings(dir, { allowLoopback: false });
+    expect(settings.hostNoticeSeen()).toBe(false);
+    // The settings page's own patch cannot write it.
+    expect(await settings.set({ hostNoticeSeen: true } as never)).toEqual({ ok: true });
+    expect(settings.hostNoticeSeen()).toBe(false);
+    expect(JSON.parse(await readFile(file(), "utf8"))).not.toHaveProperty("hostNoticeSeen");
+
+    expect(await settings.sawHostNotice()).toEqual({ ok: true });
+    expect(settings.hostNoticeSeen()).toBe(true);
+    expect(JSON.parse(await readFile(file(), "utf8"))).toEqual({ hostNoticeSeen: true });
+    expect((await stat(file())).mode & 0o777).toBe(0o600);
+    expect((await loadSessionSettings(dir, { allowLoopback: false })).hostNoticeSeen()).toBe(true);
+
+    // Every other change keeps it, turning relay-only on included.
+    expect(await settings.set({ relayOnly: true })).toEqual({ ok: true });
+    expect(await settings.set({ name: "Ada" })).toEqual({ ok: true });
+    expect(await settings.allowOpen("session-probe", "shipped:/a")).toEqual({ ok: true });
+    expect(settings.hostNoticeSeen()).toBe(true);
+    expect(JSON.parse(await readFile(file(), "utf8"))).toEqual({ hostNoticeSeen: true, relayOnly: true, name: "Ada", openAllowed: { "session-probe": "shipped:/a" } });
+    const reloaded = await loadSessionSettings(dir, { allowLoopback: false });
+    expect(reloaded.hostNoticeSeen()).toBe(true);
+    expect(await reloaded.set({ relayOnly: false })).toEqual({ ok: true });
+    expect(reloaded.hostNoticeSeen()).toBe(true);
+
+    // Only true counts in a hand-written file.
+    for (const value of ["yes", 1, "true", false, null]) {
+      await writeFile(file(), JSON.stringify({ name: "Ada", hostNoticeSeen: value }));
+      const handEdited = await loadSessionSettings(dir, { allowLoopback: false });
+      expect(handEdited.hostNoticeSeen()).toBe(false);
+      expect(handEdited.name()).toBe("Ada");
+    }
   });
 
   it("a packaged app never takes the test answer or the loopback flag, whatever the environment holds", () => {
