@@ -114,6 +114,7 @@ interface Project {
     }[];
 }
 /** A running process tree: rss in bytes, cpu as a share of the whole machine in percent, age in seconds. self is Lobby's own, never stopped. */
+/** program: the program's name, never a folder or an argument. command and cwd: the command line and working folder, given only for a run Lobby started for this microapp. */
 /** entry: on a loose run, the launch.json entry it is another copy of (the same command on another port). */
 interface ServerRun {
     pid: number;
@@ -122,8 +123,9 @@ interface ServerRun {
     cpu: number;
     age: number;
     self: boolean;
-    command: string;
-    cwd: string;
+    program: string;
+    command?: string;
+    cwd?: string;
     entry?: string;
 }
 /** A server a project's .claude/launch.json names, and what runs it now. */
@@ -160,7 +162,7 @@ interface ServersBoard {
         cpu: number;
     };
 }
-/** What start answered. taken names the port, the next free one, and what holds it (its entry's name, or "" with its command), never Lobby itself. log: the server's last lines, when it did not get ready. declined: the person chose Don't start in Lobby's dialog, or another start of this microapp was being asked about. */
+/** What start answered. taken names the port, the next free one, and what holds it (its entry's name or "", its project or "" when it is on none, and its program), never Lobby itself. declined: the person chose Don't start in Lobby's dialog, another start of this microapp was being asked about, or the same start of this entry in this folder was already under way. */
 type ServerStart = {
     ok: true;
 } | {
@@ -172,12 +174,11 @@ type ServerStart = {
         pid: number;
         name: string;
         project: string;
-        command: string;
+        program: string;
     } | null;
 } | {
     ok: false;
     reason: "quit" | "timeout" | "elsewhere";
-    log?: string;
 } | {
     ok: false;
     reason: "no-program" | "not-found" | "unreadable" | "self" | "off" | "declined";
