@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -191,4 +192,97 @@ test("Don't start in Lobby's dialog starts nothing, and the row shows no failure
   await expect(row.getByRole("button", { name: "Start" })).toBeEnabled(LOADED);
   await expect(page.getByText("Couldn't start")).toHaveCount(0);
   expect(await answers(port)).toBe(false);
+});
+
+// The approvals Lobby keeps for Local servers' starts.
+const approvals = () => {
+  const file = path.join(userData, "servers", "approved.json");
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8"))["local-servers"] ?? [] : [];
+};
+
+// Play on Web app, then the dialog answered by act: nothing starts, nothing is remembered, and the row shows no failure.
+async function startDeclinedBy(act: (ask: Page) => Promise<unknown>) {
+  grant(true);
+  const page = await openPage(await launch());
+  await openOrbit(page);
+  const row = page.locator(".server", { hasText: "Web app" });
+  await expect(row).toBeVisible(LOADED);
+  await row.getByRole("button", { name: "Start" }).click();
+  await act(await askWindow());
+  await expect.poll(() => app!.windows().some((w) => w.url().startsWith(ASK_URL)), LOADED).toBe(false);
+  await expect(row.getByRole("button", { name: "Start" })).toBeEnabled(LOADED);
+  await expect(page.getByText("Couldn't start")).toHaveCount(0);
+  expect(await answers(port)).toBe(false);
+  expect(approvals()).toEqual([]);
+}
+
+test("Escape in Lobby's start dialog starts nothing, remembers nothing, and the row shows no failure", async () => {
+  // (the dialog closes on the key, before Playwright is done pressing it)
+  await startDeclinedBy((ask) => ask.keyboard.press("Escape").catch(() => undefined));
+});
+
+test("closing Lobby's start dialog starts nothing, remembers nothing, and the row shows no failure", async () => {
+  await startDeclinedBy((ask) => ask.close());
+});
+
+test("an answer the start dialog does not offer starts nothing, remembers nothing, and the row shows no failure", async () => {
+  await startDeclinedBy((ask) => ask.evaluate(() =>
+    (window as unknown as { lobbyAsk: { answer(choice: string): Promise<unknown> } }).lobbyAsk.answer("always")).catch(() => undefined));
+});
+
+test("Start in Lobby's start dialog is held when it first shows and armed within a second", async () => {
+  grant(true);
+  const page = await openPage(await launch());
+  await openOrbit(page);
+  // Watched from inside the dialog's page as soon as its document is ready, by what changes, not on a timer, so the
+  // state the dialog first shows its title in is the one seen: [ms, title shown, Start disabled].
+  await app!.evaluate(({ app: electron }, url) => {
+    electron.on("web-contents-created", (_event, contents) => {
+      contents.on("dom-ready", () => {
+        if (!contents.getURL().startsWith(url)) return;
+        void contents.executeJavaScript(`(() => {
+          const seen = window.armSeen = [];
+          const note = () => { const go = document.getElementById("a-start"); seen.push([performance.now(), document.getElementById("a-title").textContent !== "", go.disabled]); };
+          note();
+          new MutationObserver(note).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["disabled"] });
+        })()`);
+      });
+    });
+  }, ASK_URL);
+  const row = page.locator(".server", { hasText: "Web app" });
+  await expect(row).toBeVisible(LOADED);
+  await row.getByRole("button", { name: "Start" }).click();
+  const ask = await askWindow();
+  await expect(ask.locator("#a-start")).toBeEnabled(LOADED);
+  const seen = await ask.evaluate(() => (window as unknown as { armSeen: [number, boolean, boolean][] }).armSeen);
+  const shown = seen.find(([, titled]) => titled);
+  const armed = seen.find(([, titled, disabled]) => titled && !disabled);
+  expect(shown?.[2]).toBe(true);
+  expect(armed![0] - shown![0]).toBeGreaterThan(300);
+  expect(armed![0] - shown![0]).toBeLessThan(1_500);
+  await ask.getByRole("button", { name: "Don't start" }).click();
+  expect(await answers(port)).toBe(false);
+});
+
+test("a stranger's server is shown by its program's name, never its arguments", async () => {
+  grant(true);
+  // (in a folder of the temp home that is no project and has no launch.json, so no entry can claim it)
+  const elsewhere = path.join(home, "elsewhere");
+  fs.mkdirSync(elsewhere);
+  const other = await freePort();
+  const pid = Number(execFileSync("/bin/sh", ["-c", `"$0" "$1" "$2" "$3" >/dev/null 2>&1 & echo $!`,
+    process.execPath, fakeServer, String(other), "--api-key=made-up-secret"], { cwd: elsewhere, encoding: "utf8" }).trim());
+  try {
+    await expect.poll(() => answers(other), LOADED).toBe(true);
+    const page = await openPage(await launch());
+    const program = path.basename(process.execPath);
+    const row = page.locator(".server", { hasText: `:${other}` });
+    await expect(row).toBeVisible(LOADED);
+    await expect(row.locator(".name")).toContainText(program);
+    await expect(row.locator(".name")).toHaveAttribute("title", program);
+    expect(await page.locator("body").innerText()).not.toContain("made-up-secret");
+    expect(await page.content()).not.toContain("made-up-secret");
+  } finally {
+    try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
+  }
 });

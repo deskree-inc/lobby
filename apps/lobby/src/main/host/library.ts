@@ -261,11 +261,12 @@ export function startLibrary(deps: {
   // The servers (ADR 0036), each call under the switch, asked again on every call. The preload sends start, stop and
   // stopAll only right after a click or key press in the frame. start takes a project folder and an entry's name, and
   // the service starts only an entry of that folder's own launch.json, in a folder on Lobby's list. A start Lobby has
-  // no approval for is asked about in Lobby's own dialog first (issue #294).
+  // no approval for is asked about in Lobby's own dialog first (issue #294). The board is told which microapp asks, from
+  // the check, so only that microapp's own runs come with their command line and folder (ADR 0049).
   if (deps.servers) {
     const servers = deps.servers;
     const on = (id: string) => grants.has(id, "servers");
-    handleFor("microapp", LOBBY_SERVERS_BOARD, check, (caller) => (on(caller.id) ? servers.board() : Promise.resolve(null)));
+    handleFor("microapp", LOBBY_SERVERS_BOARD, check, (caller) => (on(caller.id) ? servers.board(caller.id) : Promise.resolve(null)));
     handleFor("microapp", LOBBY_SERVERS_START, check, async (caller, folder, name, opts) => {
       if (!on(caller.id)) return { ok: false, reason: "off" };
       const o = startOptions(opts);

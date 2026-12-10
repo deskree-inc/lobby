@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -94,7 +95,17 @@ async function frameOf(page: Page): Promise<Frame> {
   return frame;
 }
 
-type Lobby = { lobby: { servers: { board(): Promise<unknown>; start(f: string, n: string): Promise<unknown> } } };
+type Lobby = { lobby: { servers: { board(): Promise<unknown>; start(f: string, n: string): Promise<unknown>; stop(pid: number): Promise<unknown>; stopAll(): Promise<unknown> } } };
+
+// A server of the person's own on the entry's port, in the project, started from a shell that leaves at once: not
+// under Lobby, a tree of its own that the board lists. The test ends it itself, since it is in no started.json.
+async function stranger(): Promise<number> {
+  const pid = Number(execFileSync("/bin/sh", ["-c", `"$0" "$1" "$2" >/dev/null 2>&1 & echo $!`, process.execPath, fakeServer, String(port)],
+    { cwd: project, encoding: "utf8" }).trim());
+  await expect.poll(() => answers(port), LOADED).toBe(true);
+  return pid;
+}
+const end = (pid: number) => { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } };
 
 test("a shipped microapp does not hold servers at first sight, and board is refused", async () => {
   const frame = await frameOf(await launch());
@@ -165,4 +176,37 @@ test("a folder not on the project list is refused", async () => {
   expect(result).toEqual({ ok: false, reason: "not-found" });
   expect(await answers(port)).toBe(false);
   expect(fs.existsSync(asked)).toBe(false);
+});
+
+test("stop and stopAll without a click stop nothing", async () => {
+  grant(true);
+  const pid = await stranger();
+  try {
+    await launch();
+    await loadedWithoutClick(app!, "servers-probe");
+    // (it is listed, so only the missing click keeps a stop from it)
+    const board = JSON.stringify(await withoutClick(app!, "servers-probe", "window.lobby.servers.board()"));
+    expect(board).toContain(`"pid":${pid}`);
+    expect(await withoutClick(app!, "servers-probe", `window.lobby.servers.stop(${pid})`)).toBe(false);
+    expect(await withoutClick(app!, "servers-probe", "window.lobby.servers.stopAll()")).toBe(false);
+    expect(await answers(port)).toBe(true);
+  } finally {
+    end(pid);
+  }
+});
+
+test("stop and stopAll with the servers switch off stop nothing, even right after a click", async () => {
+  grant(false);
+  const pid = await stranger();
+  try {
+    const page = await launch();
+    const frame = await frameOf(page);
+    // A real click in the frame first, so the refusal is the main process's, not the preload's.
+    await page.frameLocator('iframe[data-microapp="servers-probe"]').locator("body").click({ position: { x: 4, y: 4 } });
+    expect(await frame.evaluate((p) => (window as unknown as Lobby).lobby.servers.stop(p), pid)).toBe(false);
+    expect(await frame.evaluate(() => (window as unknown as Lobby).lobby.servers.stopAll())).toBe(false);
+    expect(await answers(port)).toBe(true);
+  } finally {
+    end(pid);
+  }
 });
