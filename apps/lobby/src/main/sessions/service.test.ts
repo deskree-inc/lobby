@@ -304,7 +304,7 @@ function fakeSettings(values: { relay?: string; name?: string; accessKey?: strin
 }
 
 function lobby(relay: FakeRelay, opts: { name?: string; digest?: string; microapps?: string[]; allowLoopback?: boolean; dirs?: Record<string, string>;
-  importLimits?: { maxFiles: number; maxBytes: number }; transport?: FakeTransport; relayOnly?: boolean } = {}) {
+  importLimits?: { maxFiles: number; maxBytes: number }; transport?: FakeTransport; relayOnly?: boolean; digestOf?: (microapp: string) => Promise<string> } = {}) {
   const apps = (opts.microapps ?? ["probe"]).map((id) =>
     ({ id, name: `The ${id} microapp`, version: "1.0.0", description: "", permissions: [], dir: opts.dirs?.[id] ?? `apps/${id}` }) as Microapp);
   const registry: MicroappRegistry = { list: () => [...apps], get: (id) => apps.find((m) => m.id === id) };
@@ -340,7 +340,7 @@ function lobby(relay: FakeRelay, opts: { name?: string; digest?: string; microap
     },
   };
   const sessions = createSessions({
-    registry, grants, settings: fakeSettings(values, discovery), host, openOnRelay: relay.openOnRelay, digestOf: async () => opts.digest ?? DIGEST,
+    registry, grants, settings: fakeSettings(values, discovery), host, openOnRelay: relay.openOnRelay, digestOf: opts.digestOf ?? (async () => opts.digest ?? DIGEST),
     removing: (id) => removing.has(id), now: () => Date.now(), importLimits: opts.importLimits ?? IMPORT_LIMITS, ...(opts.allowLoopback === undefined ? {} : { allowLoopback: opts.allowLoopback }),
     ...(opts.transport === undefined ? {} : { transport: opts.transport }),
   });
@@ -546,6 +546,52 @@ describe("the session service", { timeout: 60_000 }, () => {
     expect(relay.links.at(-1)!.leaves).toBe(1);
     expect(c.sessions.inSession("other")).toBe(false);
     expect(c.host.stop).not.toHaveBeenCalled();
+  });
+
+  it("open sends the relay and access key in effect when it was called, whatever is saved while it waits", async () => {
+    const OWN = "wss://own.example.com/lobby";
+    const LATER = "wss://later.example.com/lobby";
+    // The first digest is held until the test lets it go; later ones answer at once.
+    const held = () => {
+      let release!: (digest: string) => void;
+      const first = new Promise<string>((resolve) => (release = resolve));
+      let waited = false;
+      return { release, digestOf: () => (waited ? Promise.resolve(DIGEST) : ((waited = true), first)) };
+    };
+    const relay = new FakeRelay();
+
+    // The main relay is in effect with no key, and the person saves their own relay and key while the digest is read.
+    const one = held();
+    const a = lobby(relay, { digestOf: one.digestOf });
+    const opening = a.sessions.open("probe");
+    a.values.relay = OWN;
+    a.values.accessKey = "access-saved-later";
+    one.release(DIGEST);
+    const first = await opening;
+    if (!first.ok) throw new Error(first.reason);
+    expect(relay.openOnRelay.mock.calls[0][1]).toEqual({ relay: RELAY, session: first.session, as: "host" });
+    expect(relay.openOnRelay.mock.calls[0][1]).not.toHaveProperty("accessKey");
+    expect(invite(a, first.session).relay).toBe(RELAY);
+
+    // A key in effect at the call goes with its own relay, whatever replaces both during the wait.
+    const two = held();
+    const b = lobby(relay, { digestOf: two.digestOf });
+    b.values.relay = OWN;
+    b.values.accessKey = "access-1";
+    const bOpening = b.sessions.open("probe");
+    b.values.relay = LATER;
+    b.values.accessKey = "access-2";
+    two.release(DIGEST);
+    const second = await bOpening;
+    if (!second.ok) throw new Error(second.reason);
+    expect(relay.openOnRelay.mock.calls[1][1]).toEqual({ relay: OWN, session: second.session, as: "host", accessKey: "access-1" });
+    expect(invite(b, second.session).relay).toBe(OWN);
+
+    // Once the first session ends, the next open uses what was saved during its wait.
+    await a.sessions.leave("probe");
+    const again = await opened(a);
+    expect(relay.openOnRelay.mock.calls.at(-1)![1]).toEqual({ relay: OWN, session: again, as: "host", accessKey: "access-saved-later" });
+    expect(invite(a, again).relay).toBe(OWN);
   });
 
   it("join sends its fresh bytes, then a sealed hello, and is live once the host accepts it", async () => {
