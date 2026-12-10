@@ -47,7 +47,7 @@ import { createToolRegistry, type ToolRegistry, type ToolRunner } from "./microa
 import { recordOpen } from "./opens";
 import { PermissionBroker } from "./permissions/broker";
 import { startPermissionEndpoint } from "./permissions/mcp-endpoint";
-import { createServers, systemRun } from "./servers";
+import { createServers, serversAllowed, systemRun } from "./servers";
 import { createApprovals, startDetails, testServerAnswer } from "./servers/approvals";
 import { createProjects } from "./servers/projects";
 import type { Launch } from "./servers/start";
@@ -757,7 +757,7 @@ async function start(): Promise<void> {
   const approvals = createApprovals({ dir: serversDir, grants });
   const servers = createServers({ stateDir: serversDir, home: homedir(), projects, run: runProgram, now: Date.now, self: process.pid, env: process.env,
     approvals, confirm: (id, ask) => askToStart(registry.get(id)?.name ?? id, ask),
-    allowed: (id) => grants.has(id, "servers") && !removing(id), versionOf: (id) => registry.get(id)?.version });
+    allowed: serversAllowed(grants, removing), versionOf: (id) => registry.get(id)?.version });
 
   // Importing, updating and removing a microapp (Tasks 41 and 42). Its staged copies and git clones sit in a folder
   // only the person's account can open; a copy left by an earlier run goes at start (decision 21).
@@ -813,10 +813,10 @@ async function start(): Promise<void> {
   grants.onChange((id, p, on) => {
     if (p === "shared-sessions" && !on) void sessionSettings.forgetOpen(id);
   });
-  // A removal cancels the microapp's tasks, ends and forgets its commands, forgets its folders and clears its page's
-  // web storage.
+  // A removal cancels the microapp's tasks, ends and forgets its commands, forgets its folders, clears its page's web
+  // storage and forgets its approved server starts.
   forgetOnRemove(imports, { tasks: agent, commands: directCommands, folders,
-    storage: { clear: (id) => clearPageStorage(session.defaultSession, id) } });
+    storage: { clear: (id) => clearPageStorage(session.defaultSession, id) }, approvals });
 
   // What the settings view reaches for microapps, drafts and the lobby command (Task 63). Drafts sit in a folder only
   // the person's account can open, whatever mode it had before. The launcher runs the repository's command-line build
@@ -836,8 +836,6 @@ async function start(): Promise<void> {
   imports.onRemove(async (id) => hostPages.removed(id));
   // The person's yes to opening sessions also goes when the microapp is removed.
   imports.onRemove((id) => sessionSettings.forgetOpen(id));
-  // And its approved server starts.
-  imports.onRemove((id) => approvals.forget(id));
   // A frame's microapp: a widget's frame, or the main frame of an open full page, a background page or a host page.
   const microappOf = (frame: WebFrameMain | null): string | undefined =>
     identity.microappOf(frame) ?? host?.microappOf(frame) ?? background.microappOf(frame) ?? hostPages.microappOf(frame);

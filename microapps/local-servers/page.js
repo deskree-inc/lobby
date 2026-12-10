@@ -1,7 +1,7 @@
 // Local servers' full page: the four numbers, every project with a server or something running, each place's servers
 // with ▶ or ■ first, and Stop all. Before the servers switch is on, one line and Allow, which asks in Lobby's own
 // dialog. The board is read when the page opens, after each action, and every 20 s while the page is in view.
-import { actButton, age, allRows, bytes, bytesText, CLOCK, el, failText, keyOf, looseName, mainPort } from "./shared.js";
+import { actButton, age, allRows, bytes, bytesText, CLOCK, el, failText, keyOf, looseNameOf, mainPort } from "./shared.js";
 
 const REFRESH_MS = 20_000;
 const lobby = window.lobby;
@@ -22,7 +22,7 @@ let query = "";
 let opened = null;
 const openIds = () => opened ?? board.projects.filter((p) => p.running > 0).map((p) => p.id);
 const busy = new Set();      // the rows being started or stopped
-const failed = new Map();    // a row's key → why its start failed
+const failed = new Map();    // a row's key → the line saying why its start failed
 
 const runKey = (pid) => `pid:${pid}`;
 
@@ -53,7 +53,7 @@ async function fromWidget() {
   const s = place?.servers.find((x) => x.name === kept.name);
   if (!place || !s || s.running) return;
   if (kept.answer?.reason === "taken") askTaken(place, s, kept.answer);
-  else failed.set(keyOf(place.folder, s.name), { text: failText(kept.answer?.reason, s.port), log: kept.answer?.log ?? "" });
+  else failed.set(keyOf(place.folder, s.name), failText(kept.answer?.reason, s.port));
 }
 
 function draw() {
@@ -94,7 +94,7 @@ function drawStats() {
 }
 
 // The search, as the sample had it: a project by its name, with all its servers; else only the servers whose name,
-// port or command match, under their project. What it finds is shown open.
+// port or command (or program, when Lobby gives no command) match, under their project. What it finds is shown open.
 function found(p) {
   if (query === "") return p;
   const q = query.toLowerCase();
@@ -103,7 +103,7 @@ function found(p) {
   const places = p.places.map((pl) => ({
     ...pl,
     servers: pl.servers.filter((s) => hit(s.name) || hit(s.port) || s.running?.ports.some(hit)),
-    loose: pl.loose.filter((r) => hit(r.entry ?? looseName(r.command)) || hit(r.command) || r.ports.some(hit)),
+    loose: pl.loose.filter((r) => hit(looseNameOf(r)) || hit(r.command ?? r.program) || r.ports.some(hit)),
   })).filter((pl) => pl.servers.length > 0 || pl.loose.length > 0);
   return places.length > 0 ? { ...p, places } : null;
 }
@@ -154,7 +154,7 @@ function placeOf(place, labelled) {
   if (place.error !== null) section.append(el("p", "place-error", place.error));
   const list = el("ul");
   for (const s of place.servers) list.append(rowOf({ name: s.name, port: s.port, run: s.running, key: keyOf(place.folder, s.name), start: () => start(place, s) }));
-  for (const r of place.loose) list.append(rowOf({ name: r.entry ?? looseName(r.command), loose: !r.entry, port: mainPort(r.ports), run: r, key: runKey(r.pid) }));
+  for (const r of place.loose) list.append(rowOf({ name: looseNameOf(r), loose: !r.entry, port: mainPort(r.ports), run: r, key: runKey(r.pid) }));
   section.append(list);
   return section;
 }
@@ -166,7 +166,7 @@ function rowOf(row) {
   line.append(actButton(kind, () => (row.run ? stop(row.run, row.key) : row.start?.())));
   const name = el("span", "name", row.name);
   if (row.loose) name.append(el("small", "", "not in launch.json"));
-  if (row.run) name.title = row.run.command;
+  if (row.run) name.title = row.run.command ?? row.run.program;
   const port = row.run ? (row.port !== null && row.run.ports.includes(row.port) ? row.port : mainPort(row.run.ports)) : row.port;
   const up = el("span", "up");
   if (row.run) up.append(CLOCK(), age(row.run.age));
@@ -175,8 +175,7 @@ function rowOf(row) {
   const why = failed.get(row.key);
   if (why && !row.run) {
     const under = el("div", "under");
-    under.append(el("p", "fail", why.text));
-    if (why.log) under.append(el("pre", "fail-log", why.log));
+    under.append(el("p", "fail", why));
     li.append(under);
   }
   return li;
@@ -193,7 +192,7 @@ function start(place, s, opts) {
     busy.delete(key);
     if (r !== false && !r.ok) {
       if (r.reason === "taken") askTaken(place, s, r);
-      else if (r.reason !== "off" && r.reason !== "declined") failed.set(key, { text: failText(r.reason, opts?.port ?? s.port), log: r.log ?? "" });
+      else if (r.reason !== "off" && r.reason !== "declined") failed.set(key, failText(r.reason, opts?.port ?? s.port));
     }
     await load();
   });
@@ -212,7 +211,7 @@ function stop(run, key) {
 // A taken port: what holds it, and the next free one this time. Stopping the holder is offered only when Lobby lists it.
 function askTaken(place, s, r) {
   $("#taken-title").textContent = `Port ${r.port} is taken`;
-  const holder = r.holder ? r.holder.name || looseName(r.holder.command) : "";
+  const holder = r.holder ? r.holder.name || r.holder.program : "";
   const who = r.holder ? `${holder} in ${r.holder.project} is using it right now.` : "Something else is using it right now.";
   $(".taken-text").textContent = r.next ? `${who} Run ${s.name} on ${r.next} this time?` : who;
   const replace = $(".replace");

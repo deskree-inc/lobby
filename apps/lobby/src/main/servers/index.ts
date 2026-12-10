@@ -10,12 +10,17 @@
 //
 // A start Lobby has no approval for is asked about first, in Lobby's own dialog (approvals.ts, issue #294): only once
 // nothing else stands in its way, and before anything holding its port is stopped. An approval includes the
-// microapp's version from Lobby's registry, and the switch is read again just before the spawn (issue #303).
+// microapp's version from Lobby's registry, and the switch is read again just before the spawn (issue #303). One start
+// of a microapp's entry in a folder is under way at a time (issue #307).
+//
+// What a microapp is told about a run (ADR 0049): the command line and folder only of a run Lobby started for that
+// microapp, by its note in started.json; of anything else, only the program's name and its ports.
 import { execFile } from "node:child_process";
 import { availableParallelism } from "node:os";
 import { stat } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import type { ServerPlace, ServerProject, ServerRun, ServersBoard, ServerStart } from "../../shared/library";
+import type { Grants } from "../microapps/grants";
 import { launchDigest, type Approvals } from "./approvals";
 import { assign, readLaunch, runs as runsEntry, type LaunchServer } from "./launch";
 import type { Projects } from "./projects";
@@ -28,10 +33,10 @@ type BoardProject = ServerProject;
 // The project list and what runs, read once and handed on.
 type Read = { list: Awaited<ReturnType<Projects["list"]>>; live: Running[] };
 type BoardPlace = ServerPlace;
-type Holder = { pid: number; name: string; project: string; command: string };
+type Holder = { pid: number; name: string; project: string; program: string };
 
 export interface Servers {
-  board(): Promise<Board>;
+  board(caller: string): Promise<Board>;   // caller: the microapp asking, whose own runs are shown in full
   start(caller: string, folder: string, name: string, opts?: { port?: number; replace?: boolean }): Promise<ServerStart>;
   stop(pid: number): Promise<boolean>;
   stopAll(): Promise<number>;
@@ -45,6 +50,14 @@ export function systemRun(env: NodeJS.ProcessEnv): Run {
     execFile(program, args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 15_000, env }, (_e, out) => ok(String(out ?? "")));
   });
 }
+
+// Whether a microapp may use the servers service now: it holds the switch and is not being removed.
+export function serversAllowed(grants: Pick<Grants, "has">, removing: (id: string) => boolean): (id: string) => boolean {
+  return (id) => grants.has(id, "servers") && !removing(id);
+}
+
+// The program's name, from a command line: the first word's last part, never a folder or an argument.
+export const programOf = (command: string) => basename(command.trim().split(/\s+/)[0] ?? "");
 
 export function createServers(opts: {
   stateDir: string; home: string; projects: Projects; run: Run; now(): number;
@@ -68,8 +81,12 @@ export function createServers(opts: {
   // Electron's and Lobby's own variables never reach a server.
   const baseEnv = Object.fromEntries(Object.entries(opts.env).filter(([k]) => !k.startsWith("ELECTRON_") && !k.startsWith("LOBBY_")));
 
-  const running = async () => scan({ run, home, self: opts.self, cores, started: await readStarted(stateDir) });
-  const view = (r: Running): BoardRun => ({ pid: r.pid, ports: r.ports, rss: r.rss, cpu: r.cpu, age: r.age, self: r.self, command: r.command, cwd: r.cwd });
+  const running = async () => scan({ run, home, self: opts.self, cores, started: await readStarted(stateDir), now });
+  // caller: the microapp the board is for, or null when Lobby reads it for itself (which no note's by can equal).
+  const view = (r: Running, caller: string | null): BoardRun => ({
+    pid: r.pid, ports: r.ports, rss: r.rss, cpu: r.cpu, age: r.age, self: r.self, program: programOf(r.command),
+    ...(caller !== null && r.started?.by === caller ? { command: r.command, cwd: r.cwd } : {}),
+  });
   const placeOf = (cwd: string, folders: string[]) => folders.filter((f) => inside(cwd, f)).sort((a, b) => b.length - a.length)[0] ?? null;
 
   async function launchesOf(folder: string): Promise<{ servers: LaunchServer[]; error: string | null }> {
@@ -116,7 +133,7 @@ export function createServers(opts: {
   }
 
   // read: the project list and what runs, when the caller has just read them.
-  async function board(read?: Read): Promise<Board> {
+  async function board(caller: string | null, read?: Read): Promise<Board> {
     const { list, live }: Read = read ?? await Promise.all([projects.list(), running()]).then(([list, live]) => ({ list, live }));
     const allFolders = list.flatMap((p) => p.places.map((pl) => pl.folder));
     // A process whose folder was deleted is in no listed place, even inside one: it goes under its folder, missing.
@@ -131,7 +148,7 @@ export function createServers(opts: {
         const { servers, error } = await launchesOf(pl.folder);
         const match = assign(live, pl.folder, placeFor, servers, used);
         places.push({ ...pl, missing: false, error, loose: [],
-          servers: servers.map((s) => ({ name: s.name, port: s.port, running: match.has(s) ? view(match.get(s)!) : null })) });
+          servers: servers.map((s) => ({ name: s.name, port: s.port, running: match.has(s) ? view(match.get(s)!, caller) : null })) });
       }
       out.push({ id: p.id, name: p.name, running: 0, rss: 0, places });
     }
@@ -147,7 +164,7 @@ export function createServers(opts: {
       // (a worktree too new for the list's last read of git is its own place, not its main folder)
       const listedPlace = folder !== null && !(at.main !== folder && inside(at.main, folder)) && !(at.worktree && at.place !== folder)
         ? out.flatMap((p) => p.places).find((pl) => pl.folder === folder) : undefined;
-      if (listedPlace) { listedPlace.loose.push(view(r)); continue; }
+      if (listedPlace) { listedPlace.loose.push(view(r, caller)); continue; }
       const listed = out.find((p) => p.places.some((pl) => pl.folder === at.main));
       const project = listed ?? outside.get(at.main) ?? { id: at.main, name: basename(at.main).replace(/^\./, ""), running: 0, rss: 0, places: [] };
       let place = project.places.find((pl) => pl.folder === at.place);
@@ -155,7 +172,7 @@ export function createServers(opts: {
         place = { folder: at.place, branch: at.branch, worktree: at.worktree, missing: at.missing, error: null, servers: [], loose: [] };
         project.places.push(place);
       }
-      place.loose.push(view(r));
+      place.loose.push(view(r, caller));
       if (!listed) outside.set(at.main, project);
     }
     // A place not on the list still has its launch.json: what runs there by an entry goes by that entry's name. Its
@@ -167,7 +184,7 @@ export function createServers(opts: {
         const here = pl.loose.map((v) => live.find((r) => r.pid === v.pid)).filter((r): r is Running => r !== undefined);
         const match = assign(here, pl.folder, () => pl.folder, servers);
         for (const [s, r] of match) {
-          pl.servers.push({ name: s.name, port: s.port, running: view(r) });
+          pl.servers.push({ name: s.name, port: s.port, running: view(r, caller) });
           pl.loose = pl.loose.filter((v) => v.pid !== r.pid);
         }
       }
@@ -232,88 +249,44 @@ export function createServers(opts: {
 
   // The microapps whose start is being asked about: one dialog per microapp at a time.
   const asking = new Set<string>();
+  // The starts under way, by microapp, folder and entry: a second one while the first has not answered starts nothing.
+  const inFlight = new Set<string>();
 
-  // What holds a port, as the board shows it: its project, and its entry's name or "" with its command.
+  // What holds a port, as the board shows it: its project, its entry's name or "", and its program. Never its command
+  // line or its folder: on no project of the board, its project is "".
   async function holderOf(r: Running, read: Read): Promise<Holder> {
-    for (const p of (await board(read)).projects) {
+    const program = programOf(r.command);
+    for (const p of (await board(null, read)).projects) {
       for (const pl of p.places) {
         const s = pl.servers.find((x) => x.running?.pid === r.pid);
-        if (s) return { pid: r.pid, name: s.name, project: p.name, command: r.command };
+        if (s) return { pid: r.pid, name: s.name, project: p.name, program };
         const v = pl.loose.find((x) => x.pid === r.pid);
-        if (v) return { pid: r.pid, name: v.entry ?? "", project: p.name, command: r.command };
+        if (v) return { pid: r.pid, name: v.entry ?? "", project: p.name, program };
       }
     }
-    return { pid: r.pid, name: "", project: basename(r.cwd), command: r.command };
+    return { pid: r.pid, name: "", project: "", program };
   }
 
   return {
-    board,
+    board: (caller) => board(caller),
     isProjectFolder,
+    // (the key is checked and taken before the first wait, so two calls in the same moment cannot both pass)
     async start(caller, folder, name, o = {}) {
-      if (!(await isProjectFolder(folder))) return { ok: false, reason: "not-found" };
-      const { servers, error } = await launchesOf(folder);
-      const server = servers.find((s) => s.name === name);
-      if (!server) return { ok: false, reason: error === null ? "not-found" : "unreadable" };
-      const live = await running();
-      const list = await projects.list();
-      const allFolders = list.flatMap((p) => p.places.map((pl) => pl.folder));
-      const already = assign(live, folder, (r) => placeOf(r.cwd, allFolders), servers).get(server);
-      if (already && (o.port === undefined || already.ports.includes(o.port))) return { ok: true };
-      const port = o.port ?? server.port;
-      // A taken port is said before any ask, and nothing is stopped yet.
-      if (port !== null && (await answers(port))) {
-        // (Lobby itself is never offered to be stopped)
-        const holder = holderAt(live, port);
-        if (!(o.replace && holder)) {
-          return { ok: false, reason: "taken", port, next: await freePort(port), holder: holder ? await holderOf(holder, { list, live }) : null };
-        }
+      const key = JSON.stringify([caller, folder, name]);
+      if (inFlight.has(key)) return { ok: false, reason: "declined" };
+      inFlight.add(key);
+      try {
+        return await startOnce(caller, folder, name, o);
+      } finally {
+        inFlight.delete(key);
       }
-      const pathDirs = await dirs();
-      const launch = await launchOf(folder, server, port, pathDirs);
-      if (launch === null) return { ok: false, reason: "no-program" };
-
-      // Lobby's dialog, unless the person approved exactly this start before, from this version of the microapp. A
-      // microapp Lobby has no version for is gone or going. "Start" is remembered only while the caller still holds
-      // the switch; a failed write starts it this once and asks again next time.
-      const version = opts.versionOf(caller);
-      if (version === undefined) return { ok: false, reason: "off" };
-      const digest = launchDigest(launch);
-      if (!opts.approvals.has(caller, folder, name, digest, version)) {
-        if (asking.has(caller)) return { ok: false, reason: "declined" };
-        asking.add(caller);
-        let answer: unknown;
-        try {
-          answer = await opts.confirm(caller, { folder, name, launch });
-        } catch {
-          answer = "dont-start";
-        } finally {
-          asking.delete(caller);
-        }
-        if (answer !== "start") return { ok: false, reason: "declined" };
-        if (!opts.allowed(caller)) return { ok: false, reason: "off" };
-        await opts.approvals.add(caller, folder, name, digest, version).catch(() => undefined);
-      }
-
-      // Only now is what holds the port stopped, read again, since the dialog may have been open a while.
-      if (port !== null && (await answers(port))) {
-        const fresh = await running();
-        const holder = holderAt(fresh, port);
-        if (o.replace && holder) {
-          if (!(await stopTree(holder))) return { ok: false, reason: "self" };
-        } else {
-          return { ok: false, reason: "taken", port, next: await freePort(port), holder: holder ? await holderOf(holder, { list, live: fresh }) : null };
-        }
-      }
-      // (a switch turned off from here on starts nothing, and what was stopped above stays stopped)
-      return startServer({ stateDir, folder, server, launch, port, baseEnv, pathDirs, now, listensOn, treeOf, holderInside,
-        allowed: () => opts.allowed(caller) });
     },
     async stop(pid) {
       const r = (await running()).find((x) => x.pid === pid);
       return r ? stopTree(r) : false;
     },
     async stopAll() {
-      const live = (await board()).projects.flatMap((p) => p.places.flatMap((pl) => [...pl.servers.flatMap((s) => (s.running ? [s.running] : [])), ...pl.loose]));
+      const live = (await board(null)).projects.flatMap((p) => p.places.flatMap((pl) => [...pl.servers.flatMap((s) => (s.running ? [s.running] : [])), ...pl.loose]));
       const all = await running();
       let n = 0;
       for (const v of live) {
@@ -323,6 +296,66 @@ export function createServers(opts: {
       return n;
     },
   };
+
+  async function startOnce(caller: string, folder: string, name: string, o: { port?: number; replace?: boolean }): Promise<ServerStart> {
+    if (!(await isProjectFolder(folder))) return { ok: false, reason: "not-found" };
+    const { servers, error } = await launchesOf(folder);
+    const server = servers.find((s) => s.name === name);
+    if (!server) return { ok: false, reason: error === null ? "not-found" : "unreadable" };
+    const live = await running();
+    const list = await projects.list();
+    const allFolders = list.flatMap((p) => p.places.map((pl) => pl.folder));
+    const already = assign(live, folder, (r) => placeOf(r.cwd, allFolders), servers).get(server);
+    if (already && (o.port === undefined || already.ports.includes(o.port))) return { ok: true };
+    const port = o.port ?? server.port;
+    // A taken port is said before any ask, and nothing is stopped yet.
+    if (port !== null && (await answers(port))) {
+      // (Lobby itself is never offered to be stopped)
+      const holder = holderAt(live, port);
+      if (!(o.replace && holder)) {
+        return { ok: false, reason: "taken", port, next: await freePort(port), holder: holder ? await holderOf(holder, { list, live }) : null };
+      }
+    }
+    const pathDirs = await dirs();
+    const launch = await launchOf(folder, server, port, pathDirs);
+    if (launch === null) return { ok: false, reason: "no-program" };
+
+    // Lobby's dialog, unless the person approved exactly this start before, from this version of the microapp. A
+    // microapp Lobby has no version for is gone or going. "Start" is remembered only while the caller still holds
+    // the switch; a failed write starts it this once and asks again next time.
+    const version = opts.versionOf(caller);
+    if (version === undefined) return { ok: false, reason: "off" };
+    const digest = launchDigest(launch);
+    if (!opts.approvals.has(caller, folder, name, digest, version)) {
+      if (asking.has(caller)) return { ok: false, reason: "declined" };
+      asking.add(caller);
+      let answer: unknown;
+      try {
+        answer = await opts.confirm(caller, { folder, name, launch });
+      } catch {
+        answer = "dont-start";
+      } finally {
+        asking.delete(caller);
+      }
+      if (answer !== "start") return { ok: false, reason: "declined" };
+      if (!opts.allowed(caller)) return { ok: false, reason: "off" };
+      await opts.approvals.add(caller, folder, name, digest, version).catch(() => undefined);
+    }
+
+    // Only now is what holds the port stopped, read again, since the dialog may have been open a while.
+    if (port !== null && (await answers(port))) {
+      const fresh = await running();
+      const holder = holderAt(fresh, port);
+      if (o.replace && holder) {
+        if (!(await stopTree(holder))) return { ok: false, reason: "self" };
+      } else {
+        return { ok: false, reason: "taken", port, next: await freePort(port), holder: holder ? await holderOf(holder, { list, live: fresh }) : null };
+      }
+    }
+    // (a switch turned off from here on starts nothing, and what was stopped above stays stopped)
+    return startServer({ stateDir, folder, server, launch, port, by: caller, baseEnv, pathDirs, now, listensOn, treeOf, holderInside,
+      allowed: () => opts.allowed(caller) });
+  }
 }
 
 async function isDir(path: string): Promise<boolean> {

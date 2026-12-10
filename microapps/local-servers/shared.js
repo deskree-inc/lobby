@@ -107,6 +107,10 @@ export function looseName(command) {
   return plain.length > 0 ? base(plain[0]) : program;
 }
 
+// A loose run's name: its entry's, else from its command when Lobby gives it (a run Lobby started for this microapp),
+// else its program's.
+export const looseNameOf = (r) => r.entry ?? (r.command !== undefined ? looseName(r.command) : r.program);
+
 // The port to show: Node's inspector ports (9229 to 9240) left out, the lowest of the rest.
 export const mainPort = (ports) => ports.filter((p) => p < 9229 || p > 9240)[0] ?? ports[0] ?? null;
 
@@ -129,7 +133,7 @@ export function allRows(board) {
   for (const p of board?.projects ?? []) {
     for (const place of p.places) {
       for (const s of place.servers) rows.push({ project: p, place, entry: s, run: s.running, name: s.name, port: s.port });
-      for (const r of place.loose) rows.push({ project: p, place, entry: null, run: r, name: r.entry ?? looseName(r.command), port: mainPort(r.ports) });
+      for (const r of place.loose) rows.push({ project: p, place, entry: null, run: r, name: looseNameOf(r), port: mainPort(r.ports) });
     }
   }
   return rows;

@@ -1,12 +1,13 @@
 // Starting and stopping a server (ADR 0036). A server is started from its `launch.json` entry alone: its program, its
 // arguments and its environment, in its folder, detached in a process group of its own so it outlives Lobby, with its
-// output in a log in Lobby's own folder. The loader and runtime variables in the entry's environment (DYLD_*, LD_*,
+// output in a log in Lobby's own folder, which no microapp is shown (ADR 0049). The loader and runtime variables in the entry's environment (DYLD_*, LD_*,
 // NODE_OPTIONS and the like) are dropped first, since they change what an otherwise harmless program loads. Lobby notes what it started, so the scan knows it after a restart. Stopping
-// sends SIGTERM to the whole tree, then SIGKILL to what is left after 3 s, and never reaches Lobby or anything above it.
+// sends SIGTERM to the whole tree, then SIGKILL to what is left after 3 s; a tree is only ever what scan.ts lists, and
+// never one that holds Lobby.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, openSync } from "node:fs";
-import { mkdir, open, readFile, stat } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import { connect } from "node:net";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { writePrivate } from "../private-file";
@@ -40,7 +41,8 @@ export async function readStarted(dir: string): Promise<Record<string, Started>>
     for (const [pid, v] of Object.entries(json)) {
       const s = v as Partial<Started>;
       if (/^\d+$/.test(pid) && typeof s?.folder === "string" && typeof s.name === "string" && typeof s.at === "number") {
-        out[pid] = { folder: s.folder, name: s.name, at: s.at, port: typeof s.port === "number" ? s.port : null };
+        out[pid] = { folder: s.folder, name: s.name, at: s.at, port: typeof s.port === "number" ? s.port : null,
+          ...(typeof s.by === "string" ? { by: s.by } : {}) };
       }
     }
     return out;
@@ -103,33 +105,13 @@ export async function launchOf(folder: string, server: LaunchServer, port: numbe
   return { program, args, env: dropLoaderEnv(env), cwd };
 }
 
-// log: the last lines the server wrote, when it did not get ready. off: the caller lost the switch before the spawn.
-export type StartResult = { ok: true } | { ok: false; reason: "quit" | "timeout" | "elsewhere"; log?: string } | { ok: false; reason: "off" };
-
-// The last 8 lines of a log, its colour codes taken out, at most 1200 characters. Only its last 16 KB is read: a server
-// left running after a timeout may have written a great deal.
-async function tailOf(log: string): Promise<string> {
-  const TAIL = 16 * 1024;
-  try {
-    const file = await open(log, "r");
-    try {
-      const { size } = await file.stat();
-      const buf = Buffer.alloc(Math.min(size, TAIL));
-      await file.read(buf, 0, buf.length, size - buf.length);
-      const lines = buf.toString("utf8").split("\n");
-      if (size > TAIL) lines.shift();                       // (the first line read is cut)
-      const text = lines.join("\n").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim();
-      return text.split("\n").slice(-8).join("\n").slice(-1200);
-    } finally {
-      await file.close();
-    }
-  } catch {
-    return "";
-  }
-}
+// off: the caller lost the switch before the spawn. A failure carries no line of the server's output: that stays in
+// Lobby's log (ADR 0049).
+export type StartResult = { ok: true } | { ok: false; reason: "quit" | "timeout" | "elsewhere" } | { ok: false; reason: "off" };
 
 export async function startServer(input: {
   stateDir: string; folder: string; server: LaunchServer; launch: Launch; port: number | null;
+  by: string;                                             // the microapp that asked for the start
   baseEnv: NodeJS.ProcessEnv; pathDirs: string[]; now(): number;
   listensOn(pids: number[]): Promise<number[]>; treeOf(pid: number): Promise<number[]>;
   holderInside(port: number, folder: string): Promise<boolean>;
@@ -158,7 +140,7 @@ export async function startServer(input: {
 
   const kept = await readStarted(stateDir);
   for (const k of Object.keys(kept)) if (!alive(Number(k))) delete kept[k];
-  kept[String(pid)] = { folder, name: server.name, at: input.now(), port };
+  kept[String(pid)] = { folder, name: server.name, at: input.now(), port, by: input.by };
   await writePrivate(stateDir, STARTED, JSON.stringify(kept));
   if (port === null) return { ok: true };
 
@@ -173,12 +155,12 @@ export async function startServer(input: {
     // (Node's inspector, 9229 to 9240, opens first and says nothing of where the server will listen)
     if (ports.some((p) => p < 9229 || p > 9240)) {
       elsewhereSince ??= waited;
-      if (waited - elsewhereSince >= 5_000) { await stopPids(tree); return { ok: false, reason: "elsewhere", log: await tailOf(log) }; }
+      if (waited - elsewhereSince >= 5_000) { await stopPids(tree); return { ok: false, reason: "elsewhere" }; }
     }
-    if (gone) return { ok: false, reason: "quit", log: await tailOf(log) };
+    if (gone) return { ok: false, reason: "quit" };
     await new Promise((r) => setTimeout(r, POLL_MS));
   }
-  return { ok: false, reason: "timeout", log: await tailOf(log) };
+  return { ok: false, reason: "timeout" };
 }
 
 // Ends a tree: SIGTERM to each, deepest first, then SIGKILL to whatever is left after the grace.

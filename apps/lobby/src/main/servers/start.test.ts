@@ -1,14 +1,14 @@
 // Starts the stand-in server (test/fake-server.mjs) for real, through ps and lsof, in a temp "home" folder.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApprovals } from "./approvals";
-import { createServers, systemRun } from "./index";
+import { createServers, serversAllowed, systemRun } from "./index";
 import type { Projects } from "./projects";
 import { answers, type Launch } from "./start";
 
@@ -65,6 +65,23 @@ async function launch(entries: unknown[]) {
   await writeFile(join(folder, ".claude", "launch.json"), JSON.stringify({ configurations: entries }));
 }
 
+// A server of the person's own on the port, in a folder on no project, started from a shell that leaves at once, so
+// it is no child of this process and is gone, not a zombie, once it exits. more: extra arguments on its command line.
+async function holdPort(port: number, more: string[] = []): Promise<number> {
+  const elsewhere = join(home, "elsewhere");
+  await mkdir(elsewhere, { recursive: true });
+  const args = [process.execPath, FAKE, String(port), ...more];
+  const line = `${args.map((_a, i) => `"$${i}"`).join(" ")} >/dev/null 2>&1 & echo $!`;
+  const pid = Number(execFileSync("/bin/sh", ["-c", line, ...args], { cwd: elsewhere, encoding: "utf8" }).trim());
+  await expect.poll(() => answers(port), { timeout: 10_000 }).toBe(true);
+  return pid;
+}
+// (as start.ts judges it: replace's stop returns, short of its SIGKILL, only once this is false for the holder)
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const startedPids = async () => (existsSync(join(state, "started.json")) ? Object.keys(JSON.parse(await readFile(join(state, "started.json"), "utf8"))) : []);
+const runsOf = (board: Awaited<ReturnType<ReturnType<typeof make>["board"]>>) =>
+  board.projects.flatMap((p) => p.places).flatMap((pl) => [...pl.servers.flatMap((x) => (x.running ? [x.running] : [])), ...pl.loose]);
+
 describe("servers", () => {
   it("starts a launch.json entry detached, lists it on the board, and stops its tree", async () => {
     const port = await freeTcpPort();
@@ -73,7 +90,7 @@ describe("servers", () => {
     expect(await s.start("probe", folder, "web")).toEqual({ ok: true });
     const kept = JSON.parse(await readFile(join(state, "started.json"), "utf8"));
     expect(Object.values(kept)).toEqual([expect.objectContaining({ folder, name: "web", port })]);
-    const server = (await s.board()).projects[0].places[0].servers[0];
+    const server = (await s.board("probe")).projects[0].places[0].servers[0];
     expect(server.name).toBe("web");
     expect(server.running?.ports).toContain(port);
     expect(server.running?.self).toBe(false);
@@ -94,10 +111,13 @@ describe("servers", () => {
     }
   }, 30_000);
 
-  it("a server that quits before it is ready says so, with the last lines it wrote, colour codes taken out", async () => {
+  it("a server that quits before it is ready says so, and what it wrote stays in Lobby's log", async () => {
     const port = await freeTcpPort();
     await launch([{ name: "web", runtimeExecutable: process.execPath, runtimeArgs: [FAKE, String(port)], port, env: { QUIT_AT_ONCE: "1" } }]);
-    expect(await make().start("probe", folder, "web")).toEqual({ ok: false, reason: "quit", log: "Error: Cannot find module 'made-up'" });
+    expect(await make().start("probe", folder, "web")).toEqual({ ok: false, reason: "quit" });
+    const logs = (await readdir(join(state, "logs"))).filter((f) => f.endsWith(".log"));
+    const written = await Promise.all(logs.map((f) => readFile(join(state, "logs", f), "utf8")));
+    expect(written.some((text) => text.includes("Cannot find module 'made-up'"))).toBe(true);
   }, 30_000);
 
   it("a folder not on the project list, or an entry not in its launch.json, is refused", async () => {
@@ -124,7 +144,7 @@ describe("servers", () => {
         await expect.poll(() => answers(port), { timeout: 10_000 }).toBe(true);
       }
       await rm(gone, { recursive: true, force: true });
-      const project = (await make().board()).projects.find((p) => p.id === atlas);
+      const project = (await make().board("probe")).projects.find((p) => p.id === atlas);
       expect(project?.name).toBe("atlas");
       expect(project?.places.map((pl) => ({ folder: pl.folder, worktree: pl.worktree, branch: pl.branch, missing: pl.missing, loose: pl.loose.length })))
         .toEqual([
@@ -137,7 +157,110 @@ describe("servers", () => {
   }, 30_000);
 
   it("never stops the process that asks", async () => {
-    expect(await make().stop(process.pid)).toBe(false);
+    const port = await freeTcpPort();
+    // (an entry that runs it, so the board lists it and Stop all reaches it)
+    await launch([{ name: "web", runtimeExecutable: process.execPath, runtimeArgs: [FAKE, String(port)], port }]);
+    const child = spawn(process.execPath, [FAKE, String(port)], { cwd: folder, stdio: "ignore" });
+    try {
+      await expect.poll(() => answers(port), { timeout: 10_000 }).toBe(true);
+      const s = make();
+      const listed = (await s.board("probe")).projects[0].places[0].servers[0].running;
+      expect(listed?.pid).toBe(child.pid);
+      expect(listed?.self).toBe(true);
+      const stopped = await s.stop(child.pid!);
+      await s.stopAll();
+      // (what is left running is checked first: without the guard, this is where it fails)
+      expect(child.exitCode).toBeNull();
+      expect(child.signalCode).toBeNull();
+      expect(await answers(port)).toBe(true);
+      expect(stopped).toBe(false);
+      expect(await s.stop(process.pid)).toBe(false);
+    } finally {
+      child.kill("SIGKILL");
+    }
+  }, 30_000);
+
+  it("an entry with no port whose process never listens is listed, started once, and stopped", async () => {
+    await launch([{ name: "idle", runtimeExecutable: process.execPath, runtimeArgs: ["-e", "setInterval(() => {}, 1000)"] }]);
+    const s = make();
+    expect(await s.start("probe", folder, "idle")).toEqual({ ok: true });
+    const entry = (await s.board("probe")).projects[0].places[0].servers[0];
+    expect(entry.name).toBe("idle");
+    expect(entry.running?.ports).toEqual([]);
+    expect(await s.start("probe", folder, "idle")).toEqual({ ok: true });
+    expect(await startedPids()).toHaveLength(1);
+    const pid = entry.running!.pid;
+    expect(await s.stop(pid)).toBe(true);
+    await expect.poll(() => alive(pid)).toBe(false);
+  }, 30_000);
+});
+
+describe("what a microapp is told about a run", () => {
+  const web = (port: number) => ({ name: "web", runtimeExecutable: process.execPath, runtimeArgs: [FAKE, String(port)], port });
+
+  it("a run Lobby started for one microapp is shown in full only to that microapp", async () => {
+    const port = await freeTcpPort();
+    await launch([web(port)]);
+    const s = make();
+    expect(await s.start("probe", folder, "web")).toEqual({ ok: true });
+    const own = (await s.board("probe")).projects[0].places[0].servers[0].running;
+    expect(own).toMatchObject({ program: basename(process.execPath), command: expect.stringContaining(FAKE), cwd: folder });
+    const other = await s.board("other");
+    const run = other.projects[0].places[0].servers[0].running;
+    expect(run).toMatchObject({ program: basename(process.execPath), ports: [port] });
+    expect(run).not.toHaveProperty("command");
+    expect(run).not.toHaveProperty("cwd");
+    expect(JSON.stringify(other)).not.toContain(FAKE);
+  }, 30_000);
+
+  it("a stranger's process is shown by its program and ports, never its arguments, and holds a port by its program", async () => {
+    const port = await freeTcpPort();
+    await launch([web(port)]);
+    const holder = await holdPort(port, ["--api-key=made-up-secret"]);
+    try {
+      const s = make();
+      const board = await s.board("probe");
+      expect(JSON.stringify(board)).not.toContain("made-up-secret");
+      const run = runsOf(board).find((r) => r.pid === holder);
+      expect(run).toMatchObject({ program: basename(process.execPath), ports: [port] });
+      expect(run).not.toHaveProperty("command");
+      expect(run).not.toHaveProperty("cwd");
+      const answer = await s.start("probe", folder, "web");
+      expect(answer).toMatchObject({ ok: false, reason: "taken", port });
+      expect(JSON.stringify(answer)).not.toContain("made-up-secret");
+      const held = answer.ok === false && answer.reason === "taken" ? answer.holder : null;
+      expect(Object.keys(held ?? {}).sort()).toEqual(["name", "pid", "program", "project"]);
+      expect(held?.program).toBe(basename(process.execPath));
+    } finally {
+      try { process.kill(holder, "SIGKILL"); } catch { /* gone */ }
+    }
+  }, 30_000);
+
+  it("a run whose note in started.json names no microapp is shown in full to none", async () => {
+    const port = await freeTcpPort();
+    await launch([web(port)]);
+    const s = make();
+    expect(await s.start("probe", folder, "web")).toEqual({ ok: true });
+    const kept = JSON.parse(await readFile(join(state, "started.json"), "utf8")) as Record<string, { by?: string }>;
+    for (const note of Object.values(kept)) delete note.by;
+    await writeFile(join(state, "started.json"), JSON.stringify(kept));
+    const run = (await s.board("probe")).projects[0].places[0].servers[0].running;
+    expect(run?.ports).toEqual([port]);
+    expect(run).not.toHaveProperty("command");
+    expect(run).not.toHaveProperty("cwd");
+  }, 30_000);
+
+  it("serversAllowed is false while the switch is off or the microapp is being removed, and true otherwise", () => {
+    const on = new Set(["probe"]);
+    const removing = new Set<string>();
+    const allowed = serversAllowed({ has: (id, p) => p === "servers" && on.has(id) }, (id) => removing.has(id));
+    expect(allowed("probe")).toBe(true);
+    expect(allowed("other")).toBe(false);
+    removing.add("probe");
+    expect(allowed("probe")).toBe(false);
+    removing.delete("probe");
+    on.delete("probe");
+    expect(allowed("probe")).toBe(false);
   });
 });
 
@@ -244,19 +367,6 @@ describe("asking before a start", () => {
     expect(await approved()).toEqual([]);
   }, 30_000);
 
-  // A server of the person's own on the port, in a folder on no project, started from a shell that leaves at once, so
-  // it is no child of this process and is gone, not a zombie, once it exits.
-  async function holdPort(port: number): Promise<number> {
-    const elsewhere = join(home, "elsewhere");
-    await mkdir(elsewhere, { recursive: true });
-    const pid = Number(execFileSync("/bin/sh", ["-c", `"$0" "$1" "$2" >/dev/null 2>&1 & echo $!`, process.execPath, FAKE, String(port)], { cwd: elsewhere, encoding: "utf8" }).trim());
-    await expect.poll(() => answers(port), { timeout: 10_000 }).toBe(true);
-    return pid;
-  }
-  // (as start.ts judges it: replace's stop returns, short of its SIGKILL, only once this is false for the holder)
-  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-  const startedPids = async () => (existsSync(join(state, "started.json")) ? Object.keys(JSON.parse(await readFile(join(state, "started.json"), "utf8"))) : []);
-
   it("a switch turned off between replace's stop and the start starts nothing, and what was stopped stays stopped", async () => {
     const port = await freeTcpPort();
     await launch([web(port)]);
@@ -337,6 +447,57 @@ describe("asking before a start", () => {
     release("dont-start");
     expect(await first).toEqual({ ok: false, reason: "declined" });
     expect(await answers(port)).toBe(false);
+  }, 30_000);
+
+  it("two starts of the same entry at once start it once, and the second is declined", async () => {
+    const port = await freeTcpPort();
+    await launch([web(port)]);
+    const s = make();
+    expect(await s.start("probe", folder, "web")).toEqual({ ok: true });
+    await s.stopAll();
+    await expect.poll(() => answers(port)).toBe(false);
+    const both = await Promise.all([s.start("probe", folder, "web"), s.start("probe", folder, "web")]);
+    expect(both).toContainEqual({ ok: true });
+    expect(both).toContainEqual({ ok: false, reason: "declined" });
+    expect(asks).toBe(1);
+    expect(await startedPids()).toHaveLength(1);
+  }, 30_000);
+
+  it("replace with Start stops the holder only after the dialog, and the port answers from the new server", async () => {
+    const port = await freeTcpPort();
+    await launch([web(port)]);
+    const holder = await holdPort(port);
+    try {
+      let heldAtAsk: boolean | undefined;
+      const s = make({ confirm: async () => { asks++; heldAtAsk = alive(holder) && (await answers(port)); return "start"; } });
+      expect(await s.start("probe", folder, "web", { replace: true })).toEqual({ ok: true });
+      expect(heldAtAsk).toBe(true);
+      expect(alive(holder)).toBe(false);
+      const pids = await startedPids();
+      expect(pids).toHaveLength(1);
+      const run = (await s.board("probe")).projects[0].places[0].servers[0].running;
+      expect(run?.pid).toBe(Number(pids[0]));
+      expect(run?.ports).toContain(port);
+      expect(await answers(port)).toBe(true);
+    } finally {
+      try { process.kill(holder, "SIGKILL"); } catch { /* gone */ }
+    }
+  }, 30_000);
+
+  it("the port is read again after the dialog: one taken while it was open, without replace, is said and nothing starts", async () => {
+    const port = await freeTcpPort();
+    await launch([web(port)]);
+    let holder: number | undefined;
+    const s = make({ confirm: async () => { asks++; holder = await holdPort(port); return "start"; } });
+    try {
+      const before = await startedPids();
+      expect(await s.start("probe", folder, "web")).toMatchObject({ ok: false, reason: "taken", port });
+      expect(await startedPids()).toEqual(before);
+      expect(alive(holder!)).toBe(true);
+      expect(await answers(port)).toBe(true);
+    } finally {
+      if (holder !== undefined) try { process.kill(holder, "SIGKILL"); } catch { /* gone */ }
+    }
   }, 30_000);
 
   it("the loader and runtime variables in an entry's env never reach the server", async () => {

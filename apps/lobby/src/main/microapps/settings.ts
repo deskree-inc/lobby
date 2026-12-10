@@ -3,6 +3,7 @@
 // channels. A switch is changed only through Grants and only for a key the manifest declares (threat-model row 24),
 // and nothing here treats one microapp differently from another: what may be removed is keyed on the source alone.
 import type { DirectCommands, RememberedCommand } from "../host/run-command";
+import type { Approvals } from "../servers/approvals";
 import type { MicroappTasks } from "./agent";
 import type { AgentGate } from "./agent-gate";
 import type { FolderGrants } from "./folders";
@@ -177,19 +178,20 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
 }
 
 // The importer's removal listeners, in this order: the microapp's agent tasks are cancelled, its running direct
-// commands ended and its remembered ones forgotten, its chosen folders forgotten, and its page's web storage
-// cleared (decision 16). Five listeners, so one that fails stops none of the others; each is safe to run twice, as
-// the importer runs them before uninstall and again after the record is gone.
+// commands ended and its remembered ones forgotten, its chosen folders forgotten, its page's web storage cleared
+// (decision 16), and its approved server starts forgotten. Six listeners, so one that fails stops none of the others;
+// each is safe to run twice, as the importer runs them before uninstall and again after the record is gone.
 export function forgetOnRemove(importer: Pick<Importer, "onRemove">, deps: { tasks: Pick<MicroappTasks, "cancelAll">;
   commands: Pick<DirectCommands, "stopAll" | "forgetAll">; folders: Pick<FolderGrants, "forget">;
-  storage: { clear(id: string): Promise<void> } }): () => void {
-  const { tasks, commands, folders, storage } = deps;
+  storage: { clear(id: string): Promise<void> }; approvals: Pick<Approvals, "forget"> }): () => void {
+  const { tasks, commands, folders, storage, approvals } = deps;
   const stops = [
     importer.onRemove((id) => tasks.cancelAll(id)),
     importer.onRemove(async (id) => { commands.stopAll(id); }),
     importer.onRemove((id) => commands.forgetAll(id)),
     importer.onRemove((id) => folders.forget(id)),
     importer.onRemove((id) => storage.clear(id)),
+    importer.onRemove((id) => approvals.forget(id)),
   ];
   return () => {
     for (const stop of stops) stop();

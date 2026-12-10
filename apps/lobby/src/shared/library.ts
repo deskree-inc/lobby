@@ -40,8 +40,9 @@ export interface SharedNow {
 export interface Project { id: string; name: string; places: { folder: string; branch: string | null; worktree: boolean }[] }
 
 /** A running process tree: rss in bytes, cpu as a share of the whole machine in percent, age in seconds. self is Lobby's own, never stopped. */
+/** program: the program's name, never a folder or an argument. command and cwd: the command line and working folder, given only for a run Lobby started for this microapp. */
 /** entry: on a loose run, the launch.json entry it is another copy of (the same command on another port). */
-export interface ServerRun { pid: number; ports: number[]; rss: number; cpu: number; age: number; self: boolean; command: string; cwd: string; entry?: string }
+export interface ServerRun { pid: number; ports: number[]; rss: number; cpu: number; age: number; self: boolean; program: string; command?: string; cwd?: string; entry?: string }
 /** A server a project's .claude/launch.json names, and what runs it now. */
 export interface ServerEntry { name: string; port: number | null; running: ServerRun | null }
 /** A project's main folder or a worktree: its entries, what runs there that no entry names (loose), and why its launch.json could not be read. missing: the folder was deleted while something still runs in it. */
@@ -49,11 +50,11 @@ export interface ServerPlace { folder: string; branch: string | null; worktree: 
 export interface ServerProject { id: string; name: string; running: number; rss: number; places: ServerPlace[] }
 /** Every project with a server or something running; quiet counts the projects left out. */
 export interface ServersBoard { projects: ServerProject[]; quiet: number; totals: { running: number; over24h: number; rss: number; cpu: number } }
-/** What start answered. taken names the port, the next free one, and what holds it (its entry's name, or "" with its command), never Lobby itself. log: the server's last lines, when it did not get ready. declined: the person chose Don't start in Lobby's dialog, or another start of this microapp was being asked about. */
+/** What start answered. taken names the port, the next free one, and what holds it (its entry's name or "", its project or "" when it is on none, and its program), never Lobby itself. declined: the person chose Don't start in Lobby's dialog, another start of this microapp was being asked about, or the same start of this entry in this folder was already under way. */
 export type ServerStart =
   | { ok: true }
-  | { ok: false; reason: "taken"; port: number; next: number | null; holder: { pid: number; name: string; project: string; command: string } | null }
-  | { ok: false; reason: "quit" | "timeout" | "elsewhere"; log?: string }
+  | { ok: false; reason: "taken"; port: number; next: number | null; holder: { pid: number; name: string; project: string; program: string } | null }
+  | { ok: false; reason: "quit" | "timeout" | "elsewhere" }
   | { ok: false; reason: "no-program" | "not-found" | "unreadable" | "self" | "off" | "declined" };
 
 /** window.lobby in a microapp's frame. */

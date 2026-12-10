@@ -101,7 +101,7 @@ function rowOf(r) {
     });
   });
   const name = el("span", "name", r.name);
-  if (r.run) name.title = r.run.command;
+  if (r.run) name.title = r.run.command ?? r.run.program;
   const failedHere = !r.run && r.entry && keyOf(r.place.folder, r.entry.name) === failedKey;
   li.append(btn, name, failedHere ? el("span", "project fail", "Couldn't start") : el("span", "project", r.project.name));
   return li;

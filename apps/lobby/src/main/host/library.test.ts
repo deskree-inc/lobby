@@ -1,10 +1,11 @@
 import type { IpcMainInvokeEvent, WebFrameMain } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Servers } from "../servers";
 import type { SessionEvent, Sessions } from "../sessions/service";
 
 // Electron's ipcMain stood in for: each registered channel's handler is kept, so a test can send a call from a chosen
-// frame. The session service, its settings and the dialog are fakes, so what open does before and after the person's
-// answer can be held still and looked at.
+// frame. The session service, its settings, the dialog and the servers service are fakes, so what open does before and
+// after the person's answer can be held still and looked at, and what reaches the servers service is seen.
 const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
 vi.mock("electron", () => ({
   clipboard: { writeText: vi.fn() },
@@ -35,9 +36,19 @@ function setup() {
   const hostFrame = frameOf(3);
   const backgroundFrame = frameOf(4);
   const otherWidget = frameOf(5);
+  // (a frame the check knows no microapp for)
+  const stranger = frameOf(9);
   const microappOf = new Map<Frame, string>([[widget, "probe"], [page, "probe"], [hostFrame, "probe"], [backgroundFrame, "probe"], [otherWidget, "other"]]);
 
   const switches = new Set(["probe", "other"]);
+  const serversOn = new Set(["probe", "other"]);
+  const servers = {
+    board: vi.fn(async (_caller: string) => ({ projects: [], quiet: 0, totals: { running: 0, over24h: 0, rss: 0, cpu: 0 } })),
+    start: vi.fn(async () => ({ ok: true as const })),
+    stop: vi.fn(async () => true),
+    stopAll: vi.fn(async () => 1),
+    isProjectFolder: vi.fn(async () => true),
+  };
   const removing = new Set<string>();
   let relay: string | undefined = "wss://relay.example.com";
   let live: { session: string } | undefined;
@@ -95,12 +106,14 @@ function setup() {
 
   startLibrary({
     check: { of: (f) => (f !== null && microappOf.has(f as unknown as Frame) ? { kind: "microapp", id: microappOf.get(f as unknown as Frame)! } : null) },
-    grants: { has: (id: string, p: string) => p === "shared-sessions" && switches.has(id), onChange: () => () => undefined } as never,
+    grants: { has: (id: string, p: string) => (p === "shared-sessions" && switches.has(id)) || (p === "servers" && serversOn.has(id)),
+      onChange: () => () => undefined } as never,
     sessions: { state: async () => ({ records: [], harnesses: [] }), onChange: () => () => undefined } as never,
     identity: { microappOf: (f) => microappOf.get(f as unknown as Frame) },
     widgets: () => [widget, page, hostFrame, otherWidget] as unknown as WebFrameMain[],
     openSettings: () => undefined, openPage: async () => false, showFolder: async () => false,
     state: {} as never,
+    servers: servers as Servers,
     shared: {
       sessions: sessions as unknown as Sessions,
       settings,
@@ -118,7 +131,7 @@ function setup() {
   const call = (channel: string, from: Frame, ...args: unknown[]) =>
     Promise.resolve().then(() => handlers.get(channel)!({ senderFrame: from } as unknown as IpcMainInvokeEvent, ...args));
   return {
-    widget, page, hostFrame, backgroundFrame, otherWidget, sessions, settings, ask, switches, removing, allowed, call, pageListeners, hostListeners,
+    widget, page, hostFrame, backgroundFrame, otherWidget, stranger, servers, serversOn, sessions, settings, ask, switches, removing, allowed, call, pageListeners, hostListeners,
     answer: (a: "allow" | "not-now") => answer(a),
     noRelay: () => { relay = undefined; },
     update: () => { install = "imported:2:new"; },
@@ -322,5 +335,40 @@ describe("the library's shared sessions", () => {
       expect(f.sent).toEqual([["lobby:shared-event", { t: "message", data: { count: 1 } }], ["lobby:shared-event", { t: "change" }]]);
     }
     expect(t.otherWidget.sent).toEqual([]);
+  });
+});
+
+describe("the library's servers calls", () => {
+  let t: ReturnType<typeof setup>;
+  beforeEach(() => {
+    t = setup();
+  });
+  const CHANNELS = ["lobby:servers-board", "lobby:servers-start", "lobby:servers-stop", "lobby:servers-stop-all"];
+  const notCalled = () => {
+    for (const fn of [t.servers.board, t.servers.start, t.servers.stop, t.servers.stopAll]) expect(fn).not.toHaveBeenCalled();
+  };
+
+  it("each servers call from a frame the check refuses is refused, and the service is never called", async () => {
+    for (const channel of CHANNELS) {
+      await expect(t.call(channel, t.stranger, "/made/up/orbit", "web")).rejects.toThrow(NOT_ALLOWED);
+    }
+    notCalled();
+  });
+
+  it("with the servers switch off, board is null, start is off, stop and stopAll are false, and the service is never called", async () => {
+    t.serversOn.delete("probe");
+    expect(await t.call("lobby:servers-board", t.widget)).toBeNull();
+    expect(await t.call("lobby:servers-start", t.widget, "/made/up/orbit", "web")).toEqual({ ok: false, reason: "off" });
+    expect(await t.call("lobby:servers-stop", t.widget, 4242)).toBe(false);
+    expect(await t.call("lobby:servers-stop-all", t.widget)).toBe(false);
+    notCalled();
+  });
+
+  it("board is handed the caller's id from the check, never one from the arguments", async () => {
+    await t.call("lobby:servers-board", t.widget, "other");
+    expect(t.servers.board).toHaveBeenLastCalledWith("probe");
+    await t.call("lobby:servers-board", t.otherWidget, "probe");
+    expect(t.servers.board).toHaveBeenLastCalledWith("other");
+    expect(t.servers.board).toHaveBeenCalledTimes(2);
   });
 });
