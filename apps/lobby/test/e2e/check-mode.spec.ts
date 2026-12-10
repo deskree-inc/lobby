@@ -57,8 +57,10 @@ function launchApp(args: string[], env = launchEnv()): { child: ReturnType<typeo
   return { child, done };
 }
 
+// Quiet, as launchLobby's starts are: the app and the lobby command that starts it never take the front.
 const launchEnv = (extra: Record<string, string> = {}) => ({
   ...process.env,
+  LOBBY_E2E_QUIET: "1",
   LOBBY_USER_DATA: temp("lobby-check-userdata-"),
   LOBBY_CLAUDE_SETTINGS: path.join(temp("lobby-check-claude-"), "settings.json"),
   ...extra,

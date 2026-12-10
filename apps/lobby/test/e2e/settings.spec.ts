@@ -3,7 +3,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { launchLobby } from "./launch-lobby";
 import { SHOWN } from "./settings-shown";
 
 const fixtures = path.join(__dirname, "../fixtures/microapps");
@@ -41,9 +42,10 @@ test.afterEach(async () => {
 });
 
 async function launch(): Promise<Page> {
-  app = await electron.launch({
+  app = await launchLobby({
     args: ["."],
-    // A temp home folder, as launchLobby gives: the settings page reads the lobby command's status from it.
+    // A temp home folder of the test's own, which launchLobby keeps: the settings page reads the lobby command's
+    // status from it.
     env: { ...process.env, HOME: temp("lobby-e2e-home-"), LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings },
   });
   const page = await app.firstWindow();
