@@ -5,7 +5,8 @@
     "docs/superpowers/plans/2026-12-02-stage-3-state-store.md",
     "docs/superpowers/plans/2026-12-02-stage-3-microapp-platform.md",
     "docs/superpowers/plans/2026-12-02-stage-4-shared-sessions.md",
-    "docs/superpowers/plans/2026-12-08-shipped-microapps.md"
+    "docs/superpowers/plans/2026-12-08-shipped-microapps.md",
+    "docs/superpowers/plans/2026-12-10-private-github-import.md"
   ],
   "spec": "docs/superpowers/specs/2026-11-25-lobby-design.md",
   "labels": [
@@ -2024,6 +2025,22 @@
       ],
       "doneWhen": [
         "A reviewer who did not write Tasks 118 and 119 reviews them, and the product owner starts and stops one real server and measures once"
+      ]
+    },
+    {
+      "id": "T126",
+      "task": "126",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor, through the factory",
+      "blockedBy": [],
+      "adr": "0050",
+      "doneWhen": [
+        "With the switch on, a private github.com repository imports and updates through the person's gh login; with it off, or for any other host, gh never runs",
+        "No redirect or second host ever receives the login, tested with a stand-in gh and a made-up token",
+        "Threat-model row 52, the guide and the skill say how a private repository is imported"
       ]
     },
     {
