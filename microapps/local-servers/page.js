@@ -53,7 +53,7 @@ async function fromWidget() {
   const s = place?.servers.find((x) => x.name === kept.name);
   if (!place || !s || s.running) return;
   if (kept.answer?.reason === "taken") askTaken(place, s, kept.answer);
-  else failed.set(keyOf(place.folder, s.name), failText(kept.answer?.reason, s.port));
+  else failed.set(keyOf(place.id, s.name), failText(kept.answer?.reason, s.port));
 }
 
 function draw() {
@@ -146,14 +146,13 @@ function projectOf(p) {
 function placeOf(place, labelled) {
   const section = el("section", "place");
   if (labelled) {
-    const folder = place.folder.split("/").filter(Boolean).at(-1) ?? place.folder;
     // A deleted folder is named by its own folder name: nothing else is left to read.
-    const name = place.missing ? `${folder} · Folder deleted` : place.worktree ? `Worktree · ${place.branch ?? folder}` : "Main folder";
+    const name = place.missing ? `${place.name} · Folder deleted` : place.worktree ? `Worktree · ${place.branch ?? place.name}` : "Main folder";
     section.append(el("h3", "place-name", name));
   }
   if (place.error !== null) section.append(el("p", "place-error", place.error));
   const list = el("ul");
-  for (const s of place.servers) list.append(rowOf({ name: s.name, port: s.port, run: s.running, key: keyOf(place.folder, s.name), start: () => start(place, s) }));
+  for (const s of place.servers) list.append(rowOf({ name: s.name, port: s.port, run: s.running, key: keyOf(place.id, s.name), start: () => start(place, s) }));
   for (const r of place.loose) list.append(rowOf({ name: looseNameOf(r), loose: !r.entry, port: mainPort(r.ports), run: r, key: runKey(r.pid) }));
   section.append(list);
   return section;
@@ -183,7 +182,7 @@ function rowOf(row) {
 
 // Called straight from the click, so the preload sees the person's click; the dialog's buttons are clicks too.
 function start(place, s, opts) {
-  const key = keyOf(place.folder, s.name);
+  const key = keyOf(place.id, s.name);
   const asked = lobby.servers.start(place.folder, s.name, opts);
   busy.add(key);
   failed.delete(key);

@@ -2,7 +2,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,8 @@ let root: string;
 let home: string;
 let folder: string;
 let state: string;
+// The folders on the project list: orbit, unless a test takes it off.
+let listed: string[];
 // The stand-in dialog: how many times it was asked, and what it answers.
 let asks: number;
 let answer: "start" | "dont-start";
@@ -35,6 +37,7 @@ beforeEach(async () => {
   state = join(root, "state");
   await mkdir(join(folder, ".claude"), { recursive: true });
   await mkdir(state);
+  listed = [folder];
   asks = 0;
   answer = "start";
 });
@@ -49,8 +52,8 @@ afterEach(async () => {
 });
 
 const projects = (): Projects => ({
-  add() {}, async addPast() {}, async addCodex() {}, folders: () => [folder],
-  list: async () => [{ id: folder, name: "orbit", places: [{ folder, branch: null, worktree: false }] }],
+  add() {}, async addPast() {}, async addCodex() {}, folders: () => listed,
+  list: async () => listed.map((f) => ({ id: f, name: basename(f), places: [{ folder: f, branch: null, worktree: false }] })),
   async saved() {},
 });
 type Confirm = Parameters<typeof createServers>[0]["confirm"];
@@ -144,13 +147,16 @@ describe("servers", () => {
         await expect.poll(() => answers(port), { timeout: 10_000 }).toBe(true);
       }
       await rm(gone, { recursive: true, force: true });
-      const project = (await make().board("probe")).projects.find((p) => p.id === atlas);
-      expect(project?.name).toBe("atlas");
-      expect(project?.places.map((pl) => ({ folder: pl.folder, worktree: pl.worktree, branch: pl.branch, missing: pl.missing, loose: pl.loose.length })))
+      const board = await make().board("probe");
+      const project = board.projects.find((p) => p.name === "atlas");
+      expect(project?.id).toMatch(/^project-[0-9a-f]{24}$/);
+      expect(project?.places.map((pl) => ({ name: pl.name, worktree: pl.worktree, branch: pl.branch, missing: pl.missing, loose: pl.loose.length })))
         .toEqual([
-          { folder: worktree, worktree: true, branch: "feature", missing: false, loose: 1 },
-          { folder: gone, worktree: true, branch: null, missing: true, loose: 1 },
+          { name: "atlas-wt", worktree: true, branch: "feature", missing: false, loose: 1 },
+          { name: "gone", worktree: true, branch: null, missing: true, loose: 1 },
         ]);
+      for (const pl of project?.places ?? []) expect(pl).not.toHaveProperty("folder");
+      for (const path of [atlas, worktree, gone]) expect(JSON.stringify(board)).not.toContain(path);
     } finally {
       for (const pid of pids) try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
     }
@@ -248,6 +254,75 @@ describe("what a microapp is told about a run", () => {
     expect(run?.ports).toEqual([port]);
     expect(run).not.toHaveProperty("command");
     expect(run).not.toHaveProperty("cwd");
+  }, 30_000);
+
+  it("a stranger's process outside every project and repository gives a microapp no folder, in any field", async () => {
+    const port = await freeTcpPort();
+    await launch([web(port)]);
+    const holder = await holdPort(port);
+    const elsewhere = join(home, "elsewhere");
+    try {
+      const s = make();
+      const board = await s.board("probe");
+      expect(JSON.stringify(board)).not.toContain(elsewhere);
+      expect(JSON.stringify(await s.board("other"))).not.toContain(elsewhere);
+      const project = board.projects.find((p) => runsOf({ ...board, projects: [p] }).some((r) => r.pid === holder));
+      expect(project?.name).toBe("elsewhere");
+      expect(project?.id).toMatch(/^project-[0-9a-f]{24}$/);
+      const place = project?.places[0];
+      expect(place).not.toHaveProperty("folder");
+      expect(place?.name).toBe("elsewhere");
+      expect(place?.id).toMatch(/^place-[0-9a-f]{24}$/);
+      const answer = await s.start("probe", folder, "web");
+      expect(answer).toMatchObject({ ok: false, reason: "taken", port });
+      expect(JSON.stringify(answer)).not.toContain(elsewhere);
+    } finally {
+      try { process.kill(holder, "SIGKILL"); } catch { /* gone */ }
+    }
+  }, 30_000);
+
+  it("a microapp keeps the folder of a listed place and of a place where its own run runs, and no other microapp gets the latter", async () => {
+    const port = await freeTcpPort();
+    await launch([web(port)]);
+    const s = make();
+    expect(await s.start("probe", folder, "web")).toEqual({ ok: true });
+    for (const caller of ["probe", "other"]) {
+      const orbit = (await s.board(caller)).projects.find((p) => p.name === "orbit");
+      expect(orbit?.id).toBe(folder);
+      expect(orbit?.places[0].folder).toBe(folder);
+    }
+    // (off the list, the run keeps running: its place is now on no listed project)
+    listed = [];
+    const own = (await s.board("probe")).projects.find((p) => p.name === "orbit")?.places[0];
+    expect(own?.folder).toBe(folder);
+    expect(own?.servers[0].running).toMatchObject({ cwd: folder, command: expect.stringContaining(FAKE) });
+    const other = await s.board("other");
+    const theirs = other.projects.find((p) => p.name === "orbit")?.places[0];
+    expect(theirs?.servers[0].running?.ports).toEqual([port]);
+    expect(theirs).not.toHaveProperty("folder");
+    expect(JSON.stringify(other)).not.toContain(folder);
+  }, 30_000);
+
+  it("the keys of places and projects off the list stay the same across reads and after a restart, from a 0600 key file", async () => {
+    const holder = await holdPort(await freeTcpPort());
+    const ids = (board: Awaited<ReturnType<ReturnType<typeof make>["board"]>>) => board.projects.flatMap((p) => [p.id, ...p.places.map((pl) => pl.id)]);
+    try {
+      const s = make();
+      const [a, b] = await Promise.all([s.board("probe"), s.board("probe")]);
+      const first = ids(a);
+      expect(first).toEqual([expect.stringMatching(/^project-[0-9a-f]{24}$/), expect.stringMatching(/^place-[0-9a-f]{24}$/)]);
+      expect(ids(b)).toEqual(first);
+      expect(ids(await s.board("probe"))).toEqual(first);
+      expect(ids(await make().board("probe"))).toEqual(first);
+      expect((await stat(join(state, "board-key"))).mode & 0o777).toBe(0o600);
+      await rm(join(state, "board-key"));
+      const after = ids(await make().board("probe"));
+      expect(after).toHaveLength(2);
+      expect(after[0]).not.toBe(first[0]);
+      expect(after[1]).not.toBe(first[1]);
+    } finally {
+      try { process.kill(holder, "SIGKILL"); } catch { /* gone */ }
+    }
   }, 30_000);
 
   it("serversAllowed is false while the switch is off or the microapp is being removed, and true otherwise", () => {

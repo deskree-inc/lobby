@@ -195,6 +195,34 @@ test("stop and stopAll without a click stop nothing", async () => {
   }
 });
 
+test("a stranger's working folder outside every project and repository never reaches a microapp's board", async () => {
+  grant(true);
+  // (a folder of the temp home, in no repository and on no project)
+  const elsewhere = path.join(home, "elsewhere");
+  fs.mkdirSync(elsewhere);
+  const other = await freePort();
+  const pid = Number(execFileSync("/bin/sh", ["-c", `"$0" "$1" "$2" >/dev/null 2>&1 & echo $!`, process.execPath, fakeServer, String(other)],
+    { cwd: elsewhere, encoding: "utf8" }).trim());
+  try {
+    await expect.poll(() => answers(other), LOADED).toBe(true);
+    await launch();
+    await loadedWithoutClick(app!, "servers-probe");
+    type Place = { name: string; folder?: string; servers: { running: { pid: number } | null }[]; loose: { pid: number }[] };
+    const board = await withoutClick(app!, "servers-probe", "window.lobby.servers.board()") as { projects: { name: string; places: Place[] }[] };
+    const json = JSON.stringify(board);
+    expect(json).toContain(`"pid":${pid}`);
+    const holds = (pl: Place) => pl.loose.some((r) => r.pid === pid) || pl.servers.some((s) => s.running?.pid === pid);
+    const project = board.projects.find((p) => p.places.some(holds));
+    expect(project?.name).toBe("elsewhere");
+    const place = project?.places.find(holds);
+    expect(place?.name).toBe("elsewhere");
+    expect(place).not.toHaveProperty("folder");
+    expect(json).not.toContain(elsewhere);
+  } finally {
+    end(pid);
+  }
+});
+
 test("stop and stopAll with the servers switch off stop nothing, even right after a click", async () => {
   grant(false);
   const pid = await stranger();

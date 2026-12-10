@@ -14,13 +14,17 @@
 // of a microapp's entry in a folder is under way at a time (issue #307).
 //
 // What a microapp is told about a run (ADR 0049): the command line and folder only of a run Lobby started for that
-// microapp, by its note in started.json; of anything else, only the program's name and its ports.
+// microapp, by its note in started.json; of anything else, only the program's name and its ports. The folder of a
+// place only for a place on Lobby's project list or one where such a run runs (issue #317): every place, and every
+// project not on the list, is named by a keyed hash of its path, with the secret in board-key (0600).
 import { execFile } from "node:child_process";
+import { createHmac, randomBytes } from "node:crypto";
 import { availableParallelism } from "node:os";
-import { stat } from "node:fs/promises";
-import { basename, dirname, resolve } from "node:path";
+import { readFile, stat } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import type { ServerPlace, ServerProject, ServerRun, ServersBoard, ServerStart } from "../../shared/library";
 import type { Grants } from "../microapps/grants";
+import { writePrivate } from "../private-file";
 import { launchDigest, type Approvals } from "./approvals";
 import { assign, readLaunch, runs as runsEntry, type LaunchServer } from "./launch";
 import type { Projects } from "./projects";
@@ -29,10 +33,11 @@ import { answers, freePort, launchOf, readStarted, startServer, stopTree, usualD
 
 export type BoardRun = ServerRun;
 export type Board = ServersBoard;
-type BoardProject = ServerProject;
+// Inside board() every place keeps its folder; the last step gives it only where the rule allows.
+type BoardPlace = Omit<ServerPlace, "id" | "name" | "folder"> & { folder: string };
+type BoardProject = Omit<ServerProject, "places"> & { places: BoardPlace[] };
 // The project list and what runs, read once and handed on.
 type Read = { list: Awaited<ReturnType<Projects["list"]>>; live: Running[] };
-type BoardPlace = ServerPlace;
 type Holder = { pid: number; name: string; project: string; program: string };
 
 export interface Servers {
@@ -44,6 +49,7 @@ export interface Servers {
 }
 
 const DAY = 86_400;
+const KEY_FILE = "board-key";
 
 export function systemRun(env: NodeJS.ProcessEnv): Run {
   return (program, args) => new Promise((ok) => {
@@ -81,11 +87,23 @@ export function createServers(opts: {
   // Electron's and Lobby's own variables never reach a server.
   const baseEnv = Object.fromEntries(Object.entries(opts.env).filter(([k]) => !k.startsWith("ELECTRON_") && !k.startsWith("LOBBY_")));
 
+  // The secret the board's keys are made from: read once, or made and kept when it is missing or not 64 hex
+  // characters. A failed write still uses the new one, for this run. Never sent to a page or logged.
+  let secret: Promise<Buffer> | undefined;
+  const boardKey = () => (secret ??= (async () => {
+    const kept = await readFile(join(stateDir, KEY_FILE), "utf8").catch(() => "");
+    if (/^[0-9a-f]{64}$/.test(kept)) return Buffer.from(kept, "hex");
+    const fresh = randomBytes(32);
+    await writePrivate(stateDir, KEY_FILE, fresh.toString("hex")).catch(() => undefined);
+    return fresh;
+  })());
+
   const running = async () => scan({ run, home, self: opts.self, cores, started: await readStarted(stateDir), now });
   // caller: the microapp the board is for, or null when Lobby reads it for itself (which no note's by can equal).
+  const mine = (r: Running, caller: string | null) => caller !== null && r.started?.by === caller;
   const view = (r: Running, caller: string | null): BoardRun => ({
     pid: r.pid, ports: r.ports, rss: r.rss, cpu: r.cpu, age: r.age, self: r.self, program: programOf(r.command),
-    ...(caller !== null && r.started?.by === caller ? { command: r.command, cwd: r.cwd } : {}),
+    ...(mine(r, caller) ? { command: r.command, cwd: r.cwd } : {}),
   });
   const placeOf = (cwd: string, folders: string[]) => folders.filter((f) => inside(cwd, f)).sort((a, b) => b.length - a.length)[0] ?? null;
 
@@ -135,6 +153,9 @@ export function createServers(opts: {
   // read: the project list and what runs, when the caller has just read them.
   async function board(caller: string | null, read?: Read): Promise<Board> {
     const { list, live }: Read = read ?? await Promise.all([projects.list(), running()]).then(([list, live]) => ({ list, live }));
+    const key = await boardKey();
+    const keyFor = (kind: "place" | "project", path: string) =>
+      `${kind}-${createHmac("sha256", key).update(`${kind}\0${path}`).digest("hex").slice(0, 24)}`;
     const allFolders = list.flatMap((p) => p.places.map((pl) => pl.folder));
     // A process whose folder was deleted is in no listed place, even inside one: it goes under its folder, missing.
     const there = await Promise.all(live.map((r) => isDir(r.cwd)));
@@ -166,7 +187,7 @@ export function createServers(opts: {
         ? out.flatMap((p) => p.places).find((pl) => pl.folder === folder) : undefined;
       if (listedPlace) { listedPlace.loose.push(view(r, caller)); continue; }
       const listed = out.find((p) => p.places.some((pl) => pl.folder === at.main));
-      const project = listed ?? outside.get(at.main) ?? { id: at.main, name: basename(at.main).replace(/^\./, ""), running: 0, rss: 0, places: [] };
+      const project = listed ?? outside.get(at.main) ?? { id: keyFor("project", at.main), name: basename(at.main).replace(/^\./, ""), running: 0, rss: 0, places: [] };
       let place = project.places.find((pl) => pl.folder === at.place);
       if (!place) {
         place = { folder: at.place, branch: at.branch, worktree: at.worktree, missing: at.missing, error: null, servers: [], loose: [] };
@@ -209,8 +230,14 @@ export function createServers(opts: {
     });
     const shown = all.filter((p) => p.places.length > 0).sort((a, b) => b.running - a.running || a.name.localeCompare(b.name));
     const runs = shown.flatMap((p) => p.places.flatMap((pl) => [...pl.servers.flatMap((s) => (s.running ? [s.running] : [])), ...pl.loose]));
+    // A place's folder only on the project list, or where a run Lobby started for the caller runs (issue #317).
+    const own = new Set(live.filter((r) => mine(r, caller)).map((r) => r.pid));
+    const placeView = ({ folder, ...pl }: BoardPlace): ServerPlace => {
+      const shows = allFolders.includes(folder) || [...pl.servers.flatMap((s) => (s.running ? [s.running] : [])), ...pl.loose].some((v) => own.has(v.pid));
+      return { id: keyFor("place", folder), name: folder.split("/").filter(Boolean).at(-1) ?? folder, ...(shows ? { folder } : {}), ...pl };
+    };
     return {
-      projects: shown, quiet: all.length - shown.length,
+      projects: shown.map((p) => ({ ...p, places: p.places.map(placeView) })), quiet: all.length - shown.length,
       totals: { running: runs.length, over24h: runs.filter((r) => r.age >= DAY).length, rss: runs.reduce((n, r) => n + r.rss, 0),
         cpu: Math.round(runs.reduce((n, r) => n + r.cpu, 0) * 10) / 10 },
     };
