@@ -45,8 +45,9 @@ export interface Project { id: string; name: string; places: { folder: string; b
 export interface ServerRun { pid: number; ports: number[]; rss: number; cpu: number; age: number; self: boolean; program: string; command?: string; cwd?: string; entry?: string }
 /** A server a project's .claude/launch.json names, and what runs it now. */
 export interface ServerEntry { name: string; port: number | null; running: ServerRun | null }
-/** A project's main folder or a worktree: its entries, what runs there that no entry names (loose), and why its launch.json could not be read. missing: the folder was deleted while something still runs in it. */
-export interface ServerPlace { folder: string; branch: string | null; worktree: boolean; missing: boolean; error: string | null; servers: ServerEntry[]; loose: ServerRun[] }
+/** A project's main folder or a worktree: its entries, what runs there that no entry names (loose), and why its launch.json could not be read. missing: the folder was deleted while something still runs in it. id: a key that stays the same from one read to the next, never a path. name: the place's folder's own name. folder: given only for a place on Lobby's project list, or one where a run Lobby started for this microapp runs. */
+export interface ServerPlace { id: string; name: string; folder?: string; branch: string | null; worktree: boolean; missing: boolean; error: string | null; servers: ServerEntry[]; loose: ServerRun[] }
+/** A project with a server or something running. id: its id on Lobby's project list; a project not on Lobby's list has a key as its id, never a path. */
 export interface ServerProject { id: string; name: string; running: number; rss: number; places: ServerPlace[] }
 /** Every project with a server or something running; quiet counts the projects left out. */
 export interface ServersBoard { projects: ServerProject[]; quiet: number; totals: { running: number; over24h: number; rss: number; cpu: number } }

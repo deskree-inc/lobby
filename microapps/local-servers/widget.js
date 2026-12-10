@@ -62,7 +62,7 @@ function draw() {
   }
   const { on, list: all } = rows();
   // A row that failed and runs now (started from the page) has nothing left to say.
-  if (on.some((r) => r.entry && keyOf(r.place.folder, r.entry.name) === failedKey)) failedKey = "";
+  if (on.some((r) => r.entry && keyOf(r.place.id, r.entry.name) === failedKey)) failedKey = "";
   running.replaceChildren(el("b", "", String(on.length)), " running");
   running.classList.toggle("is-zero", on.length === 0);
   // None at one or two cells, where the list isn't shown.
@@ -86,7 +86,7 @@ function rowOf(r) {
     const asked = r.run ? lobby.servers.stop(r.run.pid) : lobby.servers.start(r.place.folder, r.entry.name);
     busy = true;
     draw();
-    const key = r.entry ? keyOf(r.place.folder, r.entry.name) : "";
+    const key = r.entry ? keyOf(r.place.id, r.entry.name) : "";
     void asked.catch(() => false).then(async (answer) => {
       busy = false;
       // A start that needs the person (a taken port, a failure): the row says so, and the page, which tells why and
@@ -102,7 +102,7 @@ function rowOf(r) {
   });
   const name = el("span", "name", r.name);
   if (r.run) name.title = r.run.command ?? r.run.program;
-  const failedHere = !r.run && r.entry && keyOf(r.place.folder, r.entry.name) === failedKey;
+  const failedHere = !r.run && r.entry && keyOf(r.place.id, r.entry.name) === failedKey;
   li.append(btn, name, failedHere ? el("span", "project fail", "Couldn't start") : el("span", "project", r.project.name));
   return li;
 }

@@ -134,9 +134,11 @@ interface ServerEntry {
     port: number | null;
     running: ServerRun | null;
 }
-/** A project's main folder or a worktree: its entries, what runs there that no entry names (loose), and why its launch.json could not be read. missing: the folder was deleted while something still runs in it. */
+/** A project's main folder or a worktree: its entries, what runs there that no entry names (loose), and why its launch.json could not be read. missing: the folder was deleted while something still runs in it. id: a key that stays the same from one read to the next, never a path. name: the place's folder's own name. folder: given only for a place on Lobby's project list, or one where a run Lobby started for this microapp runs. */
 interface ServerPlace {
-    folder: string;
+    id: string;
+    name: string;
+    folder?: string;
     branch: string | null;
     worktree: boolean;
     missing: boolean;
@@ -144,6 +146,7 @@ interface ServerPlace {
     servers: ServerEntry[];
     loose: ServerRun[];
 }
+/** A project with a server or something running. id: its id on Lobby's project list; a project not on Lobby's list has a key as its id, never a path. */
 interface ServerProject {
     id: string;
     name: string;

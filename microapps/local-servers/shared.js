@@ -43,8 +43,8 @@ export const CLOCK = () => {
   return s;
 };
 
-// A row's key: its place's folder and its entry's name.
-export const keyOf = (folder, name) => `${folder}\u0000${name}`;
+// A row's key: its place's id and its entry's name.
+export const keyOf = (place, name) => `${place}\u0000${name}`;
 
 // ▶ to start, ■ to stop, a spinner while either is under way. Lobby's own process, run by an entry, gets a dimmed ■
 // that does nothing.

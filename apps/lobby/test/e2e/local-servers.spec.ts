@@ -280,8 +280,12 @@ test("a stranger's server is shown by its program's name, never its arguments", 
     await expect(row).toBeVisible(LOADED);
     await expect(row.locator(".name")).toContainText(program);
     await expect(row.locator(".name")).toHaveAttribute("title", program);
+    // (under a project headed by its folder's name, and its folder's path nowhere on the page)
+    const project = page.locator(".project", { has: page.locator(".project-head b", { hasText: /^elsewhere$/ }) });
+    await expect(project.locator(".server", { hasText: `:${other}` })).toBeVisible(LOADED);
     expect(await page.locator("body").innerText()).not.toContain("made-up-secret");
     expect(await page.content()).not.toContain("made-up-secret");
+    expect(await page.content()).not.toContain(elsewhere);
   } finally {
     try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
   }
