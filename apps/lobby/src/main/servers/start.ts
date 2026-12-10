@@ -103,8 +103,8 @@ export async function launchOf(folder: string, server: LaunchServer, port: numbe
   return { program, args, env: dropLoaderEnv(env), cwd };
 }
 
-// log: the last lines the server wrote, when it did not get ready.
-export type StartResult = { ok: true } | { ok: false; reason: "quit" | "timeout" | "elsewhere"; log?: string };
+// log: the last lines the server wrote, when it did not get ready. off: the caller lost the switch before the spawn.
+export type StartResult = { ok: true } | { ok: false; reason: "quit" | "timeout" | "elsewhere"; log?: string } | { ok: false; reason: "off" };
 
 // The last 8 lines of a log, its colour codes taken out, at most 1200 characters. Only its last 16 KB is read: a server
 // left running after a timeout may have written a great deal.
@@ -133,10 +133,13 @@ export async function startServer(input: {
   baseEnv: NodeJS.ProcessEnv; pathDirs: string[]; now(): number;
   listensOn(pids: number[]): Promise<number[]>; treeOf(pid: number): Promise<number[]>;
   holderInside(port: number, folder: string): Promise<boolean>;
+  allowed(): boolean;                                     // the caller still holds the switch
 }): Promise<StartResult> {
   const { stateDir, folder, server, launch, port } = input;
   const logs = join(stateDir, "logs");
   await mkdir(logs, { recursive: true, mode: 0o700 });
+  // The switch, read again after the last wait before the spawn (issue #303): off opens, starts and notes nothing.
+  if (!input.allowed()) return { ok: false, reason: "off" };
   const log = join(logs, `${createHash("sha1").update(JSON.stringify([folder, server.name])).digest("hex").slice(0, 16)}.log`);
   const fd = openSync(log, "w", 0o600);
   const pathEnv = [dirname(launch.program), ...input.pathDirs].join(":");
