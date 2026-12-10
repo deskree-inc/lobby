@@ -110,8 +110,8 @@ const CHECK_MAX_NAMES = 100;
 
 // The end-to-end tests' quiet mode, in check mode too, never a packaged app's: no window of Lobby's takes focus. It is
 // decided and applied first, at module load: before the early exits below (check mode's refusal, a second start that
-// hands its link to the first), so a start that exits at once is quiet too, and before `ready`, when macOS has already
-// let a regular app take the front.
+// hands its link to the first), so a start that exits at once is quiet too, and before `ready`, so the app is an
+// accessory before it opens anything.
 const quiet = testQuiet(app.isPackaged, process.env);
 quietCrashes(quiet);
 keepInBackground(quiet, app);
