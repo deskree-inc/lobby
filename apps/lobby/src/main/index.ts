@@ -740,10 +740,11 @@ async function start(): Promise<void> {
   learnFolders();
   sessions.onChange(learnFolders);
   // A start Lobby has no approval for is asked about in its dialog first; switching servers off forgets the approvals.
+  // An approval holds the microapp's version, taken only from the registry (issue #303).
   const approvals = createApprovals({ dir: serversDir, grants });
   const servers = createServers({ stateDir: serversDir, home: homedir(), projects, run: runProgram, now: Date.now, self: process.pid, env: process.env,
     approvals, confirm: (id, ask) => askToStart(registry.get(id)?.name ?? id, ask),
-    allowed: (id) => grants.has(id, "servers") && !removing(id) });
+    allowed: (id) => grants.has(id, "servers") && !removing(id), versionOf: (id) => registry.get(id)?.version });
 
   // Importing, updating and removing a microapp (Tasks 41 and 42). Its staged copies and git clones sit in a folder
   // only the person's account can open; a copy left by an earlier run goes at start (decision 21).

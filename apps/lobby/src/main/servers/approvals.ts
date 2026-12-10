@@ -1,8 +1,10 @@
 // The server starts the person approved (issue #294, amending ADR 0036). Before Lobby starts a launch.json entry it has
 // no approval for, it asks in its own dialog; "Start" is remembered per microapp, folder and entry, with a SHA-256
-// digest of what Lobby starts: the program found, the arguments, the environment and the folder, after the port move.
-// Any change to those asks again. Kept in approved.json (0600) in the servers' own folder. Turning a microapp's
-// `servers` switch off, or removing it, forgets its approvals. No Electron here.
+// digest of what Lobby starts: the program found, the arguments, the environment and the folder, after the port move,
+// and the microapp's version from Lobby's registry (issue #303). Any change to those asks again, and a row with no
+// version approves nothing. Kept in approved.json (0600) in the servers' own folder. Turning a microapp's `servers`
+// switch off, or removing it, forgets its approvals; the switch is read again just before the spawn (start.ts). No
+// Electron here.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -14,12 +16,12 @@ import type { Launch } from "./start";
 
 const FILE = "approved.json";
 
-type Approval = { folder: string; name: string; digest: string; since: number };
+type Approval = { folder: string; name: string; digest: string; version: string; since: number };
 type Store = Map<string, Approval[]>;
 
 export interface Approvals {
-  has(id: string, folder: string, name: string, digest: string): boolean;
-  add(id: string, folder: string, name: string, digest: string): Promise<void>;
+  has(id: string, folder: string, name: string, digest: string, version: string): boolean;
+  add(id: string, folder: string, name: string, digest: string, version: string): Promise<void>;
   forget(id: string): Promise<void>;
 }
 
@@ -30,7 +32,7 @@ export function launchDigest(launch: Launch): string {
 }
 
 // The file's approvals. A file that is missing or cannot be read approves nothing; a row that is not well-formed is
-// skipped.
+// skipped, and so is one with no version, as written before issue #303.
 function read(dir: string): Store {
   const store: Store = new Map();
   let raw: unknown;
@@ -43,8 +45,8 @@ function read(dir: string): Store {
   for (const [id, list] of Object.entries(raw)) {
     if (!Array.isArray(list)) continue;
     const rows = list.filter((r): r is Approval => isPlainObject(r) && typeof r.folder === "string" && typeof r.name === "string"
-      && typeof r.digest === "string" && typeof r.since === "number" && Number.isFinite(r.since))
-      .map(({ folder, name, digest, since }) => ({ folder, name, digest, since }));
+      && typeof r.digest === "string" && typeof r.version === "string" && typeof r.since === "number" && Number.isFinite(r.since))
+      .map(({ folder, name, digest, version, since }) => ({ folder, name, digest, version, since }));
     if (rows.length > 0) store.set(id, rows);
   }
   return store;
@@ -87,10 +89,11 @@ export function createApprovals(deps: { dir: string; grants: Pick<Grants, "onCha
   });
 
   return {
-    has: (id, folder, name, digest) => (store.get(id) ?? []).some((a) => a.folder === folder && a.name === name && a.digest === digest),
-    add: (id, folder, name, digest) => update((next) => {
+    has: (id, folder, name, digest, version) => (store.get(id) ?? [])
+      .some((a) => a.folder === folder && a.name === name && a.digest === digest && a.version === version),
+    add: (id, folder, name, digest, version) => update((next) => {
       const others = (next.get(id) ?? []).filter((a) => !(a.folder === folder && a.name === name));
-      next.set(id, [...others, { folder, name, digest, since: Date.now() }]);
+      next.set(id, [...others, { folder, name, digest, version, since: Date.now() }]);
     }),
     forget,
   };
