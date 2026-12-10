@@ -9,7 +9,8 @@
 // ~/.local/share/…, ~/Library/Application Support/…) is shown under that app. Lobby's own process is left out.
 //
 // A start Lobby has no approval for is asked about first, in Lobby's own dialog (approvals.ts, issue #294): only once
-// nothing else stands in its way, and before anything holding its port is stopped.
+// nothing else stands in its way, and before anything holding its port is stopped. An approval includes the
+// microapp's version from Lobby's registry, and the switch is read again just before the spawn (issue #303).
 import { execFile } from "node:child_process";
 import { availableParallelism } from "node:os";
 import { stat } from "node:fs/promises";
@@ -51,6 +52,7 @@ export function createServers(opts: {
   approvals: Pick<Approvals, "has" | "add">;
   confirm(caller: string, ask: { folder: string; name: string; launch: Launch }): Promise<"start" | "dont-start">;  // Lobby's dialog
   allowed(caller: string): boolean;                       // the caller still holds servers and is not being removed
+  versionOf(caller: string): string | undefined;          // the caller's version, from Lobby's registry
 }): Servers {
   const { stateDir, home, projects, run, now } = opts;
   const cores = Math.max(1, availableParallelism());
@@ -270,10 +272,13 @@ export function createServers(opts: {
       const launch = await launchOf(folder, server, port, pathDirs);
       if (launch === null) return { ok: false, reason: "no-program" };
 
-      // Lobby's dialog, unless the person approved exactly this start before. "Start" is remembered only while the
-      // caller still holds the switch; a failed write starts it this once and asks again next time.
+      // Lobby's dialog, unless the person approved exactly this start before, from this version of the microapp. A
+      // microapp Lobby has no version for is gone or going. "Start" is remembered only while the caller still holds
+      // the switch; a failed write starts it this once and asks again next time.
+      const version = opts.versionOf(caller);
+      if (version === undefined) return { ok: false, reason: "off" };
       const digest = launchDigest(launch);
-      if (!opts.approvals.has(caller, folder, name, digest)) {
+      if (!opts.approvals.has(caller, folder, name, digest, version)) {
         if (asking.has(caller)) return { ok: false, reason: "declined" };
         asking.add(caller);
         let answer: unknown;
@@ -286,7 +291,7 @@ export function createServers(opts: {
         }
         if (answer !== "start") return { ok: false, reason: "declined" };
         if (!opts.allowed(caller)) return { ok: false, reason: "off" };
-        await opts.approvals.add(caller, folder, name, digest).catch(() => undefined);
+        await opts.approvals.add(caller, folder, name, digest, version).catch(() => undefined);
       }
 
       // Only now is what holds the port stopped, read again, since the dialog may have been open a while.
@@ -299,7 +304,9 @@ export function createServers(opts: {
           return { ok: false, reason: "taken", port, next: await freePort(port), holder: holder ? await holderOf(holder, { list, live: fresh }) : null };
         }
       }
-      return startServer({ stateDir, folder, server, launch, port, baseEnv, pathDirs, now, listensOn, treeOf, holderInside });
+      // (a switch turned off from here on starts nothing, and what was stopped above stays stopped)
+      return startServer({ stateDir, folder, server, launch, port, baseEnv, pathDirs, now, listensOn, treeOf, holderInside,
+        allowed: () => opts.allowed(caller) });
     },
     async stop(pid) {
       const r = (await running()).find((x) => x.pid === pid);

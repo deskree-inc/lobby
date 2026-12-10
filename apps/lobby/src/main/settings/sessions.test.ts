@@ -464,6 +464,7 @@ describe("session channels", () => {
     const settings = {
       relay: () => RELAY, accessKey: () => undefined, relayOnly: () => false, discovery: () => undefined, ownRelay: () => true, name: () => "Ada",
       set: async () => ({ ok: true }), openAllowed: () => true, allowOpen: async () => ({ ok: true }), forgetOpen: async () => undefined,
+      hostNoticeSeen: () => true, sawHostNotice: async () => ({ ok: true }),
     } as SessionSettings;
     const links: ReturnType<typeof scriptedLink>[] = [];
     const scripted = vi.fn<typeof openOnRelay>(async (_deps, req) => {
