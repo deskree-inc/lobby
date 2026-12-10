@@ -65,6 +65,7 @@ function make() {
   const settings = {
     relay: () => RELAY, accessKey: () => undefined, relayOnly: () => false, discovery: () => undefined, ownRelay: () => true, name: () => "Ada",
     set: async () => ({ ok: true }), openAllowed: () => true, allowOpen: async () => ({ ok: true }), forgetOpen: async () => undefined,
+    hostNoticeSeen: () => true, sawHostNotice: async () => ({ ok: true }),
   } as SessionSettings;
   const relay = vi.fn<typeof openOnRelay>(async () => ({ ok: false, reason: "No relay here." }));
   const host = { start: vi.fn(async () => ({ ok: true }) as const), stop: vi.fn() };

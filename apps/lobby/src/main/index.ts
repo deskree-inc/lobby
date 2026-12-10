@@ -24,7 +24,7 @@ import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme
 import { showFolder } from "./host/show-folder";
 import { createSurfaces, type SurfaceHost } from "./host/surfaces";
 import { createAskWindow, type AskWindow, type PermissionAnswer } from "./host/ask-window";
-import { wordsFor } from "./microapps/words";
+import { directWords, wordsFor } from "./microapps/words";
 import type { Microapp, PermissionName } from "./microapps/manifest";
 import { askDetails, createDirectCommands, shown, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { frameToolRunner } from "./host/tool-runner";
@@ -275,17 +275,25 @@ async function askForPermissions(m: Microapp, names: PermissionName[], lookup: (
   return askInWindow.permission({ kind: "permission", title: `${shown(m.name)} wants to ${said}`, note: words.map((w) => w.text).join(" ") });
 }
 
-// Asks the person the first time a microapp opens a session (decision 17). "Not now" is the default, and Escape or
-// closing the dialog is "Not now" too.
-async function askToOpen(name: string): Promise<"allow" | "not-now"> {
+// Asks the person the first time a microapp opens a session (decision 17), with the address notice under it while
+// relay-only is off and the person never accepted it (issue #305). When the open was already allowed, the notice is
+// asked alone, with "Continue", since nothing is granted there. "Not now" is the default, and Escape or closing the
+// dialog is "Not now" too.
+async function askToOpen(name: string, needs: { open: boolean; notice: boolean }): Promise<"allow" | "not-now"> {
   if (testSession?.answer) {
     if (testSession.askedFile) await appendFile(testSession.askedFile, "asked\n");
     return testSession.answer;
   }
-  const options: MessageBoxOptions = {
-    type: "question", buttons: ["Not now", "Allow"], defaultId: 0, cancelId: 0, noLink: true,
-    message: `${shown(name)} wants to open sessions that other people can join.`,
-  };
+  const options: MessageBoxOptions = needs.open
+    ? {
+      type: "question", buttons: ["Not now", "Allow"], defaultId: 0, cancelId: 0, noLink: true,
+      message: `${shown(name)} wants to open sessions that other people can join.`,
+      ...(needs.notice ? { detail: directWords() } : {}),
+    }
+    : {
+      type: "question", buttons: ["Not now", "Continue"], defaultId: 0, cancelId: 0, noLink: true,
+      message: `${shown(name)} wants to open a session that other people can join.`, detail: directWords(),
+    };
   const parent = current && !current.window.isDestroyed() ? current.window : undefined;
   const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
   return response === 1 ? "allow" : "not-now";
@@ -975,7 +983,7 @@ async function start(): Promise<void> {
     },
     shared: {
       sessions: sharedSessions, settings: sessionSettings, hostPages, background, removing, installOf,
-      ask: (id) => askToOpen(registry.get(id)?.name ?? id),
+      ask: (id, needs) => askToOpen(registry.get(id)?.name ?? id, needs),
     },
   });
   handleHostCalls(check, hostPages);
