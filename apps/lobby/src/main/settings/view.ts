@@ -53,6 +53,8 @@ export function createSettingsView(deps: {
   privacy: ReturnType<typeof createPrivacy>;
   // The window's bar, as the board gets it: the page draws its own bar the same height, past the traffic lights.
   chrome?: () => { barHeight: number; inset: number };
+  // The end-to-end tests' quiet mode: focusing a view would make Lobby the active app, so the view is never focused.
+  quiet?: boolean;
   // The apps open inside, so the page's bar shows their tabs as Home's does, none of them in front while settings is.
   tabs?: {
     current(): { tabs: { id: string; name: string; split?: "left" | "right" }[]; front: string | null };
@@ -102,7 +104,7 @@ export function createSettingsView(deps: {
     clearTimeout(state.reveal);
     if (unready) void contents.insertCSS("body { opacity: 1 !important; }").catch(() => undefined);
     state.view.setVisible(true);
-    contents.focus();
+    if (!deps.quiet) contents.focus();
     const main = contents.mainFrame;
     if (isSettings(main)) main.send(SETTINGS_SHOWN);
   }
@@ -231,7 +233,7 @@ export function createSettingsView(deps: {
     const boardHadFocus = window.webContents.isFocused();
     window.contentView.addChildView(view);
     const keepBoardFocus = () => {
-      if (!state.wanted && boardHadFocus && !window.isDestroyed()) window.webContents.focus();
+      if (!state.wanted && boardHadFocus && !window.isDestroyed() && !deps.quiet) window.webContents.focus();
     };
     keepBoardFocus();
     contents.once("did-finish-load", keepBoardFocus);

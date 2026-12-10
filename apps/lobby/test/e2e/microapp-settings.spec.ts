@@ -247,11 +247,10 @@ async function click(id: number, selector: string): Promise<void> {
   }, [id, at.x, at.y] as const);
 }
 
-// A key press, as the keyboard sends it.
+// A key press, as the keyboard sends it, straight to the view: focusing the view would make Lobby the active app.
 async function press(id: number, key: string): Promise<void> {
   await app!.evaluate(({ webContents }, [wcId, keyCode]) => {
     const contents = webContents.fromId(wcId as number)!;
-    contents.focus();
     contents.sendInputEvent({ type: "keyDown", keyCode: keyCode as string });
     // Enter and printable keys also send the character they type, which is what activates a button or fills a field.
     const ch = keyCode === "Return" ? "\r" : (keyCode as string);

@@ -124,7 +124,7 @@ function standIns() {
   return { sessions, microapps, unsubscribeMicroapps, drafts, launcher, chooseFolder, openTasks, shared, general, privacy };
 }
 
-function make() {
+function make(quiet?: boolean) {
   const window = new FakeWindow();
   const s = standIns();
   const host = createSettingsView({
@@ -141,6 +141,7 @@ function make() {
     shared: { ...s.shared, allowLoopback: false } as unknown as Omit<SessionChannelDeps, "check">,
     general: s.general,
     privacy: s.privacy as unknown as ReturnType<typeof createPrivacy>,
+    ...(quiet === undefined ? {} : { quiet }),
   });
   return { window, host, ...s };
 }
@@ -249,6 +250,20 @@ describe("settings view", () => {
       expect(view.webContents.insertCSS).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("in quiet mode neither the board nor the view is focused; out of it both are", async () => {
+    for (const quiet of [true, false]) {
+      views.length = 0;
+      handlers.clear();
+      const { host, window } = make(quiet);
+      host.prepare(true);
+      await call("settings:ready", views[0]!.webContents.mainFrame);
+      host.open();
+      expect(window.webContents.focus).toHaveBeenCalledTimes(quiet ? 0 : 1);
+      expect(views[0]!.webContents.focus).toHaveBeenCalledTimes(quiet ? 0 : 1);
+      host.close();
     }
   });
 

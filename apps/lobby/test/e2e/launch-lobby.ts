@@ -5,9 +5,11 @@ import { _electron, expect, type ElectronApplication } from "@playwright/test";
 
 type LaunchOptions = NonNullable<Parameters<typeof _electron.launch>[0]>;
 
-// Every end-to-end launch of Lobby goes through here, in the test-only quiet mode: its windows open without taking
-// the front from the person at the machine. A test that truly needs real focus passes `{ quiet: false }`, with a
-// comment saying why; its app then has no LOBBY_E2E_QUIET at all, whatever this process exported.
+// End-to-end launches of Lobby go through here, in the test-only quiet mode: its windows open without taking the front
+// from the person at the machine. A test that truly needs real focus passes `{ quiet: false }`, with a comment saying
+// why; its app then has no LOBBY_E2E_QUIET at all, whatever this process exported. The starts Playwright cannot make
+// set LOBBY_E2E_QUIET=1 themselves: the spawned second starts that hand over a link (links.spec.ts, sessions.spec.ts)
+// and check mode's spawns of the app and of `lobby check --tools` (check-mode.spec.ts, template.spec.ts).
 // Each launch also gets a new temp home folder, removed once the app has exited, so nothing Lobby reads or writes
 // under the home folder (the lobby command in ~/.local/bin, the shell's profile) is the real one. A test that passes a
 // HOME of its own keeps it.

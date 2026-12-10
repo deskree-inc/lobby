@@ -68,7 +68,7 @@ import { createTasksView, permissionFeed, type TasksHost } from "./tasks/view";
 import { testHost } from "./test-host";
 import { testInstall } from "./test-install";
 import { testNetwork } from "./test-network";
-import { quietCrashes, testQuiet } from "./test-quiet";
+import { keepInBackground, quietCrashes, testQuiet } from "./test-quiet";
 import { testSessions } from "./test-sessions";
 import { testTools } from "./test-tools";
 import { testTransport } from "./test-transport";
@@ -108,7 +108,15 @@ const CHECK_WAIT_MS = 5_000;
 const CHECK_QUIET_MS = 500;
 const CHECK_MAX_NAMES = 100;
 
-// `--lobby-check <folder>` is check mode (src/main/check-mode.ts), chosen before anything else runs: no window, no
+// The end-to-end tests' quiet mode, in check mode too, never a packaged app's: no window of Lobby's takes focus. It is
+// decided and applied first, at module load: before the early exits below (check mode's refusal, a second start that
+// hands its link to the first), so a start that exits at once is quiet too, and before `ready`, so the app is an
+// accessory before it opens anything.
+const quiet = testQuiet(app.isPackaged, process.env);
+quietCrashes(quiet);
+keepInBackground(quiet, app);
+
+// `--lobby-check <folder>` is check mode (src/main/check-mode.ts), chosen before all but quiet mode: no window, no
 // endpoint, no config read, and never LOBBY_USER_DATA or the default profile. Its caller makes Chromium's profile
 // folder, passes it with --user-data-dir, which Electron applies itself, and removes it; check mode deletes nothing.
 // Without one inside the system temp folder it refuses at once, before Chromium has written anything.
@@ -183,9 +191,6 @@ const testServer = checking ? undefined : testServerAnswer(app.isPackaged, proce
 // The end-to-end tests' stand-in for the first-open dialog, and their relay on loopback, never a packaged app's.
 const testSession = checking ? undefined : testSessionSettings(app.isPackaged, process.env);
 const allowLoopback = testSession?.allowLoopback === true;
-// The end-to-end tests' quiet mode, in check mode too, never a packaged app's: no window of Lobby's takes focus.
-const quiet = testQuiet(app.isPackaged, process.env);
-quietCrashes(quiet);
 
 // Claude Code's own settings file, read to report the hook state. Tests always name a temp one.
 function claudeSettingsPath(): string {
@@ -1029,9 +1034,10 @@ async function start(): Promise<void> {
     chooseFolder: chooseFolderIn(window),
     usage: () => usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes(), hostPages.processes())),
     openTasks: () => tasksView?.open(),
+    quiet,
   });
   const tasksFor = (window: BrowserWindow) => createTasksView({
-    window, tasks: panelTasks, feed: asks, chooseFolder: chooseFolderIn(window), chrome: () => bar,
+    window, tasks: panelTasks, feed: asks, chooseFolder: chooseFolderIn(window), chrome: () => bar, quiet,
   });
   createWindow(identity, registry, commands, settingsFor, tasksFor, tools, grants);
   // Decision 22: the board loads again when a microapp is installed or removed, so its policy lists the sites of now.
@@ -1080,8 +1086,7 @@ const startCheckMode = () => runCheckMode({
 });
 
 app.whenReady().then(() => {
-  // An accessory app never becomes the active app on its own, so no window opened below takes the front.
-  if (quiet) app.setActivationPolicy("accessory");
+  // A quiet app is an accessory since module load (keepInBackground above), so no window opened below takes the front.
   // And every window it opens is see-through and lets the person's clicks pass to what is under it: a test drives its
   // pages directly, so it needs them shown, never seen. (Shown, not hidden, so pages stay "visible" and unthrottled.)
   if (quiet) app.on("browser-window-created", (_event, win) => { win.setOpacity(0); win.setIgnoreMouseEvents(true); });
