@@ -1,6 +1,7 @@
 // What the person set for shared sessions, in sessions.json in Lobby's folder, mode 0600: the relay, its access key,
-// relay-only, the address-discovery service, the name a guest joins with, and each microapp the person allowed to open
-// sessions, with the install of it they allowed (decision 17). Reading it contacts nothing. A relay address
+// relay-only, the address-discovery service, the name a guest joins with, each microapp the person allowed to open
+// sessions, with the install of it they allowed (decision 17), and hostNoticeSeen: that the person accepted the address
+// notice before hosting (issue #305). Only sawHostNotice writes it, and nothing clears it. Reading it contacts nothing. A relay address
 // is checked by relayAddressProblem before it is saved and again when it is read back, so a hand-edited file cannot
 // name one Lobby would refuse. An access key belongs to the person's own relay: one is saved only with a relay of
 // theirs that Lobby allows, clearing the relay clears its key, and a saved key is given only while their relay is the
@@ -18,12 +19,17 @@ export interface SessionSettings {
   openAllowed(id: string, install: string): boolean;               // the person said Allow for this install of the microapp
   allowOpen(id: string, install: string): Promise<{ ok: true } | { ok: false; reason: string }>;
   forgetOpen(id: string): Promise<void>;
+  hostNoticeSeen(): boolean;                                       // the person accepted the address notice for hosts
+  sawHostNotice(): Promise<{ ok: true } | { ok: false; reason: string }>;
 }
 export const DEFAULT_DISCOVERY = "stun:stun.l.google.com:19302";   // decision 9; the person can change or empty it
 export const MAIN_RELAY = "wss://relay.lobby.deskree.com";          // Task 106: the main relay, docs/relay/main-relay.md
 
 // openAllowed: microapp id to the install identity the person allowed to open sessions.
-interface Saved { relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string; openAllowed?: Record<string, string> }
+interface Saved {
+  relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string; openAllowed?: Record<string, string>;
+  hostNoticeSeen?: true;
+}
 
 const FILE = "sessions.json";
 const MAX_NAME = 32;                                               // code points
@@ -53,6 +59,7 @@ async function read(dir: string): Promise<Saved> {
   if (isPlainObject(value.openAllowed)) {
     saved.openAllowed = Object.fromEntries(Object.entries(value.openAllowed).filter(([, install]) => typeof install === "string")) as Record<string, string>;
   }
+  if (value.hostNoticeSeen === true) saved.hostNoticeSeen = true;
   return saved;
 }
 
@@ -140,6 +147,8 @@ export async function loadSessionSettings(dir: string, opts: { defaultRelay?: st
         await save({ ...saved, openAllowed });
       });
     },
+    hostNoticeSeen: () => saved.hostNoticeSeen === true,
+    sawHostNotice: () => queued(() => save({ ...saved, hostNoticeSeen: true })),
   };
 }
 
