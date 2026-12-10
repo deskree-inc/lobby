@@ -11,6 +11,7 @@ import { createCommands, type Commands, type Surfaces } from "./commands";
 import { acpConnector } from "./connectors/acp";
 import { cursorAgent } from "./connectors/acp-agents";
 import { claudeCodeConnector } from "./connectors/claude-code";
+import { resolveProgram } from "./connectors/resolve-program";
 import { createGeneral } from "./general";
 import { needsYou } from "./glance/state";
 import { createBackgroundPages } from "./host/background";
@@ -36,7 +37,7 @@ import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./
 import { loadAgentGate } from "./microapps/agent-gate";
 import { createDrafts } from "./microapps/drafts";
 import { loadFolderGrants } from "./microapps/folders";
-import { fetchFromGit, systemGit } from "./microapps/git";
+import { fetchFromGit, systemGit, type GitHubLogin } from "./microapps/git";
 import { loadGrants, type Grants } from "./microapps/grants";
 import { createImporter, type Importer } from "./microapps/importer";
 import { loadInstalled, reloadBoardOnChange } from "./microapps/installed";
@@ -764,11 +765,23 @@ async function start(): Promise<void> {
   const stagingDir = join(userData, "staging");
   await mkdir(stagingDir, { recursive: true, mode: 0o700 });
   await chmod(stagingDir, 0o700);
+  // gh, for the person's GitHub login: found on the PATH or through the login shell, never from an address, a
+  // repository or a page, and kept once found, so one installed later is found at the next fetch.
+  let ghFound: string | undefined;
+  const gh = async (): Promise<string | null> => {
+    ghFound ??= (await resolveProgram("gh", process.env)) ?? undefined;
+    return ghFound ?? null;
+  };
   const imports = createImporter({
     installed: registry, grants, state, gate, commands, stagingDir,
     importLimits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES },
-    fetchGit: (url, subfolder) =>
-      fetchFromGit(systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env }), url, subfolder, stagingDir),
+    // Only the person's own Add from git and Update ask for the login, never for an address from an invitation, and the
+    // switch is read at each fetch (issue #320).
+    fetchGit: (url, subfolder, { login }) => {
+      const github: GitHubLogin | undefined = !login ? undefined : general.get().githubLogin ? { use: true, home: homedir(), gh } : { use: false };
+      return fetchFromGit(systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env, ...(github === undefined ? {} : { github }) }),
+        url, subfolder, stagingDir);
+    },
   });
   importer = imports;
   // A held widget goes back once its microapp is approved again, after its switches are written, and its entry goes

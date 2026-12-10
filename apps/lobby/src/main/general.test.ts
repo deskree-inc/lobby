@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 const file = () => join(dir, "general.json");
-const DEFAULTS: GeneralSettings = { openAtLogin: false, menuBar: false, sound: true, dockBadge: true, theme: "system" };
+const DEFAULTS: GeneralSettings = { openAtLogin: false, menuBar: false, sound: true, dockBadge: true, theme: "system", githubLogin: false };
 
 // A fake system and a waiting count the test moves by hand.
 function make(start = 0) {
@@ -53,13 +53,15 @@ describe("general settings", () => {
       writeFileSync(file(), content);
       expect(make().general.get(), content).toEqual(DEFAULTS);
     }
-    writeFileSync(file(), JSON.stringify({ openAtLogin: "yes", menuBar: true, sound: 0, dockBadge: false, theme: "Dark", extra: 1 }));
+    writeFileSync(file(), JSON.stringify({ openAtLogin: "yes", menuBar: true, sound: 0, dockBadge: false, theme: "Dark", githubLogin: "yes", extra: 1 }));
     expect(make().general.get()).toEqual({ ...DEFAULTS, menuBar: true, dockBadge: false });
+    writeFileSync(file(), JSON.stringify({ githubLogin: 1 }));
+    expect(make().general.get()).toEqual(DEFAULTS);
   });
 
   it("a change is saved and read back after a restart", () => {
     const { general, system } = make();
-    const chosen: GeneralSettings = { openAtLogin: true, menuBar: true, sound: false, dockBadge: false, theme: "light" };
+    const chosen: GeneralSettings = { openAtLogin: true, menuBar: true, sound: false, dockBadge: false, theme: "light", githubLogin: true };
     expect(general.set(chosen)).toEqual({ ok: true, settings: chosen });
     expect(general.get()).toEqual(chosen);
     expect(system.setThemeSource).toHaveBeenLastCalledWith("light");
@@ -78,6 +80,17 @@ describe("general settings", () => {
     expect(again.general.set({})).toEqual({ ok: true, settings: { ...chosen, theme: "dark" } });
     expect(readFileSync(file(), "utf8")).toBe(saved);
     expect(make().general.get()).toEqual({ ...chosen, theme: "dark" });
+  });
+
+  it("Use my GitHub login is saved on its own, read back after a restart, and reaches nothing in the system", () => {
+    const { general, system } = make();
+    vi.clearAllMocks();
+    expect(general.set({ githubLogin: true })).toEqual({ ok: true, settings: { ...DEFAULTS, githubLogin: true } });
+    expect(JSON.parse(readFileSync(file(), "utf8"))).toEqual({ ...DEFAULTS, githubLogin: true });
+    for (const fn of Object.values(system)) expect(fn).not.toHaveBeenCalled();
+    expect(make().general.get().githubLogin).toBe(true);
+    expect(general.set({ githubLogin: false }).ok).toBe(true);
+    expect(make().general.get()).toEqual(DEFAULTS);
   });
 
   it("switching open at login on and off calls setLoginItem, and nothing else is registered with the system", () => {
@@ -179,6 +192,7 @@ describe("general settings", () => {
       null, undefined, "light", 1, true, ["theme"],
       { volume: 3 }, { menuBar: true, extra: 1 }, { __proto__: { sound: false }, colour: "red" },
       { openAtLogin: "true" }, { menuBar: 1 }, { sound: null }, { dockBadge: undefined },
+      { githubLogin: "true" }, { githubLogin: 1 }, { githubLogin: null }, { menuBar: false, githubLogin: "on" },
       { theme: "Dark" }, { theme: "blue" }, { theme: 1 }, { sound: false, theme: "sepia" },
     ];
     for (const patch of refused) {

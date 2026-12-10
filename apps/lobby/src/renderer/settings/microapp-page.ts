@@ -67,6 +67,7 @@ export interface PageKit {
   confirmTurnOn(label: string, warning: string): Promise<boolean>;
   addWays(): HTMLElement;
   draftGroup(): HTMLElement | undefined;
+  generalToggle(label: string, key: string, name: "githubLogin"): HTMLButtonElement;
 }
 
 // What removing deletes (importer.ts removeMarked), and what is left after, by where the app came from.
@@ -83,6 +84,9 @@ const REMOVE_WORDS: Record<Microapp["source"], string> = {
 const SOURCES: Record<Microapp["source"], string | undefined> = {
   shipped: undefined, folder: "Added from a folder", git: "Added from git", draft: "Made with your agent", session: undefined,
 };
+// The switch for the person's GitHub login, a general setting saved in general.json.
+const GITHUB_LOGIN = "Use my GitHub login";
+const GITHUB_LOGIN_DETAIL = "Private github.com repositories you can read can be added and updated, through GitHub's gh command. Lobby never sees or stores your token.";
 // Only these sources can be staged again from where they came from; the importer refuses the others.
 const UPDATABLE = new Set<Microapp["source"]>(["folder", "git"]);
 const AGENT_KEYS = new Set(["agent-read", "agent-act"]);
@@ -150,7 +154,9 @@ export function microappPages(kit: PageKit) {
 
   function renderMicroapps(): Node[] {
     const microapps = kit.microapps();
-    const out: Node[] = [...heading("Microapps"), kit.addWays()];
+    // The person's GitHub login, for a private github.com repository (issue #320), after the ways to add one.
+    const out: Node[] = [...heading("Microapps"), kit.addWays(), group("GitHub", row(GITHUB_LOGIN, GITHUB_LOGIN_DETAIL,
+      kit.generalToggle(GITHUB_LOGIN, "github-login", "githubLogin")))];
     // The drafts this page started, between the ways to add one and the installed list.
     const drafts = kit.draftGroup();
     if (drafts !== undefined) out.push(drafts);

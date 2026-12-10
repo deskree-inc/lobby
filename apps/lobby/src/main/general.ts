@@ -2,12 +2,13 @@
 // general.json in Lobby's folder, mode 0600. Each reaches the system only through the seam index.ts gives, so nothing
 // here imports Electron and the tests use a fake. The badge and the sound follow the number of sessions waiting on the
 // person, the count the glance shows. Keep in the menu bar is handed to the menu bar icon (Task 112) through the seam.
+// Use my GitHub login (issue #320) reaches nothing here: index.ts reads it at each git fetch.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writePrivateSync } from "./private-file";
 
 export type Theme = "system" | "light" | "dark";
-export interface GeneralSettings { openAtLogin: boolean; menuBar: boolean; sound: boolean; dockBadge: boolean; theme: Theme }
+export interface GeneralSettings { openAtLogin: boolean; menuBar: boolean; sound: boolean; dockBadge: boolean; theme: Theme; githubLogin: boolean }
 export interface SystemSeam {
   setLoginItem(on: boolean): void;   // app.setLoginItemSettings, only in a packaged app
   setBadge(text: string): void;      // app.dock.setBadge; "" clears it
@@ -17,8 +18,8 @@ export interface SystemSeam {
 }
 
 const FILE = "general.json";
-const DEFAULTS: GeneralSettings = { openAtLogin: false, menuBar: false, sound: true, dockBadge: true, theme: "system" };
-const SWITCHES = ["openAtLogin", "menuBar", "sound", "dockBadge"] as const;
+const DEFAULTS: GeneralSettings = { openAtLogin: false, menuBar: false, sound: true, dockBadge: true, theme: "system", githubLogin: false };
+const SWITCHES = ["openAtLogin", "menuBar", "sound", "dockBadge", "githubLogin"] as const;
 const THEMES: readonly unknown[] = ["system", "light", "dark"] satisfies Theme[];
 const KEYS: readonly string[] = [...SWITCHES, "theme"] satisfies (keyof GeneralSettings)[];
 const NOT_A_PATCH = "A change to the general settings must be an object.";

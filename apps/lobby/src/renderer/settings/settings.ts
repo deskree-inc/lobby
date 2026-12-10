@@ -13,7 +13,7 @@ import { from, microappPages, ONE_LINE, TAGS, type Microapp, type MicroappApi, t
 import { SAMPLES, type SampleHarness, type StartAs } from "./samples";
 
 type Theme = "system" | "light" | "dark";
-interface General { openAtLogin: boolean; menuBar: boolean; sound: boolean; dockBadge: boolean; theme: Theme }
+interface General { openAtLogin: boolean; menuBar: boolean; sound: boolean; dockBadge: boolean; theme: Theme; githubLogin: boolean }
 type SharedPatch = { relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string };
 // What a join gives back: joined, the review of a microapp the person lacks, or why not (src/main/settings/sessions.ts),
 // with what the pending invitation says now when another link replaced the one shown.
@@ -421,7 +421,7 @@ function changeGeneral(patch: Partial<General>): void {
 }
 
 // A switch over a saved general setting, unusable while the settings could not be read.
-function generalToggle(label: string, key: string, name: "openAtLogin" | "menuBar" | "sound" | "dockBadge"): HTMLButtonElement {
+function generalToggle(label: string, key: string, name: "openAtLogin" | "menuBar" | "sound" | "dockBadge" | "githubLogin"): HTMLButtonElement {
   return toggle(label, general?.[name] ?? false, key, (on) => changeGeneral({ [name]: on }), general === undefined);
 }
 
@@ -760,7 +760,7 @@ function reviewDraft(draft: string): void {
 const microappPage = microappPages({
   api, microapps: () => microapps, reload: loadMicroapps,
   render, show, attempt, problemFor, settleMs: SETTLE_MS, el, icon, button, toggle, row, group, heading, emptyRow, activates, logo,
-  initials, commandLine, permissionTitle, completesMix, confirmAsk, confirmTurnOn, addWays, draftGroup,
+  initials, commandLine, permissionTitle, completesMix, confirmAsk, confirmTurnOn, addWays, draftGroup, generalToggle,
 });
 
 // ---- Adding a microapp: a dialog over settings ----

@@ -15,7 +15,7 @@ import { loadAgentGate } from "./agent-gate";
 import { loadFolderGrants } from "./folders";
 import { loadGrants } from "./grants";
 import { createImporter, type Importer } from "./importer";
-import { loadInstalled } from "./installed";
+import { loadInstalled, type Source } from "./installed";
 import type { PermissionKey } from "./manifest";
 import { createMicroappSettings, forgetOnRemove, type MicroappSettingsEntry } from "./settings";
 import { stateStore } from "./state";
@@ -101,7 +101,7 @@ const workDir = (id: string) => join(userData, "microapp-data", id, "work");
 
 // Lobby's services as index.ts makes them, each on the temp user-data folder, the importer told to every start
 // path, and the settings service over them. Direct commands offer Always, so a command can be remembered.
-async function world() {
+async function world(opts: { fetchGit?: (url: string, subfolder: string | undefined, opts: { login: boolean }) => Promise<{ dir: string; source: Source }> } = {}) {
   const installed = await loadInstalled({ shippedDir, importedDir, recordsFile: join(userData, "installed.json") });
   const grants = await loadGrants(userData, installed, { firstSightGrant: (id) => installed.sourceOf(id)?.kind === "shipped" });
   const state = stateStore(join(userData, "microapp-data"), { maxBytes: 64 * 1024 });
@@ -113,7 +113,8 @@ async function world() {
   const removing = (id: string) => importer?.removing(id) === true;
   const commands = createCommands({ registry: installed, dir: userData, layout: { widgets: [] }, surfaces: fakeSurfaces(), removing });
   const folders = await loadFolderGrants(userData, { registry: installed, grants });
-  importer = createImporter({ installed, grants, state, gate, commands, stagingDir, importLimits: LIMITS });
+  importer = createImporter({ installed, grants, state, gate, commands, stagingDir, importLimits: LIMITS,
+    ...(opts.fetchGit ? { fetchGit: opts.fetchGit } : {}) });
   const direct = createDirectCommands({
     dir: userData, grants, registry: installed, workDir, env: ["HOME", "PATH", "USER", "LANG"], ask: async () => answer,
     maxOutputBytes: 1024 * 1024, maxTimeoutMs: 20_000,
@@ -315,6 +316,48 @@ describe("microapp settings", () => {
     // The open review is still the importer's, and approves.
     expect(await w.settings.approve(open.token, [])).toEqual({ ok: true, id: "other" });
     expect(w.settings.list().map((e) => e.id)).toEqual(["glance", "other"]);
+  });
+
+  it("Add from git and Update in settings hand fetchGit { login: true }", async () => {
+    const git: Source = { kind: "git", url: "https://github.com/owner/app.git", commit: "a".repeat(40), subfolder: "app" };
+    const calls: unknown[][] = [];
+    const w = await world({ fetchGit: async (url, subfolder, opts) => {
+      calls.push([url, subfolder, opts]);
+      return { dir: await app(join(userData, "fetched", String(calls.length)), { id: "other", name: "Other" }), source: git };
+    } });
+    const staged = await w.settings.stageGit("https://github.com/owner/app.git", "app");
+    expect(staged.refusal).toBeUndefined();
+    expect(await w.settings.approve(staged.token, [])).toEqual({ ok: true, id: "other" });
+    const update = await w.settings.checkForUpdate("other");
+    expect(update.refusal).toBeUndefined();
+    await w.settings.discard(update.token);
+    expect(calls).toEqual([["https://github.com/owner/app.git", "app", { login: true }], ["https://github.com/owner/app.git", "app", { login: true }]]);
+  });
+
+  it("Update in settings hands fetchGit { login: false } for a git app whose address came from an invitation, and { login: true } for the person's own, after a restart too", async () => {
+    const calls: unknown[][] = [];
+    const fetchGit = async (url: string, subfolder: string | undefined, opts: { login: boolean }) => {
+      calls.push([url, opts]);
+      const id = url.includes("invited") ? "invited" : "own";
+      const source: Source = { kind: "git", url, commit: "a".repeat(40), subfolder };
+      return { dir: await app(join(userData, "fetched", String(calls.length)), { id, name: id }), source };
+    };
+    const w = await world({ fetchGit });
+    // The invitation's address as prepareJoin stages it, and the person's own Add from git.
+    const invited = await w.importer.stageGit("https://github.com/owner/invited.git", "app", { invited: true });
+    expect(await w.settings.approve(invited.token, [])).toEqual({ ok: true, id: "invited" });
+    const own = await w.settings.stageGit("https://github.com/owner/own.git", "app");
+    expect(await w.settings.approve(own.token, [])).toEqual({ ok: true, id: "own" });
+
+    for (const settings of [w.settings, (await world({ fetchGit })).settings]) {
+      calls.length = 0;
+      for (const id of ["invited", "own"]) {
+        const update = await settings.checkForUpdate(id);
+        expect(update.refusal).toBeUndefined();
+        await settings.discard(update.token);
+      }
+      expect(calls).toEqual([["https://github.com/owner/invited.git", { login: false }], ["https://github.com/owner/own.git", { login: true }]]);
+    }
   });
 
   it("forgetAlwaysRun removes that command only", async () => {

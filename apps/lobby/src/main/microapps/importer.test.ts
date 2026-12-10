@@ -99,7 +99,7 @@ function fakeSurfaces(): Surfaces & { opened: Map<string, Where> } {
 
 // Lobby's services as index.ts makes them, each on the temp user-data folder, and the importer over them.
 async function world(opts: { importLimits?: { maxFiles: number; maxBytes: number };
-  fetchGit?: (url: string, subfolder?: string) => Promise<{ dir: string; source: Source }> } = {}) {
+  fetchGit?: (url: string, subfolder: string | undefined, opts: { login: boolean }) => Promise<{ dir: string; source: Source }> } = {}) {
   const installed = await loadInstalled({ shippedDir, importedDir, recordsFile: join(userData, "installed.json") });
   const grants = await loadGrants(userData, installed, { firstSightGrant: (id) => installed.sourceOf(id)?.kind === "shipped" });
   const state = stateStore(join(userData, "microapp-data"), { maxBytes: 64 * 1024 });
@@ -763,6 +763,66 @@ describe("importer", () => {
     expect(await w.importer.approve(staged.token, [])).toEqual({ ok: true, id: "cloned" });
     expect(w.installed.sourceOf("cloned")).toEqual(newer);
     expect(w.installed.get("cloned")?.version).toBe("2.0.0");
+  });
+
+  it("stageGit and stageUpdate hand fetchGit { login: false } by default and { login: true } only when asked", async () => {
+    const git: Source = { kind: "git", url: "https://github.com/owner/app.git", commit: "a".repeat(40) };
+    const calls: unknown[][] = [];
+    let n = 0;
+    const w = await world({ fetchGit: async (url, subfolder, opts) => {
+      calls.push([url, subfolder, opts]);
+      return { dir: await app(join(userData, "fetched", String(++n)), { id: "cloned" }), source: git };
+    } });
+    const plain = await w.importer.stageGit("https://github.com/owner/app.git");
+    await w.importer.discard(plain.token);
+    const off = await w.importer.stageGit("https://github.com/owner/app.git", undefined, { login: false });
+    await w.importer.discard(off.token);
+    const on = await w.importer.stageGit("https://github.com/owner/app.git", "app", { login: true });
+    expect(on.refusal).toBeUndefined();
+    expect(await w.importer.approve(on.token, [])).toEqual({ ok: true, id: "cloned" });
+    expect(calls).toEqual([["https://github.com/owner/app.git", undefined, { login: false }], ["https://github.com/owner/app.git", undefined, { login: false }],
+      ["https://github.com/owner/app.git", "app", { login: true }]]);
+
+    calls.length = 0;
+    for (const opts of [undefined, {}, { login: false }, { login: true }]) await w.importer.discard((await w.importer.stageUpdate("cloned", opts)).token);
+    expect(calls.map((c) => c[2])).toEqual([{ login: false }, { login: false }, { login: false }, { login: true }]);
+  });
+
+  it("an address from an invitation is recorded as invited through install, Update, a restart and Review again, and its Update never uses the login", async () => {
+    const git: Source = { kind: "git", url: "https://github.com/owner/app.git", commit: "a".repeat(40), subfolder: "app" };
+    const calls: unknown[][] = [];
+    let n = 0;
+    const fetchGit = async (url: string, subfolder: string | undefined, opts: { login: boolean }) => {
+      calls.push([url, subfolder, opts]);
+      return { dir: await app(join(userData, "fetched", String(++n)), { id: "invited", version: `1.0.${n}` }), source: { ...git, commit: String(n).repeat(40) } };
+    };
+    const w = await world({ fetchGit });
+    // invited turns the login off even when it is asked for.
+    const staged = await w.importer.stageGit("https://github.com/owner/app.git", "app", { invited: true, login: true });
+    expect(staged.source).toEqual({ ...git, commit: "1".repeat(40), invited: true });
+    expect(await w.importer.approve(staged.token, [])).toEqual({ ok: true, id: "invited" });
+    expect((await recordOf("invited"))?.source).toEqual({ ...git, commit: "1".repeat(40), invited: true });
+
+    // Update, asked with the login: fetched without it, and still invited once approved.
+    const update = await w.importer.stageUpdate("invited", { login: true });
+    expect(update.source).toEqual({ ...git, commit: "2".repeat(40), invited: true });
+    expect(await w.importer.approve(update.token, [])).toEqual({ ok: true, id: "invited" });
+    expect((await recordOf("invited"))?.source).toEqual({ ...git, commit: "2".repeat(40), invited: true });
+
+    // installed.json read back after a restart: still invited, and its next Update is still fetched without the login.
+    const restarted = await world({ fetchGit });
+    expect(restarted.installed.sourceOf("invited")).toEqual({ ...git, commit: "2".repeat(40), invited: true });
+    await restarted.importer.discard((await restarted.importer.stageUpdate("invited", { login: true })).token);
+    expect(calls.map((c) => c[2])).toEqual([{ login: false }, { login: false }, { login: false }]);
+
+    // Review again of Lobby's own copy keeps the mark, without the commit.
+    await editInstalled("invited", { version: "9.0.0" });
+    const again = await world({ fetchGit });
+    const reviewed = await again.importer.stageUpdate("invited", { login: true });
+    expect(reviewed.source).toEqual({ kind: "git", url: git.url, subfolder: "app", invited: true });
+    expect(await again.importer.approve(reviewed.token, [])).toEqual({ ok: true, id: "invited" });
+    expect((await recordOf("invited"))?.source).toEqual({ kind: "git", url: git.url, subfolder: "app", invited: true });
+    expect(calls).toHaveLength(3);
   });
 
   it("stageGit with an address checkGitUrl refuses never starts git", async () => {

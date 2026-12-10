@@ -114,7 +114,7 @@ function standIns() {
     connect: vi.fn(),
   };
   // The general settings (Task 111).
-  const settings: GeneralSettings = { openAtLogin: false, menuBar: false, sound: true, dockBadge: true, theme: "system" };
+  const settings = { openAtLogin: false, menuBar: false, sound: true, dockBadge: true, theme: "system" } as GeneralSettings;
   const general = { get: vi.fn(() => settings), set: vi.fn(() => ({ ok: true as const, settings })) };
   // The Privacy page's calls (Task 113), every one a spy.
   const privacy = {

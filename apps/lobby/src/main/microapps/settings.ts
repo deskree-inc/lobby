@@ -143,8 +143,9 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
       return importer.stageFolder(path);
     },
 
+    // The person's own Add from git and Update may use their GitHub login, when they turned it on (issue #320).
     stageGit(url, subfolder) {
-      return importer.stageGit(url, subfolder);
+      return importer.stageGit(url, subfolder, { login: true });
     },
 
     // The importer holds the open reviews, so a token is valid exactly when the importer holds it open. Install tells
@@ -159,8 +160,9 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
       return importer.discard(token);
     },
 
+    // The importer skips the login for an address that came from an invitation (ADR 0050).
     checkForUpdate(id) {
-      return importer.stageUpdate(id);
+      return importer.stageUpdate(id, { login: true });
     },
 
     async remove(id) {
