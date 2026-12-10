@@ -26,7 +26,8 @@
 //                           Xcode copy ships, which sets credential.helper; with GIT_CONFIG_NOSYSTEM=1 it did not.
 //   no prompt, no saved password   GIT_TERMINAL_PROMPT=0 (git help git: "will not prompt on the terminal") and
 //                           -c credential.interactive=false (git help config: "To avoid the possibility of user
-//                           interactivity"); no credential.helper is set, since no settings file is read.
+//                           interactivity"); no credential.helper is set, since no settings file is read, apart from
+//                           the GitHub login's, below.
 //   time limit              execFile's `timeout`, with `killSignal: "SIGKILL"`.
 //   a public host only      before git starts, the host is looked up (`dns.lookup(host, { all: true })` unless a
 //                           lookup is handed in) and the clone is refused unless every address it gives is global

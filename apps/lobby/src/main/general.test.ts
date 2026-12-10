@@ -39,7 +39,7 @@ function make(start = 0) {
 }
 
 describe("general settings", () => {
-  it("the defaults are open at login off, the menu bar off, sound on, the badge on, theme system and the GitHub login off", () => {
+  it("the defaults are open at login off, the menu bar off, sound on, the badge on and theme system", () => {
     const { general, system } = make();
     expect(general.get()).toEqual(DEFAULTS);
     expect(system.setThemeSource).toHaveBeenCalledExactlyOnceWith("system");
