@@ -51,6 +51,7 @@ afterEach(async () => {
 const projects = (): Projects => ({
   add() {}, async addPast() {}, async addCodex() {}, folders: () => [folder],
   list: async () => [{ id: folder, name: "orbit", places: [{ folder, branch: null, worktree: false }] }],
+  async saved() {},
 });
 type Confirm = Parameters<typeof createServers>[0]["confirm"];
 const make = (over: { confirm?: Confirm; allowed?: () => boolean; versionOf?: () => string | undefined } = {}) => createServers({ stateDir: state, home, projects: projects(),
