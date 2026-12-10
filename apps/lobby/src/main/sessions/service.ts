@@ -952,7 +952,9 @@ export function createSessions(deps: {
     async open(microapp) {
       const problem = problemWith(microapp);
       if (problem !== undefined) return refuse(problem);
+      // Read together, so a save during the waits below cannot pair one relay with another relay's key.
       const relay = deps.settings.relay();
+      const accessKey = deps.settings.accessKey();
       if (relay === undefined) return refuse(NO_RELAY);
       const relayProblem = relayAddressProblem(relay, { allowLoopback });
       if (relayProblem !== undefined) return refuse(relayProblem);
@@ -972,7 +974,6 @@ export function createSessions(deps: {
         if (attempt.cancelled) return refuse(ENDED);
         const id = randomBytes(16).toString("hex");
         const key = newSessionKey();
-        const accessKey = deps.settings.accessKey();
         const relayed = relayDeps();
         const placed = await deps.openOnRelay(relayed.deps, { relay, session: id, as: "host", ...(accessKey === undefined ? {} : { accessKey }) });
         if (!placed.ok) return refuse(placed.reason);

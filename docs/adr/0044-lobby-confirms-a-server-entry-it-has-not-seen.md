@@ -1,6 +1,6 @@
 # 0044. Lobby confirms a server entry it has not seen before starting it
 
-- **Status:** Accepted, amended by [0046](0046-more-loader-variables-dropped-and-their-names-shown.md) (more variables dropped, and their names shown)
+- **Status:** Accepted, amended by [0046](0046-more-loader-variables-dropped-and-their-names-shown.md) (more variables dropped, and their names shown), and by [0047](0047-a-server-approval-holds-for-one-version.md) (an approval holds for one version; the switch is read again before the spawn)
 - **Date:** 2026-12-09
 - **Decided by:** the product owner, 2026-12-09, in chat, on issue #294: "B, confirm each start". The dialog's wording, which variables are dropped, and how the approval is keyed are the writer's calls, recorded in the issue.
 - **Amends:** [0036](0036-lobby-starts-and-stops-dev-servers.md) (a server is started from its `launch.json` entry alone, with no dialog)

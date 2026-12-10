@@ -1,6 +1,6 @@
 # 0046. Lobby drops more loader variables, and shows the names of the ones it keeps
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0047](0047-a-server-approval-holds-for-one-version.md) (the drop list stays)
 - **Date:** 2026-12-09
 - **Decided by:** a writer's call, made while building issue #294, after an automated security scan of the branch. 0044 left which variables are dropped to the writer.
 - **Amends:** [0044](0044-lobby-confirms-a-server-entry-it-has-not-seen.md) (the list of dropped variables, and what "Show command" holds)
