@@ -18,7 +18,7 @@ A microapp's code runs in a sandboxed page. It reaches Lobby only through one sm
 ### The three ways to add one
 
 1. **An agent writes the folder**, following this guide, and the person adds that folder.
-2. **A public `https` git address.** Lobby clones one commit of it, with no hooks, no filters and no submodules, and a link in the repository arrives as a plain file holding the link's text. The address may name no user name, password or port, and its host must be a public name, not an IP address or a local name. A clone has 120 s.
+2. **A public `https` git address.** Lobby clones one commit of it, with no hooks, no filters and no submodules, and a link in the repository arrives as a plain file holding the link's text. The address may name no user name, password or port, and its host must be a public name, not an IP address or a local name. A clone has 120 s. With **Use my GitHub login** on in Settings → Microapps, it may also be a private `https://github.com/<owner>/<repo>` the person can read through GitHub's `gh` command, signed in with `gh auth login`; git asks `gh` for the login, and Lobby never sees the token.
 3. **A folder dropped in**, written by anyone.
 
 Each way ends the same: Lobby copies the folder into its own folder and checks the copy, and the person reviews it there. Nothing in the folder runs, and nothing is granted, before the person approves it. The bytes the person reviewed are the bytes installed.

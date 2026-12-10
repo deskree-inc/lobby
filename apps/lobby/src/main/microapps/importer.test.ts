@@ -99,7 +99,7 @@ function fakeSurfaces(): Surfaces & { opened: Map<string, Where> } {
 
 // Lobby's services as index.ts makes them, each on the temp user-data folder, and the importer over them.
 async function world(opts: { importLimits?: { maxFiles: number; maxBytes: number };
-  fetchGit?: (url: string, subfolder?: string) => Promise<{ dir: string; source: Source }> } = {}) {
+  fetchGit?: (url: string, subfolder: string | undefined, opts: { login: boolean }) => Promise<{ dir: string; source: Source }> } = {}) {
   const installed = await loadInstalled({ shippedDir, importedDir, recordsFile: join(userData, "installed.json") });
   const grants = await loadGrants(userData, installed, { firstSightGrant: (id) => installed.sourceOf(id)?.kind === "shipped" });
   const state = stateStore(join(userData, "microapp-data"), { maxBytes: 64 * 1024 });
@@ -763,6 +763,29 @@ describe("importer", () => {
     expect(await w.importer.approve(staged.token, [])).toEqual({ ok: true, id: "cloned" });
     expect(w.installed.sourceOf("cloned")).toEqual(newer);
     expect(w.installed.get("cloned")?.version).toBe("2.0.0");
+  });
+
+  it("stageGit and stageUpdate hand fetchGit { login: false } by default and { login: true } only when asked", async () => {
+    const git: Source = { kind: "git", url: "https://github.com/owner/app.git", commit: "a".repeat(40) };
+    const calls: unknown[][] = [];
+    let n = 0;
+    const w = await world({ fetchGit: async (url, subfolder, opts) => {
+      calls.push([url, subfolder, opts]);
+      return { dir: await app(join(userData, "fetched", String(++n)), { id: "cloned" }), source: git };
+    } });
+    const plain = await w.importer.stageGit("https://github.com/owner/app.git");
+    await w.importer.discard(plain.token);
+    const off = await w.importer.stageGit("https://github.com/owner/app.git", undefined, { login: false });
+    await w.importer.discard(off.token);
+    const on = await w.importer.stageGit("https://github.com/owner/app.git", "app", { login: true });
+    expect(on.refusal).toBeUndefined();
+    expect(await w.importer.approve(on.token, [])).toEqual({ ok: true, id: "cloned" });
+    expect(calls).toEqual([["https://github.com/owner/app.git", undefined, { login: false }], ["https://github.com/owner/app.git", undefined, { login: false }],
+      ["https://github.com/owner/app.git", "app", { login: true }]]);
+
+    calls.length = 0;
+    for (const opts of [undefined, {}, { login: false }, { login: true }]) await w.importer.discard((await w.importer.stageUpdate("cloned", opts)).token);
+    expect(calls.map((c) => c[2])).toEqual([{ login: false }, { login: false }, { login: false }, { login: true }]);
   });
 
   it("stageGit with an address checkGitUrl refuses never starts git", async () => {

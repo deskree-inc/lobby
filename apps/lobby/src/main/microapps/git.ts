@@ -1,5 +1,6 @@
-// Importing a microapp from a public git address (Task 42). The address is checked by hand, and git is the
-// system's own program, started with execFile and never through a command interpreter.
+// Importing a microapp from a git address (Task 42): a public one, or a private https://github.com/<owner>/<repo>
+// through the person's own gh login when they turned it on (issue #320). The address is checked by hand, and git is
+// the system's own program, started with execFile and never through a command interpreter.
 //
 // Every option below was read from the installed git's own help pages, printed with `MANPAGER=cat git help <page>`,
 // of `git version 2.50.1 (Apple Git-155)`, and tried against that git:
@@ -42,6 +43,20 @@
 //                           for each clone and removed after it, and NETRC is dropped: tried, git's https transport
 //                           otherwise reads ~/.netrc and sends its login to a host that answers 401. The personal
 //                           attributes file is not read either.
+//   the person's GitHub login   only when the caller hands in { use: true }, the host parsed is exactly github.com and
+//                           the path is exactly /<owner>/<repo>: -c credential.https://github.com.helper=!HOME='<home>'
+//                           XDG_CONFIG_HOME='<theirs, or empty>' '<gh>' auth git-credential, on the clone run only
+//                           (git help gitcredentials: credential.<URL>.* applies where "<URL> matches the context"; a
+//                           helper string beginning with "!" "is considered a shell snippet, and everything after the
+//                           "!" becomes the command", which gets an "operation" argument appended, get, store or erase,
+//                           and "is executed by the shell"). This is the one place git runs a shell: the home and gh's
+//                           path, and the person's XDG_CONFIG_HOME, are each wrapped in single quotes, and the login is
+//                           not used when one is not an absolute path or holds a ' or a control character. git's own HOME and XDG_CONFIG_HOME stay
+//                           the empty folder above; gh gets the person's, so it finds the login gh auth login kept, in
+//                           the keychain or in its own config folder (tried: under an empty XDG_CONFIG_HOME gh finds
+//                           none). Every GH_ and GITHUB_ variable is dropped from that run, so a token or a config folder
+//                           in Lobby's environment never stands in for that login. Lobby never reads the token: git asks
+//                           gh for it and sends it, to the pinned address, with redirects off.
 // Every GIT_ variable of the environment handed in is dropped first, so none (a template folder, settings passed in
 // the environment, an ssh command, an askpass program) loosens a rule, and so are SSH_ASKPASS and SSH_ASKPASS_REQUIRE,
 // which name a password program git runs without credential.interactive=false (tried); and a -c setting outranks a
@@ -51,7 +66,7 @@ import { execFile } from "node:child_process";
 import { lookup } from "node:dns/promises";
 import { lstat, mkdtemp, rename, rm } from "node:fs/promises";
 import { isIP } from "node:net";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { isGlobalUnicast } from "../host/network-guard";
 import type { Source } from "./installed";
 import { isAllowedDomain } from "./manifest";
@@ -72,6 +87,16 @@ const NO_COMMIT = "Lobby couldn't read this repository.";
 const SUBFOLDER = "Use folder names inside the repository, like apps/sketch.";
 const NO_MANIFEST = "This repository has no lobby.json at the top. If the app is in a folder, add it as the subfolder.";
 const NO_MANIFEST_IN = "There's no lobby.json in that subfolder.";
+// A failed clone of a github.com/<owner>/<repo> address the login could reach, by the login's state.
+const LOGIN_OFF = "Lobby couldn't find this repository. Check the address. If it's private, turn on Use my GitHub login in Settings → Microapps.";
+const NO_GH = "Lobby couldn't find this repository. Check the address. If it's private, install GitHub's gh command and sign in with gh auth login.";
+const GH_TRIED = "Lobby couldn't find this repository. Check the address. If it's private, sign in with gh auth login as someone who can read it.";
+
+// The one host the person's GitHub login reaches, and the one shape of path: /<owner>/<repo>, a .git ending allowed.
+const GITHUB = "github.com";
+const GITHUB_REPO = /^\/[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+$/;
+// A path that can sit inside single quotes in the helper's shell line.
+const quotable = (path: string) => isAbsolute(path) && !/['\p{Cc}]/u.test(path);
 
 // From `git hash-object -t tree /dev/null`: the empty tree of a SHA-1 repository.
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -106,22 +131,31 @@ export function checkGitUrl(url: string): { ok: true; url: URL } | { ok: false; 
   return { ok: true, url: parsed };
 }
 
+// Whether a clone may use the person's GitHub login: off, or on with the home and the way to find gh that gh is
+// started with. gh() gives an absolute path, or null when gh is not found.
+export type GitHubLogin = { use: false } | { use: true; home: string; gh(): Promise<string | null> };
+
 export function systemGit(opts: { program: string; timeoutMs: number; env: NodeJS.ProcessEnv;
-  lookup?: (host: string) => Promise<string[]> }): GitRunner {
+  lookup?: (host: string) => Promise<string[]>; github?: GitHubLogin }): GitRunner {
   const addressesOf = opts.lookup ?? (async (host: string) => (await lookup(host, { all: true })).map((a) => a.address));
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(opts.env)) {
     if (!name.startsWith("GIT_") && !DROPPED.includes(name)) env[name] = value;
   }
   Object.assign(env, ENV);
+  // The clone run that uses the login: no GH_ or GITHUB_ variable reaches git, so none reaches gh.
+  const loginEnv: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (!name.startsWith("GH_") && !name.startsWith("GITHUB_")) loginEnv[name] = value;
+  }
 
   // Resolves with git's output when it exits 0. At the time limit execFile kills git and closes its output, so a
   // helper git started that holds the output open does not keep the run from settling.
-  function run(args: string[], home: string, failure: string): Promise<string> {
+  function run(args: string[], home: string, failure: string, given = env): Promise<string> {
     return new Promise((resolve, reject) => {
       let child: ReturnType<typeof execFile>;
       try {
-        child = execFile(opts.program, args, { env: { ...env, HOME: home, XDG_CONFIG_HOME: home }, timeout: opts.timeoutMs, killSignal: "SIGKILL" }, (error, stdout) => {
+        child = execFile(opts.program, args, { env: { ...given, HOME: home, XDG_CONFIG_HOME: home }, timeout: opts.timeoutMs, killSignal: "SIGKILL" }, (error, stdout) => {
           if (error === null) resolve(String(stdout));
           else reject(new GitError(child.killed ? TOO_LONG : failure));
         });
@@ -134,15 +168,16 @@ export function systemGit(opts: { program: string; timeoutMs: number; env: NodeJ
 
   // For an https address, the address rebuilt from its checked parts and -c http.curloptResolve pinning its host to
   // an address checked to be global unicast. Any other address is refused by git's transport rule, so it is handed on
-  // as it is; text the URL parser cannot read is refused here.
-  async function prepare(url: string): Promise<{ url: string; pin: string[] }> {
+  // as it is; text the URL parser cannot read is refused here. github says whether the parsed host is exactly
+  // github.com and the path exactly /<owner>/<repo>, the one address the person's GitHub login may reach.
+  async function prepare(url: string): Promise<{ url: string; pin: string[]; github: boolean }> {
     let parsed: URL;
     try {
       parsed = new URL(url);
     } catch {
       throw new GitError(NOT_ADDRESS);
     }
-    if (parsed.protocol !== "https:") return { url, pin: [] };
+    if (parsed.protocol !== "https:") return { url, pin: [], github: false };
     // The host as written, up to the path, with a :443 the parser leaves out allowed.
     const written = /^https:\/\/([^/?#\\]*)/.exec(url)?.[1];
     const host = written?.endsWith(":443") ? written.slice(0, -":443".length) : written;
@@ -158,12 +193,25 @@ export function systemGit(opts: { program: string; timeoutMs: number; env: NodeJ
     }
     if (addresses.length === 0 || !addresses.every(isGlobalUnicast)) throw new GitError(HOST);
     const address = isIP(addresses[0]!) === 6 ? `[${addresses[0]}]` : addresses[0]!;
-    return { url: `https://${parsed.hostname}${parsed.pathname}`, pin: ["-c", `http.curloptResolve=${parsed.hostname}:443:${address}`] };
+    return { url: `https://${parsed.hostname}${parsed.pathname}`, pin: ["-c", `http.curloptResolve=${parsed.hostname}:443:${address}`],
+      github: parsed.hostname === GITHUB && GITHUB_REPO.test(parsed.pathname) };
+  }
+
+  // For an address the login may reach: the helper setting when the login is used, and the sentence a failed clone gets.
+  async function login(github: GitHubLogin): Promise<{ helper: string[]; failure: string }> {
+    if (!github.use) return { helper: [], failure: LOGIN_OFF };
+    const gh = await github.gh();
+    // An empty XDG_CONFIG_HOME is read as unset, by gh as by Lobby.
+    const xdg = opts.env.XDG_CONFIG_HOME ?? "";
+    if (gh === null || !quotable(gh) || !quotable(github.home) || (xdg !== "" && !quotable(xdg))) return { helper: [], failure: NO_GH };
+    return { helper: ["-c", `credential.https://${GITHUB}.helper=!HOME='${github.home}' XDG_CONFIG_HOME='${xdg}' '${gh}' auth git-credential`],
+      failure: GH_TRIED };
   }
 
   return {
     async clone(url, dir) {
       const checked = await prepare(url);
+      const used = checked.github && opts.github !== undefined ? await login(opts.github) : { helper: [], failure: NOT_CLONED };
       // Beside the clone, so a home a crash leaves behind is swept with the clone's folder.
       let home: string;
       try {
@@ -172,7 +220,8 @@ export function systemGit(opts: { program: string; timeoutMs: number; env: NodeJ
         throw new GitError(NOT_CLONED);
       }
       try {
-        await run([...SETTINGS, ...checked.pin, "clone", "--depth", "1", "--no-tags", "--", checked.url, dir], home, NOT_CLONED);
+        await run([...SETTINGS, ...checked.pin, ...used.helper, "clone", "--depth", "1", "--no-tags", "--", checked.url, dir], home, used.failure,
+          used.helper.length === 0 ? env : loginEnv);
         const out = await run([...SETTINGS, `--git-dir=${join(dir, ".git")}`, "rev-parse", "--verify", "HEAD"], home, NO_COMMIT);
         const commit = out.endsWith("\n") ? out.slice(0, -1) : out;
         if (!COMMIT.test(commit)) throw new GitError(NO_COMMIT);

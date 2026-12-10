@@ -28,9 +28,11 @@ export interface Staged {
 export interface Importer {
   // source defaults to { kind: "folder", path }; with updates, the review is an update of that id
   stageFolder(path: string, source?: Source, opts?: { updates?: string }): Promise<Staged>;
-  stageUpdate(id: string): Promise<Staged>;                      // from the recorded source; changed on disk, from Lobby's copy
-  // fetched with deps.fetchGit once the address is checked
-  stageGit(url: string, subfolder?: string, opts?: { updates?: string }): Promise<Staged>;
+  // from the recorded source; changed on disk, from Lobby's copy; login as for stageGit
+  stageUpdate(id: string, opts?: { login?: boolean }): Promise<Staged>;
+  // fetched with deps.fetchGit once the address is checked; login (default false) is true only for the person's own
+  // Add from git and Update, never for an address from an invitation
+  stageGit(url: string, subfolder?: string, opts?: { updates?: string; login?: boolean }): Promise<Staged>;
   stagedDigest(token: string): Promise<string | undefined>;      // folderDigest of an open review's copy
   approve(token: string, on: PermissionKey[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
   discard(token: string): Promise<void>;
@@ -78,7 +80,7 @@ interface Review { staged: Staged; copy?: string; microapp?: Microapp; updates?:
 
 export function createImporter(deps: { installed: InstalledMicroapps; grants: Grants; state: MicroappState; gate: AgentGate;
   commands: Commands; stagingDir: string; importLimits: { maxFiles: number; maxBytes: number };
-  fetchGit?: (url: string, subfolder?: string) => Promise<{ dir: string; source: Source }> }): Importer {
+  fetchGit?: (url: string, subfolder: string | undefined, opts: { login: boolean }) => Promise<{ dir: string; source: Source }> }): Importer {
   const { installed, grants, state, gate, commands, stagingDir, importLimits } = deps;
   // stagingDir is <user data>/staging, so its parent is Lobby's own folder.
   const ownDir = dirname(stagingDir);
@@ -303,10 +305,10 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
 
   // Fetches and stages the fetched folder, then removes it, whether the review opened or was refused.
   async function fetchAndStage(fetchGit: NonNullable<typeof deps.fetchGit>, url: string, subfolder: string | undefined,
-    failure: string, refused: (refusal: string) => Staged, updates?: string): Promise<Staged> {
+    failure: string, refused: (refusal: string) => Staged, login: boolean, updates?: string): Promise<Staged> {
     let fetched: { dir: string; source: Source };
     try {
-      fetched = await fetchGit(url, subfolder);
+      fetched = await fetchGit(url, subfolder, { login });
     } catch (e) {
       // Git's own reason (not found, no lobby.json, too slow) says what to fix; anything else gets the general one.
       return refused(e instanceof GitError ? e.message : failure);
@@ -343,7 +345,7 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       return stage(path, from, opts?.updates === undefined ? { inside } : { updates: opts.updates, inside });
     },
 
-    async stageUpdate(id) {
+    async stageUpdate(id, opts) {
       const source = installed.get(id) !== undefined && isImported(id) ? installed.sourceOf(id) : undefined;
       const changed = source === undefined ? installed.changedRecordOf(id) : undefined;
       if (changed !== undefined && IMPORTED_KINDS.includes(changed.record.source.kind)) return stageAgain(id, changed.record, changed.dir);
@@ -357,7 +359,7 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       const checked = checkGitUrl(source.url);
       if (!checked.ok) return refused(checked.reason);
       if (source.subfolder !== undefined && !plainSubfolder(source.subfolder)) return refused(SUBFOLDER);
-      return fetchAndStage(deps.fetchGit, checked.url.href, source.subfolder, NOT_COPIED, refused, id);
+      return fetchAndStage(deps.fetchGit, checked.url.href, source.subfolder, NOT_COPIED, refused, opts?.login === true, id);
     },
 
     async stageGit(url, subfolder, opts) {
@@ -367,7 +369,7 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       if (!checked.ok) return refused(checked.reason);
       if (subfolder !== undefined && !plainSubfolder(subfolder)) return refused(SUBFOLDER);
       if (deps.fetchGit === undefined) return refused(NO_GIT_FETCH);
-      return fetchAndStage(deps.fetchGit, checked.url.href, subfolder, NOT_FETCHED, refused, opts?.updates);
+      return fetchAndStage(deps.fetchGit, checked.url.href, subfolder, NOT_FETCHED, refused, opts?.login === true, opts?.updates);
     },
 
     async stagedDigest(token) {

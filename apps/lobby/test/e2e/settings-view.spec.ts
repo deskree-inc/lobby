@@ -354,7 +354,7 @@ test("each General switch and the theme survive a restart", async () => {
   test.setTimeout(60_000);
   let id = await openFromBoard(await launch());
   // The opposite of every default. Open at login on registers nothing here: only a packaged app does.
-  const chosen = { openAtLogin: true, menuBar: true, sound: false, dockBadge: false, theme: "dark" };
+  const chosen = { openAtLogin: true, menuBar: true, sound: false, dockBadge: false, theme: "dark", githubLogin: true };
   expect(await value(id, `setGeneral(${JSON.stringify(chosen)})`)).toEqual({ ok: true, settings: chosen });
 
   id = await openFromBoard(await restart());
@@ -370,6 +370,30 @@ test("each General switch and the theme survive a restart", async () => {
   expect(await checked("theme:Dark")).toBe("true");
   expect(await checked("theme:System")).toBe("false");
   expect(await checked("menu-bar")).toBe("true");
+});
+
+test("the Microapps page shows Use my GitHub login, off at first, and turning it on writes githubLogin true to general.json", async () => {
+  test.setTimeout(60_000);
+  const id = await openFromBoard(await launch());
+  await expect.poll(() => has(id, "side:microapps")).toBe(true);
+  await clickKey(id, "side:microapps");
+  const row = (part: string) => inView<string | null>(id, `${at("github-login")}?.closest(".x-set")?.querySelector(".${part}")?.textContent ?? null`);
+  await expect.poll(() => row("l")).toBe("Use my GitHub login");
+  expect(await row("d")).toBe("Private github.com repositories you can read can be added and updated, through GitHub's gh command. Lobby never sees or stores your token.");
+  expect(await inView(id, `${at("github-login")}.closest(".s-group").querySelector(".c-sh").textContent`)).toBe("GitHub");
+  expect(await inView(id, `${at("github-login")}.getAttribute("role")`)).toBe("switch");
+  // Usable once the page has the saved settings, and off.
+  await expect.poll(() => inView<boolean | null>(id, `${at("github-login")}?.disabled ?? null`)).toBe(false);
+  const checked = () => inView<string | null>(id, `${at("github-login")}?.getAttribute("aria-checked") ?? null`);
+  expect(await checked()).toBe("false");
+  const file = path.join(userData, "general.json");
+  expect(fs.existsSync(file)).toBe(false);
+
+  // One click turns it on and saves it, and asks nothing more.
+  await clickKey(id, "github-login");
+  await expect.poll(checked).toBe("true");
+  expect(fs.readFileSync(file, "utf8")).toContain('"githubLogin":true');
+  expect(await inView(id, "document.querySelector('dialog[open]') === null")).toBe(true);
 });
 
 // ---- Keep in the menu bar (Task 112). In the quiet mode every launch here has, the icon is a fake on

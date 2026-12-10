@@ -49,7 +49,7 @@ async function app(at: string, fields: Record<string, unknown> = {}): Promise<st
 }
 
 // Lobby's services as index.ts makes them, on the temp user-data folder, and prepareJoin's deps over them.
-async function world(opts: { fetchGit?: (url: string, subfolder?: string) => Promise<{ dir: string; source: Source }> } = {}) {
+async function world(opts: { fetchGit?: (url: string, subfolder: string | undefined, opts: { login: boolean }) => Promise<{ dir: string; source: Source }> } = {}) {
   const installed = await loadInstalled({ shippedDir: join(tmp, "shipped"), importedDir, recordsFile: join(userData, "installed.json") });
   const grants = await loadGrants(userData, installed, { firstSightGrant: (id) => installed.sourceOf(id)?.kind === "shipped" });
   const state = stateStore(join(userData, "microapp-data"), { maxBytes: 64 * 1024 });
@@ -138,8 +138,8 @@ describe("a guest without the microapp", { timeout: 60_000 }, () => {
     const git: Source = { kind: "git", url: "https://example.com/made-up.git", commit: "a".repeat(40), subfolder: "app" };
     const calls: unknown[][] = [];
     // No network: the clone is a copy of a local folder in Lobby's own folder, as fetchFromGit leaves it.
-    const w = await world({ fetchGit: async (url, subfolder) => {
-      calls.push([url, subfolder]);
+    const w = await world({ fetchGit: async (url, subfolder, opts) => {
+      calls.push([url, subfolder, opts]);
       const dir = join(userData, "fetched", String(calls.length));
       await app(dir, { id: "shared" });
       return { dir, source: git };
@@ -150,7 +150,8 @@ describe("a guest without the microapp", { timeout: 60_000 }, () => {
     expect(step.step).toBe("review");
     if (step.step !== "review") return;
     expect(step.staged.source).toEqual(git);
-    expect(calls).toEqual([["https://example.com/made-up.git", "app"]]);
+    // An address from an invitation never uses the person's GitHub login.
+    expect(calls).toEqual([["https://example.com/made-up.git", "app", { login: false }]]);
     expect(fetch).not.toHaveBeenCalled();
     await w.importer.discard(step.staged.token);
 
