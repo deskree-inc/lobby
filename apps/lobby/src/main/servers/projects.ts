@@ -16,6 +16,7 @@ export interface Projects {
   addCodex(codexDir: string): Promise<void>;               // the folders Codex's past sessions ran in
   folders(): string[];                                     // as recorded, in the order first seen
   list(): Promise<Project[]>;                              // grouped by repository, each with its worktrees
+  saved(): Promise<void>;                                  // resolves once no save of the list is queued or running
 }
 
 const FILE = "projects.json";
@@ -131,6 +132,11 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
         repos.set(r.root, r);
       }
       return [...repos.values()].map((r) => ({ id: r.root, name: basename(r.root), places: r.places }));
+    },
+    // A save queued while the last one was awaited replaces `saving`, so wait again until it stays the same.
+    async saved() {
+      let s: Promise<void>;
+      do { s = saving; await s; } while (s !== saving);
     },
   };
   return self;
