@@ -28,11 +28,13 @@ export interface Staged {
 export interface Importer {
   // source defaults to { kind: "folder", path }; with updates, the review is an update of that id
   stageFolder(path: string, source?: Source, opts?: { updates?: string }): Promise<Staged>;
-  // from the recorded source; changed on disk, from Lobby's copy; login as for stageGit
+  // from the recorded source; changed on disk, from Lobby's copy; login as for stageGit, and never for a git source
+  // recorded as invited
   stageUpdate(id: string, opts?: { login?: boolean }): Promise<Staged>;
   // fetched with deps.fetchGit once the address is checked; login (default false) is true only for the person's own
-  // Add from git and Update, never for an address from an invitation
-  stageGit(url: string, subfolder?: string, opts?: { updates?: string; login?: boolean }): Promise<Staged>;
+  // Add from git and Update, never for an address from an invitation. invited (prepareJoin's only) records the source
+  // as invited, and turns login off.
+  stageGit(url: string, subfolder?: string, opts?: { updates?: string; login?: boolean; invited?: boolean }): Promise<Staged>;
   stagedDigest(token: string): Promise<string | undefined>;      // folderDigest of an open review's copy
   approve(token: string, on: PermissionKey[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
   discard(token: string): Promise<void>;
@@ -303,19 +305,21 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       asks: [], findings: [], refusal });
   }
 
-  // Fetches and stages the fetched folder, then removes it, whether the review opened or was refused.
+  // Fetches and stages the fetched folder, then removes it, whether the review opened or was refused. An invited address
+  // never uses the login, and its source stays marked invited.
   async function fetchAndStage(fetchGit: NonNullable<typeof deps.fetchGit>, url: string, subfolder: string | undefined,
-    failure: string, refused: (refusal: string) => Staged, login: boolean, updates?: string): Promise<Staged> {
+    failure: string, refused: (refusal: string) => Staged, from: { login: boolean; invited: boolean }, updates?: string): Promise<Staged> {
     let fetched: { dir: string; source: Source };
     try {
-      fetched = await fetchGit(url, subfolder, { login });
+      fetched = await fetchGit(url, subfolder, { login: from.login && !from.invited });
     } catch (e) {
       // Git's own reason (not found, no lobby.json, too slow) says what to fix; anything else gets the general one.
       return refused(e instanceof GitError ? e.message : failure);
     }
+    const source: Source = from.invited && fetched.source.kind === "git" ? { ...fetched.source, invited: true } : fetched.source;
     try {
       // The fetched folder is Lobby's own, so only the "holds it" half of the own-folder rule applies.
-      return await stage(fetched.dir, fetched.source, updates === undefined ? { inside: false } : { updates, inside: false });
+      return await stage(fetched.dir, source, updates === undefined ? { inside: false } : { updates, inside: false });
     } finally {
       await rm(fetched.dir, { recursive: true, force: true }).catch(() => undefined);
     }
@@ -359,7 +363,8 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       const checked = checkGitUrl(source.url);
       if (!checked.ok) return refused(checked.reason);
       if (source.subfolder !== undefined && !plainSubfolder(source.subfolder)) return refused(SUBFOLDER);
-      return fetchAndStage(deps.fetchGit, checked.url.href, source.subfolder, NOT_COPIED, refused, opts?.login === true, id);
+      return fetchAndStage(deps.fetchGit, checked.url.href, source.subfolder, NOT_COPIED, refused,
+        { login: opts?.login === true, invited: source.invited === true }, id);
     },
 
     async stageGit(url, subfolder, opts) {
@@ -369,7 +374,8 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       if (!checked.ok) return refused(checked.reason);
       if (subfolder !== undefined && !plainSubfolder(subfolder)) return refused(SUBFOLDER);
       if (deps.fetchGit === undefined) return refused(NO_GIT_FETCH);
-      return fetchAndStage(deps.fetchGit, checked.url.href, subfolder, NOT_FETCHED, refused, opts?.login === true, opts?.updates);
+      return fetchAndStage(deps.fetchGit, checked.url.href, subfolder, NOT_FETCHED, refused,
+        { login: opts?.login === true, invited: opts?.invited === true }, opts?.updates);
     },
 
     async stagedDigest(token) {
@@ -479,10 +485,12 @@ function addedAgain(m: Microapp, keys: PermissionKey[], stored: { key: string; o
 }
 
 // The source recorded again for a microapp changed on disk: its files no longer match a git commit or a session's
-// digest, so neither is kept. A folder or draft names where it came from and claims nothing about its bytes.
+// digest, so neither is kept. A folder or draft names where it came from and claims nothing about its bytes. An invited
+// git address stays invited.
 function sourceAgain(source: Source): Source {
   if (source.kind === "git") {
-    return source.subfolder === undefined ? { kind: "git", url: source.url } : { kind: "git", url: source.url, subfolder: source.subfolder };
+    return { kind: "git", url: source.url, ...(source.subfolder === undefined ? {} : { subfolder: source.subfolder }),
+      ...(source.invited === true ? { invited: true as const } : {}) };
   }
   if (source.kind === "session") return { kind: "session" };
   if (source.kind === "folder") return { kind: "folder", path: source.path };

@@ -61,7 +61,8 @@ export async function prepareJoin(deps: { installed: InstalledMicroapps; importe
   let staged: Staged;
   const from = invitation.microapp.from;
   if (from !== undefined) {
-    staged = await deps.importer.stageGit(from.git, from.subfolder, opts);
+    // Recorded as invited, so neither this fetch nor a later Update uses the person's GitHub login (ADR 0050).
+    staged = await deps.importer.stageGit(from.git, from.subfolder, { ...opts, invited: true });
   } else {
     let dir: string;
     try {

@@ -10,10 +10,12 @@ import { ManifestError, MICROAPP_ID, isPlainObject, parseManifest, type Microapp
 import { folderRegistry, type MicroappRegistry } from "./registry";
 import { tooLarge, tooManyFiles } from "./limit-words";
 
+// A git source's invited marks an address that came from an invitation, so its Update never uses the person's GitHub
+// login (ADR 0050).
 export type Source =
   | { kind: "shipped" }
   | { kind: "folder"; path: string }
-  | { kind: "git"; url: string; commit?: string; subfolder?: string }
+  | { kind: "git"; url: string; commit?: string; subfolder?: string; invited?: true }
   | { kind: "draft"; draft: string }
   | { kind: "session"; digest?: string };
 export interface InstalledRecord { id: string; version: string; source: Source; approvedAt: number; manifestDigest: string }

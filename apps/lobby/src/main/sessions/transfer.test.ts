@@ -149,7 +149,7 @@ describe("a guest without the microapp", { timeout: 60_000 }, () => {
     const step = await prepareJoin(w.deps(fetch), invitation({ id: "shared", name: "Shared", digest, from }));
     expect(step.step).toBe("review");
     if (step.step !== "review") return;
-    expect(step.staged.source).toEqual(git);
+    expect(step.staged.source).toEqual({ ...git, invited: true });
     // An address from an invitation never uses the person's GitHub login.
     expect(calls).toEqual([["https://example.com/made-up.git", "app", { login: false }]]);
     expect(fetch).not.toHaveBeenCalled();
@@ -160,6 +160,39 @@ describe("a guest without the microapp", { timeout: 60_000 }, () => {
     expect(other).toEqual({ step: "refused", reason: NOT_NAMED });
     expect(await entries(stagingDir)).toEqual([]);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("a git microapp the person added, once updated through an invitation, is recorded as invited, and its Update never uses the login, after a restart too", async () => {
+    const git: Source = { kind: "git", url: "https://github.com/owner/app.git", commit: "a".repeat(40), subfolder: "app" };
+    const calls: unknown[][] = [];
+    const fetchGit = async (url: string, subfolder: string | undefined, opts: { login: boolean }) => {
+      calls.push([url, subfolder, opts]);
+      const dir = join(userData, "fetched", String(calls.length));
+      await app(dir, { id: "shared", version: calls.length === 1 ? "1.0.0" : "2.0.0" });
+      return { dir, source: { ...git, commit: String(calls.length).repeat(40) } };
+    };
+    const w = await world({ fetchGit });
+    // The person's own Add from git: not invited.
+    const own = await w.importer.stageGit(git.url, "app", { login: true });
+    expect(own.source).toEqual({ ...git, commit: "1".repeat(40) });
+    expect(await w.importer.approve(own.token, [])).toEqual({ ok: true, id: "shared" });
+
+    // The host's newer version, named by an invitation that gives the same address.
+    const newer = await app(join(sources, "newer"), { id: "shared", version: "2.0.0" });
+    const from = { git: git.url, commit: "2".repeat(40), subfolder: "app" };
+    const step = await prepareJoin(w.deps(vi.fn<FetchFromHost>()), invitation({ id: "shared", name: "Shared", digest: await folderDigest(newer), from }));
+    expect(step.step).toBe("review");
+    if (step.step !== "review") return;
+    expect(step.staged.source).toEqual({ ...git, commit: "2".repeat(40), invited: true });
+    expect(await w.importer.approve(step.staged.token, [])).toEqual({ ok: true, id: "shared" });
+
+    // installed.json read back after a restart: invited, and the person's Update asks for the login but is fetched without it.
+    const records = JSON.parse(await readFile(join(userData, "installed.json"), "utf8")) as { id: string; source: Source }[];
+    expect(records.find((r) => r.id === "shared")?.source).toEqual({ ...git, commit: "2".repeat(40), invited: true });
+    const restarted = await world({ fetchGit });
+    expect(restarted.installed.sourceOf("shared")).toEqual({ ...git, commit: "2".repeat(40), invited: true });
+    await restarted.importer.discard((await restarted.importer.stageUpdate("shared", { login: true })).token);
+    expect(calls.map((c) => c[2])).toEqual([{ login: true }, { login: false }, { login: false }]);
   });
 
   it("a microapp that arrives through a session is staged and nothing of it runs before approval", async () => {

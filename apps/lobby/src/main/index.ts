@@ -775,7 +775,8 @@ async function start(): Promise<void> {
   const imports = createImporter({
     installed: registry, grants, state, gate, commands, stagingDir,
     importLimits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES },
-    // Only the person's own Add from git and Update ask for the login, and the switch is read at each fetch (issue #320).
+    // Only the person's own Add from git and Update ask for the login, never for an address from an invitation, and the
+    // switch is read at each fetch (issue #320).
     fetchGit: (url, subfolder, { login }) => {
       const github: GitHubLogin | undefined = !login ? undefined : general.get().githubLogin ? { use: true, home: homedir(), gh } : { use: false };
       return fetchFromGit(systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env, ...(github === undefined ? {} : { github }) }),

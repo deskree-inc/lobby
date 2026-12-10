@@ -334,6 +334,32 @@ describe("microapp settings", () => {
     expect(calls).toEqual([["https://github.com/owner/app.git", "app", { login: true }], ["https://github.com/owner/app.git", "app", { login: true }]]);
   });
 
+  it("Update in settings hands fetchGit { login: false } for a git app whose address came from an invitation, and { login: true } for the person's own, after a restart too", async () => {
+    const calls: unknown[][] = [];
+    const fetchGit = async (url: string, subfolder: string | undefined, opts: { login: boolean }) => {
+      calls.push([url, opts]);
+      const id = url.includes("invited") ? "invited" : "own";
+      const source: Source = { kind: "git", url, commit: "a".repeat(40), subfolder };
+      return { dir: await app(join(userData, "fetched", String(calls.length)), { id, name: id }), source };
+    };
+    const w = await world({ fetchGit });
+    // The invitation's address as prepareJoin stages it, and the person's own Add from git.
+    const invited = await w.importer.stageGit("https://github.com/owner/invited.git", "app", { invited: true });
+    expect(await w.settings.approve(invited.token, [])).toEqual({ ok: true, id: "invited" });
+    const own = await w.settings.stageGit("https://github.com/owner/own.git", "app");
+    expect(await w.settings.approve(own.token, [])).toEqual({ ok: true, id: "own" });
+
+    for (const settings of [w.settings, (await world({ fetchGit })).settings]) {
+      calls.length = 0;
+      for (const id of ["invited", "own"]) {
+        const update = await settings.checkForUpdate(id);
+        expect(update.refusal).toBeUndefined();
+        await settings.discard(update.token);
+      }
+      expect(calls).toEqual([["https://github.com/owner/invited.git", { login: false }], ["https://github.com/owner/own.git", { login: true }]]);
+    }
+  });
+
   it("forgetAlwaysRun removes that command only", async () => {
     const w = await world();
     await imported(w);

@@ -160,6 +160,7 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
       return importer.discard(token);
     },
 
+    // The importer skips the login for an address that came from an invitation (ADR 0050).
     checkForUpdate(id) {
       return importer.stageUpdate(id, { login: true });
     },

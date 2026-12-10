@@ -105,9 +105,9 @@ async function importerIn(dir: string, git?: (login: boolean) => GitRunner) {
   const surfaces = { where: () => "no" as const, open: async () => undefined, close: async () => undefined, bringForward: () => undefined };
   const commands = createCommands({ registry: installed, dir: userData, layout: { widgets: [] }, surfaces, removing: () => false });
   const stagingDir = join(userData, "staging");
-  if (git === undefined) return { stagingDir, importer: createImporter({ installed, grants, state, gate, commands, stagingDir, importLimits: LIMITS }) };
+  if (git === undefined) return { stagingDir, installed, importer: createImporter({ installed, grants, state, gate, commands, stagingDir, importLimits: LIMITS }) };
   await mkdir(stagingDir);
-  return { stagingDir, importer: createImporter({ installed, grants, state, gate, commands, stagingDir, importLimits: LIMITS,
+  return { stagingDir, installed, importer: createImporter({ installed, grants, state, gate, commands, stagingDir, importLimits: LIMITS,
     fetchGit: (url, subfolder, { login }) => fetchFromGit(git(login), url, subfolder, stagingDir) }) };
 }
 
@@ -701,6 +701,38 @@ describe("the person's GitHub login", () => {
       expect(basename(h)).toMatch(/^home-/);
       expect(await exists(h)).toBe(false);
     }
+  }, 120_000);
+
+  it("with Use my GitHub login on, a private github.com address from an invitation, joined or updated, never asks gh and is refused as one without the login", async () => {
+    const gh = await standInGh();
+    const login = on(gh.path);
+    const program = await throughProxy();
+    const git = (github?: GitHubLogin) => systemGit({ program, timeoutMs: 30_000, env: proxied(), lookup: lookupPublic, ...(github === undefined ? {} : { github }) });
+    const { installed, importer } = await importerIn(join(work, "lobby"), (use) => git(use ? login : undefined));
+
+    // A join's fetch, as prepareJoin asks for it, and an Update of a microapp recorded as invited, each asking for the login.
+    const app = join(work, "invited");
+    await mkdir(app);
+    await writeFile(join(app, "lobby.json"), JSON.stringify({ id: "from-git", name: "From git", version: "1.0.0", description: "A made-up microapp.",
+      page: "page.html", permissions: [] }));
+    await writeFile(join(app, "page.html"), "<!doctype html><title>Invited</title>\n");
+    await installed.install(app, { kind: "git", url: PRIVATE, commit: "a".repeat(40), subfolder: SUBFOLDER, invited: true });
+    const tries: [string, () => Promise<{ refusal?: string }>][] = [
+      ["join", () => importer.stageGit(PRIVATE, SUBFOLDER, { invited: true, login: true })],
+      ["update", () => importer.stageUpdate("from-git", { login: true })],
+    ];
+    for (const [name, attempt] of tries) {
+      sent.length = 0;
+      connects.length = 0;
+      expect((await attempt()).refusal, name).toBe(NOT_CLONED);
+      // The stand-in that requires the token was reached through the proxy and answered 401 to every request, none with a login.
+      expect(connects.length, name).toBeGreaterThan(0);
+      expect(connects.filter((target) => target !== "github.com:443"), name).toEqual([]);
+      expect(sent.length, name).toBeGreaterThan(0);
+      expect(sent.filter((r) => r.status !== 401 || r.auth !== undefined), name).toEqual([]);
+    }
+    expect(login.calls).toBe(0);
+    expect(await gh.runs()).toEqual([]);
   }, 120_000);
 
   it("the GitHub login is never configured without the login, with it off, for another host, for www.github.com or for a github.com path of another shape", async () => {
