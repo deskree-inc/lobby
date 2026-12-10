@@ -1,0 +1,66 @@
+/* Glimmer Run's widget: the scores at a glance. */
+:root {
+  --gr-space: var(--lobby-space-8, 8px);
+  --gr-a: #2f9e8f;
+  --gr-b: #d0703c;
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+  padding: var(--gr-space);
+  background: var(--lobby-color-bg, Canvas);
+  color: var(--lobby-color-text, CanvasText);
+  font-family: var(--lobby-font-ui, system-ui, sans-serif);
+  font-size: var(--lobby-text-13, 13px);
+}
+
+p {
+  margin: 0 0 calc(var(--gr-space) / 2);
+}
+
+.title {
+  font-weight: 600;
+}
+
+.scores {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 calc(var(--gr-space) / 2);
+}
+
+.scores li {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--gr-space) / 2);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.scores .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scores .points {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.scores .mark {
+  flex: none;
+  width: 0.8em;
+  height: 0.8em;
+}
+
+.scores .slot-0 .mark {
+  border-radius: 50%;
+  background: var(--gr-a);
+}
+
+.scores .slot-1 .mark {
+  border-radius: 2px;
+  transform: rotate(45deg) scale(0.85);
+  background: var(--gr-b);
+}

@@ -1,0 +1,110 @@
+/* Glimmer Run's page. Lobby's tokens come first; each has a plain fallback in case a name differs. */
+:root {
+  --gr-bg: var(--lobby-color-bg, Canvas);
+  --gr-text: var(--lobby-color-text, CanvasText);
+  --gr-font: var(--lobby-font-ui, system-ui, sans-serif);
+  --gr-space: var(--lobby-space-8, 8px);
+  --gr-small: var(--lobby-text-13, 13px);
+  /* The two tokens and the glimmers: mid tones that read on a light and a dark background. */
+  --gr-a: #2f9e8f;
+  --gr-b: #d0703c;
+  --gr-glimmer: #c9a227;
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+  padding: calc(var(--gr-space) * 2);
+  background: var(--gr-bg);
+  color: var(--gr-text);
+  font-family: var(--gr-font);
+}
+
+header {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--gr-space) * 2);
+  flex-wrap: wrap;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.4em;
+}
+
+.status,
+.hint,
+.watching,
+.problem {
+  font-size: var(--gr-small);
+}
+
+.scores {
+  display: flex;
+  gap: calc(var(--gr-space) * 3);
+  list-style: none;
+  padding: 0;
+  margin: calc(var(--gr-space) * 2) 0 var(--gr-space);
+  font-size: 1.1em;
+}
+
+.scores li {
+  display: flex;
+  align-items: center;
+  gap: var(--gr-space);
+}
+
+.scores .mark {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+}
+
+.scores .slot-0 .mark {
+  border-radius: 50%;
+  background: var(--gr-a);
+}
+
+.scores .slot-1 .mark {
+  border-radius: 2px;
+  transform: rotate(45deg) scale(0.85);
+  background: var(--gr-b);
+}
+
+.scores .you {
+  font-weight: 600;
+}
+
+.scores .points {
+  font-variant-numeric: tabular-nums;
+}
+
+.news {
+  min-height: 1.3em;
+  margin: 0 0 var(--gr-space);
+  font-size: var(--gr-small);
+}
+
+.map {
+  display: block;
+  color: var(--gr-text);
+  width: 100%;
+  max-width: 672px;
+  height: auto;
+  border-radius: 6px;
+  outline-offset: 3px;
+}
+
+.map:focus-visible {
+  outline: 2px solid var(--gr-a);
+}
+
+.actions {
+  display: flex;
+  gap: var(--gr-space);
+}
+
+.problem:empty,
+.watching:empty {
+  display: none;
+}
