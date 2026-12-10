@@ -134,11 +134,13 @@ test("with servers on, play starts the fake server and the row shows its port; s
   await expect(ask.locator("#a-note")).toHaveText("It runs with your account's access.");
   // (the e2e quiet mode shows the dialog without focus, so the page's own focus is read)
   await expect.poll(() => ask.evaluate(() => document.activeElement?.id)).toBe("a-dont-start");
+  await ask.screenshot({ path: test.info().outputPath("start-dialog-closed.png") });
   const toggle = ask.getByRole("button", { name: "Show command" });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(ask.locator("#a-command")).toBeHidden();
   await toggle.click();
   await expect(ask.getByRole("button", { name: "Hide command" })).toHaveAttribute("aria-expanded", "true");
+  await ask.screenshot({ path: test.info().outputPath("start-dialog-open.png") });
   await expect(ask.locator("#a-lines dt")).toHaveText(["Program", "Argument", "Argument"]);
   await ask.getByRole("button", { name: "Start", exact: true }).click();
   await expect(row.getByRole("button", { name: "Stop" })).toBeVisible(LOADED);

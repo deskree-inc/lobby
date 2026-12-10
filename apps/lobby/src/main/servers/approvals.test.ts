@@ -35,64 +35,82 @@ const onDisk = async () => JSON.parse(await readFile(file(), "utf8")) as Record<
 describe("approvals", () => {
   it("approvals are kept in a 0600 file in Lobby's own folder and read back", async () => {
     const approvals = createApprovals({ dir, grants: fakeGrants() });
-    expect(approvals.has("a", "/p/orbit", "web", "d1")).toBe(false);
-    await approvals.add("a", "/p/orbit", "web", "d1");
-    expect(approvals.has("a", "/p/orbit", "web", "d1")).toBe(true);
+    expect(approvals.has("a", "/p/orbit", "web", "d1", "1.0.0")).toBe(false);
+    await approvals.add("a", "/p/orbit", "web", "d1", "1.0.0");
+    expect(approvals.has("a", "/p/orbit", "web", "d1", "1.0.0")).toBe(true);
     expect(statSync(file()).mode & 0o777).toBe(0o600);
     const again = createApprovals({ dir, grants: fakeGrants() });
-    expect(again.has("a", "/p/orbit", "web", "d1")).toBe(true);
-    expect(again.has("a", "/p/orbit", "web", "d2")).toBe(false);
-    expect(again.has("a", "/p/orbit", "api", "d1")).toBe(false);
-    expect(again.has("b", "/p/orbit", "web", "d1")).toBe(false);
+    expect(again.has("a", "/p/orbit", "web", "d1", "1.0.0")).toBe(true);
+    expect(again.has("a", "/p/orbit", "web", "d2", "1.0.0")).toBe(false);
+    expect(again.has("a", "/p/orbit", "api", "d1", "1.0.0")).toBe(false);
+    expect(again.has("b", "/p/orbit", "web", "d1", "1.0.0")).toBe(false);
   });
 
   it("a new approval for the same entry replaces the earlier one", async () => {
     const approvals = createApprovals({ dir, grants: fakeGrants() });
-    await approvals.add("a", "/p/orbit", "web", "d1");
-    await approvals.add("a", "/p/orbit", "web", "d2");
-    expect(approvals.has("a", "/p/orbit", "web", "d1")).toBe(false);
-    expect(approvals.has("a", "/p/orbit", "web", "d2")).toBe(true);
+    await approvals.add("a", "/p/orbit", "web", "d1", "1.0.0");
+    await approvals.add("a", "/p/orbit", "web", "d2", "1.0.0");
+    expect(approvals.has("a", "/p/orbit", "web", "d1", "1.0.0")).toBe(false);
+    expect(approvals.has("a", "/p/orbit", "web", "d2", "1.0.0")).toBe(true);
     expect((await onDisk()).a).toEqual([expect.objectContaining({ folder: "/p/orbit", name: "web", digest: "d2" })]);
   });
 
   it("a missing or unreadable file approves nothing, and a row that is not well-formed is skipped", async () => {
-    expect(createApprovals({ dir: join(dir, "missing"), grants: fakeGrants() }).has("a", "/p", "web", "d")).toBe(false);
+    expect(createApprovals({ dir: join(dir, "missing"), grants: fakeGrants() }).has("a", "/p", "web", "d", "1.0.0")).toBe(false);
     await writeFile(file(), "not json");
-    expect(createApprovals({ dir, grants: fakeGrants() }).has("a", "/p", "web", "d")).toBe(false);
+    expect(createApprovals({ dir, grants: fakeGrants() }).has("a", "/p", "web", "d", "1.0.0")).toBe(false);
     await writeFile(file(), JSON.stringify({
-      a: [{ folder: "/p", name: "web", digest: "d", since: 1 }, { folder: "/p", name: "api", digest: 5, since: 1 }, "x"],
+      a: [{ folder: "/p", name: "web", digest: "d", version: "1.0.0", since: 1 }, { folder: "/p", name: "api", digest: 5, version: "1.0.0", since: 1 }, "x"],
       b: "not a list",
     }));
     const approvals = createApprovals({ dir, grants: fakeGrants() });
-    expect(approvals.has("a", "/p", "web", "d")).toBe(true);
-    expect(approvals.has("a", "/p", "api", "5")).toBe(false);
+    expect(approvals.has("a", "/p", "web", "d", "1.0.0")).toBe(true);
+    expect(approvals.has("a", "/p", "api", "5", "1.0.0")).toBe(false);
   });
 
   it("switching servers off forgets that microapp's approvals, and only its", async () => {
     const grants = fakeGrants();
     const approvals = createApprovals({ dir, grants });
-    await approvals.add("a", "/p/orbit", "web", "d1");
-    await approvals.add("b", "/p/orbit", "web", "d1");
+    await approvals.add("a", "/p/orbit", "web", "d1", "1.0.0");
+    await approvals.add("b", "/p/orbit", "web", "d1", "1.0.0");
     grants.fire("a", "commands", false);
     grants.fire("a", "servers", true);
-    expect(approvals.has("a", "/p/orbit", "web", "d1")).toBe(true);
+    expect(approvals.has("a", "/p/orbit", "web", "d1", "1.0.0")).toBe(true);
     grants.fire("a", "servers", false);
-    expect(approvals.has("a", "/p/orbit", "web", "d1")).toBe(false);
-    expect(approvals.has("b", "/p/orbit", "web", "d1")).toBe(true);
+    expect(approvals.has("a", "/p/orbit", "web", "d1", "1.0.0")).toBe(false);
+    expect(approvals.has("b", "/p/orbit", "web", "d1", "1.0.0")).toBe(true);
     await expect.poll(async () => Object.keys(await onDisk())).toEqual(["b"]);
     const again = createApprovals({ dir, grants: fakeGrants() });
-    expect(again.has("a", "/p/orbit", "web", "d1")).toBe(false);
-    expect(again.has("b", "/p/orbit", "web", "d1")).toBe(true);
+    expect(again.has("a", "/p/orbit", "web", "d1", "1.0.0")).toBe(false);
+    expect(again.has("b", "/p/orbit", "web", "d1", "1.0.0")).toBe(true);
   });
 
   it("forget removes a microapp's approvals", async () => {
     const approvals = createApprovals({ dir, grants: fakeGrants() });
-    await approvals.add("a", "/p/orbit", "web", "d1");
-    await approvals.add("b", "/p/orbit", "web", "d1");
+    await approvals.add("a", "/p/orbit", "web", "d1", "1.0.0");
+    await approvals.add("b", "/p/orbit", "web", "d1", "1.0.0");
     await approvals.forget("a");
-    expect(approvals.has("a", "/p/orbit", "web", "d1")).toBe(false);
+    expect(approvals.has("a", "/p/orbit", "web", "d1", "1.0.0")).toBe(false);
     expect(Object.keys(await onDisk())).toEqual(["b"]);
-    expect(createApprovals({ dir, grants: fakeGrants() }).has("a", "/p/orbit", "web", "d1")).toBe(false);
+    expect(createApprovals({ dir, grants: fakeGrants() }).has("a", "/p/orbit", "web", "d1", "1.0.0")).toBe(false);
+  });
+
+  it("an approval matches only the microapp's version it was given", async () => {
+    const approvals = createApprovals({ dir, grants: fakeGrants() });
+    await approvals.add("a", "/p/orbit", "web", "d1", "1.0.0");
+    const again = createApprovals({ dir, grants: fakeGrants() });
+    expect(again.has("a", "/p/orbit", "web", "d1", "1.0.0")).toBe(true);
+    expect(again.has("a", "/p/orbit", "web", "d1", "1.0.1")).toBe(false);
+    await again.add("a", "/p/orbit", "web", "d1", "1.0.1");
+    expect(again.has("a", "/p/orbit", "web", "d1", "1.0.0")).toBe(false);
+    expect(again.has("a", "/p/orbit", "web", "d1", "1.0.1")).toBe(true);
+    expect((await onDisk()).a).toEqual([expect.objectContaining({ folder: "/p/orbit", name: "web", digest: "d1", version: "1.0.1" })]);
+  });
+
+  it("a row with no version, as written before issue #303, approves nothing", async () => {
+    await writeFile(file(), JSON.stringify({ a: [{ folder: "/p/orbit", name: "web", digest: "d1", since: 1 }] }));
+    const approvals = createApprovals({ dir, grants: fakeGrants() });
+    for (const version of ["1.0.0", "", "undefined"]) expect(approvals.has("a", "/p/orbit", "web", "d1", version)).toBe(false);
   });
 
   it("the digest changes with the program, each argument, the environment and the folder, and not with the order of the environment's keys", () => {
