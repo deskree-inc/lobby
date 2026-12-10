@@ -3,7 +3,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { launchLobby } from "./launch-lobby";
+import { SHOWN } from "./settings-shown";
 
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const SETTINGS_URL = "lobby-app://settings/";
@@ -40,9 +42,10 @@ test.afterEach(async () => {
 });
 
 async function launch(): Promise<Page> {
-  app = await electron.launch({
+  app = await launchLobby({
     args: ["."],
-    // A temp home folder, as launchLobby gives: the settings page reads the lobby command's status from it.
+    // A temp home folder of the test's own, which launchLobby keeps: the settings page reads the lobby command's
+    // status from it.
     env: { ...process.env, HOME: temp("lobby-e2e-home-"), LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings },
   });
   const page = await app.firstWindow();
@@ -93,13 +96,13 @@ const inView = <T>(id: number, code: string): Promise<T> => app!.evaluate(({ web
 const text = (id: number, selector: string) =>
   inView<string>(id, `document.querySelector(${JSON.stringify(selector)})?.innerText ?? ""`);
 
-// The view is ready once its page has drawn its first section.
+// The view is ready once it is on screen with its first section drawn: a click before then is lost.
 async function ready(): Promise<number> {
   let id: number | undefined;
   await expect.poll(async () => {
     id = await settingsId();
     if (id === undefined) return false;
-    return inView<boolean>(id, "!!document.querySelector('.s-content h1')").catch(() => false);
+    return inView<boolean>(id, SHOWN).catch(() => false);
   }, FIRST_FEED).toBe(true);
   return id!;
 }
@@ -136,11 +139,10 @@ async function toAgents(id: number): Promise<void> {
 
 const CLAUDE_ROW = '[data-harness="claude-code"]';
 
-// A key press, as the keyboard sends it.
+// A key press, as the keyboard sends it, straight to the view: focusing the view would make Lobby the active app.
 async function press(id: number, key: string, modifiers: string[] = []): Promise<void> {
   await app!.evaluate(({ webContents }, [wcId, keyCode, mods]) => {
     const contents = webContents.fromId(wcId as number)!;
-    contents.focus();
     const m = mods as ("shift" | "meta")[];
     contents.sendInputEvent({ type: "keyDown", keyCode: keyCode as string, modifiers: m });
     // Enter and printable keys also send the character they type, which is what activates a button or fills a field.

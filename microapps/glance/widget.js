@@ -4,7 +4,6 @@
 import { emptyMessage, needsYouRows } from "./rows.js";
 
 const feedBox = document.querySelector(".feed");
-const all = document.querySelector(".all");
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -61,15 +60,11 @@ function draw(feed) {
   feedBox.replaceChildren(empty);
 }
 
-function open(event) {
-  if (event.type === "keydown") {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    event.preventDefault();
-  }
+// A click anywhere but a button opens the full page, as on the other widgets.
+document.addEventListener("click", (event) => {
+  if (event.target instanceof Element && event.target.closest("button, a")) return;
   window.lobby.openPage().catch(() => undefined);
-}
-all.addEventListener("click", open);
-all.addEventListener("keydown", open);
+});
 
 // Subscribed before the first read, so no change is missed; a read that answers after a pushed feed is older than it.
 let pushed = false;

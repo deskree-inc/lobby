@@ -63,8 +63,9 @@ function make() {
   const registry: MicroappRegistry = { list: () => [...apps], get: (id) => apps.find((m) => m.id === id) };
   const grants = { has: () => true, onChange: () => () => {} } as unknown as Grants;
   const settings = {
-    relay: () => RELAY, accessKey: () => undefined, relayOnly: () => false, discovery: () => undefined, name: () => "Ada",
+    relay: () => RELAY, accessKey: () => undefined, relayOnly: () => false, discovery: () => undefined, ownRelay: () => true, name: () => "Ada",
     set: async () => ({ ok: true }), openAllowed: () => true, allowOpen: async () => ({ ok: true }), forgetOpen: async () => undefined,
+    hostNoticeSeen: () => true, sawHostNotice: async () => ({ ok: true }),
   } as SessionSettings;
   const relay = vi.fn<typeof openOnRelay>(async () => ({ ok: false, reason: "No relay here." }));
   const host = { start: vi.fn(async () => ({ ok: true }) as const), stop: vi.fn() };
@@ -91,7 +92,8 @@ function make() {
   const connect = vi.fn();
   registerSessionChannels({
     check, sessions: sessions as Sessions, settings, prepare, digestOf: async () => DIGEST, installed: () => ["notes"],
-    clipboard: { writeText: vi.fn() }, allowLoopback: false, pending: () => links.pending(), connect,
+    clipboard: { writeText: vi.fn() }, allowLoopback: false, pending: () => links.pending(),
+    clearPending: () => links.clear(), connect,
   });
   const reached = () => [relay, connect, host.start, join, prepare, ...Object.values(importer)].filter((fn) => fn.mock.calls.length > 0);
   return { links, openJoinStep, sessions, reached };
@@ -202,7 +204,8 @@ describe("invitation links", () => {
       await expect(call(PENDING, frame)).rejects.toThrow(REFUSED);
     }
     const answer = await call(PENDING, settingsFrame);
-    expect(answer).toEqual({ ok: true, microapp: { id: "notes", name: "Notes <b>from the host</b>" }, relayHost: "relay.example.com:8443", have: true });
+    expect(answer).toEqual({ ok: true, microapp: { id: "notes", name: "Notes <b>from the host</b>" }, relayHost: "relay.example.com:8443", have: true,
+      token: expect.stringMatching(/^[0-9a-f]{32}$/) });
     const json = JSON.stringify(answer);
     for (const secret of [keyText, text, session, RELAY]) expect(json).not.toContain(secret);
     // Reading it leaves it pending for the join step; clearing it leaves nothing to read.

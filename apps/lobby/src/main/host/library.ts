@@ -8,7 +8,7 @@
 import { clipboard, type WebFrameMain } from "electron";
 import {
   LOBBY_AGENT_CANCEL, LOBBY_AGENT_EVENT, LOBBY_AGENT_RUN, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_HOST_END, LOBBY_HOST_EVENT, LOBBY_HOST_PEOPLE,
-  LOBBY_HOST_REMOVE, LOBBY_HOST_SEND, LOBBY_OPEN_PAGE, LOBBY_OPEN_SETTINGS, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_READ, LOBBY_SHARED_CURRENT, LOBBY_SHARED_EVENT,
+  LOBBY_HOST_REMOVE, LOBBY_HOST_SEND, LOBBY_OPEN_PAGE, LOBBY_OPEN_SETTINGS, LOBBY_PERMISSIONS_REQUEST, LOBBY_SERVERS_BOARD, LOBBY_SERVERS_START, LOBBY_SERVERS_STOP, LOBBY_SERVERS_STOP_ALL, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_PROJECTS, LOBBY_SESSIONS_READ, LOBBY_SHARED_CURRENT, LOBBY_SHARED_EVENT,
   LOBBY_SHARED_LEAVE, LOBBY_SHARED_OPEN, LOBBY_SHARED_SEND, LOBBY_SHOW_FOLDER, LOBBY_STATE_GET, LOBBY_STATE_KEYS, LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL,
   LOBBY_TOOL_REGISTER, LOBBY_TOOL_REPLY, LOBBY_TOOL_UNREGISTER,
 } from "../../shared/ipc";
@@ -16,7 +16,10 @@ import type { JsonValue, MicroappTaskEvent, SessionsFeed, SharedNow } from "../.
 import type { SessionRecord } from "../../shared/types";
 import type { MicroappTasks } from "../microapps/agent";
 import type { Grants } from "../microapps/grants";
+import { permissionsOf, type Microapp, type PermissionName } from "../microapps/manifest";
 import type { MicroappState, StateResult } from "../microapps/state";
+import type { Servers } from "../servers";
+import type { Projects } from "../servers/projects";
 import type { ToolRegistry } from "../microapps/tools";
 import type { SessionsService, SessionsState } from "../sessions";
 import type { Person, SessionEvent, Sessions } from "../sessions/service";
@@ -87,6 +90,19 @@ function kindOf(opts: unknown): Kind | undefined {
   return fast === true ? "fast" : "reliable";
 }
 
+// The names a microapp may ask for in place: every named permission but shared sessions.
+const ASKABLE: ReadonlySet<string> = new Set<PermissionName>(["sessions", "agent-read", "agent-act", "commands", "servers", "outside-tools", "camera", "microphone"]);
+
+// start's options: none, or a plain object with a port from 1 to 65535 and replace as a boolean, each optional.
+function startOptions(opts: unknown): { port?: number; replace?: boolean } | undefined {
+  if (opts === undefined) return {};
+  if (typeof opts !== "object" || opts === null || Array.isArray(opts)) return undefined;
+  const { port, replace } = opts as { port?: unknown; replace?: unknown };
+  if (port !== undefined && !(Number.isInteger(port) && (port as number) > 0 && (port as number) < 65_536)) return undefined;
+  if (replace !== undefined && typeof replace !== "boolean") return undefined;
+  return { ...(port !== undefined ? { port: port as number } : {}), ...(replace !== undefined ? { replace } : {}) };
+}
+
 const isParticipant = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
 
 export function startLibrary(deps: {
@@ -94,6 +110,7 @@ export function startLibrary(deps: {
   grants: Grants;
   sessions: SessionsService;
   identity: Pick<FrameIdentity, "microappOf">;
+  manifestOf?(id: string): Microapp | undefined;
   widgets(): WebFrameMain[];                               // the board's direct children and the open full pages' main frames
   openSettings(): void;
   openPage(id: string): Promise<boolean>;               // this microapp's own full page, inside, in front; false when it has none
@@ -101,6 +118,11 @@ export function startLibrary(deps: {
   state: MicroappState;
   agent?: MicroappTasks;
   commands?: DirectCommands;
+  projects?: Pick<Projects, "list">;
+  // Asks the person about these permissions in Lobby's own dialog (ADR 0037).
+  askPermission?(id: string, names: PermissionName[]): Promise<"allow" | "dont-allow" | "settings">;
+  openMicroappSettings?(id: string): void;
+  servers?: Servers;
   tools?: {
     registry: ToolRegistry;
     servesTools(frame: WebFrameMain, id: string): boolean;  // this microapp's widget, open full page or background page, by node and token
@@ -109,12 +131,12 @@ export function startLibrary(deps: {
   };
   shared?: {
     sessions: Sessions;
-    settings: Pick<SessionSettings, "relay" | "openAllowed" | "allowOpen">;
+    settings: Pick<SessionSettings, "relay" | "openAllowed" | "allowOpen" | "relayOnly" | "hostNoticeSeen" | "sawHostNotice">;
     hostPages: Pick<HostPages, "sessionOf" | "frames">;
     background: { microappOf(frame: WebFrameMain | null): string | undefined };   // pages loaded unseen for tool calls
     removing(id: string): boolean;
     installOf(id: string): string | undefined;               // changes with each update, so a yes is for one install
-    ask(id: string): Promise<"allow" | "not-now">;           // the first-open dialog
+    ask(id: string, needs: { open: boolean; notice: boolean }): Promise<"allow" | "not-now">;   // the first-open dialog
   };
 }): () => void {
   const { check, grants, sessions, identity } = deps;
@@ -194,6 +216,66 @@ export function startLibrary(deps: {
     // run checks the arguments, and nothing in them names who the caller is.
     handleFor("microapp", LOBBY_COMMANDS_RUN, check, (caller, argv, opts) =>
       commands.run(caller.id, argv as string[], opts as { timeoutMs?: number; purpose?: string } | undefined));
+  }
+
+  // A permission asked for on the person's click, in Lobby's own dialog (ADR 0037). Only named permissions the caller's
+  // manifest declares; never shared sessions or a folder, which keep their own ways. Agent edits and programs are not
+  // asked here while shared sessions is on, since that pair is said only in settings with its warning. One ask at a time
+  // per microapp; Allow turns on exactly the switches settings shows, and nothing else changes.
+  if (deps.askPermission && deps.manifestOf) {
+    const askPermission = deps.askPermission;
+    const manifestOf = deps.manifestOf;
+    const asking = new Set<string>();
+    handleFor("microapp", LOBBY_PERMISSIONS_REQUEST, check, async (caller, names) => {
+      const m = manifestOf(caller.id);
+      if (m === undefined || !Array.isArray(names) || names.length === 0 || names.length > 8) return false;
+      const declared: string[] = permissionsOf(m);
+      const wanted = [...new Set(names)];
+      if (!wanted.every((n): n is PermissionName => typeof n === "string" && ASKABLE.has(n) && declared.includes(n))) return false;
+      const missing = wanted.filter((n) => !grants.has(caller.id, n));
+      if (missing.length === 0) return true;
+      if (grants.has(caller.id, "shared-sessions") && missing.some((n) => n === "agent-act" || n === "commands")) return false;
+      if (asking.has(caller.id)) return false;
+      asking.add(caller.id);
+      try {
+        const answer = await askPermission(caller.id, missing);
+        if (answer === "settings") deps.openMicroappSettings?.(caller.id);
+        if (answer !== "allow") return false;
+        for (const n of missing) await grants.set(caller.id, n, true);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        asking.delete(caller.id);
+      }
+    });
+  }
+
+  // Lobby's project list, under sessions: the folders it holds are the ones each session's record already shows.
+  if (deps.projects) {
+    const projects = deps.projects;
+    handleFor("microapp", LOBBY_SESSIONS_PROJECTS, check, (caller) =>
+      grants.has(caller.id, "sessions") ? projects.list() : Promise.resolve([]));
+  }
+
+  // The servers (ADR 0036), each call under the switch, asked again on every call. The preload sends start, stop and
+  // stopAll only right after a click or key press in the frame. start takes a project folder and an entry's name, and
+  // the service starts only an entry of that folder's own launch.json, in a folder on Lobby's list. A start Lobby has
+  // no approval for is asked about in Lobby's own dialog first (issue #294). The board is told which microapp asks, from
+  // the check, so only that microapp's own runs come with their command line and folder (ADR 0049).
+  if (deps.servers) {
+    const servers = deps.servers;
+    const on = (id: string) => grants.has(id, "servers");
+    handleFor("microapp", LOBBY_SERVERS_BOARD, check, (caller) => (on(caller.id) ? servers.board(caller.id) : Promise.resolve(null)));
+    handleFor("microapp", LOBBY_SERVERS_START, check, async (caller, folder, name, opts) => {
+      if (!on(caller.id)) return { ok: false, reason: "off" };
+      const o = startOptions(opts);
+      if (typeof folder !== "string" || typeof name !== "string" || o === undefined) return { ok: false, reason: "not-found" };
+      return servers.start(caller.id, folder, name, o);
+    });
+    handleFor("microapp", LOBBY_SERVERS_STOP, check, (caller, pid) =>
+      on(caller.id) && Number.isInteger(pid) && (pid as number) > 1 ? servers.stop(pid as number) : Promise.resolve(false));
+    handleFor("microapp", LOBBY_SERVERS_STOP_ALL, check, (caller) => (on(caller.id) ? servers.stopAll() : Promise.resolve(false)));
   }
 
   if (deps.tools) {
@@ -292,7 +374,9 @@ export function startLibrary(deps: {
     };
 
     // Asked once per install (decision 17). Refusals that need no dialog come first, in the service's own words: open
-    // refuses each of them before it awaits anything, so it is asked in the same tick they are checked in.
+    // refuses each of them before it awaits anything, so it is asked in the same tick they are checked in. With
+    // relay-only off, the address notice for hosts is asked once, beside the first-open question in the same dialog
+    // (issue #305), and kept only on Allow.
     const asking = new Set<string>();
     handleShared(LOBBY_SHARED_OPEN, async (id, frame) => {
       if (background.microappOf(frame) !== undefined) throw new Error(NOT_ALLOWED);
@@ -300,12 +384,13 @@ export function startLibrary(deps: {
         return resultOf(await sessions.open(id));
       }
       const install = shared.installOf(id);
-      if (install !== undefined && settings.openAllowed(id, install)) return open(id);
+      const needs = { open: !(install !== undefined && settings.openAllowed(id, install)), notice: !settings.relayOnly() && !settings.hostNoticeSeen() };
+      if (!needs.open && !needs.notice) return open(id);
       if (asking.has(id)) return { ok: false, reason: ASKING };
       asking.add(id);
       let answer: "allow" | "not-now";
       try {
-        answer = await shared.ask(id);
+        answer = await shared.ask(id, needs);
       } catch {
         answer = "not-now";
       } finally {
@@ -313,7 +398,8 @@ export function startLibrary(deps: {
       }
       if (answer !== "allow") return { ok: false, reason: DECLINED };
       // Kept only for the install the person was asked about, and only while it may still open sessions.
-      if (install !== undefined && grants.has(id, "shared-sessions") && !shared.removing(id)) await settings.allowOpen(id, install);
+      if (needs.open && install !== undefined && grants.has(id, "shared-sessions") && !shared.removing(id)) await settings.allowOpen(id, install);
+      if (needs.notice) await settings.sawHostNotice();
       return open(id);
     });
     handleShared(LOBBY_SHARED_CURRENT, (id) => nowOf(id));

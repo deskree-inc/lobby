@@ -296,6 +296,32 @@ test("a second open does not ask again", async () => {
   expect((fs.statSync(path.join(userData, "sessions.json")).mode & 0o777)).toBe(0o600);
 });
 
+test("the first open with relay-only off keeps the address notice once allowed", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(90_000);
+  writeSessions(await startRelay());
+  const saved = () => JSON.parse(fs.readFileSync(path.join(userData, "sessions.json"), "utf8"));
+  let board = await launch("not-now");
+  let page = await openPage(board);
+
+  // The open and the notice are one dialog, and Not now keeps neither.
+  expect(await open(page)).toEqual(DECLINED);
+  expect(askedLines()).toEqual(["asked"]);
+  expect(saved()).not.toHaveProperty("hostNoticeSeen");
+  expect(saved()).not.toHaveProperty("openAllowed");
+
+  await app!.close();
+  board = await launch("allow");
+  page = await openPage(board);
+  expect(await open(page)).toEqual({ ok: true });
+  expect(askedLines()).toEqual(["asked", "asked"]);
+  expect(saved().hostNoticeSeen).toBe(true);
+  expect((fs.statSync(path.join(userData, "sessions.json")).mode & 0o777)).toBe(0o600);
+  expect(await leave(page)).toBe("undefined");
+  expect(await open(page)).toEqual({ ok: true });
+  expect(askedLines()).toEqual(["asked", "asked"]);
+});
+
 test("switching shared-sessions off and on, an update, and a remove each make the next open ask again", async () => {
   test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
   test.setTimeout(150_000);

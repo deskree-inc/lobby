@@ -1,13 +1,15 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { _electron, type ElectronApplication } from "@playwright/test";
+import { _electron, expect, type ElectronApplication } from "@playwright/test";
 
 type LaunchOptions = NonNullable<Parameters<typeof _electron.launch>[0]>;
 
-// Every end-to-end launch of Lobby goes through here, in the test-only quiet mode: its windows open without taking
-// the front from the person at the machine. A test that truly needs real focus passes `{ quiet: false }`, with a
-// comment saying why; its app then has no LOBBY_E2E_QUIET at all, whatever this process exported.
+// End-to-end launches of Lobby go through here, in the test-only quiet mode: its windows open without taking the front
+// from the person at the machine. A test that truly needs real focus passes `{ quiet: false }`, with a comment saying
+// why; its app then has no LOBBY_E2E_QUIET at all, whatever this process exported. The starts Playwright cannot make
+// set LOBBY_E2E_QUIET=1 themselves: the spawned second starts that hand over a link (links.spec.ts, sessions.spec.ts)
+// and check mode's spawns of the app and of `lobby check --tools` (check-mode.spec.ts, template.spec.ts).
 // Each launch also gets a new temp home folder, removed once the app has exited, so nothing Lobby reads or writes
 // under the home folder (the lobby command in ~/.local/bin, the shell's profile) is the real one. A test that passes a
 // HOME of its own keeps it.
@@ -24,3 +26,18 @@ export async function launchLobby(options: LaunchOptions, { quiet = true }: { qu
   if (home !== undefined) app.on("close", () => fs.rmSync(home!, { recursive: true, force: true }));
   return app;
 }
+
+// Runs code in a microapp's frame the way a page's own timer would: with no click behind it. Playwright's evaluate,
+// and any locator check inside the frame, counts as one for 5 seconds, so a test of the click gate never touches the
+// frame through Playwright: it waits for it with loadedWithoutClick. Undefined while the frame is not there.
+export async function withoutClick(app: ElectronApplication, id: string, code: string): Promise<unknown> {
+  return app.evaluate(({ BrowserWindow }, [id, code]) => {
+    const frame = BrowserWindow.getAllWindows()[0]?.webContents.mainFrame.framesInSubtree.find((f) => f.url.startsWith(`lobby-app://m-${id}/`));
+    return frame?.executeJavaScript(code, false);
+  }, [id, code] as const);
+}
+
+// Resolves once the microapp's frame has loaded and holds no click.
+export const loadedWithoutClick = (app: ElectronApplication, id: string) =>
+  expect.poll(() => withoutClick(app, id, `document.readyState === "complete" && typeof window.lobby === "object" && !navigator.userActivation.isActive`),
+    { timeout: 15_000 }).toBe(true);

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glimmer Run</title>
+<link rel="stylesheet" href="/_lobby/tokens.css">
+<link rel="stylesheet" href="/_lobby/components.css">
+<link rel="stylesheet" href="page.css">
+<script type="module" src="page.js"></script>
+</head>
+<body>
+<header>
+<h1>Glimmer Run</h1>
+<p class="status" role="status"></p>
+</header>
+<ol class="scores" aria-label="Scores"></ol>
+<p class="news" aria-live="polite"></p>
+<canvas class="map" tabindex="0" aria-label="The map. Use the arrow keys to move your token."></canvas>
+<p class="hint">Click the map, then steer your token with the arrow keys. Reach a glimmer before the other player to score.</p>
+<p class="actions">
+<button type="button" class="open">Open a game</button>
+<button type="button" class="restart" hidden>New game</button>
+<button type="button" class="leave" hidden>Leave</button>
+</p>
+<p class="problem" role="status"></p>
+<p class="watching"></p>
+</body>
+</html>

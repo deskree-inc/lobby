@@ -4,7 +4,8 @@
     "docs/superpowers/plans/2026-12-01-widget-board.md",
     "docs/superpowers/plans/2026-12-02-stage-3-state-store.md",
     "docs/superpowers/plans/2026-12-02-stage-3-microapp-platform.md",
-    "docs/superpowers/plans/2026-12-02-stage-4-shared-sessions.md"
+    "docs/superpowers/plans/2026-12-02-stage-4-shared-sessions.md",
+    "docs/superpowers/plans/2026-12-08-shipped-microapps.md"
   ],
   "spec": "docs/superpowers/specs/2026-11-25-lobby-design.md",
   "labels": [
@@ -74,6 +75,11 @@
       "key": "v1",
       "title": "v1 success",
       "description": "The success conditions and the stop rule from design section 9."
+    },
+    {
+      "key": "later",
+      "title": "After v1",
+      "description": "Work the product owner moved past v1. It does not hold up any stage. Since 2026-12-09: Codex (plan Tasks 17 and 18), because Claude Code and Cursor cover v1 and Codex's adapter would be a package the app ships (ADR 0020)."
     }
   ],
   "items": [
@@ -506,13 +512,13 @@
     {
       "id": "T17",
       "task": "17",
-      "milestone": "s2",
+      "milestone": "later",
       "labels": [
         "build",
         "needs-owner"
       ],
       "runBy": "Executor, after the product owner installs Codex and signs in.",
-      "note": "Codex comes last in the test order. This task does not hold up the whole-stage check. Open since 2026-12-01: its adapter would be a package the app ships, which needs a decision record or another route first (ADR 0020).",
+      "note": "Moved past v1 on 2026-12-09 by the product owner: Claude Code and Cursor cover v1, and Codex's adapter would be a package the app ships, which needs a decision record or another route first (ADR 0020).",
       "blockedBy": [
         "T14"
       ],
@@ -525,7 +531,7 @@
     {
       "id": "T18",
       "task": "18",
-      "milestone": "s2",
+      "milestone": "later",
       "labels": [
         "build",
         "needs-owner",
@@ -533,7 +539,7 @@
       ],
       "runBy": "Executor, after the product owner installs Codex and signs in.",
       "realConfig": "Installs Lobby's hooks into `~/.codex/hooks.json`, on the product owner's go-ahead, with the installer's backup. Disconnecting must leave the file matching the backup.",
-      "note": "Codex comes last in the test order. This task does not hold up the whole-stage check.",
+      "note": "Codex comes last in the test order. Moved past v1 on 2026-12-09 by the product owner: Claude Code and Cursor cover v1, and Codex's adapter would be a package the app ships, which needs a decision record or another route first (ADR 0020).",
       "blockedBy": [
         "T15",
         "T17"
@@ -685,11 +691,10 @@
       "task": "25b",
       "milestone": "s2",
       "labels": [
-        "build",
-        "needs-owner"
+        "build"
       ],
       "runBy": "Executor",
-      "note": "Split out of Task 25 on 2026-12-02 by the product owner. Prerequisite: the product owner decides how a keyboard move looks.",
+      "note": "Split out of Task 25 on 2026-12-02 by the product owner. Prerequisite: the product owner decides how a keyboard move looks. The product owner decided the look on 2026-12-09: Move earlier and Move later in each widget's menu.",
       "blockedBy": [
         "T25"
       ],
@@ -1868,6 +1873,160 @@
       ]
     },
     {
+      "id": "T117",
+      "task": "117",
+      "milestone": "s3",
+      "labels": [
+        "build",
+        "needs-owner"
+      ],
+      "runBy": "Writer drafts, the product owner decides",
+      "blockedBy": [],
+      "doneWhen": [
+        "ADR 0036 records the six decisions of 2026-12-08, and the threat model has a row for a microapp that starts or stops the person's servers"
+      ]
+    },
+    {
+      "id": "T118",
+      "task": "118",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T117"
+      ],
+      "doneWhen": [
+        "`createProjects` and `createServers` pass their unit tests with recorded `lsof` and `ps` output and a fake server on loopback"
+      ]
+    },
+    {
+      "id": "T119",
+      "task": "119",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T118"
+      ],
+      "doneWhen": [
+        "`window.lobby.servers` answers only with the switch on, starts and stops only on a click, and `servers` is off at first sight"
+      ]
+    },
+    {
+      "id": "T120",
+      "task": "120",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T119"
+      ],
+      "doneWhen": [
+        "ADR 0037 is written, and `window.lobby.permissions.request` shows Lobby's own dialog on a click, where Allow turns the switch on"
+      ]
+    },
+    {
+      "id": "T120b",
+      "task": "120b",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T117"
+      ],
+      "doneWhen": [
+        "ADR 0038 is written, and the Run dialog shows the purpose and no program, argument or folder"
+      ]
+    },
+    {
+      "id": "T121",
+      "task": "121",
+      "milestone": "s3",
+      "labels": [
+        "build",
+        "needs-owner"
+      ],
+      "runBy": "The product owner approves",
+      "blockedBy": [],
+      "doneWhen": [
+        "`docs/mockups/local-servers.html` is approved by the product owner"
+      ]
+    },
+    {
+      "id": "T122",
+      "task": "122",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T119",
+        "T120",
+        "T121"
+      ],
+      "doneWhen": [
+        "Local servers ships in `microapps/local-servers`, starts and stops the fake server in the end-to-end tests, and its widget lists the five most recent servers"
+      ]
+    },
+    {
+      "id": "T123",
+      "task": "123",
+      "milestone": "s3",
+      "labels": [
+        "build",
+        "needs-owner"
+      ],
+      "runBy": "The product owner approves",
+      "blockedBy": [],
+      "doneWhen": [
+        "The measured Footprint page is checked against Lobby's tokens and the product owner approves any change"
+      ]
+    },
+    {
+      "id": "T124",
+      "task": "124",
+      "milestone": "s3",
+      "labels": [
+        "build"
+      ],
+      "runBy": "Executor",
+      "blockedBy": [
+        "T119",
+        "T120",
+        "T120b",
+        "T123"
+      ],
+      "doneWhen": [
+        "Footprint ships in `microapps/footprint` with no recorded measurement, measures the folders Lobby lists as projects, and measures on its own once allowed"
+      ]
+    },
+    {
+      "id": "T125",
+      "task": "125",
+      "milestone": "s3",
+      "labels": [
+        "build",
+        "needs-owner"
+      ],
+      "runBy": "A reviewer, then the product owner",
+      "blockedBy": [
+        "T122",
+        "T124"
+      ],
+      "doneWhen": [
+        "A reviewer who did not write Tasks 118 and 119 reviews them, and the product owner starts and stops one real server and measures once"
+      ]
+    },
+    {
       "id": "T78",
       "task": "78",
       "milestone": "s4",
@@ -2688,16 +2847,14 @@
       ],
       "title": "Decide where signing runs and who holds the Developer ID certificate",
       "runBy": "The product owner",
-      "context": "A release has to be signed and notarised with the Developer ID certificate. It can run on the product owner's Mac, or in a release workflow that holds the certificate as a repository secret (ADR 0032).",
+      "context": "A release has to be signed and notarised with the Developer ID certificate. It can run on the product owner's Mac, or in a release workflow that holds the certificate as a repository secret (ADR 0032). The product owner answered it on 2026-12-09, ahead of D4: a release workflow (ADR 0032).",
       "options": [
         "On the product owner's Mac: the certificate never leaves it, and each release needs them.",
         "In a release workflow on a tag: releases need nobody's Mac, and the certificate is a repository secret."
       ],
       "recommendation": "On the product owner's Mac for the first releases, then move to a workflow once the steps are proven.",
       "adr": "0032",
-      "blockedBy": [
-        "D4"
-      ],
+      "blockedBy": [],
       "doneWhen": [
         "The choice is written into ADR 0032"
       ]

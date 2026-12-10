@@ -19,10 +19,11 @@ describe("permission words", () => {
   it("every PermissionName has words", () => {
     const expected: Record<PermissionName, [string, string, string]> = {
       sessions: ["See your agent sessions", "See each session's folder, title and status.", "strong"],
-      "shared-sessions": ["Shared sessions", "Start or join sessions with other people. They see what it sends, and the relay sees your IP address.", "strong"],
+      "shared-sessions": ["Shared sessions", "Start or join sessions with other people. They see what it sends. The relay sees your network address, and unless you stay on the relay, so do they and the service that helps machines find each other.", "strong"],
       "agent-read": ["Read files with your agent", "Your agent reads this app's folder and answers.", "normal"],
       "agent-act": ["Edit files with your agent", "Your agent edits files and runs commands in this app's folder.", "strong"],
       commands: ["Run programs", "Run any program on this Mac as you.", "strongest"],
+      servers: ["Start and stop local servers", "It starts and stops the dev servers in your projects.", "strong"],
       "outside-tools": ["Share tools with your agents", "Agent sessions outside Lobby can use this app's tools.", "strong"],
       camera: ["Use the camera", "It can send the video to other machines.", "strong"],
       microphone: ["Use the microphone", "It can send the audio to other machines.", "strong"],
@@ -105,7 +106,7 @@ describe("permission words", () => {
       key: "shared-sessions",
       label: "Shared sessions",
       weight: "strong",
-      text: "Start or join sessions with other people. They see what it sends, and the relay sees your IP address.",
+      text: "Start or join sessions with other people. They see what it sends. The relay sees your network address, and unless you stay on the relay, so do they and the service that helps machines find each other.",
     });
   });
 

@@ -1,4 +1,6 @@
 // What each permission says: the words of decision 4 as amended by ADR 0035, as plain text for a page to put on as text.
+// The shared-sessions text is amended by the product owner's decision of 2026-12-09 (issue #305): it names everyone
+// who can see the person's network address.
 // Author text (a name, a purpose, a host, an id) is passed through as it is, never escaped or interpreted.
 import type { Microapp, PermissionKey, PermissionName } from "./manifest";
 
@@ -28,6 +30,11 @@ const NAMED: Record<Exclude<PermissionName, "shared-sessions">, { label: string;
     text: "Run any program on this Mac as you.",
     weight: "strongest",
   },
+  servers: {
+    label: "Start and stop local servers",
+    text: "It starts and stops the dev servers in your projects.",
+    weight: "strong",
+  },
   "outside-tools": {
     label: "Share tools with your agents",
     text: "Agent sessions outside Lobby can use this app's tools.",
@@ -43,7 +50,7 @@ export function wordsFor(
 ): PermissionWords {
   if (key === "shared-sessions") {
     return { key, label: "Shared sessions", weight: "strong",
-      text: "Start or join sessions with other people. They see what it sends, and the relay sees your IP address." };
+      text: "Start or join sessions with other people. They see what it sends. The relay sees your network address, and unless you stay on the relay, so do they and the service that helps machines find each other." };
   }
   if (key.startsWith("domain:")) {
     const label = `Connect to ${key.slice("domain:".length)}`;

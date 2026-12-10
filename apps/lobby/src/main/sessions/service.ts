@@ -952,10 +952,15 @@ export function createSessions(deps: {
     async open(microapp) {
       const problem = problemWith(microapp);
       if (problem !== undefined) return refuse(problem);
+      // Read together, so a save during the waits below cannot pair one relay with another relay's key.
       const relay = deps.settings.relay();
+      const accessKey = deps.settings.accessKey();
       if (relay === undefined) return refuse(NO_RELAY);
       const relayProblem = relayAddressProblem(relay, { allowLoopback });
       if (relayProblem !== undefined) return refuse(relayProblem);
+      // No host's address is shown before they were told (design 6.8, and the product owner's decision of 2026-12-09,
+      // issue #305): only the yes kept in session settings counts, and nothing is contacted until then.
+      if (!deps.settings.relayOnly() && !deps.settings.hostNoticeSeen()) return refuse(directWords());
       const name = deps.registry.get(microapp)!.name;
       const attempt = { cancelled: false };
       attempts.set(microapp, attempt);
@@ -969,7 +974,6 @@ export function createSessions(deps: {
         if (attempt.cancelled) return refuse(ENDED);
         const id = randomBytes(16).toString("hex");
         const key = newSessionKey();
-        const accessKey = deps.settings.accessKey();
         const relayed = relayDeps();
         const placed = await deps.openOnRelay(relayed.deps, { relay, session: id, as: "host", ...(accessKey === undefined ? {} : { accessKey }) });
         if (!placed.ok) return refuse(placed.reason);

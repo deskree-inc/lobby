@@ -175,8 +175,9 @@ async function folderApp(asks: FolderAsk[], over: TaskService = tasks): Promise<
 function inSessions() {
   const settings: SessionSettings = {
     relay: () => "wss://relay.example.com/lobby", accessKey: () => undefined, relayOnly: () => false, discovery: () => undefined,
-    name: () => "Host", set: async () => ({ ok: true }),
+    ownRelay: () => true, name: () => "Host", set: async () => ({ ok: true }),
     openAllowed: () => false, allowOpen: async () => ({ ok: true }), forgetOpen: async () => undefined,
+    hostNoticeSeen: () => true, sawHostNotice: async () => ({ ok: true }),
   };
   const link: RelayLink = {
     you: 0, limits: { maxMessageBytes: 65_536, bytesPerSecond: 1_048_576 },

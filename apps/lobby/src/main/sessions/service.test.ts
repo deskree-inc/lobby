@@ -294,17 +294,23 @@ async function settle(relay: FakeRelay): Promise<void> {
   }
 }
 
-function fakeSettings(values: { relay?: string; name?: string; accessKey?: string; relayOnly?: boolean },
+// The host's address notice counts as seen unless a test says otherwise.
+function fakeSettings(values: { relay?: string; name?: string; accessKey?: string; relayOnly?: boolean; hostNoticeSeen?: boolean },
   discovery: () => string | undefined = () => undefined): SessionSettings {
   return {
-    relay: () => values.relay, accessKey: () => values.accessKey, relayOnly: () => values.relayOnly === true, discovery,
+    relay: () => values.relay, accessKey: () => values.accessKey, relayOnly: () => values.relayOnly === true, discovery, ownRelay: () => true,
     name: () => values.name ?? "", set: async () => ({ ok: true }),
     openAllowed: () => false, allowOpen: async () => ({ ok: true }), forgetOpen: async () => undefined,
+    hostNoticeSeen: () => values.hostNoticeSeen !== false,
+    sawHostNotice: async () => {
+      values.hostNoticeSeen = true;
+      return { ok: true };
+    },
   };
 }
 
 function lobby(relay: FakeRelay, opts: { name?: string; digest?: string; microapps?: string[]; allowLoopback?: boolean; dirs?: Record<string, string>;
-  importLimits?: { maxFiles: number; maxBytes: number }; transport?: FakeTransport; relayOnly?: boolean } = {}) {
+  importLimits?: { maxFiles: number; maxBytes: number }; transport?: FakeTransport; relayOnly?: boolean; digestOf?: (microapp: string) => Promise<string> } = {}) {
   const apps = (opts.microapps ?? ["probe"]).map((id) =>
     ({ id, name: `The ${id} microapp`, version: "1.0.0", description: "", permissions: [], dir: opts.dirs?.[id] ?? `apps/${id}` }) as Microapp);
   const registry: MicroappRegistry = { list: () => [...apps], get: (id) => apps.find((m) => m.id === id) };
@@ -323,8 +329,8 @@ function lobby(relay: FakeRelay, opts: { name?: string; digest?: string; microap
     granted.delete(id);
     for (const cb of [...grantListeners]) cb(id, "shared-sessions", false);
   };
-  const values: { relay?: string; name?: string; accessKey?: string; relayOnly?: boolean } = { relay: RELAY, name: opts.name ?? "Host",
-    relayOnly: opts.relayOnly === true };
+  const values: { relay?: string; name?: string; accessKey?: string; relayOnly?: boolean; hostNoticeSeen?: boolean } = { relay: RELAY,
+    name: opts.name ?? "Host", relayOnly: opts.relayOnly === true };
   const discovery = vi.fn(() => "stun:stun.example.com:3478");
   const hostEvents: SessionEvent[] = [];
   const gone = new Set<(session: string, reason: string) => void>();
@@ -339,8 +345,9 @@ function lobby(relay: FakeRelay, opts: { name?: string; digest?: string; microap
       return () => gone.delete(cb);
     },
   };
+  const digestOf = vi.fn(opts.digestOf ?? (async () => opts.digest ?? DIGEST));
   const sessions = createSessions({
-    registry, grants, settings: fakeSettings(values, discovery), host, openOnRelay: relay.openOnRelay, digestOf: async () => opts.digest ?? DIGEST,
+    registry, grants, settings: fakeSettings(values, discovery), host, openOnRelay: relay.openOnRelay, digestOf,
     removing: (id) => removing.has(id), now: () => Date.now(), importLimits: opts.importLimits ?? IMPORT_LIMITS, ...(opts.allowLoopback === undefined ? {} : { allowLoopback: opts.allowLoopback }),
     ...(opts.transport === undefined ? {} : { transport: opts.transport }),
   });
@@ -354,7 +361,7 @@ function lobby(relay: FakeRelay, opts: { name?: string; digest?: string; microap
   const hostGone = (session: string, reason: string) => {
     for (const cb of [...gone]) cb(session, reason);
   };
-  return { sessions, host, hostEvents, hostGone, switchOff, page: pages.get(apps[0].id)!, pages, granted, removing, values, discovery };
+  return { sessions, host, hostEvents, hostGone, switchOff, page: pages.get(apps[0].id)!, pages, granted, removing, values, discovery, digestOf };
 }
 type Lobby = ReturnType<typeof lobby>;
 
@@ -546,6 +553,52 @@ describe("the session service", { timeout: 60_000 }, () => {
     expect(relay.links.at(-1)!.leaves).toBe(1);
     expect(c.sessions.inSession("other")).toBe(false);
     expect(c.host.stop).not.toHaveBeenCalled();
+  });
+
+  it("open sends the relay and access key in effect when it was called, whatever is saved while it waits", async () => {
+    const OWN = "wss://own.example.com/lobby";
+    const LATER = "wss://later.example.com/lobby";
+    // The first digest is held until the test lets it go; later ones answer at once.
+    const held = () => {
+      let release!: (digest: string) => void;
+      const first = new Promise<string>((resolve) => (release = resolve));
+      let waited = false;
+      return { release, digestOf: () => (waited ? Promise.resolve(DIGEST) : ((waited = true), first)) };
+    };
+    const relay = new FakeRelay();
+
+    // The main relay is in effect with no key, and the person saves their own relay and key while the digest is read.
+    const one = held();
+    const a = lobby(relay, { digestOf: one.digestOf });
+    const opening = a.sessions.open("probe");
+    a.values.relay = OWN;
+    a.values.accessKey = "access-saved-later";
+    one.release(DIGEST);
+    const first = await opening;
+    if (!first.ok) throw new Error(first.reason);
+    expect(relay.openOnRelay.mock.calls[0][1]).toEqual({ relay: RELAY, session: first.session, as: "host" });
+    expect(relay.openOnRelay.mock.calls[0][1]).not.toHaveProperty("accessKey");
+    expect(invite(a, first.session).relay).toBe(RELAY);
+
+    // A key in effect at the call goes with its own relay, whatever replaces both during the wait.
+    const two = held();
+    const b = lobby(relay, { digestOf: two.digestOf });
+    b.values.relay = OWN;
+    b.values.accessKey = "access-1";
+    const bOpening = b.sessions.open("probe");
+    b.values.relay = LATER;
+    b.values.accessKey = "access-2";
+    two.release(DIGEST);
+    const second = await bOpening;
+    if (!second.ok) throw new Error(second.reason);
+    expect(relay.openOnRelay.mock.calls[1][1]).toEqual({ relay: OWN, session: second.session, as: "host", accessKey: "access-1" });
+    expect(invite(b, second.session).relay).toBe(OWN);
+
+    // Once the first session ends, the next open uses what was saved during its wait.
+    await a.sessions.leave("probe");
+    const again = await opened(a);
+    expect(relay.openOnRelay.mock.calls.at(-1)![1]).toEqual({ relay: OWN, session: again, as: "host", accessKey: "access-saved-later" });
+    expect(invite(a, again).relay).toBe(OWN);
   });
 
   it("join sends its fresh bytes, then a sealed hello, and is live once the host accepts it", async () => {
@@ -1637,6 +1690,34 @@ describe("direct connections", { timeout: 60_000 }, () => {
     const result = b.sessions.join(invitation, "Ada", { sawAddressNotice: false });
     await settle(relay);
     expect(await result).toEqual({ ok: true, session });
+  });
+
+  it("open without the host's address notice is refused before anything is contacted, and with relay-only it is not needed", async () => {
+    const relay = new FakeRelay();
+    const a = lobby(relay);
+    a.values.hostNoticeSeen = false;
+    expect(await a.sessions.open("probe")).toEqual({ ok: false, reason: directWords() });
+    // The refusals before it keep their place.
+    a.values.relay = undefined;
+    expect(await a.sessions.open("probe")).toEqual({ ok: false, reason: "Set a relay in settings first." });
+    a.values.relay = RELAY;
+    expect(a.digestOf).not.toHaveBeenCalled();
+    expect(relay.openOnRelay).not.toHaveBeenCalled();
+    expect(a.sessions.inSession("probe")).toBe(false);
+    expect(a.host.start).not.toHaveBeenCalled();
+
+    // Seen once, it opens.
+    a.values.hostNoticeSeen = true;
+    expect((await a.sessions.open("probe")).ok).toBe(true);
+    expect(relay.openOnRelay).toHaveBeenCalledTimes(1);
+    await a.sessions.leave("probe");
+
+    // With relay-only on, it is not needed.
+    const b = lobby(relay, { relayOnly: true });
+    b.values.hostNoticeSeen = false;
+    expect((await b.sessions.open("probe")).ok).toBe(true);
+    expect(b.digestOf).toHaveBeenCalledTimes(1);
+    expect(relay.openOnRelay).toHaveBeenCalledTimes(2);
   });
 
   it("a transport page that wrongly reports direct costs only a fallback, and every reliable message still arrives once and in order", async () => {

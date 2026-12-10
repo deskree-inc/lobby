@@ -1,6 +1,6 @@
 # 0032. Lobby updates itself
 
-- **Status:** Proposed. It becomes Accepted when the experiment in the planning item for releases shows a signed build of Lobby updating itself, and the product owner has answered the open questions below.
+- **Status:** Proposed, amended by 0041 (an unsigned preview ships first, packaged with `@electron/packager` `20.3.1`). It becomes Accepted when the experiment in the planning item for releases shows a signed build of Lobby updating itself, and the product owner has answered the open questions below.
 - **Date:** 2026-12-07
 - **Decided by:** the product owner, 2026-12-07, in chat: Lobby updates itself in v1, and releases and the update feed live on the Lobby repository's GitHub Releases. The mechanism below is the writer's call.
 - **Amends:** 0010 (what leaves the machine), 0020 (packaging tools are added, as development dependencies only)
@@ -28,8 +28,8 @@ What the Electron documentation says, read on 2026-12-07:
 
 ## Open questions for the product owner
 
-- Are automatic checks on by default? The page shows the switch. On by default sends the check above without the person asking.
-- Where does signing run, and who holds the Developer ID certificate: the product owner's Mac, or a release workflow with the certificate as a repository secret?
+- Are automatic checks on by default? The page shows the switch. On by default sends the check above without the person asking. *Answered 2026-12-09 by the product owner (issue #229): on by default.* A signed release checks for updates without being asked, the Updates section says so in plain words next to the switch, and one click turns it off; after that Lobby checks only when the person clicks Check now. The writer had recommended off by default.
+- Where does signing run, and who holds the Developer ID certificate: the product owner's Mac, or a release workflow with the certificate as a repository secret? *Answered 2026-12-09 by the product owner (issue #230): a release workflow.* A GitHub Actions workflow builds, signs and notarises a release, and publishes it when a release tag is pushed. The Developer ID certificate, its password and the notarisation credentials are repository secrets. The writer had recommended the product owner's Mac first. The unsigned preview stays a by-hand script (0041).
 - Which milestone holds the release tasks? The writer put them in a new milestone, "Releases and updates".
 
 ## Prerequisites

@@ -1,7 +1,8 @@
 // Direct commands (decisions 1, 24 and 27, ADRs 0024 and 0034). A command runs only while the microapp's `commands`
-// switch is on, and only after the person said Run once or Always in Lobby's dialog (ask-window.ts): one sentence the
-// microapp's purpose finishes, then, folded away, the program, each argument and the folder. A command is
-// started as a program with its arguments, never through a shell, with only the variables named in env, and its
+// switch is on, and only after the person said Run once or Always in Lobby's dialog (ask-window.ts): Lobby's own
+// sentence, then the microapp's purpose after "It says:", then, only when Always is offered, the program and each
+// argument folded under "Show command" (the product owner's decision of 2026-12-09, issue #281, amending ADR 0038).
+// A command is started as a program with its arguments, never through a shell, with only the variables named in env, and its
 // output and time are capped. Each command is the leader of a process group of its own, so ending it ends what it
 // started in the background too. Nothing of its output, and none of its arguments, is written anywhere but
 // always-run.json's remembered argv.
@@ -273,17 +274,49 @@ export function shown(text: string): string {
     : Array.from({ length: ch.length }, (_, i) => `\\u${ch.charCodeAt(i).toString(16).padStart(4, "0")}`).join("")));
 }
 
-// What the dialog says, as text: the sentence, with the microapp's purpose finishing it when it gave one; then the
+// The dialog's sentence, for its details and for the size check alike (the product owner's decision of 2026-12-09,
+// issue #281, amending ADR 0038): the sentence is Lobby's, and the microapp's purpose, when it gave one, follows as its
+// claim after "It says:". The name and the purpose are escaped.
+export function commandWords(name: string, purpose: string | undefined): { title: string; says?: string } {
+  const said = purpose?.trim().replace(/[.!\s]+$/u, "");
+  return said
+    ? { title: `${shown(name)} wants to run a command.`, says: `It says: ${shown(said)}.` }
+    : { title: `${shown(name)} wants to run a command on this Mac.` };
+}
+
+export interface AskDetails {
+  kind: "command";
+  title: string;
+  says?: string;
+  note: string;
+  always: boolean;
+  command?: [string, string][];
+}
+
+// What Lobby's dialog (ask-window.ts) shows for one command: the sentence, the purpose after "It says:" when the
+// microapp gave one, and Lobby's line on whose access it runs with. Only when Always is offered, the program and each
+// argument, quoted and escaped, for its "Show command" disclosure; when it is not, nothing of the command. Never the
+// folder: a remembered command runs in a new, empty folder. Settings lists each remembered command in full.
+export function askDetails(name: string, argv: string[], noAlways: string | undefined, purpose: string | undefined): AskDetails {
+  const always = noAlways === undefined;
+  const details: AskDetails = { kind: "command", ...commandWords(name, purpose), note: "It runs with your account's access.", always };
+  if (always) {
+    details.command = [["Program", shown(JSON.stringify(argv[0]))], ...argv.slice(1).map((arg): [string, string] => ["Argument", shown(JSON.stringify(arg))])];
+  }
+  return details;
+}
+
+// What the dialog says, as text: the sentence, then the microapp's purpose after "It says:" when it gave one; then the
 // program and each argument, quoted, on a line each, then the folder. Last, when Always is offered, what it means;
 // when it is not, why not. With Always off in the build neither is said. It is what the size check counts; Lobby's own
-// dialog (ask-window.ts) shows the same command in its own words and layout.
+// dialog (ask-window.ts) shows the same sentence, with askDetails, in its own layout.
 export function commandDialog(name: string, argv: string[], cwd: string, noAlways: string | undefined, purpose?: string): { message: string; detail: string; buttons: string[] } {
-  const said = purpose?.trim().replace(/[.!\s]+$/u, "");
+  const { title, says } = commandWords(name, purpose);
   const lines = [`Program: ${shown(JSON.stringify(argv[0]))}`, ...argv.slice(1).map((arg) => `Argument: ${shown(JSON.stringify(arg))}`), `Folder: ${shown(cwd)}`];
   if (noAlways === undefined) lines.push("", "Always runs this exact command without asking again. Stop it in Settings.");
   else if (noAlways !== NOT_OFFERED) lines.push("", `"Always run this command" is not offered because ${noAlways}.`);
   return {
-    message: said ? `${shown(name)} wants to run a command to ${shown(said)}.` : `${shown(name)} wants to run a command on this Mac.`,
+    message: says ? `${title}\n${says}` : title,
     detail: lines.join("\n"),
     buttons: noAlways === undefined ? ["Don't run", "Run once", "Always run this command"] : ["Don't run", "Run once"],
   };

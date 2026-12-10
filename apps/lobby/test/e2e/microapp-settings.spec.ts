@@ -9,6 +9,8 @@ import os from "node:os";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
 import { launchLobby } from "./launch-lobby";
+import { SHOWN } from "./settings-shown";
+import { painted } from "./widget-frame";
 
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const FAKE_CLAUDE = path.join(__dirname, "../fakes/fake-claude.mjs");
@@ -210,13 +212,13 @@ const fromRow = (id: number) => inView<string>(id, `[...document.querySelectorAl
   .find((r) => r.querySelector('.l')?.textContent === "From")?.querySelector('.d')?.textContent ?? ""`);
 const groups = `[...document.querySelectorAll('.s-group > .c-sh')].map((h) => h.textContent)`;
 
-// The view is ready once its page has drawn its first section.
+// The view is ready once it is on screen with its first section drawn: a click before then is lost.
 async function ready(): Promise<number> {
   let id: number | undefined;
   await expect.poll(async () => {
     id = await settingsId();
     if (id === undefined) return false;
-    return inView<boolean>(id, "!!document.querySelector('.s-content h1')").catch(() => false);
+    return inView<boolean>(id, SHOWN).catch(() => false);
   }, LOADED).toBe(true);
   return id!;
 }
@@ -245,11 +247,10 @@ async function click(id: number, selector: string): Promise<void> {
   }, [id, at.x, at.y] as const);
 }
 
-// A key press, as the keyboard sends it.
+// A key press, as the keyboard sends it, straight to the view: focusing the view would make Lobby the active app.
 async function press(id: number, key: string): Promise<void> {
   await app!.evaluate(({ webContents }, [wcId, keyCode]) => {
     const contents = webContents.fromId(wcId as number)!;
-    contents.focus();
     contents.sendInputEvent({ type: "keyDown", keyCode: keyCode as string });
     // Enter and printable keys also send the character they type, which is what activates a button or fills a field.
     const ch = keyCode === "Return" ? "\r" : (keyCode as string);
@@ -286,6 +287,40 @@ test("the microapp's page lists every declared permission with its switch", asyn
   expect(await inView(id, `document.querySelector('${folder}').disabled`)).toBe(true);
   expect(await rowOf(id, folder)).toContain(entry.permissions.find((p) => p.key === "folder:0")!.text);
   expect(await has(id, '[data-key="cap:full-manifest"]')).toBe(true);
+});
+
+// What a microapp uses (ADR 0039): its own settings page reads it after the version, every 5 seconds while it shows.
+test("a running microapp's page shows its memory and processor use after the version, and stops reading once left", async () => {
+  test.setTimeout(60_000);
+  board([{ id: "both", size: "medium" }]);
+  const page = await launch();
+  const id = await openPage(page, "both");
+  await expect.poll(() => text(id, ".s-lead"), { timeout: 15_000 }).toMatch(/ · \d+\.\d MB · \d+\.\d% CPU$/);
+
+  // Counted in the main process, by wrapping the call usage() makes.
+  await app!.evaluate(({ app: electronApp }) => {
+    const read = electronApp.getAppMetrics.bind(electronApp);
+    const counter = globalThis as unknown as { metricsCalls: number };
+    counter.metricsCalls = 0;
+    electronApp.getAppMetrics = () => {
+      counter.metricsCalls += 1;
+      return read();
+    };
+  });
+  const calls = () => app!.evaluate(() => (globalThis as unknown as { metricsCalls: number }).metricsCalls);
+  await expect.poll(calls, { timeout: 7_000 }).toBeGreaterThanOrEqual(1);
+  await click(id, '[data-key="crumb:microapps"]');
+  await expect.poll(() => has(id, '[data-key="open:both"]'), LOADED).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const left = await calls();
+  await new Promise((resolve) => setTimeout(resolve, 6_000));
+  expect(await calls()).toBe(left);
+
+  // One not running shows its version alone.
+  await click(id, '[data-key="open:page-only"]');
+  await expect.poll(() => has(id, '[data-key="crumb:microapps"]')).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  expect(await text(id, ".s-lead")).not.toContain("MB");
 });
 
 test("switching agent-act off on the page cancels the running task of agent-probe", async () => {
@@ -396,6 +431,7 @@ test("Forget takes a command off the always-run list", async () => {
   const page = await launch();
   const probe = widget(page, "command-probe");
   await expect(probe.locator("body[data-done=yes]")).toBeAttached(LOADED);
+  await painted(page, "command-probe");
   await probe.getByRole("button", { name: "Run" }).click();
   await expect(probe.getByText("stdout: hello from the command probe")).toBeVisible(LOADED);
 

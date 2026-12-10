@@ -1,0 +1,8 @@
+{
+  "id": "permission-probe",
+  "name": "Permission probe",
+  "version": "1.0.0",
+  "description": "A fixture that asks for a permission it declares, and for one it does not.",
+  "widget": { "file": "widget.html", "sizes": ["small"] },
+  "permissions": ["servers"]
+}

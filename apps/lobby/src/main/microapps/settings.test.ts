@@ -8,6 +8,7 @@ import { createCommands, type Surfaces, type Where } from "../commands";
 import type { PermissionAsk, SessionRequest, TaskEvent } from "../connectors/types";
 import { createDirectCommands, type CommandAnswer } from "../host/run-command";
 import { PermissionBroker } from "../permissions/broker";
+import { createApprovals } from "../servers/approvals";
 import type { TaskService } from "../tasks/service";
 import { createMicroappTasks } from "./agent";
 import { loadAgentGate } from "./agent-gate";
@@ -377,6 +378,7 @@ describe("microapp settings", () => {
       },
       folders: { forget: (id) => { calls.push("forget"); return w.folders.forget(id); } },
       storage: { clear: async (id) => { calls.push(`clear ${id}`); } },
+      approvals: { forget: async () => undefined },
     });
 
     expect(await w.settings.chooseFolder("notes", 0, await picked("chosen"))).toEqual({ ok: true });
@@ -405,6 +407,22 @@ describe("microapp settings", () => {
     expect(readJson("folder-grants.json")).toEqual({});
     expect(calls.slice(0, 5)).toEqual(["cancelAll", "stopAll", "forgetAll", "forget", "clear notes"]);
     expect(calls).toEqual(["cancelAll", "stopAll", "forgetAll", "forget", "clear notes", "cancelAll", "stopAll", "forgetAll", "forget", "clear notes"]);
+  });
+
+  it("removing a microapp forgets its approved server starts, and only its", async () => {
+    const w = await world();
+    await imported(w);
+    await mkdir(join(userData, "servers"));
+    const approvals = createApprovals({ dir: join(userData, "servers"), grants: w.grants });
+    await approvals.add("notes", "/made/up/orbit", "web", "d".repeat(64), "1.2.0");
+    await approvals.add("glance", "/made/up/orbit", "web", "d".repeat(64), "1.0.0");
+    forgetOnRemove(w.importer, { tasks: { cancelAll: async () => undefined }, commands: w.direct, folders: w.folders,
+      storage: { clear: async () => undefined }, approvals });
+
+    expect(await w.importer.remove("notes")).toEqual({ ok: true });
+    expect(approvals.has("notes", "/made/up/orbit", "web", "d".repeat(64), "1.2.0")).toBe(false);
+    expect(approvals.has("glance", "/made/up/orbit", "web", "d".repeat(64), "1.0.0")).toBe(true);
+    expect(Object.keys(JSON.parse(readFileSync(join(userData, "servers", "approved.json"), "utf8")))).toEqual(["glance"]);
   });
 });
 

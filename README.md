@@ -23,7 +23,7 @@ Lobby is the place to be while agents work:
 |---|---|---|
 | Claude Code | Starts the installed, unmodified `claude` program | First |
 | Cursor | Agent Client Protocol | Second |
-| Codex | Agent Client Protocol | Last |
+| Codex | Agent Client Protocol | After v1 |
 
 **A microapp is a folder.**
 
@@ -47,12 +47,25 @@ To make one, read [the microapp guide](docs/microapps/guide.md), or hand it to y
 
 - macOS only, built with Electron and TypeScript. The relay is written in Rust. No telemetry.
 - As light as its shell allows: nothing polls, nothing runs while idle beyond the app itself, and a microapp costs nothing while closed.
-- The session glance, for Claude Code first, then Cursor, then Codex.
+- The session glance, for Claude Code first, then Cursor. Codex comes after v1 ([ADR 0042](docs/adr/0042-codex-moves-past-v1.md)).
 - The microapp platform: the manifest, the toolkit, tools, permissions, a command-line tool with `create` and `check`, and a guide written so that an agent can follow it.
 - A relay, shared sessions and direct connections. The project runs the main relay, and anyone can host their own.
 - Two example microapps: a meeting companion for one person, and a small real-time multiplayer game that an agent generates from the guide alone.
 
 Not in v1: a store or registry, accounts, audio or video calling, Windows and Linux, and running a microapp's local program.
+
+## Install a preview
+
+There is no signed release yet. If you can read this repository, you can install an unsigned preview for Apple Silicon Macs:
+
+1. Download `Lobby-<version>-unsigned-arm64.zip` from the newest pre-release on the repository's Releases page.
+2. Open the zip, and move `Lobby.app` to Applications.
+3. Open Lobby. macOS refuses it the first time, because the preview is signed only ad hoc and is not notarised by Apple.
+4. Go to System Settings → Privacy & Security, find the line about Lobby, and choose "Open Anyway". Confirm, and Lobby opens. You do this once.
+
+The preview never updates itself. To move to a newer one, download it again. [Decision record 0041](docs/adr/0041-an-unsigned-preview-for-people-with-access.md) says why it is built this way.
+
+To build it yourself from a clone: `pnpm install`, then `pnpm --filter lobby package`. The app and the zip are written to `apps/lobby/dist/`.
 
 ## Stages
 

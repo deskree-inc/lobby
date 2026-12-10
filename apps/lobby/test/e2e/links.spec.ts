@@ -91,7 +91,8 @@ test("a link given on the command line is pending after start", async () => {
 
   const id = await ready();
   const answer = await pendingInvitation(id);
-  expect(answer).toEqual({ ok: true, microapp: { id: "linked-notes", name: "Linked notes" }, relayHost: "relay.example.com", have: false });
+  expect(answer).toEqual({ ok: true, microapp: { id: "linked-notes", name: "Linked notes" }, relayHost: "relay.example.com", have: false,
+    token: expect.stringMatching(/^[0-9a-f]{32}$/) });
   const json = JSON.stringify(answer);
   for (const secret of [keyText, text, RELAY]) expect(json).not.toContain(secret);
 });

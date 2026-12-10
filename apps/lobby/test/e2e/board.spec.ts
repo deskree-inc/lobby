@@ -1,9 +1,9 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { launchLobby } from "./launch-lobby";
+import { painted } from "./widget-frame";
 
 // Home, driven as the person drives it: clicks, keys and the real pointer. Every launch gets temp folders of its
 // own: the profile, a microapps folder holding only what the test installs (copies of the fixtures, or small
@@ -26,7 +26,6 @@ let temps: string[] = [];
 let userData: string;
 let microapps: string;
 let app: ElectronApplication | undefined;
-let started: ChildProcess | undefined;          // an app a test started with Electron alone
 
 const temp = (prefix: string) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -43,12 +42,6 @@ test.beforeEach(() => {
 test.afterEach(async () => {
   await app?.close();
   app = undefined;
-  if (started && started.exitCode === null && started.signalCode === null) {
-    const gone = new Promise((resolve) => started!.once("close", resolve));
-    started.kill();
-    await gone;
-  }
-  started = undefined;
   // Removed only after the app has exited: Chromium writes the profile during its own shutdown.
   for (const dir of temps) fs.rmSync(dir, { recursive: true, force: true });
   temps = [];
@@ -84,7 +77,7 @@ function tile(id: string, options: { name?: string; description?: string; sizes?
   return dir;
 }
 
-const saveBoard = (widgets: { id: string; size: string }[]) =>
+const saveBoard = (widgets: { id: string; size: string; column?: number; row?: number }[]) =>
   fs.writeFileSync(path.join(userData, "board.json"), JSON.stringify({ widgets }));
 
 const savedBoard = (): { id: string; size: string }[] => {
@@ -354,6 +347,7 @@ test("a widget's text is not selected by a drag or a right-click, and nothing in
   const { page, errors } = await launch();
   const widget = widgetFrame(page, "words");
   await expect(widget.getByText("words")).toBeVisible();
+  await painted(page, "words");
   const box = await page.locator('.x-widget[data-id="words"]').boundingBox();
   // A drag across the widget's text, then a right-click on it: nothing is selected.
   await page.mouse.move(box!.x + 4, box!.y + 4);
@@ -438,6 +432,117 @@ test("a widget dragged onto another of its size swaps with it, onto any empty ce
   ({ page, errors } = await restart());
   await expect.poll(() => positions(page)).toEqual({ c: "0,0", a: "2,0", b: "3,2" });
   expect(savedPlaces()).toEqual({ a: "2,0", b: "3,2", c: "0,0" });
+  expect(errors).toEqual([]);
+});
+
+// The product owner, 2026-12-09: in edit mode each widget has a menu button whose menu moves it one place earlier
+// or later in the board's order, read row by row. Everything after entering edit mode is a key press.
+test("a widget can be moved from the keyboard, and its place is the same after a restart", async () => {
+  tile("a", { name: "Alpha" });
+  tile("b", { name: "Beta" });
+  tile("c", { name: "Gamma" });
+  saveBoard([{ id: "a", size: "small", column: 0, row: 0 }, { id: "b", size: "small", column: 1, row: 0 }, { id: "c", size: "small", column: 2, row: 0 }]);
+  let { page, errors } = await launch();
+  const moveButton = (name: string) => page.getByRole("button", { name: `Move ${name}`, exact: true });
+  const menuOf = (name: string) => page.getByRole("menu", { name: `Move ${name}`, exact: true });
+  const item = (name: string, label: string) => menuOf(name).getByRole("menuitem", { name: label, exact: true });
+  const moveAlpha = moveButton("Alpha");
+  const menu = menuOf("Alpha");
+  const earlier = item("Alpha", "Move earlier");
+  const later = item("Alpha", "Move later");
+  // Outside edit mode the button is hidden.
+  await expect(moveAlpha).toBeHidden();
+
+  await edit(page);
+  for (const name of ["Alpha", "Beta", "Gamma"]) await expect(moveButton(name)).toBeVisible();
+  await expect(moveAlpha).toHaveAttribute("aria-haspopup", "menu");
+  await expect(moveAlpha).toHaveAttribute("aria-expanded", "false");
+
+  // Enter opens its menu: Move earlier, off for the first widget, then Move later, which takes the focus.
+  await moveAlpha.focus();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem")).toHaveText(["Move earlier", "Move later"]);
+  await expect(moveAlpha).toHaveAttribute("aria-expanded", "true");
+  await expect(earlier).toHaveAttribute("aria-disabled", "true");
+  await expect(later).toBeFocused();
+
+  // Move later: Alpha and Beta swap. The menu closes and the focus is back on Alpha's menu button.
+  await page.keyboard.press("Enter");
+  await expect.poll(savedPlaces).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  await expect.poll(() => positions(page)).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  await expect(menu).toHaveCount(0);
+  await expect(moveAlpha).toBeFocused();
+  await expect(moveAlpha).toHaveAttribute("aria-expanded", "false");
+
+  // Again from the same button: Enter, Tab to Move later, Enter. Alpha and Gamma swap.
+  await page.keyboard.press("Enter");
+  await expect(earlier).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(later).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(savedPlaces).toEqual({ a: "2,0", b: "0,0", c: "1,0" });
+  await expect.poll(() => positions(page)).toEqual({ a: "2,0", b: "0,0", c: "1,0" });
+  await expect(moveAlpha).toBeFocused();
+
+  // Alpha is last now: Move later is off, and Move earlier takes it back one place.
+  await page.keyboard.press("Enter");
+  await expect(later).toHaveAttribute("aria-disabled", "true");
+  await expect(earlier).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(savedPlaces).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  await expect.poll(() => positions(page)).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  await expect(moveAlpha).toBeFocused();
+
+  // Esc closes only the menu and gives the focus back to its button; a second Esc puts the whole edit back.
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(moveAlpha).toBeFocused();
+  await expect(moveAlpha).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("html")).toHaveClass(/is-editing/);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("html")).not.toHaveClass(/is-editing/);
+  await expect.poll(savedPlaces).toEqual({ a: "0,0", b: "1,0", c: "2,0" });
+  await expect.poll(() => positions(page)).toEqual({ a: "0,0", b: "1,0", c: "2,0" });
+
+  // Done, from the keyboard, keeps a move.
+  await edit(page);
+  await moveAlpha.focus();
+  await page.keyboard.press("Enter");
+  await expect(later).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(savedPlaces).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  await expect(moveAlpha).toBeFocused();
+  await page.locator(".edit").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("html")).not.toHaveClass(/is-editing/);
+  await expect(moveAlpha).toBeHidden();
+  expect(await positions(page)).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  expect(savedPlaces()).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  expect(errors).toEqual([]);
+
+  ({ page, errors } = await restart());
+  await expect.poll(() => positions(page)).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  expect(savedPlaces()).toEqual({ a: "1,0", b: "0,0", c: "2,0" });
+  expect(errors).toEqual([]);
+
+  // The order is row by row: Move later on the widget ending a row swaps it with the first one on the next row.
+  await app?.close();
+  app = undefined;
+  saveBoard([{ id: "a", size: "small", column: 0, row: 0 }, { id: "b", size: "small", column: 1, row: 0 }, { id: "c", size: "small", column: 0, row: 1 }]);
+  ({ page, errors } = await launch());
+  await edit(page);
+  await moveButton("Beta").focus();
+  await page.keyboard.press("Enter");
+  await expect(item("Beta", "Move earlier")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(item("Beta", "Move later")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(savedPlaces).toEqual({ a: "0,0", b: "0,1", c: "1,0" });
+  await expect.poll(() => positions(page)).toEqual({ a: "0,0", b: "0,1", c: "1,0" });
+  await expect(moveButton("Beta")).toBeFocused();
   expect(errors).toEqual([]);
 });
 
@@ -1137,7 +1242,7 @@ test("every control is reachable and operable from the keyboard", async () => {
   await expect(page.locator(".x-bar-end > .settings")).toBeHidden();
 
   // Done in Settings' place: Settings is hidden while editing.
-  expect((await tabOrder(8)).slice(0, 6)).toEqual(["Done", "Remove Alpha", "Resize Alpha", "Remove Beta", "Add a widget here", "Add a widget here"]);
+  expect((await tabOrder(10)).slice(0, 8)).toEqual(["Done", "Remove Alpha", "Move Alpha", "Resize Alpha", "Remove Beta", "Move Beta", "Add a widget here", "Add a widget here"]);
 
   // An empty cell opens the add list with the first widget it can add focused; Enter adds it.
   await page.locator(".x-cell").first().focus();
@@ -1198,240 +1303,4 @@ test("every control is reachable and operable from the keyboard", async () => {
   await expect.poll(() => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children
     .some((v) => (v as { webContents?: Electron.WebContents }).webContents?.getURL().startsWith("lobby-app://settings/")))).toBe(true);
   expect(errors).toEqual([]);
-});
-
-// What each microapp is using (Task 30): the board asks with usage(), which reads app.getAppMetrics() in the main
-// process. Each read is counted there, by wrapping that call, as host.spec.ts's timer test does.
-async function countReads(): Promise<{ calls: () => Promise<number>; reset: () => Promise<void> }> {
-  await app!.evaluate(({ app: electronApp }) => {
-    const read = electronApp.getAppMetrics.bind(electronApp);
-    const counter = globalThis as unknown as { metricsCalls: number };
-    counter.metricsCalls = 0;
-    electronApp.getAppMetrics = () => {
-      counter.metricsCalls += 1;
-      return read();
-    };
-  });
-  return {
-    calls: () => app!.evaluate(() => (globalThis as unknown as { metricsCalls: number }).metricsCalls),
-    reset: () => app!.evaluate(() => { (globalThis as unknown as { metricsCalls: number }).metricsCalls = 0; }),
-  };
-}
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const USAGE_TEXT = /^\d+\.\d MB · \d+\.\d% CPU$/;
-const appRow = (page: Page, id: string) => page.locator(`.x-applist > .c-item[data-id="${id}"]`);
-
-test("the microapps view shows memory and processor use beside a microapp whose widget is on the board", async () => {
-  install("both");
-  install("page-only");
-  saveBoard([{ id: "both", size: "medium" }]);
-  const { page, errors } = await launch();
-  const both = appRow(page, "both");
-  await expect(both.locator(".x-usage")).toHaveText(USAGE_TEXT, { timeout: 15_000 });
-  const text = await both.locator(".x-usage").textContent();
-  expect(Number(/^(\d+\.\d) MB/.exec(text!)![1])).toBeGreaterThan(0);
-  expect(Number.isFinite(Number(/ (\d+\.\d)% CPU$/.exec(text!)![1]))).toBe(true);
-  await expect(appRow(page, "page-only")).toBeVisible();
-  await expect(appRow(page, "page-only").locator(".x-usage")).toHaveCount(0);
-
-  // A refresh changes the numbers in place: the row is the same node, still in the list.
-  await both.evaluate((row) => { (window as unknown as { bothRow: Element }).bothRow = row; });
-  const reads = await countReads();
-  await expect.poll(reads.calls, { timeout: 7_000 }).toBeGreaterThanOrEqual(1);
-  await pause(500);
-  expect(await both.evaluate((row) => {
-    const before = (window as unknown as { bothRow: Element }).bothRow;
-    return before === row && before.isConnected;
-  })).toBe(true);
-  await expect(both.locator(".x-usage")).toHaveText(USAGE_TEXT);
-  expect(errors).toEqual([]);
-});
-
-test("nothing asks for usage while the microapps view is closed", async () => {
-  test.setTimeout(60_000);
-  install("both");
-  saveBoard([{ id: "both", size: "medium" }]);
-  const { page } = await launch();
-  await expect(appRow(page, "both").locator(".x-usage")).toHaveText(USAGE_TEXT, { timeout: 15_000 });
-  // Hidden with Hide apps: a read already sent lands in the first second.
-  await page.getByRole("button", { name: "Hide apps" }).click();
-  await pause(1_000);
-  const reads = await countReads();
-  await pause(10_000);
-  expect(await reads.calls()).toBe(0);
-
-  // Shown again: it asks at once, then every 5 seconds.
-  await page.getByRole("button", { name: "Show apps" }).click();
-  await expect.poll(reads.calls, { timeout: 2_000 }).toBeGreaterThanOrEqual(1);
-  await expect.poll(reads.calls, { timeout: 7_000 }).toBeGreaterThanOrEqual(2);
-
-  // An app in front hides the list too.
-  expect((await run(page, "open_microapp", { id: "both" })).ok).toBe(true);
-  await expect(page.locator("body")).toHaveClass(/has-front/);
-  await pause(1_000);
-  await reads.reset();
-  await pause(6_000);
-  expect(await reads.calls()).toBe(0);
-});
-
-test("nothing asks for usage while the board page reports itself hidden, and it asks again at once when visible", async () => {
-  test.setTimeout(60_000);
-  install("both");
-  saveBoard([{ id: "both", size: "medium" }]);
-  const { page, errors } = await launch();
-  await expect(appRow(page, "both").locator(".x-usage")).toHaveText(USAGE_TEXT, { timeout: 15_000 });
-  const reads = await countReads();
-  // What Chromium does when the window is hidden or minimised, done in the page itself: a window Playwright drives never
-  // reports hidden (see the next test), so the state is set on the document and the event sent as Chromium sends it.
-  const report = (state: "hidden" | "visible") => page.evaluate((s) => {
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => s });
-    document.dispatchEvent(new Event("visibilitychange"));
-  }, state);
-  await report("hidden");
-  await pause(1_000);
-  await reads.reset();
-  await pause(6_000);
-  expect(await reads.calls()).toBe(0);
-  await report("visible");
-  await expect.poll(reads.calls, { timeout: 2_000 }).toBeGreaterThanOrEqual(1);
-  expect(errors).toEqual([]);
-});
-
-// Runs a script with Electron alone, not through Playwright, and gives its exit code and standard output.
-async function runAlone(args: string[], env: Record<string, string | undefined>): Promise<{ code: number | null; stdout: string }> {
-  const child = spawn(require("electron") as unknown as string, args, { env, stdio: ["ignore", "pipe", "ignore"] });
-  started = child;
-  let stdout = "";
-  child.stdout!.on("data", (chunk: Buffer) => { stdout += chunk.toString("utf8"); });
-  const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
-  return { code, stdout };
-}
-
-// Whether this Mac tells a page its window was hidden right now: a bare window of Electron's own is shown, hidden and
-// asked. With the screen locked, a hidden window was seen still reporting visible, so no page can be told then.
-const WINDOW_CONTROL = `
-const { app, BrowserWindow } = require("electron");
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-app.setPath("userData", process.env.CONTROL_USER_DATA);
-app.whenReady().then(async () => {
-  app.setActivationPolicy("accessory");
-  const w = new BrowserWindow({ width: 320, height: 200, show: false });
-  await w.loadURL("data:text/html,control");
-  w.showInactive();
-  await wait(1000);
-  w.hide();
-  await wait(1000);
-  process.stdout.write("control " + (await w.webContents.executeJavaScript("document.visibilityState")) + "\\n");
-  app.exit(0);
-});
-`;
-
-// Playwright keeps every page it drives counted as visible (its focus emulation), so a window it drives never tells
-// the board it was minimised or hidden. This test starts the built app with Electron alone: a script loaded ahead of
-// Lobby's main process counts the reads, minimises and hides the window, and prints what it saw as one line.
-const WINDOW_PROBE = `
-const { app, BrowserWindow } = require("electron");
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-let calls = 0;
-app.whenReady().then(async () => {
-  const read = app.getAppMetrics.bind(app);
-  app.getAppMetrics = () => { calls += 1; return read(); };
-  let w;
-  while (!(w = BrowserWindow.getAllWindows()[0]) || !w.isVisible()) await wait(100);
-  // Kept above other windows, without taking focus, so no other window can cover it while it should be read.
-  w.setAlwaysOnTop(true);
-  const state = () => w.webContents.executeJavaScript("document.visibilityState");
-  const until = async (ms) => { for (const end = Date.now() + ms; calls === 0 && Date.now() < end;) await wait(50); };
-  const seen = {};
-  await until(15000);
-  seen.shown = calls;
-  w.minimize();
-  await wait(1000);
-  calls = 0;
-  await wait(6000);
-  seen.minimised = { calls, state: await state() };
-  w.restore();
-  await until(4000);
-  seen.restored = calls;
-  w.hide();
-  await wait(1000);
-  calls = 0;
-  await wait(6000);
-  seen.hidden = { calls, state: await state() };
-  w.showInactive();
-  await until(4000);
-  seen.shownAgain = calls;
-  process.stdout.write("usage-probe " + JSON.stringify(seen) + "\\n");
-  app.exit(0);
-});
-`;
-
-// Opt-in (LOBBY_E2E_REAL_WINDOW=1): it needs macOS to report real windows hidden, which stops while the screen is
-// locked and can change mid-run, so it fails the gate at random. The page-side test above runs on every gate.
-test("nothing asks for usage while Lobby's window is minimised or hidden", async () => {
-  test.skip(process.env.LOBBY_E2E_REAL_WINDOW !== "1", "opt-in: set LOBBY_E2E_REAL_WINDOW=1 with the screen unlocked");
-  test.setTimeout(60_000);
-  install("both");
-  saveBoard([{ id: "both", size: "medium" }]);
-  const control = path.join(temp("lobby-e2e-control-"), "control.cjs");
-  fs.writeFileSync(control, WINDOW_CONTROL);
-  const told = await runAlone([control], { ...process.env, CONTROL_USER_DATA: temp("lobby-e2e-control-profile-") });
-  expect(told.code).toBe(0);
-  test.skip(!told.stdout.includes("control hidden"),
-    `this Mac does not tell a page its window is hidden now (a bare Electron window said "${told.stdout.trim()}"); the screen may be locked`);
-
-  const probe = path.join(temp("lobby-e2e-probe-"), "probe.cjs");
-  fs.writeFileSync(probe, WINDOW_PROBE);
-  const env: Record<string, string | undefined> = {
-    ...process.env,
-    HOME: temp("lobby-e2e-home-"), // a temp home folder, as launchLobby gives
-    LOBBY_USER_DATA: userData,
-    LOBBY_MICROAPPS_DIR: microapps,
-    LOBBY_CLAUDE_SETTINGS: path.join(temp("lobby-e2e-claude-"), "settings.json"),
-    LOBBY_E2E_QUIET: "1",
-  };
-  delete env.LOBBY_E2E_INSTALL;
-  const { code, stdout } = await runAlone(["-r", probe, path.join(__dirname, "../..")], env);
-  expect(code).toBe(0);
-  const line = stdout.split("\n").find((l) => l.startsWith("usage-probe "));
-  expect(line, stdout).toBeDefined();
-  const seen = JSON.parse(line!.slice("usage-probe ".length)) as Record<string, unknown>;
-  expect(seen.shown).toBeGreaterThanOrEqual(1);
-  expect(seen.minimised).toEqual({ calls: 0, state: "hidden" });
-  expect(seen.restored).toBeGreaterThanOrEqual(1);
-  expect(seen.hidden).toEqual({ calls: 0, state: "hidden" });
-  expect(seen.shownAgain).toBeGreaterThanOrEqual(1);
-});
-
-test("no usage number leads to a warning, a cap or a closed microapp", async () => {
-  test.setTimeout(60_000);
-  // A widget that holds a large array and keeps the processor busy, from a script on its own site.
-  const dir = tile("heavy", { name: "Heavy", page: true, sizes: ["small"] });
-  fs.writeFileSync(path.join(dir, "widget.html"),
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>heavy</title></head><body><p>heavy</p><script src="widget.js"></script></body></html>`);
-  fs.writeFileSync(path.join(dir, "widget.js"), [
-    "const held = new Float64Array(8_000_000).fill(1);",
-    "setInterval(() => { const end = Date.now() + 40; while (Date.now() < end) held[0] += 1; }, 50);",
-    "",
-  ].join("\n"));
-  saveBoard([{ id: "heavy", size: "small" }]);
-  const { page, errors, dialogs } = await launch();
-  const heavy = appRow(page, "heavy");
-  await expect(heavy.locator(".x-usage")).toHaveText(USAGE_TEXT, { timeout: 15_000 });
-  const boardFile = path.join(userData, "board.json");
-  const board = fs.readFileSync(boardFile, "utf8");
-  const windows = app!.windows().length;
-
-  const reads = await countReads();
-  await expect.poll(reads.calls, { timeout: 12_000 }).toBeGreaterThanOrEqual(2);
-  await pause(500);
-  const handle = await page.locator('iframe[data-microapp="heavy"]').elementHandle();
-  const frame = await handle!.contentFrame();
-  expect(await frame!.evaluate(() => document.body.innerText.trim())).toBe("heavy");
-  expect(fs.readFileSync(boardFile, "utf8")).toBe(board);
-  expect(app!.windows().length).toBe(windows);
-  expect(dialogs).toEqual([]);
-  expect(errors).toEqual([]);
-  expect(await heavy.evaluate((row) => [...row.children].map((c) => c.className))).toEqual(["lead x-appicon", "body", "x-usage"]);
-  await expect(page.locator(".x-applist").locator("[role=alert], [role=status], [aria-live]")).toHaveCount(0);
 });

@@ -1,10 +1,11 @@
 import type { IpcMainInvokeEvent, WebFrameMain } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Servers } from "../servers";
 import type { SessionEvent, Sessions } from "../sessions/service";
 
 // Electron's ipcMain stood in for: each registered channel's handler is kept, so a test can send a call from a chosen
-// frame. The session service, its settings and the dialog are fakes, so what open does before and after the person's
-// answer can be held still and looked at.
+// frame. The session service, its settings, the dialog and the servers service are fakes, so what open does before and
+// after the person's answer can be held still and looked at, and what reaches the servers service is seen.
 const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
 vi.mock("electron", () => ({
   clipboard: { writeText: vi.fn() },
@@ -35,9 +36,19 @@ function setup() {
   const hostFrame = frameOf(3);
   const backgroundFrame = frameOf(4);
   const otherWidget = frameOf(5);
+  // (a frame the check knows no microapp for)
+  const stranger = frameOf(9);
   const microappOf = new Map<Frame, string>([[widget, "probe"], [page, "probe"], [hostFrame, "probe"], [backgroundFrame, "probe"], [otherWidget, "other"]]);
 
   const switches = new Set(["probe", "other"]);
+  const serversOn = new Set(["probe", "other"]);
+  const servers = {
+    board: vi.fn(async (_caller: string) => ({ projects: [], quiet: 0, totals: { running: 0, over24h: 0, rss: 0, cpu: 0 } })),
+    start: vi.fn(async () => ({ ok: true as const })),
+    stop: vi.fn(async () => true),
+    stopAll: vi.fn(async () => 1),
+    isProjectFolder: vi.fn(async () => true),
+  };
   const removing = new Set<string>();
   let relay: string | undefined = "wss://relay.example.com";
   let live: { session: string } | undefined;
@@ -70,6 +81,9 @@ function setup() {
     }),
   };
   const allowed = new Map<string, string>();
+  // The host's address notice counts as seen, and relay-only as off, unless a test says otherwise.
+  let relayOnly = false;
+  let noticeSeen = true;
   const settings = {
     relay: () => relay,
     openAllowed: (id: string, install: string) => allowed.get(id) === install,
@@ -77,21 +91,29 @@ function setup() {
       allowed.set(id, install);
       return { ok: true as const };
     }),
+    relayOnly: () => relayOnly,
+    hostNoticeSeen: () => noticeSeen,
+    sawHostNotice: vi.fn(async () => {
+      noticeSeen = true;
+      return { ok: true as const };
+    }),
   };
   let install = "shipped:probe";
   let answer: (a: "allow" | "not-now") => void = () => undefined;
-  const ask = vi.fn(() => new Promise<"allow" | "not-now">((resolve) => {
+  const ask = vi.fn((_id: string, _needs: { open: boolean; notice: boolean }) => new Promise<"allow" | "not-now">((resolve) => {
     answer = resolve;
   }));
 
   startLibrary({
     check: { of: (f) => (f !== null && microappOf.has(f as unknown as Frame) ? { kind: "microapp", id: microappOf.get(f as unknown as Frame)! } : null) },
-    grants: { has: (id: string, p: string) => p === "shared-sessions" && switches.has(id), onChange: () => () => undefined } as never,
+    grants: { has: (id: string, p: string) => (p === "shared-sessions" && switches.has(id)) || (p === "servers" && serversOn.has(id)),
+      onChange: () => () => undefined } as never,
     sessions: { state: async () => ({ records: [], harnesses: [] }), onChange: () => () => undefined } as never,
     identity: { microappOf: (f) => microappOf.get(f as unknown as Frame) },
     widgets: () => [widget, page, hostFrame, otherWidget] as unknown as WebFrameMain[],
     openSettings: () => undefined, openPage: async () => false, showFolder: async () => false,
     state: {} as never,
+    servers: servers as Servers,
     shared: {
       sessions: sessions as unknown as Sessions,
       settings,
@@ -109,10 +131,13 @@ function setup() {
   const call = (channel: string, from: Frame, ...args: unknown[]) =>
     Promise.resolve().then(() => handlers.get(channel)!({ senderFrame: from } as unknown as IpcMainInvokeEvent, ...args));
   return {
-    widget, page, hostFrame, backgroundFrame, otherWidget, sessions, settings, ask, switches, removing, allowed, call, pageListeners, hostListeners,
+    widget, page, hostFrame, backgroundFrame, otherWidget, stranger, servers, serversOn, sessions, settings, ask, switches, removing, allowed, call, pageListeners, hostListeners,
     answer: (a: "allow" | "not-now") => answer(a),
     noRelay: () => { relay = undefined; },
     update: () => { install = "imported:2:new"; },
+    noticeUnseen: () => { noticeSeen = false; },
+    relayOnlyOn: () => { relayOnly = true; },
+    noticeSeen: () => noticeSeen,
   };
 }
 
@@ -128,7 +153,7 @@ describe("the library's shared sessions", () => {
   it("Not now, Escape and closing the dialog open nothing, and nothing is kept", async () => {
     const opening = t.call("lobby:shared-open", t.page);
     await flush();
-    expect(t.ask).toHaveBeenCalledWith("probe");
+    expect(t.ask).toHaveBeenCalledWith("probe", { open: true, notice: false });
     t.answer("not-now");
     expect(await opening).toEqual(DECLINED);
     expect(t.sessions.open).not.toHaveBeenCalled();
@@ -192,9 +217,73 @@ describe("the library's shared sessions", () => {
     const opening = t.call("lobby:shared-open", t.page);
     await flush();
     expect(t.ask).toHaveBeenCalledTimes(1);
+    expect(t.ask).toHaveBeenCalledWith("probe", { open: true, notice: false });
     t.answer("allow");
     expect(await opening).toEqual({ ok: true });
     expect(t.allowed.get("probe")).toBe("imported:2:new");
+  });
+
+  it("with relay-only off the first open asks with the address notice, and Not now keeps nothing", async () => {
+    t.noticeUnseen();
+    const opening = t.call("lobby:shared-open", t.page);
+    await flush();
+    expect(t.ask).toHaveBeenCalledWith("probe", { open: true, notice: true });
+    t.answer("not-now");
+    expect(await opening).toEqual(DECLINED);
+    // A dialog that fails is a no too.
+    t.ask.mockRejectedValueOnce(new Error("The dialog went away."));
+    expect(await t.call("lobby:shared-open", t.page)).toEqual(DECLINED);
+    expect(t.ask).toHaveBeenCalledTimes(2);
+    expect(t.settings.allowOpen).not.toHaveBeenCalled();
+    expect(t.settings.sawHostNotice).not.toHaveBeenCalled();
+    expect(t.noticeSeen()).toBe(false);
+    expect(t.sessions.open).not.toHaveBeenCalled();
+  });
+
+  it("a notice seen once is not shown again, and with relay-only on it is never shown or kept", async () => {
+    t.noticeUnseen();
+    const opening = t.call("lobby:shared-open", t.page);
+    await flush();
+    expect(t.ask).toHaveBeenCalledWith("probe", { open: true, notice: true });
+    t.answer("allow");
+    expect(await opening).toEqual({ ok: true });
+    expect(t.settings.allowOpen).toHaveBeenCalledWith("probe", "shipped:probe");
+    expect(t.settings.sawHostNotice).toHaveBeenCalledTimes(1);
+    await t.call("lobby:shared-leave", t.page);
+    expect(await t.call("lobby:shared-open", t.page)).toEqual({ ok: true });
+    expect(t.ask).toHaveBeenCalledTimes(1);
+    expect(t.sessions.open).toHaveBeenCalledTimes(2);
+
+    // Relay-only on and a fresh install: only the open is asked, and the notice is not kept.
+    const r = setup();
+    r.noticeUnseen();
+    r.relayOnlyOn();
+    const relayOnly = r.call("lobby:shared-open", r.page);
+    await flush();
+    expect(r.ask).toHaveBeenCalledWith("probe", { open: true, notice: false });
+    r.answer("allow");
+    expect(await relayOnly).toEqual({ ok: true });
+    expect(r.settings.allowOpen).toHaveBeenCalledWith("probe", "shipped:probe");
+    expect(r.settings.sawHostNotice).not.toHaveBeenCalled();
+    expect(r.noticeSeen()).toBe(false);
+    // With the open allowed, it opens without asking at all.
+    await r.call("lobby:shared-leave", r.page);
+    expect(await r.call("lobby:shared-open", r.page)).toEqual({ ok: true });
+    expect(r.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("an open already allowed still asks with the notice alone when it was never seen", async () => {
+    t.noticeUnseen();
+    t.allowed.set("probe", "shipped:probe");
+    const opening = t.call("lobby:shared-open", t.page);
+    await flush();
+    expect(t.ask).toHaveBeenCalledWith("probe", { open: false, notice: true });
+    expect(t.sessions.open).not.toHaveBeenCalled();
+    t.answer("allow");
+    expect(await opening).toEqual({ ok: true });
+    expect(t.settings.sawHostNotice).toHaveBeenCalledTimes(1);
+    expect(t.settings.allowOpen).not.toHaveBeenCalled();
+    expect(t.sessions.open).toHaveBeenCalledTimes(1);
   });
 
   it("open is refused from a page loaded for a tool call, and nobody is asked", async () => {
@@ -246,5 +335,40 @@ describe("the library's shared sessions", () => {
       expect(f.sent).toEqual([["lobby:shared-event", { t: "message", data: { count: 1 } }], ["lobby:shared-event", { t: "change" }]]);
     }
     expect(t.otherWidget.sent).toEqual([]);
+  });
+});
+
+describe("the library's servers calls", () => {
+  let t: ReturnType<typeof setup>;
+  beforeEach(() => {
+    t = setup();
+  });
+  const CHANNELS = ["lobby:servers-board", "lobby:servers-start", "lobby:servers-stop", "lobby:servers-stop-all"];
+  const notCalled = () => {
+    for (const fn of [t.servers.board, t.servers.start, t.servers.stop, t.servers.stopAll]) expect(fn).not.toHaveBeenCalled();
+  };
+
+  it("each servers call from a frame the check refuses is refused, and the service is never called", async () => {
+    for (const channel of CHANNELS) {
+      await expect(t.call(channel, t.stranger, "/made/up/orbit", "web")).rejects.toThrow(NOT_ALLOWED);
+    }
+    notCalled();
+  });
+
+  it("with the servers switch off, board is null, start is off, stop and stopAll are false, and the service is never called", async () => {
+    t.serversOn.delete("probe");
+    expect(await t.call("lobby:servers-board", t.widget)).toBeNull();
+    expect(await t.call("lobby:servers-start", t.widget, "/made/up/orbit", "web")).toEqual({ ok: false, reason: "off" });
+    expect(await t.call("lobby:servers-stop", t.widget, 4242)).toBe(false);
+    expect(await t.call("lobby:servers-stop-all", t.widget)).toBe(false);
+    notCalled();
+  });
+
+  it("board is handed the caller's id from the check, never one from the arguments", async () => {
+    await t.call("lobby:servers-board", t.widget, "other");
+    expect(t.servers.board).toHaveBeenLastCalledWith("probe");
+    await t.call("lobby:servers-board", t.otherWidget, "probe");
+    expect(t.servers.board).toHaveBeenLastCalledWith("other");
+    expect(t.servers.board).toHaveBeenCalledTimes(2);
   });
 });

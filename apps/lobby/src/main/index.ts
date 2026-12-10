@@ -2,9 +2,9 @@ import { X509Certificate } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, Tray, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_OPEN_TASKS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDIT_LAYOUT, BOARD_USAGE, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_OPEN_TASKS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_HOME_SHOWN, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadHeld, loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -23,8 +23,10 @@ import { networkGuard } from "./host/network-guard";
 import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme";
 import { showFolder } from "./host/show-folder";
 import { createSurfaces, type SurfaceHost } from "./host/surfaces";
-import { askDetails, createAskWindow, type AskDetails } from "./host/ask-window";
-import { createDirectCommands, NOT_OFFERED, shown, testCommandAnswer, type CommandAnswer } from "./host/run-command";
+import { createAskWindow, type AskWindow, type PermissionAnswer } from "./host/ask-window";
+import { directWords, wordsFor } from "./microapps/words";
+import type { Microapp, PermissionName } from "./microapps/manifest";
+import { askDetails, createDirectCommands, shown, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { frameToolRunner } from "./host/tool-runner";
 import { createTransport } from "./host/transport";
 import { processIds, usageByMicroapp } from "./host/usage";
@@ -45,13 +47,17 @@ import { createToolRegistry, type ToolRegistry, type ToolRunner } from "./microa
 import { recordOpen } from "./opens";
 import { PermissionBroker } from "./permissions/broker";
 import { startPermissionEndpoint } from "./permissions/mcp-endpoint";
+import { createServers, serversAllowed, systemRun } from "./servers";
+import { createApprovals, startDetails, testServerAnswer } from "./servers/approvals";
+import { createProjects } from "./servers/projects";
+import type { Launch } from "./servers/start";
 import { startSessions } from "./sessions";
 import { folderDigest } from "./sessions/digest";
 import type { Invitation } from "./sessions/invitation";
 import { createLinks, linkIn, registerForLinks } from "./sessions/links";
 import { LOBBY_MAX_MESSAGE_BYTES, MAX_TEXT_BYTES, openOnRelay } from "./sessions/relay-client";
 import { createSessions } from "./sessions/service";
-import { loadSessionSettings, testSessionSettings } from "./sessions/settings";
+import { loadSessionSettings, MAIN_RELAY, testSessionSettings } from "./sessions/settings";
 import { boundedSocket } from "./sessions/socket";
 import { prepareJoin } from "./sessions/transfer";
 import { createPrivacy } from "./settings/privacy";
@@ -62,7 +68,7 @@ import { createTasksView, permissionFeed, type TasksHost } from "./tasks/view";
 import { testHost } from "./test-host";
 import { testInstall } from "./test-install";
 import { testNetwork } from "./test-network";
-import { quietCrashes, testQuiet } from "./test-quiet";
+import { keepInBackground, quietCrashes, testQuiet } from "./test-quiet";
 import { testSessions } from "./test-sessions";
 import { testTools } from "./test-tools";
 import { testTransport } from "./test-transport";
@@ -102,7 +108,15 @@ const CHECK_WAIT_MS = 5_000;
 const CHECK_QUIET_MS = 500;
 const CHECK_MAX_NAMES = 100;
 
-// `--lobby-check <folder>` is check mode (src/main/check-mode.ts), chosen before anything else runs: no window, no
+// The end-to-end tests' quiet mode, in check mode too, never a packaged app's: no window of Lobby's takes focus. It is
+// decided and applied first, at module load: before the early exits below (check mode's refusal, a second start that
+// hands its link to the first), so a start that exits at once is quiet too, and before `ready`, so the app is an
+// accessory before it opens anything.
+const quiet = testQuiet(app.isPackaged, process.env);
+quietCrashes(quiet);
+keepInBackground(quiet, app);
+
+// `--lobby-check <folder>` is check mode (src/main/check-mode.ts), chosen before all but quiet mode: no window, no
 // endpoint, no config read, and never LOBBY_USER_DATA or the default profile. Its caller makes Chromium's profile
 // folder, passes it with --user-data-dir, which Electron applies itself, and removes it; check mode deletes nothing.
 // Without one inside the system temp folder it refuses at once, before Chromium has written anything.
@@ -140,7 +154,7 @@ let inMenuBar: () => boolean = () => false;
 const links = createLinks({
   openJoinStep: () => {
     showWindow();
-    settings?.open();
+    settings?.open("join");
   },
 });
 let heldLinks: string[] | undefined = [];
@@ -172,12 +186,11 @@ if (testNet) app.commandLine.appendSwitch("host-resolver-rules", testNet.hostRul
 
 // The end-to-end tests' stand-in for the command dialog, never a packaged app's.
 const testAnswer = checking ? undefined : testCommandAnswer(app.isPackaged, process.env);
+// The end-to-end tests' stand-in for the server-start dialog, never a packaged app's.
+const testServer = checking ? undefined : testServerAnswer(app.isPackaged, process.env);
 // The end-to-end tests' stand-in for the first-open dialog, and their relay on loopback, never a packaged app's.
 const testSession = checking ? undefined : testSessionSettings(app.isPackaged, process.env);
 const allowLoopback = testSession?.allowLoopback === true;
-// The end-to-end tests' quiet mode, in check mode too, never a packaged app's: no window of Lobby's takes focus.
-const quiet = testQuiet(app.isPackaged, process.env);
-quietCrashes(quiet);
 
 // Claude Code's own settings file, read to report the hook state. Tests always name a temp one.
 function claudeSettingsPath(): string {
@@ -227,32 +240,65 @@ let settings: SettingsHost | undefined;
 // The task view of the window open now, if any (Task 13).
 let tasksView: TasksHost | undefined;
 
-// Asks the person before a direct command runs, in Lobby's own dialog (ADR 0034): the microapp's purpose finishes one
-// plain sentence, and "Show full command" opens the program, each argument and the folder, every character that does
-// not print as itself escaped. "Don't run" has the focus, and Escape or closing the dialog is "Don't run" too.
+// Asks the person before a direct command runs, in Lobby's own dialog (ADR 0034, as amended by 0038 and by the
+// product owner's decision of 2026-12-09, issue #281): Lobby's sentence, the microapp's purpose after "It says:", and,
+// only when Always is offered, the program and each argument under "Show command"; never the folder. "Don't run" has
+// the focus, and Escape or closing the dialog is "Don't run" too.
 // "Always" is offered only when `noAlways` gives no reason.
-let askInWindow: ((details: AskDetails) => Promise<CommandAnswer>) | undefined;
-async function askToRun(name: string, argv: string[], cwd: string, noAlways: string | undefined, purpose?: string): Promise<CommandAnswer> {
+let askInWindow: AskWindow | undefined;
+async function askToRun(name: string, argv: string[], _cwd: string, noAlways: string | undefined, purpose?: string): Promise<CommandAnswer> {
   if (testAnswer) {
     // Nothing of the argv or the folder is written.
     if (testAnswer.askedFile) await appendFile(testAnswer.askedFile, "asked\n");
     return testAnswer.answer;
   }
   if (!askInWindow) return "dont-run";
-  return askInWindow(askDetails(name, argv, cwd, noAlways, purpose, NOT_OFFERED));
+  return askInWindow.command(askDetails(name, argv, noAlways, purpose));
 }
 
-// Asks the person the first time a microapp opens a session (decision 17). "Not now" is the default, and Escape or
-// closing the dialog is "Not now" too.
-async function askToOpen(name: string): Promise<"allow" | "not-now"> {
+// Asks the person before Lobby starts a launch.json entry it has no approval for, in the same dialog (issue #294):
+// "<microapp> wants to start <entry> in <folder>.", with the program, each argument and each variable's name under
+// "Show command". "Don't start" has the focus; Escape or closing it is "Don't start".
+async function askToStart(name: string, ask: { folder: string; name: string; launch: Launch }): Promise<"start" | "dont-start"> {
+  if (testServer) {
+    // Nothing of the command is written.
+    if (testServer.askedFile) await appendFile(testServer.askedFile, "asked\n");
+    return testServer.answer;
+  }
+  if (!askInWindow) return "dont-start";
+  return askInWindow.server(startDetails(name, ask.name, ask.folder, ask.launch));
+}
+
+// Asks the person to turn on permissions a microapp declares, on their click, in the same dialog (ADR 0037): "<name>
+// wants to <label>", the labels joined, then each permission's words. "Don't allow" has the focus; Escape or closing it
+// is "Don't allow".
+async function askForPermissions(m: Microapp, names: PermissionName[], lookup: (id: string) => { name: string } | undefined): Promise<PermissionAnswer> {
+  if (!askInWindow) return "dont-allow";
+  const words = names.map((n) => wordsFor(n, { microapp: m, lookup }));
+  const labels = words.map((w) => w.label.charAt(0).toLowerCase() + w.label.slice(1));
+  const said = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}` : labels[0];
+  return askInWindow.permission({ kind: "permission", title: `${shown(m.name)} wants to ${said}`, note: words.map((w) => w.text).join(" ") });
+}
+
+// Asks the person the first time a microapp opens a session (decision 17), with the address notice under it while
+// relay-only is off and the person never accepted it (issue #305). When the open was already allowed, the notice is
+// asked alone, with "Continue", since nothing is granted there. "Not now" is the default, and Escape or closing the
+// dialog is "Not now" too.
+async function askToOpen(name: string, needs: { open: boolean; notice: boolean }): Promise<"allow" | "not-now"> {
   if (testSession?.answer) {
     if (testSession.askedFile) await appendFile(testSession.askedFile, "asked\n");
     return testSession.answer;
   }
-  const options: MessageBoxOptions = {
-    type: "question", buttons: ["Not now", "Allow"], defaultId: 0, cancelId: 0, noLink: true,
-    message: `${shown(name)} wants to open sessions that other people can join.`,
-  };
+  const options: MessageBoxOptions = needs.open
+    ? {
+      type: "question", buttons: ["Not now", "Allow"], defaultId: 0, cancelId: 0, noLink: true,
+      message: `${shown(name)} wants to open sessions that other people can join.`,
+      ...(needs.notice ? { detail: directWords() } : {}),
+    }
+    : {
+      type: "question", buttons: ["Not now", "Continue"], defaultId: 0, cancelId: 0, noLink: true,
+      message: `${shown(name)} wants to open a session that other people can join.`, detail: directWords(),
+    };
   const parent = current && !current.window.isDestroyed() ? current.window : undefined;
   const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
   return response === 1 ? "allow" : "not-now";
@@ -270,10 +316,14 @@ function isBoard(frame: WebFrameMain): boolean {
     && frame.frameTreeNodeId === main.frameTreeNodeId && frame.frameToken === current.boardToken;
 }
 
+// Whether Home is in edit mode, as the board last said; a board that loads again starts out of it.
+let homeEditing = false;
+
 // Home's menu, shown where the person right-clicks on Home or on a widget. Its one item puts Home in edit mode; more
-// may follow, by widget. It asks the board, which owns edit mode, and acts on nothing itself.
+// may follow, by widget. It asks the board, which owns edit mode, and acts on nothing itself. In edit mode there is
+// nothing for it to do, so it is not shown.
 function popHomeMenu(): void {
-  if (!current || current.window.isDestroyed()) return;
+  if (!current || current.window.isDestroyed() || homeEditing) return;
   Menu.buildFromTemplate([{
     label: "Edit widget layout",
     click: () => {
@@ -467,9 +517,22 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
     main.send(BOARD_SURFACE, now);
   };
   pages.onChange(sendSurface);
+  // Home back in front of the pages over it: each widget on it is told, so it reads again (a page left the board's
+  // document visible, so no visibilitychange of its own fired).
+  let homeInFront = true;
+  pages.onChange(() => {
+    const now = pages.current().front === null;
+    if (now && !homeInFront) {
+      for (const frame of mainFrame()?.frames ?? []) {
+        if (identity.microappOf(frame) !== undefined) { try { frame.send(LOBBY_HOME_SHOWN); } catch { /* gone */ } }
+      }
+    }
+    homeInFront = now;
+  });
   // A board page that loads again learns what is open inside, and whether Home is in front of it.
   mainWindow.webContents.on("did-finish-load", () => {
     toldSurface = NOTHING_OPEN;
+    homeEditing = false;
     sendSurface();
   });
   // A right-click inside a widget reaches only the widget's own page, so Lobby shows Home's menu from here. The
@@ -658,6 +721,7 @@ async function start(): Promise<void> {
   askInWindow = createAskWindow({
     preload: join(__dirname, "../preload/ask.js"),
     parent: () => (current && !current.window.isDestroyed() ? current.window : undefined),
+    quiet,
   });
   const directCommands = createDirectCommands({
     dir: userData, grants, registry, workDir: (id) => join(userData, "microapp-data", id, "work"),
@@ -670,6 +734,30 @@ async function start(): Promise<void> {
   stopCommands = () => {
     for (const m of registry.list()) directCommands.stopAll(m.id);
   };
+
+  // Lobby's project list and the dev servers in it (ADRs 0036 and 0040). The list grows from each session's folder, and
+  // from the folders Claude Code's and Codex's past sessions ran in, read when a microapp asks for the list. A server
+  // Lobby starts outlives it.
+  const runProgram = systemRun(process.env);
+  const serversDir = join(userData, "servers");
+  await mkdir(serversDir, { recursive: true, mode: 0o700 });
+  // (Claude Code's own folder, the one CLAUDE_CONFIG_DIR names and the one beside the settings file Lobby connects, when
+  // either is another; Codex's, or CODEX_HOME)
+  const claudeDirs = [...new Set([join(homedir(), ".claude"), ...(process.env.CLAUDE_CONFIG_DIR ? [process.env.CLAUDE_CONFIG_DIR] : []),
+    dirname(claudeSettingsPath())])];
+  const codexDirs = [process.env.CODEX_HOME || join(homedir(), ".codex")];
+  const projects = await createProjects({ dir: userData, home: homedir(), run: runProgram, now: Date.now, past: { claude: claudeDirs, codex: codexDirs } });
+  const learnFolders = () => {
+    for (const r of sessions.store.snapshot()) projects.add(r.cwd);
+  };
+  learnFolders();
+  sessions.onChange(learnFolders);
+  // A start Lobby has no approval for is asked about in its dialog first; switching servers off forgets the approvals.
+  // An approval holds the microapp's version, taken only from the registry (issue #303).
+  const approvals = createApprovals({ dir: serversDir, grants });
+  const servers = createServers({ stateDir: serversDir, home: homedir(), projects, run: runProgram, now: Date.now, self: process.pid, env: process.env,
+    approvals, confirm: (id, ask) => askToStart(registry.get(id)?.name ?? id, ask),
+    allowed: serversAllowed(grants, removing), versionOf: (id) => registry.get(id)?.version });
 
   // Importing, updating and removing a microapp (Tasks 41 and 42). Its staged copies and git clones sit in a folder
   // only the person's account can open; a copy left by an earlier run goes at start (decision 21).
@@ -691,9 +779,10 @@ async function start(): Promise<void> {
   discardStaged = () => imports.discardAll();
   // The pages nobody sees that run a session's host.js (stage 4 Task 89).
   const hostPages = createHostPages({ registry, preload: join(__dirname, "../preload/lobby.js"), loadTimeoutMs: HOST_LOAD_TIMEOUT_MS });
-  // Shared sessions (stage 4 Tasks 88, 90 and 93), over the relay the person set: Lobby ships with none (decision 1).
-  // Nothing contacts a relay until a session is opened. A removal ends the microapp's session before anything else.
-  const sessionSettings = await loadSessionSettings(userData, { allowLoopback });
+  // Shared sessions (stage 4 Tasks 88, 90 and 93), over the relay the person set, or the main relay when they set none
+  // (Task 106). Nothing contacts a relay until a session is opened. A removal ends the microapp's session before
+  // anything else.
+  const sessionSettings = await loadSessionSettings(userData, { defaultRelay: MAIN_RELAY, allowLoopback });
   const digestOf = (id: string) => {
     const m = registry.get(id);
     return m === undefined ? Promise.reject(new Error("That microapp is not installed.")) : folderDigest(m.dir);
@@ -715,6 +804,7 @@ async function start(): Promise<void> {
       prepareJoin({ installed: registry, importer: imports, digestOf, fetch: sharedSessions.fetchFolder, stagingDir }, invitation),
     clipboard,
     pending: () => links.pending(),
+    clearPending: () => links.clear(),
     // The relay's check from settings (Task 115) goes through the socket, limits and loopback rule a session uses.
     connect: (url: string) => boundedSocket(url, { maxText: MAX_TEXT_BYTES, maxBinary: () => LOBBY_MAX_MESSAGE_BYTES, allowLoopback }),
   };
@@ -723,10 +813,10 @@ async function start(): Promise<void> {
   grants.onChange((id, p, on) => {
     if (p === "shared-sessions" && !on) void sessionSettings.forgetOpen(id);
   });
-  // A removal cancels the microapp's tasks, ends and forgets its commands, forgets its folders and clears its page's
-  // web storage.
+  // A removal cancels the microapp's tasks, ends and forgets its commands, forgets its folders, clears its page's web
+  // storage and forgets its approved server starts.
   forgetOnRemove(imports, { tasks: agent, commands: directCommands, folders,
-    storage: { clear: (id) => clearPageStorage(session.defaultSession, id) } });
+    storage: { clear: (id) => clearPageStorage(session.defaultSession, id) }, approvals });
 
   // What the settings view reaches for microapps, drafts and the lobby command (Task 63). Drafts sit in a folder only
   // the person's account can open, whatever mode it had before. The launcher runs the repository's command-line build
@@ -827,6 +917,7 @@ async function start(): Promise<void> {
     settings?.prepare(on === true);
   });
   handleFor("board", BOARD_HOME_MENU, check, () => popHomeMenu());
+  handleFor("board", BOARD_EDITING, check, (_caller, on) => { homeEditing = on === true; });
   // The menu of a tab: only a page open inside has one, so any other id shows nothing.
   handleFor("board", BOARD_SURFACE_MENU, check, (_caller, id) => {
     if (typeof id === "string") host?.popUpMenu(id);
@@ -860,9 +951,6 @@ async function start(): Promise<void> {
   });
   // The bar's size and whether the window is full screen: how the board lays out its title bar, nothing more.
   handleFor("board", BOARD_CHROME, check, () => ({ ...bar, fullScreen: current?.window.isFullScreen() ?? false }));
-  // What each microapp is using, read only when the board asks (Task 30b). Nothing here acts on a number.
-  handleFor("board", BOARD_USAGE, check, () =>
-    usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes(), hostPages.processes())));
   registerBoardSessionChannels({ check, ...shared });
   commands.onBoardChange((next) => {
     const main = mainFrame();
@@ -879,6 +967,14 @@ async function start(): Promise<void> {
     state,
     agent,
     commands: directCommands,
+    projects,
+    servers,
+    manifestOf: (id) => registry.get(id),
+    askPermission: async (id, names) => {
+      const m = registry.get(id);
+      return m === undefined ? "dont-allow" : askForPermissions(m, names, (other) => registry.get(other));
+    },
+    openMicroappSettings: (id) => settings?.open(`microapp:${id}`),
     tools: {
       registry: tools,
       servesTools: (frame, id) => {
@@ -891,7 +987,7 @@ async function start(): Promise<void> {
     },
     shared: {
       sessions: sharedSessions, settings: sessionSettings, hostPages, background, removing, installOf,
-      ask: (id) => askToOpen(registry.get(id)?.name ?? id),
+      ask: (id, needs) => askToOpen(registry.get(id)?.name ?? id, needs),
     },
   });
   handleHostCalls(check, hostPages);
@@ -936,9 +1032,12 @@ async function start(): Promise<void> {
       separate: (id) => host?.separate(id),
     },
     chooseFolder: chooseFolderIn(window),
+    usage: () => usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes(), hostPages.processes())),
+    openTasks: () => tasksView?.open(),
+    quiet,
   });
   const tasksFor = (window: BrowserWindow) => createTasksView({
-    window, tasks: panelTasks, feed: asks, chooseFolder: chooseFolderIn(window), chrome: () => bar,
+    window, tasks: panelTasks, feed: asks, chooseFolder: chooseFolderIn(window), chrome: () => bar, quiet,
   });
   createWindow(identity, registry, commands, settingsFor, tasksFor, tools, grants);
   // Decision 22: the board loads again when a microapp is installed or removed, so its policy lists the sites of now.
@@ -987,8 +1086,10 @@ const startCheckMode = () => runCheckMode({
 });
 
 app.whenReady().then(() => {
-  // An accessory app never becomes the active app on its own, so no window opened below takes the front.
-  if (quiet) app.setActivationPolicy("accessory");
+  // A quiet app is an accessory since module load (keepInBackground above), so no window opened below takes the front.
+  // And every window it opens is see-through and lets the person's clicks pass to what is under it: a test drives its
+  // pages directly, so it needs them shown, never seen. (Shown, not hidden, so pages stay "visible" and unthrottled.)
+  if (quiet) app.on("browser-window-created", (_event, win) => { win.setOpacity(0); win.setIgnoreMouseEvents(true); });
   return checking ? startCheckMode() : start();
 }).catch((error: unknown) => {
   process.stderr.write(`lobby: could not start: ${(error as Error).message}\n`);

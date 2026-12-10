@@ -1,18 +1,28 @@
-// Lobby's own dialog before a direct command runs (ADR 0034). The main process hands it what to show; the page
-// draws it with text only and sends back one answer. "Don't run" has the focus, and Escape or closing the window is
-// "Don't run". The answer buttons wait half a second after the dialog shows, so a click meant for the microapp's
+// Lobby's own dialog before a direct command runs (ADR 0034, as amended by 0038 and by the product owner's decision of
+// 2026-12-09, issue #281), when a microapp asks for a permission (ADR 0037), or before Lobby starts a launch.json entry
+// it has no approval for (issue #294). The main process hands it what to show; the page draws it with text only and
+// sends back one answer. "Don't run", "Don't allow" or "Don't start" has the focus, and Escape or closing the window is
+// that answer. The buttons that say yes wait half a second after the dialog shows, so a click meant for the microapp's
 // page cannot land on one.
-type Details = {
-  title: string;              // "<name> wants to run a command to <purpose>." or, with no purpose, "… on this Mac."
+type Permission = { kind: "permission"; title: string; note: string };
+type Server = {
+  kind: "server";
+  title: string;              // "<microapp> wants to start <entry> in <folder name>."
   note: string;               // Lobby's own line under it
-  lines: [string, string][];  // label and value: the program, each argument and the folder, escaped
-  open: boolean;              // the command starts shown, when the microapp gave no purpose
-  always: boolean;            // "Always run" is offered
-  why: string;                // why it is not, when it is not
+  command: [string, string][]; // label and value: the program, each argument and each variable's name, escaped
 };
+type Details = Permission | Server | {
+  kind: "command";
+  title: string;              // "<name> wants to run a command." or, with no purpose, "… on this Mac."
+  says?: string;              // "It says: <purpose>.", the microapp's own words, when it gave a purpose
+  note: string;               // Lobby's own line under it
+  always: boolean;            // "Always run" is offered
+  command?: [string, string][]; // only when Always is offered: label and value, the program and each argument, escaped
+};
+type Choice = "dont-run" | "run-once" | "always" | "dont-allow" | "allow" | "settings" | "dont-start" | "start";
 type Ask = {
   details(): Promise<Details | undefined>;
-  answer(choice: "dont-run" | "run-once" | "always"): Promise<void>;
+  answer(choice: Choice): Promise<void>;
   fit(height: number): Promise<void>;
 };
 const ask = (window as unknown as { lobbyAsk: Ask }).lobbyAsk;
@@ -24,7 +34,7 @@ const buttons = { dont: byId<HTMLButtonElement>("a-dont"), once: byId<HTMLButton
 const ARM_MS = 500;
 
 let answered = false;
-function answer(choice: "dont-run" | "run-once" | "always"): void {
+function answer(choice: Choice): void {
   if (answered) return;
   answered = true;
   void ask.answer(choice);
@@ -32,11 +42,25 @@ function answer(choice: "dont-run" | "run-once" | "always"): void {
 
 const fit = () => ask.fit(Math.ceil(document.querySelector("main")!.getBoundingClientRect().height));
 
+// "Show command" opens the command and "Hide command" closes it; the window is fitted to it each time.
 function show(open: boolean): Promise<void> {
   command.hidden = !open;
   toggle.setAttribute("aria-expanded", String(open));
-  toggle.textContent = open ? "Hide full command" : "Show full command";
+  toggle.textContent = open ? "Hide command" : "Show command";
   return fit();
+}
+
+// The command's lines, label and value, by text only, under a "Show command" that starts closed.
+function offerCommand(lines: [string, string][]): void {
+  byId("a-lines").replaceChildren(...lines.flatMap(([label, value]) => {
+    const dt = document.createElement("dt");
+    dt.textContent = label;
+    const dd = document.createElement("dd");
+    dd.textContent = value;
+    return [dt, dd];
+  }));
+  toggle.hidden = false;
+  toggle.addEventListener("click", () => void show(command.hidden !== false));
 }
 
 async function start(): Promise<void> {
@@ -47,20 +71,22 @@ async function start(): Promise<void> {
   }
   byId("a-title").textContent = d.title;
   byId("a-note").textContent = d.note;
-  byId("a-lines").replaceChildren(...d.lines.flatMap(([label, value]) => {
-    const dt = document.createElement("dt");
-    dt.textContent = label;
-    const dd = document.createElement("dd");
-    dd.textContent = value;
-    return [dt, dd];
-  }));
-  const why = byId("a-why");
-  why.hidden = d.always || d.why === "";
-  why.textContent = d.why === "" ? "" : `Always run isn't offered because ${d.why}.`;
+  if (d.kind === "permission") {
+    await askPermission(d);
+    return;
+  }
+  if (d.kind === "server") {
+    await askServer(d);
+    return;
+  }
+  if (d.says) {
+    const says = byId("a-says");
+    says.textContent = d.says;
+    says.hidden = false;
+  }
+  if (d.command) offerCommand(d.command);
   buttons.always.hidden = !d.always;
-  byId("a-always").hidden = !d.always;
 
-  toggle.addEventListener("click", () => void show(command.hidden !== false));
   buttons.dont.addEventListener("click", () => answer("dont-run"));
   buttons.once.addEventListener("click", () => answer("run-once"));
   buttons.always.addEventListener("click", () => answer("always"));
@@ -71,11 +97,51 @@ async function start(): Promise<void> {
   // Not yet: the person's click that started this may still be on its way. Counted from when the window shows, which
   // is once it has its size.
   for (const b of [buttons.once, buttons.always]) b.disabled = true;
-  await show(d.open);
+  await fit();
   buttons.dont.focus();
   setTimeout(() => {
     for (const b of [buttons.once, buttons.always]) b.disabled = false;
   }, ARM_MS);
+}
+
+// A permission: its label in the title, its words under it, then Open settings, Don't allow and Allow.
+async function askPermission(d: Permission): Promise<void> {
+  document.title = "Allow a permission?";
+  byId("a-command-actions").hidden = true;
+  byId("a-permission-actions").hidden = false;
+  const settings = byId<HTMLButtonElement>("a-settings");
+  const dont = byId<HTMLButtonElement>("a-dont-allow");
+  const allow = byId<HTMLButtonElement>("a-allow");
+  settings.addEventListener("click", () => answer("settings"));
+  dont.addEventListener("click", () => answer("dont-allow"));
+  allow.addEventListener("click", () => answer("allow"));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") answer("dont-allow");
+  });
+  allow.disabled = true;
+  await fit();
+  dont.focus();
+  setTimeout(() => { allow.disabled = false; }, ARM_MS);
+}
+
+// A server start: the sentence, Lobby's line, the program, each argument and each variable's name under a closed "Show
+// command", then Don't start and Start.
+async function askServer(d: Server): Promise<void> {
+  document.title = "Start a server?";
+  byId("a-command-actions").hidden = true;
+  byId("a-server-actions").hidden = false;
+  offerCommand(d.command);
+  const dont = byId<HTMLButtonElement>("a-dont-start");
+  const go = byId<HTMLButtonElement>("a-start");
+  dont.addEventListener("click", () => answer("dont-start"));
+  go.addEventListener("click", () => answer("start"));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") answer("dont-start");
+  });
+  go.disabled = true;
+  await fit();
+  dont.focus();
+  setTimeout(() => { go.disabled = false; }, ARM_MS);
 }
 
 void start();

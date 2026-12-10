@@ -428,6 +428,17 @@ describe("surfaces", () => {
     expect(outside.focus).not.toHaveBeenCalled();
   });
 
+  it("in quiet mode the page in front and Home are never focused; out of it they are", async () => {
+    for (const quiet of [true, false]) {
+      const { window, host } = setup(quiet);
+      await host.open("keeps-state", "inside");
+      const page = window.contentView.children[0]!;
+      host.showHome();
+      expect(page.webContents.focus).toHaveBeenCalledTimes(quiet ? 0 : 1);
+      expect(window.webContents.focus).toHaveBeenCalledTimes(quiet ? 0 : 1);
+    }
+  });
+
   it("out of quiet mode a hidden window is shown and focused, and an outside window keeps its options", async () => {
     const { window, host } = setup();
     window.visible = false;
