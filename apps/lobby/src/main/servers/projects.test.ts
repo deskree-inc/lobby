@@ -136,6 +136,6 @@ describe("projects", () => {
     const w = p.saved();
     p.add(join(home, "code", "atlas"));
     await w;
-    expect(JSON.parse(await readFile(join(state, "projects.json"), "utf8"))).toEqual({ folders: [join(home, "code", "orbit"), join(home, "code", "atlas")] });
+    expect(JSON.parse(await readFile(join(state, "projects.json"), "utf8"))).toEqual({ folders: [join(home, "code", "orbit"), join(home, "code", "atlas")], agents: {} });
   });
 });
