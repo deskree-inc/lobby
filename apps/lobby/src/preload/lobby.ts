@@ -71,7 +71,14 @@ function agentDeliver({ taskId, event }: AgentMessage): void {
   }
 }
 
+// A task that reads a project starts only right after a click or key press in this frame (ADR 0058), so a microapp
+// cannot go through the person's projects on its own. The activation is read here, where the page cannot reach it.
+const PROJECT_NEEDS_CLICK = "A task that reads a project starts only right after a click or key press.";
+
 async function agentRun(req: unknown, onEvent: (e: MicroappTaskEvent) => void): Promise<AgentResult> {
+  if (req !== null && typeof req === "object" && (req as { project?: unknown }).project !== undefined && !navigator.userActivation.isActive) {
+    return { ok: false, reason: PROJECT_NEEDS_CLICK };
+  }
   if (!agentListening) {
     agentListening = true;
     ipcRenderer.on("lobby:agent-event", (_event: IpcRendererEvent, message: AgentMessage) => {

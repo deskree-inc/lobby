@@ -476,6 +476,55 @@ describe("agent tasks a microapp starts", () => {
     expect(tasks.opened[0].req.extraFolders).toEqual([{ path: given[0].path, write: true }]);
   });
 
+  describe("a project from Lobby's list (ADR 0058)", () => {
+    const withProjects = (list: string[], own: (f: string) => boolean = () => false) => {
+      agent = createMicroappTasks({ tasks, gate, registry, workDir, folders: noFolders, projects: {
+        allowed: (id) => grants.has(id, "agent-projects"),
+        list: async () => list.map((folder) => ({ places: [{ folder }] })),
+        own,
+      } });
+    };
+
+    it("a read-only task with agent-projects on reads the project, never to write", async () => {
+      const project = await pick();
+      withProjects([project]);
+      grants.set("probe", "agent-projects", true);
+      await started("probe", { prompt: PROMPT, project });
+      expect(tasks.opened[0].req.extraFolders).toEqual([{ path: project, write: false }]);
+    });
+
+    it("is refused, before the gate, with agent-projects off, for an acting task, off the list, or Lobby's own folder", async () => {
+      const project = await pick();
+      const elsewhere = await pick();
+      withProjects([project]);
+      expect(await agent.start("probe", { prompt: PROMPT, project }, heard().onEvent))
+        .toEqual({ ok: false, reason: "Reading your projects is switched off for this microapp" });
+      grants.set("probe", "agent-projects", true);
+      grants.set("probe", "agent-act", true);
+      expect(await agent.start("probe", { prompt: PROMPT, project, mode: "acting" }, heard().onEvent))
+        .toEqual({ ok: false, reason: "A task that can act cannot be given a project." });
+      expect(await agent.start("probe", { prompt: PROMPT, project: elsewhere }, heard().onEvent))
+        .toEqual({ ok: false, reason: "That folder is not a project on Lobby's list." });
+      withProjects([project], () => true);
+      expect(await agent.start("probe", { prompt: PROMPT, project }, heard().onEvent))
+        .toEqual({ ok: false, reason: "That folder is not a project on Lobby's list." });
+      expect(await agent.start("probe", { prompt: PROMPT, project: 7 } as never, heard().onEvent))
+        .toEqual({ ok: false, reason: "This request to start an agent task is not valid." });
+      expect(tasks.opened).toEqual([]);
+    });
+
+    it("switching agent-projects off cancels the microapp's running task", async () => {
+      const project = await pick();
+      withProjects([project]);
+      grants.set("probe", "agent-projects", true);
+      cancelOnSwitchOff(grants, agent);
+      const taskId = await started("probe", { prompt: PROMPT, project });
+      grants.set("probe", "agent-projects", false);
+      await settle();
+      expect(tasks.cancelled).toContain(taskId);
+    });
+  });
+
   it("a folder switched off is not given to the next task", async () => {
     const { grants: held, folders } = await folderApp([{ purpose: "notes", write: false }]);
     const notes = await pick();

@@ -103,7 +103,7 @@ interface SharedNow {
     /** "direct" once this end's messages go straight to the other end (for a host, to every guest); "relay" otherwise. */
     path: "direct" | "relay";
 }
-/** A project on Lobby's list: a git repository with its main folder and each worktree, or a folder outside git. */
+/** A project on Lobby's list: a git repository with its main folder and each worktree, or a folder outside git. harnesses: the agents that ran in it. */
 interface Project {
     id: string;
     name: string;
@@ -112,6 +112,7 @@ interface Project {
         branch: string | null;
         worktree: boolean;
     }[];
+    harnesses: HarnessId[];
 }
 /** A running process tree: rss in bytes, cpu as a share of the whole machine in percent, age in seconds. self is Lobby's own, never stopped. */
 /** program: the program's name, never a folder or an argument. command and cwd: the command line and working folder, given only for a run Lobby started for this microapp. */
@@ -195,7 +196,7 @@ interface LobbyLibrary {
         onChange(cb: (feed: SessionsFeed) => void): () => void;
         /** Copies the command that resumes the session with this key; resolves to false when nothing was copied. */
         copyResumeCommand(key: string): Promise<boolean>;
-        /** Every project a connected agent worked in, each with its worktrees; empty without the sessions permission. */
+        /** Every project a connected agent worked in, each with its worktrees and the agents that ran there; empty without the sessions or agent-projects permission. */
         projects(): Promise<Project[]>;
     };
     /** This microapp's own saved state, key to JSON value. A call that is refused rejects with the reason. */
@@ -217,11 +218,12 @@ interface LobbyLibrary {
     showFolder(path: string): Promise<boolean>;
     /** One-turn tasks on the person's agent, in this microapp's own folder. Each task uses the person's plan. */
     agent: {
-        /** Starts a task: read-only unless mode is "acting", and data only in a read-only one. Resolves with the task's id, or with the reason it was refused; onEvent gets its text and then its end. */
+        /** Starts a task: read-only unless mode is "acting", and data only in a read-only one. project, a place's folder from sessions.projects(), lets a read-only task read that project too: it needs agent-projects, and only right after the person clicks or presses a key in this frame. Resolves with the task's id, or with the reason it was refused; onEvent gets its text and then its end. */
         run(req: {
             prompt: string;
             data?: string;
             mode?: "read-only" | "acting";
+            project?: string;
         }, onEvent: (e: MicroappTaskEvent) => void): Promise<{
             ok: true;
             taskId: string;

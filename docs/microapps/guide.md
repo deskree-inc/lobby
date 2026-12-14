@@ -35,7 +35,7 @@ An import is also refused when a microapp with the same `id` is already installe
 | `icon` | string | no | A relative path to a `.png` or `.svg` file inside the folder. The board serves an icon only with one of those two extensions. |
 | `page` | string | no | A relative path to the full page's HTML file inside the folder. |
 | `widget` | object | no | The widget: `file` and `sizes`, below. |
-| `permissions` | list of strings | no | The permission names it asks for: `sessions`, `agent-read`, `agent-act`, `commands`, `servers`, `outside-tools`, `camera`, `microphone`. Any other name is ignored. |
+| `permissions` | list of strings | no | The permission names it asks for: `sessions`, `agent-read`, `agent-act`, `agent-projects`, `commands`, `servers`, `outside-tools`, `camera`, `microphone`. Any other name is ignored. |
 | `tools` | list of objects | no | The tools it serves: `name`, `description` and `inputSchema` each, below. |
 | `uses` | list of objects | no | Other microapps whose tools it calls: `microapp` and `tools` each, below. |
 | `network` | list of strings | no | The outside host names it connects to, below. |
@@ -150,7 +150,7 @@ The person's agent sessions, from every harness Lobby watches. A session record 
 - `window.lobby.sessions.onChange`, called as `onChange(cb)`, needs `sessions` to see anything. Calls `cb` with a new feed, in the same shape, each time the sessions change and each time the person switches a permission of this microapp. It reaches the widget and the open full page. Returns a function that stops the calls.
 - `window.lobby.sessions.copyResumeCommand`, called as `copyResumeCommand(key)`, needs `sessions`. Copies the command that resumes the Claude Code session with this `key` to the clipboard (`claude --resume <session id>`). Resolves to `true` when it copied, and to `false` when nothing was copied: no permission, no such session, or a session of another harness.
 
-- `window.lobby.sessions.projects`, called as `projects()`, needs `sessions`. Resolves to every project a connected agent worked in, as `{ id, name, places }`, each place being `{ folder, branch, worktree }`: a git repository's main folder and each of its worktrees, or a folder outside git. Without the permission it resolves to `[]`.
+- `window.lobby.sessions.projects`, called as `projects()`, needs `sessions` or `agent-projects`. Resolves to every project a connected agent worked in, as `{ id, name, places, harnesses }`, each place being `{ folder, branch, worktree }`: a git repository's main folder and each of its worktrees, or a folder outside git. `harnesses` lists the agents that ran in it, of `"claude-code"`, `"codex"` and `"cursor"`, in that order. Without either permission it resolves to `[]`.
 
 ### State
 
@@ -169,7 +169,7 @@ This microapp's own saved values, key to JSON value. No permission is needed: ea
 
 ### Agent tasks
 
-- `window.lobby.agent.run`, called as `run({ prompt, data, mode }, onEvent)`, needs `agent-read`, or `agent-act` when `mode` is `"acting"`. Starts one task. `prompt` is a non-empty string, `data` an optional string, `mode` `"read-only"` (the default) or `"acting"`. Resolves to `{ ok: true, taskId }` once started, or to `{ ok: false, reason }` when refused; it does not reject for a refusal. `onEvent` then gets `{ type: "text", text }` for each piece of the agent's answer, and last `{ type: "done", outcome }` with `outcome` `"completed"`, `"failed"` or `"cancelled"`. See "Agent tasks" below.
+- `window.lobby.agent.run`, called as `run({ prompt, data, mode, project }, onEvent)`, needs `agent-read`, or `agent-act` when `mode` is `"acting"`. Starts one task. `prompt` is a non-empty string, `data` an optional string, `mode` `"read-only"` (the default) or `"acting"`. `project`, optional, is a place's `folder` from `projects()`: the task may read that project too (see "A project the person clicks" below). Resolves to `{ ok: true, taskId }` once started, or to `{ ok: false, reason }` when refused; it does not reject for a refusal. `onEvent` then gets `{ type: "text", text }` for each piece of the agent's answer, and last `{ type: "done", outcome }` with `outcome` `"completed"`, `"failed"` or `"cancelled"`. See "Agent tasks" below.
 - `window.lobby.agent.cancel`, called as `cancel(taskId)`, needs no permission. Cancels a running task this microapp started. Any other id does nothing. Resolves when asked; the task's `done` event follows with `"cancelled"`.
 
 ### Direct commands
@@ -278,6 +278,7 @@ The review lists them under the title `Permissions`; a microapp that asks for no
 | `sessions` | `permissions` | strong | `See your agent sessions` | `See each session's folder, title and status.` |
 | `agent-read` | `permissions` | normal | `Read files with your agent` | `Your agent reads this app's folder and answers.` When the person has set a cap, Lobby adds `Up to <cap> an hour.` |
 | `agent-act` | `permissions` | strong | `Edit files with your agent` | `Your agent edits files and runs commands in this app's folder.` |
+| `agent-projects` | `permissions` | strong | `Read your projects with your agent` | `Your agent reads the project you click in this app and answers. It never changes it.` |
 | `commands` | `permissions` | strongest | `Run programs` | `Run any program on this Mac as you.` |
 | `servers` | `permissions` | strong | `Start and stop local servers` | `It starts and stops the dev servers in your projects.` |
 | `outside-tools` | `permissions` | strong | `Share tools with your agents` | `Agent sessions outside Lobby can use this app's tools.` |
@@ -355,6 +356,18 @@ const started = await window.lobby.agent.run(
 );
 if (!started.ok) problem.textContent = started.reason;
 ```
+
+### A project the person clicks
+
+A microapp that works on whichever project the person chooses, rather than one folder picked in settings, declares `agent-projects` beside `agent-read`, lists the projects with `window.lobby.sessions.projects()`, and passes the chosen place's `folder` as `project` (ADR 0058):
+
+- **Read-only only.** A task with `project` and `mode: "acting"` is refused: `A task that can act cannot be given a project.`
+- **Only right after a click or key press in the same frame**, read in the preload: `A task that reads a project starts only right after a click or key press.` Start it from the button the person pressed.
+- **Only a folder on Lobby's list**, checked again at each start: `That folder is not a project on Lobby's list.` A folder since removed, or Lobby's own, gets the same answer.
+- With the switch off: `Reading your projects is switched off for this microapp`. Switching it off cancels the microapp's running tasks.
+- These refusals come before the cap counts the start. The task still needs `agent-read`, and counts against the cap like any other.
+
+The task gets the project beside its own work folder, so tell the agent in `prompt` which folder to read. The page still never reads the project itself.
 
 ## Direct commands
 

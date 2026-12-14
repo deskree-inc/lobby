@@ -157,7 +157,7 @@ const DATA_VOLUME = "/System/Volumes/Data";
 // True when folder, a real path, is Lobby's data folder, lies inside it or contains it. Folders are compared by
 // device and inode, never by path, so a second path to the same folder is caught; the folders around the data
 // folder are taken from both of its paths.
-function touchesOwn(dir: string, folder: string): boolean {
+export function touchesOwn(dir: string, folder: string): boolean {
   const own = realpathSync.native(dir);
   const ownId = identity(own);
   const around = new Set(upFrom(own).map(identity));

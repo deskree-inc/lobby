@@ -49,7 +49,7 @@ describe("projects", () => {
     const p = await make();
     p.add(join(home, "code", "orbit"));
     await p.saved();
-    expect(JSON.parse(await readFile(join(state, "projects.json"), "utf8"))).toEqual({ folders: [join(home, "code", "orbit")] });
+    expect(JSON.parse(await readFile(join(state, "projects.json"), "utf8"))).toEqual({ folders: [join(home, "code", "orbit")], agents: {} });
     expect((await stat(join(state, "projects.json"))).mode & 0o777).toBe(0o600);
     expect((await make()).folders()).toEqual([join(home, "code", "orbit")]);
   });
@@ -93,6 +93,24 @@ describe("projects", () => {
     expect(await readFile(join(state, "projects.json"), "utf8")).not.toContain("not kept");
   });
 
+  it("keeps which agents ran in each project: the hook's harness, or the agent whose past sessions named it (ADR 0058)", async () => {
+    const claude = join(root, "claude");
+    const codex = join(root, "codex");
+    await mkdir(join(claude, "projects", "-orbit"), { recursive: true });
+    await writeFile(join(claude, "projects", "-orbit", "a.jsonl"), JSON.stringify({ cwd: join(home, "code", "orbit") }));
+    await mkdir(join(codex, "sessions", "2026", "12", "01"), { recursive: true });
+    await writeFile(join(codex, "sessions", "2026", "12", "01", "r.jsonl"), JSON.stringify({ cwd: join(home, "code", "orbit") }));
+    const p = await create({ dir: state, home, run: noGit, now: () => 0, past: { claude: [claude], codex: [codex] } });
+    p.add(join(home, "code", "atlas"), "cursor");
+    p.add(join(home, "code", "atlas"), "nobody" as never);
+    const list = await p.list();
+    expect(list.find((x) => x.name === "orbit")?.harnesses).toEqual(["claude-code", "codex"]);
+    expect(list.find((x) => x.name === "atlas")?.harnesses).toEqual(["cursor"]);
+    await p.saved();
+    const again = await create({ dir: state, home, run: noGit, now: () => 0 });
+    expect((await again.list()).find((x) => x.name === "atlas")?.harnesses).toEqual(["cursor"]);
+  });
+
   it("a folder outside git is a project of its own; a missing folder is left out", async () => {
     const p = await make();
     p.add(join(home, "code", "orbit"));
@@ -107,7 +125,7 @@ describe("projects", () => {
     const p = await make();
     p.add(join(home, "code", "orbit"));
     await p.saved();
-    expect(JSON.parse(await readFile(join(state, "projects.json"), "utf8"))).toEqual({ folders: [join(home, "code", "orbit")] });
+    expect(JSON.parse(await readFile(join(state, "projects.json"), "utf8"))).toEqual({ folders: [join(home, "code", "orbit")], agents: {} });
     expect((await readdir(state)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
   });
 

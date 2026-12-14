@@ -56,7 +56,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0037](0037-a-microapp-asks-for-a-permission-in-lobbys-dialog.md) | A microapp asks for a permission in Lobby's own dialog | Accepted |
 | [0038](0038-the-run-dialog-shows-the-purpose-not-the-command.md) | The Run dialog shows the purpose, not the command | Accepted, amended by 0043 |
 | [0039](0039-a-microapps-usage-shows-on-its-settings-page.md) | A microapp's memory and processor use shows on its settings page, not on Home | Accepted |
-| [0040](0040-the-project-list-reads-every-agents-past-sessions.md) | The project list reads every agent's past sessions, connected or not | Accepted |
+| [0040](0040-the-project-list-reads-every-agents-past-sessions.md) | The project list reads every agent's past sessions, connected or not | Accepted, amended by 0058 |
 | [0041](0041-an-unsigned-preview-for-people-with-access.md) | An unsigned preview for people with access to the repository | Accepted |
 | [0042](0042-codex-moves-past-v1.md) | Codex moves past v1 | Accepted |
 | [0043](0043-the-run-dialog-marks-the-purpose-and-folds-the-command.md) | The Run dialog marks the purpose as the microapp's, and folds the command in when Always is offered | Accepted |
@@ -72,6 +72,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0053](0053-the-first-open-of-a-session-asks-in-lobbys-own-dialog.md) | The first open of a session asks in Lobby's own dialog | Accepted |
 | [0054](0054-community-apps-from-lobbys-public-microapps-repository.md) | Community apps: a list read from Lobby's public microapps repository | Accepted, amended by 0056 |
 | [0055](0055-the-relay-has-a-settings-page-of-its-own.md) | The relay has a settings page of its own | Accepted |
+| [0058](0058-a-read-only-task-may-read-a-project-the-person-clicks.md) | A read-only task may read a project the person clicks | Accepted |
 | [0056](0056-community-a-tab-of-its-own.md) | Community: a tab of its own, with a page per app | Accepted, amended by 0057 |
 | [0057](0057-no-way-to-make-a-microapp-with-an-agent-for-now.md) | Lobby offers no way to make a microapp with an agent, for now | Accepted |
 

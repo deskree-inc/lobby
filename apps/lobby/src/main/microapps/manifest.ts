@@ -3,7 +3,7 @@ import { posix } from "node:path";
 import { parseSchema, type JsonSchema } from "./schema";
 
 export type WidgetSize = "small" | "medium" | "large";
-export type PermissionName = "sessions" | "agent-read" | "agent-act" | "commands" | "servers"
+export type PermissionName = "sessions" | "agent-read" | "agent-act" | "agent-projects" | "commands" | "servers"
   | "outside-tools" | "camera" | "microphone" | "shared-sessions";
 export type PermissionKey = PermissionName | `domain:${string}` | `uses:${string}` | `folder:${number}`;
 export interface ToolDef { name: string; description: string; inputSchema: JsonSchema }
@@ -30,7 +30,7 @@ export const MICROAPP_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const SIZES: readonly string[] = ["small", "medium", "large"];
 // The names the permissions list may hold, in permissionsOf's fixed order. shared-sessions comes only from the
 // sharedSessions field, never from that list, and is shown after them.
-const NAMES: readonly PermissionName[] = ["sessions", "agent-read", "agent-act", "commands", "servers", "outside-tools", "camera", "microphone"];
+const NAMES: readonly PermissionName[] = ["sessions", "agent-read", "agent-act", "agent-projects", "commands", "servers", "outside-tools", "camera", "microphone"];
 const ORDER: readonly PermissionName[] = [...NAMES, "shared-sessions"];
 export const TOOL_NAME = /^[a-z][a-z0-9_]{0,31}$/;
 const LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;

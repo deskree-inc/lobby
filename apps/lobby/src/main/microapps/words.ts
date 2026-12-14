@@ -25,6 +25,11 @@ const NAMED: Record<Exclude<PermissionName, "shared-sessions">, { label: string;
     text: "Your agent edits files and runs commands in this app's folder.",
     weight: "strong",
   },
+  "agent-projects": {
+    label: "Read your projects with your agent",
+    text: "Your agent reads the project you click in this app and answers. It never changes it.",
+    weight: "strong",
+  },
   commands: {
     label: "Run programs",
     text: "Run any program on this Mac as you.",
