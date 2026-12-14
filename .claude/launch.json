@@ -4,31 +4,68 @@
     {
       "name": "design-system-app",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--dir", "design/shell", "start"],
+      "runtimeArgs": [
+        "--dir",
+        "design/shell",
+        "start"
+      ],
       "port": 4310
     },
     {
       "name": "design-system",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["design/serve.mjs"],
+      "runtimeArgs": [
+        "design/serve.mjs"
+      ],
       "port": 4310
     },
     {
       "name": "lobby-samples",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--filter", "lobby", "samples", "--watch"]
+      "runtimeArgs": [
+        "--filter",
+        "lobby",
+        "samples",
+        "--watch"
+      ]
     },
     {
       "name": "lobby-fresh",
       "runtimeExecutable": "sh",
-      "runtimeArgs": ["-c", "D=$(mktemp -d); LOBBY_USER_DATA=$D LOBBY_CLAUDE_SETTINGS=$D/claude-settings.json CLAUDE_CONFIG_DIR=$D/claude pnpm --filter lobby dev"]
+      "runtimeArgs": [
+        "-c",
+        "D=$(mktemp -d); LOBBY_USER_DATA=$D LOBBY_CLAUDE_SETTINGS=$D/claude-settings.json CLAUDE_CONFIG_DIR=$D/claude pnpm --filter lobby dev"
+      ]
     },
     {
       "name": "mockups",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "4320", "--bind", "127.0.0.1"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "4320",
+        "--bind",
+        "127.0.0.1"
+      ],
       "port": 4320,
       "url": "http://localhost:4320/docs/mockups/settings.html"
+    },
+    {
+      "name": "relay-local",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd relay && LOBBY_RELAY_LISTEN=127.0.0.1:8787 LOBBY_RELAY_ACCESS_KEY=local-test-key cargo run --release"
+      ],
+      "port": 8787
+    },
+    {
+      "name": "lobby-fresh-loopback",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "D=$(mktemp -d); LOBBY_USER_DATA=$D LOBBY_CLAUDE_SETTINGS=$D/claude-settings.json CLAUDE_CONFIG_DIR=$D/claude LOBBY_TEST_RELAY_LOOPBACK=1 pnpm --filter lobby dev"
+      ]
     }
   ]
 }

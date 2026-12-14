@@ -1,0 +1,135 @@
+<!doctype html>
+<!-- A static mockup of the Relay page of settings, to agree on it before it is built. It loads the design system and the
+     settings view's own stylesheet (apps/lobby/src/renderer/settings/settings.css), so every row, switch, button and
+     space is the app's. Nothing here is imported by apps/lobby, and nothing is wired: the controls only change this page.
+     The rows map one to one onto what the core accepts (SharedSessionSettings and checkRelay). -->
+<html lang="en" class="is-shown is-ready">
+<head>
+<meta charset="utf-8">
+<title>Lobby settings: Relay (mockup)</title>
+<link rel="stylesheet" href="../../design/tokens.css">
+<link rel="stylesheet" href="../../design/components.css">
+<link rel="stylesheet" href="../../apps/lobby/src/renderer/settings/settings.css">
+<style>
+  /* The app serves its fonts at /_lobby/fonts/; from disk they come from the design folder. */
+  @font-face { font-family: "Space Grotesk"; src: url("../../design/fonts/space-grotesk-latin.woff2") format("woff2"); font-weight: 300 700; }
+  @font-face { font-family: "Space Mono"; src: url("../../design/fonts/space-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; }
+  /* Stand-in traffic lights, where macOS draws them. */
+  .lights { position: fixed; left: 14px; top: calc(var(--lobby-board-bar-height) / 2); display: flex; gap: 8px; transform: translateY(-50%); }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; } .lights i + i { background: #febc2e; } .lights i + i + i { background: #28c840; }
+  .x-bar { display: flex; align-items: center; }
+  .x-bar .grow { flex: 1; }
+  .s-side .c-row .ic { width: 15px; height: 15px; flex: none; }
+
+</style>
+</head>
+<body class="x-lobby">
+  <div class="lights"><i></i><i></i><i></i></div>
+  <header class="x-title x-bar">
+    <nav class="c-tabs" role="tablist" aria-label="Lobby"><span class="c-tab home" role="tab" aria-selected="false" tabindex="0" title="Home" aria-label="Home"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/> <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span></nav>
+    <span class="grow"></span>
+    <button type="button" class="c-ibtn settings close on" aria-pressed="true" title="Close settings" aria-label="Close settings"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/> <circle cx="12" cy="12" r="3"/></svg></button>
+  </header>
+
+  <div class="s-main">
+    <nav class="x-side s-side" aria-label="Settings">
+      <button type="button" class="c-row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"/> <line x1="10" x2="3" y1="4" y2="4"/> <line x1="21" x2="12" y1="12" y2="12"/> <line x1="8" x2="3" y1="12" y2="12"/> <line x1="21" x2="16" y1="20" y2="20"/> <line x1="12" x2="3" y1="20" y2="20"/> <line x1="14" x2="14" y1="2" y2="6"/> <line x1="8" x2="8" y1="10" y2="14"/> <line x1="16" x2="16" y1="18" y2="22"/></svg><span class="grow">General</span></button>
+      <button type="button" class="c-row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 11 2-2-2-2"/> <path d="M11 13h4"/> <rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></svg><span class="grow">Agents</span></button>
+      <button type="button" class="c-row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"/> <rect width="7" height="7" x="14" y="3" rx="1"/> <rect width="7" height="7" x="14" y="14" rx="1"/> <rect width="7" height="7" x="3" y="14" rx="1"/></svg><span class="grow">Microapps</span></button>
+      <button type="button" class="c-row on" aria-current="page"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/> <circle cx="9" cy="7" r="4"/> <path d="M22 21v-2a4 4 0 0 0-3-3.87"/> <path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="grow">Relay</span></button>
+      <button type="button" class="c-row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/> <path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span class="grow">Privacy</span></button>
+      <button type="button" class="c-row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17V3"/> <path d="m6 11 6 6 6-6"/> <path d="M19 21H5"/></svg><span class="grow">Updates</span></button>
+    </nav>
+
+    <main class="s-content" tabindex="-1">
+      <h1>Relay</h1>
+      <p class="s-lead">Lets microapps connect you with other people, like in a multiplayer game.</p>
+
+      <!-- Which relay. "Main relay" saves an empty address (the core's default, MAIN_RELAY); "My own relay" shows the
+           address and access key lines of the built page. -->
+      <section class="s-group">
+        <div class="c-sh normal">Connect through</div>
+        <div class="x-setlist">
+          <div class="x-set">
+            <div class="grow choices s-choices">
+              <label class="choice" data-pick="main"><span class="c-radio on"></span><span class="grow"><span class="l">Lobby's default relay <span class="faint">(Free, run by Deskree)</span></span></span></label>
+            </div>
+          </div>
+          <div class="x-set top">
+            <div class="grow choices s-choices">
+              <label class="choice" data-pick="own"><span class="c-radio"></span><span class="grow"><span class="l">Custom relay <span class="faint">(One you or your team runs)</span></span></span></label>
+              <div class="s-relay-fields" id="own" hidden>
+                <div class="c-field s-field"><label class="c-label" for="relay-address">Address</label><input class="c-input" id="relay-address" type="text" placeholder="wss://relay.example.com" spellcheck="false"></div>
+                <div class="c-field s-field"><label class="c-label" for="relay-key">Access key<span class="s-optional">Optional</span></label><input class="c-input" id="relay-key" type="password" autocomplete="off"></div>
+                <button type="button" class="c-btn" id="save" disabled>Save</button>
+              </div>
+            </div>
+          </div>
+          <div class="x-set">
+            <div class="grow"><div class="l" id="check-word">Status <span class="s-status none s-agent-status"><span class="c-dot"></span>Not checked</span></div><div class="d" id="check-detail" hidden></div></div>
+            <div class="acts"><button type="button" class="c-btn" id="check">Check</button></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="s-group">
+        <div class="c-sh normal">Privacy</div>
+        <div class="x-setlist">
+          <div class="x-set">
+            <div class="grow"><div class="l">Hide your IP address</div><div class="d">Only the relay sees it, not the people you connect with. Connections are slower.</div></div>
+            <div class="acts"><button type="button" class="c-switch" role="switch" aria-checked="false" aria-label="Hide your IP address" id="stay"></button></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+<script>
+  // Mockup only: the controls change this page and nothing else.
+  const own = document.getElementById("own");
+  document.querySelectorAll("[data-pick]").forEach((choice) => choice.addEventListener("click", (event) => {
+    event.preventDefault();
+    document.querySelectorAll("[data-pick] .c-radio").forEach((r) => r.classList.toggle("on", r.parentElement === choice));
+    own.hidden = choice.dataset.pick !== "own";
+  }));
+
+  const word = document.getElementById("check-word");
+  const detail = document.getElementById("check-detail");
+  const check = document.getElementById("check");
+  check.addEventListener("click", () => {
+    check.disabled = true;
+    word.innerHTML = 'Status <span class="s-status wait s-agent-status"><span class="c-dot"></span>Checking…</span>';
+    setTimeout(() => {
+      // The default relay answers; a custom one with no address cannot be reached, to show the grey state.
+      const custom = !own.hidden;
+      word.innerHTML = custom ? 'Status <span class="s-status s-agent-status"><span class="c-dot"></span>Not connected</span>'
+        : 'Status <span class="s-status on s-agent-status"><span class="c-dot"></span>Connected</span>';
+      detail.textContent = custom ? "Lobby could not reach the relay, or could not trust its certificate." : "Checked just now · 42 ms.";
+      detail.hidden = false;
+      check.textContent = "Check again";
+      check.disabled = false;
+    }, 700);
+  });
+
+  const stay = document.getElementById("stay");
+  stay.addEventListener("click", () => {
+    const on = !stay.classList.contains("on");
+    stay.classList.toggle("on", on);
+    stay.setAttribute("aria-checked", String(on));
+  });
+
+  // Save takes the address and the key together, once an address is typed. A saved key is never shown again: its field
+  // empties and says it is saved.
+  const address = document.getElementById("relay-address");
+  const keyField = document.getElementById("relay-key");
+  const save = document.getElementById("save");
+  address.addEventListener("input", () => (save.disabled = address.value.trim() === ""));
+  keyField.addEventListener("input", () => (save.disabled = address.value.trim() === ""));
+  save.addEventListener("click", () => {
+    if (keyField.value !== "") keyField.placeholder = "Saved";
+    keyField.value = "";
+    save.disabled = true;
+  });
+</script>
+</body>
+</html>

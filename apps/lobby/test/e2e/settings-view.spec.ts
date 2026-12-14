@@ -170,7 +170,7 @@ test("openSettings from the board shows the view over the whole window, and Clos
   expect(placed.bounds).toEqual({ x: 0, y: 0, width: placed.size[0], height: placed.size[1] });
 
   // The page: the gear pressed in place of a Settings tab, its sidebar, and the design tokens from its own site.
-  await expect.poll(() => inView<string>(id, "document.querySelector('.s-side')?.innerText ?? ''")).toMatch(/^General\s+Agents\s+Microapps\s+Privacy\s+Updates$/);
+  await expect.poll(() => inView<string>(id, "document.querySelector('.s-side')?.innerText ?? ''")).toMatch(/^General\s+Agents\s+Microapps\s+Relay\s+Privacy\s+Updates$/);
   expect(await inView(id, "document.querySelector('.c-tab.on')")).toBeNull();
   expect(await inView(id, "document.querySelector('button.settings.on').getAttribute('aria-label')")).toBe("Settings");
   expect(await inView(id, "location.href")).toBe(SETTINGS_URL);
@@ -637,7 +637,8 @@ test("the settings page cannot leave lobby-app://settings/", async () => {
 // The app with sessions.json naming the pass-through's ws://127.0.0.1 address and the loopback flag a test relay needs,
 // the settings view open from the board, and its page switched to Shared sessions by its hash: never reloaded, which
 // would give it a new document.
-async function sharedWithRelay(): Promise<{ id: number; accepted(): number }> {
+// The real relay on loopback behind a pass-through that counts the connections it accepts; both stop after the app.
+async function loopbackRelay(): Promise<{ port: number; accepted(): number }> {
   const relay = await startRelay();
   stops.push(() => {
     relay.child.kill();
@@ -645,6 +646,11 @@ async function sharedWithRelay(): Promise<{ id: number; accepted(): number }> {
   const pass = await passThrough();
   stops.push(() => pass.close());
   pass.target(relay.port);
+  return { port: pass.port, accepted: pass.accepted };
+}
+
+async function sharedWithRelay(): Promise<{ id: number; accepted(): number }> {
+  const pass = await loopbackRelay();
   fs.writeFileSync(path.join(userData, "sessions.json"),
     JSON.stringify({ relay: `ws://127.0.0.1:${pass.port}`, discovery: "", name: "Ada", relayOnly: true }), { mode: 0o600 });
   const id = await openFromBoard(await launch({ LOBBY_TEST_RELAY_LOOPBACK: "1" }));
@@ -678,9 +684,9 @@ test("opening settings contacts no relay, and the line reads Not checked", async
     const row = document.querySelector('[data-key="check-relay"]').closest(".x-set");
     return [row.querySelector(".grow > .l > .s-status > .c-dot") !== null, row.querySelector(".acts > button.c-btn.ghost") !== null];
   })()`)).toEqual([true, true]);
-  // Still the same document, and the sidebar still has no Shared sessions.
+  // Still the same document, and the sidebar still has no Shared sessions: the relay has a page of its own (ADR 0055).
   expect(await inView(id, "location.href")).toBe(`${SETTINGS_URL}#shared`);
-  expect(await inView(id, "document.querySelector('.s-side').innerText")).toMatch(/^General\s+Agents\s+Microapps\s+Privacy\s+Updates$/);
+  expect(await inView(id, "document.querySelector('.s-side').innerText")).toMatch(/^General\s+Agents\s+Microapps\s+Relay\s+Privacy\s+Updates$/);
   expect(accepted()).toBe(0);
 });
 
@@ -733,6 +739,18 @@ const accessKeyLine = (id: number) => inView<{ word: string; button: string }>(i
   return { word: button.closest(".line").querySelector(".s-muted").textContent, button: button.textContent };
 })()`);
 
+// A relay that only counts: it takes each connection, counts it and closes it.
+async function countingRelay(): Promise<{ port: number; connections(): number }> {
+  let connections = 0;
+  const server = net.createServer((socket) => {
+    connections++;
+    socket.destroy();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  stops.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  return { port: (server.address() as net.AddressInfo).port, connections: () => connections };
+}
+
 // Whether the text is anywhere on the page: its markup, its words or any input's value.
 const onPage = (id: number, text: string) => inView<boolean>(id, `(() => {
   const t = ${JSON.stringify(text)};
@@ -763,14 +781,7 @@ test("an address Lobby refuses shows Lobby's reason and is not saved", async () 
 
 test("typing an access key saves it and shows only that one is set", async () => {
   // A relay that only counts: nothing here may connect to it.
-  let connections = 0;
-  const server = net.createServer((socket) => {
-    connections++;
-    socket.destroy();
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  stops.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
-  const port = (server.address() as net.AddressInfo).port;
+  const { port, connections } = await countingRelay();
   const marker = "typed-access-key-9a2d5e";
   const id = await sessionSettings({ relay: `ws://127.0.0.1:${port}`, name: "Ada" }, { LOBBY_TEST_RELAY_LOOPBACK: "1" });
   expect(await accessKeyLine(id)).toEqual({ word: "None", button: "Add…" });
@@ -795,7 +806,7 @@ test("typing an access key saves it and shows only that one is set", async () =>
   expect(await inView(id, `${byKey("relay-key-input")} === null`)).toBe(true);
   expect(await onPage(id, marker)).toBe(false);
   await new Promise((r) => setTimeout(r, 2_000));
-  expect(connections).toBe(0);
+  expect(connections()).toBe(0);
 });
 
 test("stay on the relay is a switch that survives a restart", async () => {
@@ -905,6 +916,163 @@ test("the address-discovery field saves, and empty means none is used", async ()
   await expect.poll(discovery).toBeUndefined();
   expect(savedSessions().discovery).toBe("");
   expect(await inView(id, `${byKey("discovery")}.value`)).toBe("");
+});
+
+// ---- the Relay page (ADR 0055): which relay, its check, and Hide your IP address. Reached from the sidebar, as the
+// person reaches it. Nothing here contacts anything but loopback.
+
+// The sidebar is drawn once the page has its first data; the page's switch is usable once it has the settings.
+async function toRelay(id: number): Promise<number> {
+  await expect.poll(() => has(id, "side:relay"), FIRST_FEED).toBe(true);
+  await clickKey(id, "side:relay");
+  await expect.poll(() => inView<boolean>(id, `${byKey("hide-ip")}?.disabled === false`), FIRST_FEED).toBe(true);
+  return id;
+}
+
+async function relayPage(saved: Record<string, unknown>, extra: Record<string, string> = {}): Promise<number> {
+  fs.writeFileSync(sessionsFile(), JSON.stringify({ discovery: "", ...saved }), { mode: 0o600 });
+  return toRelay(await openFromBoard(await launch(extra)));
+}
+
+// The page as the person sees it: which choice is on, whether Custom relay's fields are there, and the Status row.
+const relayPageState = (id: number) => inView<{ picked: string[]; fields: boolean; status: string; dot: string; detail: string; check: string }>(id, `(() => {
+  const row = ${byKey("check-relay")}.closest(".x-set");
+  const word = row.querySelector(".grow > .l > .s-status");
+  return {
+    picked: ["relay:default", "relay:custom"].filter((k) => document.querySelector('[data-key="' + k + '"]').getAttribute("aria-checked") === "true"),
+    fields: ${byKey("relay-address")} !== null,
+    status: word.textContent,
+    dot: [...word.classList].join(" "),
+    detail: row.querySelector(".grow > .d")?.textContent ?? "",
+    check: ${byKey("check-relay")}.textContent,
+  };
+})()`);
+
+test("the Relay page starts on Lobby's default relay, not checked", async () => {
+  const id = await relayPage({ name: "Ada" });
+  expect(await inView(id, "document.querySelector('.s-content h1').textContent")).toBe("Relay");
+  expect(await relayPageState(id)).toEqual({ picked: ["relay:default"], fields: false, status: "Not checked", dot: "s-status none s-agent-status",
+    detail: "", check: "Check" });
+  expect(await inView(id, `[...document.querySelectorAll(".s-group > .c-sh")].map((h) => h.textContent)`)).toEqual(["Connect through", "Privacy"]);
+  // The two choices are one radio group, named by its title.
+  expect(await inView(id, `(() => {
+    const list = ${byKey("relay:default")}.closest('[role="radiogroup"]');
+    return [list === ${byKey("relay:custom")}.closest('[role="radiogroup"]'), document.getElementById(list.getAttribute("aria-labelledby")).textContent];
+  })()`)).toEqual([true, "Connect through"]);
+});
+
+test("Custom relay saves its address and access key with one Save, never shows the key, and connects nothing", async () => {
+  const relay = await countingRelay();
+  const marker = "relay-page-key-5b8e21";
+  const id = await relayPage({ name: "Ada" }, { LOBBY_TEST_RELAY_LOOPBACK: "1" });
+  await clickKey(id, "relay:custom");
+  await expect.poll(async () => (await relayPageState(id)).fields).toBe(true);
+  expect(await inView(id, `${byKey("relay-save")}.disabled`)).toBe(true);
+  await inView(id, `(() => {
+    for (const [key, text] of [["relay-address", "ws://127.0.0.1:${relay.port}"], ["relay-key", ${JSON.stringify(marker)}]]) {
+      const input = document.querySelector('[data-key="' + key + '"]');
+      input.value = text;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    return true;
+  })()`);
+  expect(await inView(id, `${byKey("relay-key")}.type`)).toBe("password");
+  // The click draws the spinner in the same task, before the save's answer can come back.
+  expect(await inView(id, `(${byKey("relay-save")}.click(), ${byKey("relay-save")}.textContent)`)).toBe("Saving…");
+  await expect.poll(() => savedSessions().accessKey).toBe(marker);
+  expect(savedSessions().relay).toBe(`ws://127.0.0.1:${relay.port}`);
+  await expect.poll(() => inView(id, `${byKey("relay-key")}.placeholder`)).toBe("Saved");
+  expect(await inView(id, `[${byKey("relay-address")}.value, ${byKey("relay-key")}.value, ${byKey("relay-save")}.textContent]`))
+    .toEqual([`ws://127.0.0.1:${relay.port}`, "", "Save"]);
+  expect((await relayPageState(id)).picked).toEqual(["relay:custom"]);
+  expect(await onPage(id, marker)).toBe(false);
+  await new Promise((r) => setTimeout(r, 2_000));
+  expect(relay.connections()).toBe(0);
+});
+
+test("on the Relay page an address Lobby refuses shows Lobby's reason under it and saves nothing", async () => {
+  const id = await relayPage({ name: "Ada" });
+  const before = fs.readFileSync(sessionsFile(), "utf8");
+  await clickKey(id, "relay:custom");
+  await typeInto(id, "relay-address", "ws://relay.example.com", "Enter");
+  const under = () => inView<string>(id, `${byKey("relay-address")}.closest(".c-field").querySelector(".c-help.err")?.textContent ?? ""`);
+  await expect.poll(under).toBe("A relay address must start with wss://.");
+  expect(await inView(id, `[${byKey("relay-address")}.classList.contains("is-error"), ${byKey("relay-address")}.value]`)).toEqual([true, "ws://relay.example.com"]);
+  // The field that needs fixing has the focus again.
+  expect(await inView(id, `document.activeElement?.dataset.key`)).toBe("relay-address");
+  expect(fs.readFileSync(sessionsFile(), "utf8")).toBe(before);
+});
+
+test("choosing Lobby's default relay clears a saved address and its key", async () => {
+  const id = await relayPage({ relay: "wss://relay.example.com", accessKey: "relay-page-old-key", name: "Ada" });
+  expect(await relayPageState(id)).toMatchObject({ picked: ["relay:custom"], fields: true });
+  expect(await inView(id, `[${byKey("relay-address")}.value, ${byKey("relay-key")}.value, ${byKey("relay-key")}.placeholder]`))
+    .toEqual(["wss://relay.example.com", "", "Saved"]);
+  await clickKey(id, "relay:default");
+  // The default is on screen at once, and the closing fields can no longer be reached.
+  expect((await relayPageState(id)).picked).toEqual(["relay:default"]);
+  expect(await inView(id, `${byKey("relay-address")}.closest(".s-reveal").inert`)).toBe(true);
+  await expect.poll(() => [savedSessions().relay, savedSessions().accessKey]).toEqual([undefined, undefined]);
+  await expect.poll(async () => (await relayPageState(id)).fields).toBe(false);
+  expect((await value<{ relay?: string; ownRelay: boolean }>(id, "sessions.settings()"))).toMatchObject({ relay: "wss://relay.lobby.deskree.com", ownRelay: false });
+});
+
+test("on the Relay page a new address clears the old relay's key, and the same address keeps it", async () => {
+  const id = await relayPage({ relay: "wss://relay.example.com", accessKey: "relay-page-old-key", name: "Ada" });
+  const saveAddress = async (address: string) => {
+    await typeInto(id, "relay-address", address, "Enter");
+    await expect.poll(() => inView(id, `${byKey("relay-save")}.textContent`)).toBe("Save");
+  };
+  // The same address with the key field empty: Save stays off, and the key stays.
+  await typeInto(id, "relay-address", "wss://relay.example.com", "Enter");
+  expect(savedSessions().accessKey).toBe("relay-page-old-key");
+  expect(await inView(id, `${byKey("relay-save")}.disabled`)).toBe(true);
+  await saveAddress("wss://relay.example.org");
+  await expect.poll(() => savedSessions().relay).toBe("wss://relay.example.org");
+  expect(savedSessions().accessKey).toBeUndefined();
+  expect(await inView(id, `${byKey("relay-key")}.placeholder`)).toBe("");
+});
+
+test("Hide your IP address is the relay-only switch, and survives a restart", async () => {
+  test.setTimeout(60_000);
+  const sw = byKey("hide-ip");
+  let id = await relayPage({ name: "Ada" });
+  expect(await inView(id, `[${sw}.getAttribute("role"), ${sw}.getAttribute("aria-checked")]`)).toEqual(["switch", "false"]);
+  await clickKey(id, "hide-ip");
+  await expect.poll(() => inView(id, `${sw}.getAttribute("aria-checked")`)).toBe("true");
+  expect(savedSessions().relayOnly).toBe(true);
+  id = await toRelay(await openFromBoard(await restart()));
+  expect(await inView(id, `${sw}.getAttribute("aria-checked")`)).toBe("true");
+});
+
+test("on the Relay page Check shows Connected with the time, and connects only on the click", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(60_000);
+  const pass = await loopbackRelay();
+  const id = await relayPage({ relay: `ws://127.0.0.1:${pass.port}`, name: "Ada", relayOnly: true }, { LOBBY_TEST_RELAY_LOOPBACK: "1" });
+  await new Promise((r) => setTimeout(r, 2_000));
+  expect(pass.accepted()).toBe(0);
+  expect(await inView(id, `(${byKey("check-relay")}.click(), ${byKey("check-relay")}.textContent)`)).toBe("Checking…");
+  await expect.poll(async () => (await relayPageState(id)).status, FIRST_FEED).toBe("Connected");
+  const state = await relayPageState(id);
+  expect(state.dot).toBe("s-status on s-agent-status");
+  expect(state.detail).toMatch(/^Checked just now · \d+ ms\.$/);
+  expect(state.check).toBe("Check again");
+  expect(pass.accepted()).toBe(1);
+});
+
+test("on the Relay page a relay that does not answer is Not connected, with Lobby's reason, and only the click connects", async () => {
+  const relay = await countingRelay();
+  const id = await relayPage({ relay: `ws://127.0.0.1:${relay.port}`, name: "Ada" }, { LOBBY_TEST_RELAY_LOOPBACK: "1" });
+  await new Promise((r) => setTimeout(r, 1_000));
+  expect(relay.connections()).toBe(0);
+  await clickKey(id, "check-relay");
+  await expect.poll(async () => (await relayPageState(id)).status, FIRST_FEED).toBe("Not connected");
+  const state = await relayPageState(id);
+  expect(state.dot).toBe("s-status s-agent-status");
+  expect(state.detail).toBe("Lobby could not reach the relay, or could not trust its certificate.");
+  expect(state.check).toBe("Check again");
+  expect(relay.connections()).toBe(1);
 });
 
 // ---- the Privacy page (Task 113). No test here clicks an enabled Show in Finder button, so the real Finder is never reached.
