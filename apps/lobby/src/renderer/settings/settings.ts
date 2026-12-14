@@ -45,7 +45,10 @@ interface SettingsApi extends MicroappApi {
   chooseFolderToImport(): Promise<Staged | null>;
   importDroppedFolder(file: File): Promise<Staged>;
   importGit(url: string, subfolder?: string): Promise<Staged>;
-  openCommunity(): void;
+  openCommunity(view?: string | null): void;
+  communityApp(id: string): Promise<{ name: string; path: string; icon: boolean } | null>;
+  communityOpen(): Promise<boolean>;
+  home(): void;
   sessions: {
     list(): Promise<SharedSessionEntry[]>; leave(microapp: string): Promise<void>; checkRelay(): Promise<RelayCheck>;
     settings(): Promise<SharedSessionSettings>;
@@ -66,7 +69,7 @@ interface SettingsApi extends MicroappApi {
   separate(id: string): void;
   onShown(cb: () => void): () => void;
   onJoinStep(cb: () => void): () => void;
-  onCommunityAdd(cb: (path: string) => void): () => void;
+  onCommunityAdd(cb: (id: string) => void): () => void;
   close(): void;
 }
 
@@ -97,9 +100,9 @@ type Section = { kind: Page } | { kind: "microapp"; id: string } | { kind: "join
 // with that way's dialog open. It opens on Shared sessions at #shared, which nothing in Lobby sets while that section is
 // out of the sidebar, and on the join step at #join, which a lobby: link opens (Task 101).
 const ADD_FROM_HASH = location.hash === "#add-folder" ? "folder" : location.hash === "#add-git" ? "git" : undefined;
-// #community:<folder> opens the review of that folder of Lobby's public microapps repository, from Install in the
-// Community tab (ADR 0056).
-const COMMUNITY_FROM_HASH = communityFolder(/^#community:(.+)$/.exec(location.hash)?.[1]);
+// #community:<id> opens the review of that app of Lobby's public microapps repository, from Install in the Community
+// tab (ADR 0056).
+const COMMUNITY_FROM_HASH = /^#community:([a-z0-9][a-z0-9-]{0,39})$/.exec(location.hash)?.[1];
 // #microapp:<id> opens on that microapp's own page, from its permission ask's Open settings.
 const MICROAPP_FROM_HASH = /^#microapp:([a-z0-9][a-z0-9-]{0,39})$/.exec(location.hash)?.[1];
 let section: Section = MICROAPP_FROM_HASH !== undefined ? { kind: "microapp", id: MICROAPP_FROM_HASH }
@@ -740,12 +743,14 @@ const microappPage = microappPages({
 
 // ---- Adding a microapp: a dialog over settings ----
 
-// The dialog's step: choosing a folder, typing a git address, or the review a folder or an address leads to. Drawn
-// again on each render.
+// The dialog's step: choosing a folder, typing a git address, a Community app being fetched, or the review any of them
+// leads to. A Community app's steps keep its id (`app`): leaving them goes back to its page in the Community tab.
+// Drawn again on each render.
 type Adding =
   | { step: "folder"; busy: boolean; over: boolean; error?: string }
   | { step: "git"; url: string; subfolder: string; busy: boolean; error?: string }
-  | { step: "review"; from: "folder" | "git"; staged: Staged; on: Set<string>; busy: boolean; error?: string };
+  | { step: "community"; app: string; name: string; icon: boolean; busy: boolean; error?: string }
+  | { step: "review"; from: "folder" | "git" | "community"; app?: string; staged: Staged; on: Set<string>; busy: boolean; error?: string };
 let adding: Adding | undefined;
 const dialog = el("dialog", "c-modal s-dialog");
 dialog.setAttribute("aria-labelledby", "s-dialog-title");
@@ -765,33 +770,38 @@ function openAdd(way: "folder" | "git", draw = true): void {
   if (draw) render();
 }
 
-// A folder of the community repository named by the Community tab, as plain as git.ts asks, or undefined.
-function communityFolder(path: string | undefined): string | undefined {
-  if (path === undefined || path.length > 200 || !/^[A-Za-z0-9._/-]+$/.test(path)) return undefined;
-  return path.split("/").every((name) => name !== "" && name !== "." && name !== "..") ? path : undefined;
-}
-
-// Install in the Community tab: Add from git with Lobby's public repository and that folder filled in, fetched at once
-// into its review. A refusal lands on that step, under the address, as any Add from git's does.
-function addFromCommunity(path: string): void {
-  if (adding?.busy === true) return;
+// Install in the Community tab: the app's review at once, with its name and logo from the list while its folder of
+// Lobby's public repository is fetched; a refusal shows there too. Main gives the folder, from the list it last read.
+async function addFromCommunity(id: string): Promise<void> {
+  if (adding?.busy === true && adding.step !== "community") return;
   if (adding?.step === "review") void api.discardImport(adding.staged.token).catch(() => undefined);
+  const app = await api.communityApp(id).catch(() => null);
   section = { kind: "microapps" };
-  adding = { step: "git", url: COMMUNITY_REPO, subfolder: path, busy: false };
-  void stageWith("git", () => api.importGit(COMMUNITY_REPO, path));
+  const a: Adding = { step: "community", app: id, name: app?.name ?? "", icon: app?.icon ?? false, busy: false };
+  adding = a;
+  if (app === null) {
+    a.error = "Lobby couldn't find this app. Try again from Community.";
+    render();
+    return;
+  }
+  void stageWith("community", () => api.importGit(COMMUNITY_REPO, app.path));
 }
 
+// Cancel, the x, Esc or Back. A Community app's steps go back to its page in the Community tab, and settings closes:
+// it was opened only for that review.
 function closeAdd(): void {
+  const app = adding?.step === "community" || adding?.step === "review" ? adding.app : undefined;
   if (adding?.step === "review") void api.discardImport(adding.staged.token).catch(() => undefined);
   adding = undefined;
   render();
+  if (app !== undefined) api.openCommunity(app);
 }
 
 // What staging gave: a review, or, when it cannot be added, the reason back on the step it came from, so the person
 // can try another folder or address without leaving the dialog.
 // `a` is the step that started it: a dialog closed and opened again meanwhile is a new step, and the old result is not
 // its own.
-function staged(a: Extract<Adding, { step: "folder" | "git" }>, result: Staged | null): void {
+function staged(a: Extract<Adding, { step: "folder" | "git" | "community" }>, result: Staged | null): void {
   // Closed while it was staging, or refused: nobody will review it, so its copy goes.
   if (result !== null && (adding !== a || result.refusal !== undefined)) {
     void api.discardImport(result.token).catch(() => undefined);
@@ -803,13 +813,13 @@ function staged(a: Extract<Adding, { step: "folder" | "git" }>, result: Staged |
     a.busy = false;
     a.error = result.refusal;
   } else {
-    adding = { step: "review", from: a.step, staged: result, busy: false,
+    adding = { step: "review", from: a.step, ...(a.step === "community" ? { app: a.app } : {}), staged: result, busy: false,
       on: new Set(result.asks.filter((x) => x.startOn).map((x) => x.key)) };
   }
   render();
 }
 
-async function stageWith(from: "folder" | "git", fn: () => Promise<Staged | null>): Promise<void> {
+async function stageWith(from: "folder" | "git" | "community", fn: () => Promise<Staged | null>): Promise<void> {
   if (adding === undefined || adding.step !== from || adding.busy) return;
   const a = adding;
   a.busy = true;
@@ -1022,6 +1032,10 @@ function addReview(a: Extract<Adding, { step: "review" }>): Node[] {
     add.replaceChildren(spinner(), "Adding…");
   }
   const back = button("Back", "ghost", "add:back", () => {
+    if (a.from === "community") {
+      closeAdd();
+      return;
+    }
     void api.discardImport(s.token).catch(() => undefined);
     // Back to the address and subfolder as typed, so a wrong subfolder is one edit away.
     adding = a.from === "folder" ? { step: "folder", busy: false, over: false }
@@ -1033,6 +1047,23 @@ function addReview(a: Extract<Adding, { step: "review" }>): Node[] {
   const foot = el("div", "actions s-dialog-foot");
   foot.append(back);
   foot.append(el("span", "grow"), close, add);
+  out.push(foot);
+  return out;
+}
+
+// A Community app's review while its folder is fetched: the review's own head, from the list's name and logo, with the
+// fetch, or its refusal, under the name. Back and Cancel go back to its page in the Community tab.
+function addCommunity(a: Extract<Adding, { step: "community" }>): Node[] {
+  const top = el("div", "s-dialog-head");
+  top.append(appLogo(a.name, a.icon ? `/_community/${encodeURIComponent(a.app)}/icon` : undefined), closeButton());
+  const head = el("div", "s-review-head");
+  const meta = el("div", "s-review-meta s-review-wait");
+  if (a.error === undefined) meta.append(spinner(), `Fetching ${a.name}…`);
+  head.append(top, dialogTitle(a.name || "Community app"), meta);
+  const out: Node[] = [head];
+  if (a.error !== undefined) out.push(el("p", "s-error", a.error));
+  const foot = el("div", "actions s-dialog-foot");
+  foot.append(button("Back", "ghost", "add:back", closeAdd), el("span", "grow"), button("Cancel", "", "add:cancel", closeAdd));
   out.push(foot);
   return out;
 }
@@ -1056,6 +1087,13 @@ async function approve(a: Extract<Adding, { step: "review" }>): Promise<void> {
     return;
   }
   adding = undefined;
+  // From the Community tab: back to the app's page there, which now says Installed and has Open. The board reloads
+  // after an install and keeps that page.
+  if (a.app !== undefined) {
+    render();
+    api.openCommunity(a.app);
+    return;
+  }
   await loadMicroapps();
   show({ kind: "microapp", id: answer.id });
 }
@@ -1070,8 +1108,9 @@ function drawAdd(): void {
   const opening = !dialog.open;
   const newStep = dialog.dataset.step !== adding.step;
   dialog.dataset.step = adding.step;
-  dialog.classList.toggle("is-review", adding.step === "review");
-  dialog.replaceChildren(...(adding.step === "folder" ? addFolder(adding) : adding.step === "git" ? addGit(adding) : addReview(adding)));
+  dialog.classList.toggle("is-review", adding.step === "review" || adding.step === "community");
+  dialog.replaceChildren(...(adding.step === "folder" ? addFolder(adding) : adding.step === "git" ? addGit(adding)
+    : adding.step === "community" ? addCommunity(adding) : addReview(adding)));
   // A new step starts at its top; a redraw of the same step (a switch flipped) keeps where the person had scrolled.
   if (newStep) dialog.scrollTop = 0;
   if (opening) {
@@ -2159,17 +2198,35 @@ async function chrome(): Promise<void> {
 
 // ---- closing ----
 
-// Home, an app's tab or Escape closes settings. The gear only shows where you are: pressing it again keeps settings open.
+// Home, an app's tab, the Community tab or Escape closes settings. Home always shows Home; Escape shows what was in
+// front before. The gear only shows where you are: pressing it again keeps settings open.
 const close = () => api.close();
+const goHome = () => api.home();
 const home = document.querySelector<HTMLElement>(".c-tab.home")!;
 
-// The open apps' tabs, after Home, as Home's bar shows them and none in front: settings is. A tab brings its app to the
-// front and closes settings; its close button closes the app and settings stays.
+// The open apps' tabs, after Home and the Community tab when it is open, as Home's bar shows them and none in front:
+// settings is. A tab brings its app, or Community, to the front and closes settings; an app's close button closes the
+// app and settings stays. The Community tab has none here: it is closed from Home's bar.
 const tabStrip = home.parentElement!;
 const tabTemplate = document.querySelector<HTMLTemplateElement>(".x-apptab-template")!;
 async function showTabs(): Promise<void> {
-  const tabs = await api.tabs().catch(() => []);
+  const [tabs, communityOpen] = await Promise.all([api.tabs().catch(() => []), api.communityOpen().catch(() => false)]);
   for (const old of tabStrip.querySelectorAll(":scope > .x-apptab, :scope > .x-pair")) old.remove();
+  if (communityOpen) {
+    const tab = tabTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement;
+    tab.classList.add("x-commtab");
+    tab.title = "Community";
+    tab.querySelector(".t")!.textContent = "Community";
+    tab.querySelector(".x")!.remove();
+    const openIt = () => api.openCommunity();
+    tab.addEventListener("click", openIt);
+    tab.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      openIt();
+    });
+    tabStrip.append(tab);
+  }
   const make = (t: { id: string; name: string }) => {
     const tab = tabTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement;
     tab.dataset.id = t.id;
@@ -2212,11 +2269,11 @@ async function showTabs(): Promise<void> {
   }
 }
 api.onTabs(() => void showTabs());
-home.addEventListener("click", close);
+home.addEventListener("click", goHome);
 home.addEventListener("keydown", (event) => {
   if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();
-    close();
+    goHome();
   }
 });
 document.addEventListener("keydown", (event) => {
@@ -2262,9 +2319,8 @@ window.addEventListener("hashchange", () => {
 });
 // A lobby: link came while settings was open: the join step replaces whatever was on screen (Task 101).
 api.onJoinStep(() => void showJoin(true, invitationShown()));
-api.onCommunityAdd((path) => {
-  const folder = communityFolder(path);
-  if (folder !== undefined) addFromCommunity(folder);
+api.onCommunityAdd((id) => {
+  if (/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) void addFromCommunity(id);
 });
 // A click anywhere but an open menu puts it away.
 document.addEventListener("click", () => {
@@ -2301,7 +2357,7 @@ async function start(): Promise<void> {
   general = g;
   launcher = l;
   if (ADD_FROM_HASH !== undefined) openAdd(ADD_FROM_HASH, false);
-  if (COMMUNITY_FROM_HASH !== undefined) addFromCommunity(COMMUNITY_FROM_HASH);
+  if (COMMUNITY_FROM_HASH !== undefined) await addFromCommunity(COMMUNITY_FROM_HASH);
   // Opened on the join step, it is filled in from a link before the view is shown.
   if (section.kind === "join") {
     joining = newJoining();
