@@ -4,6 +4,7 @@
 // process checks. The parts with no backend yet show the sample values in samples.ts and change only this page; Shared
 // sessions' settings are real (Task 100), and so is joining a session with an invitation (Task 101).
 import type { LauncherStatus } from "../../main/launcher";
+import type { Catalog as CommunityList } from "../../main/microapps/catalog";
 import { directWords } from "../../main/microapps/words";
 import type { RelayCheck } from "../../main/sessions/relay-check";
 import type { PendingInvitationRead } from "../../main/settings/sessions";
@@ -43,6 +44,7 @@ interface SettingsApi extends MicroappApi {
   chooseFolderToImport(): Promise<Staged | null>;
   importDroppedFolder(file: File): Promise<Staged>;
   importGit(url: string, subfolder?: string): Promise<Staged>;
+  community(): Promise<CommunityList>;
   startDraft(description: string): Promise<{ ok: true; draft: string } | { ok: false; reason: string }>;
   stageDraft(draft: string): Promise<Staged>;
   sessions: {
@@ -91,10 +93,11 @@ const LIST_MS = 1_000;
 
 type Page = "general" | "agents" | "microapps" | "relay" | "shared" | "privacy" | "updates";
 type Section = { kind: Page } | { kind: "microapp"; id: string } | { kind: "join" };
-// Settings opens on General, or on Microapps when Home's add menu asked for it: #microapps, or #add-folder and #add-git
-// with that way's dialog open. It opens on Shared sessions at #shared, which nothing in Lobby sets while that section is
+// Settings opens on General, or on Microapps when Home's add menu asked for it: #microapps, or #add-folder, #add-git and
+// #add-community with that way's dialog open. It opens on Shared sessions at #shared, which nothing in Lobby sets while that section is
 // out of the sidebar, and on the join step at #join, which a lobby: link opens (Task 101).
-const ADD_FROM_HASH = location.hash === "#add-folder" ? "folder" : location.hash === "#add-git" ? "git" : undefined;
+const ADD_FROM_HASH = location.hash === "#add-folder" ? "folder" : location.hash === "#add-git" ? "git"
+  : location.hash === "#add-community" ? "community" : undefined;
 // #microapp:<id> opens on that microapp's own page, from its permission ask's Open settings.
 const MICROAPP_FROM_HASH = /^#microapp:([a-z0-9][a-z0-9-]{0,39})$/.exec(location.hash)?.[1];
 let section: Section = MICROAPP_FROM_HASH !== undefined ? { kind: "microapp", id: MICROAPP_FROM_HASH }
@@ -704,8 +707,8 @@ function initials(name: string): string {
   return letters.slice(0, 2).join("").toUpperCase() || "?";
 }
 
-// The three ways to add one, above the installed list (the product owner, 2026-12-07). Each opens the add dialog on its
-// step: a folder, a git address, or a description for your agent (Task 67).
+// The ways to add one, above the installed list (the product owner, 2026-12-07). Each opens the add dialog on its
+// step: a folder, a git address, a description for your agent (Task 67), or the community apps list (ADR 0054).
 function addWays(): HTMLElement {
   const ways = el("div", "s-ways");
   ways.setAttribute("role", "group");
@@ -726,6 +729,7 @@ function addWays(): HTMLElement {
     way("folder", "folder", "From a folder", () => openAdd("folder")),
     way("git", "git-branch", "From git", () => openAdd("git")),
     way("agent", "sparkle", "With your agent", () => openAdd("make")),
+    way("community", "users", "Community apps", () => openAdd("community")),
   );
   return ways;
 }
@@ -786,7 +790,10 @@ type Adding =
   | { step: "folder"; busy: boolean; over: boolean; error?: string }
   | { step: "git"; url: string; subfolder: string; busy: boolean; error?: string }
   | { step: "make"; text: string; busy: boolean; error?: string }
-  | { step: "review"; from: "folder" | "git" | "draft"; draft?: string; staged: Staged; on: Set<string>; busy: boolean; error?: string };
+  // The list is read when the step opens; `picked` is the folder being fetched, `failed` the one whose fetch was refused.
+  | { step: "community"; list?: CommunityList; picked?: string; failed?: string; busy: boolean; error?: string }
+  | { step: "review"; from: "folder" | "git" | "draft" | "community"; draft?: string; staged: Staged; on: Set<string>; busy: boolean; error?: string;
+      list?: Extract<Adding, { step: "community" }> };
 let adding: Adding | undefined;
 const dialog = el("dialog", "c-modal s-dialog");
 dialog.setAttribute("aria-labelledby", "s-dialog-title");
@@ -801,10 +808,12 @@ function spinner(): SVGSVGElement {
   return template.content.firstElementChild as SVGSVGElement;
 }
 
-function openAdd(way: "folder" | "git" | "make"): void {
+function openAdd(way: "folder" | "git" | "make" | "community", draw = true): void {
   adding = way === "folder" ? { step: "folder", busy: false, over: false }
-    : way === "git" ? { step: "git", url: "", subfolder: "", busy: false } : { step: "make", text: "", busy: false };
-  render();
+    : way === "git" ? { step: "git", url: "", subfolder: "", busy: false }
+    : way === "make" ? { step: "make", text: "", busy: false } : { step: "community", busy: false };
+  if (adding.step === "community") void loadCommunity(adding);
+  if (draw) render();
 }
 
 function closeAdd(): void {
@@ -817,7 +826,7 @@ function closeAdd(): void {
 // can try another folder or address without leaving the dialog.
 // `a` is the step that started it: a dialog closed and opened again meanwhile is a new step, and the old result is not
 // its own.
-function staged(a: Extract<Adding, { step: "folder" | "git" }>, result: Staged | null): void {
+function staged(a: Extract<Adding, { step: "folder" | "git" | "community" }>, result: Staged | null): void {
   // Closed while it was staging, or refused: nobody will review it, so its copy goes.
   if (result !== null && (adding !== a || result.refusal !== undefined)) {
     void api.discardImport(result.token).catch(() => undefined);
@@ -828,14 +837,15 @@ function staged(a: Extract<Adding, { step: "folder" | "git" }>, result: Staged |
   } else if (result.refusal !== undefined) {
     a.busy = false;
     a.error = result.refusal;
+    if (a.step === "community") a.failed = a.picked;
   } else {
-    adding = { step: "review", from: a.step, staged: result, busy: false,
+    adding = { step: "review", from: a.step, staged: result, busy: false, ...(a.step === "community" ? { list: a } : {}),
       on: new Set(result.asks.filter((x) => x.startOn).map((x) => x.key)) };
   }
   render();
 }
 
-async function stageWith(from: "folder" | "git", fn: () => Promise<Staged | null>): Promise<void> {
+async function stageWith(from: "folder" | "git" | "community", fn: () => Promise<Staged | null>): Promise<void> {
   if (adding === undefined || adding.step !== from || adding.busy) return;
   const a = adding;
   a.busy = true;
@@ -1066,6 +1076,59 @@ function addMake(a: Extract<Adding, { step: "make" }>): Node[] {
   return [head, field];
 }
 
+// Community apps (ADR 0054): the microapps in Lobby's public repository, read by main each time the step opens. Add
+// fetches that one folder as Add from git does, and opens the same review; nothing is granted before it.
+async function loadCommunity(a: Extract<Adding, { step: "community" }>): Promise<void> {
+  let list: CommunityList;
+  try {
+    list = await api.community();
+  } catch (error) {
+    list = { ok: false, reason: messageOf(error) };
+  }
+  if (adding !== a) return;
+  a.list = list;
+  render();
+}
+
+function addCommunity(a: Extract<Adding, { step: "community" }>): Node[] {
+  const head = dialogHead("Community apps", "Microapps from Lobby's public repository. You see what each can do before you add it.");
+  const cancel = actions(button("Cancel", "", "add:cancel", closeAdd));
+  const list = a.list;
+  if (list === undefined) {
+    const wait = el("p", "s-dialog-desc s-community-wait");
+    wait.append(spinner(), "Reading the list…");
+    return [head, wait, cancel];
+  }
+  if (!list.ok) {
+    const again = button("Try again", "", "add:community:again", () => {
+      a.list = undefined;
+      render();
+      void loadCommunity(a);
+    });
+    return [head, el("p", "s-error", list.reason), actions(button("Cancel", "", "add:community:cancel", closeAdd), again)];
+  }
+  if (list.entries.length === 0) return [head, group(undefined, emptyRow("No community apps yet.")), cancel];
+  const rows = list.entries.map((entry) => {
+    const have = microapps.find((m) => m.id === entry.id);
+    const go = button(have === undefined ? "Add" : "Update", "", `add:community:${entry.path}`, () => {
+      a.picked = entry.path;
+      a.failed = undefined;
+      void stageWith("community", () => api.importGit(list.url, entry.path));
+    });
+    go.disabled = a.busy;
+    if (a.busy && a.picked === entry.path) go.replaceChildren(spinner(), "Fetching…");
+    const asks = entry.permissions === 0 ? "Needs no permissions" : `Asks for ${entry.permissions} ${entry.permissions === 1 ? "permission" : "permissions"}`;
+    const detail = document.createDocumentFragment();
+    if (entry.description !== "") detail.append(el("div", undefined, entry.description));
+    detail.append(el("div", undefined, `Version ${entry.version} · ${asks}`));
+    if (a.failed === entry.path && a.error !== undefined) detail.append(el("div", "c-help err", a.error));
+    const r = row(entry.name, detail, go);
+    r.prepend(appLogo(entry.name, undefined));
+    return r;
+  });
+  return [head, group(undefined, ...rows), cancel];
+}
+
 // Where a git microapp under review came from, with the git icon. A folder's path is left out: the person just chose it.
 function sourceLine(s: Staged): HTMLElement | undefined {
   if (s.source.kind !== "git" || s.source.url === undefined) return undefined;
@@ -1126,8 +1189,9 @@ function addReview(a: Extract<Adding, { step: "review" }>): Node[] {
   // A draft's review has no step before it to go back to.
   const back = a.from === "draft" ? undefined : button("Back", "ghost", "add:back", () => {
     void api.discardImport(s.token).catch(() => undefined);
-    // Back to the address and subfolder as typed, so a wrong subfolder is one edit away.
+    // Back to the address and subfolder as typed, so a wrong subfolder is one edit away; or to the list, as it was.
     adding = a.from === "folder" ? { step: "folder", busy: false, over: false }
+      : a.list !== undefined ? { ...a.list, busy: false, picked: undefined, failed: undefined, error: undefined }
       : { step: "git", url: s.source.url ?? "", subfolder: s.source.subfolder ?? "", busy: false };
     render();
   });
@@ -1177,7 +1241,7 @@ function drawAdd(): void {
   dialog.dataset.step = adding.step;
   dialog.classList.toggle("is-review", adding.step === "review");
   dialog.replaceChildren(...(adding.step === "folder" ? addFolder(adding) : adding.step === "git" ? addGit(adding)
-    : adding.step === "make" ? addMake(adding) : addReview(adding)));
+    : adding.step === "make" ? addMake(adding) : adding.step === "community" ? addCommunity(adding) : addReview(adding)));
   // A new step starts at its top; a redraw of the same step (a switch flipped) keeps where the person had scrolled.
   if (newStep) dialog.scrollTop = 0;
   if (opening) {
@@ -1209,7 +1273,7 @@ dialog.addEventListener("click", (event) => {
   const was = pressedOutside;
   pressedOutside = false;
   if (!was || event.target !== dialog || !outside(event)) return;
-  if (adding?.step === "folder" || adding?.step === "git" || (adding?.step === "make" && !adding.busy)) closeAdd();
+  if (adding?.step === "folder" || adding?.step === "git" || adding?.step === "community" || (adding?.step === "make" && !adding.busy)) closeAdd();
 });
 dialog.addEventListener("scroll", markScroll, { passive: true });
 window.addEventListener("resize", markScroll);
@@ -2402,7 +2466,7 @@ async function start(): Promise<void> {
   model = m;
   general = g;
   launcher = l;
-  if (ADD_FROM_HASH !== undefined) adding = ADD_FROM_HASH === "folder" ? { step: "folder", busy: false, over: false } : { step: "git", url: "", subfolder: "", busy: false };
+  if (ADD_FROM_HASH !== undefined) openAdd(ADD_FROM_HASH, false);
   // Opened on the join step, it is filled in from a link before the view is shown.
   if (section.kind === "join") {
     joining = newJoining();

@@ -183,8 +183,6 @@ body {
 /* While its menu is open the name stays, so the menu reads as Add apps. */
 .x-apps-tools:has(> .c-menu) > .x-add > .x-tip { opacity: 1; transform: translate(0, -50%); }
 /* Community apps: shown, not chosen yet. */
-.x-addmenu .mi.is-soon { color: var(--lobby-color-text-muted); }
-.x-addmenu .mi.is-soon:hover { background: transparent; }
 @media (prefers-reduced-motion: reduce) { .x-add > .x-tip { transition: none; } }
 .x-apps-tools > .c-menu { position: absolute; z-index: 2; top: calc(100% + var(--lobby-space-4)); left: 0; min-width: 240px; }
 .x-main.is-collapsed > .x-apps { width: var(--lobby-apps-closed-width); border-left-color: transparent; }

@@ -5,12 +5,13 @@
 import { isAbsolute } from "node:path";
 import {
   SETTINGS_APPROVE_IMPORT, SETTINGS_CHECK_FOR_UPDATE, SETTINGS_CHOOSE_FOLDER_FOR, SETTINGS_CHOOSE_FOLDER_TO_IMPORT,
-  SETTINGS_DISCARD_IMPORT, SETTINGS_FORGET_ALWAYS_RUN, SETTINGS_IMPORT_DROPPED_FOLDER, SETTINGS_IMPORT_GIT,
+  SETTINGS_DISCARD_IMPORT, SETTINGS_FORGET_ALWAYS_RUN, SETTINGS_IMPORT_DROPPED_FOLDER, SETTINGS_IMPORT_GIT, SETTINGS_COMMUNITY,
   SETTINGS_INSTALL_LAUNCHER, SETTINGS_LAUNCHER_STATUS, SETTINGS_MICROAPPS, SETTINGS_REMOVE_LAUNCHER,
   SETTINGS_REMOVE_MICROAPP, SETTINGS_SET_CAP, SETTINGS_SET_PERMISSION, SETTINGS_STAGE_DRAFT, SETTINGS_START_DRAFT, SETTINGS_USAGE,
 } from "../../shared/ipc";
 import { handleFor, type CallerCheck } from "../host/callers";
 import type { Launcher } from "../launcher";
+import type { Community } from "../microapps/catalog";
 import type { Drafts } from "../microapps/drafts";
 import type { PermissionKey } from "../microapps/manifest";
 import type { MicroappSettings } from "../microapps/settings";
@@ -46,8 +47,10 @@ export function registerMicroappChannels(deps: {
   usage: () => unknown;
   // Brings the task view up over settings, where the drafting task's writes are asked.
   openTasks: () => void;
+  // The community apps list (ADR 0054). Without it, the call answers that the list can't be read.
+  community?: Community;
 }): string[] {
-  const { check, microapps, drafts, launcher, chooseFolder, usage, openTasks } = deps;
+  const { check, microapps, drafts, launcher, chooseFolder, usage, openTasks, community } = deps;
   const channels: string[] = [];
   const handle = (channel: string, fn: (...args: unknown[]) => unknown) => {
     handleFor("settings", channel, check, (_caller, ...args) => fn(...args));
@@ -88,6 +91,8 @@ export function registerMicroappChannels(deps: {
     valid(isString(url) && (subfolder === undefined || isString(subfolder)));
     return ask(() => microapps.stageGit(url as string, subfolder as string | undefined));
   });
+  // The list only: adding one of them is SETTINGS_IMPORT_GIT with the list's address and the entry's folder.
+  handle(SETTINGS_COMMUNITY, () => community === undefined ? { ok: false, reason: FAILED } : community.read());
   handle(SETTINGS_APPROVE_IMPORT, (token, on) => {
     valid(isString(token) && isStrings(on));
     return ask(() => microapps.approve(token as string, on as PermissionKey[]));

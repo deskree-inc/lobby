@@ -21,7 +21,7 @@ interface BoardApi {
   run(name: string, input?: unknown): Promise<Result<unknown>>;
   onBoard(cb: (layout: BoardLayout) => void): () => void;
   microapps(): Promise<MicroappEntry[]>;
-  openSettings(section?: "microapps" | "add-folder" | "add-git"): void;
+  openSettings(section?: "microapps" | "add-folder" | "add-git" | "add-community"): void;
   prepareSettings(on: boolean): void;
   homeMenu(): void;
   editing(on: boolean): void;
@@ -1270,13 +1270,14 @@ function collapsedBefore(): boolean {
 }
 
 // Add: the ways a microapp comes to this Mac (the product owner, 2026-12-04). Adding one is the settings view's to do
-// (the board can install nothing), so the first two open Settings on Microapps with that way's dialog open. Community apps has no design yet: it
-// shows, says so, and does nothing. No icons; a line keeps Community apps apart from the two that add your own.
+// (the board can install nothing), so each opens Settings on Microapps with that way's dialog open: Community apps is
+// the list from Lobby's public microapps repository (ADR 0054). No icons; a line keeps Community apps apart from the two
+// that add your own.
 function addMenu(): HTMLElement {
   const menu = el("div", "c-menu x-addmenu");
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", "Add apps");
-  const toSettings = (section: "add-folder" | "add-git") => () => {
+  const toSettings = (section: "add-folder" | "add-git" | "add-community") => () => {
     cancelEdit();
     api.openSettings(section);
   };
@@ -1285,12 +1286,8 @@ function addMenu(): HTMLElement {
     node.append(label);
     return chooser(node, "menuitem", onChoose);
   };
-  const soon = el("div", "mi is-soon");
-  soon.setAttribute("role", "menuitem");
-  soon.setAttribute("aria-disabled", "true");
-  soon.tabIndex = 0;
-  soon.append("Community apps", el("span", "k", "Coming soon"));
-  menu.append(item("From a folder…", toSettings("add-folder")), item("From a Git URL…", toSettings("add-git")), el("hr"), soon);
+  menu.append(item("From a folder…", toSettings("add-folder")), item("From a Git URL…", toSettings("add-git")), el("hr"),
+    item("Community apps…", toSettings("add-community")));
   return menu;
 }
 

@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     return ipcRenderer.invoke("settings:import-dropped-folder", path);
   },
   importGit: (url: unknown, subfolder?: unknown) => ipcRenderer.invoke("settings:import-git", url, subfolder),
+  community: () => ipcRenderer.invoke("settings:community"),
   approveImport: (token: unknown, on: unknown) => ipcRenderer.invoke("settings:approve-import", token, on),
   discardImport: (token: unknown) => ipcRenderer.invoke("settings:discard-import", token),
   checkForUpdate: (id: unknown) => ipcRenderer.invoke("settings:check-for-update", id),

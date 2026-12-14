@@ -103,6 +103,7 @@ export const SETTINGS_FORGET_ALWAYS_RUN = "settings:forget-always-run" as const;
 export const SETTINGS_CHOOSE_FOLDER_TO_IMPORT = "settings:choose-folder-to-import" as const;
 export const SETTINGS_IMPORT_DROPPED_FOLDER = "settings:import-dropped-folder" as const;
 export const SETTINGS_IMPORT_GIT = "settings:import-git" as const;
+export const SETTINGS_COMMUNITY = "settings:community" as const;   // the community apps list (ADR 0054), read when asked
 export const SETTINGS_APPROVE_IMPORT = "settings:approve-import" as const;
 export const SETTINGS_DISCARD_IMPORT = "settings:discard-import" as const;
 export const SETTINGS_CHECK_FOR_UPDATE = "settings:check-for-update" as const;

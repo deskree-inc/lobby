@@ -33,6 +33,7 @@ import { launcher } from "./launcher";
 import { createMenuBar, type TraySeam } from "./menu-bar";
 import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
 import { loadAgentGate } from "./microapps/agent-gate";
+import { createCommunity } from "./microapps/catalog";
 import { createDrafts } from "./microapps/drafts";
 import { loadFolderGrants } from "./microapps/folders";
 import { fetchFromGit, systemGit, type GitHubLogin } from "./microapps/git";
@@ -769,6 +770,8 @@ async function start(): Promise<void> {
     },
   });
   importer = imports;
+  // Community apps (ADR 0054): Lobby's own public repository, cloned with no login whenever the list is asked for.
+  const community = createCommunity({ git: systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env }), tempDir: stagingDir });
   // A held widget goes back once its microapp is approved again, after its switches are written, and its entry goes
   // when the microapp is removed.
   imports.onApproved((id) => void commands.recheckHeld(id));
@@ -901,10 +904,10 @@ async function start(): Promise<void> {
     if (m.widget) entry.widgetFile = m.widget.file;
     return entry;
   }));
-  // Settings, on its first section, on Microapps, or on Microapps with the add-folder or add-git dialog open: the board
-  // can ask for that page, never for anything on it.
+  // Settings, on its first section, on Microapps, or on Microapps with the add-folder, add-git or add-community dialog
+  // open: the board can ask for that page, never for anything on it.
   handleFor("board", BOARD_OPEN_SETTINGS, check, (_caller, section) => {
-    settings?.open(section === "microapps" || section === "add-folder" || section === "add-git" ? section : undefined);
+    settings?.open(section === "microapps" || section === "add-folder" || section === "add-git" || section === "add-community" ? section : undefined);
   });
   // The pointer or the keyboard is on the gear: settings is made, hidden, so a click shows it at once (ADR 0030).
   handleFor("board", BOARD_PREPARE_SETTINGS, check, (_caller, on) => {
@@ -1014,7 +1017,7 @@ async function start(): Promise<void> {
     return canceled ? null : filePaths[0] ?? null;
   };
   const settingsFor = (window: BrowserWindow) => createSettingsView({
-    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
+    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy, community,
     chrome: () => bar,
     tabs: {
       current: () => host?.current() ?? { tabs: [], front: null },
