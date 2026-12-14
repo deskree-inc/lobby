@@ -21,10 +21,10 @@ const ICONSET = [16, 32, 128, 256, 512].flatMap((s) => [[`icon_${s}x${s}.png`, s
 
 const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
 // A page of its own for each size: resizing one page between shots can capture a frame drawn at the old size.
-async function draw(svgFile, width, height = width) {
+async function draw(svg, width, height = width) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
   try {
-    const src = `data:image/svg+xml;base64,${readFileSync(svgFile).toString("base64")}`;
+    const src = `data:image/svg+xml;base64,${svg.toString("base64")}`;
     await page.setContent(`<style>html,body{margin:0;background:transparent}img{display:block}</style><img src="${src}" width="${width}" height="${height}">`);
     await page.locator("img").evaluate((img) => img.decode());
     return await page.screenshot({ omitBackground: true, clip: { x: 0, y: 0, width, height } });
@@ -36,10 +36,12 @@ async function draw(svgFile, width, height = width) {
 const set = join(mkdtempSync(join(tmpdir(), "lobby-icon-")), "Lobby.iconset");
 try {
   mkdirSync(set);
-  for (const [name, size] of ICONSET) writeFileSync(join(set, name), await draw(join(icon, "app.svg"), size));
-  writeFileSync(join(icon, "dock.png"), await draw(join(icon, "app.svg"), 512));
+  const app = readFileSync(join(icon, "app.svg"));
+  const tray = readFileSync(join(icon, "tray.svg"));
+  for (const [name, size] of ICONSET) writeFileSync(join(set, name), await draw(app, size));
+  writeFileSync(join(icon, "dock.png"), readFileSync(join(set, "icon_512x512.png")));
   for (const [suffix, scale] of [["", 1], ["@2x", 2]]) {
-    writeFileSync(join(resources, `trayTemplate${suffix}.png`), await draw(join(icon, "tray.svg"), 20 * scale, 12 * scale));
+    writeFileSync(join(resources, `trayTemplate${suffix}.png`), await draw(tray, 20 * scale, 12 * scale));
   }
   const packed = spawnSync("iconutil", ["-c", "icns", set, "-o", join(icon, "Lobby.icns")], { stdio: "inherit" });
   if (packed.status !== 0) throw new Error("iconutil failed");

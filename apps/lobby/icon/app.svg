@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Lobby's app icon: an arrow going up and one coming down, joined point to point like an elevator's
-       up and down (the product owner's reference and direction B of docs/mockups/app-icon.html, 2026-12-13). The body is the macOS icon grid: 824 square, 100 in. -->
+  <!-- Lobby's app icon: an arrow going up and one coming down, joined point to point like an elevator's up and down
+       (the product owner's reference and direction B of docs/mockups/app-icon.html, 2026-12-13). The body is the
+       macOS icon grid: 824 square, 100 in. -->
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#262626"/><stop offset="1" stop-color="#0b0b0b"/></linearGradient>
     <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".5" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient>

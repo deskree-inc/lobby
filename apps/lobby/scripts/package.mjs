@@ -4,8 +4,9 @@
 //
 // The app holds only what a packaged start reads: the built main, preload and renderer and the add-on under
 // Contents/Resources/app, and next to it the files of microapps/, design/, templates/microapp/, the microapp guide
-// and apps/lobby/resources that git tracks. It is signed ad hoc (`codesign --sign -`), with no Developer ID,
-// certificate, Apple account or notarisation, and declares the `lobby:` scheme.
+// and apps/lobby/resources that git tracks, and Lobby's icon, apps/lobby/icon/Lobby.icns. It is signed ad hoc
+// (`codesign --sign -`), with no Developer ID, certificate, Apple account or notarisation, and declares the `lobby:`
+// scheme.
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
