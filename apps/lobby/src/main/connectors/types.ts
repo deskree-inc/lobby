@@ -8,8 +8,10 @@ export interface SessionRequest {
   extraFolders?: { path: string; write: boolean }[]; // real paths given with --add-dir; only the Claude Code connector uses it
   lobbyTools?: { url: string };  // the task's own scope on the Lobby connector's server; a secret, never on a command line
 }
+// text.message: which of the turn's messages the text is part of, numbered from 0 in the order they began. Every
+// piece of one message carries the same number, and a later message a higher one. Absent: the harness did not say.
 export type TaskEvent =
-  | { type: "text"; text: string }
+  | { type: "text"; text: string; message?: number }
   | { type: "tool"; id: string; name: string; status: "started" | "completed" | "failed" }
   | { type: "done"; outcome: "completed" | "cancelled" | "failed"; error?: string };
 export interface PermissionAsk { id: string; taskId: string; toolName: string; summary: string; startedBy?: string } // a microapp's name; absent: the person

@@ -332,7 +332,7 @@ test("switching agent-act off on the page cancels the running task of agent-prob
   const probe = await frameOf(page, "agent-probe");
   const started = await run(probe, { prompt: PROMPT, mode: "acting" });
   if (!started.ok) throw new Error(started.reason);
-  await expect.poll(() => eventsIn(probe), LOADED).toContainEqual({ type: "text", text: "<scrubbed>" });
+  await expect.poll(() => eventsIn(probe), LOADED).toContainEqual({ type: "text", text: "<scrubbed>", message: 0 });
   const [{ pid }] = launches();
   expect(isAlive(pid)).toBe(true);
 

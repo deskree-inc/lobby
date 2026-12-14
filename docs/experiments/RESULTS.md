@@ -15,6 +15,7 @@ Plan Task 6, written 2026-11-30. Part B (stage 2) needs experiments 3 and 4. Tas
 | 9 | How each harness takes an extra folder ([09](09-extra-folders.md)) | **FAIL for Cursor.** Claude Code: `--add-dir` works, an ungranted folder stays out of reach with `--restricted`. Cursor: no way found in protocol mode, and nothing confines its file tools, so an ungranted folder is readable (no permission request) | Stopped for the product owner before Task 73 | Decision 15 |
 | 10 | What a microapp's own peer connection can reach ([10](10-peer-connections.md)) | **RECORDED**. From a widget, a full page, a camera page and a page loaded unseen, a peer connection, a data channel and a media track all work and never reach `webRequest` or the guard; `WebTransport` to a granted name reaches a loopback port the guard would refuse, and the guard never sees it | None. Not defended by decision 11 | 6.8 |
 | 11 | What a page can learn about a trackpad gesture ([11](11-trackpad-phases.md)) | **RECORDED**, run on 2026-12-13. The main process sees the end of a pinch exactly and can pass it on; it sees nothing that says when two fingers lift from a pan, so those come from the native add-on | None | ADR 0059 |
+| 12 | What Claude Code prints while it writes a message ([12](12-partial-messages.md)) | **RECORDED**, run on 2026-12-14. With `--include-partial-messages` it prints each piece of a message's text as it is written, and each message begins with a line that carries its id | None | ADR 0060 |
 
 ## Scrubbing check (step 2)
 

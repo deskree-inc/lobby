@@ -244,7 +244,7 @@ test("Summarise runs one read-only task with the fake claude program and shows i
   const launched = lines(argsOut) as { args: string[] }[];
   expect(launched).toHaveLength(1);
   expect(launched[0]!.args).toEqual([
-    "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--model", "sonnet",
+    "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--strict-mcp-config", "--model", "sonnet",
     "--restricted", "--tools", "Bash,Read,Edit,Write,Glob,Grep",
     "--allowedTools", "Read", "Glob", "Grep", "--permission-prompts", "none", "--session-id", expect.any(String),
   ]);

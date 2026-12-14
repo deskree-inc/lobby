@@ -47,6 +47,9 @@ type Turn = {
   pending: Map<string, (allow: boolean) => void>;   // asks waiting on onPermission, by ask id
   started: Map<string, string>;                     // tool id to name
   endedTools: Set<string>;                          // tool ids that had their completed or failed
+  messages: Map<string, number>;                    // each message's number, by the id the stream gives it, in the order they began
+  writing: Map<string, string>;                     // the message being written: the task's own under "", a subagent's under its tool id
+  streamed: Set<string>;                            // the messages whose text came piece by piece
   reportedSessionId?: string;
   resultError?: string;
 };
@@ -178,7 +181,36 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     return turn.finished;
   }
 
-  // Maps one stream-json line to events. Text and tool input are never logged or kept.
+  // A message's number in its turn: 0 for the first to begin, 1 for the next.
+  function numberOf(turn: Turn, id: string): number {
+    const known = turn.messages.get(id);
+    if (known !== undefined) return known;
+    turn.messages.set(id, turn.messages.size);
+    return turn.messages.size - 1;
+  }
+
+  // One stream_event line (experiment 12): a message begins, or a piece of its text arrives. The pieces of a tool's
+  // input and of the agent's thinking are passed over.
+  function onPartial(turn: Turn, msg: Record<string, unknown>): void {
+    const event = (typeof msg.event === "object" && msg.event !== null ? msg.event : {}) as Record<string, unknown>;
+    const parent = typeof msg.parent_tool_use_id === "string" ? msg.parent_tool_use_id : "";
+    if (event.type === "message_start") {
+      const id = (event.message as { id?: unknown } | undefined)?.id;
+      if (typeof id !== "string") return;
+      turn.writing.set(parent, id);
+      numberOf(turn, id);
+    } else if (event.type === "content_block_delta") {
+      const delta = (typeof event.delta === "object" && event.delta !== null ? event.delta : {}) as Record<string, unknown>;
+      const id = turn.writing.get(parent);
+      if (id === undefined || delta.type !== "text_delta" || typeof delta.text !== "string" || delta.text === "") return;
+      turn.streamed.add(id);
+      emit(turn, { type: "text", text: delta.text, message: numberOf(turn, id) });
+    }
+  }
+
+  // Maps one stream-json line to events. Text and tool input are never logged or kept. A message's text arrives
+  // piece by piece in stream_event lines and then whole in its assistant line: the whole is sent only when no piece
+  // was.
   function onLine(turn: Turn, line: string): void {
     let parsed: unknown;
     try {
@@ -189,11 +221,14 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     if (typeof parsed !== "object" || parsed === null) return;
     const msg = parsed as Record<string, unknown>;
     if (typeof msg.session_id === "string") turn.reportedSessionId = msg.session_id;
+    if (msg.type === "stream_event") return onPartial(turn, msg);
     const content = (msg.message as { content?: unknown } | undefined)?.content;
     const blocks = (Array.isArray(content) ? content : []) as Record<string, unknown>[];
     if (msg.type === "assistant") {
+      const id = (msg.message as { id?: unknown } | undefined)?.id;
+      const message = typeof id === "string" ? id : "";
       for (const b of blocks) {
-        if (b.type === "text" && typeof b.text === "string") emit(turn, { type: "text", text: b.text });
+        if (b.type === "text" && typeof b.text === "string" && !turn.streamed.has(message)) emit(turn, { type: "text", text: b.text, message: numberOf(turn, message) });
         if (b.type === "tool_use" && typeof b.id === "string" && typeof b.name === "string" && !turn.started.has(b.id)) {
           turn.started.set(b.id, b.name);
           emit(turn, { type: "tool", id: b.id, name: b.name, status: "started" });
@@ -287,7 +322,7 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     const folders = givenFolders(req.extraFolders);
     if (route) route.folders = folders;
     const args = [
-      "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--model", opts.model(),
+      "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--strict-mcp-config", "--model", opts.model(),
       ...CLAUDE_ISOLATION_FLAGS,
       ...folders.flatMap((path) => ["--add-dir", path]),
       ...modeArgs,
@@ -342,6 +377,7 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
       const turn: Turn = {
         taskId, handlers, stopRequested: false, ended: false, finished, resolveFinished,
         pending: new Map(), started: new Map(), endedTools: new Set(),
+        messages: new Map(), writing: new Map(), streamed: new Set(),
       };
       current = turn;
       void runTurn(turn, text);

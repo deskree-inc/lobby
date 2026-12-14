@@ -266,7 +266,7 @@ describe("Connector", () => {
       await run(open("read-only", { extraFolders }));
       await run(open("acting", { extraFolders }));
     }
-    const base = ["-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--model", "test-model",
+    const base = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--strict-mcp-config", "--model", "test-model",
       "--restricted", "--tools", "Bash,Read,Edit,Write,Glob,Grep"];
     const readOnly = [...base, "--allowedTools", "Read", "Glob", "Grep", "--permission-prompts", "none", "--session-id", expect.any(String)];
     const acting = [
@@ -407,6 +407,41 @@ describe("Connector", () => {
 
 // A scope address nothing answers at, for the tests that only check where it goes.
 const madeUpScope = () => ({ url: `http://127.0.0.1:9/mcp/${randomBytes(32).toString("hex")}` });
+
+describe("Text as it is written (ADR 0060)", () => {
+  const FIRST = "I'll read note.txt now.";
+  const SECOND = "The note says the kettle is on the second shelf.";
+  const texts = (events: TaskEvent[]) => events.flatMap((e) => (e.type === "text" ? [e] : []));
+  const said = (events: TaskEvent[], message: number) => texts(events).filter((e) => e.message === message).map((e) => e.text).join("");
+
+  it("each piece of a message's text is sent as it arrives, and the finished message is not sent again", async () => {
+    fake("partial");
+    const { events } = await run(open("read-only"));
+    expect(texts(events).map((e) => e.text)).toEqual(["I'll read note.txt", " now.", "The note says the kettle is", " on the second shelf."]);
+    expect(said(events, 0)).toBe(FIRST);
+    expect(said(events, 1)).toBe(SECOND);
+  }, TIMEOUT);
+
+  it("what is written after a tool is used carries a higher message number, and the tool's events come between", async () => {
+    fake("partial");
+    const { events } = await run(open("read-only"));
+    expect(events.map((e) => (e.type === "text" ? `text ${e.message}` : e.type === "tool" ? `${e.name} ${e.status}` : e.type))).toEqual([
+      "text 0", "text 0", "Read started", "Read completed", "text 1", "text 1", "done",
+    ]);
+  }, TIMEOUT);
+
+  it("a message that came with no pieces is sent whole, with its number", async () => {
+    fake("whole");
+    const { events } = await run(open("read-only"));
+    expect(texts(events)).toEqual([{ type: "text", text: FIRST, message: 0 }, { type: "text", text: SECOND, message: 1 }]);
+  }, TIMEOUT);
+
+  it("no event holds a piece of a tool's input", async () => {
+    fake("partial");
+    const { events } = await run(open("read-only"));
+    expect(JSON.stringify(events)).not.toContain("scrubbed");
+  }, TIMEOUT);
+});
 
 describe("Lobby's tools in a task", () => {
   it("a session the person opens gets a scope in its 0600 file and the address is on no command line", async () => {

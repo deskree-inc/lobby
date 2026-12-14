@@ -1,7 +1,8 @@
 // The agent tasks a microapp starts (decisions 2, 8, 9, 10, 11 and 23, ADR 0022). Each is one turn on Claude Code,
 // in the microapp's own work folder, read-only unless it asks to act. The gate's admit is the one check: no dialog.
-// The microapp hears the task's text and its end, never a permission ask, and its prompt and data go only to the
-// harness: nothing here writes, logs or keeps them. A read-only task may also read one project from Lobby's list, under
+// The microapp hears the task's text as it is written, which of the task's messages each piece is part of, and the
+// task's end (ADR 0060); never a permission ask, and its prompt and data go only to the harness: nothing here writes,
+// logs or keeps them. A read-only task may also read one project from Lobby's list, under
 // agent-projects (ADR 0058).
 import { mkdir, realpath, stat } from "node:fs/promises";
 import type { MicroappTaskEvent } from "../../shared/library";
@@ -114,9 +115,10 @@ export function createMicroappTasks(deps: { tasks: TaskService; gate: AgentGate;
     if (run.session !== undefined) await tasks.closeSession(run.session).catch(() => undefined);
   }
 
-  // Only text and the end reach the microapp: a tool's name, an error and every ask stay here.
+  // Only text, the number of the message it is part of, and the end reach the microapp: a tool's name, an error and
+  // every ask stay here.
   function deliver(run: Run, e: TaskEvent): void {
-    if (e.type === "text") send(run, { type: "text", text: e.text });
+    if (e.type === "text") send(run, { type: "text", text: e.text, ...(e.message === undefined ? {} : { message: e.message }) });
     else if (e.type === "done") void close(run).then(() => send(run, { type: "done", outcome: e.outcome }));
   }
 
