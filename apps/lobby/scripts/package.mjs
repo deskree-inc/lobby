@@ -77,6 +77,7 @@ try {
       electronVersion: pkg.devDependencies.electron,
       appVersion: pkg.version,
       appBundleId: "com.deskree.lobby",
+      icon: join(lobby, "icon", "Lobby.icns"),
       protocols: [{ name: "Lobby invitation", schemes: ["lobby"] }],
     });
   } catch (e) {

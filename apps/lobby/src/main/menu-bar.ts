@@ -5,7 +5,8 @@
 
 export interface TraySeam { show(icon: string, title: string, menu: { label: string; click(): void }[]): void; hide(): void }
 
-// The template image's file name in Lobby's resources folder; index.ts joins it onto that folder.
+// The template image's file name in Lobby's resources folder; index.ts joins it onto that folder. It is drawn from
+// icon/tray.svg by `pnpm --filter lobby icon`, the app icon's arrows in black.
 const ICON = "trayTemplate.png";
 
 export function createMenuBar(deps: { tray: TraySeam; waiting(): number; onWaiting(cb: (n: number) => void): () => void; openLobby(): void; quit(): void }): {
