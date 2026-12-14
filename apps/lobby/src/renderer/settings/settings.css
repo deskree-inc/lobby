@@ -274,6 +274,8 @@ button.c-switch { padding: 0; border: 0; }
   letter-spacing: var(--lobby-tracking-14); color: var(--lobby-color-text-muted); }
 /* A long path or address stays on one line and ends in an ellipsis; its title holds the whole of it. */
 .s-review-src { display: flex; align-items: center; gap: var(--lobby-space-4); min-width: 0; }
+/* A Community app's review while its folder is fetched: the spinner before the words, as a waiting button has it. */
+.s-review-wait { display: flex; align-items: center; gap: var(--lobby-space-4); }
 .s-review-src > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s-review-src .ic { flex: none; width: 14px; height: 14px; }
 /* The buttons stay on the dialog's bottom edge while the rest scrolls; the line above them shows while content is under them. */

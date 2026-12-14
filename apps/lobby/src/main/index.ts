@@ -4,7 +4,7 @@ import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_HOME_SHOWN, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { BOARD_CHANGED, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_HOME_SHOWN, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadHeld, loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -773,6 +773,9 @@ async function start(): Promise<void> {
   });
   importer = imports;
   // Community (ADRs 0054 and 0056): Lobby's own public repository, cloned with no login whenever the list is asked for.
+  // Whether the board's Community tab is open, as the board last said, and who wants to know when it changes.
+  let communityOpen = false;
+  const communityWatchers = new Set<() => void>();
   const community = createCommunity({ git: systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env }), tempDir: stagingDir });
   // A held widget goes back once its microapp is approved again, after its switches are written, and its entry goes
   // when the microapp is removed.
@@ -915,8 +918,14 @@ async function start(): Promise<void> {
   // of a microapp on it, by id: only a folder on the list main last read can be asked for. Adding stays Settings'.
   handleFor("board", BOARD_COMMUNITY, check, () => community.read());
   handleFor("board", BOARD_COMMUNITY_ADD, check, (_caller, id) => {
-    const path = typeof id === "string" ? community.pathOf(id) : undefined;
-    if (path !== undefined) settings?.open(`community:${path}`);
+    if (typeof id === "string" && community.appOf(id) !== undefined) settings?.open(`community:${id}`);
+  });
+  // Whether the board's Community tab is open, so settings' bar shows it too. It is the board's own tab: main only
+  // passes this on.
+  handleFor("board", BOARD_COMMUNITY_TAB, check, (_caller, on) => {
+    if (communityOpen === (on === true)) return;
+    communityOpen = on === true;
+    for (const cb of communityWatchers) cb();
   });
   // The pointer or the keyboard is on the gear: settings is made, hidden, so a click shows it at once (ADR 0030).
   handleFor("board", BOARD_PREPARE_SETTINGS, check, (_caller, on) => {
@@ -1027,16 +1036,28 @@ async function start(): Promise<void> {
   };
   const settingsFor = (window: BrowserWindow) => createSettingsView({
     window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
-    openCommunity: () => {
+    openCommunity: (view) => {
       const main = mainFrame();
-      if (main && isBoard(main)) main.send(BOARD_OPEN_COMMUNITY);
+      if (main && isBoard(main)) main.send(BOARD_OPEN_COMMUNITY, view);
+    },
+    community: { appOf: (id) => community.appOf(id), isOpen: () => communityOpen },
+    showHome: () => {
+      const main = mainFrame();
+      if (main && isBoard(main)) main.send(BOARD_GO_HOME);
+      else host?.showHome();
     },
     chrome: () => bar,
     tabs: {
       current: () => host?.current() ?? { tabs: [], front: null },
+      // The Community tab opening or closing changes settings' bar as an app's tab does.
       onChange: (cb) => {
         const own = host;
-        return own?.onChange(cb) ?? (() => {});
+        const stop = own?.onChange(cb) ?? (() => {});
+        communityWatchers.add(cb);
+        return () => {
+          stop();
+          communityWatchers.delete(cb);
+        };
       },
       open: async (id) => { await commands.run("open_microapp", { id, where: "inside" }); },
       close: (id) => void commands.run("close_microapp", { id }),

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { ipcMain, WebContentsView, type BrowserWindow, type Event, type WebFrameMain } from "electron";
 import {
   CONFIG_OPENED_DAYS, CONFIG_SET_TASK_MODEL, CONFIG_TASK_MODEL, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
-  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_COMMUNITY_ADD, SETTINGS_OPEN_COMMUNITY, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED,
+  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_COMMUNITY_ADD, SETTINGS_OPEN_COMMUNITY, SETTINGS_COMMUNITY_APP, SETTINGS_COMMUNITY_OPEN, SETTINGS_HOME, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED,
   SETTINGS_GENERAL, SETTINGS_SET_GENERAL,
   SETTINGS_PRIVACY_BACKUPS, SETTINGS_PRIVACY_CLEAR_OPENS, SETTINGS_PRIVACY_CLEAR_SESSIONS, SETTINGS_PRIVACY_SHOW_BACKUPS,
   SETTINGS_PRIVACY_SHOW_FOLDER,
@@ -23,13 +23,16 @@ import { barFrom } from "../window-chrome";
 import { registerMicroappChannels } from "./microapps";
 import type { createPrivacy } from "./privacy";
 import { registerSessionChannels, type SessionChannelDeps } from "./sessions";
+import type { CommunityApp } from "../microapps/catalog";
+
+const isAppId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(id);
 
 // `prepare` makes the view ahead of a likely open (the pointer or the keyboard on the gear), hidden; `open` then shows
 // it at once. Prepared and never opened, it goes again soon after the gear is left.
 // Where settings opens: Microapps, or Microapps with "Add from a folder" or "Add from git" open (from Home's add menu),
 // or the join step a lobby: link fills in (Task 101). A microapp's own page in settings is microapp:<id>, opened when a
-// microapp's permission ask says Open settings. community:<folder> opens the review of that folder of Lobby's public
-// microapps repository, from Install in the Community tab (ADR 0056).
+// microapp's permission ask says Open settings. community:<id> opens the review of that app of Lobby's public microapps
+// repository, from Install in the Community tab (ADR 0056).
 export type SettingsSection = "microapps" | "add-folder" | "add-git" | "join" | `microapp:${string}` | `community:${string}`;
 export interface SettingsView { open(section?: SettingsSection): void; prepare(on: boolean): void; close(): void; isOpen(): boolean }
 export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean }
@@ -48,7 +51,11 @@ export function createSettingsView(deps: {
   usage: () => unknown;                                                // what each running microapp uses, read when asked
   // The task view, brought up over settings when a draft this page asked for has started.
   openTasks: () => void;
-  openCommunity?: () => void;                                          // the board's Community tab (ADR 0057)
+  // The board's Community tab (ADR 0057): on its list (null), on an app's page (its id), or where it was (undefined).
+  openCommunity?: (view: string | null | undefined) => void;
+  // A Community app on the last list read, and whether the board's Community tab is open, so settings' bar shows it.
+  community?: { appOf(id: string): CommunityApp | undefined; isOpen(): boolean };
+  showHome?: () => void;                                               // Home in front on the board, as its Home tab does
   shared: Omit<SessionChannelDeps, "check">;
   // Open at login, the menu bar, sound, the Dock badge and the theme (Task 111): read and changed from here only.
   general: Pick<ReturnType<typeof createGeneral>, "get" | "set">;
@@ -312,9 +319,22 @@ export function createSettingsView(deps: {
     open.ready = true;
     if (open.wanted) reveal(open, false);
   });
-  // Community apps in Microapps' ways to add: the board opens its Community tab, and settings closes over it.
-  handle(SETTINGS_OPEN_COMMUNITY, () => {
-    deps.openCommunity?.();
+  // The Community tab: from Community apps in Microapps' ways to add, its tab in the page's bar, or a Community app's
+  // review left or added. The board opens it, and settings closes over it.
+  handle(SETTINGS_OPEN_COMMUNITY, (view) => {
+    if (view !== undefined && view !== null && !isAppId(view)) throw new Error("Not an app id");
+    deps.openCommunity?.(view);
+    setImmediate(close);
+  });
+  handle(SETTINGS_COMMUNITY_APP, (id) => {
+    if (!isAppId(id)) throw new Error("Not an app id");
+    const app = deps.community?.appOf(id);
+    return app === undefined ? null : { name: app.name, path: app.path, icon: app.icon };
+  });
+  handle(SETTINGS_COMMUNITY_OPEN, () => deps.community?.isOpen() ?? false);
+  // Home in the page's bar always shows Home, whatever was in front of the board before settings opened.
+  handle(SETTINGS_HOME, () => {
+    deps.showHome?.();
     setImmediate(close);
   });
   // Closed after the reply has gone, so the call that asks for it still resolves.

@@ -29,12 +29,14 @@ export interface CatalogSoon { name: string; description: string }
 // A list that can't be read is said in fixed words, never thrown, so the page shows them as they are.
 export type Catalog = { ok: true; url: string; entries: CatalogEntry[]; soon: CatalogSoon[] } | { ok: false; reason: string };
 export interface CatalogImage { type: string; bytes: Buffer }
+export interface CommunityApp { path: string; name: string; icon: boolean }
 export interface Community {
   read(): Promise<Catalog>;
   // An image from the last list read, or undefined.
   image(id: string, kind: "icon" | "banner"): CatalogImage | undefined;
-  // The folder of a microapp on the last list read, or undefined: what Install from the Community tab adds.
-  pathOf(id: string): string | undefined;
+  // A microapp on the last list read, or undefined: its folder is what Install from the Community tab adds, and its
+  // name and icon show in Settings while that folder is fetched.
+  appOf(id: string): CommunityApp | undefined;
 }
 
 // Fixed words: none holds a path or git's output.
@@ -62,12 +64,12 @@ const BANNER_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "ima
 export function createCommunity(deps: { git: GitRunner; tempDir: string; url?: string }): Community {
   const url = deps.url ?? COMMUNITY_REPO;
   let images = new Map<string, CatalogImage>();
-  let paths = new Map<string, string>();
+  let apps = new Map<string, CommunityApp>();
   // One read at a time: a second ask while one runs shares it, so an older read never replaces a newer one's images.
   let reading: Promise<Catalog> | undefined;
   return {
     image: (id, kind) => images.get(`${id}/${kind}`),
-    pathOf: (id) => paths.get(id),
+    appOf: (id) => apps.get(id),
     read() {
       // Never thrown: anything unforeseen is said in the same fixed words, for the board as for settings.
       reading ??= readOnce().catch((): Catalog => ({ ok: false, reason: NO_LIST })).finally(() => { reading = undefined; });
@@ -102,7 +104,7 @@ export function createCommunity(deps: { git: GitRunner; tempDir: string; url?: s
         entries.push(read.entry);
       }
       images = found;
-      paths = new Map(entries.map((e) => [e.id, e.path]));
+      apps = new Map(entries.map((e) => [e.id, { path: e.path, name: e.name, icon: e.icon }]));
       return { ok: true, url, entries, soon: soonOf(catalog) };
     } finally {
       if (dir !== undefined) await rm(dir, { recursive: true, force: true }).catch(() => undefined);

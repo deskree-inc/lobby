@@ -24,7 +24,9 @@ interface BoardApi {
   microapps(): Promise<MicroappEntry[]>;
   openSettings(section?: "microapps" | "add-folder" | "add-git"): void;
   community(): Promise<Exclude<CommunityList, "loading">>;
-  onOpenCommunity(cb: () => void): () => void;
+  onOpenCommunity(cb: (view: string | null | undefined) => void): () => void;
+  communityTab(open: boolean): void;
+  onGoHome(cb: () => void): () => void;
   addFromCommunity(id: string): void;
   prepareSettings(on: boolean): void;
   homeMenu(): void;
@@ -1289,6 +1291,7 @@ let community: CommunityState = readCommunity();
 let communityList: CommunityList | undefined;
 let communityTab: HTMLElement | undefined;
 let communityDrawn: { list: CommunityList | undefined; view: string | null } | undefined;   // what the page shows now
+let communityTold: boolean | undefined;   // what main last heard of the tab, for settings' bar
 
 function readCommunity(): CommunityState {
   try {
@@ -1329,6 +1332,10 @@ function loadCommunity(): void {
 // The tab there or not, lit or not (Home lit when nothing is in front and it is not), and the page drawn again only
 // when its list or view changed, so a surface push leaves the focus and the scroll where they are.
 function showCommunity(): void {
+  if (communityTold !== community.open) {
+    communityTold = community.open;
+    api.communityTab(community.open);
+  }
   if (!community.open) {
     communityTab?.remove();
     communityTab = undefined;
@@ -1475,8 +1482,11 @@ async function start(): Promise<void> {
   homeTab.addEventListener("click", goHome);
   onActivate(homeTab, goHome);
   api.onSurface(showOpenApps);
-  // Community apps in Settings' ways to add opens the same tab (ADR 0057).
-  api.onOpenCommunity(() => openCommunity());
+  // Settings opens the same tab (ADR 0057): Community apps in its ways to add on the list, a Community app's review on
+  // that app's page, and the tab in its bar where it was.
+  api.onOpenCommunity((view) => openCommunity(view !== undefined ? view : community.open ? community.view : null));
+  // Home in settings' bar shows Home, whatever was in front before settings opened.
+  api.onGoHome(goHome);
   document.addEventListener("click", closeMenu);
   document.addEventListener("keydown", (event) => {
     // Esc in the search box clears the search, and nothing else.
