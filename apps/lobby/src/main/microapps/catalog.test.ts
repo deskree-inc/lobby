@@ -118,8 +118,8 @@ describe("community apps", () => {
     expect(community.image("rocket", "banner")).toEqual({ type: "image/png", bytes: png });
     expect(community.image("rocket", "icon")?.type).toBe("image/svg+xml");
     expect(community.image("sketch", "icon")).toBeUndefined();
-    expect(community.pathOf("rocket")).toBe("rocket/dist");
-    expect(community.pathOf("nope")).toBeUndefined();
+    expect(community.appOf("rocket")).toEqual({ path: "rocket/dist", name: "Rocket", icon: true });
+    expect(community.appOf("nope")).toBeUndefined();
   });
 
   it("takes no banner outside the repository, through a link, or too big", async () => {

@@ -189,8 +189,9 @@ if (onBoard) {
       ipcRenderer.invoke("board:open-settings", section).catch(() => undefined);
     },
     community: () => ipcRenderer.invoke("board:community"),
-    onOpenCommunity(cb: () => void): () => void {
-      const listener = () => cb();
+    // The Community tab from settings: on its list (null), on an app's page (its id), or where it was (undefined).
+    onOpenCommunity(cb: (view: string | null | undefined) => void): () => void {
+      const listener = (_event: unknown, view: unknown) => cb(typeof view === "string" || view === null ? view : undefined);
       ipcRenderer.on("board:open-community", listener);
       return () => {
         ipcRenderer.removeListener("board:open-community", listener);
@@ -198,6 +199,17 @@ if (onBoard) {
     },
     addFromCommunity(id: string): void {
       ipcRenderer.invoke("board:community-add", id).catch(() => undefined);
+    },
+    communityTab(open: boolean): void {
+      ipcRenderer.invoke("board:community-tab", open === true).catch(() => undefined);
+    },
+    // Home in settings' bar: Home comes to the front, as the board's own Home tab brings it.
+    onGoHome(cb: () => void): () => void {
+      const listener = () => cb();
+      ipcRenderer.on("board:go-home", listener);
+      return () => {
+        ipcRenderer.removeListener("board:go-home", listener);
+      };
     },
     prepareSettings(on: boolean): void {
       ipcRenderer.invoke("board:prepare-settings", on === true).catch(() => undefined);

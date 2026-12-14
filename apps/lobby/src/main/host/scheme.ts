@@ -145,6 +145,12 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
         // The icon of a microapp under review, from the review's own copy, held to the same rule as an installed one's.
         const staged = deps.stagedIcon?.(path.slice("/_review-icon/".length));
         file = staged === undefined ? undefined : await iconIn(staged.dir, staged.icon);
+      } else if (path.startsWith("/_community/")) {
+        // A Community app's icon, as the board has it, for its review while its folder is fetched.
+        const found = /^\/_community\/([a-z0-9][a-z0-9-]{0,39})\/icon$/.exec(path);
+        const image = found ? deps.communityImage?.(found[1]!, "icon") : undefined;
+        if (image === undefined) return respond(404, policy);
+        return new Response(new Uint8Array(image.bytes), { status: 200, headers: { "content-type": image.type, "content-security-policy": policy } });
       } else if (path.startsWith("/assets/")) file = await inside(pagesDir, path);
       return serve(file, policy);
     }

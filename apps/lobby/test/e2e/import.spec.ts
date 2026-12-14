@@ -390,3 +390,71 @@ test("Community apps among the ways to add opens the board's Community tab and c
   await expect(page.locator(".x-community h1")).toHaveText("Community");
   await expect.poll(settingsId).toBeUndefined();
 });
+
+// A stand-in `git` whose clone, of any address, is a copy of `repo` after a second, and whose HEAD is a made-up commit.
+function clonesFrom(repo: string): void {
+  fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh
+for a in "$@"; do last="$a"; done
+case " $* " in
+  *" rev-parse "*) echo 0123456789abcdef0123456789abcdef01234567 ;;
+  *" clone "*) sleep 1; mkdir -p "$last/.git" && cp -R "${repo}/." "$last/" ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+}
+
+test("Install on a Community app's page opens its review straight away, fetching; Back and Add app go back to its page; settings' bar shows the Community tab and its Home shows Home", async () => {
+  test.setTimeout(90_000);
+  // Lobby's public repository, as a folder: a list of one app.
+  const repo = temp("lobby-e2e-community-");
+  fs.cpSync(path.join(fixtures, "page-only"), path.join(repo, "page-only"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "catalog.json"), JSON.stringify({ microapps: [{ path: "page-only" }] }));
+  clonesFrom(repo);
+  const page = await launch();
+  await page.getByRole("button", { name: "Add apps" }).click();
+  await page.getByRole("menu", { name: "Add apps" }).getByRole("menuitem", { name: "Community apps…" }).click();
+  await page.locator('.x-comm-row[data-id="page-only"]').click(LOADED);
+  const install = page.getByRole("button", { name: "Install" });
+
+  // The review at once, with the list's name and the fetch under it; never the git form.
+  await install.click();
+  let id = await ready();
+  await expect.poll(() => step(id)).toBe("community");
+  expect(await text(id, "#s-dialog-title")).toBe("Page only");
+  expect(await text(id, ".s-review-wait")).toBe("Fetching Page only…");
+  await reviewOf(id, "Page only");
+
+  // Back: settings closes over the app's page.
+  await click(id, '[data-key="add:back"]');
+  await expect.poll(settingsId).toBeUndefined();
+  await expect(page.locator(".x-commtab")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".x-community h1")).toHaveText("Page only");
+
+  // Add app: the same page, now Installed with Open, and settings closed.
+  await install.click();
+  id = await ready();
+  await reviewOf(id, "Page only");
+  await click(id, '[data-key="add:approve"]');
+  await expect.poll(settingsId, LOADED).toBeUndefined();
+  expect(installed("page-only")).toBe(true);
+  await expect(page.locator(".x-commtab")).toHaveAttribute("aria-selected", "true", LOADED);
+  await expect(page.locator(".x-community h1")).toHaveText("Page only");
+  await expect(page.locator(".x-community .s-lead")).toContainText("Installed");
+  await expect(page.locator(".x-community").getByRole("button", { name: "Open" })).toBeVisible();
+
+  // Settings' bar shows the Community tab; its Home shows Home, with Community still open behind it.
+  id = await openFromGear(page);
+  await expect.poll(() => has(id, ".x-commtab")).toBe(true);
+  await click(id, ".c-tab.home");
+  await expect.poll(settingsId).toBeUndefined();
+  await expect(page.locator(".c-tab.home")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".x-commtab")).toHaveAttribute("aria-selected", "false");
+
+  // Its Community tab brings Community back where it was.
+  id = await openFromGear(page);
+  await expect.poll(() => has(id, ".x-commtab")).toBe(true);
+  await click(id, ".x-commtab");
+  await expect.poll(settingsId).toBeUndefined();
+  await expect(page.locator(".x-commtab")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".x-community h1")).toHaveText("Page only");
+});
