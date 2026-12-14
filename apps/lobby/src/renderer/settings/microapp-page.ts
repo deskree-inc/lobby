@@ -74,7 +74,6 @@ export interface PageKit {
   confirmAsk(question: string, detail: string, yesText: string, yesCls: string): Promise<boolean>;
   confirmTurnOn(label: string, warning: string): Promise<boolean>;
   addWays(): HTMLElement;
-  draftGroup(): HTMLElement | undefined;
   generalToggle(label: string, key: string, name: "githubLogin"): HTMLButtonElement;
 }
 
@@ -182,9 +181,6 @@ export function microappPages(kit: PageKit) {
     // The person's GitHub login, for a private github.com repository (issue #320), after the ways to add one.
     const out: Node[] = [...heading("Microapps"), kit.addWays(), group("GitHub", row(GITHUB_LOGIN, GITHUB_LOGIN_DETAIL,
       kit.generalToggle(GITHUB_LOGIN, "github-login", "githubLogin")))];
-    // The drafts this page started, between the ways to add one and the installed list.
-    const drafts = kit.draftGroup();
-    if (drafts !== undefined) out.push(drafts);
     if (microapps.length === 0) return [...out, el("p", "s-empty", "No microapps are installed.")];
     const rows = microapps.map((m) => {
       const from = SOURCES[m.source];

@@ -24,6 +24,7 @@ interface BoardApi {
   microapps(): Promise<MicroappEntry[]>;
   openSettings(section?: "microapps" | "add-folder" | "add-git"): void;
   community(): Promise<Exclude<CommunityList, "loading">>;
+  onOpenCommunity(cb: () => void): () => void;
   addFromCommunity(id: string): void;
   prepareSettings(on: boolean): void;
   homeMenu(): void;
@@ -1276,7 +1277,7 @@ function collapsedBefore(): boolean {
   }
 }
 
-// ---- Community (ADR 0055)
+// ---- Community (ADR 0056)
 
 // A tab of the board's own after Home: the microapps in Lobby's public repository, and a page for each. It is this
 // page's, not an app open inside, so main knows nothing of it: it is kept in sessionStorage, so the reload that
@@ -1396,7 +1397,7 @@ function makeCommunityTab(): HTMLElement {
 
 // Add: the ways a microapp comes to this Mac (the product owner, 2026-12-04). Adding one is the settings view's to do
 // (the board can install nothing), so the first two open Settings on Microapps with that way's dialog open. Community
-// apps opens the Community tab (ADR 0055), whose Install hands over to Settings' review. No icons; a line keeps
+// apps opens the Community tab (ADR 0056), whose Install hands over to Settings' review. No icons; a line keeps
 // Community apps apart from the two that add your own.
 function addMenu(): HTMLElement {
   const menu = el("div", "c-menu x-addmenu");
@@ -1474,6 +1475,8 @@ async function start(): Promise<void> {
   homeTab.addEventListener("click", goHome);
   onActivate(homeTab, goHome);
   api.onSurface(showOpenApps);
+  // Community apps in Settings' ways to add opens the same tab (ADR 0057).
+  api.onOpenCommunity(() => openCommunity());
   document.addEventListener("click", closeMenu);
   document.addEventListener("keydown", (event) => {
     // Esc in the search box clears the search, and nothing else.

@@ -1,4 +1,4 @@
-// Community (ADRs 0054 and 0055): the list of microapps in Lobby's public microapps repository, read for the
+// Community (ADRs 0054 and 0056): the list of microapps in Lobby's public microapps repository, read for the
 // Community tab and the settings view. The repository is fixed here, never taken from a page, a setting or a microapp.
 // It is cloned with the same git rules as any import (git.ts), with no login: it is public. Its catalog.json names
 // each microapp's folder, with the text and banner its page shows; each folder's lobby.json gives the name,

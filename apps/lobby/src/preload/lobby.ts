@@ -189,6 +189,13 @@ if (onBoard) {
       ipcRenderer.invoke("board:open-settings", section).catch(() => undefined);
     },
     community: () => ipcRenderer.invoke("board:community"),
+    onOpenCommunity(cb: () => void): () => void {
+      const listener = () => cb();
+      ipcRenderer.on("board:open-community", listener);
+      return () => {
+        ipcRenderer.removeListener("board:open-community", listener);
+      };
+    },
     addFromCommunity(id: string): void {
       ipcRenderer.invoke("board:community-add", id).catch(() => undefined);
     },

@@ -4,7 +4,6 @@
 // process checks. The parts with no backend yet show the sample values in samples.ts and change only this page; Shared
 // sessions' settings are real (Task 100), and so is joining a session with an invitation (Task 101).
 import type { LauncherStatus } from "../../main/launcher";
-import type { Catalog as CommunityList } from "../../main/microapps/catalog";
 import { directWords } from "../../main/microapps/words";
 import type { RelayCheck } from "../../main/sessions/relay-check";
 import type { PendingInvitationRead } from "../../main/settings/sessions";
@@ -46,9 +45,7 @@ interface SettingsApi extends MicroappApi {
   chooseFolderToImport(): Promise<Staged | null>;
   importDroppedFolder(file: File): Promise<Staged>;
   importGit(url: string, subfolder?: string): Promise<Staged>;
-  community(): Promise<CommunityList>;
-  startDraft(description: string): Promise<{ ok: true; draft: string } | { ok: false; reason: string }>;
-  stageDraft(draft: string): Promise<Staged>;
+  openCommunity(): void;
   sessions: {
     list(): Promise<SharedSessionEntry[]>; leave(microapp: string): Promise<void>; checkRelay(): Promise<RelayCheck>;
     settings(): Promise<SharedSessionSettings>;
@@ -101,7 +98,7 @@ type Section = { kind: Page } | { kind: "microapp"; id: string } | { kind: "join
 // out of the sidebar, and on the join step at #join, which a lobby: link opens (Task 101).
 const ADD_FROM_HASH = location.hash === "#add-folder" ? "folder" : location.hash === "#add-git" ? "git" : undefined;
 // #community:<folder> opens the review of that folder of Lobby's public microapps repository, from Install in the
-// Community tab (ADR 0055).
+// Community tab (ADR 0056).
 const COMMUNITY_FROM_HASH = communityFolder(/^#community:(.+)$/.exec(location.hash)?.[1]);
 // #microapp:<id> opens on that microapp's own page, from its permission ask's Open settings.
 const MICROAPP_FROM_HASH = /^#microapp:([a-z0-9][a-z0-9-]{0,39})$/.exec(location.hash)?.[1];
@@ -142,10 +139,6 @@ let drawingShared = false;
 // Whether a pointer is pressed. A blur from pressing something else saves only once that press has made its click: the
 // redraw after a save would otherwise take the pressed control away first.
 let pressing = false;
-// The drafts this page started, newest first, by the name startDraft gave, and the one whose Review… is waiting. Kept in
-// this page's memory only: nothing lists drafts.
-let drafted: string[] = [];
-let reviewing: string | undefined;
 // The sample values, as this page has changed them. A copy, so samples.ts stays as written.
 const mock = structuredClone(SAMPLES);
 // The model chosen for each sample agent; Claude Code's is the saved one, in `model`.
@@ -713,8 +706,8 @@ function initials(name: string): string {
   return letters.slice(0, 2).join("").toUpperCase() || "?";
 }
 
-// The ways to add one, above the installed list (the product owner, 2026-12-07). Each opens the add dialog on its
-// step: a folder, a git address, a description for your agent (Task 67), or the community apps list (ADR 0054).
+// The ways to add one, above the installed list (the product owner, 2026-12-07). From a folder and From git open the add
+// dialog on their step; Community apps opens the Community tab (ADR 0057), in place of With your agent.
 function addWays(): HTMLElement {
   const ways = el("div", "s-ways");
   ways.setAttribute("role", "group");
@@ -734,72 +727,25 @@ function addWays(): HTMLElement {
   ways.append(
     way("folder", "folder", "From a folder", () => openAdd("folder")),
     way("git", "git-branch", "From git", () => openAdd("git")),
-    way("agent", "sparkle", "With your agent", () => openAdd("make")),
-    way("community", "users", "Community apps", () => openAdd("community")),
+    way("community", "users", "Community apps", () => api.openCommunity()),
   );
   return ways;
-}
-
-// One row for each draft this page started. Its task may still be running: Review… then shows stageDraft's refusal.
-function draftGroup(): HTMLElement | undefined {
-  if (drafted.length === 0) return undefined;
-  return group("Drafts", ...drafted.map((draft) => {
-    const at = `draft:${draft}`;
-    const review = button("Review…", "", `draft:review:${draft}`, () => reviewDraft(draft));
-    review.disabled = reviewing === draft;
-    const r = row("New microapp", `Your agent writes it in drafts/${draft}. Review it once it has finished.`, review);
-    const failed = problemFor(at);
-    if (failed) r.querySelector(".grow")!.append(failed);
-    return r;
-  }));
-}
-
-// Stages the draft for the add dialog's review. A refusal (its task still runs) is discarded at once and shown under the
-// row; an answer that comes after the person left Microapps or opened the dialog is discarded.
-function reviewDraft(draft: string): void {
-  if (reviewing !== undefined || adding !== undefined) return;
-  reviewing = draft;
-  problem = undefined;
-  render();
-  const at = `draft:${draft}`;
-  void attempt(at, async () => {
-    let result: Staged;
-    try {
-      result = await api.stageDraft(draft);
-    } finally {
-      reviewing = undefined;
-    }
-    if (result.refusal !== undefined || adding !== undefined || section.kind !== "microapps") {
-      void api.discardImport(result.token).catch(() => undefined);
-      if (result.refusal !== undefined) throw new Error(result.refusal);
-      return;
-    }
-    adding = { step: "review", from: "draft", draft, staged: result, busy: false,
-      on: new Set(result.asks.filter((x) => x.startOn).map((x) => x.key)) };
-  }).then(() => {
-    // The button was disabled while it waited, which lost the focus: it goes back to it, unless the review opened.
-    if (adding === undefined) document.querySelector<HTMLElement>(`[data-key="${CSS.escape(`draft:review:${draft}`)}"]`)?.focus();
-  });
 }
 
 const microappPage = microappPages({
   api, microapps: () => microapps, reload: loadMicroapps,
   render, show, attempt, problemFor, settleMs: SETTLE_MS, el, icon, button, toggle, row, group, heading, emptyRow, activates, logo, appLogo, spinner,
-  initials, commandLine, permissionTitle, completesMix, confirmAsk, confirmTurnOn, addWays, draftGroup, generalToggle,
+  initials, commandLine, permissionTitle, completesMix, confirmAsk, confirmTurnOn, addWays, generalToggle,
 });
 
 // ---- Adding a microapp: a dialog over settings ----
 
-// The dialog's step: choosing a folder, typing a git address, describing a microapp for your agent, or the review a
-// folder, an address or a draft leads to. A draft's review carries the draft's name. Drawn again on each render.
+// The dialog's step: choosing a folder, typing a git address, or the review a folder or an address leads to. Drawn
+// again on each render.
 type Adding =
   | { step: "folder"; busy: boolean; over: boolean; error?: string }
   | { step: "git"; url: string; subfolder: string; busy: boolean; error?: string }
-  | { step: "make"; text: string; busy: boolean; error?: string }
-  // The list is read when the step opens; `picked` is the folder being fetched, `failed` the one whose fetch was refused.
-  | { step: "community"; list?: CommunityList; picked?: string; failed?: string; busy: boolean; error?: string }
-  | { step: "review"; from: "folder" | "git" | "draft" | "community"; draft?: string; staged: Staged; on: Set<string>; busy: boolean; error?: string;
-      list?: Extract<Adding, { step: "community" }> };
+  | { step: "review"; from: "folder" | "git"; staged: Staged; on: Set<string>; busy: boolean; error?: string };
 let adding: Adding | undefined;
 const dialog = el("dialog", "c-modal s-dialog");
 dialog.setAttribute("aria-labelledby", "s-dialog-title");
@@ -814,11 +760,8 @@ function spinner(): SVGSVGElement {
   return template.content.firstElementChild as SVGSVGElement;
 }
 
-function openAdd(way: "folder" | "git" | "make" | "community", draw = true): void {
-  adding = way === "folder" ? { step: "folder", busy: false, over: false }
-    : way === "git" ? { step: "git", url: "", subfolder: "", busy: false }
-    : way === "make" ? { step: "make", text: "", busy: false } : { step: "community", busy: false };
-  if (adding.step === "community") void loadCommunity(adding);
+function openAdd(way: "folder" | "git", draw = true): void {
+  adding = way === "folder" ? { step: "folder", busy: false, over: false } : { step: "git", url: "", subfolder: "", busy: false };
   if (draw) render();
 }
 
@@ -828,16 +771,14 @@ function communityFolder(path: string | undefined): string | undefined {
   return path.split("/").every((name) => name !== "" && name !== "." && name !== "..") ? path : undefined;
 }
 
-// Install in the Community tab: the community step, with that folder fetched at once into its review. The list loads
-// behind it, so a refusal lands beside the right row.
+// Install in the Community tab: Add from git with Lobby's public repository and that folder filled in, fetched at once
+// into its review. A refusal lands on that step, under the address, as any Add from git's does.
 function addFromCommunity(path: string): void {
   if (adding?.busy === true) return;
   if (adding?.step === "review") void api.discardImport(adding.staged.token).catch(() => undefined);
   section = { kind: "microapps" };
-  openAdd("community", false);
-  if (adding?.step !== "community") return;
-  adding.picked = path;
-  void stageWith("community", () => api.importGit(COMMUNITY_REPO, path));
+  adding = { step: "git", url: COMMUNITY_REPO, subfolder: path, busy: false };
+  void stageWith("git", () => api.importGit(COMMUNITY_REPO, path));
 }
 
 function closeAdd(): void {
@@ -850,7 +791,7 @@ function closeAdd(): void {
 // can try another folder or address without leaving the dialog.
 // `a` is the step that started it: a dialog closed and opened again meanwhile is a new step, and the old result is not
 // its own.
-function staged(a: Extract<Adding, { step: "folder" | "git" | "community" }>, result: Staged | null): void {
+function staged(a: Extract<Adding, { step: "folder" | "git" }>, result: Staged | null): void {
   // Closed while it was staging, or refused: nobody will review it, so its copy goes.
   if (result !== null && (adding !== a || result.refusal !== undefined)) {
     void api.discardImport(result.token).catch(() => undefined);
@@ -861,15 +802,14 @@ function staged(a: Extract<Adding, { step: "folder" | "git" | "community" }>, re
   } else if (result.refusal !== undefined) {
     a.busy = false;
     a.error = result.refusal;
-    if (a.step === "community") a.failed = a.picked;
   } else {
-    adding = { step: "review", from: a.step, staged: result, busy: false, ...(a.step === "community" ? { list: a } : {}),
+    adding = { step: "review", from: a.step, staged: result, busy: false,
       on: new Set(result.asks.filter((x) => x.startOn).map((x) => x.key)) };
   }
   render();
 }
 
-async function stageWith(from: "folder" | "git" | "community", fn: () => Promise<Staged | null>): Promise<void> {
+async function stageWith(from: "folder" | "git", fn: () => Promise<Staged | null>): Promise<void> {
   if (adding === undefined || adding.step !== from || adding.busy) return;
   const a = adding;
   a.busy = true;
@@ -1032,128 +972,6 @@ function addGit(a: Extract<Adding, { step: "git" }>): Node[] {
     actions(button("Cancel", "", "add:cancel", closeAdd), go)];
 }
 
-// Make it: a drafting task on your agent in a new draft folder. Started, the main process opens the task view over
-// settings, and the draft gets its row; the row is added even when the dialog was closed meanwhile, as the task runs
-// either way. A refusal stays on this step, under the field.
-async function makeDraft(a: Extract<Adding, { step: "make" }>): Promise<void> {
-  if (adding !== a || a.busy || a.text.trim() === "") return;
-  a.busy = true;
-  a.error = undefined;
-  render();
-  let answer: { ok: true; draft: string } | { ok: false; reason: string };
-  try {
-    answer = await api.startDraft(a.text);
-  } catch (error) {
-    answer = { ok: false, reason: messageOf(error) };
-  }
-  if (answer.ok) {
-    drafted = [answer.draft, ...drafted.filter((d) => d !== answer.draft)];
-    if (adding === a) adding = undefined;
-    render();
-    return;
-  }
-  if (adding !== a) return;
-  a.busy = false;
-  a.error = answer.reason;
-  render();
-  dialog.querySelector<HTMLElement>('[data-key="add:describe"]')?.focus();
-}
-
-// Laid out as the approved mockup's "Make one with my agent" (docs/mockups/stage-3.html, makeGroup): the field, then one
-// line holding the note on the left and the buttons on the right.
-function addMake(a: Extract<Adding, { step: "make" }>): Node[] {
-  const field = el("div", "c-field s-field");
-  const label = el("label", "c-label", "Describe the microapp");
-  label.htmlFor = "s-add-describe";
-  const text = el("textarea", `c-textarea${a.error !== undefined ? " is-error" : ""}`);
-  text.id = "s-add-describe";
-  text.rows = 3;
-  text.value = a.text;
-  text.placeholder = "What should it do?";
-  text.disabled = a.busy;
-  text.dataset.key = "add:describe";
-  const go = button("Make it", "primary", "add:make", () => void makeDraft(a));
-  go.disabled = a.busy || a.text.trim() === "";
-  if (a.busy) go.replaceChildren(spinner(), "Starting…");
-  text.addEventListener("input", () => {
-    a.text = text.value;
-    go.disabled = a.text.trim() === "";
-    // Typing again clears the last error in place; a render would take the focus away.
-    if (a.error === undefined) return;
-    a.error = undefined;
-    text.classList.remove("is-error");
-    dialog.querySelector(".s-add-err")?.remove();
-  });
-  field.append(label, text);
-  if (a.error !== undefined) {
-    const why = el("div", "c-help err s-add-err", a.error);
-    why.setAttribute("role", "alert");
-    field.append(why);
-  }
-  const head = dialogHead("Make one with my agent", "Lobby gives your agent a new folder, the template and the guide, and it writes the microapp there.");
-  const cancel = button("Cancel", "", "add:cancel", closeAdd);
-  // While it starts, nothing closes the dialog: the draft's row would come with no dialog to say so.
-  for (const b of [head.querySelector<HTMLButtonElement>(".s-dialog-x")!, cancel]) b.disabled = a.busy;
-  const under = el("div", "s-under");
-  under.append(el("div", "c-help", "Your own agent can also ask Lobby for a draft folder."), cancel, go);
-  field.append(under);
-  return [head, field];
-}
-
-// Community apps (ADR 0054): the microapps in Lobby's public repository, read by main each time the step opens. Add
-// fetches that one folder as Add from git does, and opens the same review; nothing is granted before it.
-async function loadCommunity(a: Extract<Adding, { step: "community" }>): Promise<void> {
-  let list: CommunityList;
-  try {
-    list = await api.community();
-  } catch (error) {
-    list = { ok: false, reason: messageOf(error) };
-  }
-  // Kept even when a review came up first (Install from the Community tab), so Back finds the list read.
-  a.list = list;
-  if (adding !== a) return;
-  render();
-}
-
-function addCommunity(a: Extract<Adding, { step: "community" }>): Node[] {
-  const head = dialogHead("Community apps", "Microapps from Lobby's public repository. You see what each can do before you add it.");
-  const cancel = actions(button("Cancel", "", "add:cancel", closeAdd));
-  const list = a.list;
-  if (list === undefined) {
-    const wait = el("p", "s-dialog-desc s-community-wait");
-    wait.append(spinner(), "Reading the list…");
-    return [head, wait, cancel];
-  }
-  if (!list.ok) {
-    const again = button("Try again", "", "add:community:again", () => {
-      a.list = undefined;
-      render();
-      void loadCommunity(a);
-    });
-    return [head, el("p", "s-error", list.reason), actions(button("Cancel", "", "add:community:cancel", closeAdd), again)];
-  }
-  if (list.entries.length === 0) return [head, group(undefined, emptyRow("No community apps yet.")), cancel];
-  const rows = list.entries.map((entry) => {
-    const have = microapps.find((m) => m.id === entry.id);
-    const go = button(have === undefined ? "Add" : "Update", "", `add:community:${entry.path}`, () => {
-      a.picked = entry.path;
-      a.failed = undefined;
-      void stageWith("community", () => api.importGit(list.url, entry.path));
-    });
-    go.disabled = a.busy;
-    if (a.busy && a.picked === entry.path) go.replaceChildren(spinner(), "Fetching…");
-    const asks = entry.permissions === 0 ? "Needs no permissions" : `Asks for ${entry.permissions} ${entry.permissions === 1 ? "permission" : "permissions"}`;
-    const detail = document.createDocumentFragment();
-    if (entry.description !== "") detail.append(el("div", undefined, entry.description));
-    detail.append(el("div", undefined, `Version ${entry.version} · ${asks}`));
-    if (a.failed === entry.path && a.error !== undefined) detail.append(el("div", "c-help err", a.error));
-    const r = row(entry.name, detail, go);
-    r.prepend(appLogo(entry.name, undefined));
-    return r;
-  });
-  return [head, group(undefined, ...rows), cancel];
-}
-
 // Where a git microapp under review came from, with the git icon. A folder's path is left out: the person just chose it.
 function sourceLine(s: Staged): HTMLElement | undefined {
   if (s.source.kind !== "git" || s.source.url === undefined) return undefined;
@@ -1203,19 +1021,17 @@ function addReview(a: Extract<Adding, { step: "review" }>): Node[] {
     add.disabled = true;
     add.replaceChildren(spinner(), "Adding…");
   }
-  // A draft's review has no step before it to go back to.
-  const back = a.from === "draft" ? undefined : button("Back", "ghost", "add:back", () => {
+  const back = button("Back", "ghost", "add:back", () => {
     void api.discardImport(s.token).catch(() => undefined);
-    // Back to the address and subfolder as typed, so a wrong subfolder is one edit away; or to the list, as it was.
+    // Back to the address and subfolder as typed, so a wrong subfolder is one edit away.
     adding = a.from === "folder" ? { step: "folder", busy: false, over: false }
-      : a.list !== undefined ? { ...a.list, busy: false, picked: undefined, failed: undefined, error: undefined }
       : { step: "git", url: s.source.url ?? "", subfolder: s.source.subfolder ?? "", busy: false };
     render();
   });
   // While it is being added, nothing closes the dialog: Esc already doesn't, and the app would be added unseen.
-  for (const b of [x, close, back]) if (b !== undefined) b.disabled = a.busy;
+  for (const b of [x, close, back]) b.disabled = a.busy;
   const foot = el("div", "actions s-dialog-foot");
-  if (back !== undefined) foot.append(back);
+  foot.append(back);
   foot.append(el("span", "grow"), close, add);
   out.push(foot);
   return out;
@@ -1240,8 +1056,6 @@ async function approve(a: Extract<Adding, { step: "review" }>): Promise<void> {
     return;
   }
   adding = undefined;
-  // An added draft is installed: its row goes.
-  if (a.draft !== undefined) drafted = drafted.filter((d) => d !== a.draft);
   await loadMicroapps();
   show({ kind: "microapp", id: answer.id });
 }
@@ -1257,14 +1071,13 @@ function drawAdd(): void {
   const newStep = dialog.dataset.step !== adding.step;
   dialog.dataset.step = adding.step;
   dialog.classList.toggle("is-review", adding.step === "review");
-  dialog.replaceChildren(...(adding.step === "folder" ? addFolder(adding) : adding.step === "git" ? addGit(adding)
-    : adding.step === "make" ? addMake(adding) : adding.step === "community" ? addCommunity(adding) : addReview(adding)));
+  dialog.replaceChildren(...(adding.step === "folder" ? addFolder(adding) : adding.step === "git" ? addGit(adding) : addReview(adding)));
   // A new step starts at its top; a redraw of the same step (a switch flipped) keeps where the person had scrolled.
   if (newStep) dialog.scrollTop = 0;
   if (opening) {
     dialog.showModal();
     // Without preventScroll, focusing the review's pinned Add would scroll the dialog to its end.
-    const first = adding.step === "git" ? "input" : adding.step === "make" ? "textarea" : ".primary, .c-btn";
+    const first = adding.step === "git" ? "input" : ".primary, .c-btn";
     // With focusVisible off, it shows no ring till a key is pressed.
     dialog.querySelector<HTMLElement>(first)?.focus({ preventScroll: true, focusVisible: false });
   }
@@ -1275,7 +1088,7 @@ function drawAdd(): void {
 function markScroll(): void {
   dialog.classList.toggle("is-under", dialog.scrollTop + dialog.clientHeight < dialog.scrollHeight - 1);
 }
-// A click on the dim area around the folder, git or make step closes it, as Cancel does, unless a draft is starting. The review asks for Cancel, so a
+// A click on the dim area around the folder or git step closes it, as Cancel does. The review asks for Cancel, so a
 // stray click never throws away what is being reviewed. Pressed and let go outside, so a text selection dragged out of
 // a field doesn't close it.
 let pressedOutside = false;
@@ -1290,7 +1103,7 @@ dialog.addEventListener("click", (event) => {
   const was = pressedOutside;
   pressedOutside = false;
   if (!was || event.target !== dialog || !outside(event)) return;
-  if (adding?.step === "folder" || adding?.step === "git" || adding?.step === "community" || (adding?.step === "make" && !adding.busy)) closeAdd();
+  if (adding?.step === "folder" || adding?.step === "git") closeAdd();
 });
 dialog.addEventListener("scroll", markScroll, { passive: true });
 window.addEventListener("resize", markScroll);
@@ -2415,7 +2228,7 @@ document.addEventListener("keydown", (event) => {
   }
   if (adding !== undefined) {
     event.preventDefault();
-    if (!adding.busy || (adding.step !== "review" && adding.step !== "make")) closeAdd();
+    if (!adding.busy || adding.step !== "review") closeAdd();
     return;
   }
   if (picking !== undefined) {

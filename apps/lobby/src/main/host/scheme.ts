@@ -121,7 +121,7 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
       else if (path.startsWith("/_lobby/")) file = await designFile(path);
       else if (path.startsWith("/_icons/")) file = await iconFile(path.slice("/_icons/".length));
       else if (path.startsWith("/_community/")) {
-        // A Community app's icon or banner (ADR 0055), from the last list read, held in memory and already checked
+        // A Community app's icon or banner (ADR 0056), from the last list read, held in memory and already checked
         // as an image of the type it is served as.
         const found = /^\/_community\/([a-z0-9][a-z0-9-]{0,39})\/(icon|banner)$/.exec(path);
         const image = found ? deps.communityImage?.(found[1]!, found[2] as "icon" | "banner") : undefined;

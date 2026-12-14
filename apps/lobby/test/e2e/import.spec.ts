@@ -9,13 +9,8 @@ import { SHOWN } from "./settings-shown";
 // settings view. Every launch gets temp folders of its own: the profile, a Claude Code settings path that does not
 // exist, temp copies of the fixtures it imports, and a folder first on PATH whose stand-in `git` only leaves a marker
 // and fails, so the real program is never found. The shipped microapps are loaded. The system's folder dialog is
-// replaced from here to give a fixture's copy. The tests of "Make one with my agent" (Task 67) also put a `claude` there
-// that runs the fake Claude Code. Nothing here reads or writes a real file.
+// replaced from here to give a fixture's copy. Nothing here reads or writes a real file.
 const shipped = path.join(__dirname, "../../../../microapps");
-const FAKE_CLAUDE = path.join(__dirname, "../fakes/fake-claude.mjs");
-const TASKS_URL = "lobby-app://tasks/";
-const DESCRIPTION = "A made-up tea timer";
-const RUNNING = "The drafting task is still running. Stage the draft once it has finished.";
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const SETTINGS_URL = "lobby-app://settings/";
 const LOADED = { timeout: 15_000 }; // the first state() can spend up to 5 s looking up the claude program
@@ -34,7 +29,6 @@ let userData: string;
 let claudeSettings: string;
 let bin: string;
 let marker: string;
-let argsOut: string;
 let app: ElectronApplication | undefined;
 
 const temp = (prefix: string) => {
@@ -77,22 +71,12 @@ async function chooses(folder: string): Promise<void> {
   }, folder);
 }
 
-// With `claude`, the folder on PATH also holds a `claude` that runs the fake Claude Code's allow-flow, which records each
-// launch's pid and arguments.
-async function launch(options: { claude?: boolean } = {}): Promise<Page> {
-  let fake = {};
-  if (options.claude) {
-    // exec, so the fake is the process Lobby starts and ends.
-    fs.writeFileSync(path.join(bin, "claude"), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_CLAUDE}" "$@"\n`, { mode: 0o755 });
-    argsOut = path.join(temp("lobby-e2e-args-"), "args.ndjson");
-    fake = { FAKE_SCENARIO: "allow-flow", FAKE_ARGS_OUT: argsOut };
-  }
+async function launch(): Promise<Page> {
   app = await launchLobby({
     args: ["."],
     env: {
       ...process.env,
       PATH: `${bin}:${process.env.PATH ?? ""}`,
-      ...fake,
       LOBBY_USER_DATA: userData,
       LOBBY_MICROAPPS_DIR: shipped,
       LOBBY_CLAUDE_SETTINGS: claudeSettings,
@@ -391,135 +375,18 @@ test("every step of the add dialog is reachable and operable from the keyboard, 
   expect(await settingsId()).toBe(id);
 });
 
-// ---- Make one with my agent (Task 67) ----
+// ---- Community apps (ADR 0057) ----
 
-// The Playwright page at an address, once it has loaded.
-async function pageOf(url: string): Promise<Page> {
-  let found: Page | undefined;
-  await expect.poll(() => {
-    found = app!.windows().find((p) => !p.isClosed() && p.url().startsWith(url));
-    return found !== undefined;
-  }, LOADED).toBe(true);
-  await found!.waitForLoadState("load");
-  return found!;
-}
-
-// The launches of the fake `claude` that ran an acting turn: the drafting task's. Others, such as `claude --version`
-// from the harness status lookup, are not counted.
-function actingLaunches(): { pid: number; args: string[] }[] {
-  if (!fs.existsSync(argsOut)) return [];
-  return fs.readFileSync(argsOut, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line))
-    .filter((l: { args: string[] }) => l.args.includes("--permission-prompt-tool"));
-}
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// The address of the view on top of the window's others.
-const front = () => app!.evaluate(({ BrowserWindow }) => {
-  const kids = BrowserWindow.getAllWindows()[0]!.contentView.children;
-  return (kids[kids.length - 1] as unknown as { webContents?: { getURL(): string } }).webContents?.getURL() ?? "";
-});
-
-const makeDisabled = (id: number) => inView<boolean>(id, `document.querySelector('[data-key="add:make"]').disabled`);
-
-// The make step from the "With your agent" card, the description typed, and Make it pressed.
-async function makeOne(id: number): Promise<void> {
-  await click(id, '[data-key="add:agent"]');
-  await expect.poll(() => step(id)).toBe("make");
-  await click(id, '[data-key="add:describe"]');
-  await type(id, DESCRIPTION);
-  await click(id, '[data-key="add:make"]');
-}
-
-test("Make it opens the task view on a session in a new draft folder", async () => {
-  const page = await launch({ claude: true });
-  const id = await toMicroapps(page);
-  expect(await has(id, '[data-key="add:agent"] .s-badge')).toBe(false);
-  expect(await has(id, '[data-key="add:agent"][aria-disabled]')).toBe(false);
-
-  // The card from the keyboard opens the make step on its field, with Make it off while the field is empty.
-  await tabTo(id, "add:agent");
-  await press(id, "Return");
-  await expect.poll(() => step(id)).toBe("make");
-  expect(await text(id, "#s-dialog-title")).toBe("Make one with my agent");
-  expect(await focusedKey(id)).toBe("add:describe");
-  expect(await text(id, 'label[for="s-add-describe"]')).toBe("Describe the microapp");
-  expect(await makeDisabled(id)).toBe(true);
-  await type(id, "   ");
-  expect(await makeDisabled(id)).toBe(true);
-  for (let i = 0; i < 3; i++) await press(id, "Backspace");
-  await type(id, DESCRIPTION);
-  expect(await inView(id, `document.querySelector('[data-key="add:describe"]').value`)).toBe(DESCRIPTION);
-  expect(await makeDisabled(id)).toBe(false);
-  await tabTo(id, "add:make");
-  await press(id, "Return");
-
-  // The task view comes up over settings, with the drafting task's write asked as the person's own.
-  const tasks = await pageOf(TASKS_URL);
-  const ask = tasks.locator(".t-ask");
-  await expect(ask).toHaveCount(1, LOADED);
-  await expect(ask.locator("h3")).toHaveText("Allow Write?");
-  await expect(ask.locator(".t-who")).toHaveText("Started by You");
-  expect(await front()).toMatch(/^lobby-app:\/\/tasks\//);
-
-  // A new draft folder holding the template and the guide, and one acting launch of Claude Code.
-  const draft = path.join(userData, "drafts", "1");
-  expect(fs.existsSync(path.join(draft, "lobby.json"))).toBe(true);
-  expect(fs.existsSync(path.join(draft, "guide.md"))).toBe(true);
-  expect(actingLaunches()).toHaveLength(1);
-
-  // Settings stays open under it, the dialog closed and the draft's row in Drafts.
-  expect(await settingsId()).toBe(id);
-  expect(await dialogOpen(id)).toBe(false);
-  expect(await text(id, '[data-key="draft:review:1"]')).toBe("Review…");
-
-  // Allowed, the write lands in the draft folder: the session's working folder.
-  await ask.getByRole("button", { name: "Allow" }).click();
-  await expect.poll(() => fs.existsSync(path.join(draft, "hello.txt")), LOADED).toBe(true);
-});
-
-test("when the task ends Review shows the draft's review", async () => {
-  const page = await launch({ claude: true });
-  const id = await toMicroapps(page);
-  await makeOne(id);
-  const tasks = await pageOf(TASKS_URL);
-  const ask = tasks.locator(".t-ask");
-  await expect(ask).toHaveCount(1, LOADED);
-
-  // While the ask waits, Review gives the running task's refusal under the row, and nothing to add.
-  await click(id, '[data-key="draft:review:1"]');
-  await expect.poll(() => inView<string>(id,
-    `document.querySelector('[data-key="draft:review:1"]')?.closest(".x-set")?.querySelector(".s-error")?.textContent ?? ""`), LOADED)
-    .toBe(RUNNING);
-  expect(await dialogOpen(id)).toBe(false);
-  expect(await has(id, '[data-key="add:approve"]')).toBe(false);
-
-  // Allowed, the turn ends and its process exits.
-  await ask.getByRole("button", { name: "Allow" }).click();
-  const [drafting] = actingLaunches();
-  await expect.poll(() => isAlive(drafting!.pid), LOADED).toBe(false);
-
-  // Review again, until main has seen the turn end: the draft's review, with Add. Each try waits for its own answer
-  // before the next, so no click lands on a dialog that opened meanwhile. The page is drawn again when the click is
-  // taken, so a marked row is gone once it has been.
-  const row = `document.querySelector('[data-key="draft:review:1"]')`;
-  await expect(async () => {
-    if ((await step(id)) !== "review") {
-      await inView(id, `(${row}.closest(".x-set").dataset.tried = "1", true)`);
-      await click(id, '[data-key="draft:review:1"]');
-      await expect.poll(async () => (await step(id)) === "review"
-        || inView<boolean>(id, `!document.querySelector('.x-set[data-tried]') && ${row}?.disabled === false`), LOADED).toBe(true);
-    }
-    expect(await step(id)).toBe("review");
-  }).toPass(LOADED);
-  await reviewOf(id, "My microapp");
-  expect(await inView(id, `document.querySelector('[data-key="add:approve"]').disabled`)).toBe(false);
-  expect(await has(id, '[data-key="add:back"]')).toBe(false);
+test("Community apps among the ways to add opens the board's Community tab and closes settings", async () => {
+  const page = await launch();
+  const id = await openFromGear(page);
+  await click(id, '[data-key="side:microapps"]');
+  await expect.poll(() => text(id, ".s-content h1")).toBe("Microapps");
+  // Three ways, and no With your agent.
+  expect(await inView<string[]>(id, `[...document.querySelectorAll(".s-way .t")].map((t) => t.textContent)`))
+    .toEqual(["From a folder", "From git", "Community apps"]);
+  await click(id, '[data-key="add:community"]');
+  await expect(page.locator(".x-commtab")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".x-community h1")).toHaveText("Community");
+  await expect.poll(settingsId).toBeUndefined();
 });

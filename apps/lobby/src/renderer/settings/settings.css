@@ -214,7 +214,7 @@ button.c-switch { padding: 0; border: 0; }
 .x-setlist > .x-set:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
 
 /* Adding a microapp: the three ways as cards above the installed list, and a dialog over settings for each. */
-.s-ways { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--lobby-space-12); margin-bottom: var(--lobby-space-32); }
+.s-ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--lobby-space-12); margin-bottom: var(--lobby-space-32); }
 /* Hover as Footprint's cards do it: the border to --lobby-color-border-hover and the fill, eased over 200ms. */
 .s-way { width: auto; text-align: left; font: inherit; color: inherit; background: transparent; transition: border-color 200ms ease-out, background-color 200ms ease-out; }
 .s-way .top .ic { transition: color 200ms ease-out; }
@@ -248,14 +248,7 @@ button.c-switch { padding: 0; border: 0; }
 /* In a dialog a list keeps its border but takes the dialog's own fill: the page's surface colour reads as black here. */
 .s-dialog .x-setlist { background: transparent; }
 .s-field { width: 100%; }
-.s-field .c-input, .s-field .c-textarea { width: 100%; }
-/* The make step, as the mockup's makeGroup: a textarea that keeps its three rows, red as the git step's address when its
-   draft was refused, then one line with the note on the left and the buttons on the right, 10px under the field with
-   the field's own gap. */
-.s-field .c-textarea { display: block; resize: none; }
-.s-field .c-textarea.is-error { border-color: var(--lobby-color-danger); box-shadow: none; }
-.s-under { display: flex; align-items: center; gap: var(--lobby-space-12); margin-top: var(--lobby-space-2); }
-.s-under .c-help { flex: 1; margin: 0; }
+.s-field .c-input { width: 100%; }
 .s-field .c-label { display: flex; align-items: baseline; }
 .s-field .c-label .s-optional { margin-left: auto; font-weight: var(--lobby-weight-400); color: var(--lobby-color-text-faint); }
 

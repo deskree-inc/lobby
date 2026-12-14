@@ -311,7 +311,7 @@ body {
 .x-empty .h { font-size: var(--lobby-text-15); line-height: var(--lobby-leading-15); font-weight: var(--lobby-weight-550); }
 .x-empty p { margin: 0; max-width: var(--lobby-needs-you-card-min-width); color: var(--lobby-color-text-muted); }
 
-/* Community (ADR 0055), from docs/mockups/community-apps.html: a page of the board's own in place of Home and the list
+/* Community (ADR 0056), from docs/mockups/community-apps.html: a page of the board's own in place of Home and the list
    of apps, laid out as a settings page is (its rows, title, crumbs and groups copied from settings.css), wider for the
    banner. The banner is the featured app's image, filling the box, its words over the empty sky on the right. */
 .is-community .x-main > .x-home, .is-community .x-main > .x-apps { display: none; }

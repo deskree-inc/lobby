@@ -1,6 +1,6 @@
-# 0055. Community: a tab of its own, with a page per app
+# 0056. Community: a tab of its own, with a page per app
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0057](0057-no-way-to-make-a-microapp-with-an-agent-for-now.md) (Settings' Community apps opens this tab; the list in Settings' dialog is gone)
 - **Date:** 2026-12-13
 - **Decided by:** the product owner, 2026-12-13, in chat, on `docs/mockups/community-apps.html`: Community opens as a new tab beside Home, not inside Settings; the page is titled Community, with a banner, then "Available apps" as a list, not cards; each app has a simple page of its own; Rocket's banner is a real frame from the game, a wide view of the terrain; and two apps on their way, Architecture map and Obysphere, shown with no link. That Install hands over to Settings' review instead of the tab installing, the `catalog.json` fields, and the image rules are the writer's calls, open to correction.
 - **Amends:** [0054](0054-community-apps-from-lobbys-public-microapps-repository.md) (where the list opens and what it shows)

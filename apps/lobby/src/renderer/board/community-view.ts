@@ -1,4 +1,4 @@
-// The Community tab's page (ADR 0055), from docs/mockups/community-apps.html: the list of microapps in Lobby's public
+// The Community tab's page (ADR 0056), from docs/mockups/community-apps.html: the list of microapps in Lobby's public
 // repository, under a banner for the one it features, and a page for each. Every word and number here came from that
 // repository, so all of it is set as text; images come from main's copy, already checked, at /_community/. The page
 // adds nothing itself: Install asks Settings to open that microapp's review.
