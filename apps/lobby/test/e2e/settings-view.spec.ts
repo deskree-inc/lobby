@@ -15,8 +15,8 @@ const SETTINGS_URL = "lobby-app://settings/";
 const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s looking up the claude program
 const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeTab",
   "discardImport", "forgetAlwaysRun", "general", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus",
-  "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "microapps", "onFullScreen",
-  "onHarnessStatus", "onJoinStep", "onMicroappsChange", "onShown", "onTabs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
+  "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "microapps", "onCommunityAdd", "onFullScreen",
+  "onHarnessStatus", "onJoinStep", "onMicroappsChange", "onShown", "onTabs", "openCommunity", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
   "removeMicroapp", "separate", "sessions", "setCap", "setGeneral", "setPermission", "setTaskModel", "stageDraft", "startDraft",
   "tabs", "taskModel", "usage"];
 // window.lobbySettings.sessions's keys (stage 4 Task 93).
@@ -266,10 +266,10 @@ test("the board's globals and window.lobby hold none of the new calls", async ()
   // The calls Task 63 and Task 111 added to window.lobbySettings, which no other page may hold.
   const newCalls = ["setCap", "chooseFolderFor", "forgetAlwaysRun", "chooseFolderToImport", "importDroppedFolder", "importGit",
     "approveImport", "discardImport", "checkForUpdate", "removeMicroapp", "startDraft", "stageDraft", "launcherStatus",
-    "installLauncher", "removeLauncher", "onMicroappsChange", "general", "setGeneral"];
+    "installLauncher", "removeLauncher", "onMicroappsChange", "general", "setGeneral", "openCommunity", "onCommunityAdd"];
   // window.lobbyBoard's keys, as host.spec.ts pins them.
-  const boardKeys = ["chrome", "copyInvitation", "editing", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
-    "onEditLayout", "onFullScreen", "onSurface", "openBehind", "openSettings", "prepareSettings", "removeFromSession",
+  const boardKeys = ["addFromCommunity", "chrome", "community", "copyInvitation", "editing", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
+    "onEditLayout", "onFullScreen", "onOpenCommunity", "onSurface", "openBehind", "openSettings", "prepareSettings", "removeFromSession",
     "run", "separate", "session", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu"];
   const page = await launch();
   await firstFeed(page);

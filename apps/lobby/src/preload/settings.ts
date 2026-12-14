@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     return ipcRenderer.invoke("settings:import-dropped-folder", path);
   },
   importGit: (url: unknown, subfolder?: unknown) => ipcRenderer.invoke("settings:import-git", url, subfolder),
+  openCommunity: () => void ipcRenderer.invoke("settings:open-community").catch(() => undefined),
   approveImport: (token: unknown, on: unknown) => ipcRenderer.invoke("settings:approve-import", token, on),
   discardImport: (token: unknown) => ipcRenderer.invoke("settings:discard-import", token),
   checkForUpdate: (id: unknown) => ipcRenderer.invoke("settings:check-for-update", id),
@@ -111,6 +112,14 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     ipcRenderer.on("settings:shown", listener);
     return () => {
       ipcRenderer.removeListener("settings:shown", listener);
+    };
+  },
+  // Install in the Community tab while settings was open: the page opens that folder's review (ADR 0056).
+  onCommunityAdd(cb: (path: string) => void): () => void {
+    const listener = (_event: unknown, path: unknown) => { if (typeof path === "string") cb(path); };
+    ipcRenderer.on("settings:community-add", listener);
+    return () => {
+      ipcRenderer.removeListener("settings:community-add", listener);
     };
   },
   // A lobby: link came while settings was open: the page shows the join step again (Task 101).

@@ -1,0 +1,140 @@
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { COMMUNITY_REPO, createCommunity } from "./catalog";
+import type { GitRunner } from "./git";
+
+// A stand-in git: the "clone" writes the files given into the folder it is handed, and remembers the address.
+function fakeGit(files: Record<string, string | Buffer>, links: Record<string, string> = {}): GitRunner & { urls: string[] } {
+  const urls: string[] = [];
+  return {
+    urls,
+    async clone(url, dir) {
+      urls.push(url);
+      for (const [path, text] of Object.entries(files)) {
+        await mkdir(dirname(join(dir, path)), { recursive: true });
+        await writeFile(join(dir, path), text);
+      }
+      for (const [path, to] of Object.entries(links)) {
+        await mkdir(dirname(join(dir, path)), { recursive: true });
+        await symlink(to, join(dir, path));
+      }
+      return { commit: "a".repeat(40) };
+    },
+  };
+}
+
+const manifest = (id: string, extra: Record<string, unknown> = {}) =>
+  JSON.stringify({ id, name: id[0]!.toUpperCase() + id.slice(1), version: "1.0.0", description: `The ${id}.`, page: "page.html", ...extra });
+
+let tmp: string;
+beforeEach(async () => {
+  tmp = await mkdtemp(join(tmpdir(), "lobby-catalog-"));
+});
+afterEach(async () => {
+  await rm(tmp, { recursive: true, force: true });
+});
+
+describe("community apps", () => {
+  it("clones Lobby's own repository and lists each catalog folder from its lobby.json, in order, then removes the clone", async () => {
+    const git = fakeGit({
+      "catalog.json": JSON.stringify({ microapps: [{ path: "rocket/dist" }, { path: "sketch/dist" }] }),
+      "rocket/dist/lobby.json": manifest("rocket"),
+      "rocket/dist/page.html": "",
+      "sketch/dist/lobby.json": manifest("sketch", { permissions: ["sessions"] }),
+      "sketch/dist/page.html": "",
+    });
+    const answer = await createCommunity({ git, tempDir: tmp }).read();
+    expect(git.urls).toEqual([COMMUNITY_REPO]);
+    const plain = { about: "", featured: false, icon: false, banner: false };
+    expect(answer).toEqual({ ok: true, url: COMMUNITY_REPO, soon: [], entries: [
+      { path: "rocket/dist", id: "rocket", name: "Rocket", description: "The rocket.", version: "1.0.0", permissions: 0, asks: [],
+        size: Buffer.byteLength(manifest("rocket")), ...plain },
+      { path: "sketch/dist", id: "sketch", name: "Sketch", description: "The sketch.", version: "1.0.0", permissions: 1,
+        asks: [expect.objectContaining({ label: expect.any(String), text: expect.any(String) })],
+        size: Buffer.byteLength(manifest("sketch", { permissions: ["sessions"] })), ...plain },
+    ] });
+    expect(await readdir(tmp)).toEqual([]);
+  });
+
+  it("leaves off a folder that is not plain, is a link, has no lobby.json, fails the check or repeats an id", async () => {
+    const git = fakeGit({
+      "catalog.json": JSON.stringify({ microapps: [
+        { path: "../outside" }, { path: "/abs" }, { path: "a\\b" }, { path: "linked" }, { path: "empty" }, { path: "bad" },
+        { path: "rocket" }, { path: "again" }, { path: 7 }, "rocket",
+      ] }),
+      "empty/readme.txt": "",
+      "bad/lobby.json": "{ not json",
+      "rocket/lobby.json": manifest("rocket"),
+      "again/lobby.json": manifest("rocket"),
+    }, { linked: "rocket" });
+    const answer = await createCommunity({ git, tempDir: tmp }).read();
+    expect(answer.ok && answer.entries.map((e) => e.path)).toEqual(["rocket"]);
+  });
+
+  it("says in fixed words when the clone fails or the catalog is missing, and leaves nothing behind", async () => {
+    const failing: GitRunner = { clone: () => Promise.reject(new Error("fatal: something with a path in it")) };
+    const failed = await createCommunity({ git: failing, tempDir: tmp }).read();
+    expect(failed).toEqual({ ok: false, reason: "Lobby couldn't reach the community apps. Check your connection and try again." });
+    const missing = await createCommunity({ git: fakeGit({ "README.md": "" }), tempDir: tmp }).read();
+    expect(missing).toEqual({ ok: false, reason: "The community apps list couldn't be read. Try again later." });
+    expect(await readdir(tmp)).toEqual([]);
+  });
+
+  it("reads no catalog that is too big", async () => {
+    const big = JSON.stringify({ microapps: [{ path: "rocket" }], pad: "x".repeat(70 * 1024) });
+    const answer = await createCommunity({ git: fakeGit({ "catalog.json": big, "rocket/lobby.json": manifest("rocket") }), tempDir: tmp }).read();
+    expect(answer.ok).toBe(false);
+  });
+
+  it("carries the about text, one featured app, the apps on their way, and a checked icon and banner in memory", async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const git = fakeGit({
+      "catalog.json": JSON.stringify({
+        microapps: [
+          { path: "rocket/dist", about: "One.\n\nTwo.", banner: "rocket/banner.png", featured: true },
+          { path: "sketch/dist", banner: "sketch/banner.jpg", featured: true },
+        ],
+        soon: [{ name: " Map ", description: "A map." }, { name: "" }, { description: "no name" }, "x"],
+      }),
+      "rocket/dist/lobby.json": manifest("rocket", { icon: "icon.svg" }),
+      "rocket/dist/page.html": "",
+      "rocket/dist/icon.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>",
+      "rocket/banner.png": png,
+      "sketch/dist/lobby.json": manifest("sketch", { icon: "icon.png" }),
+      "sketch/dist/page.html": "",
+      "sketch/dist/icon.png": "not a png",
+      "sketch/banner.jpg": png,
+    });
+    const community = createCommunity({ git, tempDir: tmp });
+    const answer = await community.read();
+    if (!answer.ok) throw new Error(answer.reason);
+    const [rocket, sketch] = answer.entries;
+    expect(rocket).toMatchObject({ about: "One.\n\nTwo.", featured: true, icon: true, banner: true });
+    // Only the first marked is featured; an icon or banner whose bytes are not its type is dropped.
+    expect(sketch).toMatchObject({ about: "", featured: false, icon: false, banner: false });
+    expect(answer.soon).toEqual([{ name: "Map", description: "A map." }]);
+    expect(community.image("rocket", "banner")).toEqual({ type: "image/png", bytes: png });
+    expect(community.image("rocket", "icon")?.type).toBe("image/svg+xml");
+    expect(community.image("sketch", "icon")).toBeUndefined();
+    expect(community.pathOf("rocket")).toBe("rocket/dist");
+    expect(community.pathOf("nope")).toBeUndefined();
+  });
+
+  it("takes no banner outside the repository, through a link, or too big", async () => {
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(1024 * 1024)]);
+    const git = fakeGit({
+      "catalog.json": JSON.stringify({ microapps: [
+        { path: "a", banner: "../x.png" }, { path: "b", banner: "linked/banner.png" }, { path: "c", banner: "big.jpg" },
+      ] }),
+      "a/lobby.json": manifest("aaa"), "a/page.html": "",
+      "b/lobby.json": manifest("bbb"), "b/page.html": "",
+      "c/lobby.json": manifest("ccc"), "c/page.html": "",
+      "real/banner.png": Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      "big.jpg": jpeg,
+    }, { linked: "real" });
+    const answer = await createCommunity({ git, tempDir: tmp }).read();
+    expect(answer.ok && answer.entries.map((e) => e.banner)).toEqual([false, false, false]);
+  });
+});

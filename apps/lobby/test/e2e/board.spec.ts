@@ -928,24 +928,32 @@ test("Hide apps slides the list closed to the right with its Show button at the 
   expect(errors).toEqual([]);
 });
 
-test("Add apps offers a folder and a Git URL, which open Settings with that way's dialog, and Community apps, coming soon; its name stays while the menu is open", async () => {
+test("Add apps offers a folder and a Git URL, each opening Settings with that way's dialog, and Community apps, a tab of its own; its name stays while the menu is open", async () => {
   const { page, errors } = await launch();
   const add = page.getByRole("button", { name: "Add apps" });
   await add.click();
   const menu = page.getByRole("menu", { name: "Add apps" });
-  await expect(menu.getByRole("menuitem")).toHaveText(["From a folder…", "From a Git URL…", "Community appsComing soon"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["From a folder…", "From a Git URL…", "Community apps…"]);
   await expect(menu.locator(".ic")).toHaveCount(0);
   await expect(menu.locator("hr")).toHaveCount(1);
   await expect(menu.getByRole("menuitem").first()).toBeFocused();
   await expect(add.locator(".x-tip")).toHaveCSS("opacity", "1");
-  // Community apps does nothing yet; it is disabled, so the click is forced past Playwright's wait for it to enable.
-  await menu.getByRole("menuitem", { name: /Community apps/ }).click({ force: true });
-  await expect(menu).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: /Community apps/ })).toHaveAttribute("aria-disabled", "true");
   await menu.getByRole("menuitem", { name: "From a Git URL…" }).click();
   await expect(menu).toHaveCount(0);
-  await expect.poll(() => app!.evaluate(({ webContents }) =>
-    webContents.getAllWebContents().find((w) => w.getURL().startsWith("lobby-app://settings/"))?.getURL())).toBe("lobby-app://settings/#add-git");
+  const settingsUrl = () => app!.evaluate(({ webContents }) =>
+    webContents.getAllWebContents().find((w) => w.getURL().startsWith("lobby-app://settings/"))?.getURL());
+  await expect.poll(settingsUrl).toBe("lobby-app://settings/#add-git");
+  await add.click();
+  await menu.getByRole("menuitem", { name: "Community apps…" }).click();
+  // Community opens beside Home as a tab of the board's own, in front, in place of Home; its close button takes it away.
+  const community = page.locator(".x-commtab");
+  await expect(community).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".c-tab.home")).toHaveAttribute("aria-selected", "false");
+  await expect(page.locator(".x-community h1")).toHaveText("Community");
+  await expect(page.locator(".x-home")).toBeHidden();
+  await community.getByRole("button", { name: "Close Community" }).click();
+  await expect(community).toHaveCount(0);
+  await expect(page.locator(".c-tab.home")).toHaveAttribute("aria-selected", "true");
   expect(errors).toEqual([]);
 });
 

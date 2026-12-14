@@ -6,6 +6,7 @@
 import { addAt, cellsFor, emptyCells, moveTo, rowsUsed, samePlaces, settle, type Placed } from "../../shared/board-places";
 import { iconSvg, type IconName } from "../../shared/icons";
 import type { SharedSession } from "../../shared/types";
+import { communityNodes, type CommunityList } from "./community-view";
 import { cellAt, fitting } from "./grid";
 import { matches } from "./microapps-view";
 import { canRemove, headLine, letterOf, readsSessions, sessionStatus, trail } from "./session-view";
@@ -22,6 +23,9 @@ interface BoardApi {
   onBoard(cb: (layout: BoardLayout) => void): () => void;
   microapps(): Promise<MicroappEntry[]>;
   openSettings(section?: "microapps" | "add-folder" | "add-git"): void;
+  community(): Promise<Exclude<CommunityList, "loading">>;
+  onOpenCommunity(cb: () => void): () => void;
+  addFromCommunity(id: string): void;
   prepareSettings(on: boolean): void;
   homeMenu(): void;
   editing(on: boolean): void;
@@ -58,6 +62,7 @@ const collapseButton = document.querySelector<HTMLButtonElement>(".x-collapse")!
 // One app's tab, copied for each app open inside. Its name is set as text.
 const tabTemplate = document.querySelector<HTMLTemplateElement>(".x-apptab-template")!;
 const appList = document.querySelector<HTMLElement>(".x-applist")!;
+const communityPage = document.querySelector<HTMLElement>(".x-community")!;
 const search = document.querySelector<HTMLInputElement>(".x-apps .c-input")!;
 
 // Lobby's own icons (src/shared/icons.ts). Constant markup: nothing a microapp says ever goes into it.
@@ -906,8 +911,11 @@ function markFront(next: OpenInside, tabsChanged = false): void {
     pair.classList.toggle("on", pair.querySelector(".x-apptab.on") !== null);
   }
   tabStrip.querySelector<HTMLElement>(".x-apptab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  homeTab.classList.toggle("on", next.front === null);
-  homeTab.setAttribute("aria-selected", String(next.front === null));
+  if (next.front !== null && community.shown) {
+    community.shown = false;
+    saveCommunity();
+  }
+  showCommunity();
   // Home is hidden under an app in front, so the gaps round a split show the plain ground, not Home's widgets.
   document.body.classList.toggle("has-front", next.front !== null);
   placeDivider();
@@ -1269,9 +1277,128 @@ function collapsedBefore(): boolean {
   }
 }
 
+// ---- Community (ADR 0056)
+
+// A tab of the board's own after Home: the microapps in Lobby's public repository, and a page for each. It is this
+// page's, not an app open inside, so main knows nothing of it: it is kept in sessionStorage, so the reload that
+// follows an install brings it back where it was. Lit only while nothing is in front; an app brought to the front puts
+// it behind, and Home or the app's closing shows Home. The list is read from main when the tab first shows it.
+interface CommunityState { open: boolean; shown: boolean; view: string | null }
+const COMMUNITY_KEY = "lobby.community";
+let community: CommunityState = readCommunity();
+let communityList: CommunityList | undefined;
+let communityTab: HTMLElement | undefined;
+let communityDrawn: { list: CommunityList | undefined; view: string | null } | undefined;   // what the page shows now
+
+function readCommunity(): CommunityState {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(COMMUNITY_KEY) ?? "null") as Partial<CommunityState> | null;
+    if (raw?.open === true) return { open: true, shown: raw.shown === true, view: typeof raw.view === "string" ? raw.view : null };
+  } catch { /* nothing kept */ }
+  return { open: false, shown: false, view: null };
+}
+
+function saveCommunity(): void {
+  try {
+    sessionStorage.setItem(COMMUNITY_KEY, JSON.stringify(community));
+  } catch { /* kept for this load only */ }
+}
+
+function openCommunity(view: string | null = null): void {
+  cancelEdit();
+  community = { open: true, shown: true, view };
+  saveCommunity();
+  if (open.front !== null) api.showHome();
+  showCommunity();
+}
+
+function closeCommunity(): void {
+  community = { open: false, shown: false, view: null };
+  saveCommunity();
+  showCommunity();
+  homeTab.focus();
+}
+
+function loadCommunity(): void {
+  communityList = "loading";
+  api.community().then((list) => { communityList = list; }, () => {
+    communityList = { ok: false, reason: "Lobby couldn't reach the community apps. Check your connection and try again." };
+  }).finally(showCommunity);
+}
+
+// The tab there or not, lit or not (Home lit when nothing is in front and it is not), and the page drawn again only
+// when its list or view changed, so a surface push leaves the focus and the scroll where they are.
+function showCommunity(): void {
+  if (!community.open) {
+    communityTab?.remove();
+    communityTab = undefined;
+  } else if (communityTab === undefined) {
+    communityTab = makeCommunityTab();
+    homeTab.after(communityTab);
+  }
+  const lit = community.open && community.shown && open.front === null;
+  const homeLit = open.front === null && !lit;
+  homeTab.classList.toggle("on", homeLit);
+  homeTab.setAttribute("aria-selected", String(homeLit));
+  communityTab?.classList.toggle("on", lit);
+  communityTab?.setAttribute("aria-selected", String(lit));
+  document.body.classList.toggle("is-community", lit);
+  communityPage.hidden = !lit;
+  if (!lit) return;
+  if (communityList === undefined) loadCommunity();
+  if (communityDrawn !== undefined && communityDrawn.list === communityList && communityDrawn.view === community.view) return;
+  communityDrawn = { list: communityList, view: community.view };
+  communityPage.replaceChildren(...communityNodes(communityList ?? "loading", community.view, {
+    installed: (id) => entries.has(id),
+    show: (view) => {
+      const from = community.view;
+      community.view = view;
+      saveCommunity();
+      showCommunity();
+      communityPage.scrollTop = 0;
+      // The keyboard lands on the page's title, or back on the row it left.
+      const row = view === null && from !== null ? communityPage.querySelector<HTMLElement>(`.x-comm-row[data-id="${CSS.escape(from)}"]`) : null;
+      (row ?? communityPage.querySelector<HTMLElement>("h1"))?.focus();
+    },
+    open: (id) => {
+      if (infos.get(id)?.hasPage) void api.run("open_microapp", { id, where: "inside" });
+    },
+    install: (id) => api.addFromCommunity(id),
+    retry: () => {
+      loadCommunity();
+      communityPage.querySelector<HTMLElement>("h1")?.focus();
+    },
+  }));
+}
+
+// Copied from an app's tab, so it looks and closes as one, but kept apart from them: the drag, the joins and the
+// session marks never see it.
+function makeCommunityTab(): HTMLElement {
+  const tab = tabTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement;
+  tab.classList.replace("x-apptab", "x-commtab");
+  tab.title = "Community";
+  tab.querySelector(".t")!.textContent = "Community";
+  const close = tab.querySelector<HTMLElement>(".x")!;
+  close.setAttribute("aria-label", "Close Community");
+  const toFront = () => {
+    if (community.shown && open.front === null) return;
+    openCommunity(community.view);
+  };
+  const closeIt = (event: Event) => {
+    event.stopPropagation();
+    closeCommunity();
+  };
+  tab.addEventListener("click", toFront);
+  onActivate(tab, toFront);
+  close.addEventListener("click", closeIt);
+  onActivate(close, closeIt);
+  return tab;
+}
+
 // Add: the ways a microapp comes to this Mac (the product owner, 2026-12-04). Adding one is the settings view's to do
-// (the board can install nothing), so the first two open Settings on Microapps with that way's dialog open. Community apps has no design yet: it
-// shows, says so, and does nothing. No icons; a line keeps Community apps apart from the two that add your own.
+// (the board can install nothing), so the first two open Settings on Microapps with that way's dialog open. Community
+// apps opens the Community tab (ADR 0056), whose Install hands over to Settings' review. No icons; a line keeps
+// Community apps apart from the two that add your own.
 function addMenu(): HTMLElement {
   const menu = el("div", "c-menu x-addmenu");
   menu.setAttribute("role", "menu");
@@ -1285,12 +1412,8 @@ function addMenu(): HTMLElement {
     node.append(label);
     return chooser(node, "menuitem", onChoose);
   };
-  const soon = el("div", "mi is-soon");
-  soon.setAttribute("role", "menuitem");
-  soon.setAttribute("aria-disabled", "true");
-  soon.tabIndex = 0;
-  soon.append("Community apps", el("span", "k", "Coming soon"));
-  menu.append(item("From a folder…", toSettings("add-folder")), item("From a Git URL…", toSettings("add-git")), el("hr"), soon);
+  menu.append(item("From a folder…", toSettings("add-folder")), item("From a Git URL…", toSettings("add-git")), el("hr"),
+    item("Community apps…", () => openCommunity()));
   return menu;
 }
 
@@ -1341,10 +1464,19 @@ async function start(): Promise<void> {
   }, { passive: false });
   search.addEventListener("input", drawApps);
   // Lobby ignores it when Home is already in front, so the tab never has to be sure which is.
-  const goHome = () => api.showHome();
+  const goHome = () => {
+    if (community.shown) {
+      community.shown = false;
+      saveCommunity();
+      showCommunity();
+    }
+    api.showHome();
+  };
   homeTab.addEventListener("click", goHome);
   onActivate(homeTab, goHome);
   api.onSurface(showOpenApps);
+  // Community apps in Settings' ways to add opens the same tab (ADR 0057).
+  api.onOpenCommunity(() => openCommunity());
   document.addEventListener("click", closeMenu);
   document.addEventListener("keydown", (event) => {
     // Esc in the search box clears the search, and nothing else.
@@ -1389,6 +1521,7 @@ async function start(): Promise<void> {
   }
   draw();
   drawApps();
+  showCommunity();
   document.addEventListener("visibilitychange", () => watchSessions());
   sessionControl.addEventListener("click", () => (sessionRow ? closeSessionRow() : openSessionRow()));
   // A mouse wheel scrolls the people in the session row sideways once they no longer fit, as it does the tabs.

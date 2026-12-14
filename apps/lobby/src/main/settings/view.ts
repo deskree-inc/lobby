@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { ipcMain, WebContentsView, type BrowserWindow, type Event, type WebFrameMain } from "electron";
 import {
   CONFIG_OPENED_DAYS, CONFIG_SET_TASK_MODEL, CONFIG_TASK_MODEL, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
-  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED,
+  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_COMMUNITY_ADD, SETTINGS_OPEN_COMMUNITY, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED,
   SETTINGS_GENERAL, SETTINGS_SET_GENERAL,
   SETTINGS_PRIVACY_BACKUPS, SETTINGS_PRIVACY_CLEAR_OPENS, SETTINGS_PRIVACY_CLEAR_SESSIONS, SETTINGS_PRIVACY_SHOW_BACKUPS,
   SETTINGS_PRIVACY_SHOW_FOLDER,
@@ -26,10 +26,11 @@ import { registerSessionChannels, type SessionChannelDeps } from "./sessions";
 
 // `prepare` makes the view ahead of a likely open (the pointer or the keyboard on the gear), hidden; `open` then shows
 // it at once. Prepared and never opened, it goes again soon after the gear is left.
-// Where settings opens: Microapps, or Microapps with "Add from a folder" or "Add from git" open (from Home's add menu), or
-// the join step a lobby: link fills in (Task 101). A microapp's own page in settings is microapp:<id>, opened when a
-// microapp's permission ask says Open settings.
-export type SettingsSection = "microapps" | "add-folder" | "add-git" | "join" | `microapp:${string}`;
+// Where settings opens: Microapps, or Microapps with "Add from a folder" or "Add from git" open (from Home's add menu),
+// or the join step a lobby: link fills in (Task 101). A microapp's own page in settings is microapp:<id>, opened when a
+// microapp's permission ask says Open settings. community:<folder> opens the review of that folder of Lobby's public
+// microapps repository, from Install in the Community tab (ADR 0056).
+export type SettingsSection = "microapps" | "add-folder" | "add-git" | "join" | `microapp:${string}` | `community:${string}`;
 export interface SettingsView { open(section?: SettingsSection): void; prepare(on: boolean): void; close(): void; isOpen(): boolean }
 export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean }
 
@@ -47,6 +48,7 @@ export function createSettingsView(deps: {
   usage: () => unknown;                                                // what each running microapp uses, read when asked
   // The task view, brought up over settings when a draft this page asked for has started.
   openTasks: () => void;
+  openCommunity?: () => void;                                          // the board's Community tab (ADR 0057)
   shared: Omit<SessionChannelDeps, "check">;
   // Open at login, the menu bar, sound, the Dock badge and the theme (Task 111): read and changed from here only.
   general: Pick<ReturnType<typeof createGeneral>, "get" | "set">;
@@ -111,12 +113,16 @@ export function createSettingsView(deps: {
 
   // Opens on its first section, or on Microapps when asked (from Home's add menu); the page reads which from its address.
   // A view prepared for the same section is shown at once; one for another section is replaced. A view already open stays
-  // as it is, except that the join step is pushed to its page, with nothing in it: the page asks for the invitation.
+  // as it is, except that the join step is pushed to its page, with nothing in it (the page asks for the invitation), and
+  // so is a Community app's folder, whose review the page then opens.
   function show(section?: SettingsSection): void {
     if (window.isDestroyed()) return;
     if (open !== undefined && open.wanted) {
       const contents = open.view.webContents;
       if (section === "join" && !contents.isDestroyed() && isSettings(contents.mainFrame)) contents.mainFrame.send(SETTINGS_JOIN_STEP);
+      if (section?.startsWith("community:") && !contents.isDestroyed() && isSettings(contents.mainFrame)) {
+        contents.mainFrame.send(SETTINGS_COMMUNITY_ADD, section.slice("community:".length));
+      }
       return;
     }
     if (open !== undefined && open.section !== section) close();
@@ -305,6 +311,11 @@ export function createSettingsView(deps: {
     if (open === undefined) return;
     open.ready = true;
     if (open.wanted) reveal(open, false);
+  });
+  // Community apps in Microapps' ways to add: the board opens its Community tab, and settings closes over it.
+  handle(SETTINGS_OPEN_COMMUNITY, () => {
+    deps.openCommunity?.();
+    setImmediate(close);
   });
   // Closed after the reply has gone, so the call that asks for it still resolves.
   handle(SETTINGS_CLOSE, () => {
