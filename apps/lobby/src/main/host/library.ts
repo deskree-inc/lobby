@@ -9,7 +9,7 @@ import { clipboard, type WebFrameMain } from "electron";
 import {
   LOBBY_AGENT_CANCEL, LOBBY_AGENT_EVENT, LOBBY_AGENT_RUN, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_HOST_END, LOBBY_HOST_EVENT, LOBBY_HOST_PEOPLE,
   LOBBY_HOST_REMOVE, LOBBY_HOST_SEND, LOBBY_OPEN_PAGE, LOBBY_OPEN_SETTINGS, LOBBY_PERMISSIONS_REQUEST, LOBBY_SERVERS_BOARD, LOBBY_SERVERS_START, LOBBY_SERVERS_STOP, LOBBY_SERVERS_STOP_ALL, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_PROJECTS, LOBBY_SESSIONS_READ, LOBBY_SHARED_CURRENT, LOBBY_SHARED_EVENT,
-  LOBBY_SHARED_LEAVE, LOBBY_SHARED_OPEN, LOBBY_SHARED_SEND, LOBBY_SHOW_FOLDER, LOBBY_STATE_GET, LOBBY_STATE_KEYS, LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL,
+  LOBBY_SHARED_COPY_INVITATION, LOBBY_SHARED_LEAVE, LOBBY_SHARED_OPEN, LOBBY_SHARED_SEND, LOBBY_SHOW_FOLDER, LOBBY_STATE_GET, LOBBY_STATE_KEYS, LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL,
   LOBBY_TOOL_REGISTER, LOBBY_TOOL_REPLY, LOBBY_TOOL_UNREGISTER,
 } from "../../shared/ipc";
 import type { JsonValue, MicroappTaskEvent, SessionsFeed, SharedNow } from "../../shared/library";
@@ -42,6 +42,8 @@ const BAD_OPTIONS = "The options are not valid.";
 const BAD_PARTICIPANT = "A message goes to a participant's number or to \"all\".";
 const DECLINED = "Opening a session was not allowed.";
 const ASKING = "Lobby is already asking the person about opening a session.";
+const NOT_IN_A_SESSION = "This microapp is not in a session.";
+const ONLY_THE_HOST = "Only the session's host can copy its invitation.";
 
 // JSON: null, a boolean, a finite number, a string, an array of JSON, or a plain object of JSON with no cycle.
 // The same rule is written out again in the preload, which may require nothing but electron.
@@ -408,6 +410,18 @@ export function startLibrary(deps: {
       if (!isJson(data)) return { ok: false, reason: NOT_JSON };
       if (kind === undefined) return { ok: false, reason: BAD_OPTIONS };
       return resultOf(sessions.fromPage(id, data, kind));
+    });
+    // The host's own page puts the invitation on the clipboard from a button of its own, right after the person's click
+    // (the preload checks it): the invitation goes from the service to the clipboard, and the page only learns whether
+    // it did. A guest's page, or one in no session, is told why not (ADR 0052).
+    handleShared(LOBBY_SHARED_COPY_INVITATION, (id, frame) => {
+      if (background.microappOf(frame) !== undefined) throw new Error(NOT_ALLOWED);
+      const now = sessions.of(id);
+      if (now === undefined) return { ok: false, reason: NOT_IN_A_SESSION };
+      const text = sessions.invitation(now.session);
+      if (text === undefined) return { ok: false, reason: ONLY_THE_HOST };
+      clipboard.writeText(text);
+      return { ok: true };
     });
     handleShared(LOBBY_SHARED_LEAVE, async (id) => {
       await sessions.leave(id);

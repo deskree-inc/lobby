@@ -1,9 +1,0 @@
-{
-  "id": "glance",
-  "name": "Session glance",
-  "version": "1.0.0",
-  "description": "The agent sessions that need you, and on its page every session with its status, harness and folder.",
-  "page": "page.html",
-  "widget": { "file": "widget.html", "sizes": ["medium", "small"] },
-  "permissions": ["sessions"]
-}

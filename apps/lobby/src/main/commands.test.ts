@@ -110,7 +110,7 @@ describe("commands", () => {
       { id: "agent-probe", name: "Agent probe", description: "A fixture that starts a read-only agent task and shows what comes back.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: false, open: "no" },
       { id: "both", name: "Both", description: "A fixture with a page and a widget.", hasWidget: true, hasPage: true, sizes: ["medium", "large"], onBoard: false, open: "no" },
       { id: "builds-at-import", name: "Builds at import", description: "A fixture whose package.json has an install script that would write a marker file.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "no" },
-      { id: "glance", name: "Collides with glance", description: "A fixture whose id is glance, the id of a shipped microapp.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "no" },
+      { id: "glance", name: "Collides with glance", description: "A fixture whose id is glance, the id the session glance shipped with.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "no" },
       { id: "command-probe", name: "Command probe", description: "A fixture that runs one command and shows what comes back.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: false, open: "no" },
       { id: "full-manifest", name: "Full manifest", description: "A fixture that uses every field of the manifest.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "no" },
       { id: "intruder", name: "Intruder", description: "A fixture that asks for nothing and tries what a microapp may not do.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: false, open: "no" },

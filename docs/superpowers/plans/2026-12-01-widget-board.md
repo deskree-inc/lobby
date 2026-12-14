@@ -695,6 +695,8 @@ Everything Task 26 says about a full page holds here: a `WebContentsView` with t
 
 ### Task 27: The glance microapp
 
+**Taken out on 2026-12-09** by the product owner ([ADR 0051](../../adr/0051-no-session-glance-and-no-task-of-the-persons-own.md)): `microapps/glance` and `glance.spec.ts` are deleted, and a new profile's home is the calendar, Footprint and Local servers. The sessions service, the hook endpoint and the `sessions` permission stay.
+
 **Prerequisite:** Task 11's mockup is approved.
 
 **Files:**
@@ -735,6 +737,8 @@ The manifest: `id` `glance`, name "Session glance", a widget in sizes small and 
 - [ ] **Step 6:** Commit with message `feat: the session glance as a microapp`.
 
 ### Task 27b: The glance's rows
+
+**Taken out on 2026-12-09** by the product owner ([ADR 0051](../../adr/0051-no-session-glance-and-no-task-of-the-persons-own.md)): `rows.js` and `glance-rows.test.js` are deleted with the glance.
 
 Split out of Task 27 on 2026-12-01: the part of the glance that decides what is shown, with nothing about how it looks. No page, no manifest and no stylesheet here.
 

@@ -297,7 +297,8 @@ function confirmAsk(question: string, detail: string, yesText: string, yesCls: s
     });
     confirmDialog.replaceChildren(text, actions(button("Cancel", "", "confirm:no", () => done(false)), yes));
     confirmDialog.showModal();
-    yes.focus();
+    // (focused, so Enter and Tab start from it, but with no ring till a key is pressed)
+    yes.focus({ focusVisible: false });
   });
 }
 
@@ -327,6 +328,18 @@ function agentName(name: string, word: string, cls: string): DocumentFragment {
 
 function logo(text: string): HTMLElement {
   return el("span", "s-logo", text);
+}
+
+// A microapp's own icon, as Home shows it, or its initials when it names none or the icon doesn't load.
+function appLogo(name: string, src: string | undefined): HTMLElement {
+  const tile = logo(initials(name));
+  if (src === undefined) return tile;
+  const img = el("img");
+  img.alt = "";
+  img.src = src;
+  img.addEventListener("error", () => tile.replaceChildren(initials(name)));
+  tile.replaceChildren(img);
+  return tile;
 }
 
 // A command as a shell would read it: an argument with a space or a quote in it is single-quoted, so the reader
@@ -759,7 +772,7 @@ function reviewDraft(draft: string): void {
 
 const microappPage = microappPages({
   api, microapps: () => microapps, reload: loadMicroapps,
-  render, show, attempt, problemFor, settleMs: SETTLE_MS, el, icon, button, toggle, row, group, heading, emptyRow, activates, logo,
+  render, show, attempt, problemFor, settleMs: SETTLE_MS, el, icon, button, toggle, row, group, heading, emptyRow, activates, logo, appLogo, spinner,
   initials, commandLine, permissionTitle, completesMix, confirmAsk, confirmTurnOn, addWays, draftGroup, generalToggle,
 });
 
@@ -1049,26 +1062,32 @@ function addMake(a: Extract<Adding, { step: "make" }>): Node[] {
   return [head, field];
 }
 
-// Where the microapp under review came from, with a folder or git icon; nothing when the importer gave neither.
+// Where a git microapp under review came from, with the git icon. A folder's path is left out: the person just chose it.
 function sourceLine(s: Staged): HTMLElement | undefined {
-  const text = s.source.kind === "git" && s.source.url !== undefined
-    ? `${s.source.url}${s.source.subfolder ? ` · ${s.source.subfolder}` : ""}`
-    : s.source.kind === "folder" && s.source.path !== undefined ? s.source.path : undefined;
-  if (text === undefined) return undefined;
+  if (s.source.kind !== "git" || s.source.url === undefined) return undefined;
+  const text = `${s.source.url}${s.source.subfolder ? ` · ${s.source.subfolder}` : ""}`;
   const line = el("span", "s-review-src");
   line.title = text;
-  line.append(icon(s.source.kind === "git" ? "git-branch" : "folder"), el("span", undefined, text));
+  line.append(icon("git-branch"), el("span", undefined, text));
   return line;
+}
+
+// A size as Finder writes it: 1000 bytes to a KB, a whole number of KB, one decimal of MB.
+function sizeOf(bytes: number): string {
+  if (bytes < 1000) return `${bytes} bytes`;
+  // (decided on the rounded value, so 999,600 bytes reads 1.0 MB, not 1000 KB)
+  if (Math.round(bytes / 1000) < 1000) return `${Math.round(bytes / 1000)} KB`;
+  return `${(bytes / (1000 * 1000)).toFixed(1)} MB`;
 }
 
 function addReview(a: Extract<Adding, { step: "review" }>): Node[] {
   const s = a.staged;
-  // The logo on top with the close button across from it, then the name, then its version and where it came from.
+  // The logo on top with the close button across from it, then the name, then its version and size, and a git address.
   const top = el("div", "s-dialog-head");
   const x = closeButton();
-  top.append(logo(initials(s.name)), x);
+  top.append(appLogo(s.name, s.hasIcon ? `/_review-icon/${encodeURIComponent(s.token)}` : undefined), x);
   const head = el("div", "s-review-head");
-  head.append(top, dialogTitle(s.name), el("div", "s-review-meta", s.version));
+  head.append(top, dialogTitle(s.name), el("div", "s-review-meta", s.bytes === undefined ? s.version : `${s.version} · ${sizeOf(s.bytes)}`));
   const from = sourceLine(s);
   if (from !== undefined) head.append(from);
   const out: Node[] = [head];
@@ -1094,7 +1113,7 @@ function addReview(a: Extract<Adding, { step: "review" }>): Node[] {
   out.push(group("Permissions", ...rows));
   // The check's other notes (build files, unknown fields) are for the app's author: `lobby check` shows them, the review doesn't.
   if (a.error !== undefined) out.push(el("p", "s-error", a.error));
-  const add = button("Add", "primary s-wide", "add:approve", () => void approve(a));
+  const add = button("Add app", "primary s-wide", "add:approve", () => void approve(a));
   if (a.busy) {
     add.disabled = true;
     add.replaceChildren(spinner(), "Adding…");
@@ -1160,7 +1179,8 @@ function drawAdd(): void {
     dialog.showModal();
     // Without preventScroll, focusing the review's pinned Add would scroll the dialog to its end.
     const first = adding.step === "git" ? "input" : adding.step === "make" ? "textarea" : ".primary, .c-btn";
-    dialog.querySelector<HTMLElement>(first)?.focus({ preventScroll: true });
+    // With focusVisible off, it shows no ring till a key is pressed.
+    dialog.querySelector<HTMLElement>(first)?.focus({ preventScroll: true, focusVisible: false });
   }
   markScroll();
 }

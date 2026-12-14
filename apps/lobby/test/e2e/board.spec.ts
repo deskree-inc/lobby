@@ -874,7 +874,7 @@ test("the bar has no Edit button; Edit widget layout starts edit mode, and Done 
   const done = page.locator(".edit");
   const gear = page.locator(".x-bar-end > .settings");
   await expect(done).toBeHidden();
-  await expect(page.locator(".x-bar").getByRole("button")).toHaveText(["", ""]);   // Run a task and Settings, two icons
+  await expect(page.locator(".x-bar").getByRole("button")).toHaveText([""]);   // Settings, one icon
   const gearRight = await gear.evaluate((e) => Math.round(e.getBoundingClientRect().right));
   await editLayout();
   await expect(page.locator("html")).toHaveClass(/is-editing/);
@@ -1233,7 +1233,7 @@ test("every control is reachable and operable from the keyboard", async () => {
     // A widget's frame takes stops of its own once its page has loaded; what is inside it is the microapp's.
     return names.filter((n) => n !== "(frame)");
   };
-  expect((await tabOrder(9)).slice(0, 7)).toEqual(["Run a task", "Settings", "Add apps", "Hide apps", "Search apps", "Open Keeps state", "Home"]);
+  expect((await tabOrder(8)).slice(0, 6)).toEqual(["Settings", "Add apps", "Hide apps", "Search apps", "Open Keeps state", "Home"]);
   const edit = page.locator(".edit");
   await expect(edit).toBeHidden();
   await editLayout();

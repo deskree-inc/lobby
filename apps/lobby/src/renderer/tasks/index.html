@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Run a task</title>
+    <title>Agent requests</title>
     <link rel="stylesheet" href="lobby-app://tasks/_lobby/tokens.css" vite-ignore />
     <link rel="stylesheet" href="lobby-app://tasks/_lobby/components.css" vite-ignore />
     <link rel="stylesheet" href="./tasks.css" />
@@ -10,34 +10,10 @@
   </head>
   <body>
     <main class="t-main">
-      <section class="x-task t-panel" aria-label="Run a task">
-        <div class="h"><b>Run a task</b><span class="grow"></span><button type="button" class="c-ibtn t-close-view" title="Close" aria-label="Close the task view"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/> <path d="m6 6 12 12"/></svg></button></div>
-        <div class="t-setup">
-          <div class="t-field">
-            <span class="c-label" id="t-folder-label">Folder</span>
-            <div class="row"><button type="button" class="c-btn t-folder" aria-describedby="t-folder-label"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>Choose folder</button><span class="mono muted t-path">No folder chosen</span></div>
-          </div>
-          <div class="t-field">
-            <span class="c-label" id="t-mode-label">Mode</span>
-            <span class="c-seg t-mode" role="radiogroup" aria-labelledby="t-mode-label"><span role="radio" tabindex="0" data-value="read-only">Read-only</span><span role="radio" tabindex="-1" data-value="acting">Acting</span></span>
-          </div>
-          <div class="t-field">
-            <span class="c-label" id="t-harness-label">Harness</span>
-            <div class="choices t-harness" role="radiogroup" aria-labelledby="t-harness-label">
-              <span class="choice" role="radio" tabindex="0" data-value="claude-code"><span class="c-radio" aria-hidden="true"></span>Claude Code</span>
-              <span class="choice" role="radio" tabindex="-1" data-value="cursor" aria-describedby="t-cursor-note"><span class="c-radio" aria-hidden="true"></span>Cursor</span>
-              <span class="c-help" id="t-cursor-note">A Cursor task uses your own Cursor MCP servers, rules and command allowlist.</span>
-            </div>
-          </div>
-        </div>
-        <div class="stream t-output" role="log" aria-label="Output"></div>
+      <section class="x-task t-panel" aria-label="Agent requests">
+        <div class="h"><b>Agent requests</b><span class="grow"></span><button type="button" class="c-ibtn t-close-view" title="Close" aria-label="Close the task view"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/> <path d="m6 6 12 12"/></svg></button></div>
+        <p class="t-none">Nothing is waiting for your answer.</p>
         <div class="t-asks"></div>
-        <div class="f">
-          <input class="c-input t-prompt" type="text" placeholder="Describe the task" aria-label="Prompt" />
-          <button type="button" class="c-btn primary t-send">Send</button>
-          <button type="button" class="c-btn t-cancel" disabled>Cancel</button>
-          <button type="button" class="c-btn t-end" disabled>Close</button>
-        </div>
       </section>
     </main>
     <template class="t-ask-template"><div class="c-modal x-perm t-ask" role="alertdialog"><div class="row"><span class="ic-box"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg></span><h3></h3></div><pre class="c-code t-summary"></pre><div class="actions"><button type="button" class="c-btn danger t-deny">Deny</button><button type="button" class="c-btn primary t-allow">Allow</button></div></div></template>

@@ -92,7 +92,7 @@ flowchart TB
 |---|---|---|
 | Main process | Lobby's own logic, in TypeScript on Node | Files, child processes, the network |
 | Board page | The window's own page: the board, the microapps view and the header of an open microapp. It owns no state and redraws what the main process says | Only the eight commands and the list of installed microapps, and, for an open microapp's header, the four shared-session calls: its session, copying its invitation (the main process writes the clipboard, so the page never holds an invitation), removing someone and leaving. No call that touches a harness, a setting or a permission (0019). |
-| Settings view, task view | Lobby's own pages for connecting harnesses and for running a task. Each is a view over the board that exists only while open, with a preload of its own; settings is also made, hidden, while the pointer or focus is on the gear (ADR 0030) | Its own fixed list of calls, answered only for that view's main frame |
+| Settings view, task view | Lobby's own pages for connecting harnesses and for answering the asks of the tasks microapps and drafts start (the task view opens by itself on a new ask, ADR 0051). Each is a view over the board that exists only while open, with a preload of its own; settings is also made, hidden, while the pointer or focus is on the gear (ADR 0030) | Its own fixed list of calls, answered only for that view's main frame |
 | Transport page | Lobby's own page for direct connections, in a view attached to no window that nobody sees. It exists only while some session has a peer to connect to; once Lobby closes the last one, it is answered no more and its contents are closed within half a second, time for it to tell the other ends. It holds one peer connection for each, with a `reliable` and a `fast` data channel | Only its own `transport:` calls, answered only for its main frame, and its peer connections. It has no `window.lobby` and only ever handles signals and sealed bytes, never a key, an invitation or a plain message |
 | Microapp page | A microapp's widget, as a sandboxed frame on the board, or its full page, as a view inside Lobby or in a window of its own. Each microapp is served from its own site under the `lobby-app` scheme and runs in a process of its own | Only the library, and only its own site's files. Its origin is opaque and it has no storage, except the full page of a microapp that declares the camera or the microphone, whose origin is its own site, with storage of its own (stage 3 plan, decision 16). The main process answers a call only when the sending frame's place in the tree and its document's token are the ones it recorded (experiment 7, plan Task 24) |
 | Harness program Lobby started | The vendor's unmodified program, as a child process | Whatever the harness reaches, in the task's one working folder |
@@ -114,7 +114,7 @@ flowchart TB
 
 ## 4. The parts
 
-### Stage 2: the shell, the session glance, running a task
+### Stage 2: the shell, the session glance (removed by ADR 0051), running a task
 
 All **Planned**. Paths are under `apps/lobby/`.
 
@@ -130,8 +130,8 @@ All **Planned**. Paths are under `apps/lobby/`.
 | Settings view | Harness rows, the task model, the record of opens, each microapp's permission switches, "Let my agent operate Lobby" and the session settings | `src/main/settings/`, `src/renderer/settings/`, `src/preload/settings.ts` | 28, 29 |
 | General settings | Open at login, the menu bar, sound, the Dock badge and theme, saved in Lobby's folder. Reaches the login item, the Dock, the beep, the theme and the menu bar icon only through a seam `index.ts` gives; the badge and the sound follow the count of sessions waiting on the person, and the menu bar switch is acted on by the menu bar icon (Task 112) | `src/main/general.ts` | 111 |
 | Menu bar | With "Keep in the menu bar" on, an icon in the menu bar titled with the count of sessions waiting on the person, with Open Lobby and Quit in its menu. Reaches Electron's tray only through a seam `index.ts` gives. Closing the window never quits Lobby: it keeps running in the Dock, and in the menu bar too with the switch on | `src/main/menu-bar.ts` | 112 |
-| Task view | The "Run a task" panel and the permission prompt | `src/main/tasks/`, `src/renderer/tasks/` | 13 |
-| Glance microapp | The "Needs you" widget and the full list of sessions. Plain files, no build step | `microapps/glance/` | 27 |
+| Task view | The permission prompt for the tasks microapps and drafts start; it starts no task of its own (ADR 0051) | `src/main/tasks/`, `src/renderer/tasks/` | 13 |
+| Glance microapp | Removed by ADR 0051. It was the "Needs you" widget and the full list of sessions | (none) | 27 |
 | Lobby's MCP server | One small hand-written server for the approval tool and the Lobby connector | `src/main/mcp/server.ts` | 20 |
 | Lobby connector | The commands as tools for the person's agent, and Lobby's entry in a harness's MCP configuration | `src/main/connector/` | 29 |
 | Usage | What each running microapp is using, read only while the microapps view shows it | `src/main/host/usage.ts` | 30 |
@@ -149,7 +149,7 @@ All **Planned**. Paths are under `apps/lobby/`.
 | Local approval endpoint | The address a started `claude` program calls to ask for approval, one per task | `src/main/permissions/mcp-endpoint.ts` | 12, 20 |
 | Record of opens | Notes each day Lobby is started, in a local file | `src/main/opens.ts` | 22 |
 
-The session glance is an ordinary microapp on the board, with no privilege another microapp could not ask for (0019, which supersedes 0015). The thin slice of the microapp host that it needs is built in stage 2; the rest of the platform is stage 3.
+The session glance was an ordinary microapp on the board, with no privilege another microapp could not ask for (0019, which supersedes 0015); since ADR 0051 it no longer ships, and any microapp allowed `sessions` can show sessions. The thin slice of the microapp host that it needs is built in stage 2; the rest of the platform is stage 3.
 
 ### Stage 3: the microapp platform
 
@@ -234,37 +234,38 @@ sequenceDiagram
   participant N as Normalizer
   participant G as Glance store
   participant L as Library, in the main process
-  participant W as Glance widget, a sandboxed frame
+  participant W as A microapp's widget, a sandboxed frame
   H->>S: A hook fires, with its payload on standard input
   S->>E: Posts the payload to the address in Lobby's own file
   E-->>S: 200 with an empty body, never a decision
   E->>N: The payload
   N->>G: A glance event with no prompt text and no tool input
   G->>L: The sessions changed
-  L->>W: The session records, only if the glance holds the sessions permission
+  L->>W: The session records, only if the microapp holds the sessions permission
   Note over E: A wrong token, a browser origin or a foreign host gets 403
   Note over S: With Lobby closed the script exits at once and prints nothing
 ```
 
 ### A task asks for permission
 
-A task started from Lobby through Claude Code. **Planned** (Tasks 12 and 13), and it rests on experiment 4.
+A task a microapp or a draft started through Claude Code (since ADR 0051 the task view starts none). **Planned** (Tasks 12 and 13), and it rests on experiment 4.
 
 ```mermaid
 sequenceDiagram
+  participant M as A microapp or a draft
   participant W as Task view
   participant C as Claude Code connector
   participant P as The claude program
   participant A as Local approval endpoint
   participant B as Permission broker
   participant G as Glance store
-  W->>C: Start a task with a prompt, a folder and a mode
+  M->>C: Start a task with a prompt, a folder and a mode
   C->>P: Starts it with the isolation flags and a private file naming the approval address
   C->>G: Started and prompted, as a Lobby task
   P-->>C: Streamed output
   P->>A: May I make this edit
   A->>B: A pending request
-  B->>W: A prompt showing the tool and the file path or command
+  B->>W: A prompt showing the tool and the file path or command; the view opens by itself
   W->>B: The person's answer
   B-->>A: Allow or deny
   A-->>P: The reply

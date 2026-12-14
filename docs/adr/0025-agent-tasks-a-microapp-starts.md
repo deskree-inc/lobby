@@ -4,6 +4,7 @@
 - **Date:** 2026-12-02
 - **Decided by:** the product owner, 2026-12-02, with decision 11 changed by the product owner the same day after experiment 9. One detail is the planner's call, open to correction; it is listed apart below.
 - **Amends:** 0007 (its cap on tasks per hour)
+- **Amended by:** 0051 (the person starts no task in the task view)
 - **Design section:** 6.4 to 6.7; decisions 2, 8, 9, 11, 15 and 23 of the stage 3 plan (`docs/superpowers/plans/2026-12-02-stage-3-microapp-platform.md`)
 
 ## Context
@@ -65,3 +66,7 @@ What still stands in front of it:
 ## Revisit when
 
 Cursor gains a way to keep a task to its folders, a microapp is seen starting tasks the person did not expect, people ask for a cap by default, or the planner's call above is corrected.
+
+## Amended by 0051 (2026-12-09)
+
+The task view no longer starts a task of the person's own, and Cursor is not offered there: it only shows the asks of the tasks microapps and drafts start, and opens by itself when one arrives. "Cursor stays available for tasks the person starts in the task view" and "a task the person starts in the task view gets the board commands" no longer apply. A microapp's task no longer shows in a glance under its name; see [0051](0051-no-session-glance-and-no-task-of-the-persons-own.md).

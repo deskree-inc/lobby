@@ -15,14 +15,13 @@ import { easeTabs, tabPlaces } from "./tab-join";
 interface Saved { id: string; size: string; column?: number; row?: number }
 interface BoardLayout { widgets: Saved[] }
 interface MicroappEntry { id: string; name: string; site: string; hasIcon: boolean; widgetFile?: string }
-interface MicroappInfo { id: string; name: string; description: string; hasWidget: boolean; hasPage: boolean; sizes: string[]; open: string }
+interface MicroappInfo { id: string; name: string; description: string; hasWidget: boolean; hasPage: boolean; sizes: string[]; open: string; ownSessionControls?: boolean }
 type Result<T> = { ok: true; value: T } | { ok: false; reason: string };
 interface BoardApi {
   run(name: string, input?: unknown): Promise<Result<unknown>>;
   onBoard(cb: (layout: BoardLayout) => void): () => void;
   microapps(): Promise<MicroappEntry[]>;
   openSettings(section?: "microapps" | "add-folder" | "add-git"): void;
-  openTasks(): void;
   prepareSettings(on: boolean): void;
   homeMenu(): void;
   editing(on: boolean): void;
@@ -1008,7 +1007,9 @@ function drawSessions(): void {
   for (const tab of tabStrip.querySelectorAll<HTMLElement>(".x-apptab")) marked = markSession(tab) || marked;
   if (marked && !tabStrip.hidden) markClippedTabs();
   const id = open.front;
-  const s = id === null ? undefined : sessions.get(id);
+  // A microapp whose page shows its session's controls ("sessionControls": "page") keeps its tab's mark and gets no
+  // button in the bar: its own Copy invitation and leave() stand in for the row's (ADR 0052).
+  const s = id === null || infos.get(id)?.ownSessionControls === true ? undefined : sessions.get(id);
   // The row closes when the microapp in front changes or its session ends.
   if (sessionRow && (sessionRow.id !== id || s === undefined)) closeSessionRow();
   if (s === undefined) {
@@ -1022,13 +1023,13 @@ function drawSessions(): void {
   const chevron = icon("chevron-down");
   chevron.classList.add("chev");
   sessionControl.replaceChildren(el("span", "c-dot"), el("span", "", status.words), sessionPeople(s.people), chevron);
-  if (!sessionControl.isConnected) document.querySelector(".x-bar > .tasks")!.before(sessionControl);
+  if (!sessionControl.isConnected) document.querySelector(".x-bar > .x-bar-end")!.before(sessionControl);
   if (sessionRow) drawSessionRow(sessionRow, s);
 }
 
 function openSessionRow(): void {
   const id = open.front;
-  if (id === null || !sessions.has(id)) return;
+  if (id === null || !sessions.has(id) || infos.get(id)?.ownSessionControls === true) return;
   closeMenu();
   sessionRow = { id };
   tabStrip.hidden = true;
@@ -1318,7 +1319,6 @@ async function start(): Promise<void> {
   gear.addEventListener("pointerleave", () => api.prepareSettings(false));
   gear.addEventListener("blur", () => api.prepareSettings(false));
   editButton.addEventListener("click", () => setEditing(false));
-  document.querySelector<HTMLButtonElement>(".x-bar > .tasks")!.addEventListener("click", () => api.openTasks());
   api.onEditLayout(() => { if (!editing) setEditing(true); });
   // A right-click on Home asks Lobby for Home's menu; one inside a widget reaches Lobby without the board. In edit mode
   // its one item has nothing to do, so there is no menu.

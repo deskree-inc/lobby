@@ -1,6 +1,6 @@
 // Lobby's own dialog before a direct command runs (ADR 0034, as amended by 0038 and by the product owner's decision of
 // 2026-12-09, issue #281), when a microapp asks for a permission (ADR 0037), or before Lobby starts a launch.json entry
-// it has no approval for (issue #294). The main process hands it what to show; the page draws it with text only and
+// it has no approval for (issue #294), or the first time a microapp opens a session. The main process hands it what to show; the page draws it with text only and
 // sends back one answer. "Don't run", "Don't allow" or "Don't start" has the focus, and Escape or closing the window is
 // that answer. The buttons that say yes wait half a second after the dialog shows, so a click meant for the microapp's
 // page cannot land on one.
@@ -11,7 +11,8 @@ type Server = {
   note: string;               // Lobby's own line under it
   command: [string, string][]; // label and value: the program, each argument and each variable's name, escaped
 };
-type Details = Permission | Server | {
+type Session = { kind: "session"; title: string; note: string; yes: "Allow" | "Continue" };
+type Details = Permission | Server | Session | {
   kind: "command";
   title: string;              // "<name> wants to run a command." or, with no purpose, "… on this Mac."
   says?: string;              // "It says: <purpose>.", the microapp's own words, when it gave a purpose
@@ -19,7 +20,7 @@ type Details = Permission | Server | {
   always: boolean;            // "Always run" is offered
   command?: [string, string][]; // only when Always is offered: label and value, the program and each argument, escaped
 };
-type Choice = "dont-run" | "run-once" | "always" | "dont-allow" | "allow" | "settings" | "dont-start" | "start";
+type Choice = "dont-run" | "run-once" | "always" | "dont-allow" | "allow" | "settings" | "dont-start" | "start" | "not-now";
 type Ask = {
   details(): Promise<Details | undefined>;
   answer(choice: Choice): Promise<void>;
@@ -79,6 +80,10 @@ async function start(): Promise<void> {
     await askServer(d);
     return;
   }
+  if (d.kind === "session") {
+    await askSession(d);
+    return;
+  }
   if (d.says) {
     const says = byId("a-says");
     says.textContent = d.says;
@@ -98,7 +103,8 @@ async function start(): Promise<void> {
   // is once it has its size.
   for (const b of [buttons.once, buttons.always]) b.disabled = true;
   await fit();
-  buttons.dont.focus();
+  // (focused, so Enter and Tab start from it, but with no ring till a key is pressed)
+  buttons.dont.focus({ focusVisible: false });
   setTimeout(() => {
     for (const b of [buttons.once, buttons.always]) b.disabled = false;
   }, ARM_MS);
@@ -120,7 +126,7 @@ async function askPermission(d: Permission): Promise<void> {
   });
   allow.disabled = true;
   await fit();
-  dont.focus();
+  dont.focus({ focusVisible: false });
   setTimeout(() => { allow.disabled = false; }, ARM_MS);
 }
 
@@ -142,6 +148,27 @@ async function askServer(d: Server): Promise<void> {
   await fit();
   dont.focus();
   setTimeout(() => { go.disabled = false; }, ARM_MS);
+}
+
+// The first time a microapp opens a session: the sentence, the address notice when there is one, then Not now and
+// Allow (or Continue, when only the notice is asked).
+async function askSession(d: Session): Promise<void> {
+  document.title = "Open a session?";
+  byId("a-command-actions").hidden = true;
+  byId("a-session-actions").hidden = false;
+  byId("a-note").hidden = d.note === "";
+  const no = byId<HTMLButtonElement>("a-not-now");
+  const yes = byId<HTMLButtonElement>("a-open");
+  yes.textContent = d.yes === "Continue" ? "Continue" : "Allow";
+  no.addEventListener("click", () => answer("not-now"));
+  yes.addEventListener("click", () => answer("allow"));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") answer("not-now");
+  });
+  yes.disabled = true;
+  await fit();
+  no.focus({ focusVisible: false });
+  setTimeout(() => { yes.disabled = false; }, ARM_MS);
 }
 
 void start();

@@ -188,9 +188,6 @@ if (onBoard) {
     openSettings(section?: "microapps" | "add-folder" | "add-git"): void {
       ipcRenderer.invoke("board:open-settings", section).catch(() => undefined);
     },
-    openTasks(): void {
-      ipcRenderer.invoke("board:open-tasks").catch(() => undefined);
-    },
     prepareSettings(on: boolean): void {
       ipcRenderer.invoke("board:prepare-settings", on === true).catch(() => undefined);
     },
@@ -368,6 +365,11 @@ if (onBoard) {
         if (m.t === "change") cb(m.now);
       }),
       leave: () => ipcRenderer.invoke("lobby:shared-leave").then(() => undefined),
+      // Only right after the person clicked or pressed a key in this frame, read here where the page cannot reach it:
+      // a page cannot fill the clipboard on its own. The invitation itself never comes back to the page.
+      copyInvitation: () => navigator.userActivation.isActive
+        ? ipcRenderer.invoke("lobby:shared-copy-invitation") as Promise<Sent>
+        : Promise.resolve({ ok: false, reason: "The invitation is copied only right after the person clicks or presses a key." } as const),
     },
   } satisfies LobbyLibrary;
   // A host page's own calls. The main process answers them only from a host page's own frame, for its own session.

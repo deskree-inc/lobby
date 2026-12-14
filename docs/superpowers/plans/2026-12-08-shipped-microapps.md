@@ -4,7 +4,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Ship two microapps with Lobby, in the repository's `microapps/` folder beside `calendar` and `glance`: **Local servers**, which lists the dev servers running from the person's projects and starts and stops them, and **Footprint**, which measures how much disk space the person's projects and their caches take.
+**Goal:** Ship two microapps with Lobby, in the repository's `microapps/` folder beside `calendar` and `glance` (the glance was taken out on 2026-12-09, [ADR 0051](../../adr/0051-no-session-glance-and-no-task-of-the-persons-own.md)): **Local servers**, which lists the dev servers running from the person's projects and starts and stops them, and **Footprint**, which measures how much disk space the person's projects and their caches take.
 
 **Why a new permission:** a direct command (ADR 0024, 0034) cannot start a dev server. Lobby ends a command's whole process group when the command exits (`run-command.ts`, `endGroup`) and no command runs longer than 10 minutes, so a server started that way dies within seconds. That is the protection working as decided, and this plan does not weaken it. Instead Lobby itself learns to start and stop the servers named in a project's `.claude/launch.json`, behind a new permission, `servers`, and the processes are Lobby's to start, not the microapp's.
 
@@ -177,4 +177,4 @@ Once the product owner approves this plan: one item per task in `scripts/trackin
 
 - Naming servers with a model, or suggesting servers for a project with no `launch.json` (the IDE does both).
 - Packaging. The shipped folder works in development today; a packaged build needs the releases plan.
-- Putting either widget on a new profile's home. `FIRST_HOME` stays the calendar and the glance unless the product owner asks.
+- Putting either widget on a new profile's home. `FIRST_HOME` stays the calendar and the glance unless the product owner asks. *2026-12-09:* the product owner asked. A new profile's home is the calendar, Footprint and Local servers, and the glance is taken out ([ADR 0051](../../adr/0051-no-session-glance-and-no-task-of-the-persons-own.md)).

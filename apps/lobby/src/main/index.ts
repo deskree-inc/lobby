@@ -3,13 +3,11 @@ import { realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, Tray, webContents, webFrameMain, type MessageBoxOptions, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_OPEN_TASKS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_HOME_SHOWN, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
+import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_HOME_SHOWN, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadHeld, loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
-import { acpConnector } from "./connectors/acp";
-import { cursorAgent } from "./connectors/acp-agents";
 import { claudeCodeConnector } from "./connectors/claude-code";
 import { resolveProgram } from "./connectors/resolve-program";
 import { createGeneral } from "./general";
@@ -200,9 +198,10 @@ function claudeSettingsPath(): string {
   return join(homedir(), ".claude", "settings.json");
 }
 
-// Home on a new profile: the shipped calendar card (the day, the time, the date and the month) and the session glance's
-// Needs you widget (the product owner, 2026-12-07, in place of the calendar alone chosen on 2026-12-04).
-const FIRST_HOME = ["calendar", "glance"];
+// Home on a new profile: the shipped calendar card (the day, the time, the date and the month), then Footprint's
+// widget and Local servers' at 2 by 2 (the product owner, 2026-12-09, in place of the calendar and the session glance
+// of 2026-12-07).
+const FIRST_HOME = ["calendar", "footprint", { id: "local-servers", size: "large" as const }];
 
 // A packaged app never reads microapps from a folder named in the environment.
 function microappsDir(): string {
@@ -290,19 +289,11 @@ async function askToOpen(name: string, needs: { open: boolean; notice: boolean }
     if (testSession.askedFile) await appendFile(testSession.askedFile, "asked\n");
     return testSession.answer;
   }
-  const options: MessageBoxOptions = needs.open
-    ? {
-      type: "question", buttons: ["Not now", "Allow"], defaultId: 0, cancelId: 0, noLink: true,
-      message: `${shown(name)} wants to open sessions that other people can join.`,
-      ...(needs.notice ? { detail: directWords() } : {}),
-    }
-    : {
-      type: "question", buttons: ["Not now", "Continue"], defaultId: 0, cancelId: 0, noLink: true,
-      message: `${shown(name)} wants to open a session that other people can join.`, detail: directWords(),
-    };
-  const parent = current && !current.window.isDestroyed() ? current.window : undefined;
-  const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
-  return response === 1 ? "allow" : "not-now";
+  // In Lobby's own dialog, as a permission ask is (ADR 0037), not the system's.
+  if (!askInWindow) return "not-now";
+  return askInWindow.session(needs.open
+    ? { kind: "session", title: `${shown(name)} wants to open sessions that other people can join.`, note: needs.notice ? directWords() : "", yes: "Allow" }
+    : { kind: "session", title: `${shown(name)} wants to open a session that other people can join.`, note: directWords(), yes: "Continue" });
 }
 
 function mainFrame(): WebFrameMain | undefined {
@@ -570,7 +561,7 @@ async function start(): Promise<void> {
   if (testNet) await trustTestCertificate(testNet.certFile);
   const userData = app.getPath("userData");
   const sessions = await startSessions({ dir: userData, claudeSettingsPath: claudeSettingsPath(), env: process.env, now: Date.now });
-  // The number of sessions waiting on the person, the count the glance shows, recounted from the store on each change.
+  // The number of sessions waiting on the person, recounted from the store on each change.
   // The store answers at once; state() could wait seconds on the harness lookup and come back out of order.
   const countWaiting = () => sessions.store.snapshot().filter(needsYou).length;
   let waiting = countWaiting();
@@ -687,16 +678,10 @@ async function start(): Promise<void> {
   const tasks = createTaskService({
     connectors: [claudeCodeConnector({ endpoint, model: () => sessions.taskModel() })], broker, store: sessions.store, now: Date.now,
   });
-  // Every pending ask, the microapps' with who started them, as the task view shows them (Task 13).
+  // Every pending ask, with the microapp or draft that started its task, as the task view shows them (Task 13).
   const asks = permissionFeed(tasks);
-  // The tasks the person runs from the task view (Task 13): on Claude Code or Cursor, on the same broker and endpoint,
-  // with none of Lobby's tools.
-  const panelTasks = createTaskService({
-    connectors: [claudeCodeConnector({ endpoint, model: () => sessions.taskModel() }), acpConnector(cursorAgent)],
-    broker, store: sessions.store, now: Date.now,
-  });
-  // Both services end every child process and deny everything pending before the endpoint stops.
-  closeTasks = () => Promise.allSettled([tasks.close(), panelTasks.close()]).finally(() => endpoint.close());
+  // The service ends every child process and denies everything pending before the endpoint stops.
+  closeTasks = () => tasks.close().catch(() => undefined).finally(() => endpoint.close());
   const gate = await loadAgentGate(userData, {
     allowed: (id, mode) => grants.has(id, mode === "acting" ? "agent-act" : "agent-read"),
     windowMs: AGENT_WINDOW_MS, capRange: AGENT_CAP_RANGE, now: Date.now, knownIds: () => registry.list().map((m) => m.id),
@@ -921,10 +906,6 @@ async function start(): Promise<void> {
   handleFor("board", BOARD_OPEN_SETTINGS, check, (_caller, section) => {
     settings?.open(section === "microapps" || section === "add-folder" || section === "add-git" ? section : undefined);
   });
-  // The task view, under the bar: the board can open it, never call anything on it.
-  handleFor("board", BOARD_OPEN_TASKS, check, () => {
-    tasksView?.open();
-  });
   // The pointer or the keyboard is on the gear: settings is made, hidden, so a click shows it at once (ADR 0030).
   handleFor("board", BOARD_PREPARE_SETTINGS, check, (_caller, on) => {
     settings?.prepare(on === true);
@@ -1007,7 +988,8 @@ async function start(): Promise<void> {
 
   // A microapp's outside addresses: the domains it declared that are switched on now, and nothing else.
   const domainsOf = (id: string) => (registry.get(id)?.network ?? []).filter((host) => grants.has(id, `domain:${host}`));
-  protocol.handle(SCHEME, handler({ registry, pagesDir: join(__dirname, "../renderer"), designDir: designDir(), domainsOf }));
+  protocol.handle(SCHEME, handler({ registry, pagesDir: join(__dirname, "../renderer"), designDir: designDir(), domainsOf,
+    stagedIcon: (token) => imports.stagedIcon(token) }));
   // The second guard, asked on every request of the one session the window and its pages share. Every outside
   // name it lets through is looked up with the session's own resolver, the one its connection will use.
   const cancels = networkGuard({
@@ -1049,8 +1031,14 @@ async function start(): Promise<void> {
     openTasks: () => tasksView?.open(),
     quiet,
   });
-  const tasksFor = (window: BrowserWindow) => createTasksView({
-    window, tasks: panelTasks, feed: asks, chooseFolder: chooseFolderIn(window), chrome: () => bar, quiet,
+  const tasksFor = (window: BrowserWindow) => createTasksView({ window, tasks, feed: asks, chrome: () => bar, quiet });
+  // A new ask brings the task view up, since nothing else in Lobby opens it for a microapp's task: the person answers
+  // it there. A draft's task opens it when it starts (settings).
+  let asked = new Set<string>();
+  asks.onChange((pending) => {
+    const fresh = pending.some((a) => !asked.has(a.id));
+    asked = new Set(pending.map((a) => a.id));
+    if (fresh) tasksView?.open();
   });
   createWindow(identity, registry, commands, settingsFor, tasksFor, tools, grants);
   // Decision 22: the board loads again when a microapp is installed or removed, so its policy lists the sites of now.

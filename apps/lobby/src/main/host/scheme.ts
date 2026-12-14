@@ -76,8 +76,20 @@ export function policyFor(site: string, domains?: string[]): string {
 }
 
 export function handler(deps: { registry: MicroappRegistry; pagesDir: string; designDir: string;
-  domainsOf?(id: string): string[] }): (request: Request) => Promise<Response> {
+  domainsOf?(id: string): string[]; stagedIcon?(token: string): { dir: string; icon: string } | undefined }): (request: Request) => Promise<Response> {
   const { registry, pagesDir, designDir } = deps;
+
+  // An installed microapp's icon, for the board's and the settings view's /_icons/<id>. It is served only as an image:
+  // the file it resolves to must be a .png or an .svg.
+  // A microapp's icon in its folder: inside it, and an image type.
+  const iconIn = async (dir: string, icon: string | undefined): Promise<string | undefined> => {
+    const file = icon === undefined ? undefined : await inside(dir, icon);
+    return file !== undefined && ICON_TYPES.includes(extname(file).toLowerCase()) ? file : undefined;
+  };
+  const iconFile = async (id: string): Promise<string | undefined> => {
+    const m = registry.get(id);
+    return m === undefined ? undefined : iconIn(m.dir, m.icon);
+  };
 
   // /_lobby/ is Lobby's inside every site: the design files, never a microapp's own file of that name.
   const designFile = (path: string): Promise<string | undefined> => {
@@ -106,12 +118,8 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
       if (path === "/") file = await inside(pagesDir, "board/index.html");
       else if (path === undefined || path.endsWith("/")) file = undefined;
       else if (path.startsWith("/_lobby/")) file = await designFile(path);
-      else if (path.startsWith("/_icons/")) {
-        const icon = registry.get(path.slice("/_icons/".length));
-        file = icon?.icon === undefined ? undefined : await inside(icon.dir, icon.icon);
-        // An icon is served only as an image: the file it resolves to must be a .png or an .svg.
-        if (file !== undefined && !ICON_TYPES.includes(extname(file).toLowerCase())) file = undefined;
-      } else if (path.startsWith("/assets/")) file = await inside(pagesDir, path);
+      else if (path.startsWith("/_icons/")) file = await iconFile(path.slice("/_icons/".length));
+      else if (path.startsWith("/assets/")) file = await inside(pagesDir, path);
       return serve(file, boardPolicy);
     }
 
@@ -124,7 +132,12 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
       if (path === "/") file = await inside(pagesDir, "settings/index.html");
       else if (path === undefined || path.endsWith("/")) file = undefined;
       else if (path.startsWith("/_lobby/")) file = await designFile(path);
-      else if (path.startsWith("/assets/")) file = await inside(pagesDir, path);
+      else if (path.startsWith("/_icons/")) file = await iconFile(path.slice("/_icons/".length));
+      else if (path.startsWith("/_review-icon/")) {
+        // The icon of a microapp under review, from the review's own copy, held to the same rule as an installed one's.
+        const staged = deps.stagedIcon?.(path.slice("/_review-icon/".length));
+        file = staged === undefined ? undefined : await iconIn(staged.dir, staged.icon);
+      } else if (path.startsWith("/assets/")) file = await inside(pagesDir, path);
       return serve(file, policy);
     }
 

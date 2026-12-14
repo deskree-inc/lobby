@@ -595,8 +595,8 @@ test("Check for update shows the update review, and nothing changes before Updat
   const ask = `[data-key="ask:${microapp}:agent-read"]`;
   expect(await attr(id, ask, "aria-checked")).toBe("true");
   expect(await inView(id, `document.querySelector('${ask}').closest('.x-set').querySelector('.c-tag.accent')?.textContent`)).toBe("New");
-  expect(await inView(id, `[...document.querySelectorAll('.s-content .x-set .d')].some((d) => d.textContent === ${JSON.stringify(MARKUP)})`))
-    .toBe(true);
+  // Like the add dialog's review, the update review shows no description, so the markup in it is never on the page.
+  expect(await inView(id, `document.querySelector('.s-content').textContent.includes(${JSON.stringify(MARKUP)})`)).toBe(false);
   expect(await inView(id, "document.querySelectorAll('img').length")).toBe(0);
   expect(await text(id, ".s-foot .d")).toBe("Nothing changes before you press Update.");
   expect(readJson("installed.json")[0].version).toBe("1.0.0");
