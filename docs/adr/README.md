@@ -70,8 +70,9 @@ Each record says whether the product owner made the decision in conversation, or
 | [0051](0051-no-session-glance-and-no-task-of-the-persons-own.md) | Lobby ships no session glance, and starts no task of the person's own | Accepted |
 | [0052](0052-a-page-copies-its-sessions-invitation-without-seeing-it.md) | A microapp's page can copy its session's invitation, without ever seeing it, and show its session's controls itself | Accepted |
 | [0053](0053-the-first-open-of-a-session-asks-in-lobbys-own-dialog.md) | The first open of a session asks in Lobby's own dialog | Accepted |
-| [0054](0054-community-apps-from-lobbys-public-microapps-repository.md) | Community apps: a list read from Lobby's public microapps repository | Accepted |
+| [0054](0054-community-apps-from-lobbys-public-microapps-repository.md) | Community apps: a list read from Lobby's public microapps repository | Accepted, amended by 0055 |
 | [0055](0055-the-relay-has-a-settings-page-of-its-own.md) | The relay has a settings page of its own | Accepted |
+| [0055](0055-community-a-tab-of-its-own.md) | Community: a tab of its own, with a page per app | Accepted |
 
 ## Template
 

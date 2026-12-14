@@ -10,6 +10,7 @@ import type { RelayCheck } from "../../main/sessions/relay-check";
 import type { PendingInvitationRead } from "../../main/settings/sessions";
 import type { HarnessStatus, InvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
+import { COMMUNITY_REPO } from "../../shared/community";
 import { from, microappPages, ONE_LINE, OWN_CONTROLS, OWN_CONTROLS_DETAIL, TAGS, type Microapp, type MicroappApi, type Staged, type Weight } from "./microapp-page";
 import { SAMPLES, type SampleHarness, type StartAs } from "./samples";
 
@@ -67,6 +68,7 @@ interface SettingsApi extends MicroappApi {
   separate(id: string): void;
   onShown(cb: () => void): () => void;
   onJoinStep(cb: () => void): () => void;
+  onCommunityAdd(cb: (path: string) => void): () => void;
   close(): void;
 }
 
@@ -98,11 +100,15 @@ type Section = { kind: Page } | { kind: "microapp"; id: string } | { kind: "join
 // out of the sidebar, and on the join step at #join, which a lobby: link opens (Task 101).
 const ADD_FROM_HASH = location.hash === "#add-folder" ? "folder" : location.hash === "#add-git" ? "git"
   : location.hash === "#add-community" ? "community" : undefined;
+// #community:<folder> opens the review of that folder of Lobby's public microapps repository, from Install in the
+// Community tab (ADR 0055).
+const COMMUNITY_FROM_HASH = communityFolder(/^#community:(.+)$/.exec(location.hash)?.[1]);
 // #microapp:<id> opens on that microapp's own page, from its permission ask's Open settings.
 const MICROAPP_FROM_HASH = /^#microapp:([a-z0-9][a-z0-9-]{0,39})$/.exec(location.hash)?.[1];
 let section: Section = MICROAPP_FROM_HASH !== undefined ? { kind: "microapp", id: MICROAPP_FROM_HASH }
   : location.hash === "#join" ? { kind: "join" }
-  : { kind: location.hash === "#microapps" || ADD_FROM_HASH !== undefined ? "microapps" : location.hash === "#shared" ? "shared" : "general" };
+  : { kind: location.hash === "#microapps" || ADD_FROM_HASH !== undefined || COMMUNITY_FROM_HASH !== undefined ? "microapps"
+    : location.hash === "#shared" ? "shared" : "general" };
 let harnesses: HarnessStatus[] = [];
 let model = "";
 let microapps: Microapp[] = [];
@@ -814,6 +820,24 @@ function openAdd(way: "folder" | "git" | "make" | "community", draw = true): voi
     : way === "make" ? { step: "make", text: "", busy: false } : { step: "community", busy: false };
   if (adding.step === "community") void loadCommunity(adding);
   if (draw) render();
+}
+
+// A folder of the community repository named by the Community tab, as plain as git.ts asks, or undefined.
+function communityFolder(path: string | undefined): string | undefined {
+  if (path === undefined || path.length > 200 || !/^[A-Za-z0-9._/-]+$/.test(path)) return undefined;
+  return path.split("/").every((name) => name !== "" && name !== "." && name !== "..") ? path : undefined;
+}
+
+// Install in the Community tab: the community step, with that folder fetched at once into its review. The list loads
+// behind it, so a refusal lands beside the right row.
+function addFromCommunity(path: string): void {
+  if (adding?.busy === true) return;
+  if (adding?.step === "review") void api.discardImport(adding.staged.token).catch(() => undefined);
+  section = { kind: "microapps" };
+  openAdd("community", false);
+  if (adding?.step !== "community") return;
+  adding.picked = path;
+  void stageWith("community", () => api.importGit(COMMUNITY_REPO, path));
 }
 
 function closeAdd(): void {
@@ -2432,6 +2456,10 @@ window.addEventListener("hashchange", () => {
 });
 // A lobby: link came while settings was open: the join step replaces whatever was on screen (Task 101).
 api.onJoinStep(() => void showJoin(true, invitationShown()));
+api.onCommunityAdd((path) => {
+  const folder = communityFolder(path);
+  if (folder !== undefined) addFromCommunity(folder);
+});
 // A click anywhere but an open menu puts it away.
 document.addEventListener("click", () => {
   if (picking === undefined) return;
@@ -2467,6 +2495,7 @@ async function start(): Promise<void> {
   general = g;
   launcher = l;
   if (ADD_FROM_HASH !== undefined) openAdd(ADD_FROM_HASH, false);
+  if (COMMUNITY_FROM_HASH !== undefined) addFromCommunity(COMMUNITY_FROM_HASH);
   // Opened on the join step, it is filled in from a link before the view is shown.
   if (section.kind === "join") {
     joining = newJoining();

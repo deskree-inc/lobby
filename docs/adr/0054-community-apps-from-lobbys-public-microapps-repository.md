@@ -1,6 +1,6 @@
 # 0054. Community apps: a list read from Lobby's public microapps repository
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0055](0055-community-a-tab-of-its-own.md) (a tab of its own, with a page per app)
 - **Date:** 2026-12-13
 - **Decided by:** the product owner, 2026-12-13, in chat: a public repository of the microapps we build, owned by `deskree-inc` and named `lobby-microapps`, under Apache-2.0; and in Lobby, under Home's add menu and in Settings, a way in that shows those microapps as a list, a simple one for now. Reading the list by cloning the repository, the `catalog.json` file, and the name "Community apps" (already on Home's menu) are the writer's calls, open to correction.
 - **Amends:** [0023](0023-how-a-microapp-is-imported-and-where-it-lives.md) (the ways to add a microapp)

@@ -1,19 +1,41 @@
-// Community apps (ADR 0054): the list of microapps in Lobby's public microapps repository, read for the settings view.
-// The repository is fixed here, never taken from a page, a setting or a microapp. It is cloned with the same git rules
-// as any import (git.ts), with no login: it is public. Its catalog.json names each microapp's folder; each folder's
-// lobby.json gives the name, description, version and permissions shown. The clone is removed once read. Adding one
-// is the ordinary Add from git of that address and folder, with its review (ADR 0023): the list grants nothing.
-import { lstat, mkdtemp, readFile, rm } from "node:fs/promises";
-import { join } from "node:path";
+// Community (ADRs 0054 and 0055): the list of microapps in Lobby's public microapps repository, read for the
+// Community tab and the settings view. The repository is fixed here, never taken from a page, a setting or a microapp.
+// It is cloned with the same git rules as any import (git.ts), with no login: it is public. Its catalog.json names
+// each microapp's folder, with the text and banner its page shows; each folder's lobby.json gives the name,
+// description, version and permissions. Icons and banners are copied into memory, checked as images, and the clone
+// is removed once read. Adding one is the ordinary Add from git of that address and folder, with its review
+// (ADR 0023): the list grants nothing.
+import { lstat, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { extname, join } from "node:path";
+import { COMMUNITY_REPO } from "../../shared/community";
 import type { GitRunner } from "./git";
 import { parseManifest, permissionsOf } from "./manifest";
+import { wordsFor, type Weight } from "./words";
 
-export const COMMUNITY_REPO = "https://github.com/deskree-inc/lobby-microapps";
+export { COMMUNITY_REPO };
 
-export interface CatalogEntry { path: string; id: string; name: string; description: string; version: string; permissions: number }
+export interface CatalogAsk { label: string; text: string; weight: Weight }
+export interface CatalogEntry {
+  path: string; id: string; name: string; description: string; version: string;
+  permissions: number;          // how many it asks for
+  asks: CatalogAsk[];           // each in the words the review uses
+  about: string;                // plain text from catalog.json; paragraphs split by a blank line
+  size: number;                 // bytes in the folder
+  featured: boolean;
+  icon: boolean;                // whether image(id, "icon") has one
+  banner: boolean;              // whether image(id, "banner") has one
+}
+export interface CatalogSoon { name: string; description: string }
 // A list that can't be read is said in fixed words, never thrown, so the page shows them as they are.
-export type Catalog = { ok: true; url: string; entries: CatalogEntry[] } | { ok: false; reason: string };
-export interface Community { read(): Promise<Catalog> }
+export type Catalog = { ok: true; url: string; entries: CatalogEntry[]; soon: CatalogSoon[] } | { ok: false; reason: string };
+export interface CatalogImage { type: string; bytes: Buffer }
+export interface Community {
+  read(): Promise<Catalog>;
+  // An image from the last list read, or undefined.
+  image(id: string, kind: "icon" | "banner"): CatalogImage | undefined;
+  // The folder of a microapp on the last list read, or undefined: what Install from the Community tab adds.
+  pathOf(id: string): string | undefined;
+}
 
 // Fixed words: none holds a path or git's output.
 const NOT_READ = "Lobby couldn't reach the community apps. Check your connection and try again.";
@@ -22,10 +44,28 @@ const NO_LIST = "The community apps list couldn't be read. Try again later.";
 // A catalog or a manifest is a small file; anything bigger is not read.
 const MAX_FILE_BYTES = 64 * 1024;
 const MAX_ENTRIES = 200;
+const MAX_SOON = 20;
+const MAX_ABOUT = 4000;
+const MAX_SOON_NAME = 60;
+const MAX_SOON_DESCRIPTION = 200;
+const MAX_ICON_BYTES = 256 * 1024;
+const MAX_BANNER_BYTES = 1024 * 1024;
+const MAX_FILES_COUNTED = 5000;
+
+// Each image type by its extension, with the bytes it must start with. An SVG is text: it must open with "<svg" or
+// "<?xml" and is served only as an image, under the board's policy, where no script in it runs.
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const JPEG = [0xff, 0xd8, 0xff];
+const ICON_TYPES: Record<string, string> = { ".png": "image/png", ".svg": "image/svg+xml" };
+const BANNER_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
 
 export function createCommunity(deps: { git: GitRunner; tempDir: string; url?: string }): Community {
   const url = deps.url ?? COMMUNITY_REPO;
+  let images = new Map<string, CatalogImage>();
+  let paths = new Map<string, string>();
   return {
+    image: (id, kind) => images.get(`${id}/${kind}`),
+    pathOf: (id) => paths.get(id),
     async read() {
       let dir: string | undefined;
       try {
@@ -35,18 +75,26 @@ export function createCommunity(deps: { git: GitRunner; tempDir: string; url?: s
         } catch {
           return { ok: false, reason: NOT_READ };
         }
-        const paths = pathsOf(await readJson(join(dir, "catalog.json")));
-        if (paths === undefined) return { ok: false, reason: NO_LIST };
+        const catalog = await readJson(join(dir, "catalog.json"));
+        const items = itemsOf(catalog);
+        if (items === undefined) return { ok: false, reason: NO_LIST };
         const entries: CatalogEntry[] = [];
-        const ids = new Set<string>();
-        for (const path of paths) {
+        const found = new Map<string, CatalogImage>();
+        let featured = false;
+        for (const item of items) {
           // A folder that isn't a microapp is left off the list, not the whole list.
-          const entry = await entryAt(dir, path);
-          if (entry === undefined || ids.has(entry.id)) continue;
-          ids.add(entry.id);
-          entries.push(entry);
+          const read = await entryAt(dir, item);
+          if (read === undefined || entries.some((e) => e.id === read.entry.id)) continue;
+          // One featured at most: the first the catalog marks.
+          read.entry.featured = item.featured && !featured;
+          featured ||= read.entry.featured;
+          if (read.icon !== undefined) found.set(`${read.entry.id}/icon`, read.icon);
+          if (read.banner !== undefined) found.set(`${read.entry.id}/banner`, read.banner);
+          entries.push(read.entry);
         }
-        return { ok: true, url, entries };
+        images = found;
+        paths = new Map(entries.map((e) => [e.id, e.path]));
+        return { ok: true, url, entries, soon: soonOf(catalog) };
       } finally {
         if (dir !== undefined) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
       }
@@ -54,30 +102,112 @@ export function createCommunity(deps: { git: GitRunner; tempDir: string; url?: s
   };
 }
 
-// catalog.json: { "microapps": [{ "path": "rocket/dist" }, ...] }. Other fields are for later (ADR 0054) and ignored.
-function pathsOf(json: unknown): string[] | undefined {
-  if (typeof json !== "object" || json === null || !Array.isArray((json as { microapps?: unknown }).microapps)) return undefined;
-  const out: string[] = [];
-  for (const item of (json as { microapps: unknown[] }).microapps.slice(0, MAX_ENTRIES)) {
-    const path = typeof item === "object" && item !== null ? (item as { path?: unknown }).path : undefined;
-    if (typeof path === "string" && plainSubfolder(path)) out.push(path);
+interface Item { path: string; about: string; banner?: string; featured: boolean }
+
+// catalog.json: { "microapps": [{ "path": "rocket/dist", "about": "…", "banner": "rocket/banner.jpg", "featured": true }],
+// "soon": [{ "name": "…", "description": "…" }] }. Fields of the wrong kind are dropped; other fields are ignored.
+function itemsOf(json: unknown): Item[] | undefined {
+  if (!isObject(json) || !Array.isArray(json.microapps)) return undefined;
+  const out: Item[] = [];
+  for (const raw of json.microapps.slice(0, MAX_ENTRIES)) {
+    if (!isObject(raw) || typeof raw.path !== "string" || !plainSubfolder(raw.path)) continue;
+    const item: Item = { path: raw.path, about: typeof raw.about === "string" ? raw.about.slice(0, MAX_ABOUT) : "", featured: raw.featured === true };
+    if (typeof raw.banner === "string" && plainSubfolder(raw.banner)) item.banner = raw.banner;
+    out.push(item);
   }
   return out;
 }
 
-async function entryAt(root: string, path: string): Promise<CatalogEntry | undefined> {
-  // Each step a real folder, never a link, as fetchFromGit walks a subfolder.
+// Apps on their way: a name and a line each, shown with nothing to add.
+function soonOf(json: unknown): CatalogSoon[] {
+  if (!isObject(json) || !Array.isArray(json.soon)) return [];
+  const out: CatalogSoon[] = [];
+  for (const raw of json.soon.slice(0, MAX_SOON)) {
+    if (!isObject(raw) || typeof raw.name !== "string" || raw.name.trim() === "") continue;
+    out.push({ name: raw.name.trim().slice(0, MAX_SOON_NAME),
+      description: typeof raw.description === "string" ? raw.description.trim().slice(0, MAX_SOON_DESCRIPTION) : "" });
+  }
+  return out;
+}
+
+async function entryAt(root: string, item: Item): Promise<{ entry: CatalogEntry; icon?: CatalogImage; banner?: CatalogImage } | undefined> {
+  const dir = await realFolder(root, item.path);
+  if (dir === undefined) return undefined;
+  try {
+    const m = parseManifest(await readJson(join(dir, "lobby.json")), dir);
+    const keys = permissionsOf(m);
+    const asks = keys.map((key) => {
+      const w = wordsFor(key, { microapp: m, lookup: () => undefined });
+      return { label: w.label, text: w.text, weight: w.weight };
+    });
+    const icon = m.icon === undefined ? undefined : await imageAt(dir, m.icon, ICON_TYPES, MAX_ICON_BYTES);
+    const banner = item.banner === undefined ? undefined : await imageAt(root, item.banner, BANNER_TYPES, MAX_BANNER_BYTES);
+    const entry: CatalogEntry = {
+      path: item.path, id: m.id, name: m.name, description: m.description, version: m.version, permissions: keys.length, asks,
+      about: item.about, size: await sizeOf(dir), featured: false, icon: icon !== undefined, banner: banner !== undefined,
+    };
+    return { entry, ...(icon === undefined ? {} : { icon }), ...(banner === undefined ? {} : { banner }) };
+  } catch {
+    return undefined;
+  }
+}
+
+// Each step a real folder, never a link, as fetchFromGit walks a subfolder.
+async function realFolder(root: string, path: string): Promise<string | undefined> {
   let dir = root;
   for (const name of path.split("/")) {
     dir = join(dir, name);
     if (!(await lstat(dir).then((s) => s.isDirectory(), () => false))) return undefined;
   }
+  return dir;
+}
+
+// An image inside `root`: every folder on the way real, the file plain and small enough, its type known from its
+// extension, and its first bytes that type's. Anything else is undefined.
+async function imageAt(root: string, path: string, types: Record<string, string>, maxBytes: number): Promise<CatalogImage | undefined> {
+  if (!plainSubfolder(path)) return undefined;
+  const type = types[extname(path).toLowerCase()];
+  if (type === undefined) return undefined;
+  const parts = path.split("/");
+  const folder = parts.length === 1 ? root : await realFolder(root, parts.slice(0, -1).join("/"));
+  if (folder === undefined) return undefined;
   try {
-    const m = parseManifest(await readJson(join(dir, "lobby.json")), dir);
-    return { path, id: m.id, name: m.name, description: m.description, version: m.version, permissions: permissionsOf(m).length };
+    const file = join(folder, parts.at(-1)!);
+    const found = await lstat(file);
+    if (!found.isFile() || found.size > maxBytes) return undefined;
+    const bytes = await readFile(file);
+    return looksLike(type, bytes) ? { type, bytes } : undefined;
   } catch {
     return undefined;
   }
+}
+
+function looksLike(type: string, bytes: Buffer): boolean {
+  const starts = (sig: number[]) => sig.every((b, k) => bytes[k] === b);
+  if (type === "image/png") return starts(PNG);
+  if (type === "image/jpeg") return starts(JPEG);
+  if (type === "image/webp") return bytes.subarray(0, 4).toString("latin1") === "RIFF" && bytes.subarray(8, 12).toString("latin1") === "WEBP";
+  const head = bytes.subarray(0, 512).toString("utf8").trimStart();
+  return head.startsWith("<svg") || head.startsWith("<?xml");
+}
+
+// The bytes of every plain file under `dir`, links not followed, counting at most MAX_FILES_COUNTED files.
+async function sizeOf(dir: string): Promise<number> {
+  let total = 0;
+  let files = 0;
+  const walk = async (at: string): Promise<void> => {
+    for (const d of await readdir(at, { withFileTypes: true })) {
+      if (files >= MAX_FILES_COUNTED) return;
+      const path = join(at, d.name);
+      if (d.isDirectory()) await walk(path);
+      else if (d.isFile()) {
+        files++;
+        total += (await lstat(path)).size;
+      }
+    }
+  };
+  await walk(dir).catch(() => undefined);
+  return total;
 }
 
 // A plain file of at most MAX_FILE_BYTES, parsed. Anything else is undefined.
@@ -91,8 +221,12 @@ async function readJson(path: string): Promise<unknown> {
   }
 }
 
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
 // The same rule as git.ts's and importer.ts's.
-function plainSubfolder(path: string): boolean {
+export function plainSubfolder(path: string): boolean {
   return path !== "" && !path.includes("\\") && !path.includes("\0")
     && path.split("/").every((name) => name !== "" && name !== "." && name !== "..");
 }

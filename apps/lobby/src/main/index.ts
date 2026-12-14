@@ -4,7 +4,7 @@ import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_HOME_SHOWN, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { BOARD_CHANGED, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_HOME_SHOWN, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadHeld, loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -770,7 +770,7 @@ async function start(): Promise<void> {
     },
   });
   importer = imports;
-  // Community apps (ADR 0054): Lobby's own public repository, cloned with no login whenever the list is asked for.
+  // Community (ADRs 0054 and 0055): Lobby's own public repository, cloned with no login whenever the list is asked for.
   const community = createCommunity({ git: systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env }), tempDir: stagingDir });
   // A held widget goes back once its microapp is approved again, after its switches are written, and its entry goes
   // when the microapp is removed.
@@ -909,6 +909,13 @@ async function start(): Promise<void> {
   handleFor("board", BOARD_OPEN_SETTINGS, check, (_caller, section) => {
     settings?.open(section === "microapps" || section === "add-folder" || section === "add-git" || section === "add-community" ? section : undefined);
   });
+  // Community (ADR 0055): the board reads the public list, which grants nothing, and asks Settings to open the review
+  // of a microapp on it, by id: only a folder on the list main last read can be asked for. Adding stays Settings'.
+  handleFor("board", BOARD_COMMUNITY, check, () => community.read());
+  handleFor("board", BOARD_COMMUNITY_ADD, check, (_caller, id) => {
+    const path = typeof id === "string" ? community.pathOf(id) : undefined;
+    if (path !== undefined) settings?.open(`community:${path}`);
+  });
   // The pointer or the keyboard is on the gear: settings is made, hidden, so a click shows it at once (ADR 0030).
   handleFor("board", BOARD_PREPARE_SETTINGS, check, (_caller, on) => {
     settings?.prepare(on === true);
@@ -992,7 +999,7 @@ async function start(): Promise<void> {
   // A microapp's outside addresses: the domains it declared that are switched on now, and nothing else.
   const domainsOf = (id: string) => (registry.get(id)?.network ?? []).filter((host) => grants.has(id, `domain:${host}`));
   protocol.handle(SCHEME, handler({ registry, pagesDir: join(__dirname, "../renderer"), designDir: designDir(), domainsOf,
-    stagedIcon: (token) => imports.stagedIcon(token) }));
+    stagedIcon: (token) => imports.stagedIcon(token), communityImage: (id, kind) => community.image(id, kind) }));
   // The second guard, asked on every request of the one session the window and its pages share. Every outside
   // name it lets through is looked up with the session's own resolver, the one its connection will use.
   const cancels = networkGuard({

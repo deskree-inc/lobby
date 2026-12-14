@@ -188,6 +188,10 @@ if (onBoard) {
     openSettings(section?: "microapps" | "add-folder" | "add-git" | "add-community"): void {
       ipcRenderer.invoke("board:open-settings", section).catch(() => undefined);
     },
+    community: () => ipcRenderer.invoke("board:community"),
+    addFromCommunity(id: string): void {
+      ipcRenderer.invoke("board:community-add", id).catch(() => undefined);
+    },
     prepareSettings(on: boolean): void {
       ipcRenderer.invoke("board:prepare-settings", on === true).catch(() => undefined);
     },

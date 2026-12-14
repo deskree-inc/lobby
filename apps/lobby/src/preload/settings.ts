@@ -114,6 +114,14 @@ contextBridge.exposeInMainWorld("lobbySettings", {
       ipcRenderer.removeListener("settings:shown", listener);
     };
   },
+  // Install in the Community tab while settings was open: the page opens that folder's review (ADR 0055).
+  onCommunityAdd(cb: (path: string) => void): () => void {
+    const listener = (_event: unknown, path: unknown) => { if (typeof path === "string") cb(path); };
+    ipcRenderer.on("settings:community-add", listener);
+    return () => {
+      ipcRenderer.removeListener("settings:community-add", listener);
+    };
+  },
   // A lobby: link came while settings was open: the page shows the join step again (Task 101).
   onJoinStep(cb: () => void): () => void {
     const listener = () => cb();

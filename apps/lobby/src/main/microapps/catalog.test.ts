@@ -6,7 +6,7 @@ import { COMMUNITY_REPO, createCommunity } from "./catalog";
 import type { GitRunner } from "./git";
 
 // A stand-in git: the "clone" writes the files given into the folder it is handed, and remembers the address.
-function fakeGit(files: Record<string, string>, links: Record<string, string> = {}): GitRunner & { urls: string[] } {
+function fakeGit(files: Record<string, string | Buffer>, links: Record<string, string> = {}): GitRunner & { urls: string[] } {
   const urls: string[] = [];
   return {
     urls,
@@ -47,9 +47,13 @@ describe("community apps", () => {
     });
     const answer = await createCommunity({ git, tempDir: tmp }).read();
     expect(git.urls).toEqual([COMMUNITY_REPO]);
-    expect(answer).toEqual({ ok: true, url: COMMUNITY_REPO, entries: [
-      { path: "rocket/dist", id: "rocket", name: "Rocket", description: "The rocket.", version: "1.0.0", permissions: 0 },
-      { path: "sketch/dist", id: "sketch", name: "Sketch", description: "The sketch.", version: "1.0.0", permissions: 1 },
+    const plain = { about: "", featured: false, icon: false, banner: false };
+    expect(answer).toEqual({ ok: true, url: COMMUNITY_REPO, soon: [], entries: [
+      { path: "rocket/dist", id: "rocket", name: "Rocket", description: "The rocket.", version: "1.0.0", permissions: 0, asks: [],
+        size: Buffer.byteLength(manifest("rocket")), ...plain },
+      { path: "sketch/dist", id: "sketch", name: "Sketch", description: "The sketch.", version: "1.0.0", permissions: 1,
+        asks: [expect.objectContaining({ label: expect.any(String), text: expect.any(String) })],
+        size: Buffer.byteLength(manifest("sketch", { permissions: ["sessions"] })), ...plain },
     ] });
     expect(await readdir(tmp)).toEqual([]);
   });
@@ -82,5 +86,55 @@ describe("community apps", () => {
     const big = JSON.stringify({ microapps: [{ path: "rocket" }], pad: "x".repeat(70 * 1024) });
     const answer = await createCommunity({ git: fakeGit({ "catalog.json": big, "rocket/lobby.json": manifest("rocket") }), tempDir: tmp }).read();
     expect(answer.ok).toBe(false);
+  });
+
+  it("carries the about text, one featured app, the apps on their way, and a checked icon and banner in memory", async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const git = fakeGit({
+      "catalog.json": JSON.stringify({
+        microapps: [
+          { path: "rocket/dist", about: "One.\n\nTwo.", banner: "rocket/banner.png", featured: true },
+          { path: "sketch/dist", banner: "sketch/banner.jpg", featured: true },
+        ],
+        soon: [{ name: " Map ", description: "A map." }, { name: "" }, { description: "no name" }, "x"],
+      }),
+      "rocket/dist/lobby.json": manifest("rocket", { icon: "icon.svg" }),
+      "rocket/dist/page.html": "",
+      "rocket/dist/icon.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>",
+      "rocket/banner.png": png,
+      "sketch/dist/lobby.json": manifest("sketch", { icon: "icon.png" }),
+      "sketch/dist/page.html": "",
+      "sketch/dist/icon.png": "not a png",
+      "sketch/banner.jpg": png,
+    });
+    const community = createCommunity({ git, tempDir: tmp });
+    const answer = await community.read();
+    if (!answer.ok) throw new Error(answer.reason);
+    const [rocket, sketch] = answer.entries;
+    expect(rocket).toMatchObject({ about: "One.\n\nTwo.", featured: true, icon: true, banner: true });
+    // Only the first marked is featured; an icon or banner whose bytes are not its type is dropped.
+    expect(sketch).toMatchObject({ about: "", featured: false, icon: false, banner: false });
+    expect(answer.soon).toEqual([{ name: "Map", description: "A map." }]);
+    expect(community.image("rocket", "banner")).toEqual({ type: "image/png", bytes: png });
+    expect(community.image("rocket", "icon")?.type).toBe("image/svg+xml");
+    expect(community.image("sketch", "icon")).toBeUndefined();
+    expect(community.pathOf("rocket")).toBe("rocket/dist");
+    expect(community.pathOf("nope")).toBeUndefined();
+  });
+
+  it("takes no banner outside the repository, through a link, or too big", async () => {
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(1024 * 1024)]);
+    const git = fakeGit({
+      "catalog.json": JSON.stringify({ microapps: [
+        { path: "a", banner: "../x.png" }, { path: "b", banner: "linked/banner.png" }, { path: "c", banner: "big.jpg" },
+      ] }),
+      "a/lobby.json": manifest("aaa"), "a/page.html": "",
+      "b/lobby.json": manifest("bbb"), "b/page.html": "",
+      "c/lobby.json": manifest("ccc"), "c/page.html": "",
+      "real/banner.png": Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      "big.jpg": jpeg,
+    }, { linked: "real" });
+    const answer = await createCommunity({ git, tempDir: tmp }).read();
+    expect(answer.ok && answer.entries.map((e) => e.banner)).toEqual([false, false, false]);
   });
 });

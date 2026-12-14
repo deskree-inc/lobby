@@ -928,7 +928,7 @@ test("Hide apps slides the list closed to the right with its Show button at the 
   expect(errors).toEqual([]);
 });
 
-test("Add apps offers a folder, a Git URL and Community apps, each opening Settings with that way's dialog; its name stays while the menu is open", async () => {
+test("Add apps offers a folder and a Git URL, each opening Settings with that way's dialog, and Community apps, a tab of its own; its name stays while the menu is open", async () => {
   const { page, errors } = await launch();
   const add = page.getByRole("button", { name: "Add apps" });
   await add.click();
@@ -945,7 +945,15 @@ test("Add apps offers a folder, a Git URL and Community apps, each opening Setti
   await expect.poll(settingsUrl).toBe("lobby-app://settings/#add-git");
   await add.click();
   await menu.getByRole("menuitem", { name: "Community apps…" }).click();
-  await expect.poll(settingsUrl).toBe("lobby-app://settings/#add-community");
+  // Community opens beside Home as a tab of the board's own, in front, in place of Home; its close button takes it away.
+  const community = page.locator(".x-commtab");
+  await expect(community).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".c-tab.home")).toHaveAttribute("aria-selected", "false");
+  await expect(page.locator(".x-community h1")).toHaveText("Community");
+  await expect(page.locator(".x-home")).toBeHidden();
+  await community.getByRole("button", { name: "Close Community" }).click();
+  await expect(community).toHaveCount(0);
+  await expect(page.locator(".c-tab.home")).toHaveAttribute("aria-selected", "true");
   expect(errors).toEqual([]);
 });
 
