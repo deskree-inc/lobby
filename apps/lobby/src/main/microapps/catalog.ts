@@ -63,43 +63,51 @@ export function createCommunity(deps: { git: GitRunner; tempDir: string; url?: s
   const url = deps.url ?? COMMUNITY_REPO;
   let images = new Map<string, CatalogImage>();
   let paths = new Map<string, string>();
+  // One read at a time: a second ask while one runs shares it, so an older read never replaces a newer one's images.
+  let reading: Promise<Catalog> | undefined;
   return {
     image: (id, kind) => images.get(`${id}/${kind}`),
     pathOf: (id) => paths.get(id),
-    async read() {
-      let dir: string | undefined;
-      try {
-        try {
-          dir = await mkdtemp(join(deps.tempDir, "catalog-"));
-          await deps.git.clone(url, dir);
-        } catch {
-          return { ok: false, reason: NOT_READ };
-        }
-        const catalog = await readJson(join(dir, "catalog.json"));
-        const items = itemsOf(catalog);
-        if (items === undefined) return { ok: false, reason: NO_LIST };
-        const entries: CatalogEntry[] = [];
-        const found = new Map<string, CatalogImage>();
-        let featured = false;
-        for (const item of items) {
-          // A folder that isn't a microapp is left off the list, not the whole list.
-          const read = await entryAt(dir, item);
-          if (read === undefined || entries.some((e) => e.id === read.entry.id)) continue;
-          // One featured at most: the first the catalog marks.
-          read.entry.featured = item.featured && !featured;
-          featured ||= read.entry.featured;
-          if (read.icon !== undefined) found.set(`${read.entry.id}/icon`, read.icon);
-          if (read.banner !== undefined) found.set(`${read.entry.id}/banner`, read.banner);
-          entries.push(read.entry);
-        }
-        images = found;
-        paths = new Map(entries.map((e) => [e.id, e.path]));
-        return { ok: true, url, entries, soon: soonOf(catalog) };
-      } finally {
-        if (dir !== undefined) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
-      }
+    read() {
+      // Never thrown: anything unforeseen is said in the same fixed words, for the board as for settings.
+      reading ??= readOnce().catch((): Catalog => ({ ok: false, reason: NO_LIST })).finally(() => { reading = undefined; });
+      return reading;
     },
   };
+
+  async function readOnce(): Promise<Catalog> {
+    let dir: string | undefined;
+    try {
+      try {
+        dir = await mkdtemp(join(deps.tempDir, "catalog-"));
+        await deps.git.clone(url, dir);
+      } catch {
+        return { ok: false, reason: NOT_READ };
+      }
+      const catalog = await readJson(join(dir, "catalog.json"));
+      const items = itemsOf(catalog);
+      if (items === undefined) return { ok: false, reason: NO_LIST };
+      const entries: CatalogEntry[] = [];
+      const found = new Map<string, CatalogImage>();
+      let featured = false;
+      for (const item of items) {
+        // A folder that isn't a microapp is left off the list, not the whole list.
+        const read = await entryAt(dir, item);
+        if (read === undefined || entries.some((e) => e.id === read.entry.id)) continue;
+        // One featured at most: the first the catalog marks.
+        read.entry.featured = item.featured && !featured;
+        featured ||= read.entry.featured;
+        if (read.icon !== undefined) found.set(`${read.entry.id}/icon`, read.icon);
+        if (read.banner !== undefined) found.set(`${read.entry.id}/banner`, read.banner);
+        entries.push(read.entry);
+      }
+      images = found;
+      paths = new Map(entries.map((e) => [e.id, e.path]));
+      return { ok: true, url, entries, soon: soonOf(catalog) };
+    } finally {
+      if (dir !== undefined) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
 }
 
 interface Item { path: string; about: string; banner?: string; featured: boolean }
@@ -110,7 +118,7 @@ function itemsOf(json: unknown): Item[] | undefined {
   if (!isObject(json) || !Array.isArray(json.microapps)) return undefined;
   const out: Item[] = [];
   for (const raw of json.microapps.slice(0, MAX_ENTRIES)) {
-    if (!isObject(raw) || typeof raw.path !== "string" || !plainSubfolder(raw.path)) continue;
+    if (!isObject(raw) || typeof raw.path !== "string" || !installable(raw.path)) continue;
     const item: Item = { path: raw.path, about: typeof raw.about === "string" ? raw.about.slice(0, MAX_ABOUT) : "", featured: raw.featured === true };
     if (typeof raw.banner === "string" && plainSubfolder(raw.banner)) item.banner = raw.banner;
     out.push(item);
@@ -225,8 +233,14 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+// A folder Install can name: plain, and in the characters and length the settings page accepts from the Community
+// tab (communityFolder in settings.ts), so nothing is listed that Install can't open.
+function installable(path: string): boolean {
+  return path.length <= 200 && /^[A-Za-z0-9._/-]+$/.test(path) && plainSubfolder(path);
+}
+
 // The same rule as git.ts's and importer.ts's.
-export function plainSubfolder(path: string): boolean {
+function plainSubfolder(path: string): boolean {
   return path !== "" && !path.includes("\\") && !path.includes("\0")
     && path.split("/").every((name) => name !== "" && name !== "." && name !== "..");
 }

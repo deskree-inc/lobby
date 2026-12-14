@@ -185,7 +185,7 @@ if (onBoard) {
       };
     },
     microapps: () => ipcRenderer.invoke("board:microapps"),
-    openSettings(section?: "microapps" | "add-folder" | "add-git" | "add-community"): void {
+    openSettings(section?: "microapps" | "add-folder" | "add-git"): void {
       ipcRenderer.invoke("board:open-settings", section).catch(() => undefined);
     },
     community: () => ipcRenderer.invoke("board:community"),

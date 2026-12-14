@@ -22,7 +22,7 @@ interface BoardApi {
   run(name: string, input?: unknown): Promise<Result<unknown>>;
   onBoard(cb: (layout: BoardLayout) => void): () => void;
   microapps(): Promise<MicroappEntry[]>;
-  openSettings(section?: "microapps" | "add-folder" | "add-git" | "add-community"): void;
+  openSettings(section?: "microapps" | "add-folder" | "add-git"): void;
   community(): Promise<Exclude<CommunityList, "loading">>;
   addFromCommunity(id: string): void;
   prepareSettings(on: boolean): void;
@@ -914,8 +914,6 @@ function markFront(next: OpenInside, tabsChanged = false): void {
     community.shown = false;
     saveCommunity();
   }
-  homeTab.classList.toggle("on", next.front === null && !community.shown);
-  homeTab.setAttribute("aria-selected", String(next.front === null && !community.shown));
   showCommunity();
   // Home is hidden under an app in front, so the gaps round a split show the plain ground, not Home's widgets.
   document.body.classList.toggle("has-front", next.front !== null);
@@ -1289,6 +1287,7 @@ const COMMUNITY_KEY = "lobby.community";
 let community: CommunityState = readCommunity();
 let communityList: CommunityList | undefined;
 let communityTab: HTMLElement | undefined;
+let communityDrawn: { list: CommunityList | undefined; view: string | null } | undefined;   // what the page shows now
 
 function readCommunity(): CommunityState {
   try {
@@ -1315,9 +1314,8 @@ function openCommunity(view: string | null = null): void {
 function closeCommunity(): void {
   community = { open: false, shown: false, view: null };
   saveCommunity();
-  homeTab.classList.toggle("on", open.front === null);
-  homeTab.setAttribute("aria-selected", String(open.front === null));
   showCommunity();
+  homeTab.focus();
 }
 
 function loadCommunity(): void {
@@ -1327,7 +1325,8 @@ function loadCommunity(): void {
   }).finally(showCommunity);
 }
 
-// The tab there or not, lit or not, and the page drawn when it shows.
+// The tab there or not, lit or not (Home lit when nothing is in front and it is not), and the page drawn again only
+// when its list or view changed, so a surface push leaves the focus and the scroll where they are.
 function showCommunity(): void {
   if (!community.open) {
     communityTab?.remove();
@@ -1337,25 +1336,37 @@ function showCommunity(): void {
     homeTab.after(communityTab);
   }
   const lit = community.open && community.shown && open.front === null;
+  const homeLit = open.front === null && !lit;
+  homeTab.classList.toggle("on", homeLit);
+  homeTab.setAttribute("aria-selected", String(homeLit));
   communityTab?.classList.toggle("on", lit);
   communityTab?.setAttribute("aria-selected", String(lit));
   document.body.classList.toggle("is-community", lit);
   communityPage.hidden = !lit;
   if (!lit) return;
   if (communityList === undefined) loadCommunity();
+  if (communityDrawn !== undefined && communityDrawn.list === communityList && communityDrawn.view === community.view) return;
+  communityDrawn = { list: communityList, view: community.view };
   communityPage.replaceChildren(...communityNodes(communityList ?? "loading", community.view, {
     installed: (id) => entries.has(id),
     show: (view) => {
+      const from = community.view;
       community.view = view;
       saveCommunity();
       showCommunity();
       communityPage.scrollTop = 0;
+      // The keyboard lands on the page's title, or back on the row it left.
+      const row = view === null && from !== null ? communityPage.querySelector<HTMLElement>(`.x-comm-row[data-id="${CSS.escape(from)}"]`) : null;
+      (row ?? communityPage.querySelector<HTMLElement>("h1"))?.focus();
     },
     open: (id) => {
       if (infos.get(id)?.hasPage) void api.run("open_microapp", { id, where: "inside" });
     },
     install: (id) => api.addFromCommunity(id),
-    retry: loadCommunity,
+    retry: () => {
+      loadCommunity();
+      communityPage.querySelector<HTMLElement>("h1")?.focus();
+    },
   }));
 }
 
@@ -1384,14 +1395,14 @@ function makeCommunityTab(): HTMLElement {
 }
 
 // Add: the ways a microapp comes to this Mac (the product owner, 2026-12-04). Adding one is the settings view's to do
-// (the board can install nothing), so each opens Settings on Microapps with that way's dialog open: Community apps is
-// the list from Lobby's public microapps repository (ADR 0054). No icons; a line keeps Community apps apart from the two
-// that add your own.
+// (the board can install nothing), so the first two open Settings on Microapps with that way's dialog open. Community
+// apps opens the Community tab (ADR 0055), whose Install hands over to Settings' review. No icons; a line keeps
+// Community apps apart from the two that add your own.
 function addMenu(): HTMLElement {
   const menu = el("div", "c-menu x-addmenu");
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", "Add apps");
-  const toSettings = (section: "add-folder" | "add-git" | "add-community") => () => {
+  const toSettings = (section: "add-folder" | "add-git") => () => {
     cancelEdit();
     api.openSettings(section);
   };

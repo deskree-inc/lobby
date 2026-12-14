@@ -182,7 +182,6 @@ body {
 .x-add:hover > .x-tip, .x-add:focus-visible > .x-tip { opacity: 1; transform: translate(0, -50%); }
 /* While its menu is open the name stays, so the menu reads as Add apps. */
 .x-apps-tools:has(> .c-menu) > .x-add > .x-tip { opacity: 1; transform: translate(0, -50%); }
-/* Community apps: shown, not chosen yet. */
 @media (prefers-reduced-motion: reduce) { .x-add > .x-tip { transition: none; } }
 .x-apps-tools > .c-menu { position: absolute; z-index: 2; top: calc(100% + var(--lobby-space-4)); left: 0; min-width: 240px; }
 .x-main.is-collapsed > .x-apps { width: var(--lobby-apps-closed-width); border-left-color: transparent; }
@@ -319,6 +318,7 @@ body {
 .x-community { --lobby-settings-content-width: 880px; grid-column: 1 / -1; min-height: 0; overflow: auto;
   padding: var(--lobby-space-32) max(var(--lobby-space-40), calc((100% - var(--lobby-settings-content-width)) / 2)) var(--lobby-space-48); }
 .x-community > * { max-width: var(--lobby-settings-content-width); }
+.x-community h1:focus { outline: none; } /* the keyboard lands here when the page changes; nothing to act on */
 .x-community h1 { margin: 0; font-size: var(--lobby-text-18); line-height: var(--lobby-leading-18); letter-spacing: var(--lobby-tracking-18); font-weight: var(--lobby-weight-550); }
 .x-community .s-lead { margin: var(--lobby-space-6) 0 var(--lobby-space-24); color: var(--lobby-color-text-muted); }
 .x-community .c-crumbs { margin-bottom: var(--lobby-space-12); }
@@ -327,8 +327,7 @@ body {
 .x-community .c-crumbs .cur { font-weight: inherit; color: color-mix(in srgb, var(--lobby-color-text) 50%, transparent); }
 .x-community .s-group + .s-group { margin-top: var(--lobby-space-24); }
 .x-community .s-group > .c-sh { padding: 0; color: var(--lobby-color-text-faint); }
-.x-community .x-setlist > .x-set:first-child { border-top: 0; }
-.x-community .x-setlist > .x-set:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
+.x-community .x-setlist > .x-set:first-child { border-top: 0; border-top-left-radius: inherit; border-top-right-radius: inherit; }
 .x-community .x-setlist > .x-set:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
 .x-community .x-set .grow { flex: 1; min-width: 0; }
 .x-community .x-set .d { overflow-wrap: anywhere; }

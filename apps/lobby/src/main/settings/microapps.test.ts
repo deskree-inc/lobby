@@ -2,6 +2,7 @@ import type { IpcMainInvokeEvent, WebFrameMain } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { callerCheck } from "../host/callers";
 import type { Launcher } from "../launcher";
+import type { Community } from "../microapps/catalog";
 import type { Drafts } from "../microapps/drafts";
 import type { Staged } from "../microapps/importer";
 import type { MicroappSettings } from "../microapps/settings";
@@ -37,6 +38,7 @@ const CALLS: Record<string, unknown[]> = {
   "settings:choose-folder-to-import": [],
   "settings:import-dropped-folder": ["/made-up/folder"],
   "settings:import-git": ["https://example.com/made-up.git", "sub"],
+  "settings:community": [],
   "settings:approve-import": ["token", ["sessions"]],
   "settings:discard-import": ["token"],
   "settings:check-for-update": ["notes"],
@@ -80,7 +82,8 @@ function standIns() {
   const chooseFolder = vi.fn(async (): Promise<string | null> => "/made-up/chosen");
   const usage = vi.fn((): unknown => []);
   const openTasks = vi.fn();
-  return { microapps, drafts, launcher, chooseFolder, usage, openTasks };
+  const community = { read: vi.fn(async () => ({ ok: true, url: "", entries: [], soon: [] }) as const), image: vi.fn(), pathOf: vi.fn() };
+  return { microapps, drafts, launcher, chooseFolder, usage, openTasks, community };
 }
 
 function make() {
@@ -100,8 +103,9 @@ function make() {
     chooseFolder: s.chooseFolder,
     usage: s.usage,
     openTasks: s.openTasks,
+    community: s.community as unknown as Community,
   });
-  const asked = () => [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.usage]
+  const asked = () => [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.usage, s.community.read]
     .filter((fn) => fn.mock.calls.length > 0);
   return { names, asked, ...s };
 }
@@ -231,7 +235,7 @@ describe("settings channels for microapps", () => {
   it("a service's own error reaches the page as Lobby's words", async () => {
     const s = make();
     const raw = () => { throw new Error("EACCES: permission denied, open '/tmp/x/y'"); };
-    for (const fn of [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.usage]) {
+    for (const fn of [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.usage, s.community.read]) {
       fn.mockImplementation(raw as never);
     }
     for (const [channel, args] of Object.entries(CALLS)) {

@@ -3,6 +3,8 @@
 // repository, so all of it is set as text; images come from main's copy, already checked, at /_community/. The page
 // adds nothing itself: Install asks Settings to open that microapp's review.
 import type { Catalog, CatalogEntry } from "../../main/microapps/catalog";
+import { iconSvg } from "../../shared/icons";
+import { sizeWords } from "../../shared/size";
 
 export type CommunityList = Catalog | "loading";
 export interface CommunityActions {
@@ -13,8 +15,6 @@ export interface CommunityActions {
   retry(): void;
 }
 
-const CHEVRON = '<svg class="ic chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
-const SEP = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -46,7 +46,14 @@ export function communityNodes(list: CommunityList, view: string | null, act: Co
 }
 
 function head(): Node[] {
-  return [el("h1", "", "Community"), el("p", "s-lead", "Apps you can add to Lobby.")];
+  return [title("Community"), el("p", "s-lead", "Apps you can add to Lobby.")];
+}
+
+// A page's title, where the keyboard lands when the page changes.
+function title(text: string): HTMLElement {
+  const h = el("h1", "", text);
+  h.tabIndex = -1;
+  return h;
 }
 
 function listPage(list: Extract<Catalog, { ok: true }>, act: CommunityActions): Node[] {
@@ -83,21 +90,24 @@ function hero(entry: CatalogEntry, act: CommunityActions): HTMLElement {
   const text = el("div", "text");
   text.append(el("div", "kicker", "Featured"), el("h2", "", entry.name));
   if (entry.description !== "") text.append(el("p", "", entry.description));
-  text.append(button("View", "c-btn primary", () => act.show(entry.id)));
+  const view = button("View", "c-btn primary", () => act.show(entry.id));
+  view.setAttribute("aria-label", `View ${entry.name}`);
+  text.append(view);
   box.append(text);
   return box;
 }
 
 function appRow(entry: CatalogEntry, act: CommunityActions): HTMLElement {
   const r = el("div", "x-set is-link x-comm-row");
+  r.dataset.id = entry.id;
   r.tabIndex = 0;
-  r.setAttribute("role", "link");
+  r.setAttribute("role", "button");
   const text = el("div", "grow");
   text.append(el("div", "l", entry.name));
   if (entry.description !== "") text.append(el("div", "d", entry.description));
   const acts = el("div", "acts");
   if (act.installed(entry.id)) acts.append(el("span", "s-badge", "Installed"));
-  acts.append(svg(CHEVRON));
+  acts.append(svg(iconSvg("chevron-right", "ic chev")));
   r.append(logo(entry.name, entry), text, acts);
   const go = () => act.show(entry.id);
   r.addEventListener("click", go);
@@ -113,14 +123,16 @@ function appPage(entry: CatalogEntry, url: string, act: CommunityActions): Node[
   const crumbs = el("nav", "c-crumbs");
   crumbs.setAttribute("aria-label", "Breadcrumb");
   const sep = el("span", "sep");
-  sep.append(svg(SEP));
-  crumbs.append(button("Community", "", () => act.show(null)), sep, el("span", "cur", entry.name));
+  sep.append(svg(iconSvg("chevron-right")));
+  const cur = el("span", "cur", entry.name);
+  cur.setAttribute("aria-current", "page");
+  crumbs.append(button("Community", "", () => act.show(null)), sep, cur);
 
   const installed = act.installed(entry.id);
   const top = el("div", "x-comm-head");
-  const title = el("div", "grow");
-  title.append(el("h1", "", entry.name), el("p", "s-lead", `Version ${entry.version}${installed ? " · Installed" : ""}`));
-  top.append(logo(entry.name, entry), title,
+  const name = el("div", "grow");
+  name.append(title(entry.name), el("p", "s-lead", `Version ${entry.version}${installed ? " · Installed" : ""}`));
+  top.append(logo(entry.name, entry), name,
     installed ? button("Open", "c-btn", () => act.open(entry.id)) : button("Install", "c-btn primary", () => act.install(entry.id)));
 
   const out: Node[] = [crumbs, top];
@@ -178,11 +190,4 @@ function logo(name: string, entry?: CatalogEntry): HTMLElement {
     box.textContent = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]!.toUpperCase()).join("");
   }
   return box;
-}
-
-// A size as Finder writes it, as the review does: 1000 bytes to a KB, a whole number of KB, one decimal of MB.
-export function sizeWords(bytes: number): string {
-  if (bytes < 1000) return `${bytes} bytes`;
-  if (Math.round(bytes / 1000) < 1000) return `${Math.round(bytes / 1000)} KB`;
-  return `${(bytes / (1000 * 1000)).toFixed(1)} MB`;
 }

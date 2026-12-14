@@ -904,10 +904,10 @@ async function start(): Promise<void> {
     if (m.widget) entry.widgetFile = m.widget.file;
     return entry;
   }));
-  // Settings, on its first section, on Microapps, or on Microapps with the add-folder, add-git or add-community dialog
-  // open: the board can ask for that page, never for anything on it.
+  // Settings, on its first section, on Microapps, or on Microapps with the add-folder or add-git dialog open: the board
+  // can ask for that page, never for anything on it.
   handleFor("board", BOARD_OPEN_SETTINGS, check, (_caller, section) => {
-    settings?.open(section === "microapps" || section === "add-folder" || section === "add-git" || section === "add-community" ? section : undefined);
+    settings?.open(section === "microapps" || section === "add-folder" || section === "add-git" ? section : undefined);
   });
   // Community (ADR 0055): the board reads the public list, which grants nothing, and asks Settings to open the review
   // of a microapp on it, by id: only a folder on the list main last read can be asked for. Adding stays Settings'.

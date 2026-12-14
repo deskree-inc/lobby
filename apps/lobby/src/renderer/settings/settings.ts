@@ -11,6 +11,7 @@ import type { PendingInvitationRead } from "../../main/settings/sessions";
 import type { HarnessStatus, InvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
 import { COMMUNITY_REPO } from "../../shared/community";
+import { sizeWords as sizeOf } from "../../shared/size";
 import { from, microappPages, ONE_LINE, OWN_CONTROLS, OWN_CONTROLS_DETAIL, TAGS, type Microapp, type MicroappApi, type Staged, type Weight } from "./microapp-page";
 import { SAMPLES, type SampleHarness, type StartAs } from "./samples";
 
@@ -95,11 +96,10 @@ const LIST_MS = 1_000;
 
 type Page = "general" | "agents" | "microapps" | "relay" | "shared" | "privacy" | "updates";
 type Section = { kind: Page } | { kind: "microapp"; id: string } | { kind: "join" };
-// Settings opens on General, or on Microapps when Home's add menu asked for it: #microapps, or #add-folder, #add-git and
-// #add-community with that way's dialog open. It opens on Shared sessions at #shared, which nothing in Lobby sets while that section is
+// Settings opens on General, or on Microapps when Home's add menu asked for it: #microapps, or #add-folder and #add-git
+// with that way's dialog open. It opens on Shared sessions at #shared, which nothing in Lobby sets while that section is
 // out of the sidebar, and on the join step at #join, which a lobby: link opens (Task 101).
-const ADD_FROM_HASH = location.hash === "#add-folder" ? "folder" : location.hash === "#add-git" ? "git"
-  : location.hash === "#add-community" ? "community" : undefined;
+const ADD_FROM_HASH = location.hash === "#add-folder" ? "folder" : location.hash === "#add-git" ? "git" : undefined;
 // #community:<folder> opens the review of that folder of Lobby's public microapps repository, from Install in the
 // Community tab (ADR 0055).
 const COMMUNITY_FROM_HASH = communityFolder(/^#community:(.+)$/.exec(location.hash)?.[1]);
@@ -1109,8 +1109,9 @@ async function loadCommunity(a: Extract<Adding, { step: "community" }>): Promise
   } catch (error) {
     list = { ok: false, reason: messageOf(error) };
   }
-  if (adding !== a) return;
+  // Kept even when a review came up first (Install from the Community tab), so Back finds the list read.
   a.list = list;
+  if (adding !== a) return;
   render();
 }
 
@@ -1161,14 +1162,6 @@ function sourceLine(s: Staged): HTMLElement | undefined {
   line.title = text;
   line.append(icon("git-branch"), el("span", undefined, text));
   return line;
-}
-
-// A size as Finder writes it: 1000 bytes to a KB, a whole number of KB, one decimal of MB.
-function sizeOf(bytes: number): string {
-  if (bytes < 1000) return `${bytes} bytes`;
-  // (decided on the rounded value, so 999,600 bytes reads 1.0 MB, not 1000 KB)
-  if (Math.round(bytes / 1000) < 1000) return `${Math.round(bytes / 1000)} KB`;
-  return `${(bytes / (1000 * 1000)).toFixed(1)} MB`;
 }
 
 function addReview(a: Extract<Adding, { step: "review" }>): Node[] {

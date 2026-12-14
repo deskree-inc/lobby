@@ -92,7 +92,7 @@ export function registerMicroappChannels(deps: {
     return ask(() => microapps.stageGit(url as string, subfolder as string | undefined));
   });
   // The list only: adding one of them is SETTINGS_IMPORT_GIT with the list's address and the entry's folder.
-  handle(SETTINGS_COMMUNITY, () => community === undefined ? { ok: false, reason: FAILED } : community.read());
+  handle(SETTINGS_COMMUNITY, () => community === undefined ? { ok: false, reason: FAILED } : ask(() => community.read()));
   handle(SETTINGS_APPROVE_IMPORT, (token, on) => {
     valid(isString(token) && isStrings(on));
     return ask(() => microapps.approve(token as string, on as PermissionKey[]));
