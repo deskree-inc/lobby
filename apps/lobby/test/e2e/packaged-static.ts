@@ -58,6 +58,13 @@ test("Info.plist names the version and the bundle id, declares lobby: and names 
   expect(plist).not.toHaveProperty("SUFeedURL");
 });
 
+test("the app carries Lobby's icon, not Electron's", () => {
+  const json = execFileSync("plutil", ["-convert", "json", "-o", "-", path.join(app, "Contents/Info.plist")], { encoding: "utf8" });
+  const icon = (JSON.parse(json) as { CFBundleIconFile?: string }).CFBundleIconFile ?? "";
+  const file = path.join(app, "Contents/Resources", icon.endsWith(".icns") ? icon : `${icon}.icns`);
+  expect(fs.readFileSync(file)).toEqual(fs.readFileSync(path.join(LOBBY, "icon/Lobby.icns")));
+});
+
 test("the app holds what a packaged start reads, and its own folder nothing else", () => {
   const resources = path.join(app, "Contents/Resources");
   for (const folder of ["microapps", "design", "templates/microapp", "docs/microapps/guide.md"]) {

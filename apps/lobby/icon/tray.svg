@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="12" viewBox="0 0 20 12">
+  <!-- The menu bar mark: the app icon's joined arrows, black on clear. macOS tints it, because the file name ends in
+       Template. Stems sit on half pixels so their edges land on whole pixels at @2x. -->
+  <g fill="none" stroke="#000" stroke-width="2.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4">
+    <path d="M1.25 8.25 L6.75 2.75 L13.25 9.25 L18.75 3.75"/>
+    <path d="M6.75 11.5 V2.75"/><path d="M13.25 0.5 V9.25"/>
+  </g>
+</svg>

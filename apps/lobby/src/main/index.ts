@@ -1103,6 +1103,8 @@ app.whenReady().then(() => {
   // And every window it opens is see-through and lets the person's clicks pass to what is under it: a test drives its
   // pages directly, so it needs them shown, never seen. (Shown, not hidden, so pages stay "visible" and unthrottled.)
   if (quiet) app.on("browser-window-created", (_event, win) => { win.setOpacity(0); win.setIgnoreMouseEvents(true); });
+  // Run from a clone, the Dock would show Electron's icon; a packaged build carries Lobby's in the bundle instead.
+  if (!app.isPackaged && !quiet) app.dock?.setIcon(join(__dirname, "../../icon/dock.png"));
   return checking ? startCheckMode() : start();
 }).catch((error: unknown) => {
   process.stderr.write(`lobby: could not start: ${(error as Error).message}\n`);

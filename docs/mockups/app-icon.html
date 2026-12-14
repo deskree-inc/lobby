@@ -1,0 +1,143 @@
+<!doctype html>
+<!-- Three directions for Lobby's icon, all on the elevator idea the product owner asked for: a way up and a way down.
+     Each shows the macOS app icon (1024 grid, scaled to Dock and Finder sizes) and the matching menu bar mark on a
+     light and a dark menu bar. Nothing here is imported by apps/lobby. Open it straight from disk. -->
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lobby icon directions</title>
+<link rel="stylesheet" href="../../design/tokens.css">
+<style>
+  @font-face { font-family: "Space Grotesk"; src: url("../../design/fonts/space-grotesk-latin.woff2") format("woff2"); font-weight: 300 700; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 40px 32px 64px; background: #050505; color: var(--lobby-color-text, #f0f0f0);
+    font-family: var(--lobby-font-ui, -apple-system, sans-serif); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased; }
+  h1 { margin: 0 0 4px; font-size: 18px; line-height: 28px; font-weight: 550; }
+  .lead { margin: 0 0 32px; color: var(--lobby-color-text-muted, #a3a3a3); }
+  .dirs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; max-width: 1240px; }
+  .dir { border: 1px solid var(--lobby-color-border, rgba(255,255,255,.08)); border-radius: 12px; background: var(--lobby-color-bg, #0b0b0b); padding: 20px; }
+  .dir h2 { margin: 0; font-size: 15px; line-height: 22px; font-weight: 550; }
+  .dir p { margin: 2px 0 16px; color: var(--lobby-color-text-muted, #a3a3a3); }
+  .hero { display: grid; place-items: center; height: 280px; border-radius: 10px;
+    background: radial-gradient(circle at 50% 30%, #2a2a2a, #121212 70%); }
+  .hero svg { width: 240px; height: 240px; }
+  .label { margin: 16px 0 8px; font-size: 11px; line-height: 16px; letter-spacing: 0.018em; text-transform: uppercase; color: var(--lobby-color-text-faint, #6b6b6b); }
+  .sizes { display: flex; align-items: flex-end; gap: 16px; padding: 14px; border-radius: 10px; background: #ececec; }
+  .sizes svg { display: block; }
+  .bars { display: grid; gap: 8px; }
+  .bar { display: flex; align-items: center; justify-content: flex-end; gap: 14px; height: 24px; padding: 0 12px; border-radius: 6px;
+    font: 500 13px -apple-system, BlinkMacSystemFont, sans-serif; }
+  .bar.light { background: #f3f3f3; color: #000; }
+  .bar.dark { background: #2b2b2b; color: #fff; }
+  .bar .tray { display: inline-flex; align-items: center; gap: 4px; }
+  .bar .tray svg { width: 16px; height: 16px; }
+  .bar .tray svg[viewBox="0 0 20 12"] { width: 20px; height: 12px; }
+  .bar .fake { opacity: 0.55; }
+  .dock { display: flex; gap: 8px; align-items: flex-end; padding: 6px 8px; border-radius: 16px;
+    background: rgba(220,220,220,0.35); border: 1px solid rgba(255,255,255,0.25); width: max-content; }
+  .dock i { display: block; width: 48px; height: 48px; border-radius: 11px; background: linear-gradient(#8aa0b8, #5b6f87); }
+  .dock i.b { background: linear-gradient(#f5f5f5, #d7d7d7); } .dock i.c { background: linear-gradient(#6bd17e, #2f9e48); }
+  .dockwrap { padding: 28px 14px 10px; border-radius: 10px; background: linear-gradient(160deg, #6b7fa6, #b58a9d); }
+  .zoom { display: flex; gap: 12px; align-items: center; }
+  .zoom canvas { image-rendering: pixelated; width: 64px; height: 64px; border-radius: 4px; background: #f3f3f3; }
+  .zoom canvas.d { background: #2b2b2b; }
+  .zoom span { color: var(--lobby-color-text-faint, #6b6b6b); font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>Lobby icon: three elevator directions</h1>
+<p class="lead">App icon on the macOS 1024 grid, then Finder and Dock sizes, then the menu bar mark with a waiting count. Pick one, or mix (say, A's app icon with B's menu bar mark).</p>
+<div class="dirs" id="dirs"></div>
+
+<script>
+  // The squircle every macOS app icon sits in: 824 wide on a 1024 canvas, 100 in from each edge.
+  const body = (id) => `
+    <defs>
+      <linearGradient id="bg-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#262626"/><stop offset="1" stop-color="#0b0b0b"/></linearGradient>
+      <linearGradient id="rim-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".5" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient>
+      <filter id="sh-${id}" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-opacity=".35"/></filter>
+    </defs>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg-${id})" filter="url(#sh-${id})"/>
+    <rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="url(#rim-${id})" stroke-width="3"/>`;
+
+  const DIRS = [
+    {
+      id: "a", name: "A. Call buttons",
+      note: "The panel beside an elevator door: up lit, down waiting. The lit button is a session that needs you.",
+      app: `
+        <rect x="372" y="232" width="280" height="560" rx="140" fill="#161616" stroke="#fff" stroke-opacity=".10" stroke-width="4"/>
+        <path d="M512 322 L606 466 L418 466 Z" fill="#f0f0f0" stroke="#f0f0f0" stroke-width="28" stroke-linejoin="round"/>
+        <path d="M512 702 L606 558 L418 558 Z" fill="#4a4a4a" stroke="#4a4a4a" stroke-width="28" stroke-linejoin="round"/>`,
+      tray: `
+        <path d="M8 1.75 L12.25 7 L3.75 7 Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+        <path d="M8 14.25 L11.85 9.4 L4.15 9.4 Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>`,
+    },
+    {
+      id: "b", name: "B. Joined arrows (chosen)",
+      note: "An arrow up and an arrow down, joined point to point, as in the product owner's reference. Chosen 2026-12-13.",
+      app: `
+        <g transform="translate(512 512) scale(1.15) translate(-512 -512)" fill="none" stroke="#f0f0f0" stroke-width="66" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4">
+          <path d="M281 563 L422 422 L602 602 L743 461"/>
+          <path d="M422 652 V422"/><path d="M602 372 V602"/>
+        </g>`,
+      vb: "0 0 20 12",
+      tray: `
+        <g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4">
+          <path d="M1.25 8.25 L6.75 2.75 L13.25 9.25 L18.75 3.75"/>
+          <path d="M6.75 11.5 V2.75"/><path d="M13.25 0.5 V9.25"/>
+        </g>`,
+    },
+    {
+      id: "c", name: "C. Doors",
+      note: "Two elevator doors meeting at the seam, an arrow on each. Reads as a place you step into.",
+      app: `
+        <rect x="262" y="262" width="236" height="500" rx="28" fill="#f0f0f0"/>
+        <rect x="526" y="262" width="236" height="500" rx="28" fill="#f0f0f0"/>
+        <g fill="none" stroke="#0e0e0e" stroke-width="44" stroke-linecap="square" stroke-linejoin="miter">
+          <path d="M318 492 L380 430 L442 492"/>
+          <path d="M582 532 L644 594 L706 532"/>
+        </g>`,
+      tray: `
+        <path fill="currentColor" fill-rule="evenodd" d="M1.5 2.5 a1 1 0 0 1 1 -1 h4 a1 1 0 0 1 1 1 v11 a1 1 0 0 1 -1 1 h-4 a1 1 0 0 1 -1 -1 Z
+          M2.9 7.6 L4.5 6 L6.1 7.6 L6.1 9.2 L4.5 7.6 L2.9 9.2 Z"/>
+        <path fill="currentColor" fill-rule="evenodd" d="M8.5 2.5 a1 1 0 0 1 1 -1 h4 a1 1 0 0 1 1 1 v11 a1 1 0 0 1 -1 1 h-4 a1 1 0 0 1 -1 -1 Z
+          M9.9 8.4 L11.5 10 L13.1 8.4 L13.1 6.8 L11.5 8.4 L9.9 6.8 Z"/>`,
+    },
+  ];
+
+  const app = (d, size) => `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024">${body(d.id + size)}${d.app}</svg>`;
+  const tray = (d) => `<svg viewBox="${d.vb ?? "0 0 16 16"}">${d.tray}</svg>`;
+
+  document.getElementById("dirs").innerHTML = DIRS.map((d) => `
+    <section class="dir">
+      <h2>${d.name}</h2>
+      <p>${d.note}</p>
+      <div class="hero">${app(d, 240)}</div>
+      <div class="label">Dock</div>
+      <div class="dockwrap"><div class="dock"><i></i><i class="b"></i>${app(d, 64).replace("<svg", '<svg style="margin:-8px"')}<i class="c"></i></div></div>
+      <div class="label">128 · 64 · 32 · 16</div>
+      <div class="sizes">${[128, 64, 32, 16].map((s) => app(d, s)).join("")}</div>
+      <div class="label">Menu bar, 2 waiting</div>
+      <div class="bars">
+        <div class="bar light"><span class="fake">⌁</span><span class="tray">${tray(d)}2</span><span class="fake">Sat 13 Dec 10:42</span></div>
+        <div class="bar dark"><span class="fake">⌁</span><span class="tray">${tray(d)}2</span><span class="fake">Sat 13 Dec 10:42</span></div>
+      </div>
+      <div class="label">Menu bar at real pixels, ×4</div>
+      <div class="zoom" data-id="${d.id}"><canvas width="16" height="16"></canvas><canvas width="32" height="32"></canvas><canvas class="d" width="32" height="32"></canvas><span>16 · 32 (@2x) · dark</span></div>
+    </section>`).join("");
+
+  // Rasterise each menu bar mark at 16 and 32 px, to judge it at the pixels macOS actually draws.
+  for (const d of DIRS) {
+    const canvases = document.querySelectorAll(`.zoom[data-id="${d.id}"] canvas`);
+    canvases.forEach((c, i) => {
+      const color = i === 2 ? "#ffffff" : "#000000";
+      const src = `<svg xmlns="http://www.w3.org/2000/svg" width="${c.width}" height="${c.height}" viewBox="${d.vb ?? "0 0 16 16"}" preserveAspectRatio="xMidYMid meet" style="color:${color}">${d.tray.replaceAll("currentColor", color)}</svg>`;
+      const img = new Image();
+      img.onload = () => c.getContext("2d").drawImage(img, 0, 0);
+      img.src = "data:image/svg+xml," + encodeURIComponent(src);
+    });
+  }
+</script>
+</body>
+</html>
