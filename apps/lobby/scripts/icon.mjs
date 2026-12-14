@@ -38,8 +38,9 @@ try {
   mkdirSync(set);
   for (const [name, size] of ICONSET) writeFileSync(join(set, name), await draw(join(icon, "app.svg"), size));
   writeFileSync(join(icon, "dock.png"), await draw(join(icon, "app.svg"), 512));
-  writeFileSync(join(resources, "trayTemplate.png"), await draw(join(icon, "tray.svg"), 20, 12));
-  writeFileSync(join(resources, "trayTemplate@2x.png"), await draw(join(icon, "tray.svg"), 40, 24));
+  for (const [suffix, scale] of [["", 1], ["@2x", 2]]) {
+    writeFileSync(join(resources, `trayTemplate${suffix}.png`), await draw(join(icon, "tray.svg"), 20 * scale, 12 * scale));
+  }
   const packed = spawnSync("iconutil", ["-c", "icns", set, "-o", join(icon, "Lobby.icns")], { stdio: "inherit" });
   if (packed.status !== 0) throw new Error("iconutil failed");
 } finally {

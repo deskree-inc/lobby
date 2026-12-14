@@ -10,7 +10,7 @@
   <rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
   <!-- One stroke runs from the up arrow's left arm, over its point, down the diagonal to the down arrow's point and up its
        right arm; the two stems hang from the two points. -->
-  <g fill="none" stroke="#f0f0f0" stroke-width="66" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4">
+  <g transform="translate(512 512) scale(1.15) translate(-512 -512)" fill="none" stroke="#f0f0f0" stroke-width="66" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4">
     <path d="M281 563 L422 422 L602 602 L743 461"/>
     <path d="M422 652 V422"/><path d="M602 372 V602"/>
   </g>
