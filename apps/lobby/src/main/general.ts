@@ -1,7 +1,7 @@
 // General settings (widget board plan Task 111): open at login, the menu bar, sound, the Dock badge and the theme, in
 // general.json in Lobby's folder, mode 0600. Each reaches the system only through the seam index.ts gives, so nothing
 // here imports Electron and the tests use a fake. The badge and the sound follow the number of sessions waiting on the
-// person, the count the glance shows. Keep in the menu bar is handed to the menu bar icon (Task 112) through the seam.
+// person. Keep in the menu bar is handed to the menu bar icon (Task 112) through the seam.
 // Use my GitHub login (issue #320) reaches nothing here: index.ts reads it at each git fetch.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

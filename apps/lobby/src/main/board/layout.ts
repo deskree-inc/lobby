@@ -14,11 +14,13 @@ export interface Held { id: string; size?: string; column?: number; row?: number
 
 const FILE = "board.json";
 
-// Writes nothing: the file is first written by a command, so an early start does not use up the first start.
-export async function loadLayout(dir: string, registry: MicroappRegistry, firstStart: string[]): Promise<BoardLayout> {
+// Writes nothing: the file is first written by a command, so an early start does not use up the first start. A
+// first-start entry is a microapp's id, at its first size, or an id with the size it starts at.
+export async function loadLayout(dir: string, registry: MicroappRegistry,
+  firstStart: (string | { id: string; size: WidgetSize })[]): Promise<BoardLayout> {
   const saved = await read(dir);
   // A file that is missing or broken counts as no layout: the first-start board.
-  const entries = saved ?? firstStart.map((id) => ({ id }));
+  const entries = saved ?? firstStart.map((e) => (typeof e === "string" ? { id: e } : e));
   const widgets: { id: string; size: WidgetSize; column?: number; row?: number }[] = [];
   for (const entry of entries) {
     if (!isPlainObject(entry) || typeof entry.id !== "string") continue;

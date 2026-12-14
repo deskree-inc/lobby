@@ -4,17 +4,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
 contextBridge.exposeInMainWorld("lobbyTasks", {
-  openSession: (harness: unknown, req: unknown) => ipcRenderer.invoke("session:open", harness, req),
-  prompt: (session: unknown, text: unknown) => ipcRenderer.invoke("task:start", session, text),
-  onTaskEvent(cb: (taskId: unknown, e: unknown) => void): () => void {
-    const listener = (_event: IpcRendererEvent, taskId: unknown, e: unknown) => cb(taskId, e);
-    ipcRenderer.on("task:event", listener);
-    return () => {
-      ipcRenderer.removeListener("task:event", listener);
-    };
-  },
-  cancelTask: (taskId: unknown) => ipcRenderer.invoke("task:cancel", taskId),
-  closeSession: (session: unknown) => ipcRenderer.invoke("session:close", session),
   // The asks pending now, asked for once, then every change as it is pushed. A push that arrives first wins: the
   // answer to the first ask is older than it.
   onPermissions(cb: (pending: unknown) => void): () => void {
@@ -34,7 +23,6 @@ contextBridge.exposeInMainWorld("lobbyTasks", {
     };
   },
   answerPermission: (id: unknown, allow: unknown) => ipcRenderer.invoke("permission:answer", id, allow),
-  chooseFolder: () => ipcRenderer.invoke("tasks:choose-folder"),
   close(): void {
     ipcRenderer.invoke("tasks:close").catch(() => undefined);
   },

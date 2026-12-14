@@ -1,20 +1,13 @@
 // IPC channel names shared by the main process, the preload and the renderer.
 // A task is one turn of a session (plan Task 12).
-export const GLANCE_SNAPSHOT = "glance:snapshot" as const;
 export const HARNESS_STATUS = "harness:status" as const;
 export const HARNESS_CONNECT = "harness:connect" as const;
 export const HARNESS_DISCONNECT = "harness:disconnect" as const;
-export const SESSION_OPEN = "session:open" as const;
-export const SESSION_CLOSE = "session:close" as const;
-export const TASK_START = "task:start" as const;
-export const TASK_EVENT = "task:event" as const;
-export const TASK_CANCEL = "task:cancel" as const;
 export const PERMISSION_REQUEST = "permission:request" as const;
 export const PERMISSION_ANSWER = "permission:answer" as const;
-// The task view's calls (plan Task 13), registered for the tasks caller only, beside the six above. PERMISSION_REQUEST
-// and TASK_EVENT are its pushes, never registered.
+// The task view's calls (plan Task 13), registered for the tasks caller only, beside PERMISSION_ANSWER above.
+// PERMISSION_REQUEST is its push, never registered.
 export const PERMISSION_PENDING = "permission:pending" as const;
-export const TASKS_CHOOSE_FOLDER = "tasks:choose-folder" as const;
 export const TASKS_CLOSE = "tasks:close" as const;
 export const CONFIG_TASK_MODEL = "config:task-model" as const;
 export const CONFIG_SET_TASK_MODEL = "config:set-task-model" as const;
@@ -24,7 +17,6 @@ export const BOARD_RUN = "board:run" as const;
 export const BOARD_CHANGED = "board:changed" as const;
 export const BOARD_MICROAPPS = "board:microapps" as const;
 export const BOARD_OPEN_SETTINGS = "board:open-settings" as const;
-export const BOARD_OPEN_TASKS = "board:open-tasks" as const;
 export const BOARD_SURFACE = "board:surface" as const;
 export const BOARD_SURFACE_MENU = "board:surface-menu" as const;
 export const BOARD_SHOW_HOME = "board:show-home" as const;
@@ -74,6 +66,7 @@ export const LOBBY_SHARED_OPEN = "lobby:shared-open" as const;
 export const LOBBY_SHARED_CURRENT = "lobby:shared-current" as const;
 export const LOBBY_SHARED_SEND = "lobby:shared-send" as const;
 export const LOBBY_SHARED_LEAVE = "lobby:shared-leave" as const;
+export const LOBBY_SHARED_COPY_INVITATION = "lobby:shared-copy-invitation" as const;
 export const LOBBY_SHARED_EVENT = "lobby:shared-event" as const;  // main to the microapp's widget and page frames: a push
 
 // The host page's own calls (stage 4 Task 89), registered through handleForHost for a host page's frame only.

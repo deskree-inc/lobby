@@ -19,6 +19,7 @@ export interface Microapp {
   network?: string[];                              // host names that pass isAllowedDomain
   folders?: FolderAsk[];                           // the key of the n-th is folder:<n>
   later?: { localProgram?: string };
+  ownSessionControls?: true;                       // "sessionControls": "page": its page shows them, so Lobby's bar does not (ADR 0052)
   dir: string;                                     // the folder, set by the registry
 }
 
@@ -36,7 +37,7 @@ const LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
 export function parseManifest(json: unknown, dir: string): Microapp {
   if (!isPlainObject(json)) throw new ManifestError("lobby.json isn't a JSON object.");
-  const { id, name, version, description, icon, page, widget, permissions, tools, uses, network, folders, sharedSessions, service } = json;
+  const { id, name, version, description, icon, page, widget, permissions, tools, uses, network, folders, sharedSessions, sessionControls, service } = json;
 
   if (typeof id !== "string" || !MICROAPP_ID.test(id)) throw new ManifestError("The \"id\" in lobby.json isn't valid.");
   if (typeof name !== "string" || name === "") throw new ManifestError("lobby.json has no \"name\".");
@@ -135,11 +136,14 @@ export function parseManifest(json: unknown, dir: string): Microapp {
   }
 
   if (sharedSessions !== undefined && sharedSessions !== true) throw new ManifestError("\"sharedSessions\" in lobby.json can only be true.");
+  if (sessionControls !== undefined && sessionControls !== "page") throw new ManifestError("\"sessionControls\" in lobby.json can only be \"page\".");
+  if (sessionControls !== undefined && sharedSessions !== true) throw new ManifestError("\"sessionControls\" in lobby.json needs \"sharedSessions\": true.");
   if (service !== undefined && !inside(service)) {
     throw new ManifestError("The \"service\" in lobby.json must be a folder inside this app's folder.");
   }
   if (sharedSessions === true) m.declared = [...(m.declared ?? []), "shared-sessions"];
   if (typeof service === "string") m.later = { localProgram: service };
+  if (sessionControls === "page") m.ownSessionControls = true;
   return m;
 }
 

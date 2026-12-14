@@ -1,4 +1,5 @@
-/* Lobby's dialog for a direct command, a permission or a server start: the design system's modal, filling a window of its own the size of the modal. */
+/* Lobby's dialog for a direct command, a permission, a server start or a microapp's first session: the design system's
+   modal, filling a window of its own the size of the modal. */
 html, body {
   margin: 0;
   background: var(--lobby-color-surface-raised);

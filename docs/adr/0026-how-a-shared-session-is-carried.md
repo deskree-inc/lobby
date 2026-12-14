@@ -1,6 +1,6 @@
 # 0026. How a shared session is carried
 
-- **Status:** Accepted, amended by 0035 (where the shared-session warning shows, and the permission's words), and by [0048](0048-hosts-see-the-address-notice-too.md) (a host sees the address notice too)
+- **Status:** Accepted, amended by 0035 (where the shared-session warning shows, and the permission's words), by [0048](0048-hosts-see-the-address-notice-too.md) (a host sees the address notice too), and by [0052](0052-a-page-copies-its-sessions-invitation-without-seeing-it.md) (a page copies its session's invitation without seeing it)
 - **Date:** 2026-12-02
 - **Decided by:** the product owner, 2026-12-02, at the review of the stage 4 plan. Each line below says whether they accepted the planner's suggestion or decided against it
 - **Amends:** 0005 (how a session is sealed, joined and hosted) and 0006 (direct connections are built before experiment 5)
@@ -43,3 +43,7 @@ Each line above marked "decided against" names the alternative: it is what the p
 ## Revisit when
 
 A session across two networks has run (then 0006 becomes Accepted, or direct connections move to the later list); a microapp is seen acting on a participant's words; or the project runs an address-discovery service of its own, which should then replace the public default.
+
+## Amended by 0052 (2026-12-10)
+
+A page can now offer its session's invitation, through `shared.copyInvitation()`, and still never sees it. The main process puts the invitation on the clipboard, only right after the person's click or key press in that frame, and only for the host's own widget or page. The call resolves with `{ ok }` and a reason, never with the invitation. A page that sets `"sessionControls": "page"` shows its session's controls itself, and Lobby's bar then shows no session button for it. See [0052](0052-a-page-copies-its-sessions-invitation-without-seeing-it.md).

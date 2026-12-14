@@ -233,6 +233,8 @@ button.c-switch { padding: 0; border: 0; }
 .s-dialog .actions .grow { flex: 1; }
 .s-dialog .c-btn.s-wide { min-width: 96px; }
 .s-dialog p.s-error { margin: 0; }
+/* In a dialog a list keeps its border but takes the dialog's own fill: the page's surface colour reads as black here. */
+.s-dialog .x-setlist { background: transparent; }
 .s-field { width: 100%; }
 .s-field .c-input, .s-field .c-textarea { width: 100%; }
 /* The make step, as the mockup's makeGroup: a textarea that keeps its three rows, red as the git step's address when its
@@ -258,7 +260,10 @@ button.c-switch { padding: 0; border: 0; }
 /* The review. */
 /* Logo, then the name 12px under it, then the version and the source, each on its own line 4px apart, in the
    description's size and colour. */
-.s-review-head .s-logo { width: 40px; height: 40px; border-radius: 10px; font-size: var(--lobby-text-14); }
+.s-review-head .s-logo { width: 40px; height: 40px; border-radius: 10px; font-size: var(--lobby-text-14); overflow: hidden; }
+/* An app's icon at Home's size in its tile: 18px in 28px, and 24px in the review's 40px. */
+.s-logo > img { width: var(--lobby-size-18); height: var(--lobby-size-18); }
+.s-review-head .s-logo > img { width: var(--lobby-size-24); height: var(--lobby-size-24); }
 .s-review-head h3 { margin-top: var(--lobby-space-12); }
 .s-review-meta, .s-review-src { margin-top: var(--lobby-space-4); font-size: var(--lobby-text-14); line-height: 130%;
   letter-spacing: var(--lobby-tracking-14); color: var(--lobby-color-text-muted); }

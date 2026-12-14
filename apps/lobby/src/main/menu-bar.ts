@@ -1,5 +1,5 @@
 // Keep in the menu bar (widget board plan Task 112): an icon in the menu bar, titled with the number of sessions waiting
-// on the person when that is above zero, the count the glance shows. Its menu opens Lobby or quits. The icon is reached
+// on the person when that is above zero. Its menu opens Lobby or quits. The icon is reached
 // only through the seam index.ts gives, so nothing here imports Electron and the tests use a fake. The icon is not a
 // window, so Lobby still has one window of its own (ADR 0020).
 

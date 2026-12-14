@@ -35,6 +35,12 @@ describe("layout", () => {
     expect(layout).toEqual({ widgets: [{ id: "widget-only", size: "small", column: 0, row: 0 }, { id: "both", size: "medium", column: 1, row: 0 }] });
   });
 
+  it("a first-start entry with a size starts at that size, and at the first size when the microapp has no such size", async () => {
+    expect(await loadLayout(dir, registry, [{ id: "both", size: "large" }, { id: "widget-only", size: "large" }])).toEqual({ widgets: [
+      { id: "both", size: "large", column: 0, row: 0 }, { id: "widget-only", size: "small", column: 2, row: 0 },
+    ] });
+  });
+
   it("a file with no widgets gives an empty board, not the first-start one", async () => {
     await writeFile(file(), JSON.stringify({ widgets: [] }));
     expect(await loadLayout(dir, registry, FIRST_START)).toEqual({ widgets: [] });

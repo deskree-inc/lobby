@@ -10,5 +10,6 @@
   "uses": [{ "microapp": "other-app", "tools": ["echo"] }],
   "folders": [{ "purpose": "the notes you want summarised", "write": false }],
   "sharedSessions": true,
+  "sessionControls": "page",
   "service": "service/"
 }

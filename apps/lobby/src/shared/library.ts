@@ -134,6 +134,8 @@ export interface LobbyLibrary {
     onChange(cb: (now: SharedNow | undefined) => void): () => void;
     /** Leaves the session; a host ends it for everyone. */
     leave(): Promise<void>;
+    /** Puts the session's invitation on the clipboard, for the host's page, right after the person's click or key press. The page never sees the invitation. Resolves with the reason when it did not. */
+    copyInvitation(): Promise<{ ok: true } | { ok: false; reason: string }>;
   };
   /** Only in the page that runs host.js, and only for its own session. */
   host?: {

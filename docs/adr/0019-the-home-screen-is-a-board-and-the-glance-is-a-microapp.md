@@ -4,7 +4,7 @@
 - **Date:** 2026-12-01
 - **Decided by:** the product owner (the board, widgets as live pages, widgets being optional, the microapps view with search, the glance as a microapp, opening inside Lobby by default with the choice of opening outside, and "seamless"). The details the writer proposed are listed apart below.
 - **Supersedes:** 0015
-- **Amended by:** 0023 (the first-sight grant), 0037 (a microapp asks for a permission in Lobby's dialog)
+- **Amended by:** 0023 (the first-sight grant), 0037 (a microapp asks for a permission in Lobby's dialog), 0051 (no session glance ships)
 - **Amends:** 0009 (the glance is again a microapp, this time with no privilege of its own)
 - **Design section:** 6.1 to 6.4 and 6.6 of the Lobby design; the whole of [the widget board design](../superpowers/specs/2026-12-01-widget-board-design.md)
 
@@ -58,3 +58,7 @@ The detail "a microapp that ships with Lobby is granted what its manifest declar
 ## Amended by 0037 (2026-12-08)
 
 "Only the settings view can connect a harness or change a setting" now has one exception: a microapp may ask, on the person's click, for permissions its manifest declares, in Lobby's own dialog, and Allow turns those switches on. Nothing else changes outside settings, and only settings turns a switch off. See [0037](0037-a-microapp-asks-for-a-permission-in-lobbys-dialog.md).
+
+## Amended by 0051 (2026-12-09)
+
+The session glance is no longer shipped or added by default: the product owner took it out. The `sessions` permission stays, with no check that reads "unless it is the built-in one", so any microapp allowed it can show sessions. The first home is the calendar, Footprint and Local servers. See [0051](0051-no-session-glance-and-no-task-of-the-persons-own.md).

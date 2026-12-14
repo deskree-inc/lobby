@@ -223,9 +223,12 @@ test("the settings site serves its own page under its own policy, and neither si
   expect(fetched.board.policy).not.toContain("lobby-app://settings");
   expect(fetched.tokens.status).toBe(200);
   expect(fetched.tokens.policy).toBe(POLICY);
-  for (const other of [fetched.boardOnSettings, fetched.settingsOnBoard, fetched.settingsFileOnSettings, fetched.icons]) {
+  for (const other of [fetched.boardOnSettings, fetched.settingsOnBoard, fetched.settingsFileOnSettings]) {
     expect(other.status).toBe(404);
   }
+  // An installed microapp's icon, which settings shows beside its name, under the settings site's own policy.
+  expect(fetched.icons.status).toBe(200);
+  expect(fetched.icons.policy).toBe(POLICY);
 });
 
 test("a widget's openSettings shows the view and does nothing else", async () => {
@@ -262,7 +265,7 @@ test("the board's globals and window.lobby hold none of the new calls", async ()
     "installLauncher", "removeLauncher", "onMicroappsChange", "general", "setGeneral"];
   // window.lobbyBoard's keys, as host.spec.ts pins them.
   const boardKeys = ["chrome", "copyInvitation", "editing", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
-    "onEditLayout", "onFullScreen", "onSurface", "openBehind", "openSettings", "openTasks", "prepareSettings", "removeFromSession",
+    "onEditLayout", "onFullScreen", "onSurface", "openBehind", "openSettings", "prepareSettings", "removeFromSession",
     "run", "separate", "session", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu"];
   const page = await launch();
   await firstFeed(page);

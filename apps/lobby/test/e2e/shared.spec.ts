@@ -133,7 +133,8 @@ function probe(fields: Record<string, unknown>, opts: { hostJs?: string; pageJs?
 const writeSessions = (relay: string) =>
   fs.writeFileSync(path.join(userData, "sessions.json"), JSON.stringify({ relay, discovery: "", name: NAME }), { mode: 0o600 });
 
-async function launch(answer: "allow" | "not-now", grants: Record<string, Record<string, boolean>> = { "session-probe": { "shared-sessions": true } }): Promise<Page> {
+// answer "dialog": no stand-in, so Lobby's real dialog asks.
+async function launch(answer: "allow" | "not-now" | "dialog", grants: Record<string, Record<string, boolean>> = { "session-probe": { "shared-sessions": true } }): Promise<Page> {
   fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify(grants));
   app = await launchLobby({
     args: ["."],
@@ -142,7 +143,7 @@ async function launch(answer: "allow" | "not-now", grants: Record<string, Record
       LOBBY_USER_DATA: userData,
       LOBBY_MICROAPPS_DIR: microapps,
       LOBBY_CLAUDE_SETTINGS: claudeSettings,
-      LOBBY_TEST_SESSION_ANSWER: answer,
+      ...(answer === "dialog" ? {} : { LOBBY_TEST_SESSION_ANSWER: answer }),
       LOBBY_TEST_SESSION_ASKED: asked,
       LOBBY_TEST_RELAY_LOOPBACK: "1",
       LOBBY_E2E_SESSIONS: "1",
@@ -251,6 +252,84 @@ test("the first open asks, and Not now opens nothing and no socket", async () =>
   } finally {
     await listener.close();
   }
+});
+
+test("the first open asks in Lobby's own dialog: Not now opens nothing, Allow opens it", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(90_000);
+  writeSessions(await startRelay());
+  const board = await launch("dialog");
+  const page = await openPage(board);
+  const asks = () => app!.windows().filter((w) => !w.isClosed() && w.url().startsWith("lobby-app://ask/"));
+  const dialog = async () => {
+    await expect.poll(() => asks().length, LOADED).toBe(1);
+    const w = asks()[0];
+    await expect(w.locator("#a-title")).toHaveText(/wants to open sessions that other people can join\.$/, LOADED);
+    return w;
+  };
+
+  const declined = open(page);
+  let w = await dialog();
+  await expect(w.locator("#a-session-actions")).toBeVisible();
+  await w.locator("#a-not-now").click();
+  expect(await declined).toEqual(DECLINED);
+  expect(await hostContents()).toBeUndefined();
+
+  // Watched from inside the dialog's page as soon as its document is ready, by what changes, not on a timer, so the
+  // state the dialog first shows its title in is the one seen: [ms, title shown, Allow disabled].
+  await app!.evaluate(({ app: electron }) => {
+    electron.on("web-contents-created", (_event, contents) => {
+      contents.on("dom-ready", () => {
+        if (!contents.getURL().startsWith("lobby-app://ask/")) return;
+        void contents.executeJavaScript(`(() => {
+          const seen = window.armSeen = [];
+          const note = () => { const yes = document.getElementById("a-open"); seen.push([performance.now(), document.getElementById("a-title").textContent !== "", yes.disabled]); };
+          note();
+          new MutationObserver(note).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["disabled"] });
+        })()`);
+      });
+    });
+  });
+  const opened = open(page);
+  w = await dialog();
+  await expect(w.locator("#a-open")).toHaveText("Allow");
+  await expect(w.locator("#a-open")).toBeEnabled(LOADED);
+  const seen = await w.evaluate(() => (window as unknown as { armSeen: [number, boolean, boolean][] }).armSeen);
+  const shown = seen.find(([, titled]) => titled);
+  const armed = seen.find(([, titled, disabled]) => titled && !disabled);
+  expect(shown?.[2]).toBe(true);
+  expect(armed![0] - shown![0]).toBeGreaterThan(300);
+  expect(armed![0] - shown![0]).toBeLessThan(1_500);
+  await w.locator("#a-open").click();
+  expect(await opened).toEqual({ ok: true });
+  expect(await current(page)).toMatchObject({ role: "host" });
+  // (the system's own dialog never showed: every ask was Lobby's window, and it's gone)
+  await expect.poll(() => asks().length, LOADED).toBe(0);
+});
+
+test("copyInvitation copies the host's invitation only right after a click, and never returns it", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(60_000);
+  writeSessions(await startRelay());
+  const board = await launch("allow");
+  const page = await openPage(board);
+  const copy = () => inPage<Result>(page, "window.lobby.shared.copyInvitation()");
+  // (run with no user gesture, as a page's own code is: Playwright's evaluate counts as a click)
+  const noClick = <T>(code: string) => app!.evaluate(({ webContents }, [url, js]) =>
+    webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getURL() === url)!.executeJavaScript(js as string, false), [PAGE_URL, code] as const) as Promise<T>;
+  await app!.evaluate(({ clipboard }) => clipboard.writeText("before"));
+  expect(await copy()).toEqual({ ok: false, reason: "This microapp is not in a session." });
+  expect(await open(page)).toEqual({ ok: true });
+  // (no click: refused in the preload, the clipboard untouched)
+  await expect.poll(() => noClick("navigator.userActivation.isActive"), LOADED).toBe(false);
+  expect(await noClick("window.lobby.shared.copyInvitation()")).toEqual({ ok: false, reason: "The invitation is copied only right after the person clicks or presses a key." });
+  expect(await app!.evaluate(({ clipboard }) => clipboard.readText())).toBe("before");
+  await page.locator("body").click();
+  expect(await copy()).toEqual({ ok: true });
+  const text = await app!.evaluate(({ clipboard }) => clipboard.readText());
+  expect(text).not.toBe("before");
+  expect(await app!.evaluate(() =>
+    (globalThis as unknown as { lobbyE2eSessions: { invitation(id: string): string | undefined } }).lobbyE2eSessions.invitation("session-probe"))).toBe(text);
 });
 
 test("Allow starts host.js and current() says host", async () => {

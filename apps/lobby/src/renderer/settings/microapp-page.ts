@@ -13,6 +13,7 @@ export interface Microapp {
   id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft" | "session"; changedOnDisk: boolean;
   permissions: Permission[]; cap: number | null; startsInWindow: number; folders: Folder[]; alwaysRun: Remembered[];
   removable: boolean;
+  hasIcon?: true;                                       // served at /_icons/<id>
   mixed?: string;                                       // decision 7's warning, when it declares the switches it names
 }
 // A microapp under review, as the importer stages it (src/main/microapps/importer.ts). One with a refusal cannot be
@@ -23,8 +24,13 @@ export interface Staged {
   heading: string;
   asks: { key: string; label: string; text: string; weight: Weight; startOn: boolean }[];
   findings: { level: "error" | "warning"; code: string; message: string }[];
+  bytes?: number;
+  hasIcon?: true;
+  upToDate?: true;
   refusal?: string;
-  update?: { fromVersion: string; added: string[]; removed: string[]; toolsChanged: string[]; needsApproval: boolean };
+  ownSessionControls?: true;
+  update?: { fromVersion: string; added: string[]; removed: string[]; toolsChanged: string[]; needsApproval: boolean;
+    sessionControls?: "added" | "removed" };
 }
 // The microapp calls on window.lobbySettings (Task 63).
 export interface MicroappApi {
@@ -59,6 +65,8 @@ export interface PageKit {
   emptyRow(text: string): HTMLDivElement;
   activates(node: HTMLElement, go: () => void): void;
   logo(text: string): HTMLElement;
+  appLogo(name: string, src: string | undefined): HTMLElement;
+  spinner(): SVGSVGElement;
   initials(name: string): string;
   commandLine(argv: string[]): string;
   permissionTitle(label: string, weight: Weight): string | HTMLElement;
@@ -94,6 +102,9 @@ const AGENT_KEYS = new Set(["agent-read", "agent-act"]);
 // A domain and another microapp's tools are said in their label alone: "Connect to api.example.com".
 export const ONE_LINE = (key: string) => key.startsWith("domain:") || key.startsWith("uses:");
 export const TAGS: Partial<Record<Weight, string>> = { strong: "Strong", strongest: "Strongest" };
+// "sessionControls": "page" (ADR 0052), shown as one row beside the asks in every review.
+export const OWN_CONTROLS = "Shows its own session controls";
+export const OWN_CONTROLS_DETAIL = "Lobby's bar hides its session button while its page is open.";
 
 // Where the staged copy came from: a folder's path, or a git address at its commit.
 export function from(source: Staged["source"]): string {
@@ -107,6 +118,20 @@ export function microappPages(kit: PageKit) {
   const { api, el, icon, button, toggle, row, group, heading } = kit;
   // The Check for update or Review again button whose call is waiting, and a count that tells a late answer apart.
   let checking: string | undefined;
+  // What the last Check for update found, shown on the microapp's Updates row in place: nothing new, or an update that
+  // needs no new approval, staged and waiting for its Update button. An update that does need approval opens the review.
+  const upToDate = new Set<string>();
+  const ready = new Map<string, Staged>();
+  const updated = new Set<string>();
+  let updating: string | undefined;
+  // When each update in ready was staged, so its Update ignores a click that came too soon, as the review's does.
+  const readyAt = new Map<string, number>();
+  const discard = (token: string) => void api.discardImport(token).catch(() => undefined);
+  const dropReady = (id: string) => {
+    const staged = ready.get(id);
+    ready.delete(id);
+    if (staged !== undefined) discard(staged.token);
+  };
   let asked = 0;
   // The one open update review: what was staged, the switches as this page has them, and where its answer goes.
   let review: { id: string; staged: Staged; on: Set<string>; at: string; shownAt: number } | undefined;
@@ -164,7 +189,7 @@ export function microappPages(kit: PageKit) {
     const rows = microapps.map((m) => {
       const from = SOURCES[m.source];
       const r = row(m.name, from === undefined ? summary(m) : `${summary(m)} ${from}.`, icon("chevron-right", "chev"));
-      r.prepend(kit.logo(kit.initials(m.name)));
+      r.prepend(kit.appLogo(m.name, m.hasIcon ? `/_icons/${encodeURIComponent(m.id)}` : undefined));
       r.classList.add("is-link");
       r.tabIndex = 0;
       r.setAttribute("role", "link");
@@ -224,33 +249,78 @@ export function microappPages(kit: PageKit) {
   // Check for update stages the microapp again from its source, and Review again stages Lobby's own copy of it. A refusal
   // is discarded at once and shown under the button; anything else opens the review. An answer that comes after the
   // person left is discarded.
+  // A button's spinner stays at least this long, so a quick answer doesn't just blink it.
+  const SPIN_MS = 500;
+  const held = (since: number) => new Promise<void>((done) => setTimeout(done, Math.max(0, since + SPIN_MS - performance.now())));
+
   function check(m: Microapp, at: string): void {
     if (checking !== undefined || review !== undefined) return;
     checking = at;
-    const mine = ++asked;
+    upToDate.delete(m.id);
+    updated.delete(m.id);
+    dropReady(m.id);
+    const mine = ++asked, since = performance.now();
     kit.render();
     void kit.attempt(at, async () => {
       let staged: Staged;
       try {
         staged = await api.checkForUpdate(m.id);
       } finally {
+        await held(since);
         if (mine === asked) checking = undefined;
       }
       if (mine !== asked || review !== undefined) {
-        void api.discardImport(staged.token).catch(() => undefined);
+        discard(staged.token);
         return;
       }
       if (staged.refusal !== undefined) {
-        void api.discardImport(staged.token).catch(() => undefined);
+        discard(staged.token);
         throw new Error(staged.refusal);
+      }
+      if (staged.upToDate) {
+        discard(staged.token);
+        upToDate.add(m.id);
+        return;
+      }
+      if (staged.update !== undefined && !staged.update.needsApproval) {
+        ready.set(m.id, staged);
+        readyAt.set(m.id, performance.now());
+        return;
       }
       review = { id: m.id, staged, on: new Set(staged.asks.filter((a) => a.startOn).map((a) => a.key)), at, shownAt: performance.now() };
     }).then(() => {
-      // The button was disabled while it waited, which lost the focus: it goes back to it, or to the review it opened.
+      // The button was disabled while it waited, which lost the focus: it goes back to it, to the Update that took its
+      // place, or to the review it opened.
       if (mine !== asked) return;
-      const next = review?.id === m.id ? `crumb:microapp:${m.id}` : at;
+      const next = review?.id === m.id ? `crumb:microapp:${m.id}` : ready.has(m.id) ? `apply:${m.id}` : at;
       document.querySelector<HTMLElement>(`[data-key="${CSS.escape(next)}"]`)?.focus();
     });
+  }
+
+  // The Update button on the Updates row: the staged update approved with the switches as they are now. It adds no
+  // permission (else the review opens), so every key is sent and the importer keeps each one as it is now.
+  function applyReady(m: Microapp, at: string, event: Event): void {
+    const staged = ready.get(m.id);
+    if (staged === undefined || updating !== undefined) return;
+    if (event.timeStamp - (readyAt.get(m.id) ?? 0) < kit.settleMs) return;
+    const keys = staged.asks.filter((a) => !a.key.startsWith("folder:")).map((a) => a.key);
+    updating = m.id;
+    const since = performance.now();
+    kit.render();
+    void kit.attempt(at, async () => {
+      try {
+        const answer = await api.approveImport(staged.token, keys);
+        await held(since);
+        // (only its own: the person may have left and checked again while it waited)
+        const mine = ready.get(m.id) === staged;
+        if (mine) ready.delete(m.id);
+        if (!answer.ok) throw new Error(answer.reason);
+        if (mine) updated.add(m.id);
+        await kit.reload();
+      } finally {
+        updating = undefined;
+      }
+    }).then(() => document.querySelector<HTMLElement>(`[data-key="${CSS.escape(`update:${m.id}`)}"]`)?.focus());
   }
 
   // Closes the open review, if any, and deletes its staged copy.
@@ -258,7 +328,7 @@ export function microappPages(kit: PageKit) {
     if (review === undefined) return;
     const { token } = review.staged;
     review = undefined;
-    void api.discardImport(token).catch(() => undefined);
+    discard(token);
   }
 
   function approve(m: Microapp): void {
@@ -325,18 +395,24 @@ export function microappPages(kit: PageKit) {
       ...heading(staged.name, update === undefined ? staged.version : `${staged.version} · Update from ${update.fromVersion}`),
     ];
     // Review again stages Lobby's own copy, never the source it was first added from.
-    const about = [row("From", m.changedOnDisk ? "Lobby's copy, as it is on disk now" : el("span", "s-mono", from(staged.source)))];
-    if (staged.description !== "") about.push(row("Description", staged.description));
-    out.push(group(undefined, ...about));
-    if (update !== undefined && (update.added.length > 0 || update.toolsChanged.length > 0)) {
+    // A folder's path is left out, as in the add dialog: the person chose it. A git address says where the code is from.
+    const about: Node[] = [];
+    if (m.changedOnDisk) about.push(row("From", "Lobby's copy, as it is on disk now"));
+    else if (staged.source.kind === "git") about.push(row("From", el("span", "s-mono", from(staged.source))));
+    if (about.length > 0) out.push(group(undefined, ...about));
+    const controls = update?.sessionControls;
+    if (update !== undefined && (update.added.length > 0 || update.toolsChanged.length > 0 || controls !== undefined)) {
       out.push(group(`Changed since ${update.fromVersion}`,
         ...update.added.map((key) => row(staged.asks.find((a) => a.key === key)?.label ?? key, "A new permission. It starts as a new one would.")),
+        ...(controls === "added" ? [row(OWN_CONTROLS, `New. ${OWN_CONTROLS_DETAIL}`)] : []),
+        ...(controls === "removed" ? [row(OWN_CONTROLS, "Taken away. Lobby's bar shows its session button again.")] : []),
         ...update.toolsChanged.map((name) => row(el("span", "s-mono", name), "This tool's definition changed."))));
     }
     out.push(el("p", "s-asks-head", staged.heading));
+    const own = staged.ownSessionControls ? [row(OWN_CONTROLS, OWN_CONTROLS_DETAIL)] : [];
     out.push(staged.asks.length === 0
-      ? group(undefined, kit.emptyRow("Needs no permissions"))
-      : group(undefined, ...staged.asks.map((a) => askRow(m, r, a))));
+      ? group(undefined, kit.emptyRow("Needs no permissions"), ...own)
+      : group(undefined, ...staged.asks.map((a) => askRow(m, r, a)), ...own));
     if (staged.findings.length > 0) {
       const found = el("div", "s-callouts");
       found.append(el("div", "c-sh normal", "What Lobby's check found"), ...staged.findings.map((f) => {
@@ -398,8 +474,9 @@ export function microappPages(kit: PageKit) {
       const callout = el("div", "c-callout warning");
       callout.append(icon("triangle-alert"), el("span", undefined, "This microapp changed on disk. Lobby won't run it until you review it again."));
       const acts = el("div", "s-callout-acts");
-      const again = button(checking === at ? "Checking…" : "Review again…", "", at, () => check(m, at));
+      const again = button("Review again…", "", at, () => check(m, at));
       again.disabled = checking === at;
+      if (again.disabled) again.replaceChildren(kit.spinner(), "Checking…");
       acts.append(again);
       const failed = kit.problemFor(at);
       if (failed) acts.append(failed);
@@ -420,9 +497,24 @@ export function microappPages(kit: PageKit) {
     }
     if (UPDATABLE.has(m.source)) {
       const at = `update:${m.id}`;
-      const b = button(checking === at ? "Checking…" : "Check for update", "", at, () => check(m, at));
-      b.disabled = checking === at;
-      out.push(group("Updates", withProblem(row(`Version ${m.version}`, undefined, b), at)));
+      const found = ready.get(m.id);
+      let b: HTMLButtonElement;
+      let note: string | undefined;
+      if (found !== undefined) {
+        const apply = `apply:${m.id}`;
+        b = button("Update", "primary", apply, (event) => applyReady(m, apply, event));
+        b.disabled = updating === m.id;
+        if (b.disabled) b.replaceChildren(kit.spinner(), "Updating…");
+        note = found.version !== m.version ? `Version ${found.version} is available` : "A different copy is available";
+        out.push(group("Updates", withProblem(withProblem(row(`Version ${m.version}`, note, b), apply), at)));
+      } else {
+        b = button("Check for update", "", at, () => check(m, at));
+        b.disabled = checking === at;
+        if (b.disabled) b.replaceChildren(kit.spinner(), "Checking…");
+        note = upToDate.has(m.id) ? "Up to date" : updated.has(m.id) ? "Updated" : undefined;
+        // (an Update that failed is gone, so its reason shows here)
+        out.push(group("Updates", withProblem(withProblem(row(`Version ${m.version}`, note, b), `apply:${m.id}`), at)));
+      }
     }
     {
       const at = `remove:${m.id}`;
@@ -457,6 +549,9 @@ export function microappPages(kit: PageKit) {
     // still waiting is answered into nothing.
     leave(): void {
       closeReview();
+      for (const id of [...ready.keys()]) dropReady(id);
+      upToDate.clear();
+      updated.clear();
       if (checking !== undefined) asked++;
       checking = undefined;
     },

@@ -166,6 +166,7 @@ describe("the full manifest", () => {
       }],
       uses: [{ microapp: "other-app", tools: ["echo"] }],
       folders: [{ purpose: "the notes you want summarised", write: false }],
+      ownSessionControls: true,
       later: { localProgram: "service/" },
       dir,
     });
@@ -211,6 +212,15 @@ describe("the full manifest", () => {
     for (const sharedSessions of [false, "true", 1, null]) {
       expect(() => parseManifest(with_({ sharedSessions }), DIR), String(sharedSessions)).toThrow("\"sharedSessions\" in lobby.json can only be true.");
     }
+  });
+
+  it("sessionControls \"page\" says the page shows its session's controls, and only beside sharedSessions", () => {
+    expect(parseManifest(with_({ sharedSessions: true, sessionControls: "page" }), DIR).ownSessionControls).toBe(true);
+    expect("ownSessionControls" in parseManifest(with_({ sharedSessions: true }), DIR)).toBe(false);
+    for (const sessionControls of ["bar", true, 1, null]) {
+      expect(() => parseManifest(with_({ sharedSessions: true, sessionControls }), DIR), String(sessionControls)).toThrow("\"sessionControls\" in lobby.json can only be \"page\".");
+    }
+    expect(() => parseManifest(with_({ sessionControls: "page" }), DIR)).toThrow("\"sessionControls\" in lobby.json needs \"sharedSessions\": true.");
   });
 
   it("permissionsOf lists shared-sessions after microphone", () => {

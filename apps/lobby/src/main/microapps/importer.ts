@@ -22,8 +22,14 @@ export interface Staged {
   heading: string;                                     // importHeading
   asks: (PermissionWords & { startOn: boolean })[];    // decision 5
   findings: CheckFinding[];
+  bytes?: number;                                      // the staged copy's size, counted as the check counts it
+  hasIcon?: true;                                      // its manifest names an icon, served by stagedIcon
+  upToDate?: true;                                     // an update whose every file matches the installed copy's
   refusal?: string;                                    // set: it cannot be added, and why
-  update?: { fromVersion: string; added: PermissionKey[]; removed: PermissionKey[]; toolsChanged: string[]; needsApproval: boolean };
+  ownSessionControls?: true;                           // "sessionControls": "page": the bar hides its session button (ADR 0052)
+  // sessionControls: "sessionControls": "page" added since the installed version (needs approval) or taken away (doesn't)
+  update?: { fromVersion: string; added: PermissionKey[]; removed: PermissionKey[]; toolsChanged: string[]; needsApproval: boolean;
+    sessionControls?: "added" | "removed" };
 }
 export interface Importer {
   // source defaults to { kind: "folder", path }; with updates, the review is an update of that id
@@ -36,6 +42,7 @@ export interface Importer {
   // as invited, and turns login off.
   stageGit(url: string, subfolder?: string, opts?: { updates?: string; login?: boolean; invited?: boolean }): Promise<Staged>;
   stagedDigest(token: string): Promise<string | undefined>;      // folderDigest of an open review's copy
+  stagedIcon(token: string): { dir: string; icon: string } | undefined; // an open review's copy and its manifest's icon
   approve(token: string, on: PermissionKey[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
   discard(token: string): Promise<void>;
   remove(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
@@ -134,12 +141,15 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       return refuseAndClear(NOT_READ);
     }
     staged.findings = report.findings;
+    staged.bytes = report.bytes;
     const errors = report.findings.filter((f) => f.level === "error");
     const m = report.microapp;
     if (m === undefined) return refuseAndClear(errors[0]?.message ?? NOT_READ);
     staged.id = m.id;
     staged.version = m.version;
     staged.description = m.description;
+    if (m.icon !== undefined) staged.hasIcon = true;
+    if (m.ownSessionControls) staged.ownSessionControls = true;
 
     // The name is shown as Lobby's own text in the review and as a window's title, so it is held to these rules;
     // a name that breaks one is never handed back.
@@ -180,8 +190,15 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
     } else if (before !== undefined) {
       const was = permissionsOf(before);
       const toolsChanged = changedTools(before, m);
+      // Taking its session button off Lobby's bar is asked like a new permission; giving it back is only shown.
+      const controls = before.ownSessionControls === m.ownSessionControls ? undefined : m.ownSessionControls ? "added" : "removed";
       staged.update = { fromVersion: before.version, added, removed: was.filter((k) => !keys.includes(k)), toolsChanged,
-        needsApproval: added.length > 0 || toolsChanged.length > 0 };
+        needsApproval: added.length > 0 || toolsChanged.length > 0 || controls === "added",
+        ...(controls === undefined ? {} : { sessionControls: controls }) };
+      // Every file the same as the installed copy's, by folderDigest: there is nothing to update to. A digest that
+      // can't be taken counts as a change, so the review still opens.
+      const same = await Promise.all([folderDigest(copy), folderDigest(before.dir)]).then(([a, b]) => a === b, () => false);
+      if (same) staged.upToDate = true;
     }
     if (opts.updates === undefined) return open(staged, { copy, microapp: m });
     const review = { copy, microapp: m, updates: opts.updates };
@@ -386,6 +403,12 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       } catch {
         return undefined;
       }
+    },
+
+    stagedIcon(token) {
+      const review = typeof token === "string" ? reviews.get(token) : undefined;
+      const icon = review?.microapp?.icon;
+      return review?.copy === undefined || icon === undefined ? undefined : { dir: review.copy, icon };
     },
 
     approve(token, on) {

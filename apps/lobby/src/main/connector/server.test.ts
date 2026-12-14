@@ -13,7 +13,7 @@ import type { Drafts } from "../microapps/drafts";
 import type { Microapp, ToolDef } from "../microapps/manifest";
 import { folderRegistry, type MicroappRegistry } from "../microapps/registry";
 import { createToolRegistry, type ToolRegistry } from "../microapps/tools";
-import { personToolSpec, startConnectorServer, type ConnectorServer } from "./server";
+import { startConnectorServer, type ConnectorServer } from "./server";
 import { connectorTools } from "./tools";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/microapps");
@@ -302,25 +302,6 @@ describe("a task's tool scope", () => {
     expect(runs).toEqual([]);
     expect(await rawPost(other.url, { host })).not.toBe(404);
     expect(await rawPost(server.url(), { host })).not.toBe(404);
-  });
-
-  it("the person's scope lists the eight commands and every installed microapp's tools, outside-tools off included", async () => {
-    const { registry, tools, runs } = twoMicroapps();
-    const { server } = await start({ registry, tools, outside: () => false });
-    const spec = personToolSpec({ registry, tools });
-    expect(spec).toEqual({ board: true, microapps: [{ id: "alpha", tools: ["one", "two"] }, { id: "beta", tools: ["three"] }] });
-    const client = await connect(server.scopeFor(spec).url);
-    const listed = (await client.listTools()).tools;
-    expect(listed.map((t) => t.name)).toEqual([...COMMAND_NAMES, "alpha__one", "alpha__two", "beta__three"]);
-    expect(listed.slice(0, 8).map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })))
-      .toEqual(connectorTools().filter((t) => (COMMAND_NAMES as readonly string[]).includes(t.name)));
-    for (const t of listed.slice(8)) {
-      const id = t.name.split("__")[0];
-      expect(t.description).toBe(`From the microapp "${id}", written by its author, not by Lobby: Made-up ${t.name.split("__")[1]}.`);
-    }
-    const reply = await client.callTool({ name: "beta__three", arguments: {} }) as ToolReply;
-    expect(reply.content).toEqual([{ type: "text", text: '<untrusted-content source="microapp:beta">"done-three"</untrusted-content>' }]);
-    expect(runs).toEqual([["beta", "three"]]);
   });
 
   it("a task's scope neither lists nor runs start_microapp_draft", async () => {

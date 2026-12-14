@@ -40,7 +40,7 @@ export interface Sessions {
   of(microapp: string): { session: SessionId; role: "host" | "guest"; you: Participant; state: "live" | "reconnecting"; people: Person[];
     path: "direct" | "relay" } | undefined;
   inSession(microapp: string): boolean;
-  invitation(session: SessionId): string | undefined;            // for Lobby's own pages; never for a microapp
+  invitation(session: SessionId): string | undefined;            // to the clipboard or Lobby's own pages; never returned to a microapp
   fromPage(microapp: string, data: JsonValue, kind: Kind): { ok: true } | { ok: false; reason: string };       // to the session's host.js
   fromHost(session: SessionId, to: Participant | "all", data: JsonValue, kind: Kind): { ok: true } | { ok: false; reason: string };
   onPage(microapp: string, cb: (e: SessionEvent) => void): () => void;

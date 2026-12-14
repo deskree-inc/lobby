@@ -135,7 +135,7 @@ test("agent-probe runs a read-only task and shows its text", async () => {
   expect(fs.statSync(work).mode & 0o777).toBe(0o700);
 });
 
-test("a microapp's task shows in the glance titled with the microapp's name", async () => {
+test("a microapp's task shows in the session records titled with the microapp's name", async () => {
   board([{ id: "agent-probe", size: "small" }, { id: "sessions-probe", size: "medium" }]);
   const page = await launch("hangs");
   await done(page, "agent-probe");

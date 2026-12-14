@@ -23,12 +23,6 @@ const CONNECTOR = "connector";
 
 type Microapps = { registry: MicroappRegistry; tools: ToolRegistry; outside(id: string): boolean };
 
-// The person's task: the board's commands and every tool of every installed microapp, whatever its outside-tools
-// switch says, since that switch is for sessions Lobby does not start (decision 8).
-export function personToolSpec(deps: { registry: MicroappRegistry; tools: ToolRegistry }): ToolScopeSpec {
-  return { board: true, microapps: deps.registry.list().map((m) => ({ id: m.id, tools: deps.tools.listed(m.id).map((t) => t.name) })) };
-}
-
 // The Lobby connector: Lobby's own MCP server offering the board's commands and the draft tool, then the tools of
 // each microapp whose outside-tools switch is on, on a fixed loopback port and at one secret path. Each task Lobby
 // starts may get a scope of its own, at another secret path, until the scope is closed, and no scope has the draft tool. The Origin and Host checks and the listen errors

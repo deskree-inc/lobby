@@ -79,6 +79,8 @@ function setup() {
     leave: vi.fn(async () => {
       live = undefined;
     }),
+    // (the host's own: a guest's Lobby has none)
+    invitation: vi.fn((): string | undefined => (live ? "lobby:join#invitation" : undefined)),
   };
   const allowed = new Map<string, string>();
   // The host's address notice counts as seen, and relay-only as off, unless a test says otherwise.
@@ -318,6 +320,25 @@ describe("the library's shared sessions", () => {
       ["lobby:host-event", { t: "leave", participant: 1 }],
     ]);
     expect(t.otherWidget.sent).toEqual([]);
+  });
+
+  it("copyInvitation puts the host's invitation on the clipboard and tells the page only whether it did", async () => {
+    const { clipboard } = await import("electron");
+    vi.mocked(clipboard.writeText).mockClear();
+    expect(await t.call("lobby:shared-copy-invitation", t.page)).toEqual({ ok: false, reason: "This microapp is not in a session." });
+    t.allowed.set("probe", "shipped:probe");
+    expect(await t.call("lobby:shared-open", t.page)).toEqual({ ok: true });
+    for (const f of [t.page, t.widget]) expect(await t.call("lobby:shared-copy-invitation", f)).toEqual({ ok: true });
+    expect(clipboard.writeText).toHaveBeenCalledTimes(2);
+    expect(clipboard.writeText).toHaveBeenCalledWith("lobby:join#invitation");
+    // a host page, a background page and another microapp's frame get nothing
+    await expect(t.call("lobby:shared-copy-invitation", t.hostFrame)).rejects.toThrow(NOT_ALLOWED);
+    await expect(t.call("lobby:shared-copy-invitation", t.backgroundFrame)).rejects.toThrow(NOT_ALLOWED);
+    await expect(t.call("lobby:shared-copy-invitation", t.stranger)).rejects.toThrow();
+    // a guest's Lobby holds no invitation
+    t.sessions.invitation.mockReturnValueOnce(undefined);
+    expect(await t.call("lobby:shared-copy-invitation", t.page)).toEqual({ ok: false, reason: "Only the session's host can copy its invitation." });
+    expect(clipboard.writeText).toHaveBeenCalledTimes(2);
   });
 
   it("a page that never opened hears its session's pushes once it makes any shared call", async () => {

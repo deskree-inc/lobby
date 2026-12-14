@@ -10,7 +10,7 @@ Working with coding agents means waiting on them, and building anything on top o
 
 Lobby is the place to be while agents work:
 
-- **See what needs you.** One list of your agent sessions that are waiting for an approval, idle or finished, including sessions you started in the harness's own app or terminal.
+- **See what needs you.** The menu bar and the Dock show how many of your agent sessions wait on you, including sessions you started in the harness's own app or terminal. A microapp you allow can list them.
 - **Add microapps.** A meeting companion, a game, a productivity tool. Ask your agent to make one, paste a git URL, or drop in a folder.
 - **Microapps work with your agent in both directions.** A microapp can ask your agent to do work, and your agent can call the tools a microapp offers.
 - **Share a session.** People on different networks can join one microapp session, with a direct connection between their machines when the network allows, so a fast multiplayer game is playable.
@@ -47,7 +47,7 @@ To make one, read [the microapp guide](docs/microapps/guide.md), or hand it to y
 
 - macOS only, built with Electron and TypeScript. The relay is written in Rust. No telemetry.
 - As light as its shell allows: nothing polls, nothing runs while idle beyond the app itself, and a microapp costs nothing while closed.
-- The session glance, for Claude Code first, then Cursor. Codex comes after v1 ([ADR 0042](docs/adr/0042-codex-moves-past-v1.md)).
+- Session status from Claude Code first, then Cursor, for microapps allowed to read it. Codex comes after v1 ([ADR 0042](docs/adr/0042-codex-moves-past-v1.md)). No session glance ships with Lobby (ADR 0051).
 - The microapp platform: the manifest, the toolkit, tools, permissions, a command-line tool with `create` and `check`, and a guide written so that an agent can follow it.
 - A relay, shared sessions and direct connections. The project runs the main relay, and anyone can host their own.
 - Two example microapps: a meeting companion for one person, and a small real-time multiplayer game that an agent generates from the guide alone.
@@ -72,7 +72,7 @@ To build it yourself from a clone: `pnpm install`, then `pnpm --filter lobby pac
 | Stage | What it delivers | State |
 |---|---|---|
 | 1 | Six throwaway experiments that check the facts the design rests on | Planned, not started |
-| 2 | The shell, the harness connectors and the session glance | Planned, not started |
+| 2 | The shell and the harness connectors; the session glance it built was taken out by ADR 0051 | Planned, not started |
 | 3 | The microapp platform | Not planned yet |
 | 4 | The relay, shared sessions, direct connections and the example game | Not planned yet |
 | 5 | The meeting microapp | Not planned yet |

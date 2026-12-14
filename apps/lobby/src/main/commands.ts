@@ -11,6 +11,7 @@ export interface MicroappInfo {
   id: string; name: string; description: string;
   hasWidget: boolean; hasPage: boolean; sizes: WidgetSize[];
   onBoard: boolean; open: "no" | Where;
+  ownSessionControls?: true;                                   // its page shows its session's controls, so the bar does not
 }
 export interface Surfaces {                                    // Task 26 builds the real one
   where(id: string): "no" | Where;
@@ -143,6 +144,7 @@ export function createCommands(deps: { registry: MicroappRegistry; dir: string; 
           id: m.id, name: m.name, description: m.description,
           hasWidget: m.widget !== undefined, hasPage: m.page !== undefined, sizes: [...(m.widget?.sizes ?? [])],
           onBoard: board.widgets.some((w) => w.id === m.id), open: await surface(() => surfaces.where(m.id)),
+          ...(m.ownSessionControls ? { ownSessionControls: true as const } : {}),
         });
       }
       return infos;
