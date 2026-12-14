@@ -38,7 +38,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0019](0019-the-home-screen-is-a-board-and-the-glance-is-a-microapp.md) | The home screen is a board of widgets, and the session glance is a microapp | Accepted, amended by 0023, 0037 and 0051 |
 | [0020](0020-the-limits-bind-the-core-and-the-core-ships-no-package.md) | The limits bind the core, and the core ships no runtime package | Accepted, amended by 0028, 0030, 0032 and 0039 |
 | [0021](0021-board-actions-are-commands-and-the-lobby-connector-ships-in-stage-2.md) | Every board action is a command, and the Lobby connector ships in stage 2 | Accepted (experiment 8 decides how far it reaches) |
-| [0022](0022-a-microapps-acting-tasks-start-on-the-grant-given-at-import.md) | A microapp's acting tasks start on the grant given at import | Accepted |
+| [0022](0022-a-microapps-acting-tasks-start-on-the-grant-given-at-import.md) | A microapp's acting tasks start on the grant given at import | Accepted, amended by 0060 |
 | [0023](0023-how-a-microapp-is-imported-and-where-it-lives.md) | How a microapp is imported, and where it lives | Accepted, amended by 0050 and 0054 |
 | [0024](0024-how-a-direct-command-is-approved.md) | How a direct command is approved | Accepted, amended by 0034 and 0038 |
 | [0025](0025-agent-tasks-a-microapp-starts.md) | Agent tasks a microapp starts | Accepted, amended by 0051 |
@@ -56,7 +56,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0037](0037-a-microapp-asks-for-a-permission-in-lobbys-dialog.md) | A microapp asks for a permission in Lobby's own dialog | Accepted |
 | [0038](0038-the-run-dialog-shows-the-purpose-not-the-command.md) | The Run dialog shows the purpose, not the command | Accepted, amended by 0043 |
 | [0039](0039-a-microapps-usage-shows-on-its-settings-page.md) | A microapp's memory and processor use shows on its settings page, not on Home | Accepted |
-| [0040](0040-the-project-list-reads-every-agents-past-sessions.md) | The project list reads every agent's past sessions, connected or not | Accepted |
+| [0040](0040-the-project-list-reads-every-agents-past-sessions.md) | The project list reads every agent's past sessions, connected or not | Accepted, amended by 0058 |
 | [0041](0041-an-unsigned-preview-for-people-with-access.md) | An unsigned preview for people with access to the repository | Accepted |
 | [0042](0042-codex-moves-past-v1.md) | Codex moves past v1 | Accepted |
 | [0043](0043-the-run-dialog-marks-the-purpose-and-folds-the-command.md) | The Run dialog marks the purpose as the microapp's, and folds the command in when Always is offered | Accepted |
@@ -72,8 +72,11 @@ Each record says whether the product owner made the decision in conversation, or
 | [0053](0053-the-first-open-of-a-session-asks-in-lobbys-own-dialog.md) | The first open of a session asks in Lobby's own dialog | Accepted |
 | [0054](0054-community-apps-from-lobbys-public-microapps-repository.md) | Community apps: a list read from Lobby's public microapps repository | Accepted, amended by 0056 |
 | [0055](0055-the-relay-has-a-settings-page-of-its-own.md) | The relay has a settings page of its own | Accepted |
+| [0058](0058-a-read-only-task-may-read-a-project-the-person-clicks.md) | A read-only task may read a project the person clicks | Accepted |
 | [0056](0056-community-a-tab-of-its-own.md) | Community: a tab of its own, with a page per app | Accepted, amended by 0057 |
 | [0057](0057-no-way-to-make-a-microapp-with-an-agent-for-now.md) | Lobby offers no way to make a microapp with an agent, for now | Accepted |
+| [0059](0059-a-full-page-is-told-what-the-fingers-on-the-trackpad-did.md) | A full page is told what the fingers on the trackpad did | Accepted |
+| [0060](0060-a-microapp-hears-a-tasks-text-as-it-is-written.md) | A microapp hears a task's text as it is written, and which message each piece is part of | Accepted |
 
 ## Template
 

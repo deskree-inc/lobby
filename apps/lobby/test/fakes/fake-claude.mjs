@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // A stand-in for the `claude` program (plan Task 12). It replays the fixtures Task 1 captured and never
 // invents a stream line. Controls, all optional, come from the environment:
-//   FAKE_SCENARIO  allow-flow | exit-nonzero | hangs | no-output, played on every launch
+//   FAKE_SCENARIO  allow-flow | partial | whole | exit-nonzero | hangs | no-output, played on every launch.
+//                  partial replays what the program printed with --include-partial-messages (experiment 12);
+//                  whole replays the same run without its stream_event lines
 //   FAKE_ARGS_OUT  file that gets one {"pid","args"} line per launch
 //   FAKE_ENV_OUT   file that gets the names (never the values) of this process's environment
 //   FAKE_STDIN_OUT file that gets one JSON string per launch: the prompt read from stdin
@@ -132,6 +134,12 @@ switch (process.env.FAKE_SCENARIO) {
     }
     process.exit(0);
   }
+  case "partial":
+    await printAll(lines("stream-partial.ndjson"));
+    process.exit(0);
+  case "whole":
+    await printAll(lines("stream-partial.ndjson").filter((line) => JSON.parse(line).type !== "stream_event"));
+    process.exit(0);
   case "exit-nonzero":
     await print(allowed[4]);
     if (process.env.FAKE_LEAK) {

@@ -127,7 +127,7 @@ test("agent-probe runs a read-only task and shows its text", async () => {
   // Exactly as the connector builds them: the isolation flags, which keep the file tools to the work folder, and
   // the read-only ones; no --add-dir.
   expect(launched.args).toEqual([
-    "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--model", "sonnet",
+    "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--strict-mcp-config", "--model", "sonnet",
     "--restricted", "--tools", "Bash,Read,Edit,Write,Glob,Grep",
     "--allowedTools", "Read", "Glob", "Grep", "--permission-prompts", "none", "--session-id", expect.any(String),
   ]);
@@ -146,7 +146,7 @@ test("a microapp's task shows in the session records titled with the microapp's 
   const sessions = await frameOf(page, "sessions-probe");
   const rows = () => sessions.evaluate(() => (window as unknown as Lobby).lobby.sessions.read().then((feed) => feed.records));
   await expect.poll(rows, LOADED).toEqual([expect.objectContaining({ title: "Agent probe", origin: "lobby" })]);
-  await expect.poll(() => eventsIn(probe), LOADED).toContainEqual({ type: "text", text: "<scrubbed>" });
+  await expect.poll(() => eventsIn(probe), LOADED).toContainEqual({ type: "text", text: "<scrubbed>", message: 0 });
 
   await probe.evaluate((id) => (window as unknown as Lobby).lobby.agent.cancel(id), started.taskId);
   await expect.poll(() => eventsIn(probe), LOADED).toContainEqual({ type: "done", outcome: "cancelled" });
@@ -190,7 +190,7 @@ test("quitting Lobby ends a running task and keeps no row of it", async () => {
   await done(page, "agent-probe");
   const probe = await frameOf(page, "agent-probe");
   expect(await run(probe, { prompt: PROMPT })).toMatchObject({ ok: true });
-  await expect.poll(() => eventsIn(probe), LOADED).toContainEqual({ type: "text", text: "<scrubbed>" });
+  await expect.poll(() => eventsIn(probe), LOADED).toContainEqual({ type: "text", text: "<scrubbed>", message: 0 });
   const [{ pid }] = launches();
   expect(isAlive(pid)).toBe(true);
 

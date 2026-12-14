@@ -2,16 +2,19 @@
 // the folders Claude Code's and Codex's past sessions ran in, connected or not, read again at most once a minute when
 // the list is asked for. That is the working folder each session file records: only the start of each file is read,
 // and only its first `"cwd"` field is kept. Nothing else from those files is read or kept. Each folder counts as its
-// git repository, with every worktree.
+// git repository, with every worktree. Each folder also keeps which agents ran there (ADR 0058): the harness a hook
+// names, or the agent whose session files named it.
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, normalize, resolve } from "node:path";
 import { writePrivate } from "../private-file";
+import type { HarnessId } from "../../shared/types";
 import { inside, type Run } from "./scan";
 
 export interface Place { folder: string; branch: string | null; worktree: boolean }
-export interface Project { id: string; name: string; places: Place[] }
+// harnesses: the agents that ran in any of its places, in a fixed order.
+export interface Project { id: string; name: string; places: Place[]; harnesses: HarnessId[] }
 export interface Projects {
-  add(cwd: unknown): void;                                 // a session's folder, from the hooks, checked here
+  add(cwd: unknown, harness?: HarnessId): void;            // a session's folder, from the hooks, checked here
   addPast(claudeDir: string): Promise<void>;               // the folders Claude Code's past sessions ran in
   addCodex(codexDir: string): Promise<void>;               // the folders Codex's past sessions ran in
   folders(): string[];                                     // as recorded, in the order first seen
@@ -24,13 +27,16 @@ const HEAD_BYTES = 64 * 1024;                              // how much of a sess
 const MAX_FOLDERS = 2_000;
 const REPO_TTL_MS = 60_000;
 const PAST_TTL_MS = 60_000;
+const HARNESSES: readonly HarnessId[] = ["claude-code", "codex", "cursor"];
 
 // past: the agents' own folders whose session files list() reads, ~/.claude and ~/.codex as a rule.
 export async function createProjects(opts: { dir: string; home: string; run: Run; now(): number; past?: { claude: string[]; codex: string[] } }): Promise<Projects> {
   const { dir, home, run, now } = opts;
   const readFiles = new Set<string>();                     // session files already read, this run
   let pastAt = -Infinity;
-  const folders = new Set<string>(await readList(dir));
+  const kept = await readList(dir);
+  const folders = new Set<string>(kept.folders);
+  const agents = new Map<string, Set<HarnessId>>(kept.agents);
   let saving: Promise<void> = Promise.resolve();
   let dirty = false;
 
@@ -45,14 +51,29 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
     dirty = true;
     saving = saving.then(async () => {
       dirty = false;
-      await writePrivate(dir, FILE, JSON.stringify({ folders: [...folders] }));
+      const byFolder = Object.fromEntries([...agents].filter(([f]) => folders.has(f)).map(([f, set]) => [f, [...set]]));
+      await writePrivate(dir, FILE, JSON.stringify({ folders: [...folders], agents: byFolder }));
     }).catch(() => undefined);
   };
-  const addOne = (cwd: unknown): boolean => {
+  // True when the list or a folder's agents changed. An agent is kept only for a folder on the list.
+  const addOne = (cwd: unknown, harness?: HarnessId): boolean => {
     const folder = accept(cwd);
-    if (folder === undefined || folders.has(folder) || folders.size >= MAX_FOLDERS) return false;
-    folders.add(folder);
-    return true;
+    if (folder === undefined) return false;
+    let changed = false;
+    if (!folders.has(folder)) {
+      if (folders.size >= MAX_FOLDERS) return false;
+      folders.add(folder);
+      changed = true;
+    }
+    if (harness !== undefined && HARNESSES.includes(harness)) {
+      const set = agents.get(folder) ?? new Set<HarnessId>();
+      if (!set.has(harness)) {
+        set.add(harness);
+        agents.set(folder, set);
+        changed = true;
+      }
+    }
+    return changed;
   };
 
   // A folder's repository and its worktrees, asked of git once a minute at most.
@@ -80,8 +101,8 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
   }
 
   const self: Projects = {
-    add(cwd) {
-      if (addOne(cwd)) save();
+    add(cwd, harness) {
+      if (addOne(cwd, harness)) save();
     },
     async addPast(claudeDir) {
       let changed = false;
@@ -96,7 +117,7 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
         for (const f of files) {
           const cwd = await firstCwd(join(root, d, f));
           if (cwd !== undefined) {
-            if (addOne(cwd)) changed = true;
+            if (addOne(cwd, "claude-code")) changed = true;
             readFiles.add(join(root, d));
             break;
           }
@@ -113,7 +134,7 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
           const file = join(root, y, m, d, f);
           if (!f.endsWith(".jsonl") || readFiles.has(file)) continue;
           readFiles.add(file);
-          if (addOne(await firstCwd(file))) changed = true;
+          if (addOne(await firstCwd(file), "codex")) changed = true;
         }
       }
       if (changed) save();
@@ -125,13 +146,16 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
         for (const c of opts.past.claude) await self.addPast(c);
         for (const c of opts.past.codex) await self.addCodex(c);
       }
-      const repos = new Map<string, { root: string; places: Place[] }>();
+      const repos = new Map<string, { root: string; places: Place[]; ran: Set<HarnessId> }>();
       for (const folder of folders) {
         if (!(await isDir(folder))) continue;
         const r = await repoOf(folder);
-        repos.set(r.root, r);
+        const ran = repos.get(r.root)?.ran ?? new Set<HarnessId>();
+        for (const h of agents.get(folder) ?? []) ran.add(h);
+        repos.set(r.root, { ...r, ran });
       }
-      return [...repos.values()].map((r) => ({ id: r.root, name: basename(r.root), places: r.places }));
+      return [...repos.values()].map((r) => ({ id: r.root, name: basename(r.root), places: r.places,
+        harnesses: HARNESSES.filter((h) => r.ran.has(h)) }));
     },
     // A save queued while the last one was awaited replaces `saving`, so wait again until it stays the same.
     async saved() {
@@ -160,12 +184,19 @@ async function firstCwd(file: string): Promise<string | undefined> {
   }
 }
 
-async function readList(dir: string): Promise<string[]> {
+async function readList(dir: string): Promise<{ folders: string[]; agents: [string, Set<HarnessId>][] }> {
   try {
-    const json = JSON.parse(await readFile(join(dir, FILE), "utf8")) as { folders?: unknown };
-    return Array.isArray(json.folders) ? json.folders.filter((f): f is string => typeof f === "string" && isAbsolute(f)) : [];
+    const json = JSON.parse(await readFile(join(dir, FILE), "utf8")) as { folders?: unknown; agents?: unknown };
+    const folders = Array.isArray(json.folders) ? json.folders.filter((f): f is string => typeof f === "string" && isAbsolute(f)) : [];
+    const raw = json.agents !== null && typeof json.agents === "object" && !Array.isArray(json.agents) ? json.agents as Record<string, unknown> : {};
+    const agents = folders.flatMap((f): [string, Set<HarnessId>][] => {
+      const list = Object.hasOwn(raw, f) && Array.isArray(raw[f]) ? (raw[f] as unknown[]) : [];
+      const set = new Set(HARNESSES.filter((h) => list.includes(h)));
+      return set.size > 0 ? [[f, set]] : [];
+    });
+    return { folders, agents };
   } catch {
-    return [];
+    return { folders: [], agents: [] };
   }
 }
 

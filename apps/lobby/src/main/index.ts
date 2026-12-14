@@ -35,7 +35,7 @@ import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./
 import { loadAgentGate } from "./microapps/agent-gate";
 import { createCommunity } from "./microapps/catalog";
 import { createDrafts } from "./microapps/drafts";
-import { loadFolderGrants } from "./microapps/folders";
+import { loadFolderGrants, touchesOwn } from "./microapps/folders";
 import { fetchFromGit, systemGit, type GitHubLogin } from "./microapps/git";
 import { loadGrants, type Grants } from "./microapps/grants";
 import { createImporter, type Importer } from "./microapps/importer";
@@ -490,6 +490,7 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
     // Home and full pages are reloaded by Lobby, so their new documents are answered; anything else (settings, a
     // dialog, DevTools) is left as it is, since a plain reload would leave it unanswered.
     reload: (contents) => { if (contents === mainWindow.webContents) reloadBoard(); else pages.reloadPage(contents); },
+    scrollPhases: (cb) => windowStyle?.watchScrollPhases?.(cb),
   });
   host = pages;
   // Electron grants every web permission by default; these handlers refuse them all but `media` to a full page's
@@ -689,7 +690,8 @@ async function start(): Promise<void> {
   });
   // Every caller of choose and forget goes through this, so a folder taken away also ends the tasks that hold it.
   const folders = cancelOnFolderChange(await loadFolderGrants(userData, { registry, grants }), { cancelAll: (id) => agent.cancelAll(id) });
-  const agent = createMicroappTasks({ tasks, gate, registry, workDir: (id) => join(userData, "microapp-data", id, "work"), folders, removing });
+  const agent = createMicroappTasks({ tasks, gate, registry, workDir: (id) => join(userData, "microapp-data", id, "work"), folders, removing,
+    projects: { allowed: (id) => grants.has(id, "agent-projects"), list: () => projects.list(), own: (folder) => touchesOwn(userData, folder) } });
   cancelOnSwitchOff(grants, agent);
 
   // One install of a microapp: a shipped microapp's folder, or an imported one's record, which an update changes.
@@ -735,7 +737,7 @@ async function start(): Promise<void> {
   const codexDirs = [process.env.CODEX_HOME || join(homedir(), ".codex")];
   const projects = await createProjects({ dir: userData, home: homedir(), run: runProgram, now: Date.now, past: { claude: claudeDirs, codex: codexDirs } });
   const learnFolders = () => {
-    for (const r of sessions.store.snapshot()) projects.add(r.cwd);
+    for (const r of sessions.store.snapshot()) projects.add(r.cwd, r.harness);
   };
   learnFolders();
   sessions.onChange(learnFolders);

@@ -3,7 +3,7 @@
 // checks the sending frame of every call. A sandboxed preload cannot import src/shared/ipc.ts, so the channel
 // names are repeated here as literals. The shared/library import is type-only, so the build erases it.
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { JsonValue, LobbyLibrary, MicroappTaskEvent, SessionsFeed, SharedNow } from "../shared/library";
+import type { JsonValue, LobbyLibrary, MicroappTaskEvent, SessionsFeed, SharedNow, TrackpadMoment } from "../shared/library";
 
 const NOT_JSON = "The value is not JSON.";
 
@@ -71,7 +71,14 @@ function agentDeliver({ taskId, event }: AgentMessage): void {
   }
 }
 
+// A task that reads a project starts only right after a click or key press in this frame (ADR 0058), so a microapp
+// cannot go through the person's projects on its own. The activation is read here, where the page cannot reach it.
+const PROJECT_NEEDS_CLICK = "A task that reads a project starts only right after a click or key press.";
+
 async function agentRun(req: unknown, onEvent: (e: MicroappTaskEvent) => void): Promise<AgentResult> {
+  if (req !== null && typeof req === "object" && (req as { project?: unknown }).project !== undefined && !navigator.userActivation.isActive) {
+    return { ok: false, reason: PROJECT_NEEDS_CLICK };
+  }
   if (!agentListening) {
     agentListening = true;
     ipcRenderer.on("lobby:agent-event", (_event: IpcRendererEvent, message: AgentMessage) => {
@@ -338,6 +345,8 @@ if (onBoard) {
     showFolder: (path: unknown) => navigator.userActivation.isActive
       ? ipcRenderer.invoke("lobby:show-folder", path) as Promise<boolean>
       : Promise.resolve(false),
+    // What the fingers on the trackpad did over a full page (ADR 0059): one word from main, passed on as it is.
+    onTrackpad: (cb: (moment: TrackpadMoment) => void) => listen<TrackpadMoment>("lobby:trackpad", (moment) => cb(moment)),
     state: {
       get: (key: unknown) => stateCall<JsonValue | undefined>("lobby:state-get", key),
       set: (key: unknown, value: unknown) => isJson(value)

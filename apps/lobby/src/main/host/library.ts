@@ -93,7 +93,7 @@ function kindOf(opts: unknown): Kind | undefined {
 }
 
 // The names a microapp may ask for in place: every named permission but shared sessions.
-const ASKABLE: ReadonlySet<string> = new Set<PermissionName>(["sessions", "agent-read", "agent-act", "commands", "servers", "outside-tools", "camera", "microphone"]);
+const ASKABLE: ReadonlySet<string> = new Set<PermissionName>(["sessions", "agent-read", "agent-act", "agent-projects", "commands", "servers", "outside-tools", "camera", "microphone"]);
 
 // start's options: none, or a plain object with a port from 1 to 65535 and replace as a boolean, each optional.
 function startOptions(opts: unknown): { port?: number; replace?: boolean } | undefined {
@@ -253,11 +253,12 @@ export function startLibrary(deps: {
     });
   }
 
-  // Lobby's project list, under sessions: the folders it holds are the ones each session's record already shows.
+  // Lobby's project list, under sessions: the folders it holds are the ones each session's record already shows. Under
+  // agent-projects too, whose tasks read a project only from this list (ADR 0058).
   if (deps.projects) {
     const projects = deps.projects;
     handleFor("microapp", LOBBY_SESSIONS_PROJECTS, check, (caller) =>
-      grants.has(caller.id, "sessions") ? projects.list() : Promise.resolve([]));
+      grants.has(caller.id, "sessions") || grants.has(caller.id, "agent-projects") ? projects.list() : Promise.resolve([]));
   }
 
   // The servers (ADR 0036), each call under the switch, asked again on every call. The preload sends start, stop and

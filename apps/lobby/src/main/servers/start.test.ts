@@ -53,7 +53,7 @@ afterEach(async () => {
 
 const projects = (): Projects => ({
   add() {}, async addPast() {}, async addCodex() {}, folders: () => listed,
-  list: async () => listed.map((f) => ({ id: f, name: basename(f), places: [{ folder: f, branch: null, worktree: false }] })),
+  list: async () => listed.map((f) => ({ id: f, name: basename(f), places: [{ folder: f, branch: null, worktree: false }], harnesses: [] })),
   async saved() {},
 });
 type Confirm = Parameters<typeof createServers>[0]["confirm"];

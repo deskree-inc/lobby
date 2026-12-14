@@ -1,0 +1,44 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Trackpad test</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; place-items: center; font: 20px/1.4 -apple-system, sans-serif; background: #111; color: #eee; user-select: none; }
+  main { max-width: 620px; padding: 24px; text-align: center; }
+  .n { color: #888; font-size: 14px; }
+  .do { font-size: 26px; margin: 12px 0 20px; }
+  .hint { color: #888; font-size: 15px; }
+  kbd { padding: 2px 8px; border: 1px solid #555; border-radius: 6px; font: inherit; font-size: 15px; }
+</style>
+<main>
+  <div class="n"></div>
+  <div class="do"></div>
+  <div class="hint">Do it here in this window, then press <kbd>Space</kbd> for the next one.</div>
+</main>
+<script>
+  const steps = [
+    "Two fingers: pan slowly, stop, keep them down for a second, then lift.",
+    "Two fingers: flick, lifting while still moving. Let it glide out.",
+    "Two fingers: flick, then touch the trackpad again to stop the glide.",
+    "Two fingers: rest them on the trackpad without moving, then lift.",
+    "Pinch slowly out and in, hold still for a second, then lift.",
+    "Pinch quickly and let go while still moving. Do it twice: once in, once out.",
+    "Pinch, then without lifting pan with the same two fingers, then lift.",
+  ];
+  const rows = [];
+  const now = () => performance.timeOrigin + performance.now();
+  let at = 0;
+  const show = () => {
+    document.querySelector(".n").textContent = at < steps.length ? `${at + 1} of ${steps.length}` : "";
+    document.querySelector(".do").textContent = at < steps.length ? steps[at] : "Done. Thank you: you can close this window.";
+    document.querySelector(".hint").hidden = at >= steps.length;
+    rows.push(["mark", now(), at]);
+    window.probe.save(rows);
+  };
+  // (the page handles the wheel itself, as the map does)
+  addEventListener("wheel", (e) => { e.preventDefault(); rows.push(["w", now(), e.deltaX, e.deltaY, e.ctrlKey ? 1 : 0]); }, { passive: false });
+  window.probe.onSeen((m) => rows.push(["m", now(), m.type, m.dx ?? null, m.dy ?? null, m.at]));
+  addEventListener("keydown", (e) => { if (e.code === "Space" && at < steps.length) { at += 1; show(); } });
+  setInterval(() => window.probe.save(rows), 1000);
+  show();
+</script>

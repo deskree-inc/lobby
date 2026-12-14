@@ -1,6 +1,6 @@
 # 0040. The project list reads every agent's past sessions, connected or not
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0058](0058-a-read-only-task-may-read-a-project-the-person-clicks.md) (each folder keeps which agents ran there, and a microapp with `agent-projects` reads the list too)
 - **Date:** 2026-12-08
 - **Decided by:** the product owner, 2026-12-08, in chat, looking at Local servers on a profile with no harness connected: "its not reading all the project and servers from claude codes and other agents projects and their session. that was the whole idea." Reading Codex's session files too, reading at most once a minute, and only when a microapp with `sessions` or `servers` asks for the list, are the writer's calls.
 - **Amends:** 0036 (which projects: the folders past sessions ran in were read only while a harness was connected, and only Claude Code's)

@@ -22,6 +22,7 @@ describe("permission words", () => {
       "shared-sessions": ["Shared sessions", "Start or join sessions with other people. They see what it sends. The relay sees your network address, and unless you stay on the relay, so do they and the service that helps machines find each other.", "strong"],
       "agent-read": ["Read files with your agent", "Your agent reads this app's folder and answers.", "normal"],
       "agent-act": ["Edit files with your agent", "Your agent edits files and runs commands in this app's folder.", "strong"],
+      "agent-projects": ["Read your projects with your agent", "Your agent reads the project you click in this app and answers. It never changes it.", "strong"],
       commands: ["Run programs", "Run any program on this Mac as you.", "strongest"],
       servers: ["Start and stop local servers", "It starts and stops the dev servers in your projects.", "strong"],
       "outside-tools": ["Share tools with your agents", "Agent sessions outside Lobby can use this app's tools.", "strong"],

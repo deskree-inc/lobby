@@ -417,6 +417,20 @@ describe("agent tasks a microapp starts", () => {
     }
   });
 
+  it("a piece of text reaches the microapp with the number of the message it is part of (ADR 0060)", async () => {
+    const { events, onEvent } = heard();
+    const taskId = await started("probe", { prompt: PROMPT }, onEvent);
+    tasks.emit(taskId, { type: "text", text: "made-up ", message: 0 });
+    tasks.emit(taskId, { type: "tool", id: "tool-1", name: "Read", status: "started" });
+    tasks.emit(taskId, { type: "tool", id: "tool-1", name: "Read", status: "completed" });
+    tasks.emit(taskId, { type: "text", text: "answer", message: 1 });
+    tasks.emit(taskId, { type: "done", outcome: "completed" });
+    await settle();
+    expect(events).toEqual([
+      { type: "text", text: "made-up ", message: 0 }, { type: "text", text: "answer", message: 1 }, { type: "done", outcome: "completed" },
+    ]);
+  });
+
   it("nothing of the prompt is in any file under the config folder afterwards", async () => {
     await gate.setCap("probe", 5);
     const taskId = await started("probe", { prompt: PROMPT, data: DATA });
@@ -474,6 +488,55 @@ describe("agent tasks a microapp starts", () => {
 
     await started("notes", { prompt: PROMPT });
     expect(tasks.opened[0].req.extraFolders).toEqual([{ path: given[0].path, write: true }]);
+  });
+
+  describe("a project from Lobby's list (ADR 0058)", () => {
+    const withProjects = (list: string[], own: (f: string) => boolean = () => false) => {
+      agent = createMicroappTasks({ tasks, gate, registry, workDir, folders: noFolders, projects: {
+        allowed: (id) => grants.has(id, "agent-projects"),
+        list: async () => list.map((folder) => ({ places: [{ folder }] })),
+        own,
+      } });
+    };
+
+    it("a read-only task with agent-projects on reads the project, never to write", async () => {
+      const project = await pick();
+      withProjects([project]);
+      grants.set("probe", "agent-projects", true);
+      await started("probe", { prompt: PROMPT, project });
+      expect(tasks.opened[0].req.extraFolders).toEqual([{ path: project, write: false }]);
+    });
+
+    it("is refused, before the gate, with agent-projects off, for an acting task, off the list, or Lobby's own folder", async () => {
+      const project = await pick();
+      const elsewhere = await pick();
+      withProjects([project]);
+      expect(await agent.start("probe", { prompt: PROMPT, project }, heard().onEvent))
+        .toEqual({ ok: false, reason: "Reading your projects is switched off for this microapp" });
+      grants.set("probe", "agent-projects", true);
+      grants.set("probe", "agent-act", true);
+      expect(await agent.start("probe", { prompt: PROMPT, project, mode: "acting" }, heard().onEvent))
+        .toEqual({ ok: false, reason: "A task that can act cannot be given a project." });
+      expect(await agent.start("probe", { prompt: PROMPT, project: elsewhere }, heard().onEvent))
+        .toEqual({ ok: false, reason: "That folder is not a project on Lobby's list." });
+      withProjects([project], () => true);
+      expect(await agent.start("probe", { prompt: PROMPT, project }, heard().onEvent))
+        .toEqual({ ok: false, reason: "That folder is not a project on Lobby's list." });
+      expect(await agent.start("probe", { prompt: PROMPT, project: 7 } as never, heard().onEvent))
+        .toEqual({ ok: false, reason: "This request to start an agent task is not valid." });
+      expect(tasks.opened).toEqual([]);
+    });
+
+    it("switching agent-projects off cancels the microapp's running task", async () => {
+      const project = await pick();
+      withProjects([project]);
+      grants.set("probe", "agent-projects", true);
+      cancelOnSwitchOff(grants, agent);
+      const taskId = await started("probe", { prompt: PROMPT, project });
+      grants.set("probe", "agent-projects", false);
+      await settle();
+      expect(tasks.cancelled).toContain(taskId);
+    });
   });
 
   it("a folder switched off is not given to the next task", async () => {
@@ -654,7 +717,7 @@ async function connectorServer(microapps: Parameters<typeof startConnectorServer
 describe("a microapp's task on the fake claude program", () => {
   const FAKE_CLAUDE = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fakes/fake-claude.mjs");
   const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT"] as const;
-  const BASE = ["-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--model", "test-model",
+  const BASE = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--strict-mcp-config", "--model", "test-model",
     "--restricted", "--tools", "Bash,Read,Edit,Write,Glob,Grep"];
   let saved: Partial<Record<(typeof FAKE_VARS)[number], string>>;
   let real: TaskService;

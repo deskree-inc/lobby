@@ -10,8 +10,8 @@ export interface SessionsFeed {
   harnesses: { id: HarnessId; state: HookState }[];
 }
 
-/** What a microapp hears of an agent task it started: its text, then its end. Never a permission ask. */
-export type MicroappTaskEvent = { type: "text"; text: string } | { type: "done"; outcome: "completed" | "failed" | "cancelled" };
+/** What a microapp hears of an agent task it started: its text, in pieces as the agent writes it, then its end. Never a permission ask. message numbers the task's messages from 0 in the order they began: every piece of one message carries the same number, a message the agent writes after using a tool carries a higher one, and the highest is its answer. Absent in a Lobby from before it. */
+export type MicroappTaskEvent = { type: "text"; text: string; message?: number } | { type: "done"; outcome: "completed" | "failed" | "cancelled" };
 
 /** A tool the page serves. Only its name and execute are used: the manifest's description and inputSchema are the ones listed. */
 export interface ModelContextTool {
@@ -36,8 +36,8 @@ export interface SharedNow {
   path: "direct" | "relay";
 }
 
-/** A project on Lobby's list: a git repository with its main folder and each worktree, or a folder outside git. */
-export interface Project { id: string; name: string; places: { folder: string; branch: string | null; worktree: boolean }[] }
+/** A project on Lobby's list: a git repository with its main folder and each worktree, or a folder outside git. harnesses: the agents that ran in it. */
+export interface Project { id: string; name: string; places: { folder: string; branch: string | null; worktree: boolean }[]; harnesses: HarnessId[] }
 
 /** A running process tree: rss in bytes, cpu as a share of the whole machine in percent, age in seconds. self is Lobby's own, never stopped. */
 /** program: the program's name, never a folder or an argument. command and cwd: the command line and working folder, given only for a run Lobby started for this microapp. */
@@ -59,6 +59,9 @@ export type ServerStart =
   | { ok: false; reason: "no-program" | "not-found" | "unreadable" | "self" | "off" | "declined" };
 
 /** window.lobby in a microapp's frame. */
+/** What the fingers on the trackpad did, as window.lobby.onTrackpad() reports it. */
+export type TrackpadMoment = "touch" | "lift" | "glide" | "glide-end" | "pinch-end";
+
 export interface LobbyLibrary {
   sessions: {
     /** Reads the sessions and each harness's hook state; granted is false without the sessions permission. */
@@ -67,7 +70,7 @@ export interface LobbyLibrary {
     onChange(cb: (feed: SessionsFeed) => void): () => void;
     /** Copies the command that resumes the session with this key; resolves to false when nothing was copied. */
     copyResumeCommand(key: string): Promise<boolean>;
-    /** Every project a connected agent worked in, each with its worktrees; empty without the sessions permission. */
+    /** Every project a connected agent worked in, each with its worktrees and the agents that ran there; empty without the sessions or agent-projects permission. */
     projects(): Promise<Project[]>;
   };
   /** This microapp's own saved state, key to JSON value. A call that is refused rejects with the reason. */
@@ -87,10 +90,12 @@ export interface LobbyLibrary {
   openPage(): Promise<boolean>;
   /** Opens a folder in a Finder window: an absolute path, or one starting with "~/" for the person's home folder. Only right after the person clicks or presses a key in this frame, and only a folder: resolves to false for a file, a path that does not exist, or no click just before. A folder macOS treats as an app or a package is only selected in its parent, never opened. */
   showFolder(path: string): Promise<boolean>;
+  /** Calls cb with what the fingers on the trackpad just did over this microapp's full page, which its own wheel events never say: "touch" and "lift" as the two fingers of a scroll land and lift, "glide" and "glide-end" as the glide macOS adds after a flick starts and ends, "pinch-end" as a pinch's fingers lift. Returns a function that stops it. macOS only, and never in a widget. */
+  onTrackpad(cb: (moment: TrackpadMoment) => void): () => void;
   /** One-turn tasks on the person's agent, in this microapp's own folder. Each task uses the person's plan. */
   agent: {
-    /** Starts a task: read-only unless mode is "acting", and data only in a read-only one. Resolves with the task's id, or with the reason it was refused; onEvent gets its text and then its end. */
-    run(req: { prompt: string; data?: string; mode?: "read-only" | "acting" }, onEvent: (e: MicroappTaskEvent) => void): Promise<{ ok: true; taskId: string } | { ok: false; reason: string }>;
+    /** Starts a task: read-only unless mode is "acting", and data only in a read-only one. project, a place's folder from sessions.projects(), lets a read-only task read that project too: it needs agent-projects, and only right after the person clicks or presses a key in this frame. Resolves with the task's id, or with the reason it was refused; onEvent gets its text and then its end. */
+    run(req: { prompt: string; data?: string; mode?: "read-only" | "acting"; project?: string }, onEvent: (e: MicroappTaskEvent) => void): Promise<{ ok: true; taskId: string } | { ok: false; reason: string }>;
     /** Cancels a running task this microapp started; any other id does nothing. */
     cancel(taskId: string): Promise<void>;
   };

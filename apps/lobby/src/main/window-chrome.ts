@@ -6,7 +6,12 @@ import { join } from "node:path";
 
 export interface Lights { lightsLeft: number; lightsTop: number; lightsCenterY: number; lightsRight: number }
 export interface BarChrome { barHeight: number; inset: number }
-export interface WindowStyle { useToolbarWindow(handle: Buffer): Lights | undefined }   // undefined when it cannot read the lights
+export interface WindowStyle {
+  useToolbarWindow(handle: Buffer): Lights | undefined;   // undefined when it cannot read the lights
+  // "touch", "lift", "glide" or "glide-end", as the fingers of a two-finger scroll land and lift and macOS's glide
+  // starts and ends, anywhere in Lobby (ADR 0059). An add-on built before it has none.
+  watchScrollPhases?(cb: (phase: string) => void): void;
+}
 
 // Electron's hidden title bar, with the lights where the fallback puts them.
 export const FALLBACK_LIGHTS = { x: 18, y: 19 } as const;

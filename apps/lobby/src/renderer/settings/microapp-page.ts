@@ -96,7 +96,7 @@ const GITHUB_LOGIN = "Use my GitHub login";
 const GITHUB_LOGIN_DETAIL = "Private github.com repositories you can read can be added and updated, through GitHub's gh command. Lobby never sees or stores your token.";
 // Only these sources can be staged again from where they came from; the importer refuses the others.
 const UPDATABLE = new Set<Microapp["source"]>(["folder", "git"]);
-const AGENT_KEYS = new Set(["agent-read", "agent-act"]);
+const AGENT_KEYS = new Set(["agent-read", "agent-act", "agent-projects"]);
 // Permissions whose words are short enough to be the row's only line.
 // A domain and another microapp's tools are said in their label alone: "Connect to api.example.com".
 export const ONE_LINE = (key: string) => key.startsWith("domain:") || key.startsWith("uses:");
