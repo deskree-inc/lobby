@@ -172,7 +172,7 @@ test("openSettings from the board shows the view over the whole window, and Clos
   // The page: the gear pressed in place of a Settings tab, its sidebar, and the design tokens from its own site.
   await expect.poll(() => inView<string>(id, "document.querySelector('.s-side')?.innerText ?? ''")).toMatch(/^General\s+Agents\s+Microapps\s+Privacy\s+Updates$/);
   expect(await inView(id, "document.querySelector('.c-tab.on')")).toBeNull();
-  expect(await inView(id, "document.querySelector('button.settings.on').getAttribute('aria-label')")).toBe("Close settings");
+  expect(await inView(id, "document.querySelector('button.settings.on').getAttribute('aria-label')")).toBe("Settings");
   expect(await inView(id, "location.href")).toBe(SETTINGS_URL);
   expect(await inView(id, `getComputedStyle(document.documentElement).getPropertyValue("--lobby-space-16").trim()`)).toBe("16px");
   // The default session's refusals hold for the view too.
@@ -186,7 +186,11 @@ test("openSettings from the board shows the view over the whole window, and Clos
 
   const pid = await app!.evaluate(({ webContents }, wcId) => webContents.fromId(wcId)!.getOSProcessId(), id);
   expect(pid).toBeGreaterThan(0);
-  await inView(id, `document.querySelector("button.close").click(); true`);
+  // Pressing the gear again keeps settings open; Home closes it.
+  await inView(id, `document.querySelector("button.settings.on").click(); true`);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(await settingsId()).toBe(id);
+  await inView(id, `document.querySelector(".c-tab.home").click(); true`);
   await expect.poll(() => {
     try {
       process.kill(pid, 0);

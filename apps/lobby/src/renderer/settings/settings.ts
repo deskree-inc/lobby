@@ -2045,8 +2045,8 @@ async function chrome(): Promise<void> {
 
 // ---- closing ----
 
+// Home, an app's tab or Escape closes settings. The gear only shows where you are: pressing it again keeps settings open.
 const close = () => api.close();
-document.querySelector<HTMLButtonElement>(".close")!.addEventListener("click", close);
 const home = document.querySelector<HTMLElement>(".c-tab.home")!;
 
 // The open apps' tabs, after Home, as Home's bar shows them and none in front: settings is. A tab brings its app to the
