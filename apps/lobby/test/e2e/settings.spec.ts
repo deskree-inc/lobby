@@ -170,7 +170,7 @@ function localDate(daysAgo: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-test("the gear opens settings on General and stays pressed there; pressing it again, the Home tab and Esc each close it", async () => {
+test("the gear opens settings on General and stays pressed there; pressing it again keeps settings open; the Home tab and Esc each close it", async () => {
   const page = await launch();
   let id = await openFromGear(page);
   expect(await text(id, ".s-content h1")).toBe("General");
@@ -179,9 +179,9 @@ test("the gear opens settings on General and stays pressed there; pressing it ag
   expect(await inView(id, "document.querySelector('button.settings').getAttribute('aria-pressed')")).toBe("true");
 
   await click(id, "button.settings");
-  await closed();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(await text(id, ".s-content h1")).toBe("General");
 
-  id = await openFromGear(page);
   await click(id, ".c-tab.home");
   await closed();
 
@@ -310,13 +310,13 @@ test("every control is reachable and operable from the keyboard", async () => {
   const id = await openFromGear(page);
   await inView(id, "document.activeElement?.blur(); true");
 
-  // Tab order: the Home tab, Close, the sidebar, then the section's controls.
+  // Tab order: the Home tab, the gear, the sidebar, then the section's controls.
   const seen: string[] = [];
   for (let i = 0; i < 9; i++) {
     await press(id, "Tab");
     seen.push(await focusedKey(id));
   }
-  expect(seen).toEqual(["c-tab home", "c-ibtn settings close on", "side:general", "side:agents", "side:microapps", "side:relay", "side:privacy",
+  expect(seen).toEqual(["c-tab home", "c-ibtn settings on", "side:general", "side:agents", "side:microapps", "side:relay", "side:privacy",
     "side:updates", "open-at-login"]);
 
   // Agents from the sidebar, then Tab to its first control.
