@@ -57,7 +57,7 @@ function setup() {
   const sessions = {
     open: vi.fn(async (id: string) => {
       if (removing.has(id)) return { ok: false as const, reason: "That microapp is being removed." };
-      if (!switches.has(id)) return { ok: false as const, reason: "That microapp is not allowed to use shared sessions." };
+      if (!switches.has(id)) return { ok: false as const, reason: "The Shared sessions switch is off for this microapp. Turn it on in Settings › Microapps." };
       if (live) return { ok: false as const, reason: "That microapp is already in a session." };
       if (relay === undefined) return { ok: false as const, reason: "Set a relay in settings first." };
       live = { session: SESSION };
@@ -176,7 +176,7 @@ describe("the library's shared sessions", () => {
 
   it("refusals that need no dialog skip it and give the service's words", async () => {
     t.switches.delete("probe");
-    expect(await t.call("lobby:shared-open", t.page)).toEqual({ ok: false, reason: "That microapp is not allowed to use shared sessions." });
+    expect(await t.call("lobby:shared-open", t.page)).toEqual({ ok: false, reason: "The Shared sessions switch is off for this microapp. Turn it on in Settings › Microapps." });
     t.switches.add("probe");
     t.removing.add("probe");
     expect(await t.call("lobby:shared-open", t.page)).toEqual({ ok: false, reason: "That microapp is being removed." });
@@ -199,7 +199,7 @@ describe("the library's shared sessions", () => {
     await flush();
     t.switches.delete("probe");
     t.answer("allow");
-    expect(await opening).toEqual({ ok: false, reason: "That microapp is not allowed to use shared sessions." });
+    expect(await opening).toEqual({ ok: false, reason: "The Shared sessions switch is off for this microapp. Turn it on in Settings › Microapps." });
     expect(t.settings.allowOpen).not.toHaveBeenCalled();
 
     t.switches.add("probe");

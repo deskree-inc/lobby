@@ -70,7 +70,7 @@ const MAX_PARTICIPANT = 0xffffffff;
 // Every reason is fixed words: none holds the key, an invitation, a name or anything a participant sent.
 const NOT_INSTALLED = "That microapp is not installed.";
 const BEING_REMOVED = "That microapp is being removed.";
-const NOT_ALLOWED = "That microapp is not allowed to use shared sessions.";
+const NOT_ALLOWED = "The Shared sessions switch is off for this microapp. Turn it on in Settings › Microapps.";
 const ALREADY = "That microapp is already in a session.";
 const NO_RELAY = "Set a relay in settings first.";
 const NO_DIGEST = "Lobby could not read that microapp's files.";
