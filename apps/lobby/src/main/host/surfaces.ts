@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { BrowserWindow, Menu, WebContentsView, webContents, type MenuItemConstructorOptions, type WebContents, type WebFrameMain } from "electron";
 import type { CommandName, Result, Surfaces, Where } from "../commands";
 import { siteOf, type MicroappRegistry } from "../microapps/registry";
-import { LOBBY_PINCH_END } from "../../shared/ipc";
+import { LOBBY_TRACKPAD } from "../../shared/ipc";
+import type { TrackpadMoment } from "../../shared/library";
 import { FULL_PAGE_HEADER, fullPageMark, SCHEME } from "./scheme";
 
 export interface SurfaceHost extends Surfaces {
@@ -93,8 +94,30 @@ export function createSurfaces(deps: {
   // View > Reload (Cmd+R) on the contents in front: Lobby's own reload for Home, so the new Home is answered (decision
   // 22); a page's own reload for any other
   reload?: (contents: WebContents) => void;
+  // Calls back with "touch", "lift", "glide" or "glide-end" as a two-finger scroll anywhere in Lobby goes through
+  // them (the native add-on's watchScrollPhases). Absent where there is no add-on.
+  scrollPhases?: (cb: (phase: string) => void) => void;
 }): SurfaceHost {
   const { window, registry, headerHeight, run, quiet } = deps;
+  // The add-on reports a two-finger scroll's touch, lift and glide for all of Lobby, with no word on where. Each goes
+  // only to the full page that scroll's own wheel events reached: a touch clears the page, the scroll's next wheel
+  // event over a full page names it and tells it of the touch, and the rest follow to that page. A scroll over the
+  // board, settings or a widget names no page, so no microapp hears of it (ADR 0059).
+  const scroll: { over: WebContents | undefined; touched: boolean } = { over: undefined, touched: false };
+  const scrollOver = (contents: WebContents): void => {
+    if (scroll.over === contents) return;
+    scroll.over = contents;
+    if (scroll.touched) contents.send(LOBBY_TRACKPAD, "touch" satisfies TrackpadMoment);
+    scroll.touched = false;
+  };
+  deps.scrollPhases?.((phase) => {
+    if (phase === "touch") {
+      scroll.over = undefined;
+      scroll.touched = true;
+    } else if ((phase === "lift" || phase === "glide" || phase === "glide-end") && scroll.over && !scroll.over.isDestroyed()) {
+      scroll.over.send(LOBBY_TRACKPAD, phase satisfies TrackpadMoment);
+    }
+  });
   const pages = new Map<string, Page>();
   const inside: string[] = [];                             // pages open inside, in tab order
   const pairs: Pair[] = [];                                // split pairs among them
@@ -481,10 +504,13 @@ export function createSurfaces(deps: {
     const contents = view.webContents;
     contents.setWindowOpenHandler(() => ({ action: "deny" }));
     guard(contents, `${SCHEME}://${siteOf(id)}`);
-    // A trackpad pinch reaches a page only as zoom steps, the wheel with Ctrl held: never "the fingers lifted". The
-    // page is told that one moment, and nothing with it, so what it zooms can let go when the fingers do (ADR 0059).
+    // A trackpad gesture reaches a page only as wheel steps: never "the fingers lifted". The page is told that, and
+    // nothing with it, so what it pans or zooms can let go when the fingers do (ADR 0059). A pinch's end comes from
+    // Chromium, for this page alone. A scroll's wheel events here name this page as the one the scroll is over.
     contents.on("input-event", (_event, input) => {
-      if (input.type === "gesturePinchEnd" && !contents.isDestroyed()) contents.send(LOBBY_PINCH_END);
+      if (contents.isDestroyed()) return;
+      if (input.type === "gesturePinchEnd") contents.send(LOBBY_TRACKPAD, "pinch-end" satisfies TrackpadMoment);
+      else if (input.type === "mouseWheel") scrollOver(contents);
     });
     // The first document to commit after the load below is the page Lobby opened for this id; a later one is
     // never recorded over it.

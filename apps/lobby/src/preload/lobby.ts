@@ -3,7 +3,7 @@
 // checks the sending frame of every call. A sandboxed preload cannot import src/shared/ipc.ts, so the channel
 // names are repeated here as literals. The shared/library import is type-only, so the build erases it.
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { JsonValue, LobbyLibrary, MicroappTaskEvent, SessionsFeed, SharedNow } from "../shared/library";
+import type { JsonValue, LobbyLibrary, MicroappTaskEvent, SessionsFeed, SharedNow, TrackpadMoment } from "../shared/library";
 
 const NOT_JSON = "The value is not JSON.";
 
@@ -333,8 +333,8 @@ if (onBoard) {
     showFolder: (path: unknown) => navigator.userActivation.isActive
       ? ipcRenderer.invoke("lobby:show-folder", path) as Promise<boolean>
       : Promise.resolve(false),
-    // A pinch over a full page has ended (ADR 0059). The message carries nothing, and nothing is passed on.
-    onPinchEnd: (cb: () => void) => listen<undefined>("lobby:pinch-end", () => cb()),
+    // What the fingers on the trackpad did over a full page (ADR 0059): one word from main, passed on as it is.
+    onTrackpad: (cb: (moment: TrackpadMoment) => void) => listen<TrackpadMoment>("lobby:trackpad", (moment) => cb(moment)),
     state: {
       get: (key: unknown) => stateCall<JsonValue | undefined>("lobby:state-get", key),
       set: (key: unknown, value: unknown) => isJson(value)

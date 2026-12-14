@@ -75,7 +75,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0058](0058-a-read-only-task-may-read-a-project-the-person-clicks.md) | A read-only task may read a project the person clicks | Accepted |
 | [0056](0056-community-a-tab-of-its-own.md) | Community: a tab of its own, with a page per app | Accepted, amended by 0057 |
 | [0057](0057-no-way-to-make-a-microapp-with-an-agent-for-now.md) | Lobby offers no way to make a microapp with an agent, for now | Accepted |
-| [0059](0059-a-full-page-is-told-when-a-pinch-ends.md) | A full page is told when a trackpad pinch over it ends | Accepted |
+| [0059](0059-a-full-page-is-told-what-the-fingers-on-the-trackpad-did.md) | A full page is told what the fingers on the trackpad did | Accepted |
 
 ## Template
 

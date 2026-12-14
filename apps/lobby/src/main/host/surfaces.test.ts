@@ -105,8 +105,9 @@ const registry: MicroappRegistry = { list: () => [keepsState, other], get: (id) 
 function setup(quiet = false) {
   const window = new FakeWindow();
   const run = vi.fn(async () => ({ ok: true as const, value: null }));
-  const host = createSurfaces({ window: window as never, registry, headerHeight: 44, run, quiet, animate: false });
-  return { window, run, host };
+  let phase: (phase: string) => void = () => undefined;
+  const host = createSurfaces({ window: window as never, registry, headerHeight: 44, run, quiet, animate: false, scrollPhases: (cb) => { phase = cb; } });
+  return { window, run, host, phase: (p: string) => phase(p) };
 }
 
 const labels = (items: MenuItemConstructorOptions[]): string[] =>
@@ -206,16 +207,38 @@ describe("surfaces", () => {
     expect(b!.bounds.width).toBe(900);
   });
 
-  it("a pinch that ends over a full page is passed to that page with nothing on it, and no other input event is", async () => {
-    const { window, host } = setup();
+  it("a full page is told when a pinch over it ends, and of a two-finger scroll's touch, lift and glide only when that scroll's wheel events reached it", async () => {
+    const { window, host, phase } = setup();
     await host.open("keeps-state", "inside");
-    const [page] = window.contentView.children as FakeView[];
-    page!.webContents.emit("input-event", {}, { type: "gesturePinchBegin" });
-    page!.webContents.emit("input-event", {}, { type: "gesturePinchUpdate" });
-    page!.webContents.emit("input-event", {}, { type: "mouseWheel" });
-    expect(page!.webContents.send).not.toHaveBeenCalled();
-    page!.webContents.emit("input-event", {}, { type: "gesturePinchEnd" });
-    expect(page!.webContents.send.mock.calls).toEqual([["lobby:pinch-end"]]);
+    await host.open("other", "inside");
+    const [a, b] = window.contentView.children as FakeView[];
+    const sent = (v: FakeView) => v.webContents.send.mock.calls.splice(0);
+    a!.webContents.emit("input-event", {}, { type: "gesturePinchBegin" });
+    a!.webContents.emit("input-event", {}, { type: "gesturePinchUpdate" });
+    expect(sent(a!)).toEqual([]);
+    a!.webContents.emit("input-event", {}, { type: "gesturePinchEnd" });
+    expect(sent(a!)).toEqual([["lobby:trackpad", "pinch-end"]]);
+
+    // a scroll over the first page: the touch is told with its first wheel event, the rest as they come
+    phase("touch");
+    expect(sent(a!)).toEqual([]);
+    a!.webContents.emit("input-event", {}, { type: "mouseWheel" });
+    a!.webContents.emit("input-event", {}, { type: "mouseWheel" });
+    phase("lift");
+    phase("glide");
+    phase("glide-end");
+    expect(sent(a!)).toEqual([["lobby:trackpad", "touch"], ["lobby:trackpad", "lift"], ["lobby:trackpad", "glide"], ["lobby:trackpad", "glide-end"]]);
+
+    // a scroll that reaches no full page (the board, settings) is told to none; one over the other page, to it alone
+    phase("touch");
+    phase("lift");
+    phase("something else");
+    expect(sent(a!)).toEqual([]);
+    phase("touch");
+    b!.webContents.emit("input-event", {}, { type: "mouseWheel" });
+    phase("lift");
+    expect(sent(a!)).toEqual([]);
+    expect(sent(b!)).toEqual([["lobby:trackpad", "touch"], ["lobby:trackpad", "lift"]]);
   });
 
   it("a split in front has an 8 px grab strip over its divider, just above the pages; dragging in it moves the divider, a double-click puts it back, and it goes with the split", async () => {

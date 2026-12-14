@@ -490,6 +490,7 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
     // Home and full pages are reloaded by Lobby, so their new documents are answered; anything else (settings, a
     // dialog, DevTools) is left as it is, since a plain reload would leave it unanswered.
     reload: (contents) => { if (contents === mainWindow.webContents) reloadBoard(); else pages.reloadPage(contents); },
+    scrollPhases: (cb) => windowStyle?.watchScrollPhases?.(cb),
   });
   host = pages;
   // Electron grants every web permission by default; these handlers refuse them all but `media` to a full page's

@@ -4,7 +4,7 @@ Result: RECORDED
 
 **Question:** a page that pans and zooms something itself gets a trackpad gesture as `wheel` events, one for each step. None says the fingers lifted, so the page cannot tell a stretch still held from one let go. Can Electron's main process see the lift and pass it on?
 
-**Answer:** for a pinch, yes, exactly. For a two-finger pan, no.
+**Answer:** for a pinch, yes, exactly. For a two-finger pan, no: that takes macOS's own scroll phases, read in native code.
 
 Run on 2026-12-13 by the writer, with the product owner's own fingers on a MacBook trackpad, in Electron 45.5.0 on macOS. The kit is in [experiments/11-trackpad-phases](../../experiments/11-trackpad-phases/README.md). ADR [0059](../adr/0059-a-full-page-is-told-when-a-pinch-ends.md) rests on it.
 
@@ -30,10 +30,11 @@ A window with a sandboxed page that prevents the default on every `wheel` event,
 
 ## What it changes
 
-- Lobby tells a full page when a pinch over it ends: `window.lobby.onPinchEnd` (ADR 0059).
-- The Architecture map's zoom lets go on that message. Its two-finger pan waits for no lift: past an edge it gives against a spring while pushed and comes back as the push dies away.
+- Lobby tells a full page what the fingers did: `window.lobby.onTrackpad` (ADR 0059). The pinch's end is passed on from `input-event`. The two-finger scroll's touch, lift and glide come from Lobby's native add-on, since nothing here showed them.
+- A version of the Architecture map that went without the scroll's words was tried first: past an edge its pan gave against a spring while pushed and came back as the push died away. The product owner found a slow two-finger drag did nothing in it, and it was dropped for the add-on.
 
 ## What this does not show
 
 - One trackpad, one person, one machine. A mouse wheel, a Magic Mouse and other systems were not tried.
 - `before-mouse-event` was not tried.
+- The add-on's scroll phases were not recorded with this kit.

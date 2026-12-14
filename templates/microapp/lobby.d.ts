@@ -188,6 +188,8 @@ type ServerStart = {
     reason: "no-program" | "not-found" | "unreadable" | "self" | "off" | "declined";
 };
 /** window.lobby in a microapp's frame. */
+/** What the fingers on the trackpad did, as window.lobby.onTrackpad() reports it. */
+type TrackpadMoment = "touch" | "lift" | "glide" | "glide-end" | "pinch-end";
 interface LobbyLibrary {
     sessions: {
         /** Reads the sessions and each harness's hook state; granted is false without the sessions permission. */
@@ -216,8 +218,8 @@ interface LobbyLibrary {
     openPage(): Promise<boolean>;
     /** Opens a folder in a Finder window: an absolute path, or one starting with "~/" for the person's home folder. Only right after the person clicks or presses a key in this frame, and only a folder: resolves to false for a file, a path that does not exist, or no click just before. A folder macOS treats as an app or a package is only selected in its parent, never opened. */
     showFolder(path: string): Promise<boolean>;
-    /** Calls cb each time a trackpad pinch over this microapp's full page ends: the moment the fingers lift, which the page's own wheel events never say. Nothing is passed. Returns a function that stops it. macOS only, and never in a widget. */
-    onPinchEnd(cb: () => void): () => void;
+    /** Calls cb with what the fingers on the trackpad just did over this microapp's full page, which its own wheel events never say: "touch" and "lift" as the two fingers of a scroll land and lift, "glide" and "glide-end" as the glide macOS adds after a flick starts and ends, "pinch-end" as a pinch's fingers lift. Returns a function that stops it. macOS only, and never in a widget. */
+    onTrackpad(cb: (moment: TrackpadMoment) => void): () => void;
     /** One-turn tasks on the person's agent, in this microapp's own folder. Each task uses the person's plan. */
     agent: {
         /** Starts a task: read-only unless mode is "acting", and data only in a read-only one. project, a place's folder from sessions.projects(), lets a read-only task read that project too: it needs agent-projects, and only right after the person clicks or presses a key in this frame. Resolves with the task's id, or with the reason it was refused; onEvent gets its text and then its end. */

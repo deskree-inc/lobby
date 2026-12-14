@@ -93,7 +93,53 @@ static napi_value UseToolbarWindow(napi_env env, napi_callback_info info) {
   return out;
 }
 
+// watchScrollPhases(fn): fn("touch" | "lift" | "glide" | "glide-end") as the fingers of a two-finger scroll land and
+// lift, and as the glide macOS adds after a flick starts and ends (ADR 0059). A page gets only the scroll's steps, so
+// without this it cannot tell fingers resting on the trackpad from fingers lifted. Nothing else about the event is
+// passed on: no distance, no place, no window.
+static napi_threadsafe_function scrollPhaseFn = NULL;
+static id scrollMonitor = nil;
+
+// (on quit: stop listening before Node goes away, so a late scroll cannot reach a dead function)
+static void StopScrollPhases(void*) {
+  if (scrollMonitor) { [NSEvent removeMonitor:scrollMonitor]; scrollMonitor = nil; }
+  if (scrollPhaseFn) { napi_release_threadsafe_function(scrollPhaseFn, napi_tsfn_abort); scrollPhaseFn = NULL; }
+}
+
+static void CallScrollPhase(napi_env env, napi_value js, void*, void* data) {
+  if (!env) return;
+  napi_value arg, undefined;
+  napi_create_string_utf8(env, (const char*)data, NAPI_AUTO_LENGTH, &arg);
+  napi_get_undefined(env, &undefined);
+  napi_call_function(env, undefined, js, 1, &arg, NULL);
+}
+
+static napi_value WatchScrollPhases(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value argv[1];
+  napi_get_cb_info(env, info, &argc, argv, NULL, NULL);
+  if (argc < 1 || scrollMonitor) return NULL;
+  napi_value name;
+  napi_create_string_utf8(env, "scrollPhases", NAPI_AUTO_LENGTH, &name);
+  napi_create_threadsafe_function(env, argv[0], NULL, name, 0, 1, NULL, NULL, NULL, CallScrollPhase, &scrollPhaseFn);
+  napi_unref_threadsafe_function(env, scrollPhaseFn);   // never keeps the app from quitting
+  scrollMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskScrollWheel handler:^NSEvent*(NSEvent* e) {
+    const char* phase = NULL;
+    if (e.phase == NSEventPhaseMayBegin || e.phase == NSEventPhaseBegan) phase = "touch";
+    else if (e.phase == NSEventPhaseEnded || e.phase == NSEventPhaseCancelled) phase = "lift";
+    else if (e.momentumPhase == NSEventPhaseBegan) phase = "glide";
+    else if (e.momentumPhase == NSEventPhaseEnded || e.momentumPhase == NSEventPhaseCancelled) phase = "glide-end";
+    if (phase && scrollPhaseFn) napi_call_threadsafe_function(scrollPhaseFn, (void*)phase, napi_tsfn_nonblocking);
+    return e;
+  }];
+  napi_add_env_cleanup_hook(env, StopScrollPhases, NULL);
+  return NULL;
+}
+
 NAPI_MODULE_INIT() {
+  napi_value watch;
+  napi_create_function(env, "watchScrollPhases", NAPI_AUTO_LENGTH, WatchScrollPhases, NULL, &watch);
+  napi_set_named_property(env, exports, "watchScrollPhases", watch);
   napi_value fn;
   napi_create_function(env, "useToolbarWindow", NAPI_AUTO_LENGTH, UseToolbarWindow, NULL, &fn);
   napi_set_named_property(env, exports, "useToolbarWindow", fn);
