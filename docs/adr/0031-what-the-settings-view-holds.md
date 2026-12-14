@@ -1,6 +1,6 @@
 # 0031. What the settings view holds
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0055](0055-the-relay-has-a-settings-page-of-its-own.md) (the relay's rows on a Relay page of their own)
 - **Date:** 2026-12-07
 - **Decided by:** the product owner, 2026-12-07, in chat, row by row. Which task builds each row, and the order, are the writer's calls.
 - **Amends:** 0017 (Lobby also contacts a relay when the person clicks Check again)

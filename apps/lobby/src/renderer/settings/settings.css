@@ -165,6 +165,18 @@ button.c-switch { padding: 0; border: 0; }
 .s-sub .line { display: flex; align-items: center; gap: var(--lobby-space-8); }
 .s-sub .s-sub-label { width: 88px; color: var(--lobby-color-text-muted); }
 
+/* The Relay page (ADR 0055): the dashed dot of a status not yet known, at the design system's own dot size (6px shows
+   its dashes as two specks), and Custom relay's fields under its label, not its radio. */
+.s-status.none .c-dot { box-sizing: border-box; width: var(--lobby-pill-dot-size); height: var(--lobby-pill-dot-size); background: transparent; border: var(--lobby-border-1) dashed var(--lobby-color-text-faint); }
+/* Opening and closing on the design system's expand curve, the accordion's and Show more's (.3s, .1,-.01,0,.99): its
+   rows grow from nothing as it fades in. The clip keeps 4px beyond, so a field's focus ring is not cut. */
+.s-reveal { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .3s cubic-bezier(.1,-.01,0,.99), opacity .3s cubic-bezier(.1,-.01,0,.99); }
+.s-reveal.is-open { grid-template-rows: 1fr; opacity: 1; }
+.s-reveal > div { min-height: 0; overflow: clip; overflow-clip-margin: 4px; }
+@media (prefers-reduced-motion: reduce) { .s-reveal { transition: none; } }
+.s-relay-fields { display: flex; flex-direction: column; align-items: flex-start; gap: var(--lobby-space-12); margin-top: var(--lobby-space-12);
+  padding-left: calc(var(--lobby-radio-size) + var(--lobby-space-8)); }
+
 /* Joining a session (Task 101): the pasted invitation in a box of its own, what it says, and the way in at the end. */
 .s-paste { padding: var(--lobby-space-12); }
 .s-paste .c-label { display: block; margin-bottom: var(--lobby-space-8); }

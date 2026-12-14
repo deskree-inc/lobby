@@ -89,7 +89,7 @@ const PROFILE_LINE = 'export PATH="$HOME/.local/bin:$PATH"';
 // state and contacts no relay.
 const LIST_MS = 1_000;
 
-type Page = "general" | "agents" | "microapps" | "shared" | "privacy" | "updates";
+type Page = "general" | "agents" | "microapps" | "relay" | "shared" | "privacy" | "updates";
 type Section = { kind: Page } | { kind: "microapp"; id: string } | { kind: "join" };
 // Settings opens on General, or on Microapps when Home's add menu asked for it: #microapps, or #add-folder and #add-git
 // with that way's dialog open. It opens on Shared sessions at #shared, which nothing in Lobby sets while that section is
@@ -402,6 +402,8 @@ const PAGES: { kind: Page; name: string; icon: IconName }[] = [
   { kind: "general", name: "General", icon: "sliders-horizontal" },
   { kind: "agents", name: "Agents", icon: "square-terminal" },
   { kind: "microapps", name: "Microapps", icon: "layout-grid" },
+  // The relay's settings, a page of their own (ADR 0055).
+  { kind: "relay", name: "Relay", icon: "users" },
   // Shared sessions is hidden until they are built (the product owner, 2026-12-04). Its settings (Task 100), Relay line
   // and Open now list (Task 115) and its join page (Task 101) are real. renderShared stays, to show again with its final
   // name: { kind: "shared", name: …, icon: "users" }.
@@ -928,16 +930,18 @@ const subHelp = () => el("div", "c-help", "Only if the microapp isn't at the top
 // main's words about the subfolder (git.ts SUBFOLDER and NO_MANIFEST_IN): they go under that field, not the address.
 const SUBFOLDER_WORDS = ["Use folder names inside the repository, like apps/sketch.", "There's no lobby.json in that subfolder."];
 
+// A design-system field: its label above the input, the label naming it, and anything under it.
+function labelledField(id: string, label: string | Node, input: HTMLInputElement, ...below: Node[]): HTMLElement {
+  const f = el("div", "c-field s-field");
+  const l = el("label", "c-label");
+  l.htmlFor = id;
+  l.append(label);
+  input.id = id;
+  f.append(l, input, ...below);
+  return f;
+}
+
 function addGit(a: Extract<Adding, { step: "git" }>): Node[] {
-  const field = (id: string, label: string | Node, input: HTMLInputElement, ...below: Node[]) => {
-    const f = el("div", "c-field s-field");
-    const l = el("label", "c-label");
-    l.htmlFor = id;
-    l.append(label);
-    input.id = id;
-    f.append(l, input, ...below);
-    return f;
-  };
   const input = (key: string, value: string, placeholder: string, set: (v: string) => void) => {
     const i = el("input", "c-input");
     i.type = "text";
@@ -980,11 +984,11 @@ function addGit(a: Extract<Adding, { step: "git" }>): Node[] {
   const url = input("add:url", a.url, "https://github.com/someone/sketch", (v) => (a.url = v));
   const subInput = input("add:sub", a.subfolder, "apps/sketch", (v) => (a.subfolder = v));
   if (a.error !== undefined) (onSub ? subInput : url).classList.add("is-error");
-  const urlField = field("s-add-url", "Address", url);
+  const urlField = labelledField("s-add-url", "Address", url);
   if (a.error !== undefined && !onSub) urlField.append(errorLine());
   const subLabel = document.createDocumentFragment();
   subLabel.append(el("span", undefined, "Subfolder"), el("span", "s-optional", "Optional"));
-  const subField = field("s-add-sub", subLabel, subInput, onSub ? errorLine() : subHelp());
+  const subField = labelledField("s-add-sub", subLabel, subInput, onSub ? errorLine() : subHelp());
   const go = button("Fetch", "primary s-wide", "add:fetch", fetch);
   if (a.busy) {
     go.disabled = true;
@@ -1279,6 +1283,29 @@ function followSessions(): void {
   read();
 }
 
+// Checks the relay in effect, on the person's click, and redraws with the answer. holdMs keeps the button's spinner at
+// least that long. An answer about a relay whose address has changed since describes nothing on screen. Once it has
+// settled, a button that held the focus has it again: drawing it disabled while it checked dropped it.
+async function runRelayCheck(at: string, holdMs = 0): Promise<void> {
+  const before = relayCheck;
+  const relay = shared?.relay;
+  const since = performance.now();
+  relayCheck = "checking";
+  render();
+  await attempt(at, async () => {
+    try {
+      const answer = await api.sessions.checkRelay();
+      await heldFor(since, holdMs);
+      relayCheck = shared?.relay === relay ? answer : undefined;
+    } catch (error) {
+      await heldFor(since, holdMs);
+      relayCheck = shared?.relay === relay ? before : undefined;
+      throw error;
+    }
+  });
+  if (document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-key="${at}"]`)?.focus();
+}
+
 // The relay's Reachable line. It checks only on the person's click; the reason shown is Lobby's own words. With no relay
 // in effect (only a saved address Lobby refuses) there is nothing to check.
 function relayLine(): Node {
@@ -1291,22 +1318,7 @@ function relayLine(): Node {
     : c.reachable ? status("Reachable", "on") : status("Not reachable", "");
   const detail = none ? NO_RELAY
     : c === undefined || c === "checking" ? undefined : c.reachable ? `Checked ${ago(Date.parse(c.at))} · ${c.ms} ms.` : c.reason;
-  const check = button("Check again", "ghost", at, () => {
-    const before = relayCheck;
-    const relay = shared?.relay;
-    relayCheck = "checking";
-    render();
-    void attempt(at, async () => {
-      // An answer about a relay whose address has changed since describes nothing on screen.
-      try {
-        const answer = await api.sessions.checkRelay();
-        relayCheck = shared?.relay === relay ? answer : undefined;
-      } catch (error) {
-        relayCheck = shared?.relay === relay ? before : undefined;
-        throw error;
-      }
-    });
-  });
+  const check = button("Check again", "ghost", at, () => void runRelayCheck(at));
   check.disabled = none || c === "checking";
   const r = row(word, detail, check);
   const failed = problemFor(at);
@@ -1544,6 +1556,207 @@ function renderShared(): Node[] {
     group("Invitations",
       row("Join with an invitation", undefined, button("Paste invitation…", "", "paste-invitation", () => void showJoin(false)))),
     group("Open now", ...sessionRows()),
+  ];
+}
+
+// ---- Relay (ADR 0055) ----
+
+// Custom relay's two fields, while the person has them open and unsaved: picked before any address of theirs is saved,
+// or typed into since. The key is kept here only until it is saved or the section is left; the page is never given a
+// saved one.
+let relayForm: { address: string; key: string; reason?: string; saving: boolean } | undefined;
+// Custom relay's fields open and close on the design system's expand curve (.s-reveal). The next draw plays the one
+// asked for; defaultPicked holds Lobby's default on screen while the close plays and its save is under way.
+let relayReveal: "opening" | "closing" | undefined;
+let defaultPicked = false;
+const REVEAL_MS = 300;
+// Save and Check keep their spinner at least this long on this page, so a quick answer shows that something happened.
+const RELAY_SPIN_MS = 1_000;
+const heldFor = (since: number, ms: number) => new Promise<void>((done) => setTimeout(done, Math.max(0, since + ms - performance.now())));
+
+// One of the two relays, as a radio. Nothing is picked while a save is under way.
+function relayChoice(label: string, note: string, on: boolean, key: string, pick: () => void): HTMLElement {
+  const c = el("div", "choice");
+  c.setAttribute("role", "radio");
+  c.setAttribute("aria-checked", String(on));
+  c.tabIndex = 0;
+  c.dataset.key = key;
+  const l = el("span", "l");
+  l.append(label, el("span", "faint", `(${note})`));
+  c.append(el("span", `c-radio${on ? " on" : ""}`), l);
+  activates(c, () => {
+    if (!on && shared !== undefined && relayForm?.saving !== true) pick();
+  });
+  return c;
+}
+
+// Saves an empty address, which the core reads as its main relay and which clears a saved key with it. With no relay in
+// effect (a saved address Lobby refuses) it clears that address too. The save goes at once; the redraw waits for the
+// fields to have closed, and then takes the closed block away.
+function pickDefault(): void {
+  const clear = shared?.ownRelay === true || shared?.relay === undefined;
+  const since = performance.now();
+  relayForm = undefined;
+  defaultPicked = true;
+  relayReveal = "closing";
+  if (clear) relayCheck = undefined;
+  render();
+  void (clear ? changeShared({ relay: "" }) : Promise.resolve(undefined)).then(async (reason) => {
+    await heldFor(since, REVEAL_MS);
+    defaultPicked = false;
+    // A check that answered before the save was read back describes the relay just cleared.
+    if (clear && reason === undefined) relayCheck = undefined;
+    problem = reason === undefined ? undefined : { at: "relay-pick", text: reason };
+    render();
+  });
+}
+
+// Opens the fields on the saved address, if one of the person's own is still saved.
+function pickCustom(): void {
+  defaultPicked = false;
+  relayForm = { address: shared?.ownRelay === true ? shared.relay ?? "" : "", key: "", saving: false };
+  relayReveal = "opening";
+  render();
+  document.querySelector<HTMLElement>('[data-key="relay-address"]')?.focus({ preventScroll: true });
+}
+
+// A block that opens or closes on the design system's expand curve, or stands open when nothing is playing. A closing
+// one is inert, so nothing in it can be reached while it goes.
+function reveal(node: Node, play: "opening" | "closing" | undefined): HTMLElement {
+  const r = el("div", `s-reveal${play === "opening" ? "" : " is-open"}`);
+  r.inert = play === "closing";
+  const inner = el("div");
+  inner.append(node);
+  r.append(inner);
+  if (play !== undefined) requestAnimationFrame(() => requestAnimationFrame(() => r.classList.toggle("is-open", play === "opening")));
+  return r;
+}
+
+// Saves the address and, when one is typed, the access key, in one change. An empty key field keeps a saved key only
+// for the same address: a key belongs to one relay, so a new address clears it (ADR 0055). A refusal goes back to the
+// address field, with the focus.
+function saveRelay(): void {
+  const f = relayForm;
+  if (f === undefined || f.saving) return;
+  const relay = f.address.trim();
+  const patch: SharedPatch = { relay };
+  if (f.key !== "") patch.accessKey = f.key;
+  else if (relay !== (shared?.ownRelay === true ? shared.relay : undefined)) patch.accessKey = "";
+  f.saving = true;
+  f.reason = undefined;
+  const since = performance.now();
+  render();
+  void changeShared(patch).then(async (reason) => {
+    await heldFor(since, RELAY_SPIN_MS);
+    // A check of the relay before this save describes nothing now, whether or not the page is still open.
+    if (reason === undefined) relayCheck = undefined;
+    const current = relayForm === f;
+    if (current && reason === undefined) relayForm = undefined;
+    if (current && reason !== undefined) {
+      f.saving = false;
+      f.reason = reason;
+    }
+    render();
+    if (current && reason !== undefined) document.querySelector<HTMLElement>('[data-key="relay-address"]')?.focus();
+  });
+}
+
+// Custom relay's Address and Access key, and Save. A saved key is never shown: its field says it is saved.
+function relayFields(): HTMLElement {
+  const f = relayForm;
+  const saved = shared?.ownRelay === true ? shared.relay ?? "" : "";
+  const busy = f?.saving === true;
+  const open = () => relayForm ?? (relayForm = { address: saved, key: "", saving: false });
+  const save = button("Save", "", "relay-save", saveRelay);
+  const unchanged = () => relayForm === undefined || relayForm.address.trim() === "" || (relayForm.address.trim() === saved && relayForm.key === "");
+  save.disabled = busy || unchanged();
+  if (busy) save.replaceChildren(spinner(), "Saving…");
+  const input = (key: string, type: string, value: string, placeholder: string, set: (form: NonNullable<typeof relayForm>, v: string) => void) => {
+    const i = el("input", "c-input");
+    i.type = type;
+    i.value = value;
+    i.placeholder = placeholder;
+    i.spellcheck = false;
+    i.autocomplete = "off";
+    i.disabled = busy || shared === undefined;
+    i.dataset.key = key;
+    i.addEventListener("input", () => {
+      const form = open();
+      set(form, i.value);
+      save.disabled = unchanged();
+      // Typing again clears the refusal in place; a render would move the caret.
+      if (form.reason === undefined) return;
+      form.reason = undefined;
+      document.querySelector('[data-key="relay-address"]')?.classList.remove("is-error");
+      document.querySelector('[data-refusal="relay-save"]')?.remove();
+    });
+    i.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !save.disabled) saveRelay();
+    });
+    return i;
+  };
+  const addressInput = input("relay-address", "text", f?.address ?? saved, "wss://relay.example.com", (form, v) => (form.address = v));
+  const below: Node[] = [];
+  if (f?.reason !== undefined) {
+    addressInput.classList.add("is-error");
+    const why = el("div", "c-help err", f.reason);
+    why.dataset.refusal = "relay-save";
+    below.push(why);
+  }
+  const keyLabel = document.createDocumentFragment();
+  keyLabel.append("Access key", el("span", "s-optional", "Optional"));
+  const keyInput = input("relay-key", "password", f?.key ?? "", shared?.accessKeySet === true ? "Saved" : "", (form, v) => (form.key = v));
+  const fields = el("div", "s-relay-fields");
+  fields.append(labelledField("relay-address-field", "Address", addressInput, ...below), labelledField("relay-key-field", keyLabel, keyInput), save);
+  return fields;
+}
+
+// Status, with its dot: dashed until the person clicks Check, then green Connected or grey Not connected with Lobby's
+// reason. Checking contacts the relay; nothing else on this page does (threat model row 73). With no relay in effect (a
+// saved address Lobby refuses) there is nothing to check, and the line says so.
+function relayStatus(): HTMLElement {
+  const at = "check-relay";
+  const c = relayCheck;
+  const checking = c === "checking";
+  const known = c === undefined || checking ? undefined : c;
+  const none = shared !== undefined && shared.relay === undefined;
+  const [word, cls] = known === undefined ? ["Not checked", "none"] : known.reachable ? ["Connected", "on"] : ["Not connected", ""];
+  const detail = none ? NO_RELAY
+    : known === undefined ? undefined : known.reachable ? `Checked ${ago(Date.parse(known.at))} · ${known.ms} ms.` : known.reason;
+  const check = button(known === undefined ? "Check" : "Check again", "", at, () => void runRelayCheck(at, RELAY_SPIN_MS));
+  check.disabled = checking || shared?.relay === undefined;
+  if (checking) check.replaceChildren(spinner(), "Checking…");
+  return under(row(agentName("Status", word, cls), detail, check), problemFor(at));
+}
+
+function renderRelay(): Node[] {
+  const custom = !defaultPicked && (shared?.ownRelay === true || relayForm !== undefined);
+  const play = relayReveal;
+  relayReveal = undefined;
+  const defaultRow = el("div", "x-set");
+  const defaultCol = el("div", "grow");
+  // Not picked while no relay is in effect, so choosing it clears the address Lobby refuses.
+  defaultCol.append(relayChoice("Lobby's default relay", "Free, run by Deskree", !custom && shared?.relay !== undefined, "relay:default", pickDefault));
+  defaultRow.append(defaultCol);
+  const customRow = el("div", "x-set top");
+  const customCol = el("div", "grow");
+  customCol.append(relayChoice("Custom relay", "One you or your team runs", custom, "relay:custom", pickCustom));
+  if (custom || play === "closing") customCol.append(reveal(relayFields(), play));
+  customRow.append(customCol);
+  const connect = group("Connect through", under(defaultRow, problemFor("relay-pick")), customRow, relayStatus());
+  // The two choices are one radio group, named by the group's title.
+  const title = connect.querySelector(".c-sh")!;
+  title.id = "relay-connect-title";
+  const list = connect.querySelector(".x-setlist")!;
+  list.setAttribute("role", "radiogroup");
+  list.setAttribute("aria-labelledby", title.id);
+  return [
+    ...heading("Relay", "Lets microapps connect you with other people, like in a multiplayer game."),
+    connect,
+    group("Privacy",
+      under(row("Hide your IP address", "Only the relay sees it, not the people you connect with. Connections are slower.",
+        toggle("Hide your IP address", shared?.relayOnly ?? false, "hide-ip", (on) => saveShared("hide-ip", { relayOnly: on }), shared === undefined)),
+      problemFor("hide-ip"))),
   ];
 }
 
@@ -1971,7 +2184,10 @@ function renderUpdates(): Node[] {
 // ---- drawing ----
 
 function render(): void {
-  const focused = (document.activeElement as HTMLElement | null)?.dataset?.key;
+  const active = document.activeElement as HTMLElement | null;
+  const focused = active?.dataset?.key;
+  // A field being typed in keeps its caret and selection through the redraw.
+  const caret = active instanceof HTMLInputElement && active.selectionStart !== null ? [active.selectionStart, active.selectionEnd ?? active.selectionStart] as const : undefined;
   renderSide();
   if (section.kind === "microapp") {
     const id = section.id;
@@ -1985,7 +2201,7 @@ function render(): void {
   }
   if (section.kind !== "agents") picking = undefined;
   const pages: Record<Page, () => Node[]> = {
-    general: renderGeneral, agents: renderAgents, microapps: microappPage.renderMicroapps, shared: renderShared, privacy: renderPrivacy, updates: renderUpdates,
+    general: renderGeneral, agents: renderAgents, microapps: microappPage.renderMicroapps, relay: renderRelay, shared: renderShared, privacy: renderPrivacy, updates: renderUpdates,
   };
   if (section.kind === "join") content.replaceChildren(...renderJoin());
   else if (section.kind !== "microapp") content.replaceChildren(...pages[section.kind]());
@@ -1993,6 +2209,7 @@ function render(): void {
   if (focused !== undefined) {
     const again = document.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`);
     again?.focus();
+    if (caret !== undefined && again instanceof HTMLInputElement && again.selectionStart !== null) again.setSelectionRange(...caret);
   }
 }
 
@@ -2007,6 +2224,9 @@ function show(next: Section): void {
   picking = undefined;
   drafts = {};
   newKey = undefined;
+  relayForm = undefined;
+  relayReveal = undefined;
+  defaultPicked = false;
   microappPage.leave();
   render();
   content.scrollTop = 0;
