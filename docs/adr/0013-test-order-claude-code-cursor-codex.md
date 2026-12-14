@@ -1,6 +1,6 @@
 # 0013. The harness test order is Claude Code, then Cursor, then Codex
 
-- **Status:** Accepted, amended by 0042 (Codex moves past v1)
+- **Status:** Accepted, amended by 0042 (Codex moves past v1) and 0051 (Lobby no longer starts a Cursor task)
 - **Date:** 2026-11-26
 - **Decided by:** the product owner (the order, and showing Cursor sessions in the glance in a limited form)
 - **Amends:** 0002 (which harness is tested second) and 0009 (which harnesses the glance covers)
@@ -43,3 +43,7 @@ Experiment 6 fails for hooks (Cursor leaves the glance) or for protocol mode (Co
 ## Cursor's limits accepted (2026-12-01)
 
 Experiment 6 found two things Lobby cannot change about a Cursor task it starts: the task loads the person's own Cursor MCP servers and rules although Lobby sends none, and a command on the person's own Cursor allowlist runs without a permission request, in a read-only task too. So rule 8 of the threat model (a task Lobby starts gets nothing the person did not grant) does not hold for Cursor. The product owner accepted both on 2026-12-01. Lobby offers Cursor and says in plain words what a Cursor task inherits (threat model row 11).
+
+## Amended by 0051 (2026-12-09)
+
+Lobby no longer offers Cursor: the task view starts no task of the person's own, so the last sentence of the section above no longer applies. Lobby starts no Cursor task, and the limits accepted above reach only Cursor sessions the person starts outside Lobby. See [0051](0051-no-session-glance-and-no-task-of-the-persons-own.md).

@@ -9,7 +9,7 @@ import type { RelayCheck } from "../../main/sessions/relay-check";
 import type { PendingInvitationRead } from "../../main/settings/sessions";
 import type { HarnessStatus, InvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
-import { from, microappPages, ONE_LINE, TAGS, type Microapp, type MicroappApi, type Staged, type Weight } from "./microapp-page";
+import { from, microappPages, ONE_LINE, OWN_CONTROLS, OWN_CONTROLS_DETAIL, TAGS, type Microapp, type MicroappApi, type Staged, type Weight } from "./microapp-page";
 import { SAMPLES, type SampleHarness, type StartAs } from "./samples";
 
 type Theme = "system" | "light" | "dark";
@@ -1110,6 +1110,7 @@ function addReview(a: Extract<Adding, { step: "review" }>): Node[] {
     if (ONE_LINE(ask.key)) return row(label, undefined, toggle(label, on, key, set, a.busy));
     return row(permissionTitle(label, ask.weight), ask.text, toggle(label, on, key, set, a.busy));
   });
+  if (s.ownSessionControls) rows.push(row(OWN_CONTROLS, OWN_CONTROLS_DETAIL));
   out.push(group("Permissions", ...rows));
   // The check's other notes (build files, unknown fields) are for the app's author: `lobby check` shows them, the review doesn't.
   if (a.error !== undefined) out.push(el("p", "s-error", a.error));
@@ -1881,6 +1882,7 @@ function renderJoinReview(j: Joining, r: JoinReview): Node[] {
     if (ONE_LINE(ask.key)) return row(label, undefined, ...tag, sw);
     return row(permissionTitle(label, ask.weight), ask.text, ...tag, sw);
   });
+  if (s.ownSessionControls) rows.push(row(OWN_CONTROLS, OWN_CONTROLS_DETAIL));
   out.push(group(undefined, ...rows));
   if (r.error !== undefined) out.push(el("p", "s-error", r.error));
   const add = button("Add and join", "primary", "join:approve", (event) => void addAndJoin(j, event));

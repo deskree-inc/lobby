@@ -10,7 +10,7 @@ Working with coding agents means waiting on them, and building anything on top o
 
 Lobby is the place to be while agents work:
 
-- **See what needs you.** One list of your agent sessions that are waiting for an approval, idle or finished, including sessions you started in the harness's own app or terminal.
+- **See what needs you.** The menu bar and the Dock show how many of your agent sessions wait on you, including sessions you started in the harness's own app or terminal. A microapp you allow can list them.
 - **Add microapps.** A meeting companion, a game, a productivity tool. Ask your agent to make one, paste a git URL, or drop in a folder.
 - **Microapps work with your agent in both directions.** A microapp can ask your agent to do work, and your agent can call the tools a microapp offers.
 - **Share a session.** People on different networks can join one microapp session, with a direct connection between their machines when the network allows, so a fast multiplayer game is playable.

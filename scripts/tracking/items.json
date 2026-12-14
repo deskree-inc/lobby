@@ -457,7 +457,7 @@
         "Normalizer tests pass, and no email address, prompt text or transcript path survives",
         "`cursor-status.spec.ts` passes: the settings panel says Cursor sessions show as running or finished, and a finished session shows under \"Needs you\""
       ],
-      "note": "Prerequisite: experiment 6 says `Hooks: PASS`. If it says FAIL, this task is dropped and the issue is closed as not planned. A Cursor session shows as running or finished only."
+      "note": "Prerequisite: experiment 6 says `Hooks: PASS`. If it says FAIL, this task is dropped and the issue is closed as not planned. A Cursor session shows as running or finished only. ADR 0051 (2026-12-09) took out the session glance, so the done-when line that needs \"Needs you\" is planned again before this task runs."
     },
     {
       "id": "T16",
@@ -470,7 +470,7 @@
       ],
       "runBy": "Executor and the product owner together, on the real machine.",
       "realConfig": "Installs Lobby's hooks for real into `~/.claude/settings.json` and `~/.cursor/hooks.json`, and Lobby's entry into the file that holds Claude Code's MCP servers, each on the product owner's go-ahead. Everything that was in each file before must still be there, and disconnecting must leave the file matching the backup.",
-      "note": "The Cursor steps run only if Tasks 14 and 15 were built, so this issue does not wait for them. Codex has its own check in Task 18.",
+      "note": "The Cursor steps run only if Tasks 14 and 15 were built, so this issue does not wait for them. Codex has its own check in Task 18. ADR 0051 (2026-12-09) took out the session glance and the task view's own tasks, so the done-when lines that need \"Needs you\", the glance's cost or a task from the task panel are planned again before this task runs.",
       "blockedBy": [
         "T13",
         "T19",
@@ -540,7 +540,7 @@
       ],
       "runBy": "Executor, after the product owner installs Codex and signs in.",
       "realConfig": "Installs Lobby's hooks into `~/.codex/hooks.json`, on the product owner's go-ahead, with the installer's backup. Disconnecting must leave the file matching the backup.",
-      "note": "Codex comes last in the test order. Moved past v1 on 2026-12-09 by the product owner: Claude Code and Cursor cover v1, and Codex's adapter would be a package the app ships, which needs a decision record or another route first (ADR 0020).",
+      "note": "Codex comes last in the test order. Moved past v1 on 2026-12-09 by the product owner: Claude Code and Cursor cover v1, and Codex's adapter would be a package the app ships, which needs a decision record or another route first (ADR 0020). ADR 0051 (2026-12-09) took out the task view's own tasks, so the done-when line that needs a Codex acting task is planned again before this task runs.",
       "blockedBy": [
         "T15",
         "T17"

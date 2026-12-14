@@ -1,6 +1,6 @@
 # 0009. The session glance is built from harness hooks and is view-only for outside sessions
 
-- **Status:** Proposed; experiment 3 failed for the desktop app's idle event (see the result below), amended by 0013 and 0019 (0015, which amended it first, is superseded)
+- **Status:** Proposed; experiment 3 failed for the desktop app's idle event (see the result below), amended by 0013, 0019 and 0051 (0015, which amended it first, is superseded)
 - **Date:** 2026-11-25
 - **Decided by:** the product owner (a default session glance as the one built-in microapp); writer's call on privileges, view-only, and leaving Cursor out in v1
 - **Design section:** 6.1, 6.2, 7 (experiment 3)
@@ -56,3 +56,7 @@ The rest stands: the glance is built from harness hooks, Lobby asks once per har
 - **Desktop app:** the prompt, tool and stop events arrive, but the idle notification never did, in two sessions left idle for 9.5 and 26 minutes. The permission request was not tested, because both desktop sessions ran in auto mode.
 
 So, as the "if it fails" line above says, the glance covers terminal sessions fully, and for desktop sessions it shows running and finished only. The product owner is told and decides at plan Task 6 whether a desktop session that has sent `Stop` should count as waiting for the person. Rerunning the desktop half in a mode that asks for permission would settle the permission request.
+
+## Amended by 0051 (2026-12-09)
+
+Lobby no longer ships a session glance: the product owner took it out. The harness hooks, the sessions service and the `sessions` permission stay, so any microapp allowed it can show sessions, and the menu bar count and the Dock badge still show how many sessions wait on the person. See [0051](0051-no-session-glance-and-no-task-of-the-persons-own.md).

@@ -28,7 +28,9 @@ export interface Staged {
   hasIcon?: true;
   upToDate?: true;
   refusal?: string;
-  update?: { fromVersion: string; added: string[]; removed: string[]; toolsChanged: string[]; needsApproval: boolean };
+  ownSessionControls?: true;
+  update?: { fromVersion: string; added: string[]; removed: string[]; toolsChanged: string[]; needsApproval: boolean;
+    sessionControls?: "added" | "removed" };
 }
 // The microapp calls on window.lobbySettings (Task 63).
 export interface MicroappApi {
@@ -100,6 +102,9 @@ const AGENT_KEYS = new Set(["agent-read", "agent-act"]);
 // A domain and another microapp's tools are said in their label alone: "Connect to api.example.com".
 export const ONE_LINE = (key: string) => key.startsWith("domain:") || key.startsWith("uses:");
 export const TAGS: Partial<Record<Weight, string>> = { strong: "Strong", strongest: "Strongest" };
+// "sessionControls": "page" (ADR 0052), shown as one row beside the asks in every review.
+export const OWN_CONTROLS = "Shows its own session controls";
+export const OWN_CONTROLS_DETAIL = "Lobby's bar hides its session button while its page is open.";
 
 // Where the staged copy came from: a folder's path, or a git address at its commit.
 export function from(source: Staged["source"]): string {
@@ -395,15 +400,19 @@ export function microappPages(kit: PageKit) {
     if (m.changedOnDisk) about.push(row("From", "Lobby's copy, as it is on disk now"));
     else if (staged.source.kind === "git") about.push(row("From", el("span", "s-mono", from(staged.source))));
     if (about.length > 0) out.push(group(undefined, ...about));
-    if (update !== undefined && (update.added.length > 0 || update.toolsChanged.length > 0)) {
+    const controls = update?.sessionControls;
+    if (update !== undefined && (update.added.length > 0 || update.toolsChanged.length > 0 || controls !== undefined)) {
       out.push(group(`Changed since ${update.fromVersion}`,
         ...update.added.map((key) => row(staged.asks.find((a) => a.key === key)?.label ?? key, "A new permission. It starts as a new one would.")),
+        ...(controls === "added" ? [row(OWN_CONTROLS, `New. ${OWN_CONTROLS_DETAIL}`)] : []),
+        ...(controls === "removed" ? [row(OWN_CONTROLS, "Taken away. Lobby's bar shows its session button again.")] : []),
         ...update.toolsChanged.map((name) => row(el("span", "s-mono", name), "This tool's definition changed."))));
     }
     out.push(el("p", "s-asks-head", staged.heading));
+    const own = staged.ownSessionControls ? [row(OWN_CONTROLS, OWN_CONTROLS_DETAIL)] : [];
     out.push(staged.asks.length === 0
-      ? group(undefined, kit.emptyRow("Needs no permissions"))
-      : group(undefined, ...staged.asks.map((a) => askRow(m, r, a))));
+      ? group(undefined, kit.emptyRow("Needs no permissions"), ...own)
+      : group(undefined, ...staged.asks.map((a) => askRow(m, r, a)), ...own));
     if (staged.findings.length > 0) {
       const found = el("div", "s-callouts");
       found.append(el("div", "c-sh normal", "What Lobby's check found"), ...staged.findings.map((f) => {

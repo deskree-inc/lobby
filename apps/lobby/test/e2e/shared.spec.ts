@@ -275,10 +275,31 @@ test("the first open asks in Lobby's own dialog: Not now opens nothing, Allow op
   expect(await declined).toEqual(DECLINED);
   expect(await hostContents()).toBeUndefined();
 
+  // Watched from inside the dialog's page as soon as its document is ready, by what changes, not on a timer, so the
+  // state the dialog first shows its title in is the one seen: [ms, title shown, Allow disabled].
+  await app!.evaluate(({ app: electron }) => {
+    electron.on("web-contents-created", (_event, contents) => {
+      contents.on("dom-ready", () => {
+        if (!contents.getURL().startsWith("lobby-app://ask/")) return;
+        void contents.executeJavaScript(`(() => {
+          const seen = window.armSeen = [];
+          const note = () => { const yes = document.getElementById("a-open"); seen.push([performance.now(), document.getElementById("a-title").textContent !== "", yes.disabled]); };
+          note();
+          new MutationObserver(note).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["disabled"] });
+        })()`);
+      });
+    });
+  });
   const opened = open(page);
   w = await dialog();
   await expect(w.locator("#a-open")).toHaveText("Allow");
   await expect(w.locator("#a-open")).toBeEnabled(LOADED);
+  const seen = await w.evaluate(() => (window as unknown as { armSeen: [number, boolean, boolean][] }).armSeen);
+  const shown = seen.find(([, titled]) => titled);
+  const armed = seen.find(([, titled, disabled]) => titled && !disabled);
+  expect(shown?.[2]).toBe(true);
+  expect(armed![0] - shown![0]).toBeGreaterThan(300);
+  expect(armed![0] - shown![0]).toBeLessThan(1_500);
   await w.locator("#a-open").click();
   expect(await opened).toEqual({ ok: true });
   expect(await current(page)).toMatchObject({ role: "host" });

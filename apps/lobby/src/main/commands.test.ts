@@ -112,7 +112,7 @@ describe("commands", () => {
       { id: "builds-at-import", name: "Builds at import", description: "A fixture whose package.json has an install script that would write a marker file.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "no" },
       { id: "glance", name: "Collides with glance", description: "A fixture whose id is glance, the id the session glance shipped with.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "no" },
       { id: "command-probe", name: "Command probe", description: "A fixture that runs one command and shows what comes back.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: false, open: "no" },
-      { id: "full-manifest", name: "Full manifest", description: "A fixture that uses every field of the manifest.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "no" },
+      { id: "full-manifest", name: "Full manifest", description: "A fixture that uses every field of the manifest.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "no", ownSessionControls: true },
       { id: "intruder", name: "Intruder", description: "A fixture that asks for nothing and tries what a microapp may not do.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: false, open: "no" },
       { id: "keeps-state", name: "Keeps state", description: "A fixture whose page keeps typed text and a counter.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "no" },
       { id: "media-probe", name: "Media probe", description: "A fixture whose page and widget ask for the camera and the microphone when the test calls ask.", hasWidget: true, hasPage: true, sizes: ["small"], onBoard: false, open: "no" },

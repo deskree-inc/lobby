@@ -1,9 +1,9 @@
 // Lobby's own dialog before a direct command runs (ADR 0034, as amended by 0038 and by the product owner's decision of
 // 2026-12-09, issue #281), when a microapp asks for a permission (ADR 0037), or before Lobby starts a launch.json entry
-// it has no approval for (issue #294), or the first time a microapp opens a session. The main process hands it what to show; the page draws it with text only and
-// sends back one answer. "Don't run", "Don't allow" or "Don't start" has the focus, and Escape or closing the window is
-// that answer. The buttons that say yes wait half a second after the dialog shows, so a click meant for the microapp's
-// page cannot land on one.
+// it has no approval for (issue #294), or the first time a microapp opens a session (ADR 0053). The main process hands
+// it what to show; the page draws it with text only and sends back one answer. "Don't run", "Don't allow", "Don't start"
+// or "Not now" has the focus, and Escape or closing the window is that answer. The buttons that say yes wait half a
+// second after the dialog shows, so a click meant for the microapp's page cannot land on one.
 type Permission = { kind: "permission"; title: string; note: string };
 type Server = {
   kind: "server";
@@ -146,7 +146,7 @@ async function askServer(d: Server): Promise<void> {
   });
   go.disabled = true;
   await fit();
-  dont.focus();
+  dont.focus({ focusVisible: false });
   setTimeout(() => { go.disabled = false; }, ARM_MS);
 }
 

@@ -386,6 +386,40 @@ describe("importer", () => {
     expect(changed.update).toEqual({ fromVersion: "1.0.0", added: [], removed: ["camera"], toolsChanged: ["add_note", "read_notes"], needsApproval: true });
   });
 
+  // A microapp that uses shared sessions, which needs a host.js beside its page.
+  async function sharing(at: string, fields: Record<string, unknown>): Promise<string> {
+    await app(at, { permissions: [], sharedSessions: true, ...fields });
+    await writeFile(join(at, "host.js"), "// made up");
+    return at;
+  }
+
+  it("sessionControls \"page\" is carried on the review, and an update that adds it needs approval", async () => {
+    const w = await world();
+    const staged = await w.importer.stageFolder(await sharing(join(sources, "own"), { id: "own", sessionControls: "page" }));
+    expect(staged.refusal).toBeUndefined();
+    expect(staged.ownSessionControls).toBe(true);
+    await w.importer.discard(staged.token);
+    const plain = await w.importer.stageFolder(await sharing(join(sources, "plain"), { id: "plain" }));
+    expect(plain.refusal).toBeUndefined();
+    expect("ownSessionControls" in plain).toBe(false);
+    await w.importer.discard(plain.token);
+
+    await imported(w, await sharing(join(sources, "adds"), { id: "adds" }), ["shared-sessions"]);
+    await sharing(join(sources, "adds"), { id: "adds", version: "1.1.0", sessionControls: "page" });
+    const adds = await w.importer.stageUpdate("adds");
+    expect(adds.ownSessionControls).toBe(true);
+    expect(adds.update).toEqual({ fromVersion: "1.0.0", added: [], removed: [], toolsChanged: [], needsApproval: true, sessionControls: "added" });
+  });
+
+  it("an update that takes sessionControls away shows the change and needs no approval", async () => {
+    const w = await world();
+    await imported(w, await sharing(join(sources, "drops"), { id: "drops", sessionControls: "page" }), ["shared-sessions"]);
+    await sharing(join(sources, "drops"), { id: "drops", version: "1.1.0" });
+    const drops = await w.importer.stageUpdate("drops");
+    expect("ownSessionControls" in drops).toBe(false);
+    expect(drops.update).toEqual({ fromVersion: "1.0.0", added: [], removed: [], toolsChanged: [], needsApproval: false, sessionControls: "removed" });
+  });
+
   it("a key switched off before an update is still off after it", async () => {
     const w = await world();
     await imported(w, await app(join(sources, "switched"), { id: "switched", permissions: ["agent-read", "camera"] }), ["agent-read", "camera"]);

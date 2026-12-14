@@ -63,7 +63,7 @@ type ProbeWindow = {
   agentEvents: unknown[];
 };
 
-async function launchProbe(name?: string): Promise<{ board: Page; probe: Frame }> {
+async function launchProbe(name?: string, env: Record<string, string> = {}): Promise<{ board: Page; probe: Frame }> {
   const microapps = path.join(temp("lobby-e2e-microapps-"), "microapps");
   const copy = path.join(microapps, "agent-probe");
   fs.cpSync(PROBE_FIXTURE, copy, { recursive: true });
@@ -82,6 +82,7 @@ async function launchProbe(name?: string): Promise<{ board: Page; probe: Frame }
       LOBBY_USER_DATA: userData,
       LOBBY_MICROAPPS_DIR: microapps,
       LOBBY_CLAUDE_SETTINGS: claudeSettings,
+      ...env,
     },
   });
   const board = await app.firstWindow();
@@ -103,6 +104,23 @@ const probeWork = () => path.join(userData, "microapp-data", "agent-probe", "wor
 
 // The view, which the ask brought up by itself.
 const openView = (): Promise<Page> => pageOf(TASKS_URL);
+
+// The launches of the fake `claude` that ran an acting turn, from the file FAKE_ARGS_OUT names. Others, such as
+// `claude --version` from the harness status lookup, are not counted.
+function actingLaunches(file: string): { pid: number; args: string[] }[] {
+  if (!fs.existsSync(file)) return [];
+  return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line))
+    .filter((l: { args: string[] }) => l.args.includes("--permission-prompt-tool"));
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 // Whether a comes before b in the document.
 const before = (view: Page, a: string, b: string) => view.evaluate(([x, y]) =>
@@ -210,4 +228,61 @@ test("window.lobbyTasks is undefined in the board's frame and in a widget's fram
   expect(await kind(view, "lobbyTasks")).toBe("object");
   expect(await kind(view, "lobbyBoard")).toBe("undefined");
   expect(await kind(view, "lobby")).toBe("undefined");
+});
+
+test("quitting Lobby with an ask open ends the task's child process", async () => {
+  const argsOut = path.join(temp("lobby-e2e-args-"), "args.ndjson");
+  const { probe } = await launchProbe(undefined, { FAKE_ARGS_OUT: argsOut });
+  expect(await runActing(probe)).toMatchObject({ ok: true });
+  const view = await openView();
+  await expect(view.locator(".t-ask")).toHaveCount(1, LOADED);
+  expect(actingLaunches(argsOut)).toHaveLength(1);
+  const { pid } = actingLaunches(argsOut)[0]!;
+  expect(isAlive(pid)).toBe(true);
+  await app!.close();
+  app = undefined;
+  await expect.poll(() => isAlive(pid), { timeout: 10_000 }).toBe(false);
+});
+
+// The fake asks to write hello.txt in the folder it runs in. Run in a folder whose name holds markup, outside the task's
+// folders, its ask's summary is that path as given, marked outside, so the markup reaches the page in the summary.
+test("an ask's summary holding markup shows as characters", async () => {
+  const cwd = path.join(fs.realpathSync(temp("lobby-e2e-cwd-")), `<b>x<img src=x onerror="document.title='x'">`);
+  fs.mkdirSync(cwd);
+  fs.writeFileSync(path.join(bin, "claude"), `#!/bin/sh\ncd "$FAKE_CWD" || exit 1\nexec "${process.execPath}" "${FAKE_CLAUDE}" "$@"\n`,
+    { mode: 0o755 });
+  const { probe } = await launchProbe(undefined, { FAKE_CWD: cwd });
+  expect(await runActing(probe)).toMatchObject({ ok: true });
+  const view = await openView();
+  const ask = view.locator(".t-ask");
+  await expect(ask).toHaveCount(1, LOADED);
+  const summary = `Outside the task's folders: ${path.join(cwd, "hello.txt")}`;
+  expect(await ask.locator(".t-summary").evaluate((e) => ({ text: e.textContent, elements: e.childElementCount })))
+    .toEqual({ text: summary, elements: 0 });
+  expect(await view.locator(".t-asks img").count()).toBe(0);
+  expect(await view.title()).not.toBe("x");
+});
+
+// A drafting task (stage 3 plan Task 62) is started from settings with no startedBy, so its ask is the person's own.
+test("a drafting task's ask shows Started by You", async () => {
+  const { board } = await launchProbe();
+  await board.evaluate(() => (window as unknown as { lobbyBoard: { openSettings(): void } }).lobbyBoard.openSettings());
+  let id: number | undefined;
+  await expect.poll(async () => {
+    id = await app!.evaluate(({ webContents }, url) => webContents.getAllWebContents().find((w) => w.getURL().startsWith(url))?.id,
+      "lobby-app://settings/");
+    if (id === undefined) return "none";
+    return app!.evaluate(({ webContents }, wcId) => webContents.fromId(wcId)!.executeJavaScript("typeof window.lobbySettings"), id)
+      .catch(() => "loading");
+  }, LOADED).toBe("object");
+  expect(await app!.evaluate(({ webContents }, wcId) => webContents.fromId(wcId)!.executeJavaScript(
+    `window.lobbySettings.startDraft("A made-up tea timer").then((r) => r.ok, (e) => String(e))`), id!)).toBe(true);
+  const view = await openView();
+  const ask = view.locator(".t-ask");
+  await expect(ask).toHaveCount(1, LOADED);
+  await expect(ask.locator(".t-who")).toHaveText("Started by You");
+  await expect(ask.locator(".t-who b")).toHaveText("You");
+  await expect(ask.locator("h3")).toHaveText("Allow Write?");
+  await expect(ask.locator(".t-summary")).toHaveText("hello.txt");
+  expect(await before(view, ".t-ask .t-who", ".t-ask h3")).toBe(true);
 });

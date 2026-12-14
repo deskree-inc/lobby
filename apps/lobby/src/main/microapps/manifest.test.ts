@@ -166,6 +166,7 @@ describe("the full manifest", () => {
       }],
       uses: [{ microapp: "other-app", tools: ["echo"] }],
       folders: [{ purpose: "the notes you want summarised", write: false }],
+      ownSessionControls: true,
       later: { localProgram: "service/" },
       dir,
     });

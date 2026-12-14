@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-09
 - **Decided by:** the product owner, 2026-12-09, in chat: take the session glance out of the stock microapps, take "start a new session" out of the interface, and put Footprint's and Local servers' widgets on the first home. Keeping the task view for answering asks, and opening it by itself when one arrives, was the writer's recommendation, which the product owner chose. Keeping the menu bar count is the writer's call.
-- **Amends:** 0019 (the session glance is no longer shipped or added by default), 0025 (no task view task for the person to start; Cursor is no longer offered there)
+- **Amends:** 0009 (a default session glance as the one built-in microapp), 0013 (its 2026-12-01 section: Lobby offers Cursor and says what a Cursor task inherits), 0019 (the session glance is no longer shipped or added by default), 0025 (no task view task for the person to start; Cursor is no longer offered there)
 
 ## Context
 
