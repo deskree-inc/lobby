@@ -333,6 +333,8 @@ if (onBoard) {
     showFolder: (path: unknown) => navigator.userActivation.isActive
       ? ipcRenderer.invoke("lobby:show-folder", path) as Promise<boolean>
       : Promise.resolve(false),
+    // A pinch over a full page has ended (ADR 0059). The message carries nothing, and nothing is passed on.
+    onPinchEnd: (cb: () => void) => listen<undefined>("lobby:pinch-end", () => cb()),
     state: {
       get: (key: unknown) => stateCall<JsonValue | undefined>("lobby:state-get", key),
       set: (key: unknown, value: unknown) => isJson(value)

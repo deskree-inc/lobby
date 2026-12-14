@@ -19,6 +19,7 @@ class FakeContents extends EventEmitter {
   getURL = vi.fn(() => "");
   setWindowOpenHandler = vi.fn();
   focus = vi.fn();
+  send = vi.fn();
   close(): void {
     this.destroyed = true;
     this.emit("destroyed");
@@ -203,6 +204,18 @@ describe("surfaces", () => {
     expect(host.current()).toEqual({ tabs: [{ id: "keeps-state", name: "Keeps state" }, { id: "other", name: "Other" }], front: "other" });
     expect(a!.visible).toBe(false);
     expect(b!.bounds.width).toBe(900);
+  });
+
+  it("a pinch that ends over a full page is passed to that page with nothing on it, and no other input event is", async () => {
+    const { window, host } = setup();
+    await host.open("keeps-state", "inside");
+    const [page] = window.contentView.children as FakeView[];
+    page!.webContents.emit("input-event", {}, { type: "gesturePinchBegin" });
+    page!.webContents.emit("input-event", {}, { type: "gesturePinchUpdate" });
+    page!.webContents.emit("input-event", {}, { type: "mouseWheel" });
+    expect(page!.webContents.send).not.toHaveBeenCalled();
+    page!.webContents.emit("input-event", {}, { type: "gesturePinchEnd" });
+    expect(page!.webContents.send.mock.calls).toEqual([["lobby:pinch-end"]]);
   });
 
   it("a split in front has an 8 px grab strip over its divider, just above the pages; dragging in it moves the divider, a double-click puts it back, and it goes with the split", async () => {

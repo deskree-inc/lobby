@@ -45,6 +45,8 @@ export const LOBBY_COPY_RESUME = "lobby:copy-resume" as const;
 export const LOBBY_OPEN_SETTINGS = "lobby:open-settings" as const;
 export const LOBBY_OPEN_PAGE = "lobby:open-page" as const;
 export const LOBBY_SHOW_FOLDER = "lobby:show-folder" as const;
+// Main to a full page: a trackpad pinch over it has ended, the fingers lifted (ADR 0059). Nothing rides on it.
+export const LOBBY_PINCH_END = "lobby:pinch-end" as const;
 export const LOBBY_STATE_GET = "lobby:state-get" as const;
 export const LOBBY_STATE_SET = "lobby:state-set" as const;
 export const LOBBY_STATE_REMOVE = "lobby:state-remove" as const;
