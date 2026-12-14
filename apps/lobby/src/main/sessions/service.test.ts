@@ -491,7 +491,7 @@ describe("the session service", { timeout: 60_000 }, () => {
     const relay = new FakeRelay();
     const a = lobby(relay);
     a.granted.delete("probe");
-    expect(await a.sessions.open("probe")).toEqual({ ok: false, reason: "That microapp is not allowed to use shared sessions." });
+    expect(await a.sessions.open("probe")).toEqual({ ok: false, reason: "The Shared sessions switch is off for this microapp. Turn it on in Settings › Microapps." });
     a.granted.add("probe");
     a.values.relay = undefined;
     expect(await a.sessions.open("probe")).toEqual({ ok: false, reason: "Set a relay in settings first." });
@@ -510,7 +510,7 @@ describe("the session service", { timeout: 60_000 }, () => {
     // join is refused the same way.
     const b = lobby(relay);
     b.granted.delete("probe");
-    expect(await b.sessions.join(invite(a, session), "Ada", SAW)).toEqual({ ok: false, reason: "That microapp is not allowed to use shared sessions." });
+    expect(await b.sessions.join(invite(a, session), "Ada", SAW)).toEqual({ ok: false, reason: "The Shared sessions switch is off for this microapp. Turn it on in Settings › Microapps." });
     b.granted.add("probe");
     b.removing.add("probe");
     expect(await b.sessions.join(invite(a, session), "Ada", SAW)).toEqual({ ok: false, reason: "That microapp is being removed." });
