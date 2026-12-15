@@ -22,7 +22,7 @@ const ADDON = "native/window-style/build/Release/window_style.node";
 // What the app's own folder holds; nothing else is staged.
 const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", ADDON];
 // Each tracked file under a source goes to the same place under Contents/Resources, where a packaged start reads it.
-const RESOURCES = ["microapps", "design", "templates/microapp", "docs/microapps/guide.md"];
+const RESOURCES = ["microapps", "design", "templates/microapp", "docs/microapps/guide.md", "docs/microapps/README.md"];
 
 class Failure extends Error {}
 

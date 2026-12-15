@@ -4,7 +4,7 @@ import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_HOME_SHOWN, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_HOME_SHOWN, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadHeld, loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -36,6 +36,7 @@ import { createMenuBar, type TraySeam } from "./menu-bar";
 import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
 import { loadAgentGate } from "./microapps/agent-gate";
 import { createCommunity } from "./microapps/catalog";
+import { docsMarkdown, type Docs } from "../shared/docs";
 import { createDrafts } from "./microapps/drafts";
 import { loadFolderGrants, touchesOwn } from "./microapps/folders";
 import { fetchFromGit, systemGit, type GitHubLogin } from "./microapps/git";
@@ -219,6 +220,11 @@ function designDir(): string {
 // The template and the guide a new draft is made from (Task 62).
 function templateDir(): string {
   return app.isPackaged ? join(process.resourcesPath, "templates", "microapp") : join(__dirname, "../../../../templates/microapp");
+}
+
+// The page the Docs tab opens on (ADR 0061), beside the guide it continues into.
+function docsFile(): string {
+  return join(dirname(guideFile()), "README.md");
 }
 
 function guideFile(): string {
@@ -777,6 +783,7 @@ async function start(): Promise<void> {
   // Community (ADRs 0054 and 0056): Lobby's own public repository, cloned with no login whenever the list is asked for.
   // Whether the board's Community tab is open, as the board last said, and who wants to know when it changes.
   let communityOpen = false;
+  let docsOpen = false;   // the Docs tab (ADR 0061), told and watched the same way
   const communityWatchers = new Set<() => void>();
   const community = createCommunity({ git: systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env }), tempDir: stagingDir });
   // A held widget goes back once its microapp is approved again, after its switches are written, and its entry goes
@@ -922,6 +929,28 @@ async function start(): Promise<void> {
   handleFor("board", BOARD_COMMUNITY_ADD, check, (_caller, id) => {
     if (typeof id === "string" && community.appOf(id) !== undefined) settings?.open(`community:${id}`);
   });
+  // Docs (ADR 0061): Lobby's own README and guide, read from its own files when asked, as one Markdown text. Neither
+  // call takes an argument: the board can ask for that text, or for it to go to the clipboard, and nothing else.
+  const readDocs = async (): Promise<Docs> => {
+    try {
+      const [readme, guide] = await Promise.all([readFile(docsFile(), "utf8"), readFile(guideFile(), "utf8")]);
+      return { ok: true, markdown: docsMarkdown(readme, guide) };
+    } catch {
+      return { ok: false };
+    }
+  };
+  handleFor("board", BOARD_DOCS, check, readDocs);
+  handleFor("board", BOARD_DOCS_COPY, check, async () => {
+    const docs = await readDocs();
+    if (docs.ok) clipboard.writeText(docs.markdown);
+    return docs.ok;
+  });
+  // Whether the board's Docs tab is open, for settings' bar, as the Community tab below.
+  handleFor("board", BOARD_DOCS_TAB, check, (_caller, on) => {
+    if (docsOpen === (on === true)) return;
+    docsOpen = on === true;
+    for (const cb of communityWatchers) cb();
+  });
   // Whether the board's Community tab is open, so settings' bar shows it too. It is the board's own tab: main only
   // passes this on.
   handleFor("board", BOARD_COMMUNITY_TAB, check, (_caller, on) => {
@@ -1051,6 +1080,13 @@ async function start(): Promise<void> {
       if (main && isBoard(main)) main.send(BOARD_OPEN_COMMUNITY, view);
     },
     community: { appOf: (id) => community.appOf(id), isOpen: () => communityOpen },
+    docs: {
+      isOpen: () => docsOpen,
+      show: (open) => {
+        const main = mainFrame();
+        if (main && isBoard(main)) main.send(BOARD_OPEN_DOCS, open);
+      },
+    },
     showHome: () => {
       const main = mainFrame();
       if (main && isBoard(main)) main.send(BOARD_GO_HOME);

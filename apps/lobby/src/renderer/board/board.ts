@@ -7,6 +7,8 @@ import { addAt, cellsFor, emptyCells, moveTo, rowsUsed, samePlaces, settle, type
 import { iconSvg, type IconName } from "../../shared/icons";
 import type { SharedSession } from "../../shared/types";
 import { communityNodes, type CommunityList } from "./community-view";
+import { docsNodes, markDocsRail, type DocsText } from "./docs-view";
+import { DOCS_LINK } from "../../shared/docs";
 import { cellAt, fitting } from "./grid";
 import { matches } from "./microapps-view";
 import { canRemove, headLine, letterOf, readsSessions, sessionStatus, trail } from "./session-view";
@@ -28,6 +30,10 @@ interface BoardApi {
   communityTab(open: boolean): void;
   onGoHome(cb: () => void): () => void;
   addFromCommunity(id: string): void;
+  docs(): Promise<Exclude<DocsText, "loading">>;
+  copyDocs(): Promise<boolean>;
+  docsTab(open: boolean): void;
+  onOpenDocs(cb: (open: boolean) => void): () => void;
   prepareSettings(on: boolean): void;
   homeMenu(): void;
   editing(on: boolean): void;
@@ -65,6 +71,7 @@ const collapseButton = document.querySelector<HTMLButtonElement>(".x-collapse")!
 const tabTemplate = document.querySelector<HTMLTemplateElement>(".x-apptab-template")!;
 const appList = document.querySelector<HTMLElement>(".x-applist")!;
 const communityPage = document.querySelector<HTMLElement>(".x-community")!;
+const docsPage = document.querySelector<HTMLElement>(".x-docs")!;
 const search = document.querySelector<HTMLInputElement>(".x-apps .c-input")!;
 
 // Lobby's own icons (src/shared/icons.ts). Constant markup: nothing a microapp says ever goes into it.
@@ -917,6 +924,7 @@ function markFront(next: OpenInside, tabsChanged = false): void {
     community.shown = false;
     saveCommunity();
   }
+  docsHearsFront(next.front);
   showCommunity();
   // Home is hidden under an app in front, so the gaps round a split show the plain ground, not Home's widgets.
   document.body.classList.toggle("has-front", next.front !== null);
@@ -1309,6 +1317,7 @@ function saveCommunity(): void {
 
 function openCommunity(view: string | null = null): void {
   cancelEdit();
+  putDocsBehind();
   community = { open: true, shown: true, view };
   saveCommunity();
   if (open.front !== null) api.showHome();
@@ -1344,7 +1353,8 @@ function showCommunity(): void {
     homeTab.after(communityTab);
   }
   const lit = community.open && community.shown && open.front === null;
-  const homeLit = open.front === null && !lit;
+  const docsLit = showDocs(lit);
+  const homeLit = open.front === null && !lit && !docsLit;
   homeTab.classList.toggle("on", homeLit);
   homeTab.setAttribute("aria-selected", String(homeLit));
   communityTab?.classList.toggle("on", lit);
@@ -1376,6 +1386,135 @@ function showCommunity(): void {
       communityPage.querySelector<HTMLElement>("h1")?.focus();
     },
   }));
+}
+
+// ---- Docs (ADR 0061)
+
+// A second tab of the board's own, after Community's: Lobby's README and the microapp guide under it. Kept and lit as
+// the Community tab is, and never lit with it: bringing either to the front puts the other behind. Its text is read
+// from main when the tab first shows it, and drawn once.
+interface DocsState { open: boolean; shown: boolean }
+const DOCS_KEY = "lobby.docs";
+let docs: DocsState = readDocs();
+let docsText: DocsText | undefined;
+let docsTab: HTMLElement | undefined;
+let docsDrawn: DocsText | undefined;   // what the page shows now
+let docsTold: boolean | undefined;     // what main last heard of the tab, for settings' bar
+let docsLand = false;                  // the keyboard is to land on the page's title once it is in front
+
+function readDocs(): DocsState {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(DOCS_KEY) ?? "null") as Partial<DocsState> | null;
+    if (raw?.open === true) return { open: true, shown: raw.shown === true };
+  } catch { /* nothing kept */ }
+  return { open: false, shown: false };
+}
+
+function saveDocs(): void {
+  try {
+    sessionStorage.setItem(DOCS_KEY, JSON.stringify(docs));
+  } catch { /* kept for this load only */ }
+}
+
+// Docs open but not in front: Home, Community or an app is about to be.
+function putDocsBehind(): void {
+  if (!docs.shown) return;
+  docs.shown = false;
+  saveDocs();
+}
+
+// Main says which app is in front, on every change to the tabs. An app newly in front puts Docs behind it. One that
+// was in front already does not: with an app in front, a click on the Docs tab asks main for Home, and a word from
+// main that left before it heard that (another app opened behind, say) still names the app. Taking that for the
+// person choosing the app would undo the click.
+let frontHeard: string | null = null;
+function docsHearsFront(front: string | null): void {
+  if (front !== null && front !== frontHeard) putDocsBehind();
+  frontHeard = front;
+}
+
+function openDocs(): void {
+  cancelEdit();
+  const wasShown = docs.shown && open.front === null;
+  if (community.shown) {
+    community.shown = false;
+    saveCommunity();
+  }
+  docs = { open: true, shown: true };
+  saveDocs();
+  docsLand = !wasShown;
+  if (open.front !== null) api.showHome();
+  showCommunity();
+}
+
+function closeDocs(): void {
+  docs = { open: false, shown: false };
+  saveDocs();
+  showCommunity();
+  homeTab.focus();
+}
+
+function loadDocs(): void {
+  docsText = "loading";
+  api.docs().then((text) => { docsText = text; }, () => { docsText = { ok: false }; }).finally(showCommunity);
+}
+
+// The Docs tab there or not, lit or not, and its page drawn when its text changed. Called from showCommunity, which
+// every change to what is in front goes through, with whether Community is lit; says whether Docs is.
+function showDocs(communityLit: boolean): boolean {
+  if (docsTold !== docs.open) {
+    docsTold = docs.open;
+    api.docsTab(docs.open);
+  }
+  if (!docs.open) {
+    docsTab?.remove();
+    docsTab = undefined;
+  } else if (docsTab === undefined) {
+    docsTab = makeDocsTab();
+    (communityTab ?? homeTab).after(docsTab);
+  }
+  const lit = docs.open && docs.shown && open.front === null && !communityLit;
+  docsTab?.classList.toggle("on", lit);
+  docsTab?.setAttribute("aria-selected", String(lit));
+  document.body.classList.toggle("is-docs", lit);
+  docsPage.hidden = !lit;
+  if (!lit) return false;
+  if (docsText === undefined) loadDocs();
+  if (docsDrawn !== docsText) {
+    docsDrawn = docsText;
+    docsPage.replaceChildren(...docsNodes(docsText ?? "loading", {
+      copy: () => api.copyDocs(),
+      retry: () => {
+        docsLand = true;
+        loadDocs();
+      },
+    }));
+    docsPage.scrollTop = 0;
+    markDocsRail(docsPage);
+  }
+  // The title takes the keyboard when the tab comes to the front, and again when its text has been read and drawn.
+  // The page stays where it was scrolled to.
+  if (docsLand) docsPage.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+  if (docsText !== "loading") docsLand = false;
+  return true;
+}
+
+function makeDocsTab(): HTMLElement {
+  const tab = tabTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement;
+  tab.classList.replace("x-apptab", "x-docstab");
+  tab.title = "Docs";
+  tab.querySelector(".t")!.textContent = "Docs";
+  const close = tab.querySelector<HTMLElement>(".x")!;
+  close.setAttribute("aria-label", "Close Docs");
+  const closeIt = (event: Event) => {
+    event.stopPropagation();
+    closeDocs();
+  };
+  tab.addEventListener("click", openDocs);
+  onActivate(tab, openDocs);
+  close.addEventListener("click", closeIt);
+  onActivate(close, closeIt);
+  return tab;
 }
 
 // Copied from an app's tab, so it looks and closes as one, but kept apart from them: the drag, the joins and the
@@ -1419,7 +1558,10 @@ function addMenu(): HTMLElement {
     node.append(label);
     return chooser(node, "menuitem", onChoose);
   };
-  menu.append(item("From a folder…", toSettings("add-folder")), item("From a Git URL…", toSettings("add-git")), el("hr"),
+  // The Docs tab (ADR 0061): first, with a help mark at its right end and a line under it.
+  const how = item(DOCS_LINK, openDocs);
+  how.append(icon("circle-help"));
+  menu.append(how, el("hr"), item("From a folder…", toSettings("add-folder")), item("From a Git URL…", toSettings("add-git")), el("hr"),
     item("Community apps…", () => openCommunity()));
   return menu;
 }
@@ -1472,6 +1614,10 @@ async function start(): Promise<void> {
   search.addEventListener("input", drawApps);
   // Lobby ignores it when Home is already in front, so the tab never has to be sure which is.
   const goHome = () => {
+    if (docs.shown) {
+      putDocsBehind();
+      showCommunity();
+    }
     if (community.shown) {
       community.shown = false;
       saveCommunity();
@@ -1485,6 +1631,9 @@ async function start(): Promise<void> {
   // Settings opens the same tab (ADR 0057): Community apps in its ways to add on the list, a Community app's review on
   // that app's page, and the tab in its bar where it was.
   api.onOpenCommunity((view) => openCommunity(view !== undefined ? view : community.open ? community.view : null));
+  // The Docs tab in settings' bar, or its close button there.
+  api.onOpenDocs((open) => (open ? openDocs() : closeDocs()));
+  docsPage.addEventListener("scroll", () => markDocsRail(docsPage), { passive: true });
   // Home in settings' bar shows Home, whatever was in front before settings opened.
   api.onGoHome(goHome);
   document.addEventListener("click", closeMenu);

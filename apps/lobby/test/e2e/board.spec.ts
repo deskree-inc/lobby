@@ -933,9 +933,11 @@ test("Add apps offers a folder and a Git URL, each opening Settings with that wa
   const add = page.getByRole("button", { name: "Add apps" });
   await add.click();
   const menu = page.getByRole("menu", { name: "Add apps" });
-  await expect(menu.getByRole("menuitem")).toHaveText(["From a folder…", "From a Git URL…", "Community apps…"]);
-  await expect(menu.locator(".ic")).toHaveCount(0);
-  await expect(menu.locator("hr")).toHaveCount(1);
+  // How to build apps is first, its help mark at its right end, with a line under it (docs.spec.ts opens it).
+  await expect(menu.getByRole("menuitem")).toHaveText(["How to build apps", "From a folder…", "From a Git URL…", "Community apps…"]);
+  await expect(menu.locator(".ic")).toHaveCount(1);
+  await expect(menu.locator(":scope > *").nth(1)).toHaveJSProperty("tagName", "HR");
+  await expect(menu.locator("hr")).toHaveCount(2);
   await expect(menu.getByRole("menuitem").first()).toBeFocused();
   await expect(add.locator(".x-tip")).toHaveCSS("opacity", "1");
   await menu.getByRole("menuitem", { name: "From a Git URL…" }).click();

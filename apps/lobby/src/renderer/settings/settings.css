@@ -86,6 +86,12 @@ button { font: inherit; letter-spacing: inherit; }
 .s-group + .s-callouts, .s-callouts + .s-group { margin-top: var(--lobby-space-24); }
 /* 24px under every page's title, whatever comes next: a lead keeps its own spacing below it. */
 .s-content h1 + :not(.s-lead) { margin-top: var(--lobby-space-24); }
+/* A title with one quiet button at its right end (Microapps: the Docs tab). The row is as high as the title alone, so
+   the page's first line sits where every other page's does. */
+.s-titlerow { display: flex; align-items: center; justify-content: space-between; gap: var(--lobby-space-16); height: var(--lobby-leading-18); }
+.s-titlerow + * { margin-top: var(--lobby-space-24); }
+.s-content .s-titlerow > .s-docs { margin: 0 calc(-1 * var(--lobby-button-padding-x)) 0 0; } /* not the space under a title */
+.s-docs > .ic { width: var(--lobby-size-16); height: var(--lobby-size-16); }
 .s-group > .c-sh { padding: 0; color: var(--lobby-color-text-faint); } /* sentence case and dim, as Home's "Available apps" */
 .x-setlist > .x-set:first-child { border-top: 0; }
 .x-set .grow { flex: 1; min-width: 0; }

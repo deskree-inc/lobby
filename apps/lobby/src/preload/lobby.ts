@@ -210,6 +210,20 @@ if (onBoard) {
     communityTab(open: boolean): void {
       ipcRenderer.invoke("board:community-tab", open === true).catch(() => undefined);
     },
+    // The Docs tab (ADR 0061): its text, that text to the clipboard, whether the tab is open, and settings bringing
+    // it to the front (true) or closing it (false).
+    docs: () => ipcRenderer.invoke("board:docs"),
+    copyDocs: () => ipcRenderer.invoke("board:docs-copy"),
+    docsTab(open: boolean): void {
+      ipcRenderer.invoke("board:docs-tab", open === true).catch(() => undefined);
+    },
+    onOpenDocs(cb: (open: boolean) => void): () => void {
+      const listener = (_event: unknown, open: unknown) => cb(open !== false);
+      ipcRenderer.on("board:open-docs", listener);
+      return () => {
+        ipcRenderer.removeListener("board:open-docs", listener);
+      };
+    },
     // Home in settings' bar: Home comes to the front, as the board's own Home tab brings it.
     onGoHome(cb: () => void): () => void {
       const listener = () => cb();

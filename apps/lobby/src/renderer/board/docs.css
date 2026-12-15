@@ -1,0 +1,97 @@
+/* Docs (ADR 0061), from docs/mockups/docs-tab.html: a page of the board's own in place of Home and the list of apps,
+   as Community is. A list of the page's parts that stays beside one reading column. It has no scroll of its own (the
+   product owner, 2026-12-15): every link is one line, 26px high, so the 23 of them fit under the bar in Lobby's
+   smallest window (748px high), which docs.spec.ts checks.
+
+   The type scale. Seven steps, each a size, a line height and a letter spacing of design/tokens.css, but for the
+   reading line height of 24px on 15px text:
+     title   40 / 44   the page's name, once
+     lead    18 / 28   the sentence under it
+     h2      24 / 32   a section
+     h3      16 / 24   a part of a section
+     body    15 / 24   everything read as prose (and a part of a part, at weight 550)
+     small   13 / 18   the rail, table heads, captions
+     code    13 / 20   Space Mono, in blocks; 0.87em inline
+   Two weights: 400 for prose, 550 for headings and the words that name a thing. Three colours: text for what names,
+   muted for what explains, faint for what labels. */
+.is-docs .x-main > .x-home, .is-docs .x-main > .x-apps { display: none; }
+.x-docs {
+  --t-title: var(--lobby-text-40) / var(--lobby-leading-40) var(--lobby-font-ui);
+  --t-lead: var(--lobby-text-18) / var(--lobby-leading-18) var(--lobby-font-ui);
+  --t-h2: var(--lobby-text-24) / var(--lobby-leading-24) var(--lobby-font-ui);
+  --t-h3: var(--lobby-text-16) / var(--lobby-leading-16) var(--lobby-font-ui);
+  --t-body: var(--lobby-text-15) / 24px var(--lobby-font-ui);
+  --t-small: var(--lobby-text-13) / var(--lobby-leading-13) var(--lobby-font-ui);
+  --t-code: var(--lobby-text-13) / 20px var(--lobby-font-mono);
+  --measure: 680px; /* about 75 characters of body text */
+  --rail: 240px; /* the longest part's name on one line */
+  grid-column: 1 / -1; min-height: 0; overflow: auto; scroll-padding-top: var(--lobby-space-48);
+}
+.x-docs-grid { display: grid; grid-template-columns: var(--rail) minmax(0, var(--measure)); gap: var(--lobby-space-64); justify-content: center;
+  padding: var(--lobby-space-64) var(--lobby-space-40) 96px; }
+.x-docs-grid.is-plain { grid-template-columns: minmax(0, var(--measure)); }
+
+.x-docs-rail { position: sticky; top: var(--lobby-space-48); align-self: start; font: var(--t-small); letter-spacing: var(--lobby-tracking-13); }
+.x-docs-rail ol { margin: 0; padding: 0; list-style: none; border-left: var(--lobby-border-1) solid var(--lobby-color-border); }
+.x-docs-rail a { display: block; margin-left: calc(-1 * var(--lobby-border-1)); padding: var(--lobby-space-4) 0 var(--lobby-space-4) var(--lobby-space-16);
+  border-left: var(--lobby-border-1) solid transparent; color: var(--lobby-color-text-muted); text-decoration: none;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.x-docs-rail a:hover { color: var(--lobby-color-text); }
+.x-docs-rail a:focus-visible { outline: 2px solid var(--lobby-input-focus-color); outline-offset: -2px; }
+.x-docs-rail a.on { color: var(--lobby-color-text); border-left-color: var(--lobby-color-text); }
+.x-docs-rail a.sub { padding-left: var(--lobby-space-32); color: var(--lobby-color-text-faint); }
+.x-docs-rail a.sub:hover, .x-docs-rail a.sub.on { color: var(--lobby-color-text); }
+
+.x-docs-prose { font: var(--t-body); letter-spacing: var(--lobby-tracking-15); color: var(--lobby-color-text-muted); }
+.x-docs-prose h1 { margin: 0; font: var(--t-title); font-weight: var(--lobby-weight-550); letter-spacing: var(--lobby-tracking-40); color: var(--lobby-color-text); }
+.x-docs-prose h1:focus { outline: none; } /* the keyboard lands here when the tab opens; nothing to act on */
+.x-docs-prose .lead { margin: var(--lobby-space-16) 0 var(--lobby-space-32); max-width: 32em; font: var(--t-lead); letter-spacing: var(--lobby-tracking-18); }
+.x-docs-prose .meta { display: flex; align-items: center; gap: var(--lobby-space-12); font: var(--t-small); color: var(--lobby-color-text-faint); }
+.x-docs-prose section { margin-top: var(--lobby-space-48); padding-top: var(--lobby-space-48); border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
+.x-docs-prose .num { margin: 0 0 var(--lobby-space-8); font: var(--t-code); color: var(--lobby-color-text-faint); }
+.x-docs-prose h2 { margin: 0 0 var(--lobby-space-16); font: var(--t-h2); font-weight: var(--lobby-weight-550); letter-spacing: var(--lobby-tracking-24); color: var(--lobby-color-text); }
+.x-docs-prose h3 { margin: var(--lobby-space-32) 0 var(--lobby-space-8); font: var(--t-h3); font-weight: var(--lobby-weight-550); color: var(--lobby-color-text); }
+.x-docs-prose h4 { margin: var(--lobby-space-24) 0 var(--lobby-space-8); font: var(--t-body); font-weight: var(--lobby-weight-550); color: var(--lobby-color-text); }
+.x-docs-prose p { margin: 0 0 var(--lobby-space-16); }
+.x-docs-prose section > :last-child, .x-docs-prose li > :last-child { margin-bottom: 0; }
+.x-docs-prose b { color: var(--lobby-color-text); font-weight: var(--lobby-weight-550); }
+.x-docs-prose code { font-family: var(--lobby-font-mono); font-size: 0.87em; }
+.x-docs-prose :is(p, li, td, dd, span) code { padding: 2px 6px; border-radius: var(--lobby-radius-4); background: var(--lobby-color-hover); color: var(--lobby-color-text); overflow-wrap: anywhere; }
+.x-docs-prose .c-tag { margin-bottom: var(--lobby-space-16); }
+
+/* Lists. In the README's part, a list of named things is rows, the name on the left; a numbered one is steps, the
+   numeral hanging in the margin of the column. */
+.x-docs-prose ul, .x-docs-prose ol { margin: 0 0 var(--lobby-space-16); padding-left: var(--lobby-space-20); }
+.x-docs-prose li { margin-bottom: var(--lobby-space-8); padding-left: var(--lobby-space-4); }
+.x-docs-prose li::marker { color: var(--lobby-color-text-faint); }
+.x-docs-prose ol > li::marker { font: var(--t-code); }
+.x-docs-prose .defs { margin: var(--lobby-space-8) 0 var(--lobby-space-16); }
+.x-docs-prose .defs > div { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: var(--lobby-space-24); padding: var(--lobby-space-16) 0;
+  border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
+.x-docs-prose .defs > div:first-child { border-top: 0; }
+.x-docs-prose .defs dt { color: var(--lobby-color-text); font-weight: var(--lobby-weight-550); }
+.x-docs-prose .defs dt b { font-weight: inherit; }
+.x-docs-prose .defs dd { margin: 0; }
+.x-docs-prose ol.steps { margin: var(--lobby-space-24) 0 var(--lobby-space-16); padding: 0; list-style: none; counter-reset: step; }
+.x-docs-prose ol.steps > li { position: relative; padding-left: var(--lobby-space-40); margin-bottom: var(--lobby-space-24); counter-increment: step; }
+.x-docs-prose ol.steps > li::before { content: counter(step, decimal-leading-zero); position: absolute; left: 0; top: 0; font: var(--t-code); line-height: 24px; color: var(--lobby-color-text-faint); }
+.x-docs-prose ol.steps .t { display: block; color: var(--lobby-color-text); font-weight: var(--lobby-weight-550); }
+.x-docs-prose ol.steps .t b { font-weight: inherit; }
+
+/* Blocks: code, with the file it shows named above it, and a table. */
+.x-docs-prose .code { margin: var(--lobby-space-12) 0 var(--lobby-space-16); }
+.x-docs-prose .code .cap { margin-bottom: var(--lobby-space-6); font: var(--t-code); color: var(--lobby-color-text-faint); }
+.x-docs-prose .c-code { padding: var(--lobby-space-16); border-radius: var(--lobby-radius-10); font: var(--t-code); overflow-x: auto; white-space: pre; }
+.x-docs-prose .table { margin: var(--lobby-space-8) 0 var(--lobby-space-16); overflow-x: auto; }
+.x-docs-prose table { width: 100%; border-collapse: collapse; }
+.x-docs-prose th { padding: 0 var(--lobby-space-16) var(--lobby-space-8) 0; text-align: left; font: var(--t-small); color: var(--lobby-color-text-faint);
+  border-bottom: var(--lobby-border-1) solid var(--lobby-color-border); white-space: nowrap; }
+.x-docs-prose td { padding: var(--lobby-space-12) var(--lobby-space-16) var(--lobby-space-12) 0; vertical-align: top; border-bottom: var(--lobby-border-1) solid var(--lobby-color-border); }
+.x-docs-prose td:first-child { color: var(--lobby-color-text); }
+.x-docs-prose tr:last-child td { border-bottom: 0; }
+.x-docs-prose td:last-child, .x-docs-prose th:last-child { padding-right: 0; }
+.x-docs-prose .tight td:first-child { white-space: nowrap; }
+.x-docs-prose .tight td { font: var(--t-small); line-height: 20px; }
+
+.x-docstab { user-select: none; }
+.x-addmenu .mi > .ic { margin-left: auto; color: var(--lobby-color-text-faint); } /* How to add apps: its help mark at the right end */
