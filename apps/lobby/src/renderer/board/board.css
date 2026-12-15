@@ -315,7 +315,7 @@ body {
    of apps, laid out as a settings page is (its rows, title, crumbs and groups copied from settings.css), wider for the
    banner. The banner is the featured app's image, filling the box, its words over the empty sky on the right. */
 .is-community .x-main > .x-home, .is-community .x-main > .x-apps { display: none; }
-.x-community { --lobby-settings-content-width: 880px; grid-column: 1 / -1; min-height: 0; overflow: auto;
+.x-community { --lobby-settings-content-width: 880px; grid-column: 1 / -1; min-height: 0; overflow: hidden auto;
   padding: var(--lobby-space-32) max(var(--lobby-space-40), calc((100% - var(--lobby-settings-content-width)) / 2)) var(--lobby-space-48); }
 .x-community > * { max-width: var(--lobby-settings-content-width); }
 .x-community h1:focus { outline: none; } /* the keyboard lands here when the page changes; nothing to act on */
@@ -346,8 +346,58 @@ body {
 .x-comm-head .s-logo > img { width: var(--lobby-size-24); height: var(--lobby-size-24); }
 .x-comm-head .grow { flex: 1; min-width: 0; }
 .x-comm-head .s-lead { margin: var(--lobby-space-4) 0 0; }
-.x-comm-about { margin-bottom: var(--lobby-space-32); padding-top: var(--lobby-space-24); border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
-.x-comm-about p { margin: 0 0 var(--lobby-space-12); line-height: 150%; max-width: 60ch; }
+/* An app's page, from docs/mockups/community-app-page.html. Under its header, its screens: a row that starts at the
+   column's left edge and runs out to both edges of the window (the page is the window's width), each screen snapping
+   to the column's edge; arrows on the column's edges show on hover, and a dot a screen sits under it. */
+.x-community > .x-comm-shots { position: relative; }
+.x-comm-track { display: flex; gap: var(--lobby-space-12); overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; overscroll-behavior-x: contain; scrollbar-width: none;
+  margin-inline: calc(50% - 50vw); padding-inline: calc(50vw - 50%);
+  scroll-padding-inline: max(var(--lobby-space-40), calc((100% - var(--lobby-settings-content-width)) / 2)); /* the same, as a share of the row */ }
+.x-comm-track::-webkit-scrollbar { display: none; }
+.x-comm-shot { flex: none; width: 640px; aspect-ratio: 16 / 10; margin: 0; scroll-snap-align: start; overflow: hidden; border: var(--lobby-border-1) solid var(--lobby-color-border);
+  border-radius: var(--lobby-radius-12); background: var(--lobby-color-surface); }
+.x-comm-shot img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; }
+.x-comm-nav { position: absolute; top: 50%; translate: 0 -50%; display: grid; place-items: center; width: var(--lobby-size-32); height: var(--lobby-size-32); padding: 0;
+  border: var(--lobby-border-1) solid var(--lobby-color-border); border-radius: var(--lobby-radius-full); background: color-mix(in srgb, var(--lobby-color-popover) 90%, transparent);
+  color: var(--lobby-color-text); cursor: pointer; opacity: 0; transition: opacity .2s, background-color .2s; }
+.x-comm-nav.is-left { left: var(--lobby-space-12); }
+.x-comm-nav.is-right { right: var(--lobby-space-12); }
+.x-comm-nav .ic { width: var(--lobby-size-16); height: var(--lobby-size-16); }
+.x-comm-shots:hover .x-comm-nav:not(:disabled), .x-comm-nav:focus-visible { opacity: 1; }
+.x-comm-nav:hover { background: var(--lobby-color-popover); }
+.x-comm-nav:disabled { pointer-events: none; }
+.x-comm-dots { display: flex; justify-content: center; gap: var(--lobby-space-6); margin-top: var(--lobby-space-12); }
+.x-comm-dots button { width: var(--lobby-space-6); height: var(--lobby-space-6); padding: 0; border: 0; border-radius: var(--lobby-radius-full); background: var(--lobby-color-text-faint); opacity: .5;
+  cursor: pointer; transition: width .3s cubic-bezier(.1, -.01, 0, .99), opacity .2s; }
+.x-comm-dots button.on { width: var(--lobby-size-18); opacity: 1; background: var(--lobby-color-text); }
+.x-comm-dots button:hover { opacity: 1; }
+.x-comm-dots button:focus-visible, .x-comm-nav:focus-visible { outline: 2px solid var(--lobby-input-focus-color); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .x-comm-track { scroll-behavior: auto; } .x-comm-dots button, .x-comm-nav { transition: none; } }
+
+/* Then two columns: what it does, at most 60 characters wide, and beside it what it asks for and its details. With no
+   screens, a line under the header parts them. */
+.x-comm-cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--lobby-space-40); align-items: start; margin-top: var(--lobby-space-32); }
+.x-comm-head + .x-comm-cols { margin-top: 0; padding-top: var(--lobby-space-24); border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
+.x-comm-about p { margin: 0 0 var(--lobby-space-12); font-size: var(--lobby-text-14); line-height: 150%; max-width: 60ch; }
+.x-comm-side .x-set .d { line-height: 120%; }
+
+/* While the list is read: the page it will be, in the design system's grey blocks. */
+.x-comm-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.x-comm-hero.is-skel { padding: 0; border: 0; }
+.x-comm-skel-title { width: 120px; height: var(--lobby-size-14); margin-bottom: var(--lobby-space-12); }
+.x-comm-skel .x-comm-row { min-height: 0; }
+.x-comm-skel-logo { flex: none; width: 36px; height: 36px; border-radius: 9px; }
+.x-comm-skel-logo.is-big { width: var(--lobby-size-40); height: var(--lobby-size-40); border-radius: var(--lobby-radius-10); }
+.x-comm-skel-l { width: 120px; height: var(--lobby-size-12); }
+.x-comm-skel-d { width: 240px; height: 10px; margin-top: var(--lobby-space-6); }
+.x-comm-skel-crumbs { width: 120px; height: var(--lobby-size-12); margin-bottom: var(--lobby-space-12); }
+.x-comm-skel-name { width: 140px; height: var(--lobby-size-16); }
+.x-comm-skel-lead { width: 180px; height: var(--lobby-size-12); margin-top: var(--lobby-space-8); }
+.x-comm-shot.c-skel { border: 0; border-radius: var(--lobby-radius-12); background: var(--lobby-skeleton-color); }
+.x-comm-skel-line { height: var(--lobby-size-12); margin-bottom: var(--lobby-space-10); }
+.x-comm-skel-line.is-full { width: 100%; }
+.x-comm-skel-line.is-short { width: 60%; }
+.x-comm-skel-side { height: 180px; border-radius: var(--lobby-radius-12); }
 .x-comm-hero { position: relative; display: flex; align-items: flex-start; justify-content: flex-end; aspect-ratio: 3 / 1; margin: var(--lobby-space-24) 0 var(--lobby-space-40);
   padding: var(--lobby-space-32) var(--lobby-space-40); overflow: hidden; border: var(--lobby-border-1) solid var(--lobby-color-border);
   border-radius: var(--lobby-radius-16); background: var(--lobby-color-surface-raised) center / cover no-repeat; }

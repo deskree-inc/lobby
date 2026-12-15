@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { extname, join, posix, sep } from "node:path";
 import { protocol, type Session } from "electron";
+import type { CatalogImageKind } from "../microapps/catalog";
 import { isAllowedDomain } from "../microapps/manifest";
 import { idOfSite, siteOf, type MicroappRegistry } from "../microapps/registry";
 
@@ -77,7 +78,7 @@ export function policyFor(site: string, domains?: string[]): string {
 
 export function handler(deps: { registry: MicroappRegistry; pagesDir: string; designDir: string;
   domainsOf?(id: string): string[]; stagedIcon?(token: string): { dir: string; icon: string } | undefined;
-  communityImage?(id: string, kind: "icon" | "banner"): { type: string; bytes: Buffer } | undefined }): (request: Request) => Promise<Response> {
+  communityImage?(id: string, kind: CatalogImageKind): { type: string; bytes: Buffer } | undefined }): (request: Request) => Promise<Response> {
   const { registry, pagesDir, designDir } = deps;
 
   // An installed microapp's icon, for the board's and the settings view's /_icons/<id>. It is served only as an image:
@@ -121,10 +122,10 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
       else if (path.startsWith("/_lobby/")) file = await designFile(path);
       else if (path.startsWith("/_icons/")) file = await iconFile(path.slice("/_icons/".length));
       else if (path.startsWith("/_community/")) {
-        // A Community app's icon or banner (ADR 0056), from the last list read, held in memory and already checked
-        // as an image of the type it is served as.
-        const found = /^\/_community\/([a-z0-9][a-z0-9-]{0,39})\/(icon|banner)$/.exec(path);
-        const image = found ? deps.communityImage?.(found[1]!, found[2] as "icon" | "banner") : undefined;
+        // A Community app's icon, banner or one of its screens (ADR 0056), from the last list read, held in memory and
+        // already checked as an image of the type it is served as.
+        const found = /^\/_community\/([a-z0-9][a-z0-9-]{0,39})\/(icon|banner|screen-[0-4])$/.exec(path);
+        const image = found ? deps.communityImage?.(found[1]!, found[2] as CatalogImageKind) : undefined;
         if (image === undefined) return respond(404, boardPolicy);
         return new Response(new Uint8Array(image.bytes), { status: 200, headers: { "content-type": image.type, "content-security-policy": boardPolicy } });
       } else if (path.startsWith("/assets/")) file = await inside(pagesDir, path);

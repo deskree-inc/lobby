@@ -2206,7 +2206,7 @@ const home = document.querySelector<HTMLElement>(".c-tab.home")!;
 
 // The open apps' tabs, after Home and the Community tab when it is open, as Home's bar shows them and none in front:
 // settings is. A tab brings its app, or Community, to the front and closes settings; an app's close button closes the
-// app and settings stays. The Community tab has none here: it is closed from Home's bar.
+// app and settings stays. The Community tab's is there but unseen: it is closed from Home's bar.
 const tabStrip = home.parentElement!;
 const tabTemplate = document.querySelector<HTMLTemplateElement>(".x-apptab-template")!;
 async function showTabs(): Promise<void> {
@@ -2217,7 +2217,10 @@ async function showTabs(): Promise<void> {
     tab.classList.add("x-commtab");
     tab.title = "Community";
     tab.querySelector(".t")!.textContent = "Community";
-    tab.querySelector(".x")!.remove();
+    // Its close button stays, unseen and out of reach, so the tab keeps the width it has in Home's bar.
+    const x = tab.querySelector(".x")!;
+    for (const name of ["role", "tabindex", "aria-label", "title"]) x.removeAttribute(name);
+    x.setAttribute("aria-hidden", "true");
     const openIt = () => api.openCommunity();
     tab.addEventListener("click", openIt);
     tab.addEventListener("keydown", (event) => {
