@@ -240,7 +240,7 @@ test("Docs stays a tab of its own through Home, an app, Community, settings and 
   // Community: the two tabs of the board's own are never in front together, in either order, in the bar or in settings.
   await page.locator(".c-tab.home").click();
   await page.getByRole("button", { name: "Add apps" }).click();
-  await page.getByRole("menuitem", { name: "Community apps…" }).click();
+  await page.getByRole("menuitem", { name: "Community apps" }).click();
   await inFront(page, "community");
   expect(await page.evaluate(TABS)).toEqual(["Home", "Community", "Docs", "Page only"]);
   await page.locator(".x-docstab").click();

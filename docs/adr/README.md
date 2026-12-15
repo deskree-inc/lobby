@@ -42,7 +42,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0023](0023-how-a-microapp-is-imported-and-where-it-lives.md) | How a microapp is imported, and where it lives | Accepted, amended by 0050 and 0054 |
 | [0024](0024-how-a-direct-command-is-approved.md) | How a direct command is approved | Accepted, amended by 0034 and 0038 |
 | [0025](0025-agent-tasks-a-microapp-starts.md) | Agent tasks a microapp starts | Accepted, amended by 0051 |
-| [0026](0026-how-a-shared-session-is-carried.md) | How a shared session is carried | Accepted, amended by 0035, 0048, 0052 and 0062 |
+| [0026](0026-how-a-shared-session-is-carried.md) | How a shared session is carried | Accepted, amended by 0035, 0048, 0052, 0062 and 0064 |
 | [0027](0027-the-relay-its-limits-and-its-tls.md) | The relay: its limits, its crates and its TLS | Accepted, amended by 0045 |
 | [0028](0028-lobbys-window-is-built-like-the-ides.md) | Lobby's window is built like the IDE's | Accepted, amended by 0029 |
 | [0029](0029-the-bar-starts-16-px-past-the-traffic-lights.md) | The bar starts 16 px past the traffic lights | Accepted |
@@ -57,14 +57,14 @@ Each record says whether the product owner made the decision in conversation, or
 | [0038](0038-the-run-dialog-shows-the-purpose-not-the-command.md) | The Run dialog shows the purpose, not the command | Accepted, amended by 0043 |
 | [0039](0039-a-microapps-usage-shows-on-its-settings-page.md) | A microapp's memory and processor use shows on its settings page, not on Home | Accepted |
 | [0040](0040-the-project-list-reads-every-agents-past-sessions.md) | The project list reads every agent's past sessions, connected or not | Accepted, amended by 0058 |
-| [0041](0041-an-unsigned-preview-for-people-with-access.md) | An unsigned preview for people with access to the repository | Accepted |
+| [0041](0041-an-unsigned-preview-for-people-with-access.md) | An unsigned preview for people with access to the repository | Accepted, amended by 0063 |
 | [0042](0042-codex-moves-past-v1.md) | Codex moves past v1 | Accepted |
 | [0043](0043-the-run-dialog-marks-the-purpose-and-folds-the-command.md) | The Run dialog marks the purpose as the microapp's, and folds the command in when Always is offered | Accepted |
 | [0044](0044-lobby-confirms-a-server-entry-it-has-not-seen.md) | Lobby confirms a server entry it has not seen before starting it | Accepted, amended by 0046 and 0047 |
 | [0045](0045-the-main-relay-is-lobbys-default.md) | The main relay runs, and it is Lobby's default | Accepted |
 | [0046](0046-more-loader-variables-dropped-and-their-names-shown.md) | Lobby drops more loader variables, and shows the names of the ones it keeps | Accepted, amended by 0047 |
 | [0047](0047-a-server-approval-holds-for-one-version.md) | A server approval holds for one version of the microapp, and the drop list stays | Accepted |
-| [0048](0048-hosts-see-the-address-notice-too.md) | A host sees the address notice too, and the permission's words name everyone who sees the address | Accepted |
+| [0048](0048-hosts-see-the-address-notice-too.md) | A host sees the address notice too, and the permission's words name everyone who sees the address | Accepted, amended by 0064 |
 | [0049](0049-a-servers-microapp-sees-its-own-runs-in-full.md) | A microapp holding `servers` sees only its own runs in full, and a server's log stays in Lobby | Accepted |
 | [0050](0050-a-private-github-repository-through-the-persons-gh-login.md) | A private GitHub repository is imported through the person's own gh login | Accepted |
 | [0051](0051-no-session-glance-and-no-task-of-the-persons-own.md) | Lobby ships no session glance, and starts no task of the person's own | Accepted, amended by 0057 |
@@ -79,6 +79,8 @@ Each record says whether the product owner made the decision in conversation, or
 | [0060](0060-a-microapp-hears-a-tasks-text-as-it-is-written.md) | A microapp hears a task's text as it is written, and which message each piece is part of | Accepted |
 | [0061](0061-docs-a-tab-of-the-boards-own.md) | Docs: a tab of the board's own, drawn from Lobby's README for apps and the microapp guide | Accepted |
 | [0062](0062-a-microapp-can-open-lobbys-join-box.md) | A microapp can open Lobby's join box, and never sees what is pasted in it | Accepted |
+| [0063](0063-the-preview-is-also-a-disk-image.md) | The unsigned preview is also a disk image | Accepted |
+| [0064](0064-a-joiner-is-not-shown-the-address-notice.md) | A joiner is not shown the address notice | Accepted |
 
 ## Template
 

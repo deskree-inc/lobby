@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
-import { tagName, zipName } from "../scripts/preview-names.mjs";
+import { dmgName, tagName, zipName } from "../scripts/preview-names.mjs";
 
 const pkg = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as {
   version?: string;
@@ -20,7 +20,8 @@ it("package.json has a semver version", () => {
   expect(pkg.version).toMatch(/^\d+\.\d+\.\d+$/);
 });
 
-it("the zip and the tag are named from the version", () => {
+it("the zip, the disk image and the tag are named from the version", () => {
   expect(zipName("0.1.0")).toBe("Lobby-0.1.0-unsigned-arm64.zip");
+  expect(dmgName("0.1.0")).toBe("Lobby-0.1.0-unsigned-arm64.dmg");
   expect(tagName("0.1.0")).toBe("v0.1.0-unsigned");
 });

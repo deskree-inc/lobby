@@ -1,6 +1,7 @@
 // Packages the unsigned preview (issue #264): `pnpm --filter lobby package`, which builds the app and the window
 // add-on first. It writes apps/lobby/dist/Lobby-darwin-arm64/Lobby.app and the zip of it,
-// apps/lobby/dist/Lobby-<version>-unsigned-arm64.zip, both ignored by git.
+// apps/lobby/dist/Lobby-<version>-unsigned-arm64.zip, and a disk image of it for testers to drag into Applications,
+// apps/lobby/dist/Lobby-<version>-unsigned-arm64.dmg (ADR 0063), all ignored by git.
 //
 // The app holds only what a packaged start reads: the built main, preload and renderer and the add-on under
 // Contents/Resources/app, and next to it the files of microapps/, design/, templates/microapp/, the microapp guide
@@ -8,12 +9,12 @@
 // (`codesign --sign -`), with no Developer ID, certificate, Apple account or notarisation, and declares the `lobby:`
 // scheme.
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { packager } from "@electron/packager";
-import { APP_FOLDER, APP_NAME, zipName } from "./preview-names.mjs";
+import { APP_FOLDER, APP_NAME, dmgName, zipName } from "./preview-names.mjs";
 
 const lobby = join(dirname(fileURLToPath(import.meta.url)), "..");
 const root = join(lobby, "..", "..");
@@ -108,8 +109,21 @@ try {
   rmSync(zip, { force: true });
   run("ditto", ["-c", "-k", "--keepParent", app, zip], "Zipping the app");
 
-  console.log(relative(root, app));
-  console.log(relative(root, zip));
+  // The disk image holds the app and a link to /Applications, made with hdiutil, part of macOS.
+  const folder = mkdtempSync(join(tmpdir(), "lobby-dmg-"));
+  try {
+    run("ditto", [app, join(folder, APP_NAME)], "Copying the app for the disk image");
+    symlinkSync("/Applications", join(folder, "Applications"));
+    const dmg = join(dist, dmgName(pkg.version));
+    rmSync(dmg, { force: true });
+    run("hdiutil", ["create", "-quiet", "-volname", `Lobby ${pkg.version}`, "-srcfolder", folder, "-fs", "APFS", "-format", "UDZO", dmg],
+      "Making the disk image");
+    console.log(relative(root, app));
+    console.log(relative(root, zip));
+    console.log(relative(root, dmg));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 } catch (e) {
   if (!(e instanceof Failure)) throw e;
   console.error(`package: ${e.message}`);

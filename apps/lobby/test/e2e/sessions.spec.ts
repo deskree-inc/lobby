@@ -3,7 +3,6 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { directWords } from "../../src/main/microapps/words";
 import { writeInvitation } from "../../src/main/sessions/invitation";
 import { newSessionKey } from "../../src/main/sessions/seal";
 import {
@@ -16,8 +15,7 @@ import {
 // host.js is the fixture's shared counter: each { add, id } from anyone adds to it, is listed on the host page's
 // window.applied, and every page is told the new { count }. A test waits on what it can see, never on a fixed time,
 // except where a span of time is the point: the relay's own 30 seconds, or how long a path stays as it is. Both apps are
-// relay-only unless a test of the direct path (Task 98) turns it off for either; a guest without it joins having seen the
-// address notice.
+// relay-only unless a test of the direct path (Task 98) turns it off for either.
 const UNREACHABLE = "The relay could not be reached.";
 const HOST = { participant: 0, name: "Host" };
 
@@ -34,9 +32,8 @@ type Opts = Parameters<typeof startTwoLobbys>[0];
 const NOT_RELAY_ONLY = { host: { relayOnly: false }, guest: { relayOnly: false } };
 
 const join = (view: number, invitation: string, opts: Opts = {}, name = "Guest") => {
-  const notice = opts.guest?.relayOnly === false ? ", { sawAddressNotice: true }" : "";
   return inSettings<{ ok: boolean; reason?: string } | { review: Staged }>(two!.guest, view,
-    `window.lobbySettings.sessions.join(${JSON.stringify(invitation)}, ${JSON.stringify(name)}${notice})`);
+    `window.lobbySettings.sessions.join(${JSON.stringify(invitation)}, ${JSON.stringify(name)})`);
 };
 const gone = async (page: Page) => (await current(page)) === "undefined";
 const stateOf = async (page: Page) => {
@@ -244,7 +241,7 @@ test("the guest's path becomes direct", async () => {
 test("with relay-only on at the guest, the path stays relay and no peer connection is made", async () => {
   test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
   test.setTimeout(120_000);
-  // The host would go direct; the guest, relay-only, joins with no address notice and never answers its try.
+  // The host would go direct; the guest, relay-only, never answers its try.
   const { hostPage, guestPage, you } = await joinedPair({ host: { relayOnly: false } });
   const pages = [hostPage, guestPage];
 
@@ -790,7 +787,6 @@ test("pasting an invitation shows the microapp's name as plain text and the rela
   expect(page.bold).toBe(0);
   expect(page.relay).toBe(`127.0.0.1:${new URL(two!.relay).port}`);
   expect(page.primary).toEqual({ text: "Review and join…", disabled: false });
-  // Relay-only is on: no address notice.
   expect(page.callouts).toEqual([]);
   expect(two!.accepted()).toBe(before);
   expect(await list(two!.guest, view)).toEqual([]);
@@ -990,48 +986,17 @@ test("an invitation that arrived as a link is already filled in, and nothing has
   expect(await installed(two.guest, view)).not.toContain(PROBE);
 });
 
-test("the address notice is shown before Join, and not with stay on the relay on", async () => {
+test("the join page shows no address notice, with stay on the relay off (ADR 0064)", async () => {
   test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
-  test.setTimeout(240_000);
-  const notice = [{ kind: "warning", text: directWords() }];
-
-  // Relay-only on (the default): no notice, and Join joins.
-  const { hostPage, invitation } = await hosting();
-  let view = await joinView(two!.guest);
+  test.setTimeout(120_000);
+  const { hostPage, invitation } = await hosting({ guest: { relayOnly: false } });
+  const view = await joinView(two!.guest);
   await paste(two!.guest, view, invitation);
   await expect.poll(async () => (await joinPage(two!.guest, view)).said, LOADED).toBe("Session probe");
   expect((await joinPage(two!.guest, view)).callouts).toEqual([]);
   await click(two!.guest, view, "join:go");
   await addAndJoin(two!.guest, view);
   await expect.poll(() => peopleOf(hostPage), LOADED).toEqual(["Host", "Guest"]);
-  await expect.poll(() => settingsViews(two!.guest), LOADED).toBe(0);
-
-  // The guest leaves and keeps session-probe. Its join page is drawn with relay-only on, which is then switched off behind
-  // it: Join is answered with the notice's words, and nothing joins.
-  view = await joinView(two!.guest);
-  await inSettings(two!.guest, view, `window.lobbySettings.sessions.leave(${JSON.stringify(PROBE)})`);
-  await expect.poll(() => peopleOf(hostPage), LOADED).toEqual(["Host"]);
-  await paste(two!.guest, view, invitation);
-  await expect.poll(async () => (await joinPage(two!.guest, view)).primary, LOADED).toEqual({ text: "Join", disabled: false });
-  expect((await joinPage(two!.guest, view)).callouts).toEqual([]);
-  expect(await inSettings(two!.guest, view, "window.lobbySettings.sessions.setSettings({ relayOnly: false })")).toEqual({ ok: true });
-  await click(two!.guest, view, "join:go");
-  await expect.poll(async () => (await joinPage(two!.guest, view)).callouts, LOADED).toEqual(notice);
-  expect(await list(two!.guest, view)).toEqual([]);
-  expect(await peopleOf(hostPage)).toEqual(["Host"]);
-
-  // With relay-only off from the start, the notice is there before Join, and Join joins.
-  await two!.close();
-  two = undefined;
-  const again = await hosting({ guest: { relayOnly: false } });
-  view = await joinView(two!.guest);
-  await paste(two!.guest, view, again.invitation);
-  await expect.poll(async () => (await joinPage(two!.guest, view)).said, LOADED).toBe("Session probe");
-  expect((await joinPage(two!.guest, view)).callouts).toEqual(notice);
-  await click(two!.guest, view, "join:go");
-  await addAndJoin(two!.guest, view);
-  await expect.poll(() => peopleOf(again.hostPage), LOADED).toEqual(["Host", "Guest"]);
-  await expect.poll(() => settingsViews(two!.guest), LOADED).toBe(0);
 });
 
 test("a link that replaces the invitation on screen says so, and a press on Join right after it joins nothing", async () => {

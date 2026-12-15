@@ -934,7 +934,7 @@ test("Add apps offers a folder and a Git URL, each opening Settings with that wa
   await add.click();
   const menu = page.getByRole("menu", { name: "Add apps" });
   // How to build apps is last, under the menu's one line, its help mark at its right end (docs.spec.ts opens it).
-  await expect(menu.getByRole("menuitem")).toHaveText(["From a folder…", "From a Git URL…", "Community apps…", "How to build apps"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["From a folder…", "From a Git URL…", "Community apps", "How to build apps"]);
   await expect(menu.locator(".ic")).toHaveCount(1);
   await expect(menu.locator(":scope > *").nth(3)).toHaveJSProperty("tagName", "HR");
   await expect(menu.locator("hr")).toHaveCount(1);
@@ -946,7 +946,7 @@ test("Add apps offers a folder and a Git URL, each opening Settings with that wa
     webContents.getAllWebContents().find((w) => w.getURL().startsWith("lobby-app://settings/"))?.getURL());
   await expect.poll(settingsUrl).toBe("lobby-app://settings/#add-git");
   await add.click();
-  await menu.getByRole("menuitem", { name: "Community apps…" }).click();
+  await menu.getByRole("menuitem", { name: "Community apps" }).click();
   // Community opens beside Home as a tab of the board's own, in front, in place of Home; its close button takes it away.
   const community = page.locator(".x-commtab");
   await expect(community).toHaveAttribute("aria-selected", "true");

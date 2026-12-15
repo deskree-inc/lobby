@@ -94,9 +94,11 @@ body {
 .x-remove { left: calc(-1 * var(--lobby-space-6)); }
 .x-remove .ic, .x-move .ic { width: var(--lobby-size-12); height: var(--lobby-size-12); }
 .x-remove:hover { background: var(--lobby-color-danger); border-color: var(--lobby-color-danger); }
-/* The menu button that moves a widget from the keyboard: Remove's badge mirrored at the top-right corner. Pointed at, or
-   with its menu open, it takes the hover fill over its own ground. */
-.x-move { right: calc(-1 * var(--lobby-space-6)); }
+/* The menu button that moves a widget from the keyboard: Remove's badge mirrored at the top-right corner. A pointer
+   drags instead, so it shows only when Tab reaches it or its menu is open (the product owner, 2026-12-15); until then
+   a pointer passes through it to the drag. Pointed at, or with its menu open, it takes the hover fill over its ground. */
+.x-move { right: calc(-1 * var(--lobby-space-6)); opacity: 0; pointer-events: none; }
+.x-move:focus-visible, .x-move[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
 .x-move:hover, .x-move[aria-expanded="true"] { background: linear-gradient(var(--lobby-color-hover), var(--lobby-color-hover)), var(--lobby-color-surface-raised); }
 /* Its menu opens under it, leftwards from its right edge, and as wide as its words, so it stays in the window from any
    column. The card holding it is raised over its neighbours. */

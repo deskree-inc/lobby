@@ -85,8 +85,7 @@ async function measure(path: Path) {
     const joinedAt: number[] = [];
     for (const guest of guests) {
       const view = await settingsView(guest);
-      const notice = relayOnly ? "" : ", { sawAddressNotice: true }";
-      expect(await inSettings(guest, view, `window.lobbySettings.sessions.join(${JSON.stringify(invitation)}, ${JSON.stringify(guest.name)}${notice})`))
+      expect(await inSettings(guest, view, `window.lobbySettings.sessions.join(${JSON.stringify(invitation)}, ${JSON.stringify(guest.name)})`))
         .toEqual({ ok: true });
       joinedAt.push(Date.now());
       const page = await openPage(guest);

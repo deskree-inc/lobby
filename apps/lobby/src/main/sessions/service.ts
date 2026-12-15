@@ -36,7 +36,7 @@ export interface HostRunner {
 }
 export interface Sessions {
   open(microapp: string): Promise<{ ok: true; session: SessionId } | { ok: false; reason: string }>;
-  join(invitation: Invitation, name: string, opts: { sawAddressNotice: boolean }): Promise<{ ok: true; session: SessionId } | { ok: false; reason: string }>;
+  join(invitation: Invitation, name: string): Promise<{ ok: true; session: SessionId } | { ok: false; reason: string }>;
   of(microapp: string): { session: SessionId; role: "host" | "guest"; you: Participant; state: "live" | "reconnecting"; people: Person[];
     path: "direct" | "relay" } | undefined;
   inSession(microapp: string): boolean;
@@ -1005,7 +1005,7 @@ export function createSessions(deps: {
       }
     },
 
-    async join(invitation, name, opts) {
+    async join(invitation, name) {
       const microapp = invitation?.microapp?.id;
       const problem = problemWith(microapp);
       if (problem !== undefined) return refuse(problem);
@@ -1013,8 +1013,6 @@ export function createSessions(deps: {
       if (trimmed === "") return refuse(NO_NAME);
       const relayProblem = relayAddressProblem(invitation.relay, { allowLoopback });
       if (relayProblem !== undefined) return refuse(relayProblem);
-      // No one's address is shown before they were told (design 6.8): nothing is contacted until then.
-      if (!deps.settings.relayOnly() && opts?.sawAddressNotice !== true) return refuse(directWords());
       const attempt = { cancelled: false };
       attempts.set(microapp, attempt);
       try {

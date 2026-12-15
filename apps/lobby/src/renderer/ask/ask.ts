@@ -14,7 +14,7 @@ type Server = {
 };
 type Session = { kind: "session"; title: string; note: string; yes: "Allow" | "Continue" };
 // What the person typed comes back as it was, with Lobby's words on why the last try was refused.
-type Join = { kind: "join"; title: string; note: string; text: string; name: string; error: string };
+type Join = { kind: "join"; title: string; text: string; name: string; error: string };
 type Details = Permission | Server | Session | Join | {
   kind: "command";
   title: string;              // "<name> wants to run a command." or, with no purpose, "… on this Mac."
@@ -75,7 +75,7 @@ async function start(): Promise<void> {
     return;
   }
   byId("a-title").textContent = d.title;
-  byId("a-note").textContent = d.note;
+  byId("a-note").textContent = d.kind === "join" ? "" : d.note;
   if (d.kind === "permission") {
     await askPermission(d);
     return;
@@ -179,27 +179,23 @@ async function askSession(d: Session): Promise<void> {
   setTimeout(() => { yes.disabled = false; }, ARM_MS);
 }
 
-// A microapp's join box: the invitation and the name, why the last try was refused, the address notice when there is
-// one, then Cancel and Join. Enter in the name field is Join. The invitation field has the focus, or the name field
-// when the invitation is there and the name is empty. The dialog is described by the refusal and the notice, so a screen
-// reader says why the last try was refused.
+// A microapp's join box: the invitation and the name, why the last try was refused, then Cancel and Join. Enter in the
+// name field is Join. The invitation field has the focus, or the name field when the invitation is there and the name
+// is empty. The dialog is described by the refusal, so a screen reader says why the last try was refused.
 async function askJoin(d: Join): Promise<void> {
   document.title = "Join a session";
   byId("a-command-actions").hidden = true;
   byId("a-note").hidden = true;
   byId("a-join").hidden = false;
   byId("a-join-actions").hidden = false;
-  document.querySelector("main")!.setAttribute("aria-describedby", "a-join-error a-join-notice");
+  document.querySelector("main")!.setAttribute("aria-describedby", "a-join-error");
   const text = byId<HTMLTextAreaElement>("a-join-text");
   const name = byId<HTMLInputElement>("a-join-name");
   const error = byId("a-join-error");
-  const notice = byId("a-join-notice");
   text.value = d.text;
   name.value = d.name;
   error.textContent = d.error;
   error.hidden = d.error === "";
-  notice.textContent = d.note;
-  notice.hidden = d.note === "";
   const cancel = byId<HTMLButtonElement>("a-cancel");
   const go = byId<HTMLButtonElement>("a-join-go");
   const join = () => { if (!go.disabled) answer({ text: text.value, name: name.value }); };

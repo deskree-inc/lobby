@@ -391,7 +391,7 @@ Switching `commands` off ends every command of the microapp that is running.
 
 ## Shared sessions
 
-A shared session lets people on other Macs use one microapp together: a game, a shared board, a vote. One person opens it and is its host; the others join as guests. Messages travel through the relay the person sets in Lobby's settings. Unless the person turns on "Stay on the relay", the host's Lobby and a guest's Lobby then try to connect directly: each sees the other's network address, and so does the service that helps machines find each other. Lobby says so before a person joins a session and before they first host one. No call gives a page or `host.js` the session's key, the invitation, the relay's address or anyone's network address.
+A shared session lets people on other Macs use one microapp together: a game, a shared board, a vote. One person opens it and is its host; the others join as guests. Messages travel through the relay the person sets in Lobby's settings. Unless the person turns on "Stay on the relay", the host's Lobby and a guest's Lobby then try to connect directly: each sees the other's network address, and so does the service that helps machines find each other. Lobby says so in the `shared-sessions` permission's words and before a person first hosts a session, not before each join. No call gives a page or `host.js` the session's key, the invitation, the relay's address or anyone's network address.
 
 ### Declaring it
 

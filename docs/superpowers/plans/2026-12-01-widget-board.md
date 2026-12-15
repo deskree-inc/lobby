@@ -592,6 +592,8 @@ Split out of Task 25 on 2026-12-02 by the product owner. Arranging Home works on
 
 **Decided on 2026-12-09:** the product owner chose how it looks: Move earlier and Move later in each widget's menu. There is no pick-up-and-arrow-keys mode.
 
+**Changed on 2026-12-15:** the product owner did not want the menu's "…" button on every widget while arranging. It stays in the Tab order and shows only when Tab reaches it or its menu is open; a pointer drags.
+
 **Files:**
 - Modify: `apps/lobby/src/renderer/board/board.ts`, `board.css`, `apps/lobby/test/e2e/board.spec.ts`
 
