@@ -194,7 +194,7 @@ The [stage 4 plan](superpowers/plans/2026-12-02-stage-4-shared-sessions.md) buil
 | Relay | A Rust server speaking WebSockets, in one container. It connects people, forwards messages and stores nothing | 0005, 0017 |
 | Session client | Lobby's side: connects outward to a relay, reconnects by itself, encrypts every message | 0005 |
 | Session host | Runs the microapp's `host.js`, which holds the session's state, in a page of the microapp's own that nobody sees, with the microapp's sandbox and switches and nothing more (`src/main/host/host-page.ts`, Task 89; stage 4 decision 5) | 0005 |
-| Invitation | A link carrying the relay's address, the session, the microapp and its version, and the session key. Opened as a `lobby:` link it only fills in the join step (`src/main/sessions/links.ts`, Task 108) | 0005 |
+| Invitation | A link carrying the relay's address, the session, the microapp and its version, and the session key. Lobby writes it as `https://deskree-inc.github.io/lobby-microapps/join/#…`, a page in the `lobby-microapps` repository that hands it to Lobby as a `lobby:join#…` link; pasted, either form is read (`src/main/sessions/invitation.ts`). Opened as a `lobby:` link it only fills in the join step (`src/main/sessions/links.ts`, Task 108) | 0005, 0061 |
 | Direct connection | A peer-to-peer data connection from each participant to the host, in a star, with the relay as meeting point and fallback | 0006 |
 
 ### Stage 5: the meeting microapp

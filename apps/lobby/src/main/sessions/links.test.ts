@@ -7,7 +7,7 @@ import type { Grants } from "../microapps/grants";
 import type { Importer } from "../microapps/importer";
 import type { Microapp } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
-import { readInvitation, writeInvitation, type Invitation } from "./invitation";
+import { JOIN_PAGE, LOBBY_LINK, readInvitation, writeInvitation, type Invitation } from "./invitation";
 import { createLinks, linkIn, registerForLinks } from "./links";
 import type { openOnRelay } from "./relay-client";
 import { newSessionKey } from "./seal";
@@ -35,7 +35,7 @@ const { registerSessionChannels } = await import("../settings/sessions");
 
 const PENDING = "settings:sessions-pending-invitation";
 const REFUSED = "This call is not allowed from this page.";
-const NOT_INVITATION = "An invitation must start with lobby:join# and hold an invitation written by Lobby.";
+const NOT_INVITATION = "An invitation must be a link written by Lobby.";
 const RELAY = "wss://relay.example.com:8443/lobby";
 const DIGEST = "d".repeat(64);
 
@@ -46,12 +46,13 @@ const hostPageFrame = { frameTreeNodeId: 3, frameToken: "host-page" } as unknown
 const transportFrame = { frameTreeNodeId: 4, frameToken: "transport" } as unknown as WebFrameMain;
 const settingsFrame = { frameTreeNodeId: 5, frameToken: "settings" } as unknown as WebFrameMain;
 
-// An invitation as a host's Lobby writes it, with the parts a page must never see.
+// An invitation as the join page hands it to Lobby: the lobby:join# link of what a host's Lobby writes, with the parts a
+// page must never see. `page` is the https link the host copied.
 function invitation(id = "notes", name = "Notes") {
   const key = newSessionKey();
   const session = randomBytes(16).toString("hex");
-  const text = writeInvitation({ relay: RELAY, session, key, microapp: { id, name, digest: DIGEST } });
-  return { text, session, keyText: Buffer.from(key.bytes).toString("base64url") };
+  const page = writeInvitation({ relay: RELAY, session, key, microapp: { id, name, digest: DIGEST } });
+  return { text: LOBBY_LINK + page.slice(JOIN_PAGE.length), page, session, keyText: Buffer.from(key.bytes).toString("base64url") };
 }
 
 // The links, and the settings view's channels over a real session service whose relay, importer and preparation are
@@ -157,6 +158,10 @@ describe("invitation links", () => {
       if (!NOT_INVITATION.includes(url)) expect((answer as { reason: string }).reason).not.toContain(url);
     }
     expect(links.take("https://example.com/")).toEqual({ ok: false, reason: NOT_INVITATION });
+    // The https link is a web page, not a link Lobby opens: the page hands over the lobby:join# form (ADR 0061).
+    const { page } = invitation();
+    expect(readInvitation(page).ok).toBe(true);
+    expect(links.take(page)).toEqual({ ok: false, reason: NOT_INVITATION });
     expect(links.pending()).toBeUndefined();
     expect(openJoinStep).not.toHaveBeenCalled();
 

@@ -10,7 +10,7 @@ import type { MicroappRegistry } from "../microapps/registry";
 import { directWords } from "../microapps/words";
 import { folderDigest } from "./digest";
 import { MAX_SIGNALS } from "./direct";
-import { readInvitation, relayAddressProblem, type Invitation } from "./invitation";
+import { JOIN_PAGE, LOBBY_LINK, readInvitation, relayAddressProblem, type Invitation } from "./invitation";
 import { LOBBY_MAX_MESSAGE_BYTES, MAX_TEXT_BYTES, type openOnRelay, type RelayLink } from "./relay-client";
 import { opener, sealer, type Sealer } from "./seal";
 import { createSessions, MAX_MESSAGE_BYTES, MAX_MESSAGES_PER_SECOND, type SessionEvent, type Sessions } from "./service";
@@ -531,7 +531,7 @@ describe("the session service", { timeout: 60_000 }, () => {
     expect(a.sessions.inSession("probe")).toBe(true);
 
     const text = a.sessions.invitation(session)!;
-    expect(text.startsWith("lobby:join#")).toBe(true);
+    expect(text.startsWith(JOIN_PAGE)).toBe(true);
     const read = readInvitation(text);
     expect(read.ok).toBe(true);
     if (!read.ok) return;
@@ -1091,7 +1091,7 @@ describe("the session service", { timeout: 60_000 }, () => {
     for (const l of [a, b, c, d, e]) said.push(l.page, l.hostEvents);
 
     const key = invitation.key.bytes;
-    const secrets = [Buffer.from(key).toString("hex"), Buffer.from(key).toString("base64url"), "lobby:join#"];
+    const secrets = [Buffer.from(key).toString("hex"), Buffer.from(key).toString("base64url"), JOIN_PAGE, LOBBY_LINK];
     const text = JSON.stringify(said) + JSON.stringify(spies.map((s) => s.mock.calls));
     expect(said.filter((x) => typeof x === "object" && x !== null && "reason" in x).length).toBeGreaterThan(5);
     expect(text).toContain("The relay could not be reached.");

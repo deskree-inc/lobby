@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { directWords } from "../../src/main/microapps/words";
-import { writeInvitation } from "../../src/main/sessions/invitation";
+import { JOIN_PAGE, LOBBY_LINK, writeInvitation } from "../../src/main/sessions/invitation";
 import { newSessionKey } from "../../src/main/sessions/seal";
 import {
   BIN, current, hasPage, heard, hook, hostContents, inHost, inSettings, listenIn, LOADED, type Lobby, open, openPage, PROBE, send,
@@ -53,7 +53,7 @@ async function hosting(opts?: Opts, beforeOpen?: () => Promise<void>): Promise<{
   await beforeOpen?.();
   expect(await open(hostPage)).toEqual({ ok: true });
   const invitation = await hook(two.host, "invitation", PROBE);
-  expect(invitation).toMatch(/^lobby:join#/);
+  expect(invitation?.startsWith(JOIN_PAGE)).toBe(true);
   return { hostPage, invitation: invitation! };
 }
 
@@ -523,7 +523,7 @@ test("Copy invitation puts an invitation on the clipboard that the other Lobby c
   await rowButton(two!.host, "Copy invitation").click();
   await expect(rowButton(two!.host, "Copied")).toBeVisible();
   const copied = await readClipboard(two!.host);
-  expect(copied).toMatch(/^lobby:join#/);
+  expect(copied.startsWith(JOIN_PAGE)).toBe(true);
   expect(copied).toBe(await hook(two!.host, "invitation", PROBE));
 
   // The guest joins with exactly what was copied, through the review and its approval.
@@ -629,19 +629,21 @@ test("the board page never holds the invitation's text", async () => {
   expect(copied).toBe(await hook(two!.host, "invitation", PROBE));
   const html = await board.evaluate(() => document.documentElement.outerHTML);
   expect(html).not.toContain(copied);
-  expect(html).not.toContain("lobby:join#");
+  expect(html).not.toContain(JOIN_PAGE);
+  expect(html).not.toContain(LOBBY_LINK);
 });
 
 // ---- the join page of the guest's settings view (Task 101), driven through its DOM
 
-const NOT_INVITATION = "An invitation must start with lobby:join# and hold an invitation written by Lobby.";
+const NOT_INVITATION = "An invitation must be a link written by Lobby.";
 const NO_NAME = "Choose a name to join with.";
 const NAME_TAKEN = "Someone in this session already uses that name.";
 const FROM_LINK = "This invitation came from a link. Nothing has joined yet.";
 const REPLACED = "Another invitation came from a link and replaced the one you were looking at. Check what it says before you join.";
 // Longer than the page's SETTLE_MS (400 ms): a press sooner than that after an invitation is put on screen does nothing.
 const SETTLED = 500;
-const PREFIX = "lobby:join#";
+// What a host's Lobby writes: the join page's link (ADR 0061).
+const PREFIX = JOIN_PAGE;
 const LONG_NAME = "0123456789".repeat(4);
 // The Electron executable and the app's folder, for a second start with a link, as links.spec.ts makes one.
 const ELECTRON = require("electron") as unknown as string;
@@ -759,14 +761,15 @@ const linksAtOnce = (lobby: Lobby, links: string[]) => lobby.app.evaluate(({ app
   for (const url of all) app.emit("open-url", { preventDefault: () => undefined }, url);
 }, links);
 // A link's invitation to session-probe on a made-up relay, which a link must name: it is read without the tests' loopback
-// flag. Nothing contacts that relay.
+// flag. Nothing contacts that relay. It is the lobby:join# form, as the join page hands it to Lobby.
 function linkInvitation(host = "relay.example.com"): { text: string; secrets: string[] } {
   const key = newSessionKey();
   const text = writeInvitation({
     relay: `wss://${host}/lobby`, session: randomBytes(16).toString("hex"), key,
     microapp: { id: PROBE, name: "Session probe", digest: "d".repeat(64) },
   });
-  return { text, secrets: [text.slice(PREFIX.length), Buffer.from(key.bytes).toString("base64url")] };
+  const payload = text.slice(PREFIX.length);
+  return { text: LOBBY_LINK + payload, secrets: [payload, Buffer.from(key.bytes).toString("base64url")] };
 }
 
 test("pasting an invitation shows the microapp's name as plain text and the relay's host, and joins nothing yet", async () => {

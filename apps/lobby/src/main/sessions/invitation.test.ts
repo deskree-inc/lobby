@@ -1,12 +1,12 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { readInvitation, relayAddressProblem, writeInvitation, type Invitation } from "./invitation";
+import { JOIN_PAGE, LOBBY_LINK, readInvitation, relayAddressProblem, writeInvitation, type Invitation } from "./invitation";
 
 const SESSION = "0123456789abcdef0123456789abcdef";
 const DIGEST = "ab".repeat(32);
 const COMMIT = "cd".repeat(20);
 const KEY = Uint8Array.from({ length: 32 }, (_, i) => i * 7 + 3);
-const PREFIX = "lobby:join#";
+const PREFIX = JOIN_PAGE;                                   // what Lobby writes (ADR 0061)
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 const encode = (value: unknown) => PREFIX + Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
@@ -68,6 +68,25 @@ describe("invitation", () => {
     expect(json.key).toBe(b64(KEY));
     expect(json.key).toHaveLength(43);
     expect(writeInvitation(withSubfolder)).not.toContain("=");
+  });
+
+  it("Lobby writes the join page's https link, and reads it and the lobby:join# link the page hands over alike", () => {
+    expect(JOIN_PAGE).toBe("https://deskree-inc.github.io/lobby-microapps/join/#");
+    const i = invitation();
+    const text = writeInvitation(i);
+    expect(text.startsWith(JOIN_PAGE)).toBe(true);
+    const payload = text.slice(JOIN_PAGE.length);
+    expect(readInvitation(text)).toEqual({ ok: true, invitation: i });
+    expect(readInvitation(LOBBY_LINK + payload)).toEqual({ ok: true, invitation: i });
+    expect(readInvitation(`  ${LOBBY_LINK}${payload}\n`)).toEqual({ ok: true, invitation: i });
+
+    // Only those two beginnings: another host, another path, the page without its # or another scheme is refused.
+    for (const prefix of ["https://example.com/join/#", "https://deskree-inc.github.io/lobby-microapps/join#",
+      "https://deskree-inc.github.io/lobby-microapps/join/?#", "http://deskree-inc.github.io/lobby-microapps/join/#",
+      "https://deskree-inc.github.io.example.com/lobby-microapps/join/#", "HTTPS://DESKREE-INC.GITHUB.IO/lobby-microapps/join/#",
+      "lobby://join#", "lobby:join/#"]) {
+      expect(reasonOf(prefix + payload)).toBe("An invitation must be a link written by Lobby.");
+    }
   });
 
   it("text that is not an invitation is refused with Lobby's own words", () => {

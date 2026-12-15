@@ -1,6 +1,8 @@
-// The invitation to a session: one line, "lobby:join#" then base64url of the JSON of the relay, the session id, the key
-// and the microapp. Every field is outside input, since any web page can hand Lobby a lobby: link (Task 108). The reader
-// never throws, and every refusal is one of the fixed sentences below: none holds the key or any of the text it was given.
+// The invitation to a session: one line, a link then base64url of the JSON of the relay, the session id, the key and the
+// microapp (ADR 0061). Lobby writes the https form, which chat apps make clickable: its page hands the part after the # to
+// Lobby as a lobby:join# link, and that part never reaches the page's server. The reader takes either form, pasted.
+// Every field is outside input, since any web page can hand Lobby a lobby: link (Task 108). The reader never throws, and
+// every refusal is one of the fixed sentences below: none holds the key or any of the text it was given.
 import { isIP } from "node:net";
 import { isGlobalUnicast } from "../host/network-guard";
 import { checkGitUrl } from "../microapps/git";
@@ -18,7 +20,7 @@ export interface Invitation {
 // Every sentence is fixed words.
 const NOT_TEXT = "An invitation must be text.";
 const TOO_LONG = "An invitation cannot be longer than 4096 characters.";
-const NOT_INVITATION = "An invitation must start with lobby:join# and hold an invitation written by Lobby.";
+const NOT_INVITATION = "An invitation must be a link written by Lobby.";
 const DAMAGED = "The invitation is damaged and could not be read.";
 const SHAPE = "The invitation does not hold the fields Lobby expects.";
 const VERSION = "The invitation is from another version of Lobby.";
@@ -38,7 +40,10 @@ const RELAY_SIGNED_IN = "A relay address cannot hold a user name or a password."
 const RELAY_NOT_WSS = "A relay address must start with wss://.";
 const RELAY_HOST = "A relay address must name a public host, not a private, loopback or local one.";
 
-const PREFIX = "lobby:join#";
+// The page that hands an invitation to Lobby (ADR 0061), and the link it hands over, which is what macOS opens Lobby with.
+export const JOIN_PAGE = "https://deskree-inc.github.io/lobby-microapps/join/#";
+export const LOBBY_LINK = "lobby:join#";
+const PREFIXES = [JOIN_PAGE, LOBBY_LINK];
 const MAX_TEXT = 4096;
 const MAX_NAME = 100;                             // code points
 const KEY_BYTES = 32;
@@ -73,7 +78,7 @@ export function writeInvitation(i: Invitation): string {
     : { git: m.from.git, commit: m.from.commit, subfolder: m.from.subfolder });
   const microapp = from ? { id: m.id, name: m.name, digest: m.digest, from } : { id: m.id, name: m.name, digest: m.digest };
   const json = JSON.stringify({ v: WIRE_VERSION, relay: i.relay, session: i.session, key: Buffer.from(i.key.bytes).toString("base64url"), microapp });
-  return PREFIX + Buffer.from(json, "utf8").toString("base64url");
+  return JOIN_PAGE + Buffer.from(json, "utf8").toString("base64url");
 }
 
 export function readInvitation(text: string, opts?: { allowLoopback?: boolean }): { ok: true; invitation: Invitation } | { ok: false; reason: string } {
@@ -81,10 +86,11 @@ export function readInvitation(text: string, opts?: { allowLoopback?: boolean })
   if (typeof text !== "string") return refuse(NOT_TEXT);
   const trimmed = text.trim();
   if (trimmed.length > MAX_TEXT) return refuse(TOO_LONG);
-  if (!trimmed.startsWith(PREFIX)) return refuse(NOT_INVITATION);
+  const prefix = PREFIXES.find((p) => trimmed.startsWith(p));
+  if (prefix === undefined) return refuse(NOT_INVITATION);
   let value: unknown;
   try {
-    const bytes = fromBase64url(trimmed.slice(PREFIX.length));
+    const bytes = fromBase64url(trimmed.slice(prefix.length));
     if (!bytes) return refuse(DAMAGED);
     value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {

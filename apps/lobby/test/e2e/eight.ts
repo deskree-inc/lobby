@@ -1,5 +1,6 @@
 import os from "node:os";
 import { expect, test, type Page } from "@playwright/test";
+import { JOIN_PAGE } from "../../src/main/sessions/invitation";
 import {
   BIN, current, hook, inPage, inSettings, LOADED, type Lobby, type LobbySpec, open, openPage, PAGE_URL, PROBE, settingsView, startLobbys,
 } from "./two-lobbys";
@@ -78,7 +79,7 @@ async function measure(path: Path) {
     const hostPage = await openPage(host);
     expect(await open(hostPage)).toEqual({ ok: true });
     const invitation = await hook(host, "invitation", PROBE);
-    expect(invitation).toMatch(/^lobby:join#/);
+    expect(invitation?.startsWith(JOIN_PAGE)).toBe(true);
 
     // The guests join one after another, each with the microapp already installed, so none goes through a review.
     const pages: Page[] = [];

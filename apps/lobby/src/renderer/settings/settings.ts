@@ -1739,7 +1739,7 @@ let joining: Joining | undefined;
 function newJoining(): Joining {
   const area = el("textarea", "c-textarea s-mono");
   area.id = "s-join-text";
-  area.placeholder = "lobby:join#…";
+  area.placeholder = "https://deskree-inc.github.io/lobby-microapps/join/#…";
   area.spellcheck = false;
   area.autocomplete = "off";
   area.dataset.key = "join:text";

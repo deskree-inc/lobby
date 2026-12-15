@@ -34,7 +34,7 @@ vi.mock("electron", () => ({
 const { endSessionsOnRemove, registerBoardSessionChannels, registerSessionChannels } = await import("./sessions");
 
 const REFUSED = "This call is not allowed from this page.";
-const NOT_INVITATION = "An invitation must start with lobby:join# and hold an invitation written by Lobby.";
+const NOT_INVITATION = "An invitation must be a link written by Lobby.";
 const RELAY = "wss://relay.example.com:8443/lobby";
 const DIGEST = "d".repeat(64);
 const ACCESS_KEY = "made-up-access-key-0123456789";

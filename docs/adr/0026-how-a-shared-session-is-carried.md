@@ -1,6 +1,6 @@
 # 0026. How a shared session is carried
 
-- **Status:** Accepted, amended by 0035 (where the shared-session warning shows, and the permission's words), by [0048](0048-hosts-see-the-address-notice-too.md) (a host sees the address notice too), and by [0052](0052-a-page-copies-its-sessions-invitation-without-seeing-it.md) (a page copies its session's invitation without seeing it)
+- **Status:** Accepted, amended by 0035 (where the shared-session warning shows, and the permission's words), by [0048](0048-hosts-see-the-address-notice-too.md) (a host sees the address notice too), by [0052](0052-a-page-copies-its-sessions-invitation-without-seeing-it.md) (a page copies its session's invitation without seeing it), and by [0061](0061-an-invitation-is-an-https-link-to-a-page-that-hands-it-to-lobby.md) (Lobby writes the invitation as an https link to a page that hands it to Lobby as a `lobby:join#` link)
 - **Date:** 2026-12-02
 - **Decided by:** the product owner, 2026-12-02, at the review of the stage 4 plan. Each line below says whether they accepted the planner's suggestion or decided against it
 - **Amends:** 0005 (how a session is sealed, joined and hosted) and 0006 (direct connections are built before experiment 5)

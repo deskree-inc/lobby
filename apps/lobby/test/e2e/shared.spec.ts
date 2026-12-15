@@ -4,6 +4,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
+import { JOIN_PAGE } from "../../src/main/sessions/invitation";
 import { testSessionSettings } from "../../src/main/sessions/settings";
 import { launchLobby } from "./launch-lobby";
 
@@ -570,13 +571,13 @@ test("no page and no host.js can read the session's key", async () => {
   expect(await keep(open(page))).toEqual({ ok: true });
   const invitation = await app!.evaluate(() =>
     (globalThis as unknown as { lobbyE2eSessions: { invitation(id: string): string | undefined } }).lobbyE2eSessions.invitation("session-probe"));
-  expect(invitation).toMatch(/^lobby:join#/);
-  const inside = JSON.parse(Buffer.from(invitation!.slice("lobby:join#".length), "base64url").toString("utf8")) as
+  expect(invitation?.startsWith(JOIN_PAGE)).toBe(true);
+  const inside = JSON.parse(Buffer.from(invitation!.slice(JOIN_PAGE.length), "base64url").toString("utf8")) as
     { relay: string; session: string; key: string };
   expect(inside.relay).toBe(relay);
   const key = Buffer.from(inside.key, "base64url");
   expect(key).toHaveLength(32);
-  const secrets = [invitation!, invitation!.slice("lobby:join#".length), inside.key, key.toString("base64"), key.toString("hex"),
+  const secrets = [invitation!, invitation!.slice(JOIN_PAGE.length), inside.key, key.toString("base64"), key.toString("hex"),
     inside.session, relay, relay.slice("ws://".length)];
 
   await keep(current(page));
