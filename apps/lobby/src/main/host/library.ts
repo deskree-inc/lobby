@@ -9,7 +9,7 @@ import { clipboard, type WebFrameMain } from "electron";
 import {
   LOBBY_AGENT_CANCEL, LOBBY_AGENT_EVENT, LOBBY_AGENT_RUN, LOBBY_CHOOSE_FOLDER, LOBBY_OPEN_LINK, LOBBY_LOCAL_FETCH, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_HOST_END, LOBBY_HOST_EVENT, LOBBY_HOST_PEOPLE,
   LOBBY_HOST_REMOVE, LOBBY_HOST_SEND, LOBBY_OPEN_PAGE, LOBBY_OPEN_SETTINGS, LOBBY_PERMISSIONS_REQUEST, LOBBY_SERVERS_BOARD, LOBBY_SERVERS_START, LOBBY_SERVERS_STOP, LOBBY_SERVERS_STOP_ALL, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_PROJECTS, LOBBY_SESSIONS_READ, LOBBY_SHARED_CURRENT, LOBBY_SHARED_EVENT,
-  LOBBY_SHARED_COPY_INVITATION, LOBBY_SHARED_LEAVE, LOBBY_SHARED_OPEN, LOBBY_SHARED_SEND, LOBBY_SHOW_FOLDER, LOBBY_STATE_GET, LOBBY_STATE_KEYS, LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL,
+  LOBBY_SHARED_COPY_INVITATION, LOBBY_SHARED_JOIN, LOBBY_SHARED_LEAVE, LOBBY_SHARED_OPEN, LOBBY_SHARED_SEND, LOBBY_SHOW_FOLDER, LOBBY_STATE_GET, LOBBY_STATE_KEYS, LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL,
   LOBBY_TOOL_REGISTER, LOBBY_TOOL_REPLY, LOBBY_TOOL_UNREGISTER,
 } from "../../shared/ipc";
 import type { JsonValue, MicroappTaskEvent, SessionsFeed, SharedNow } from "../../shared/library";
@@ -45,6 +45,9 @@ const DECLINED = "Opening a session was not allowed.";
 const ASKING = "Lobby is already asking the person about opening a session.";
 const NOT_IN_A_SESSION = "This microapp is not in a session.";
 const ONLY_THE_HOST = "Only the session's host can copy its invitation.";
+const ALREADY_IN = "That microapp is already in a session.";
+const JOIN_SHOWN = "Lobby's join box is already open.";
+const JOIN_FAILED = "Lobby's join box could not be shown.";   // not Cancel's words, so a page can tell the two apart
 
 // JSON: null, a boolean, a finite number, a string, an array of JSON, or a plain object of JSON with no cycle.
 // The same rule is written out again in the preload, which may require nothing but electron.
@@ -142,6 +145,7 @@ export function startLibrary(deps: {
     removing(id: string): boolean;
     installOf(id: string): string | undefined;               // changes with each update, so a yes is for one install
     ask(id: string, needs: { open: boolean; notice: boolean }): Promise<"allow" | "not-now">;   // the first-open dialog
+    join(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;   // Lobby's join box, start to end (ADR 0062)
   };
 }): () => void {
   const { check, grants, sessions, identity } = deps;
@@ -443,6 +447,22 @@ export function startLibrary(deps: {
       if (text === undefined) return { ok: false, reason: ONLY_THE_HOST };
       clipboard.writeText(text);
       return { ok: true };
+    });
+    // Lobby's join box for this microapp's session, right after the person's click (the preload checks it; ADR 0062).
+    // What they paste stays in the main process; the page learns only whether they joined. One box per microapp.
+    const joining = new Set<string>();
+    handleShared(LOBBY_SHARED_JOIN, async (id, frame) => {
+      if (background.microappOf(frame) !== undefined) throw new Error(NOT_ALLOWED);
+      if (sessions.inSession(id)) return { ok: false, reason: ALREADY_IN };
+      if (joining.has(id)) return { ok: false, reason: JOIN_SHOWN };
+      joining.add(id);
+      try {
+        return await shared.join(id);
+      } catch {
+        return { ok: false, reason: JOIN_FAILED };
+      } finally {
+        joining.delete(id);
+      }
     });
     handleShared(LOBBY_SHARED_LEAVE, async (id) => {
       await sessions.leave(id);

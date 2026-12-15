@@ -57,6 +57,7 @@ import type { Launch } from "./servers/start";
 import { startSessions } from "./sessions";
 import { folderDigest } from "./sessions/digest";
 import type { Invitation } from "./sessions/invitation";
+import { joinFromPage } from "./sessions/join-box";
 import { createLinks, linkIn, registerForLinks } from "./sessions/links";
 import { LOBBY_MAX_MESSAGE_BYTES, MAX_TEXT_BYTES, openOnRelay } from "./sessions/relay-client";
 import { createSessions } from "./sessions/service";
@@ -1042,6 +1043,23 @@ async function start(): Promise<void> {
     shared: {
       sessions: sharedSessions, settings: sessionSettings, hostPages, background, removing, installOf,
       ask: (id, needs) => askToOpen(registry.get(id)?.name ?? id, needs),
+      // Lobby's join box (ADR 0062): its text is read and joined here, and an invitation whose microapp needs a review
+      // goes to the join page as a link's would.
+      join: (id) => joinFromPage(id, {
+        name: (microapp) => { const m = registry.get(microapp); return m && !removing(microapp) ? shown(m.name) : undefined; },
+        ask: (details) => (askInWindow ? askInWindow.join(details) : Promise.resolve("cancel" as const)),
+        relayOnly: () => sessionSettings.relayOnly(),
+        savedName: () => sessionSettings.name(),
+        noticeWords: directWords,
+        prepare: shared.prepare,
+        discard: (token) => imports.discard(token),
+        join: async (invitation, name, opts) => {
+          const joined = await sharedSessions.join(invitation, name, opts);
+          return joined.ok ? { ok: true } : joined;
+        },
+        review: (text) => void links.take(text),
+        allowLoopback,
+      }),
     },
   });
   handleHostCalls(check, hostPages);

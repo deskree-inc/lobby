@@ -22,7 +22,7 @@ export const BOARD_COMMUNITY_ADD = "board:community-add" as const;      // Setti
 export const BOARD_OPEN_COMMUNITY = "board:open-community" as const;    // main to the board: a push, never registered (ADR 0057)
 export const BOARD_GO_HOME = "board:go-home" as const;                  // main to the board: Home in settings' bar; a push, never registered
 export const BOARD_COMMUNITY_TAB = "board:community-tab" as const;      // whether the Community tab is open, for settings' bar
-export const BOARD_DOCS = "board:docs" as const;                        // the Docs tab's text (ADR 0061), read when asked
+export const BOARD_DOCS = "board:docs" as const;                        // the Docs tab's text (ADR 0062), read when asked
 export const BOARD_DOCS_COPY = "board:docs-copy" as const;              // that same text, to the clipboard
 export const BOARD_DOCS_TAB = "board:docs-tab" as const;                // whether the Docs tab is open, for settings' bar
 export const BOARD_OPEN_DOCS = "board:open-docs" as const;              // main to the board, with true to open it or false to close it: a push, never registered
@@ -83,6 +83,7 @@ export const LOBBY_SHARED_CURRENT = "lobby:shared-current" as const;
 export const LOBBY_SHARED_SEND = "lobby:shared-send" as const;
 export const LOBBY_SHARED_LEAVE = "lobby:shared-leave" as const;
 export const LOBBY_SHARED_COPY_INVITATION = "lobby:shared-copy-invitation" as const;
+export const LOBBY_SHARED_JOIN = "lobby:shared-join" as const;   // ADR 0062: Lobby's join box, on the person's click
 export const LOBBY_SHARED_EVENT = "lobby:shared-event" as const;  // main to the microapp's widget and page frames: a push
 
 // The host page's own calls (stage 4 Task 89), registered through handleForHost for a host page's frame only.
@@ -122,7 +123,7 @@ export const SETTINGS_IMPORT_GIT = "settings:import-git" as const;
 export const SETTINGS_OPEN_COMMUNITY = "settings:open-community" as const;   // the Community tab, in place of settings (ADR 0057)
 export const SETTINGS_COMMUNITY_APP = "settings:community-app" as const;     // a Community app's name and folder, for its review
 export const SETTINGS_COMMUNITY_OPEN = "settings:community-open" as const;   // whether the board's Community tab is open
-export const SETTINGS_OPEN_DOCS = "settings:open-docs" as const;             // the Docs tab (ADR 0061), in place of settings
+export const SETTINGS_OPEN_DOCS = "settings:open-docs" as const;             // the Docs tab (ADR 0062), in place of settings
 export const SETTINGS_DOCS_OPEN = "settings:docs-open" as const;             // whether the board's Docs tab is open
 export const SETTINGS_CLOSE_DOCS = "settings:close-docs" as const;           // its close button in settings' bar: settings stays
 export const SETTINGS_HOME = "settings:home" as const;                       // Home in settings' bar: Home in front, settings closed

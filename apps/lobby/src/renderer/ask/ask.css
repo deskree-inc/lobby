@@ -1,4 +1,4 @@
-/* Lobby's dialog for a direct command, a permission, a server start or a microapp's first session: the design system's
+/* Lobby's dialog for a direct command, a permission, a server start, a microapp's first session or its join box: the design system's
    modal, filling a window of its own the size of the modal. */
 html, body {
   margin: 0;
@@ -74,3 +74,10 @@ html, body {
 .a-command[hidden], .a-toggle[hidden], #a-says[hidden], #a-server-actions[hidden] { display: none; }
 /* Open settings sits on the left, apart from the answers. */
 .a-settings { margin-right: auto; }
+
+/* The join box (ADR 0062): the invitation and the name, full width, then why the last try was refused and the address
+   notice, as the settings view's join step shows them. */
+.a-join { display: flex; flex-direction: column; gap: var(--lobby-space-12); }
+.a-join[hidden], .a-join .c-callout[hidden] { display: none; }
+.a-field { width: 100%; }
+.a-join-text { font-family: var(--lobby-font-mono); resize: none; overflow-wrap: anywhere; }

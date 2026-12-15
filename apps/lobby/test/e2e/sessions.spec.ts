@@ -7,7 +7,7 @@ import { directWords } from "../../src/main/microapps/words";
 import { writeInvitation } from "../../src/main/sessions/invitation";
 import { newSessionKey } from "../../src/main/sessions/seal";
 import {
-  BIN, current, hasPage, heard, hook, hostContents, inHost, inSettings, listenIn, LOADED, type Lobby, open, openPage, PROBE, send,
+  BIN, current, hasPage, heard, hook, hostContents, inHost, inPage, inSettings, listenIn, LOADED, type Lobby, open, openPage, PAGE_URL, PROBE, send,
   settingsView, startTwoLobbys, stopDirect, transportPages, type TwoLobbys,
 } from "./two-lobbys";
 
@@ -63,12 +63,18 @@ async function joinedPair(opts?: Opts, name = "Guest", beforeOpen?: () => Promis
   return guestJoins(hostPage, invitation, opts, name);
 }
 
-async function guestJoins(hostPage: Page, invitation: string, opts?: Opts, name = "Guest"): Promise<{ hostPage: Page; guestPage: Page; guestView: number; you: number }> {
+// The guest gets the microapp through the normal review, with shared-sessions on, and joins nothing yet.
+async function guestHasMicroapp(invitation: string, opts?: Opts, name = "Guest"): Promise<number> {
   const guestView = await settingsView(two!.guest);
   const offered = await join(guestView, invitation, opts, name);
   if (!("review" in offered)) throw new Error(`no review: ${JSON.stringify(offered)}`);
   expect(await inSettings(two!.guest, guestView, `window.lobbySettings.approveImport(${JSON.stringify(offered.review.token)}, ["shared-sessions"])`))
     .toEqual({ ok: true, id: PROBE });
+  return guestView;
+}
+
+async function guestJoins(hostPage: Page, invitation: string, opts?: Opts, name = "Guest"): Promise<{ hostPage: Page; guestPage: Page; guestView: number; you: number }> {
+  const guestView = await guestHasMicroapp(invitation, opts, name);
   expect(await join(guestView, invitation, opts, name)).toEqual({ ok: true });
   const guestPage = await openPage(two!.guest);
   await listenIn(guestPage);
@@ -1105,5 +1111,71 @@ test("two links back to back, also the same link twice, still say they replaced 
   }
   expect(two!.accepted()).toBe(before);
   expect(await list(two!.guest, view)).toEqual([]);
+  expect(await peopleOf(hostPage)).toEqual(["Host"]);
+});
+
+// ---- a microapp's own Join: Lobby's join box (ADR 0062), driven through its own window
+
+const ASK_URL = "lobby-app://ask/";
+const askWindow = (lobby: Lobby) => lobby.app.windows().find((w) => !w.isClosed() && w.url().startsWith(ASK_URL));
+
+test("a page's join() shows Lobby's join box, which joins the invitation pasted in it, and the page never sees it", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(120_000);
+  const { hostPage, invitation } = await hosting();
+  await guestHasMicroapp(invitation);
+  const guestPage = await openPage(two!.guest);
+  await listenIn(guestPage);
+
+  // With no click or key press first, no box. (Run from the main process: Playwright's own evaluate counts as a gesture.)
+  const noClick = <T>(code: string) => two!.guest.app.evaluate(({ webContents }, [url, js]) =>
+    webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getURL() === url)!.executeJavaScript(js as string, false), [PAGE_URL, code] as const) as Promise<T>;
+  await expect.poll(() => noClick("navigator.userActivation.isActive"), LOADED).toBe(false);
+  expect(await noClick("window.lobby.shared.join()"))
+    .toEqual({ ok: false, reason: "Lobby's join box opens only right after the person clicks or presses a key." });
+  expect(askWindow(two!.guest)).toBeUndefined();
+
+  // With one (Playwright's evaluate counts as one), the box: text that is not an invitation is said in it, and the box stays.
+  await inPage(guestPage, "window.joining = window.lobby.shared.join(); true");
+  await expect.poll(() => askWindow(two!.guest) !== undefined, LOADED).toBe(true);
+  let box = askWindow(two!.guest)!;
+  await expect(box.locator("#a-title")).toHaveText("Join a session of Session probe", LOADED);
+  await expect(box.locator("#a-join-name")).toHaveValue("Guest");
+  await box.locator("#a-join-text").fill("not an invitation");
+  await expect(box.locator("#a-join-go")).toBeEnabled();
+  await box.locator("#a-join-go").click();
+  await expect.poll(async () => {
+    box = askWindow(two!.guest)!;
+    return box ? box.locator("#a-join-error").textContent() : "";
+  }, LOADED).toBe("An invitation must start with lobby:join# and hold an invitation written by Lobby.");
+  await expect(box.locator("#a-join-text")).toHaveValue("not an invitation");
+
+  // The host's invitation, pasted in the box, joins; the page learns only that it did.
+  await box.locator("#a-join-text").fill(invitation);
+  await box.locator("#a-join-name").fill("Grace");
+  await expect(box.locator("#a-join-go")).toBeEnabled();
+  await box.locator("#a-join-go").click();
+  expect(await inPage(guestPage, "window.joining")).toEqual({ ok: true });
+  const now = await current(guestPage) as Now;
+  expect(now.role).toBe("guest");
+  await expect.poll(async () => ((await current(hostPage)) as Now).people.map((p) => p.name), LOADED).toEqual(["Host", "Grace"]);
+  expect(await inPage(guestPage, "document.documentElement.outerHTML")).not.toContain(invitation.slice("lobby:join#".length));
+
+  // In a session, join() shows no box.
+  expect(await inPage(guestPage, "window.lobby.shared.join()")).toEqual({ ok: false, reason: "That microapp is already in a session." });
+  expect(askWindow(two!.guest)).toBeUndefined();
+});
+
+test("Cancel in Lobby's join box joins nothing and tells the page", async () => {
+  test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
+  test.setTimeout(120_000);
+  const { hostPage, invitation } = await hosting();
+  await guestHasMicroapp(invitation);
+  const guestPage = await openPage(two!.guest);
+  await inPage(guestPage, "window.joining = window.lobby.shared.join(); true");
+  await expect.poll(() => askWindow(two!.guest) !== undefined, LOADED).toBe(true);
+  await askWindow(two!.guest)!.locator("#a-cancel").click();
+  expect(await inPage(guestPage, "window.joining")).toEqual({ ok: false, reason: "The person did not join." });
+  expect(await current(guestPage)).toBe("undefined");
   expect(await peopleOf(hostPage)).toEqual(["Host"]);
 });
