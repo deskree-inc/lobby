@@ -275,7 +275,7 @@ body {
    Its own layer while it moves, so following the pointer paints nothing. */
 .x-apptab { user-select: none; }
 /* Its fill laid over the bar's own ground, so the tabs it passes do not show through it. */
-.x-apptab.is-dragged { position: relative; z-index: 2; cursor: grabbing; will-change: transform; background: linear-gradient(var(--lobby-tabs-on-bg), var(--lobby-tabs-on-bg)), var(--lobby-color-bg); color: var(--lobby-color-text); }
+.x-apptab.is-dragged, .x-commtab.is-dragged, .x-docstab.is-dragged { position: relative; z-index: 2; cursor: grabbing; will-change: transform; background: linear-gradient(var(--lobby-tabs-on-bg), var(--lobby-tabs-on-bg)), var(--lobby-color-bg); color: var(--lobby-color-text); }
 
 /* An open microapp in a shared session (stage 4 Task 102), from docs/mockups/sessions.html: a mark on its tab, and in
    the bar a dot, the words, who is here and a chevron. Its row takes the tabs' place inside the bar, since the

@@ -27,12 +27,12 @@ interface BoardApi {
   openSettings(section?: "microapps" | "add-folder" | "add-git"): void;
   community(): Promise<Exclude<CommunityList, "loading">>;
   onOpenCommunity(cb: (view: string | null | undefined) => void): () => void;
-  communityTab(open: boolean): void;
+  communityTab(place: number | null): void;
   onGoHome(cb: () => void): () => void;
   addFromCommunity(id: string): void;
   docs(): Promise<Exclude<DocsText, "loading">>;
   copyDocs(): Promise<boolean>;
-  docsTab(open: boolean): void;
+  docsTab(place: number | null): void;
   onOpenDocs(cb: (open: boolean) => void): () => void;
   prepareSettings(on: boolean): void;
   homeMenu(): void;
@@ -826,6 +826,7 @@ void document.fonts.ready.then(markClippedTabs);
 function showOpenApps(next: OpenInside): void {
   open = next;
   heardOpen = true;
+  appsKnown = true;
   for (const row of appList.querySelectorAll<HTMLElement>(":scope > .c-item")) showBringBack(row);
   if (next.front !== null) cancelEdit();
   const key = (t: OpenInside["tabs"][number]) => `${t.id}\n${t.name}\n${t.split ?? ""}`;
@@ -833,6 +834,7 @@ function showOpenApps(next: OpenInside): void {
   // are (a tab easing into its place after a drag keeps easing).
   const drawn = [...tabStrip.querySelectorAll<HTMLElement>(".x-apptab")];
   if (drawn.length === next.tabs.length && drawn.every((tab, k) => tab.dataset.key === key(next.tabs[k]!))) {
+    placeOwnTabs();
     markFront(next);
     return;
   }
@@ -840,11 +842,6 @@ function showOpenApps(next: OpenInside): void {
   for (const id of [...sessions.keys()]) if (!next.tabs.some((t) => t.id === id)) sessions.delete(id);
   const before = tabPlaces(tabStrip);
   for (const old of tabStrip.querySelectorAll(":scope > .x-apptab, :scope > .x-pair")) old.remove();
-  const drag = (event: PointerEvent) => dragTab(event, {
-    move: (id, to) => api.moveTab(id, to),
-    hover: (id, x, y) => void api.splitHover(id, x, y),
-    drop: (id) => api.splitDrop(id),
-  });
   for (let k = 0; k < next.tabs.length; k++) {
     const t = next.tabs[k]!;
     const tab = makeTab(t);
@@ -867,15 +864,16 @@ function showOpenApps(next: OpenInside): void {
         api.separate(open.front === partner.id ? partner.id : t.id);
       });
       pair.append(tab, other, apart);
-      pair.addEventListener("pointerdown", drag);
+      pair.addEventListener("pointerdown", dragInStrip);
       tabStrip.append(pair);
       k++;
     } else {
-      tab.addEventListener("pointerdown", drag);
+      tab.addEventListener("pointerdown", dragInStrip);
       tabStrip.append(tab);
     }
   }
   if (focusedId !== undefined) tabStrip.querySelector<HTMLElement>(`.x-apptab[data-id="${CSS.escape(focusedId)}"]`)?.focus();
+  placeOwnTabs();
   markClippedTabs();
   settleDraggedTab(tabStrip);
   markFront(next, true);
@@ -1290,17 +1288,16 @@ function collapsedBefore(): boolean {
 
 // ---- Community (ADR 0056)
 
-// A tab of the board's own after Home: the microapps in Lobby's public repository, and a page for each. It is this
-// page's, not an app open inside, so main knows nothing of it: it is kept in sessionStorage, so the reload that
-// follows an install brings it back where it was. Lit only while nothing is in front; an app brought to the front puts
-// it behind, and Home or the app's closing shows Home. The list is read from main when the tab first shows it.
+// A tab of the board's own, opened last and dragged among the apps' tabs (ADR 0065): the microapps in Lobby's public
+// repository, and a page for each. It is this page's, not an app open inside, so main knows nothing of it: it is kept
+// in sessionStorage, so the reload that follows an install brings it back where it was. Lit only while nothing is in
+// front; an app brought to the front puts it behind, and Home or the app's closing shows Home. The list is read from main when the tab first shows it.
 interface CommunityState { open: boolean; shown: boolean; view: string | null }
 const COMMUNITY_KEY = "lobby.community";
 let community: CommunityState = readCommunity();
 let communityList: CommunityList | undefined;
 let communityTab: HTMLElement | undefined;
 let communityDrawn: { list: CommunityList | undefined; view: string | null } | undefined;   // what the page shows now
-let communityTold: boolean | undefined;   // what main last heard of the tab, for settings' bar
 
 function readCommunity(): CommunityState {
   try {
@@ -1342,24 +1339,23 @@ function loadCommunity(): void {
 // The tab there or not, lit or not (Home lit when nothing is in front and it is not), and the page drawn again only
 // when its list or view changed, so a surface push leaves the focus and the scroll where they are.
 function showCommunity(): void {
-  if (communityTold !== community.open) {
-    communityTold = community.open;
-    api.communityTab(community.open);
-  }
   if (!community.open) {
     communityTab?.remove();
     communityTab = undefined;
   } else if (communityTab === undefined) {
     communityTab = makeCommunityTab();
-    homeTab.after(communityTab);
+    tabStrip.append(communityTab);
   }
   const lit = community.open && community.shown && open.front === null;
   const docsLit = showDocs(lit);
+  placeOwnTabs();
   const homeLit = open.front === null && !lit && !docsLit;
   homeTab.classList.toggle("on", homeLit);
   homeTab.setAttribute("aria-selected", String(homeLit));
   communityTab?.classList.toggle("on", lit);
   communityTab?.setAttribute("aria-selected", String(lit));
+  // Opened last, the tab lit may be past the strip's end when the tabs scroll.
+  if (lit) communityTab?.scrollIntoView({ block: "nearest", inline: "nearest" });
   document.body.classList.toggle("is-community", lit);
   communityPage.hidden = !lit;
   if (!lit) return;
@@ -1391,16 +1387,15 @@ function showCommunity(): void {
 
 // ---- Docs (ADR 0061)
 
-// A second tab of the board's own, after Community's: Lobby's README and the microapp guide under it. Kept and lit as
-// the Community tab is, and never lit with it: bringing either to the front puts the other behind. Its text is read
-// from main when the tab first shows it, and drawn once.
+// A second tab of the board's own: Lobby's README and the microapp guide under it. Kept and lit as the Community tab
+// is, and never lit with it: bringing either to the front puts the other behind. Its text is read from main when the
+// tab first shows it, and drawn once.
 interface DocsState { open: boolean; shown: boolean }
 const DOCS_KEY = "lobby.docs";
 let docs: DocsState = readDocs();
 let docsText: DocsText | undefined;
 let docsTab: HTMLElement | undefined;
 let docsDrawn: DocsText | undefined;   // what the page shows now
-let docsTold: boolean | undefined;     // what main last heard of the tab, for settings' bar
 let docsLand = false;                  // the keyboard is to land on the page's title once it is in front
 
 function readDocs(): DocsState {
@@ -1466,20 +1461,17 @@ function loadDocs(): void {
 // The Docs tab there or not, lit or not, and its page drawn when its text changed. Called from showCommunity, which
 // every change to what is in front goes through, with whether Community is lit; says whether Docs is.
 function showDocs(communityLit: boolean): boolean {
-  if (docsTold !== docs.open) {
-    docsTold = docs.open;
-    api.docsTab(docs.open);
-  }
   if (!docs.open) {
     docsTab?.remove();
     docsTab = undefined;
   } else if (docsTab === undefined) {
     docsTab = makeDocsTab();
-    (communityTab ?? homeTab).after(docsTab);
+    tabStrip.append(docsTab);
   }
   const lit = docs.open && docs.shown && open.front === null && !communityLit;
   docsTab?.classList.toggle("on", lit);
   docsTab?.setAttribute("aria-selected", String(lit));
+  if (lit) docsTab?.scrollIntoView({ block: "nearest", inline: "nearest" });
   document.body.classList.toggle("is-docs", lit);
   docsPage.hidden = !lit;
   if (!lit) return false;
@@ -1506,6 +1498,8 @@ function showDocs(communityLit: boolean): boolean {
 function makeDocsTab(): HTMLElement {
   const tab = tabTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement;
   tab.classList.replace("x-apptab", "x-docstab");
+  tab.dataset.id = DOCS_TAB;
+  tab.addEventListener("pointerdown", dragInStrip);
   tab.title = "Docs";
   tab.querySelector(".t")!.textContent = "Docs";
   const close = tab.querySelector<HTMLElement>(".x")!;
@@ -1521,11 +1515,122 @@ function makeDocsTab(): HTMLElement {
   return tab;
 }
 
-// Copied from an app's tab, so it looks and closes as one, but kept apart from them: the drag, the joins and the
-// session marks never see it.
+// ---- Community and Docs among the apps' tabs (the product owner, 2026-12-15)
+
+// Community and Docs are dragged among the apps' tabs as an app's tab is, and opened at the end of the strip as an app
+// is. Main keeps the apps' order and knows nothing of these two, so the board keeps where they are: the strip's order,
+// in the page's session storage, as the tab ids from Home on. Each is put back after the app tab it last followed, so
+// an app closed or opened elsewhere leaves it where it was. Main hears each one's place, how many tabs are before it
+// after Home (a split's two count as two), so settings' bar shows them in the same order.
+const COMMUNITY_TAB = ":community";   // not a microapp id, so never one of main's tabs
+const DOCS_TAB = ":docs";
+const STRIP_KEY = "lobby.tab-order";
+let stripOrder: string[] = readStripOrder();
+let appsKnown = false;   // the page knows which apps are open: Lobby said so, or the first read found none open
+const placeTold = new Map<string, number | null>();
+
+function readStripOrder(): string[] {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(STRIP_KEY) ?? "[]") as unknown;
+    if (Array.isArray(raw)) return raw.filter((id): id is string => typeof id === "string");
+  } catch { /* nothing kept */ }
+  return [];
+}
+
+// What the strip holds after Home, in order: each entry (a split is one) and the ids it holds.
+function stripEntries(): { node: HTMLElement; ids: string[] }[] {
+  return [...tabStrip.querySelectorAll<HTMLElement>(":scope > .x-apptab, :scope > .x-pair, :scope > .x-commtab, :scope > .x-docstab")]
+    .map((node) => ({ node, ids: node.classList.contains("x-pair") ? [...node.querySelectorAll<HTMLElement>(":scope > .x-apptab")].map((t) => t.dataset.id ?? "") : [node.dataset.id ?? ""] }));
+}
+
+// Puts Community and Docs where the kept order says, a newly opened one at the end; then keeps the order as drawn and
+// tells main the places that changed. Nothing is placed until the page knows which apps are open and has built the
+// two tabs that are open: before, they are not all drawn and the kept order would lose them.
+function placeOwnTabs(): void {
+  if (!appsKnown || (community.open && communityTab === undefined) || (docs.open && docsTab === undefined)) return;
+  const own = new Map<string, HTMLElement>();
+  if (communityTab !== undefined) own.set(COMMUNITY_TAB, communityTab);
+  if (docsTab !== undefined) own.set(DOCS_TAB, docsTab);
+  const entryOf = new Map<string, HTMLElement>();
+  for (const entry of stripEntries()) for (const id of entry.ids) if (!own.has(id)) entryOf.set(id, entry.node);
+  // Moving a node takes the keyboard off it, so a moved tab that had it gets it back.
+  const put = (tab: HTMLElement, after: HTMLElement) => {
+    if (after.nextElementSibling === tab) return;
+    const had = tab.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+    after.after(tab);
+    had?.focus({ preventScroll: true });
+  };
+  const last = new Map<HTMLElement, HTMLElement>();   // the own tab last put after each anchor, so two keep their order
+  for (const id of stripOrder.filter((k) => own.has(k))) {
+    const k = stripOrder.indexOf(id);
+    const before = stripOrder.slice(0, k).reverse().find((x) => entryOf.has(x));
+    const anchor = before === undefined ? homeTab : entryOf.get(before)!;
+    put(own.get(id)!, last.get(anchor) ?? anchor);
+    last.set(anchor, own.get(id)!);
+  }
+  for (const [id, tab] of own) if (!stripOrder.includes(id) && tabStrip.lastElementChild !== tab) put(tab, tabStrip.lastElementChild as HTMLElement);
+  keepStripOrder();
+}
+
+function keepStripOrder(): void {
+  stripOrder = stripEntries().flatMap((e) => e.ids);
+  try {
+    sessionStorage.setItem(STRIP_KEY, JSON.stringify(stripOrder));
+  } catch { /* kept for this load only */ }
+  for (const id of [COMMUNITY_TAB, DOCS_TAB]) {
+    const at = stripOrder.indexOf(id);
+    const place = at < 0 ? null : at;
+    if (placeTold.has(id) && placeTold.get(id) === place) continue;
+    placeTold.set(id, place);
+    if (id === COMMUNITY_TAB) api.communityTab(place);
+    else api.docsTab(place);
+  }
+}
+
+// A tab let go in another place. The strip is put in its new order here, so nothing jumps; an app's tab that changed
+// places among the apps' tabs is moved in main too, which draws the same order back.
+function moveInStrip(id: string, to: number): void {
+  const entries = stripEntries();
+  const from = entries.findIndex((e) => e.ids.includes(id));
+  if (from < 0) {
+    // Closed while it was dragged: the tabs it pushed aside go back to their places.
+    for (const e of entries) Object.assign(e.node.style, { transition: "none", transform: "" });
+    settleDraggedTab(tabStrip);
+    return;
+  }
+  const appPlace = (list: typeof entries, node: HTMLElement) => list.filter((e) => !isOwnTab(e.node)).indexOf(list.find((e) => e.node === node)!);
+  const moved = entries[from]!;
+  const was = appPlace(entries, moved.node);
+  const next = [...entries];
+  next.splice(from, 1);
+  next.splice(Math.max(0, Math.min(next.length, to)), 0, moved);
+  // The others slid aside while it was dragged: in their new places they stand still, with no slide back.
+  for (const e of next) if (e !== moved) Object.assign(e.node.style, { transition: "none", transform: "" });
+  const focused = document.activeElement instanceof HTMLElement && tabStrip.contains(document.activeElement) ? document.activeElement : null;
+  homeTab.after(...next.map((e) => e.node));
+  focused?.focus({ preventScroll: true });
+  keepStripOrder();
+  settleDraggedTab(tabStrip);
+  if (!isOwnTab(moved.node) && appPlace(next, moved.node) !== was) api.moveTab(id, appPlace(next, moved.node));
+}
+
+const isOwnTab = (node: HTMLElement) => node.classList.contains("x-commtab") || node.classList.contains("x-docstab");
+
+function dragInStrip(event: PointerEvent): void {
+  dragTab(event, {
+    move: moveInStrip,
+    hover: (id, x, y) => void api.splitHover(id, x, y),
+    drop: (id) => api.splitDrop(id),
+  });
+}
+
+// Copied from an app's tab, so it looks, closes and is dragged as one, but kept apart from them: the joins, the split
+// and the session marks never see it.
 function makeCommunityTab(): HTMLElement {
   const tab = tabTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement;
   tab.classList.replace("x-apptab", "x-commtab");
+  tab.dataset.id = COMMUNITY_TAB;
+  tab.addEventListener("pointerdown", dragInStrip);
   tab.title = "Community";
   tab.querySelector(".t")!.textContent = "Community";
   const close = tab.querySelector<HTMLElement>(".x")!;
@@ -1681,6 +1786,10 @@ async function start(): Promise<void> {
   if (!heardOpen) {
     const tabs = [...infos.values()].filter((m) => m.open === "inside").map((m) => ({ id: m.id, name: m.name }));
     if (tabs.length > 0) showOpenApps({ tabs, front: null, outside: [] });
+  }
+  if (!appsKnown) {
+    appsKnown = true;
+    placeOwnTabs();
   }
   draw();
   drawApps();

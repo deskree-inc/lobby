@@ -782,9 +782,11 @@ async function start(): Promise<void> {
   });
   importer = imports;
   // Community (ADRs 0054 and 0056): Lobby's own public repository, cloned with no login whenever the list is asked for.
-  // Whether the board's Community tab is open, as the board last said, and who wants to know when it changes.
-  let communityOpen = false;
-  let docsOpen = false;   // the Docs tab (ADR 0061), told and watched the same way
+  // Where the board's Community tab is among the apps' tabs (null when closed), as the board last said, and who wants
+  // to know when it changes. A place the board gives that is not a small whole number is taken as closed.
+  let communityPlace: number | null = null;
+  let docsPlace: number | null = null;   // the Docs tab (ADR 0061), told and watched the same way
+  const ownPlace = (place: unknown) => (Number.isInteger(place) && (place as number) >= 0 && (place as number) <= 1000 ? place as number : null);
   const communityWatchers = new Set<() => void>();
   const community = createCommunity({ git: systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env }), tempDir: stagingDir });
   // A held widget goes back once its microapp is approved again, after its switches are written, and its entry goes
@@ -946,17 +948,19 @@ async function start(): Promise<void> {
     if (docs.ok) clipboard.writeText(docs.markdown);
     return docs.ok;
   });
-  // Whether the board's Docs tab is open, for settings' bar, as the Community tab below.
-  handleFor("board", BOARD_DOCS_TAB, check, (_caller, on) => {
-    if (docsOpen === (on === true)) return;
-    docsOpen = on === true;
+  // Where the board's Docs tab is, for settings' bar, as the Community tab below.
+  handleFor("board", BOARD_DOCS_TAB, check, (_caller, place) => {
+    const now = ownPlace(place);
+    if (docsPlace === now) return;
+    docsPlace = now;
     for (const cb of communityWatchers) cb();
   });
-  // Whether the board's Community tab is open, so settings' bar shows it too. It is the board's own tab: main only
-  // passes this on.
-  handleFor("board", BOARD_COMMUNITY_TAB, check, (_caller, on) => {
-    if (communityOpen === (on === true)) return;
-    communityOpen = on === true;
+  // Where the board's Community tab is among the apps' tabs, or null when it is closed, so settings' bar shows it in
+  // the same place. It is the board's own tab: main only passes this on.
+  handleFor("board", BOARD_COMMUNITY_TAB, check, (_caller, place) => {
+    const now = ownPlace(place);
+    if (communityPlace === now) return;
+    communityPlace = now;
     for (const cb of communityWatchers) cb();
   });
   // The pointer or the keyboard is on the gear: settings is made, hidden, so a click shows it at once (ADR 0030).
@@ -1095,9 +1099,9 @@ async function start(): Promise<void> {
       const main = mainFrame();
       if (main && isBoard(main)) main.send(BOARD_OPEN_COMMUNITY, view);
     },
-    community: { appOf: (id) => community.appOf(id), isOpen: () => communityOpen },
+    community: { appOf: (id) => community.appOf(id), place: () => communityPlace },
     docs: {
-      isOpen: () => docsOpen,
+      place: () => docsPlace,
       show: (open) => {
         const main = mainFrame();
         if (main && isBoard(main)) main.send(BOARD_OPEN_DOCS, open);

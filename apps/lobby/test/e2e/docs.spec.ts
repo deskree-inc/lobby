@@ -237,18 +237,19 @@ test("Docs stays a tab of its own through Home, an app, Community, settings and 
   await inFront(page, "app");
   await expect(page.locator(".x-docstab")).toHaveCount(1);
 
-  // Community: the two tabs of the board's own are never in front together, in either order, in the bar or in settings.
+  // Community: opened last, its tab is last. The two tabs of the board's own are never in front together, in either
+  // order, in the bar or in settings.
   await page.locator(".c-tab.home").click();
   await page.getByRole("button", { name: "Add apps" }).click();
   await page.getByRole("menuitem", { name: "Community apps" }).click();
   await inFront(page, "community");
-  expect(await page.evaluate(TABS)).toEqual(["Home", "Community", "Docs", "Page only"]);
+  expect(await page.evaluate(TABS)).toEqual(["Home", "Docs", "Page only", "Community"]);
   await page.locator(".x-docstab").click();
   await inFront(page, "docs");
   await page.locator(".x-commtab").click();
   await inFront(page, "community");
   id = await openSettings(page);
-  await expect.poll(() => tabsIn(id)).toEqual(["Home", "Community", "Docs", "Page only"]);
+  await expect.poll(() => tabsIn(id)).toEqual(["Home", "Docs", "Page only", "Community"]);
   await clickIn(id, ".x-docstab");
   await expect.poll(settingsId).toBeUndefined();
   await inFront(page, "docs");
@@ -305,5 +306,84 @@ test("Docs stays a tab of its own through Home, an app, Community, settings and 
   await expect.poll(settingsId).toBeUndefined();
   await inFront(page, "docs");
   expect(await page.locator(".x-docs").evaluate((node) => node.scrollTop)).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test("Community and Docs open last, are dragged among the apps' tabs as theirs are, and keep their places through a reload and in settings", async () => {
+  test.setTimeout(90_000);
+  const { page, errors } = await launch();
+  await installAndReload(page, "keeps-state");
+  await expect(page.locator(".x-applist > .c-item")).toHaveCount(2, LOADED);
+  const home = page.locator(".c-tab.home");
+  const openApp = async (name: string) => {
+    await page.locator(".x-applist > .c-item").filter({ hasText: name }).click();
+    await expect(page.locator(".x-apptab").filter({ hasText: name })).toHaveAttribute("aria-selected", "true");
+    await home.click();
+  };
+  const tabs = () => page.evaluate(TABS);
+  // A drag by the real pointer until the dragged tab's left edge is on the other tab's: it takes that tab's place.
+  const drag = async (selector: string, onto: string) => {
+    const from = (await page.locator(selector).boundingBox())!;
+    const to = (await page.locator(onto).boundingBox())!;
+    const y = from.y + from.height / 2;
+    await page.mouse.move(from.x + from.width / 2, y);
+    await page.mouse.down();
+    for (let k = 1; k <= 10; k++) await page.mouse.move(from.x + from.width / 2 + ((to.x - from.x) * k) / 10, y);
+    await page.mouse.up();
+  };
+
+  // Each opens at the end of the strip, as an app does.
+  await openApp("Page only");
+  await page.getByRole("button", { name: "Add apps" }).click();
+  await page.getByRole("menuitem", { name: "Community apps" }).click();
+  await expect(page.locator(".x-commtab")).toHaveAttribute("aria-selected", "true");
+  await home.click();
+  await openApp("Keeps state");
+  expect(await tabs()).toEqual(["Home", "Page only", "Community", "Keeps state"]);
+
+  // Community is dragged to the front; an app's tab is dragged past it and another app, and main keeps the apps' new
+  // order, as settings' bar shows.
+  await drag(".x-commtab", '.x-apptab[data-id="page-only"]');
+  await expect.poll(tabs).toEqual(["Home", "Community", "Page only", "Keeps state"]);
+  await drag('.x-apptab[data-id="keeps-state"]', ".x-commtab");
+  await expect.poll(tabs).toEqual(["Home", "Keeps state", "Community", "Page only"]);
+  let id = await openSettings(page);
+  await expect.poll(() => tabsIn(id)).toEqual(["Home", "Keeps state", "Community", "Page only"]);
+  await escape(id);
+  await expect.poll(settingsId).toBeUndefined();
+
+  // Lobby's reload of the board keeps the order; Docs, opened after, is last.
+  await installAndReload(page, "widget-only");
+  await expect.poll(tabs, LOADED).toEqual(["Home", "Keeps state", "Community", "Page only"]);
+  await openDocs(page);
+  await expect(page.locator(".x-docstab")).toHaveAttribute("aria-selected", "true");
+  await expect.poll(tabs).toEqual(["Home", "Keeps state", "Community", "Page only", "Docs"]);
+
+  // Docs dragged between the two apps. Esc puts a drag of Community back, and Community dragged down over the page
+  // goes back too: it never splits the window.
+  await drag(".x-docstab", '.x-apptab[data-id="page-only"]');
+  await expect.poll(tabs).toEqual(["Home", "Keeps state", "Community", "Docs", "Page only"]);
+  const box = (await page.locator(".x-commtab").boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  for (let k = 1; k <= 10; k++) await page.mouse.move(box.x + box.width / 2 - 20 * k, box.y + box.height / 2);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  for (let k = 1; k <= 10; k++) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 30 * k);
+  await page.mouse.up();
+  await expect.poll(tabs).toEqual(["Home", "Keeps state", "Community", "Docs", "Page only"]);
+  await expect(page.locator(".x-pair")).toHaveCount(0);
+
+  // The app after them closed, then the one before: each stays after the app it followed while that app is open.
+  await page.locator('.x-apptab[data-id="page-only"]').getByRole("button", { name: "Close Page only" }).click();
+  await expect.poll(tabs).toEqual(["Home", "Keeps state", "Community", "Docs"]);
+  id = await openSettings(page);
+  await expect.poll(() => tabsIn(id)).toEqual(["Home", "Keeps state", "Community", "Docs"]);
+  await escape(id);
+  await expect.poll(settingsId).toBeUndefined();
+  await page.locator('.x-apptab[data-id="keeps-state"]').getByRole("button", { name: "Close Keeps state" }).click();
+  await expect.poll(tabs).toEqual(["Home", "Community", "Docs"]);
   expect(errors).toEqual([]);
 });

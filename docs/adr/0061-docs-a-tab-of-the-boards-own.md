@@ -1,6 +1,6 @@
 # 0061. Docs: a tab of the board's own, drawn from Lobby's README for apps and the microapp guide
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0065](0065-community-and-docs-move-like-an-apps-tab.md) (the tab opens last and is dragged like an app's)
 - **Date:** 2026-12-15
 - **Decided by:** the product owner, 2026-12-15, in chat, on `docs/mockups/docs-tab.html`: one page for people and for agents, "a documentation read me" and not a landing page, that "needs to open in a new tab within lobby"; what Lobby is, how to install an app, how to build one and why, in a clear part for people on top, with what an agent needs below it; a modern, clean type scale; a link to it in Home's + menu, last, under the menu's one line, with a help icon at its right end, and the same link on Settings' Microapps page; the side list pinned and whole in one view, with no scroll of its own; and the tab keeping its close button in settings' bar, so its name does not move when settings opens. The page's words, joining two Markdown files into its text, Lobby reading Markdown with a small reader of its own, the copy being written by the main process, the tab's name, the link's words (How to build apps), showing it in settings' bar, and code blocks with no copy button are the writer's calls, open to correction.
 

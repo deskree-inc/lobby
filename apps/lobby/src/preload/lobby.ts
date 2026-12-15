@@ -207,15 +207,15 @@ if (onBoard) {
     addFromCommunity(id: string): void {
       ipcRenderer.invoke("board:community-add", id).catch(() => undefined);
     },
-    communityTab(open: boolean): void {
-      ipcRenderer.invoke("board:community-tab", open === true).catch(() => undefined);
+    communityTab(place: number | null): void {
+      ipcRenderer.invoke("board:community-tab", place).catch(() => undefined);
     },
-    // The Docs tab (ADR 0062): its text, that text to the clipboard, whether the tab is open, and settings bringing
-    // it to the front (true) or closing it (false).
+    // The Docs tab (ADR 0061): its text, that text to the clipboard, where the tab is (null when closed), and settings
+    // bringing it to the front (true) or closing it (false).
     docs: () => ipcRenderer.invoke("board:docs"),
     copyDocs: () => ipcRenderer.invoke("board:docs-copy"),
-    docsTab(open: boolean): void {
-      ipcRenderer.invoke("board:docs-tab", open === true).catch(() => undefined);
+    docsTab(place: number | null): void {
+      ipcRenderer.invoke("board:docs-tab", place).catch(() => undefined);
     },
     onOpenDocs(cb: (open: boolean) => void): () => void {
       const listener = (_event: unknown, open: unknown) => cb(open !== false);
