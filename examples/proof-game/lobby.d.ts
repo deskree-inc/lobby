@@ -69,10 +69,11 @@ interface SessionsFeed {
         state: HookState;
     }[];
 }
-/** What a microapp hears of an agent task it started: its text, then its end. Never a permission ask. */
+/** What a microapp hears of an agent task it started: its text, in pieces as the agent writes it, then its end. Never a permission ask. message numbers the task's messages from 0 in the order they began: every piece of one message carries the same number, a message the agent writes after using a tool carries a higher one, and the highest is its answer. Absent in a Lobby from before it. */
 type MicroappTaskEvent = {
     type: "text";
     text: string;
+    message?: number;
 } | {
     type: "done";
     outcome: "completed" | "failed" | "cancelled";
@@ -103,7 +104,7 @@ interface SharedNow {
     /** "direct" once this end's messages go straight to the other end (for a host, to every guest); "relay" otherwise. */
     path: "direct" | "relay";
 }
-/** A project on Lobby's list: a git repository with its main folder and each worktree, or a folder outside git. */
+/** A project on Lobby's list: a git repository with its main folder and each worktree, or a folder outside git. harnesses: the agents that ran in it. */
 interface Project {
     id: string;
     name: string;
@@ -112,6 +113,7 @@ interface Project {
         branch: string | null;
         worktree: boolean;
     }[];
+    harnesses: HarnessId[];
 }
 /** A running process tree: rss in bytes, cpu as a share of the whole machine in percent, age in seconds. self is Lobby's own, never stopped. */
 /** program: the program's name, never a folder or an argument. command and cwd: the command line and working folder, given only for a run Lobby started for this microapp. */
@@ -187,6 +189,8 @@ type ServerStart = {
     reason: "no-program" | "not-found" | "unreadable" | "self" | "off" | "declined";
 };
 /** window.lobby in a microapp's frame. */
+/** What the fingers on the trackpad did, as window.lobby.onTrackpad() reports it. */
+type TrackpadMoment = "touch" | "lift" | "glide" | "glide-end" | "pinch-end";
 interface LobbyLibrary {
     sessions: {
         /** Reads the sessions and each harness's hook state; granted is false without the sessions permission. */
@@ -195,7 +199,7 @@ interface LobbyLibrary {
         onChange(cb: (feed: SessionsFeed) => void): () => void;
         /** Copies the command that resumes the session with this key; resolves to false when nothing was copied. */
         copyResumeCommand(key: string): Promise<boolean>;
-        /** Every project a connected agent worked in, each with its worktrees; empty without the sessions permission. */
+        /** Every project a connected agent worked in, each with its worktrees and the agents that ran there; empty without the sessions or agent-projects permission. */
         projects(): Promise<Project[]>;
     };
     /** This microapp's own saved state, key to JSON value. A call that is refused rejects with the reason. */
@@ -215,13 +219,38 @@ interface LobbyLibrary {
     openPage(): Promise<boolean>;
     /** Opens a folder in a Finder window: an absolute path, or one starting with "~/" for the person's home folder. Only right after the person clicks or presses a key in this frame, and only a folder: resolves to false for a file, a path that does not exist, or no click just before. A folder macOS treats as an app or a package is only selected in its parent, never opened. */
     showFolder(path: string): Promise<boolean>;
+    /** Opens the system's folder dialog and resolves to the folder the person picked: "~/..." inside their home folder, an absolute path anywhere else, or null when they cancel. Only right after the person clicks or presses a key in this frame; resolves to null without a dialog otherwise. */
+    chooseFolder(): Promise<string | null>;
+    /** Opens an https web page in the person's default browser. Only right after the person clicks or presses a key in this frame; resolves to false without opening anything otherwise, or for any other kind of address (http, file:, an app's own scheme, one with a name or password in it). */
+    openLink(url: string): Promise<boolean>;
+    /** Requests to a program on this Mac, such as a local console, sent by Lobby for this microapp. Each port must be in lobby.json's "local" and switched on by the person. */
+    local: {
+        /** Sends one HTTP request to http://127.0.0.1:<port><path>, from Lobby rather than the page: no Origin or cookie goes with it, and a redirect is not followed. `path` starts with "/"; `init` holds `method` (GET, POST, PUT, PATCH or DELETE), `headers` and a text `body`, each optional. Resolves to `{ ok: true, status, type, body, truncated }` with the body as text (at most 8 MB), or `{ ok: false, reason }` when the port is not declared or switched on, nothing listens, or nothing answers in 30 seconds. */
+        fetch(port: number, path: string, init?: {
+            method?: string;
+            headers?: Record<string, string>;
+            body?: string;
+        }): Promise<{
+            ok: true;
+            status: number;
+            type: string;
+            body: string;
+            truncated: boolean;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+    };
+    /** Calls cb with what the fingers on the trackpad just did over this microapp's full page, which its own wheel events never say: "touch" and "lift" as the two fingers of a scroll land and lift, "glide" and "glide-end" as the glide macOS adds after a flick starts and ends, "pinch-end" as a pinch's fingers lift. Returns a function that stops it. macOS only, and never in a widget. */
+    onTrackpad(cb: (moment: TrackpadMoment) => void): () => void;
     /** One-turn tasks on the person's agent, in this microapp's own folder. Each task uses the person's plan. */
     agent: {
-        /** Starts a task: read-only unless mode is "acting", and data only in a read-only one. Resolves with the task's id, or with the reason it was refused; onEvent gets its text and then its end. */
+        /** Starts a task: read-only unless mode is "acting", and data only in a read-only one. project, a place's folder from sessions.projects(), lets a read-only task read that project too: it needs agent-projects, and only right after the person clicks or presses a key in this frame. Resolves with the task's id, or with the reason it was refused; onEvent gets its text and then its end. */
         run(req: {
             prompt: string;
             data?: string;
             mode?: "read-only" | "acting";
+            project?: string;
         }, onEvent: (e: MicroappTaskEvent) => void): Promise<{
             ok: true;
             taskId: string;
@@ -299,6 +328,13 @@ interface LobbyLibrary {
         onChange(cb: (now: SharedNow | undefined) => void): () => void;
         /** Leaves the session; a host ends it for everyone. */
         leave(): Promise<void>;
+        /** Puts the session's invitation on the clipboard, for the host's page, right after the person's click or key press. The page never sees the invitation. Resolves with the reason when it did not. */
+        copyInvitation(): Promise<{
+            ok: true;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
     };
     /** Only in the page that runs host.js, and only for its own session. */
     host?: {

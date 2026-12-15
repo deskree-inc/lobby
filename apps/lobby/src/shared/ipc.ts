@@ -47,6 +47,10 @@ export const LOBBY_COPY_RESUME = "lobby:copy-resume" as const;
 export const LOBBY_OPEN_SETTINGS = "lobby:open-settings" as const;
 export const LOBBY_OPEN_PAGE = "lobby:open-page" as const;
 export const LOBBY_SHOW_FOLDER = "lobby:show-folder" as const;
+export const LOBBY_CHOOSE_FOLDER = "lobby:choose-folder" as const;
+export const LOBBY_OPEN_LINK = "lobby:open-link" as const;
+// One request to a program on this Mac, at a port the microapp declares in "local" and the person switched on.
+export const LOBBY_LOCAL_FETCH = "lobby:local-fetch" as const;
 // Main to a full page: what the fingers on the trackpad did over it that its own wheel events never say (ADR 0059).
 // One TrackpadMoment, and nothing else.
 export const LOBBY_TRACKPAD = "lobby:trackpad" as const;

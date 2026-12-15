@@ -5,7 +5,7 @@ import { parseSchema, type JsonSchema } from "./schema";
 export type WidgetSize = "small" | "medium" | "large";
 export type PermissionName = "sessions" | "agent-read" | "agent-act" | "agent-projects" | "commands" | "servers"
   | "outside-tools" | "camera" | "microphone" | "shared-sessions";
-export type PermissionKey = PermissionName | `domain:${string}` | `uses:${string}` | `folder:${number}`;
+export type PermissionKey = PermissionName | `domain:${string}` | "local" | `uses:${string}` | `folder:${number}`;
 export interface ToolDef { name: string; description: string; inputSchema: JsonSchema }
 export interface FolderAsk { purpose: string; write: boolean }
 export interface Microapp {
@@ -17,6 +17,7 @@ export interface Microapp {
   tools?: ToolDef[];
   uses?: { microapp: string; tools: string[] }[];
   network?: string[];                              // host names that pass isAllowedDomain
+  local?: number[];                                // ports on this Mac that main may send requests to, all under one switch, "local"
   folders?: FolderAsk[];                           // the key of the n-th is folder:<n>
   later?: { localProgram?: string };
   ownSessionControls?: true;                       // "sessionControls": "page": its page shows them, so Lobby's bar does not (ADR 0052)
@@ -37,7 +38,7 @@ const LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
 export function parseManifest(json: unknown, dir: string): Microapp {
   if (!isPlainObject(json)) throw new ManifestError("lobby.json isn't a JSON object.");
-  const { id, name, version, description, icon, page, widget, permissions, tools, uses, network, folders, sharedSessions, sessionControls, service } = json;
+  const { id, name, version, description, icon, page, widget, permissions, tools, uses, network, local, folders, sharedSessions, sessionControls, service } = json;
 
   if (typeof id !== "string" || !MICROAPP_ID.test(id)) throw new ManifestError("The \"id\" in lobby.json isn't valid.");
   if (typeof name !== "string" || name === "") throw new ManifestError("lobby.json has no \"name\".");
@@ -120,6 +121,15 @@ export function parseManifest(json: unknown, dir: string): Microapp {
     if (network.length > 0) m.network = [...network];
   }
 
+  if (local !== undefined) {
+    if (!Array.isArray(local) || local.length > 5) throw new ManifestError("The \"local\" in lobby.json must be a list of at most 5 ports.");
+    for (const [i, port] of local.entries()) {
+      if (!isLocalPort(port)) throw new ManifestError("lobby.json's \"local\" has a port that isn't from 1024 to 65535.");
+      if (local.indexOf(port) !== i) throw new ManifestError("lobby.json's \"local\" lists a port twice.");
+    }
+    if (local.length > 0) m.local = [...local];
+  }
+
   if (folders !== undefined) {
     if (!Array.isArray(folders) || folders.length > 5) throw new ManifestError("lobby.json asks for more than 5 folders.");
     const read: FolderAsk[] = [];
@@ -153,6 +163,7 @@ export function permissionsOf(m: Microapp): PermissionKey[] {
   return [
     ...ORDER.filter((p) => asked.includes(p)),
     ...(m.network ?? []).map((host): PermissionKey => `domain:${host}`),
+    ...(m.local ? ["local" as const] : []),
     ...(m.uses ?? []).map((u): PermissionKey => `uses:${u.microapp}`),
     ...(m.folders ?? []).map((_, n): PermissionKey => `folder:${n}`),
   ];
@@ -160,6 +171,11 @@ export function permissionsOf(m: Microapp): PermissionKey[] {
 
 export function exposedToolName(id: string, tool: string): string {
   return `${id}__${tool}`;
+}
+
+// A port a program of the person's own may listen on: not one of the system's, below 1024.
+export function isLocalPort(port: unknown): port is number {
+  return Number.isInteger(port) && (port as number) >= 1024 && (port as number) <= 65_535;
 }
 
 // A positive grammar, never a deny-list: lower-case DNS labels, at least two, and no name that stays on this

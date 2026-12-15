@@ -345,6 +345,18 @@ if (onBoard) {
     showFolder: (path: unknown) => navigator.userActivation.isActive
       ? ipcRenderer.invoke("lobby:show-folder", path) as Promise<boolean>
       : Promise.resolve(false),
+    // The same: only right after a click or key press here, so a microapp cannot put the folder dialog up on its own.
+    chooseFolder: () => navigator.userActivation.isActive
+      ? ipcRenderer.invoke("lobby:choose-folder") as Promise<string | null>
+      : Promise.resolve(null),
+    // And a web page in the default browser, likewise only on the person's click; main opens only https addresses.
+    openLink: (url: unknown) => navigator.userActivation.isActive
+      ? ipcRenderer.invoke("lobby:open-link", url) as Promise<boolean>
+      : Promise.resolve(false),
+    // One request to a program on this Mac, sent by main to a port this microapp declares and the person switched on.
+    local: {
+      fetch: (port: unknown, path: unknown, init?: unknown) => ipcRenderer.invoke("lobby:local-fetch", port, path, init) as ReturnType<LobbyLibrary["local"]["fetch"]>,
+    },
     // What the fingers on the trackpad did over a full page (ADR 0059): one word from main, passed on as it is.
     onTrackpad: (cb: (moment: TrackpadMoment) => void) => listen<TrackpadMoment>("lobby:trackpad", (moment) => cb(moment)),
     state: {

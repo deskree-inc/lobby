@@ -7,7 +7,7 @@
 // session of the frame that sent it, and nothing that crosses holds the session's id, key, invitation or relay.
 import { clipboard, type WebFrameMain } from "electron";
 import {
-  LOBBY_AGENT_CANCEL, LOBBY_AGENT_EVENT, LOBBY_AGENT_RUN, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_HOST_END, LOBBY_HOST_EVENT, LOBBY_HOST_PEOPLE,
+  LOBBY_AGENT_CANCEL, LOBBY_AGENT_EVENT, LOBBY_AGENT_RUN, LOBBY_CHOOSE_FOLDER, LOBBY_OPEN_LINK, LOBBY_LOCAL_FETCH, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_HOST_END, LOBBY_HOST_EVENT, LOBBY_HOST_PEOPLE,
   LOBBY_HOST_REMOVE, LOBBY_HOST_SEND, LOBBY_OPEN_PAGE, LOBBY_OPEN_SETTINGS, LOBBY_PERMISSIONS_REQUEST, LOBBY_SERVERS_BOARD, LOBBY_SERVERS_START, LOBBY_SERVERS_STOP, LOBBY_SERVERS_STOP_ALL, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_PROJECTS, LOBBY_SESSIONS_READ, LOBBY_SHARED_CURRENT, LOBBY_SHARED_EVENT,
   LOBBY_SHARED_COPY_INVITATION, LOBBY_SHARED_LEAVE, LOBBY_SHARED_OPEN, LOBBY_SHARED_SEND, LOBBY_SHOW_FOLDER, LOBBY_STATE_GET, LOBBY_STATE_KEYS, LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL,
   LOBBY_TOOL_REGISTER, LOBBY_TOOL_REPLY, LOBBY_TOOL_UNREGISTER,
@@ -16,7 +16,7 @@ import type { JsonValue, MicroappTaskEvent, SessionsFeed, SharedNow } from "../.
 import type { SessionRecord } from "../../shared/types";
 import type { MicroappTasks } from "../microapps/agent";
 import type { Grants } from "../microapps/grants";
-import { permissionsOf, type Microapp, type PermissionName } from "../microapps/manifest";
+import { isLocalPort, permissionsOf, type Microapp, type PermissionName } from "../microapps/manifest";
 import type { MicroappState, StateResult } from "../microapps/state";
 import type { Servers } from "../servers";
 import type { Projects } from "../servers/projects";
@@ -28,6 +28,7 @@ import type { Kind, SessionId } from "../sessions/wire";
 import { handleFor, handleFrameFor, type CallerCheck } from "./callers";
 import type { FrameIdentity } from "./frames";
 import { handleForHost, type HostPages } from "./host-page";
+import { localInit, localPath, sendLocal, type LocalResult } from "./local-port";
 import type { DirectCommands } from "./run-command";
 
 // The resume command's one argument is a plain id, so pasting it into a terminal runs nothing else.
@@ -117,6 +118,8 @@ export function startLibrary(deps: {
   openSettings(): void;
   openPage(id: string): Promise<boolean>;               // this microapp's own full page, inside, in front; false when it has none
   showFolder(path: unknown): Promise<boolean>;          // a folder in a Finder window; false for anything that is not a folder
+  chooseFolder?(): Promise<string | null>;              // the system's folder dialog; the folder picked, or null
+  openLink?(url: unknown): Promise<boolean>;            // an https page in the default browser; false for any other address
   state: MicroappState;
   agent?: MicroappTasks;
   commands?: DirectCommands;
@@ -170,6 +173,23 @@ export function startLibrary(deps: {
   // Shows a folder in Finder for any microapp, with no permission: it can only show a folder, never open a file or
   // launch anything (see show-folder.ts). The preload sends it only right after a click or key press in the frame.
   handleFor("microapp", LOBBY_SHOW_FOLDER, check, (_caller, path) => deps.showFolder(path));
+
+  // Opens the system's folder dialog for any microapp, with no permission: the microapp names nothing and is given
+  // only the folder the person picked (see choose-folder.ts). The preload sends it only right after a click or key press.
+  handleFor("microapp", LOBBY_CHOOSE_FOLDER, check, () => deps.chooseFolder?.() ?? null);
+  handleFor("microapp", LOBBY_OPEN_LINK, check, (_caller, url) => deps.openLink?.(url) ?? false);
+
+  // A request to a program on this Mac, sent by main (see local-port.ts): only to a port the caller's manifest declares
+  // in "local" and the person switched on, asked again when the answer is back, so a switch turned off meanwhile
+  // returns nothing.
+  handleFor("microapp", LOBBY_LOCAL_FETCH, check, async (caller, port, path, init): Promise<LocalResult> => {
+    const off: LocalResult = { ok: false, reason: "Talking to programs on this Mac is switched off for this microapp." };
+    if (!isLocalPort(port) || !deps.manifestOf?.(caller.id)?.local?.includes(port) || !grants.has(caller.id, "local")) return off;
+    const at = localPath(path), sent = localInit(init);
+    if (at === undefined || sent === undefined) return { ok: false, reason: "That request isn't one Lobby sends." };
+    const result = await sendLocal(port, at, sent);
+    return grants.has(caller.id, "local") ? result : off;
+  });
 
   // Each state call is the caller's own: nothing in the arguments names whose state it is. The store's result
   // goes back as it is, so the preload rejects with exactly its reason.

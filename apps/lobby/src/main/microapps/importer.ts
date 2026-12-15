@@ -485,12 +485,15 @@ function plainSubfolder(path: string): boolean {
     && path.split("/").every((name) => name !== "" && name !== "." && name !== "..");
 }
 
-// The keys of the new manifest the old one did not declare, and each folder:<n> whose purpose or write differs
-// from the old n-th entry, so a folder reordered or made writable is held off until it is approved again.
+// The keys of the new manifest the old one did not declare, each folder:<n> whose purpose or write differs from the
+// old n-th entry, so a folder reordered or made writable is held off until it is approved again, and "local" when its
+// ports differ, since one switch covers them all.
 function addedKeys(before: Microapp, after: Microapp): PermissionKey[] {
   const was = permissionsOf(before);
+  const ports = (m: Microapp) => [...(m.local ?? [])].sort((a, b) => a - b).join(",");
   return permissionsOf(after).filter((k) => {
     if (!was.includes(k)) return true;
+    if (k === "local") return ports(before) !== ports(after);
     if (!k.startsWith("folder:")) return false;
     const n = Number(k.slice("folder:".length));
     const old = before.folders?.[n];

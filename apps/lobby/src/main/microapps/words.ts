@@ -61,6 +61,12 @@ export function wordsFor(
     const label = `Connect to ${key.slice("domain:".length)}`;
     return { key, label, text: `${label}.`, weight: "normal" };
   }
+  if (key === "local") {
+    const ports = ctx.microapp.local ?? [];
+    const where = ports.length === 1 ? `port ${ports[0]}` : `ports ${ports.slice(0, -1).join(", ")} and ${ports.at(-1)}`;
+    return { key, label: "Talk to programs on this Mac", weight: "strongest",
+      text: `Send requests, as you, to what listens on ${where} of this Mac.` };
+  }
   if (key.startsWith("uses:")) {
     const id = key.slice("uses:".length);
     const label = `Use the tools of "${ctx.lookup(id)?.name ?? id}"`;
@@ -87,8 +93,9 @@ export function importHeading(m: Pick<Microapp, "name">, asks: PermissionKey[]):
 // strongest weight ("strongest"); since ADR 0035 the import review and a microapp's settings show them in a dialog that
 // asks before the switch completing the pair goes on (stage 3 Tasks 64 and 65, stage 4 Task 101).
 export function mixWords(m: Pick<Microapp, "name">, asks: PermissionKey[]): string | undefined {
-  if (!asks.includes("shared-sessions") || !(asks.includes("agent-act") || asks.includes("commands"))) return undefined;
-  return `Anyone in a shared session with ${m.name} could get it to change files or run commands.`;
+  if (!asks.includes("shared-sessions") || !(asks.includes("agent-act") || asks.includes("commands") || asks.includes("local"))) return undefined;
+  const reach = asks.includes("local") ? "change files, run commands or talk to programs on this Mac" : "change files or run commands";
+  return `Anyone in a shared session with ${m.name} could get it to ${reach}.`;
 }
 
 export function gateWords(code: "switched-off" | "cap-reached" | "unreadable", cap?: number): string {
