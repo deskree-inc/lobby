@@ -288,7 +288,7 @@ The review lists them under the title `Permissions`; a microapp that asks for no
 | `domain:<host>` | each of `network` | normal | `Connect to <host>` | `Connect to <host>.` |
 | `uses:<id>` | each of `uses` | normal | `Use the tools of "<that microapp's name>"` (its `id` when that microapp is not installed) | the label, with a full stop |
 | `folder:<n>` | the n-th of `folders`, from 0 | strong | `Read a folder` when `write` is `false`, `Read and edit a folder` when it is `true` | `You pick which one, for <purpose>.` |
-| `shared-sessions` | `sharedSessions` | strong | `Shared sessions` | `Start or join sessions with other people. They see what it sends. The relay sees your network address, and unless you stay on the relay, so do they and the service that helps machines find each other.` |
+| `shared-sessions` | `sharedSessions` | strong | `Shared sessions` | `Start or join sessions with other people. They see what it sends and, unless you stay on the relay, your network address.` |
 
 So a microapp that needs only its own page and state asks for nothing. `agent-act` and `commands` are the heaviest asks: prefer a read-only agent task to an acting one, and an acting one to a direct command. A tool needs no permission to be served inside Lobby; `outside-tools` only offers it to sessions outside Lobby.
 

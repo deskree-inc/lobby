@@ -19,7 +19,7 @@ describe("permission words", () => {
   it("every PermissionName has words", () => {
     const expected: Record<PermissionName, [string, string, string]> = {
       sessions: ["See your agent sessions", "See each session's folder, title and status.", "strong"],
-      "shared-sessions": ["Shared sessions", "Start or join sessions with other people. They see what it sends. The relay sees your network address, and unless you stay on the relay, so do they and the service that helps machines find each other.", "strong"],
+      "shared-sessions": ["Shared sessions", "Start or join sessions with other people. They see what it sends and, unless you stay on the relay, your network address.", "strong"],
       "agent-read": ["Read files with your agent", "Your agent reads this app's folder and answers.", "normal"],
       "agent-act": ["Edit files with your agent", "Your agent edits files and runs commands in this app's folder.", "strong"],
       "agent-projects": ["Read your projects with your agent", "Your agent reads the project you click in this app and answers. It never changes it.", "strong"],
@@ -107,7 +107,7 @@ describe("permission words", () => {
       key: "shared-sessions",
       label: "Shared sessions",
       weight: "strong",
-      text: "Start or join sessions with other people. They see what it sends. The relay sees your network address, and unless you stay on the relay, so do they and the service that helps machines find each other.",
+      text: "Start or join sessions with other people. They see what it sends and, unless you stay on the relay, your network address.",
     });
   });
 
