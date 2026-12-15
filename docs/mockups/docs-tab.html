@@ -1,0 +1,299 @@
+<!doctype html>
+<!-- A static mockup of the Docs tab, to agree on it before it is built: Lobby's README, opened in a tab of its own
+     beside Home, as Community is. One page for the person and for their agent: what Lobby is, why build for it, how
+     to add an app, how to build one, then the reference an agent follows. In the build the page is one Markdown file
+     drawn in the tab, and the reference is docs/microapps/guide.md as it stands; here it is cut short after the
+     manifest. The bar is the app's, from the settings stylesheet. The page itself is set on one type scale, written
+     out below, every size, line height and letter spacing a token of design/tokens.css except the reading line height
+     of 24px on 15px text. Nothing here is imported by apps/lobby. Not settled: the
+     Command-line tool line assumes the app ships the lobby command, which the preview does not yet. -->
+<html lang="en" class="is-shown is-ready">
+<head>
+<meta charset="utf-8">
+<title>Lobby: Docs (mockup)</title>
+<link rel="stylesheet" href="../../design/tokens.css">
+<link rel="stylesheet" href="../../design/components.css">
+<link rel="stylesheet" href="../../apps/lobby/src/renderer/settings/settings.css">
+<style>
+  @font-face { font-family: "Space Grotesk"; src: url("../../design/fonts/space-grotesk-latin.woff2") format("woff2"); font-weight: 300 700; }
+  @font-face { font-family: "Space Mono"; src: url("../../design/fonts/space-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; }
+  .lights { position: fixed; left: 14px; top: calc(var(--lobby-board-bar-height) / 2); display: flex; gap: 8px; transform: translateY(-50%); }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; } .lights i + i { background: #febc2e; } .lights i + i + i { background: #28c840; }
+  .x-bar { display: flex; align-items: center; gap: var(--lobby-space-4); padding-right: var(--lobby-space-8); }
+  .x-bar .grow { flex: 1; }
+
+  /* ── The type scale. Seven steps, each a size, a line height and a letter spacing. ──
+     title   40 / 44   the page's name, once
+     lead    18 / 28   the sentence under it
+     h2      24 / 32   a section
+     h3      16 / 24   a part of a section
+     body    15 / 24   everything read as prose
+     small   13 / 18   the rail, table heads, captions
+     code    13 / 20   Space Mono, in blocks; 0.87em inline
+     Two weights: 400 for prose, 550 for headings and the words that name a thing. Three colours: text for what names,
+     muted for what explains, faint for what labels. Space comes in steps of 8: 16 between paragraphs, 32 above a part,
+     96 between sections. */
+  .doc {
+    --t-title: var(--lobby-text-40) / var(--lobby-leading-40) var(--lobby-font-ui);
+    --t-lead: var(--lobby-text-18) / var(--lobby-leading-18) var(--lobby-font-ui);
+    --t-h2: var(--lobby-text-24) / var(--lobby-leading-24) var(--lobby-font-ui);
+    --t-h3: var(--lobby-text-16) / var(--lobby-leading-16) var(--lobby-font-ui);
+    --t-body: var(--lobby-text-15) / 24px var(--lobby-font-ui);
+    --t-small: var(--lobby-text-13) / var(--lobby-leading-13) var(--lobby-font-ui);
+    --t-code: var(--lobby-text-13) / 20px var(--lobby-font-mono);
+    --measure: 680px;   /* about 75 characters of body text */
+    --rail: 240px;
+  }
+
+  /* The page: a rail that stays put, and one reading column. */
+  .doc { min-height: 0; overflow: auto; outline: none; scroll-behavior: smooth; scroll-padding-top: var(--lobby-space-48); }
+  .doc-grid { display: grid; grid-template-columns: var(--rail) minmax(0, var(--measure)); gap: var(--lobby-space-64); justify-content: center;
+    padding: var(--lobby-space-64) var(--lobby-space-40) 96px; }
+  .rail { position: sticky; top: var(--lobby-space-48); align-self: start; font: var(--t-small); letter-spacing: var(--lobby-tracking-13); }
+  .rail ol { margin: 0; padding: 0; list-style: none; border-left: var(--lobby-border-1) solid var(--lobby-color-border); }
+  .rail a { display: block; margin-left: calc(-1 * var(--lobby-border-1)); padding: var(--lobby-space-6) 0 var(--lobby-space-6) var(--lobby-space-16);
+    border-left: var(--lobby-border-1) solid transparent; color: var(--lobby-color-text-muted); text-decoration: none; }
+  .rail a:hover { color: var(--lobby-color-text); }
+  .rail a.on { color: var(--lobby-color-text); border-left-color: var(--lobby-color-text); }
+  .rail a.sub { padding-left: var(--lobby-space-32); color: var(--lobby-color-text-faint); }
+  .rail a.sub:hover, .rail a.sub.on { color: var(--lobby-color-text); }
+
+  .prose { font: var(--t-body); letter-spacing: var(--lobby-tracking-15); color: var(--lobby-color-text-muted); }
+  .prose h1 { margin: 0; font: var(--t-title); font-weight: var(--lobby-weight-550); letter-spacing: var(--lobby-tracking-40); color: var(--lobby-color-text); }
+  .prose .lead { margin: var(--lobby-space-16) 0 var(--lobby-space-32); max-width: 32em; font: var(--t-lead); letter-spacing: var(--lobby-tracking-18); }
+  .prose .meta { display: flex; align-items: center; gap: var(--lobby-space-12); font: var(--t-small); color: var(--lobby-color-text-faint); }
+  .prose section { margin-top: var(--lobby-space-48); padding-top: var(--lobby-space-48); border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
+  .prose .num { margin: 0 0 var(--lobby-space-8); font: var(--t-code); color: var(--lobby-color-text-faint); }
+  .prose h2 { margin: 0 0 var(--lobby-space-16); font: var(--t-h2); font-weight: var(--lobby-weight-550); letter-spacing: var(--lobby-tracking-24); color: var(--lobby-color-text); }
+  .prose h3 { margin: var(--lobby-space-32) 0 var(--lobby-space-8); font: var(--t-h3); font-weight: var(--lobby-weight-550); color: var(--lobby-color-text); scroll-margin-top: var(--lobby-space-48); }
+  .prose p { margin: 0 0 var(--lobby-space-16); }
+  .prose p:last-child, .prose li:last-child { margin-bottom: 0; }
+  .prose b, .prose .ui { color: var(--lobby-color-text); font-weight: inherit; }
+  .prose b { font-weight: var(--lobby-weight-550); }
+  .prose code { font-family: var(--lobby-font-mono); font-size: 0.87em; }
+  .prose :is(p, li, td, dd) code { padding: 2px 6px; border-radius: var(--lobby-radius-4); background: var(--lobby-color-hover); color: var(--lobby-color-text); }
+
+  /* Reasons: the name on the left, the sentence on the right. */
+  .defs { margin: var(--lobby-space-8) 0 0; }
+  .defs div { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: var(--lobby-space-24); padding: var(--lobby-space-16) 0;
+    border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
+  .defs div:first-child { border-top: 0; }
+  .defs dt { color: var(--lobby-color-text); font-weight: var(--lobby-weight-550); } .defs dd { margin: 0; }
+
+  /* Steps: a mono numeral hanging in the margin of the column. */
+  .steps { margin: var(--lobby-space-24) 0 0; padding: 0; list-style: none; counter-reset: step; }
+  .steps > li { position: relative; padding-left: var(--lobby-space-40); margin-bottom: var(--lobby-space-24); counter-increment: step; }
+  .steps > li::before { content: counter(step, decimal-leading-zero); position: absolute; left: 0; top: 0; font: var(--t-code); line-height: 24px; color: var(--lobby-color-text-faint); }
+  .steps .t { display: block; color: var(--lobby-color-text); font-weight: var(--lobby-weight-550); }
+  .prose ol.plain { margin: 0 0 var(--lobby-space-16); padding-left: var(--lobby-space-20); }
+  .prose ol.plain li { margin-bottom: var(--lobby-space-8); padding-left: var(--lobby-space-4); }
+  .prose ol.plain li::marker { color: var(--lobby-color-text-faint); font: var(--t-code); }
+
+  /* Blocks: code, a pair of fields, a table. */
+  .prose .c-code { margin: var(--lobby-space-12) 0 0; padding: var(--lobby-space-16); border-radius: var(--lobby-radius-10); font: var(--t-code); }
+  .prose .c-code u { text-decoration: none; color: var(--lobby-color-text-faint); }
+  .copy { position: relative; }
+  .copy .c-code { padding-right: 88px; }
+  .copy .c-btn { position: absolute; top: var(--lobby-space-10); right: var(--lobby-space-10); height: var(--lobby-size-28); padding: 0 var(--lobby-space-10); font: var(--t-small); }
+  .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--lobby-space-8) var(--lobby-space-24); margin: 0 0 var(--lobby-space-16);
+    padding: var(--lobby-space-16); border: var(--lobby-border-1) solid var(--lobby-color-border); border-radius: var(--lobby-radius-10); background: var(--lobby-code-bg); }
+  .kv dt { font: var(--t-small); line-height: 20px; color: var(--lobby-color-text-faint); }
+  .kv dd { margin: 0; font: var(--t-code); color: var(--lobby-color-text); overflow-wrap: anywhere; }
+  .prose table { width: 100%; margin: var(--lobby-space-8) 0 0; border-collapse: collapse; }
+  .prose th { padding: 0 var(--lobby-space-16) var(--lobby-space-8) 0; text-align: left; font: var(--t-small); font-weight: var(--lobby-weight-400); color: var(--lobby-color-text-faint);
+    border-bottom: var(--lobby-border-1) solid var(--lobby-color-border); white-space: nowrap; }
+  .prose td { padding: var(--lobby-space-12) var(--lobby-space-16) var(--lobby-space-12) 0; vertical-align: top; border-bottom: var(--lobby-border-1) solid var(--lobby-color-border); }
+  .prose td:first-child { color: var(--lobby-color-text); }
+  .prose tr:last-child td { border-bottom: 0; }
+  .prose td:last-child, .prose th:last-child { padding-right: 0; }
+  .prose .tight td:first-child { white-space: nowrap; }
+  .prose .c-tag { margin-bottom: var(--lobby-space-16); }
+  .cut { margin-top: var(--lobby-space-32); padding: var(--lobby-space-16); border: var(--lobby-border-1) dashed var(--lobby-color-border-strong);
+    border-radius: var(--lobby-radius-10); font: var(--t-small); color: var(--lobby-color-text-faint); text-align: center; }
+
+</style>
+</head>
+<body class="x-lobby">
+  <div class="lights"><i></i><i></i><i></i></div>
+  <header class="x-title x-bar">
+    <nav class="c-tabs" role="tablist" aria-label="Lobby">
+      <span class="c-tab home" role="tab" aria-selected="false" tabindex="0" title="Home" aria-label="Home"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/> <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
+      <span class="c-tab x-apptab on" role="tab" aria-selected="true" tabindex="0"><span class="t">Docs</span><span class="x" role="button" tabindex="0" aria-label="Close" title="Close"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/> <path d="m6 6 12 12"/></svg></span></span>
+    </nav>
+    <span class="grow"></span>
+    <button type="button" class="c-ibtn settings" title="Settings" aria-label="Settings"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/> <circle cx="12" cy="12" r="3"/></svg></button>
+  </header>
+
+  <main class="doc" tabindex="-1">
+    <div class="doc-grid">
+
+      <nav class="rail" aria-label="On this page">
+        <ol>
+          <li><a href="#what">What Lobby is</a></li>
+          <li><a href="#why">Why build for Lobby</a></li>
+          <li><a href="#install">Install an app</a></li>
+          <li><a href="#build">Build an app</a></li>
+          <li><a href="#can">What an app can do</a></li>
+          <li><a href="#agents">Reference, for agents</a></li>
+          <li><a class="sub" href="#ref-start">Start here</a></li>
+          <li><a class="sub" href="#ref-what">What a microapp is</a></li>
+          <li><a class="sub" href="#ref-manifest">lobby.json</a></li>
+        </ol>
+      </nav>
+
+      <article class="prose">
+
+        <header>
+          <h1>Lobby and its apps</h1>
+          <p class="lead">What Lobby is, how to add an app, and how to build one. Written for you and for your agent.</p>
+          <div class="meta">
+            <button type="button" class="c-btn">Copy for your agent</button>
+            <span>Copies this page as Markdown.</span>
+          </div>
+        </header>
+
+        <section id="what">
+          <p class="num">01</p>
+          <h2>What Lobby is</h2>
+          <p>Lobby is a desktop app for macOS that sits beside your AI coding agent. It shows how many of your agent sessions are waiting on you, and it runs <b>apps</b>: small web apps that your agent can both power and use.</p>
+          <p>Lobby uses the agent already installed and signed in on your Mac, Claude Code first. It has no model access of its own, and it never sees your login.</p>
+          <p>An app is a folder of web files. It shows a widget on Lobby's board, a full page in a tab, or both.</p>
+        </section>
+
+        <section id="why">
+          <p class="num">02</p>
+          <h2>Why build for Lobby</h2>
+          <dl class="defs">
+            <div><dt>No build step, no SDK, no server</dt><dd>Plain HTML, CSS and JavaScript. Lobby loads the files as they are.</dd></div>
+            <div><dt>The agent is already there</dt><dd>Your app asks the person's own coding agent to do work. No API key, no model bill.</dd></div>
+            <div><dt>Agents can use your app</dt><dd>Offer a tool, and the person's agent can call it, inside Lobby or from their terminal.</dd></div>
+            <div><dt>Share a session, run no backend</dt><dd>Lobby connects people for a game or a shared tool, directly when the network allows.</dd></div>
+            <div><dt>Safe to hand out</dt><dd>Nothing runs until the person approves it. They see every permission first, each with its own switch.</dd></div>
+          </dl>
+        </section>
+
+        <section id="install">
+          <p class="num">03</p>
+          <h2>Install an app</h2>
+          <p>There are three ways. Each ends at the same review, where you see what the app can do before you add it.</p>
+
+          <h3>From Community</h3>
+          <p>Press <span class="ui">+ › Community apps</span>, choose an app and press <span class="ui">Install</span>.</p>
+
+          <h3>From a GitHub address</h3>
+          <p>Open <span class="ui">Settings › Microapps › From git</span>, paste a public repository's address and press <span class="ui">Fetch</span>. If the app is in a folder of the repository, give the folder too:</p>
+          <dl class="kv">
+            <dt>Address</dt><dd>https://github.com/deskree-inc/lobby-microapps</dd>
+            <dt>Subfolder</dt><dd>rocket/dist</dd>
+          </dl>
+          <p>A private GitHub repository works once <span class="ui">Use my GitHub login</span> is on in <span class="ui">Settings › Microapps</span>.</p>
+
+          <h3>From a folder</h3>
+          <p>Open <span class="ui">Settings › Microapps › From a folder</span> and choose the folder, or drop it in.</p>
+        </section>
+
+        <section id="build">
+          <p class="num">04</p>
+          <h2>Build an app</h2>
+          <p>You describe it, and your agent writes it from the reference at the end of this page.</p>
+          <ol class="steps">
+            <li><span class="t">Give this page to your agent</span>
+              Press <span class="ui">Copy for your agent</span> at the top, paste it into your agent, and say what you want.
+              <div class="copy">
+                <pre class="c-code">Build me a Lobby app that <u>&lt;what you want&gt;</u>.
+Run lobby check --tools on it before you hand it over.</pre>
+                <button type="button" class="c-btn">Copy</button>
+              </div>
+            </li>
+            <li><span class="t">Your agent checks it</span>
+              The check prints <code>ok</code>, or each thing to fix.
+              <pre class="c-code">lobby check my-notes --tools</pre>
+            </li>
+            <li><span class="t">Add it</span>
+              Open <span class="ui">Settings › Microapps › From a folder</span> and choose the folder your agent made.
+            </li>
+            <li><span class="t">Share it</span>
+              Push the folder to a public GitHub repository. Anyone can add it by its address.
+            </li>
+          </ol>
+          <h3>The <code>lobby</code> command</h3>
+          <p>Open <span class="ui">Settings › General › Terminal</span> and press <span class="ui">Install</span> beside Command-line tool. It needs Node on your Mac.</p>
+        </section>
+
+        <section id="can">
+          <p class="num">05</p>
+          <h2>What an app can do</h2>
+          <p>An app starts with none of these. It names the ones it wants in <code>lobby.json</code>, and you switch each on or off.</p>
+          <table>
+            <thead><tr><th>It can</th><th>In lobby.json</th></tr></thead>
+            <tbody>
+              <tr><td>Show a widget on the board, a full page, or both</td><td><code>widget</code> <code>page</code></td></tr>
+              <tr><td>Keep its own state between visits</td><td>always</td></tr>
+              <tr><td>Ask your agent to read and answer, or to change files</td><td><code>agent-read</code> <code>agent-act</code></td></tr>
+              <tr><td>See which agent sessions are waiting on you</td><td><code>sessions</code></td></tr>
+              <tr><td>Offer tools that agents can call</td><td><code>tools</code></td></tr>
+              <tr><td>Run a command or a local server</td><td><code>commands</code> <code>servers</code></td></tr>
+              <tr><td>Reach the outside hosts it names</td><td><code>network</code></td></tr>
+              <tr><td>Work in folders you pick</td><td><code>folders</code></td></tr>
+              <tr><td>Use the camera or microphone</td><td><code>camera</code> <code>microphone</code></td></tr>
+              <tr><td>Start a session other people join</td><td><code>sharedSessions</code></td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section id="agents">
+          <span class="c-tag">For agents</span>
+          <p class="num">06</p>
+          <h2>Reference</h2>
+          <p>Everything from here down is what this version of Lobby does. Follow it from top to bottom and you can write an app, check it, and hand it to the person to add. Here an app is called a microapp.</p>
+
+          <h3 id="ref-start">Start here</h3>
+          <ol class="plain">
+            <li>A microapp is a folder with a <code>lobby.json</code> at its top, and a <code>page</code>, a <code>widget</code>, or both.</li>
+            <li>Start from the template: <code>lobby create &lt;folder&gt; --id &lt;id&gt; --name "&lt;name&gt;"</code>.</li>
+            <li>Scripts go in <code>.js</code> files and styles in <code>.css</code> files. No inline <code>&lt;script&gt;</code>, <code>onclick=</code>, <code>style=""</code> or <code>&lt;style&gt;</code>, and nothing from a CDN.</li>
+            <li>Put text on the page with <code>textContent</code>, never <code>innerHTML</code>.</li>
+            <li>Ask for the fewest permissions the microapp needs.</li>
+            <li>Run <code>lobby check &lt;folder&gt; --tools</code> and fix every error before you hand it over.</li>
+          </ol>
+
+          <h3 id="ref-what">What a microapp is</h3>
+          <p>A microapp is a folder of plain files with a <code>lobby.json</code> at its top. It shows a widget on Lobby's board, a full page, or both. Lobby loads the files as they are: HTML, JavaScript, CSS, JSON, images and fonts, with no build step and nothing installed.</p>
+          <p>A microapp's code runs in a sandboxed page. It reaches Lobby only through one small library, <code>window.lobby</code>, and serves tools to agents through <code>document.modelContext</code>. Everything else it may do is a permission it declares in <code>lobby.json</code> and the person switches on or off.</p>
+
+          <h3 id="ref-manifest"><code>lobby.json</code>, field by field</h3>
+          <p><code>lobby.json</code> is one JSON object. Lobby reads the fields below and ignores every other field.</p>
+          <table class="tight">
+            <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Rules</th></tr></thead>
+            <tbody>
+              <tr><td><code>id</code></td><td>string</td><td>yes</td><td>1 to 40 lower-case letters, digits or hyphens, starting with a letter or digit. It never changes between versions.</td></tr>
+              <tr><td><code>name</code></td><td>string</td><td>yes</td><td>Not empty, at most 60 characters. Shown to the person.</td></tr>
+              <tr><td><code>version</code></td><td>string</td><td>yes</td><td>Any string, such as <code>"0.1.0"</code>.</td></tr>
+              <tr><td><code>description</code></td><td>string</td><td>yes</td><td>Any string. Shown in the review.</td></tr>
+              <tr><td><code>page</code></td><td>string</td><td>no</td><td>A relative path to the full page's HTML file.</td></tr>
+              <tr><td><code>widget</code></td><td>object</td><td>no</td><td><code>file</code>, and <code>sizes</code> from <code>small</code>, <code>medium</code> and <code>large</code>.</td></tr>
+            </tbody>
+          </table>
+          <div class="cut">Mockup: the reference is cut here. In the build it is the whole guide from its first section on, each heading one level down.</div>
+        </section>
+
+      </article>
+    </div>
+  </main>
+
+<script>
+  // Mockup only: the rail marks the part of the page being read.
+  const page = document.querySelector(".doc");
+  const links = [...document.querySelectorAll(".rail a")];
+  const marks = links.map((a) => document.querySelector(a.getAttribute("href")));
+  const mark = () => {
+    const line = page.getBoundingClientRect().top + 96;
+    let at = 0;
+    marks.forEach((m, i) => { if (m.getBoundingClientRect().top <= line) at = i; });
+    links.forEach((a, i) => a.classList.toggle("on", i === at));
+  };
+  page.addEventListener("scroll", mark, { passive: true });
+  mark();
+</script>
+</body>
+</html>

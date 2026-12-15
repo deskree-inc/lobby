@@ -10,6 +10,7 @@ import type { PendingInvitationRead } from "../../main/settings/sessions";
 import type { HarnessStatus, InvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
 import { COMMUNITY_REPO } from "../../shared/community";
+import { DOCS_LINK } from "../../shared/docs";
 import { sizeWords as sizeOf } from "../../shared/size";
 import { from, microappPages, ONE_LINE, OWN_CONTROLS, OWN_CONTROLS_DETAIL, TAGS, type Microapp, type MicroappApi, type Staged, type Weight } from "./microapp-page";
 import { SAMPLES, type SampleHarness, type StartAs } from "./samples";
@@ -48,6 +49,9 @@ interface SettingsApi extends MicroappApi {
   openCommunity(view?: string | null): void;
   communityApp(id: string): Promise<{ name: string; path: string; icon: boolean } | null>;
   communityOpen(): Promise<boolean>;
+  openDocs(): void;
+  docsOpen(): Promise<boolean>;
+  closeDocs(): void;
   home(): void;
   sessions: {
     list(): Promise<SharedSessionEntry[]>; leave(microapp: string): Promise<void>; checkRelay(): Promise<RelayCheck>;
@@ -735,10 +739,17 @@ function addWays(): HTMLElement {
   return ways;
 }
 
+// Beside the page's title: the Docs tab (ADR 0061), as Home's + menu opens it. Settings closes over it.
+function docsLink(): HTMLElement {
+  const b = button(DOCS_LINK, "ghost s-docs", "docs", () => api.openDocs());
+  b.append(icon("circle-help"));
+  return b;
+}
+
 const microappPage = microappPages({
   api, microapps: () => microapps, reload: loadMicroapps,
   render, show, attempt, problemFor, settleMs: SETTLE_MS, el, icon, button, toggle, row, group, heading, emptyRow, activates, logo, appLogo, spinner,
-  initials, commandLine, permissionTitle, completesMix, confirmAsk, confirmTurnOn, addWays, generalToggle,
+  initials, commandLine, permissionTitle, completesMix, confirmAsk, confirmTurnOn, addWays, docsLink, generalToggle,
 });
 
 // ---- Adding a microapp: a dialog over settings ----
@@ -2204,32 +2215,48 @@ const close = () => api.close();
 const goHome = () => api.home();
 const home = document.querySelector<HTMLElement>(".c-tab.home")!;
 
-// The open apps' tabs, after Home and the Community tab when it is open, as Home's bar shows them and none in front:
-// settings is. A tab brings its app, or Community, to the front and closes settings; an app's close button closes the
-// app and settings stays. The Community tab's is there but unseen: it is closed from Home's bar.
+// The open apps' tabs, after Home and the Community and Docs tabs when they are open, as Home's bar shows them and
+// none in front: settings is. A tab brings its app, Community or Docs to the front and closes settings; an app's close
+// button closes the app and settings stays, and so does Docs'. The Community tab's is there but unseen: it is closed
+// from Home's bar.
 const tabStrip = home.parentElement!;
 const tabTemplate = document.querySelector<HTMLTemplateElement>(".x-apptab-template")!;
 async function showTabs(): Promise<void> {
-  const [tabs, communityOpen] = await Promise.all([api.tabs().catch(() => []), api.communityOpen().catch(() => false)]);
+  const [tabs, communityOpen, docsOpen] = await Promise.all([api.tabs().catch(() => []), api.communityOpen().catch(() => false),
+    api.docsOpen().catch(() => false)]);
   for (const old of tabStrip.querySelectorAll(":scope > .x-apptab, :scope > .x-pair")) old.remove();
-  if (communityOpen) {
+  // A tab of the board's own, as wide here as in Home's bar, so its name does not move when settings opens (the
+  // product owner, 2026-12-15). Docs' close button works here; Community's is kept only for its width.
+  const own = (name: string, className: string, openIt: () => void, closeIt?: () => void) => {
     const tab = tabTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement;
-    tab.classList.add("x-commtab");
-    tab.title = "Community";
-    tab.querySelector(".t")!.textContent = "Community";
-    // Its close button stays, unseen and out of reach, so the tab keeps the width it has in Home's bar.
-    const x = tab.querySelector(".x")!;
-    for (const name of ["role", "tabindex", "aria-label", "title"]) x.removeAttribute(name);
-    x.setAttribute("aria-hidden", "true");
-    const openIt = () => api.openCommunity();
-    tab.addEventListener("click", openIt);
-    tab.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
-      openIt();
-    });
+    tab.classList.add(className);
+    tab.title = name;
+    tab.querySelector(".t")!.textContent = name;
+    const x = tab.querySelector<HTMLElement>(".x")!;
+    if (closeIt === undefined) {
+      // Its close button stays, unseen and out of reach, so the tab keeps the width it has in Home's bar.
+      for (const attribute of ["role", "tabindex", "aria-label", "title"]) x.removeAttribute(attribute);
+      x.setAttribute("aria-hidden", "true");
+    } else {
+      x.setAttribute("aria-label", `Close ${name}`);
+    }
+    const acts: [HTMLElement, () => void][] = closeIt === undefined ? [[tab, openIt]] : [[tab, openIt], [x, closeIt]];
+    for (const [node, act] of acts) {
+      const go = (event: Event) => {
+        event.stopPropagation();
+        act();
+      };
+      node.addEventListener("click", go);
+      node.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        go(event);
+      });
+    }
     tabStrip.append(tab);
-  }
+  };
+  if (communityOpen) own("Community", "x-commtab", () => api.openCommunity());
+  if (docsOpen) own("Docs", "x-docstab", () => api.openDocs(), () => api.closeDocs());
   const make = (t: { id: string; name: string }) => {
     const tab = tabTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement;
     tab.dataset.id = t.id;

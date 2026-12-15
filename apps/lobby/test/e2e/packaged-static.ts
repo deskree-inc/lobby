@@ -67,7 +67,7 @@ test("the app carries Lobby's icon, not Electron's", () => {
 
 test("the app holds what a packaged start reads, and its own folder nothing else", () => {
   const resources = path.join(app, "Contents/Resources");
-  for (const folder of ["microapps", "design", "templates/microapp", "docs/microapps/guide.md"]) {
+  for (const folder of ["microapps", "design", "templates/microapp", "docs/microapps/guide.md", "docs/microapps/README.md"]) {
     const sources = tracked(folder);
     expect(sources.length).toBeGreaterThan(0);
     for (const file of sources) expect(fs.readFileSync(path.join(resources, file))).toEqual(fs.readFileSync(path.join(ROOT, file)));

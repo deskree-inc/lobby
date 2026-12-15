@@ -74,6 +74,7 @@ export interface PageKit {
   confirmAsk(question: string, detail: string, yesText: string, yesCls: string): Promise<boolean>;
   confirmTurnOn(label: string, warning: string): Promise<boolean>;
   addWays(): HTMLElement;
+  docsLink(): HTMLElement;
   generalToggle(label: string, key: string, name: "githubLogin"): HTMLButtonElement;
 }
 
@@ -179,7 +180,9 @@ export function microappPages(kit: PageKit) {
   function renderMicroapps(): Node[] {
     const microapps = kit.microapps();
     // The person's GitHub login, for a private github.com repository (issue #320), after the ways to add one.
-    const out: Node[] = [...heading("Microapps"), kit.addWays(), group("GitHub", row(GITHUB_LOGIN, GITHUB_LOGIN_DETAIL,
+    const title = el("div", "s-titlerow");
+    title.append(...heading("Microapps"), kit.docsLink());
+    const out: Node[] = [title, kit.addWays(), group("GitHub", row(GITHUB_LOGIN, GITHUB_LOGIN_DETAIL,
       kit.generalToggle(GITHUB_LOGIN, "github-login", "githubLogin")))];
     if (microapps.length === 0) return [...out, el("p", "s-empty", "No microapps are installed.")];
     const rows = microapps.map((m) => {
