@@ -1,5 +1,5 @@
 // The Community tab's page (ADR 0056), from docs/mockups/community-apps.html: the list of microapps in Lobby's public
-// repository, under a banner for the one it features, and a page for each. Every word and number here came from that
+// repository, under a banner for the one it features, and a page for each, from docs/mockups/community-app-page.html. Every word and number here came from that
 // repository, so all of it is set as text; images come from main's copy, already checked, at /_community/. The page
 // adds nothing itself: Install asks Settings to open that microapp's review.
 import type { Catalog, CatalogEntry } from "../../main/microapps/catalog";
@@ -39,7 +39,7 @@ function button(label: string, className: string, act: () => void): HTMLButtonEl
 
 // What the page shows: the list, or one app's page when `view` names one on it.
 export function communityNodes(list: CommunityList, view: string | null, act: CommunityActions): Node[] {
-  if (list === "loading") return [...head(), el("p", "x-comm-wait", "Reading the list…")];
+  if (list === "loading") return view === null ? listSkeleton() : appSkeleton();
   if (!list.ok) return [...head(), el("p", "x-comm-error", list.reason), button("Try again", "c-btn", act.retry)];
   const entry = view === null ? undefined : list.entries.find((e) => e.id === view);
   return entry === undefined ? listPage(list, act) : appPage(entry, list.url, act);
@@ -47,6 +47,52 @@ export function communityNodes(list: CommunityList, view: string | null, act: Co
 
 function head(): Node[] {
   return [title("Community"), el("p", "s-lead", "Apps you can add to Lobby.")];
+}
+
+// While the list is read: the page it will be, in grey blocks, so nothing jumps when it comes. One status says so to a
+// screen reader; the blocks are hidden from it.
+function skel(className: string): HTMLElement {
+  const b = el("span", `c-skel ${className}`);
+  b.setAttribute("aria-hidden", "true");
+  return b;
+}
+
+function loadingNote(): HTMLElement {
+  const note = el("p", "x-comm-hidden", "Reading the list…");
+  note.setAttribute("role", "status");
+  return note;
+}
+
+function listSkeleton(): Node[] {
+  const rows = el("div", "x-setlist x-comm-skel");
+  rows.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < 3; i++) {
+    const r = el("div", "x-set x-comm-row");
+    const text = el("div", "grow");
+    text.append(skel("x-comm-skel-l"), skel("x-comm-skel-d"));
+    r.append(skel("x-comm-skel-logo"), text);
+    rows.append(r);
+  }
+  const group = el("section", "s-group");
+  group.append(rows);
+  return [...head(), loadingNote(), skel("x-comm-hero is-skel"), skel("x-comm-skel-title"), group];
+}
+
+function appSkeleton(): Node[] {
+  const top = el("div", "x-comm-head");
+  const name = el("div", "grow");
+  name.append(skel("x-comm-skel-name"), skel("x-comm-skel-lead"));
+  top.append(skel("x-comm-skel-logo is-big"), name);
+  const track = el("div", "x-comm-track");
+  track.setAttribute("aria-hidden", "true");
+  track.append(skel("x-comm-shot"), skel("x-comm-shot"));
+  const about = el("div", "x-comm-about");
+  for (const w of ["is-full", "is-full", "is-short"]) about.append(skel(`x-comm-skel-line ${w}`));
+  const cols = el("div", "x-comm-cols");
+  cols.append(about, skel("x-comm-skel-side"));
+  const shots = el("div", "x-comm-shots");
+  shots.append(track);
+  return [skel("x-comm-skel-crumbs"), top, loadingNote(), shots, cols];
 }
 
 // A page's title, where the keyboard lands when the page changes.
@@ -135,14 +181,16 @@ function appPage(entry: CatalogEntry, url: string, act: CommunityActions): Node[
   top.append(logo(entry.name, entry), name,
     installed ? button("Open", "c-btn", () => act.open(entry.id)) : button("Install", "c-btn primary", () => act.install(entry.id)));
 
-  const out: Node[] = [crumbs, top];
+  // The app's screens, then two columns: what it does, and beside it what it asks for and its details.
+  const out: Node[] = [crumbs, top, ...screens(entry)];
+  const cols = el("div", "x-comm-cols");
+  const about = el("div", "x-comm-about");
   const paragraphs = entry.about.split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p !== "");
   if (paragraphs.length === 0 && entry.description !== "") paragraphs.push(entry.description);
-  if (paragraphs.length > 0) {
-    const about = el("div", "x-comm-about");
-    for (const p of paragraphs) about.append(el("p", "", p));
-    out.push(about);
-  }
+  for (const p of paragraphs) about.append(el("p", "", p));
+  const side = el("aside", "x-comm-side");
+  cols.append(about, side);
+  out.push(cols);
 
   const asks = el("div", "x-setlist");
   if (entry.asks.length === 0) {
@@ -150,12 +198,75 @@ function appPage(entry: CatalogEntry, url: string, act: CommunityActions): Node[
   } else {
     for (const ask of entry.asks) asks.append(row(ask.label, ask.text));
   }
-  out.push(group("What it asks for", asks));
+  side.append(group("What it asks for", asks));
 
   const details = el("div", "x-setlist");
   details.append(row("Size", undefined, sizeWords(entry.size)), row("Source", `${url.replace(/^https:\/\//, "")} · ${entry.path}`));
-  out.push(group("Details", details));
+  side.append(group("Details", details));
   return out;
+}
+
+// The screens: a row that starts at the column's left edge and runs out to both edges of the window, each snapping to
+// the column's edge, with arrows on the column's edges and a dot a screen under it, the one in view drawn long. One
+// screen has neither.
+function screens(entry: CatalogEntry): Node[] {
+  const count = entry.screens;
+  if (count === 0) return [];
+  const box = el("section", "x-comm-shots");
+  box.setAttribute("aria-label", `Screens of ${entry.name}`);
+  box.setAttribute("aria-roledescription", "carousel");
+  const track = el("div", "x-comm-track");
+  const shots: HTMLElement[] = [];
+  for (let i = 0; i < count; i++) {
+    const shot = el("figure", "x-comm-shot");
+    const img = el("img");
+    img.alt = `${entry.name}, screen ${i + 1} of ${count}`;
+    img.draggable = false;
+    img.src = `/_community/${entry.id}/screen-${i}`;
+    shot.append(img);
+    shots.push(shot);
+  }
+  track.append(...shots);
+  box.append(track);
+  if (count === 1) return [box];
+
+  const most = () => track.scrollWidth - track.clientWidth;
+  const step = () => shots[1]!.offsetLeft - shots[0]!.offsetLeft || 1;   // 1 while not laid out, never a division by 0
+  // Scrolled to the end, the last is the one in view: it can't come to the column's edge.
+  const now = () => (track.scrollLeft >= most() - 2 ? count - 1 : Math.round(track.scrollLeft / step()));
+  const go = (i: number) => track.scrollTo({ left: Math.min(Math.max(0, Math.min(i, count - 1)) * step(), most()) });
+  const arrow = (dir: "left" | "right", label: string, by: number) => {
+    const b = button("", `x-comm-nav is-${dir}`, () => go(now() + by));
+    b.setAttribute("aria-label", label);
+    b.append(svg(iconSvg(`chevron-${dir}`, "ic")));
+    return b;
+  };
+  const prev = arrow("left", "Previous screen", -1), next = arrow("right", "Next screen", 1);
+  box.append(prev, next);
+  const dots = el("div", "x-comm-dots");
+  for (let i = 0; i < count; i++) {
+    const d = button("", "", () => go(i));
+    d.setAttribute("aria-label", `Screen ${i + 1} of ${count}`);
+    dots.append(d);
+  }
+  const mark = () => {
+    const i = now();
+    [...dots.children].forEach((d, j) => {
+      d.classList.toggle("on", j === i);
+      d.setAttribute("aria-current", String(j === i));
+    });
+    prev.disabled = i === 0;
+    next.disabled = i === count - 1;
+  };
+  let frame = 0;
+  track.addEventListener("scroll", () => {
+    if (frame === 0) frame = requestAnimationFrame(() => { frame = 0; mark(); });
+  }, { passive: true });
+  // The first screen is in view: marked now, as it is drawn, and again once it is laid out.
+  dots.firstElementChild!.classList.add("on");
+  prev.disabled = true;
+  requestAnimationFrame(mark);
+  return [box, dots];
 }
 
 function group(title: string, list: HTMLElement): HTMLElement {

@@ -1,8 +1,8 @@
 // Community (ADRs 0054 and 0056): the list of microapps in Lobby's public microapps repository, read for the
 // Community tab and the settings view. The repository is fixed here, never taken from a page, a setting or a microapp.
 // It is cloned with the same git rules as any import (git.ts), with no login: it is public. Its catalog.json names
-// each microapp's folder, with the text and banner its page shows; each folder's lobby.json gives the name,
-// description, version and permissions. Icons and banners are copied into memory, checked as images, and the clone
+// each microapp's folder, with the text, banner and screens its page shows; each folder's lobby.json gives the name,
+// description, version and permissions. Icons, banners and screens are copied into memory, checked as images, and the clone
 // is removed once read. Adding one is the ordinary Add from git of that address and folder, with its review
 // (ADR 0023): the list grants nothing.
 import { lstat, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
@@ -24,16 +24,18 @@ export interface CatalogEntry {
   featured: boolean;
   icon: boolean;                // whether image(id, "icon") has one
   banner: boolean;              // whether image(id, "banner") has one
+  screens: number;              // how many screens image(id, "screen-<n>") has, from 0
 }
 export interface CatalogSoon { name: string; description: string }
 // A list that can't be read is said in fixed words, never thrown, so the page shows them as they are.
 export type Catalog = { ok: true; url: string; entries: CatalogEntry[]; soon: CatalogSoon[] } | { ok: false; reason: string };
 export interface CatalogImage { type: string; bytes: Buffer }
+export type CatalogImageKind = "icon" | "banner" | `screen-${number}`;
 export interface CommunityApp { path: string; name: string; icon: boolean }
 export interface Community {
   read(): Promise<Catalog>;
   // An image from the last list read, or undefined.
-  image(id: string, kind: "icon" | "banner"): CatalogImage | undefined;
+  image(id: string, kind: CatalogImageKind): CatalogImage | undefined;
   // A microapp on the last list read, or undefined: its folder is what Install from the Community tab adds, and its
   // name and icon show in Settings while that folder is fetched.
   appOf(id: string): CommunityApp | undefined;
@@ -52,6 +54,11 @@ const MAX_SOON_NAME = 60;
 const MAX_SOON_DESCRIPTION = 200;
 const MAX_ICON_BYTES = 256 * 1024;
 const MAX_BANNER_BYTES = 1024 * 1024;
+// Screens: at most 5 an app, each a banner's type and size, and at most 32 MiB of them for the whole list, so a long
+// list can't fill memory; past that an app's screens are left off.
+export const MAX_SCREENS = 5;
+const MAX_SCREEN_BYTES = 1024 * 1024;
+const MAX_SCREENS_TOTAL_BYTES = 32 * 1024 * 1024;
 const MAX_FILES_COUNTED = 5000;
 
 // Each image type by its extension, with the bytes it must start with. An SVG is text: it must open with "<svg" or
@@ -92,6 +99,7 @@ export function createCommunity(deps: { git: GitRunner; tempDir: string; url?: s
       const entries: CatalogEntry[] = [];
       const found = new Map<string, CatalogImage>();
       let featured = false;
+      let screenBytes = 0;
       for (const item of items) {
         // A folder that isn't a microapp is left off the list, not the whole list.
         const read = await entryAt(dir, item);
@@ -101,6 +109,12 @@ export function createCommunity(deps: { git: GitRunner; tempDir: string; url?: s
         featured ||= read.entry.featured;
         if (read.icon !== undefined) found.set(`${read.entry.id}/icon`, read.icon);
         if (read.banner !== undefined) found.set(`${read.entry.id}/banner`, read.banner);
+        const bytes = read.screens.reduce((n, s) => n + s.bytes.length, 0);
+        if (screenBytes + bytes > MAX_SCREENS_TOTAL_BYTES) read.entry.screens = 0;
+        else {
+          screenBytes += bytes;
+          read.screens.forEach((s, n) => found.set(`${read.entry.id}/screen-${n}`, s));
+        }
         entries.push(read.entry);
       }
       images = found;
@@ -112,17 +126,21 @@ export function createCommunity(deps: { git: GitRunner; tempDir: string; url?: s
   }
 }
 
-interface Item { path: string; about: string; banner?: string; featured: boolean }
+interface Item { path: string; about: string; banner?: string; screens: string[]; featured: boolean }
 
-// catalog.json: { "microapps": [{ "path": "rocket/dist", "about": "…", "banner": "rocket/banner.jpg", "featured": true }],
+// catalog.json: { "microapps": [{ "path": "rocket/dist", "about": "…", "banner": "rocket/banner.jpg",
+// "screens": ["rocket/screens/1.jpg"], "featured": true }],
 // "soon": [{ "name": "…", "description": "…" }] }. Fields of the wrong kind are dropped; other fields are ignored.
 function itemsOf(json: unknown): Item[] | undefined {
   if (!isObject(json) || !Array.isArray(json.microapps)) return undefined;
   const out: Item[] = [];
   for (const raw of json.microapps.slice(0, MAX_ENTRIES)) {
     if (!isObject(raw) || typeof raw.path !== "string" || !installable(raw.path)) continue;
-    const item: Item = { path: raw.path, about: typeof raw.about === "string" ? raw.about.slice(0, MAX_ABOUT) : "", featured: raw.featured === true };
+    const item: Item = { path: raw.path, about: typeof raw.about === "string" ? raw.about.slice(0, MAX_ABOUT) : "", screens: [], featured: raw.featured === true };
     if (typeof raw.banner === "string" && plainSubfolder(raw.banner)) item.banner = raw.banner;
+    if (Array.isArray(raw.screens)) {
+      item.screens = raw.screens.filter((s): s is string => typeof s === "string" && plainSubfolder(s)).slice(0, MAX_SCREENS);
+    }
     out.push(item);
   }
   return out;
@@ -140,7 +158,7 @@ function soonOf(json: unknown): CatalogSoon[] {
   return out;
 }
 
-async function entryAt(root: string, item: Item): Promise<{ entry: CatalogEntry; icon?: CatalogImage; banner?: CatalogImage } | undefined> {
+async function entryAt(root: string, item: Item): Promise<{ entry: CatalogEntry; icon?: CatalogImage; banner?: CatalogImage; screens: CatalogImage[] } | undefined> {
   const dir = await realFolder(root, item.path);
   if (dir === undefined) return undefined;
   try {
@@ -152,11 +170,18 @@ async function entryAt(root: string, item: Item): Promise<{ entry: CatalogEntry;
     });
     const icon = m.icon === undefined ? undefined : await imageAt(dir, m.icon, ICON_TYPES, MAX_ICON_BYTES);
     const banner = item.banner === undefined ? undefined : await imageAt(root, item.banner, BANNER_TYPES, MAX_BANNER_BYTES);
+    // In the catalog's order; one that can't be read is left out and the rest close up.
+    const screens: CatalogImage[] = [];
+    for (const path of item.screens) {
+      const screen = await imageAt(root, path, BANNER_TYPES, MAX_SCREEN_BYTES);
+      if (screen !== undefined) screens.push(screen);
+    }
     const entry: CatalogEntry = {
       path: item.path, id: m.id, name: m.name, description: m.description, version: m.version, permissions: keys.length, asks,
       about: item.about, size: await sizeOf(dir), featured: false, icon: icon !== undefined, banner: banner !== undefined,
+      screens: screens.length,
     };
-    return { entry, ...(icon === undefined ? {} : { icon }), ...(banner === undefined ? {} : { banner }) };
+    return { entry, screens, ...(icon === undefined ? {} : { icon }), ...(banner === undefined ? {} : { banner }) };
   } catch {
     return undefined;
   }

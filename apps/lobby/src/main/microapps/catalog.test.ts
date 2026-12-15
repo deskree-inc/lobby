@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { COMMUNITY_REPO, createCommunity } from "./catalog";
+import { COMMUNITY_REPO, MAX_SCREENS, createCommunity } from "./catalog";
 import type { GitRunner } from "./git";
 
 // A stand-in git: the "clone" writes the files given into the folder it is handed, and remembers the address.
@@ -47,7 +47,7 @@ describe("community apps", () => {
     });
     const answer = await createCommunity({ git, tempDir: tmp }).read();
     expect(git.urls).toEqual([COMMUNITY_REPO]);
-    const plain = { about: "", featured: false, icon: false, banner: false };
+    const plain = { about: "", featured: false, icon: false, banner: false, screens: 0 };
     expect(answer).toEqual({ ok: true, url: COMMUNITY_REPO, soon: [], entries: [
       { path: "rocket/dist", id: "rocket", name: "Rocket", description: "The rocket.", version: "1.0.0", permissions: 0, asks: [],
         size: Buffer.byteLength(manifest("rocket")), ...plain },
@@ -136,5 +136,52 @@ describe("community apps", () => {
     }, { linked: "real" });
     const answer = await createCommunity({ git, tempDir: tmp }).read();
     expect(answer.ok && answer.entries.map((e) => e.banner)).toEqual([false, false, false]);
+  });
+
+  it("keeps an app's screens in order, at most 5, each checked as a banner is, and closes up round one it can't take", async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 2]);
+    const screens = ["s/1.png", "../out.png", "s/2.jpg", "s/fake.png", "linked/3.png", "s/4.png", 7, "s/5.png", "s/6.png", "s/7.png"];
+    const git = fakeGit({
+      "catalog.json": JSON.stringify({ microapps: [{ path: "rocket/dist", screens }, { path: "sketch/dist", screens: "s/1.png" }] }),
+      "rocket/dist/lobby.json": manifest("rocket"), "rocket/dist/page.html": "",
+      "sketch/dist/lobby.json": manifest("sketch"), "sketch/dist/page.html": "",
+      "s/1.png": png, "s/2.jpg": jpeg, "s/fake.png": "not a png", "s/4.png": png, "s/5.png": png, "s/6.png": png, "s/7.png": png,
+      "real/3.png": png,
+    }, { linked: "real" });
+    const community = createCommunity({ git, tempDir: tmp });
+    const answer = await community.read();
+    if (!answer.ok) throw new Error(answer.reason);
+    // The first 5 plain paths are taken; of those, the one through a link and the one that isn't a PNG are dropped.
+    expect(answer.entries.map((e) => e.screens)).toEqual([3, 0]);
+    expect(MAX_SCREENS).toBe(5);
+    expect(community.image("rocket", "screen-0")).toEqual({ type: "image/png", bytes: png });
+    expect(community.image("rocket", "screen-1")).toEqual({ type: "image/jpeg", bytes: jpeg });
+    expect(community.image("rocket", "screen-2")).toEqual({ type: "image/png", bytes: png });
+    expect(community.image("rocket", "screen-3")).toBeUndefined();
+  });
+
+  it("leaves an app's screens off once the list's screens pass 32 MiB, and takes a later app's that still fit", async () => {
+    const big = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(1024 * 1024 - 3)]);
+    const files: Record<string, string | Buffer> = {};
+    const microapps = [];
+    // 7 apps of 5 screens of 1 MiB: the 7th would make 35 MiB.
+    for (let a = 0; a < 7; a++) {
+      const id = `app${a}`;
+      files[`${id}/lobby.json`] = manifest(id);
+      files[`${id}/page.html`] = "";
+      for (let n = 0; n < 5; n++) files[`${id}/s${n}.jpg`] = big;
+      microapps.push({ path: id, screens: [0, 1, 2, 3, 4].map((n) => `${id}/s${n}.jpg`) });
+    }
+    files["small/lobby.json"] = manifest("small");
+    files["small/page.html"] = "";
+    files["small/s.png"] = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    microapps.push({ path: "small", screens: ["small/s.png"] });
+    const community = createCommunity({ git: fakeGit({ "catalog.json": JSON.stringify({ microapps }), ...files }), tempDir: tmp });
+    const answer = await community.read();
+    if (!answer.ok) throw new Error(answer.reason);
+    expect(answer.entries.map((e) => e.screens)).toEqual([5, 5, 5, 5, 5, 5, 0, 1]);
+    expect(community.image("app6", "screen-0")).toBeUndefined();
+    expect(community.image("small", "screen-0")?.type).toBe("image/png");
   });
 });
