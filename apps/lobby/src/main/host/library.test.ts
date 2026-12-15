@@ -109,6 +109,10 @@ function setup() {
   const ask = vi.fn((_id: string, _needs: { open: boolean; notice: boolean }) => new Promise<"allow" | "not-now">((resolve) => {
     answer = resolve;
   }));
+  let joined: (a: { ok: true } | { ok: false; reason: string }) => void = () => undefined;
+  const join = vi.fn((_id: string) => new Promise<{ ok: true } | { ok: false; reason: string }>((resolve) => {
+    joined = resolve;
+  }));
 
   startLibrary({
     check: { of: (f) => (f !== null && microappOf.has(f as unknown as Frame) ? { kind: "microapp", id: microappOf.get(f as unknown as Frame)! } : null) },
@@ -133,6 +137,7 @@ function setup() {
       removing: (id) => removing.has(id),
       installOf: () => install,
       ask,
+      join,
     },
   });
 
@@ -140,6 +145,7 @@ function setup() {
     Promise.resolve().then(() => handlers.get(channel)!({ senderFrame: from } as unknown as IpcMainInvokeEvent, ...args));
   return {
     widget, page, hostFrame, backgroundFrame, otherWidget, stranger, servers, serversOn, localOn, declared, sessions, settings, ask, switches, removing, allowed, call, pageListeners, hostListeners,
+    join, joined: (a: { ok: true } | { ok: false; reason: string }) => joined(a),
     answer: (a: "allow" | "not-now") => answer(a),
     noRelay: () => { relay = undefined; },
     update: () => { install = "imported:2:new"; },
@@ -345,6 +351,30 @@ describe("the library's shared sessions", () => {
     t.sessions.invitation.mockReturnValueOnce(undefined);
     expect(await t.call("lobby:shared-copy-invitation", t.page)).toEqual({ ok: false, reason: "Only the session's host can copy its invitation." });
     expect(clipboard.writeText).toHaveBeenCalledTimes(2);
+  });
+
+  it("join shows Lobby's join box for the caller's own microapp, one at a time, and tells the page only how it ended", async () => {
+    const first = t.call("lobby:shared-join", t.page, "other", "lobby:join#made-up");
+    await flush();
+    expect(t.join).toHaveBeenCalledTimes(1);
+    expect(t.join).toHaveBeenCalledWith("probe");
+    // the box is up: another join from the same microapp shows no second box
+    expect(await t.call("lobby:shared-join", t.widget)).toEqual({ ok: false, reason: "Lobby's join box is already open." });
+    expect(t.join).toHaveBeenCalledTimes(1);
+    t.joined({ ok: true });
+    expect(await first).toEqual({ ok: true });
+    // a box that throws reaches the page as Lobby's words
+    t.join.mockImplementationOnce(async () => { throw new Error("lobby:join#secret"); });
+    expect(await t.call("lobby:shared-join", t.page)).toEqual({ ok: false, reason: "The person did not join." });
+    // a background page and another microapp's frame get nothing
+    await expect(t.call("lobby:shared-join", t.backgroundFrame)).rejects.toThrow(NOT_ALLOWED);
+    await expect(t.call("lobby:shared-join", t.stranger)).rejects.toThrow();
+    // a microapp already in a session is told so, with no box, and its host page gets nothing
+    t.allowed.set("probe", "shipped:probe");
+    expect(await t.call("lobby:shared-open", t.page)).toEqual({ ok: true });
+    expect(await t.call("lobby:shared-join", t.page)).toEqual({ ok: false, reason: "That microapp is already in a session." });
+    await expect(t.call("lobby:shared-join", t.hostFrame)).rejects.toThrow(NOT_ALLOWED);
+    expect(t.join).toHaveBeenCalledTimes(2);
   });
 
   it("a page that never opened hears its session's pushes once it makes any shared call", async () => {

@@ -5,12 +5,15 @@
 // Open settings, Don't allow and Allow; and before Lobby starts a launch.json entry it has no approval for (issue #294),
 // "<microapp> wants to start <entry> in <folder>.", the program, each argument and each variable's name under a closed
 // "Show command", with Don't start and Start; and the first time a microapp opens a session (ADR 0053), with Not now
-// and Allow. It is a window of Lobby's own, a sheet on Lobby's window, served from lobby-app://ask/ with a preload that
+// and Allow; and when a microapp asks to join a session on the person's click (ADR 0062), Lobby's join box, where the
+// person pastes an invitation and gives their name, with Cancel and Join. It is a window of Lobby's own, a sheet on Lobby's window, served from lobby-app://ask/ with a preload that
 // answers only its own window, so no microapp can draw it, read it or click it. One dialog shows at a time; the others
 // wait. Closing it, Escape, or anything but a valid answer from its own page is "Don't run", "Don't allow", "Don't
-// start" or "Not now".
+// start", "Not now" or "Cancel". The join box's answer is the text and name typed in its own page, which no microapp
+// sees.
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from "electron";
 import type { ServerDetails } from "../servers/approvals";
+import type { JoinBoxAnswer, JoinBoxDetails } from "../sessions/join-box";
 import type { AskDetails, CommandAnswer } from "./run-command";
 
 const ASK_URL = "lobby-app://ask/";
@@ -32,13 +35,25 @@ export interface AskWindow {
   permission(details: PermissionDetails): Promise<PermissionAnswer>;
   server(details: ServerDetails): Promise<ServerAnswer>;
   session(details: SessionDetails): Promise<SessionAnswer>;
+  join(details: JoinBoxDetails): Promise<JoinBoxAnswer>;
+}
+
+// The join box's answer: exactly { text, name }, both strings of a bounded length; anything else is Cancel.
+const MAX_JOIN_TEXT = 8192;
+const MAX_JOIN_NAME = 400;
+function joinAnswer(choice: unknown): JoinBoxAnswer {
+  if (typeof choice !== "object" || choice === null || Array.isArray(choice)) return "cancel";
+  const { text, name } = choice as Record<string, unknown>;
+  if (Object.keys(choice).length !== 2 || typeof text !== "string" || typeof name !== "string") return "cancel";
+  if (text.length > MAX_JOIN_TEXT || name.length > MAX_JOIN_NAME) return "cancel";
+  return { text, name };
 }
 
 // quiet: the end-to-end tests' quiet mode, where the dialog is shown without taking focus from the person.
 export function createAskWindow(deps: { preload: string; parent(): BrowserWindow | undefined; quiet?: boolean }): AskWindow {
   const reveal = (w: BrowserWindow) => (deps.quiet ? w.showInactive() : w.show());
-  type Answer = CommandAnswer | PermissionAnswer | ServerAnswer | SessionAnswer;
-  type Details = AskDetails | PermissionDetails | ServerDetails | SessionDetails;
+  type Answer = CommandAnswer | PermissionAnswer | ServerAnswer | SessionAnswer | JoinBoxAnswer;
+  type Details = AskDetails | PermissionDetails | ServerDetails | SessionDetails | JoinBoxDetails;
   type Open = { details: Details; window: BrowserWindow; done(answer: Answer): void; valid(choice: unknown): Answer };
   const open = new Map<number, Open>();
   // Only the dialog's own window, and only its main frame.
@@ -106,5 +121,6 @@ export function createAskWindow(deps: { preload: string; parent(): BrowserWindow
       choice === "allow" || choice === "settings" ? choice : "dont-allow"),
     server: (details) => ask<ServerAnswer>(details, "dont-start", (choice) => (choice === "start" ? "start" : "dont-start")),
     session: (details) => ask<SessionAnswer>(details, "not-now", (choice) => (choice === "allow" ? "allow" : "not-now")),
+    join: (details) => ask<JoinBoxAnswer>(details, "cancel", joinAnswer),
   };
 }

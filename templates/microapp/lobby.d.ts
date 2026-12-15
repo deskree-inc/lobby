@@ -335,6 +335,13 @@ interface LobbyLibrary {
             ok: false;
             reason: string;
         }>;
+        /** Shows Lobby's join box right after the person's click or key press: they paste an invitation to this microapp's session and give their name, in Lobby's own window. The page never sees the invitation. Resolves once they joined, or with the reason when they did not. */
+        join(): Promise<{
+            ok: true;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
     };
     /** Only in the page that runs host.js, and only for its own session. */
     host?: {

@@ -31,6 +31,22 @@
         <button class="c-btn" id="a-not-now" type="button">Not now</button>
         <button class="c-btn primary" id="a-open" type="button">Allow</button>
       </div>
+      <div class="a-join" id="a-join" hidden>
+        <div class="c-field a-field">
+          <label class="c-label" for="a-join-text">Invitation</label>
+          <textarea class="c-textarea a-join-text" id="a-join-text" rows="3" spellcheck="false" autocomplete="off" placeholder="Paste the invitation someone sent you"></textarea>
+        </div>
+        <div class="c-field a-field">
+          <label class="c-label" for="a-join-name">Your name</label>
+          <input class="c-input" id="a-join-name" type="text" maxlength="100" spellcheck="false" autocomplete="off" />
+        </div>
+        <div class="c-callout danger" id="a-join-error" role="alert" hidden></div>
+        <div class="c-callout warning" id="a-join-notice" hidden></div>
+      </div>
+      <div class="actions" id="a-join-actions" hidden>
+        <button class="c-btn" id="a-cancel" type="button">Cancel</button>
+        <button class="c-btn primary" id="a-join-go" type="button">Join</button>
+      </div>
       <div class="actions" id="a-server-actions" hidden>
         <button class="c-btn" id="a-dont-start" type="button">Don't start</button>
         <button class="c-btn primary" id="a-start" type="button">Start</button>

@@ -1,6 +1,6 @@
 # 0052. A microapp's page can copy its session's invitation, without ever seeing it, and show its session's controls itself
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0062](0062-a-microapp-can-open-lobbys-join-box.md) (a page can open Lobby's join box, and never sees what is pasted in it)
 - **Date:** 2026-12-10
 - **Decided by:** the product owner, 2026-12-10, in chat: a game's Copy invitation and quit belong beside its own mute button, not only in Lobby's bar. How it is kept safe (the click, the host only, the clipboard written in the main process) is the writer's call.
 - **Amends:** [0026](0026-how-a-shared-session-is-carried.md) (no call gives a page or `host.js` the invitation)

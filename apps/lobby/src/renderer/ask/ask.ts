@@ -1,6 +1,7 @@
 // Lobby's own dialog before a direct command runs (ADR 0034, as amended by 0038 and by the product owner's decision of
 // 2026-12-09, issue #281), when a microapp asks for a permission (ADR 0037), or before Lobby starts a launch.json entry
-// it has no approval for (issue #294), or the first time a microapp opens a session (ADR 0053). The main process hands
+// it has no approval for (issue #294), the first time a microapp opens a session (ADR 0053), or the join box a microapp
+// asks for on the person's click (ADR 0062), where the person pastes an invitation and gives their name. The main process hands
 // it what to show; the page draws it with text only and sends back one answer. "Don't run", "Don't allow", "Don't start"
 // or "Not now" has the focus, and Escape or closing the window is that answer. The buttons that say yes wait half a
 // second after the dialog shows, so a click meant for the microapp's page cannot land on one.
@@ -12,7 +13,9 @@ type Server = {
   command: [string, string][]; // label and value: the program, each argument and each variable's name, escaped
 };
 type Session = { kind: "session"; title: string; note: string; yes: "Allow" | "Continue" };
-type Details = Permission | Server | Session | {
+// What the person typed comes back as it was, with Lobby's words on why the last try was refused.
+type Join = { kind: "join"; title: string; note: string; text: string; name: string; error: string };
+type Details = Permission | Server | Session | Join | {
   kind: "command";
   title: string;              // "<name> wants to run a command." or, with no purpose, "… on this Mac."
   says?: string;              // "It says: <purpose>.", the microapp's own words, when it gave a purpose
@@ -20,7 +23,8 @@ type Details = Permission | Server | Session | {
   always: boolean;            // "Always run" is offered
   command?: [string, string][]; // only when Always is offered: label and value, the program and each argument, escaped
 };
-type Choice = "dont-run" | "run-once" | "always" | "dont-allow" | "allow" | "settings" | "dont-start" | "start" | "not-now";
+type Choice = "dont-run" | "run-once" | "always" | "dont-allow" | "allow" | "settings" | "dont-start" | "start" | "not-now" | "cancel"
+  | { text: string; name: string };
 type Ask = {
   details(): Promise<Details | undefined>;
   answer(choice: Choice): Promise<void>;
@@ -82,6 +86,10 @@ async function start(): Promise<void> {
   }
   if (d.kind === "session") {
     await askSession(d);
+    return;
+  }
+  if (d.kind === "join") {
+    await askJoin(d);
     return;
   }
   if (d.says) {
@@ -169,6 +177,40 @@ async function askSession(d: Session): Promise<void> {
   await fit();
   no.focus({ focusVisible: false });
   setTimeout(() => { yes.disabled = false; }, ARM_MS);
+}
+
+// A microapp's join box: the invitation and the name, why the last try was refused, the address notice when there is
+// one, then Cancel and Join. Enter in the name field is Join. The invitation field has the focus, or the name field
+// when only the name was refused.
+async function askJoin(d: Join): Promise<void> {
+  document.title = "Join a session";
+  byId("a-command-actions").hidden = true;
+  byId("a-note").hidden = true;
+  byId("a-join").hidden = false;
+  byId("a-join-actions").hidden = false;
+  const text = byId<HTMLTextAreaElement>("a-join-text");
+  const name = byId<HTMLInputElement>("a-join-name");
+  const error = byId("a-join-error");
+  const notice = byId("a-join-notice");
+  text.value = d.text;
+  name.value = d.name;
+  error.textContent = d.error;
+  error.hidden = d.error === "";
+  notice.textContent = d.note;
+  notice.hidden = d.note === "";
+  const cancel = byId<HTMLButtonElement>("a-cancel");
+  const go = byId<HTMLButtonElement>("a-join-go");
+  const join = () => { if (!go.disabled) answer({ text: text.value, name: name.value }); };
+  cancel.addEventListener("click", () => answer("cancel"));
+  go.addEventListener("click", join);
+  name.addEventListener("keydown", (event) => { if (event.key === "Enter") join(); });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") answer("cancel");
+  });
+  go.disabled = true;
+  await fit();
+  (d.text !== "" && d.name.trim() === "" ? name : text).focus();
+  setTimeout(() => { go.disabled = false; }, ARM_MS);
 }
 
 void start();

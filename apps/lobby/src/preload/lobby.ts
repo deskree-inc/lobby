@@ -210,7 +210,7 @@ if (onBoard) {
     communityTab(open: boolean): void {
       ipcRenderer.invoke("board:community-tab", open === true).catch(() => undefined);
     },
-    // The Docs tab (ADR 0061): its text, that text to the clipboard, whether the tab is open, and settings bringing
+    // The Docs tab (ADR 0062): its text, that text to the clipboard, whether the tab is open, and settings bringing
     // it to the front (true) or closing it (false).
     docs: () => ipcRenderer.invoke("board:docs"),
     copyDocs: () => ipcRenderer.invoke("board:docs-copy"),
@@ -428,6 +428,11 @@ if (onBoard) {
       copyInvitation: () => navigator.userActivation.isActive
         ? ipcRenderer.invoke("lobby:shared-copy-invitation") as Promise<Sent>
         : Promise.resolve({ ok: false, reason: "The invitation is copied only right after the person clicks or presses a key." } as const),
+      // Lobby's join box, only right after the person clicked or pressed a key in this frame (ADR 0062): a page cannot
+      // put a dialog up on its own. What the person pastes stays in Lobby; the page learns only whether they joined.
+      join: () => navigator.userActivation.isActive
+        ? ipcRenderer.invoke("lobby:shared-join") as Promise<Sent>
+        : Promise.resolve({ ok: false, reason: "Lobby's join box opens only right after the person clicks or presses a key." } as const),
     },
   } satisfies LobbyLibrary;
   // A host page's own calls. The main process answers them only from a host page's own frame, for its own session.
