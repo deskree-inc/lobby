@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { TASK_FAILURE_WORDS } from "../../shared/task-failure";
 import type { HarnessId } from "../../shared/types";
 import { COMMAND_NAMES } from "../commands";
 import { startConnectorServer, type ToolScopeSpec } from "../connector/server";
@@ -400,6 +401,14 @@ describe("agent tasks a microapp starts", () => {
     await started("other", { prompt: PROMPT });
   });
 
+  it("a failed task gives the microapp Lobby's sentence for why, never the harness's text (ADR 0066)", async () => {
+    const { events, onEvent } = heard();
+    const taskId = await started("probe", { prompt: PROMPT }, onEvent);
+    tasks.emit(taskId, { type: "done", outcome: "failed", error: "Not logged in · Please run /login", failure: "signed-out" });
+    await settle();
+    expect(events).toEqual([{ type: "done", outcome: "failed", reason: TASK_FAILURE_WORDS["signed-out"] }]);
+  });
+
   it("events sent to the microapp hold no permission ask", async () => {
     grants.set("probe", "agent-act", true);
     const { events, onEvent } = heard();
@@ -410,7 +419,7 @@ describe("agent tasks a microapp starts", () => {
     tasks.emit(taskId, { type: "tool", id: "tool-1", name: "Write", status: "failed" });
     tasks.emit(taskId, { type: "done", outcome: "failed", error: "made-up error" });
     await settle();
-    expect(events).toEqual([{ type: "text", text: "made-up answer" }, { type: "done", outcome: "failed" }]);
+    expect(events).toEqual([{ type: "text", text: "made-up answer" }, { type: "done", outcome: "failed", reason: TASK_FAILURE_WORDS.unknown }]);
     for (const e of events) {
       expect(["text", "done"]).toContain(e.type);
       for (const key of ["error", "toolName", "summary", "id", "name", "status"]) expect(e).not.toHaveProperty(key);

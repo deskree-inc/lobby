@@ -6,6 +6,7 @@
 // agent-projects (ADR 0058).
 import { mkdir, realpath, stat } from "node:fs/promises";
 import type { MicroappTaskEvent } from "../../shared/library";
+import { TASK_FAILURE_WORDS } from "../../shared/task-failure";
 import type { ToolScopeSpec } from "../connector/server";
 import type { TaskEvent } from "../connectors/types";
 import type { TaskService } from "../tasks/service";
@@ -115,11 +116,16 @@ export function createMicroappTasks(deps: { tasks: TaskService; gate: AgentGate;
     if (run.session !== undefined) await tasks.closeSession(run.session).catch(() => undefined);
   }
 
-  // Only text, the number of the message it is part of, and the end reach the microapp: a tool's name, an error and
-  // every ask stay here.
+  // Only text, the number of the message it is part of, and the end reach the microapp, a failed end with Lobby's own
+  // sentence for why (ADR 0066): a tool's name, the harness's error and every ask stay here.
   function deliver(run: Run, e: TaskEvent): void {
     if (e.type === "text") send(run, { type: "text", text: e.text, ...(e.message === undefined ? {} : { message: e.message }) });
-    else if (e.type === "done") void close(run).then(() => send(run, { type: "done", outcome: e.outcome }));
+    else if (e.type === "done") {
+      const end: MicroappTaskEvent = e.outcome === "failed"
+        ? { type: "done", outcome: "failed", reason: TASK_FAILURE_WORDS[e.failure ?? "unknown"] }
+        : { type: "done", outcome: e.outcome };
+      void close(run).then(() => send(run, end));
+    }
   }
 
   tasks.onTaskEvent((taskId, e) => {

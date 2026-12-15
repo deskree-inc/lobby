@@ -77,6 +77,7 @@ type MicroappTaskEvent = {
 } | {
     type: "done";
     outcome: "completed" | "failed" | "cancelled";
+    reason?: string;
 };
 /** A tool the page serves. Only its name and execute are used: the manifest's description and inputSchema are the ones listed. */
 interface ModelContextTool {

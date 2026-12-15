@@ -65,7 +65,7 @@ summarise.addEventListener("click", async () => {
         summary.textContent += e.text;
         return;
       }
-      if (e.outcome !== "completed") summary.textContent = "The summary did not finish.";
+      if (e.outcome !== "completed") summary.textContent = e.reason ?? "The summary did not finish.";
       summarise.disabled = false;
     });
     if (!started.ok) {

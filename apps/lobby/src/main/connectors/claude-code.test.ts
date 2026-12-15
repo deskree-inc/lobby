@@ -12,7 +12,7 @@ import type { MicroappRegistry } from "../microapps/registry";
 import { createToolRegistry } from "../microapps/tools";
 import { PermissionBroker } from "../permissions/broker";
 import { startPermissionEndpoint, type PermissionEndpoint } from "../permissions/mcp-endpoint";
-import { CLAUDE_ISOLATION_FLAGS, claudeCodeConnector } from "./claude-code";
+import { CLAUDE_ISOLATION_FLAGS, claudeCodeConnector, failureOf } from "./claude-code";
 import { describeConnectorContract } from "./contract";
 import { resolveProgram } from "./resolve-program";
 import type { ConnectorSession, PermissionAsk, SessionRequest, TaskEvent, TaskHandle } from "./types";
@@ -20,7 +20,7 @@ import type { ConnectorSession, PermissionAsk, SessionRequest, TaskEvent, TaskHa
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fakes/fake-claude.mjs");
 const FIXTURE_SESSION_ID = "00000000-0000-4000-8000-000000000001";
 const TIMEOUT = 20_000;
-const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_ENV_OUT", "FAKE_STDIN_OUT", "FAKE_TOOL", "FAKE_VERSION", "FAKE_LEAK", "FAKE_SPLIT"] as const;
+const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_ENV_OUT", "FAKE_STDIN_OUT", "FAKE_TOOL", "FAKE_VERSION", "FAKE_LEAK", "FAKE_SPLIT", "FAKE_FAILED"] as const;
 
 let endpoint: PermissionEndpoint;
 beforeAll(async () => {
@@ -193,9 +193,29 @@ describe("Connector", () => {
     });
     expect(own.stopped()).toBe(true);
     expect(result.asks).toHaveLength(1);
-    expect(result.events.at(-1)).toEqual({ type: "done", outcome: "failed", error: "Lobby's approval endpoint stopped" });
+    expect(result.events.at(-1)).toEqual({ type: "done", outcome: "failed", error: "Lobby's approval endpoint stopped", failure: "stopped" });
     expect(existsSync(join(cwd, "hello.txt"))).toBe(false);
   }, TIMEOUT);
+
+  // Each as the installed program printed it (ADR 0066): a reply with a kind and a result line, then exit code 1.
+  it.each([
+    ["signed-out", "signed-out", "Not logged in · Please run /login"],
+    ["bad-key", "signed-out", "Invalid API key · Fix external API key"],
+    ["offline", "offline", "API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)"],
+    ["model", "model", "There's an issue with the selected model (not-a-model-xyz). It may not exist or you may not have access to it. Run --model to pick a different model."],
+  ])("a failure Claude Code explains (%s) ends with its text as the error and Lobby's word for it", async (name, failure, error) => {
+    fake("failed", { FAKE_FAILED: name });
+    const result = await run(open("read-only"));
+    expect(result.events.at(-1)).toEqual({ type: "done", outcome: "failed", error, failure });
+  }, TIMEOUT);
+
+  it("failureOf gives the kinds no fixture shows their own word, and anything else unknown", () => {
+    expect(failureOf("rate_limit", "")).toBe("limit");
+    expect(failureOf("billing_error", "")).toBe("billing");
+    expect(failureOf("server_error", "API Error: 529 Overloaded")).toBe("service");
+    expect(failureOf("invalid_request", "")).toBe("unknown");
+    expect(failureOf(undefined, "")).toBe("unknown");
+  });
 
   it("read-only mode passes the allow-list and no permission tool", async () => {
     fake("allow-flow");
