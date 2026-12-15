@@ -59,6 +59,9 @@
 .c-tabs{display:flex;align-items:center;gap:2px;min-width:0}
 .c-tab{display:flex;align-items:center;gap:var(--lobby-tabs-gap);flex:none;min-width:var(--lobby-tabs-min-width);max-width:var(--lobby-tabs-max-width);height:var(--lobby-tabs-height);padding:0 var(--lobby-space-4) 0 var(--lobby-tabs-padding-x);border-radius:var(--lobby-tabs-radius);font-size:var(--lobby-tabs-font-size);line-height:var(--lobby-tabs-font-size-leading);letter-spacing:var(--lobby-tabs-font-size-tracking);color:var(--lobby-color-text-faint);cursor:pointer;white-space:nowrap;transition:color .28s,background-color .28s}
 .c-tab>.t{flex:0 1 auto;min-width:0;overflow:hidden}
+/* A tab's name starts at the tab's left edge. The tabs sit in .x-title, whose own .t (a window's centred title, below)
+   would otherwise centre a name shorter than the tab's least width. */
+.c-tabs .c-tab>.t{flex:0 1 auto;text-align:left}
 .c-tab>.t.is-clipped{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
 .c-tab>.x{margin-left:auto}
 .c-tab:hover,.c-tab.is-hover{color:var(--lobby-color-text-muted);background:var(--lobby-color-hover)}
