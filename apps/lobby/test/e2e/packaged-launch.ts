@@ -153,3 +153,56 @@ test("the packaged app starts from its zip on the board, with the window add-on 
   const dump = spawnSync(LSREGISTER, ["-dump"], { encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 }).stdout;
   expect(dump.includes(`${copy}/`) || dump.includes(`${realCopy}/`)).toBe(false);
 });
+
+// Opened from the Finder, the app has launchd's environment: system folders only on PATH, no LANG. It takes PATH, LANG
+// and the other names of ADR 0067 from the login shell, past what the shell's startup file prints, and nothing else
+// the shell sets, so a program installed in ~/.local/bin that runs another from a folder only the shell adds is found.
+test("the packaged app opened with launchd's environment takes PATH and LANG from the login shell, and no key", async () => {
+  test.setTimeout(120_000);
+  const copy = temp("lobby-packaged-env-");
+  execFileSync("ditto", ["-x", "-k", path.join(LOBBY, "dist", zipName(VERSION)), copy]);
+  const lobby = path.join(copy, APP_NAME);
+  const before = handler();
+
+  const home = fs.realpathSync(temp("lobby-packaged-env-home-"));
+  fs.mkdirSync(path.join(home, ".local", "bin"), { recursive: true });
+  fs.mkdirSync(path.join(home, "tools"));
+  fs.writeFileSync(path.join(home, "tools", "made-up-node"), "#!/bin/sh\nprintf found\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(home, ".local", "bin", "made-up-tool"), "#!/bin/sh\nexec made-up-node\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(home, ".zshrc"), [
+    'echo "Welcome back"',
+    'export PATH="$HOME/.local/bin:$HOME/tools:$PATH"',
+    "export ANTHROPIC_API_KEY=not-for-lobby HTTPS_PROXY=http://proxy.invalid:3128",
+  ].join("\n") + "\n");
+  const env: Record<string, string> = {
+    HOME: home, USER: os.userInfo().username, LOGNAME: os.userInfo().username, SHELL: "/bin/zsh", PATH: SYSTEM_PATH,
+    LOBBY_USER_DATA: temp("lobby-packaged-env-profile-"),
+    LOBBY_CLAUDE_SETTINGS: path.join(temp("lobby-packaged-env-claude-"), "settings.json"),
+  };
+  if (process.env.TMPDIR !== undefined) env.TMPDIR = process.env.TMPDIR;
+
+  let app: ElectronApplication | undefined;
+  try {
+    app = await launchLobby({ executablePath: path.join(lobby, "Contents/MacOS/Lobby"), env }, { quiet: false });
+    const page = await app.firstWindow();
+    await expect(page.getByRole("banner").getByRole("tab", { name: "Home", selected: true })).toBeVisible();
+    const got = await app.evaluate(() => {
+      const { execFileSync } = process.mainModule!.require("node:child_process") as typeof import("node:child_process");
+      return {
+        PATH: process.env.PATH ?? "", LANG: process.env.LANG, HTTPS_PROXY: process.env.HTTPS_PROXY, key: process.env.ANTHROPIC_API_KEY,
+        ran: execFileSync("/usr/bin/env", ["made-up-tool"], { encoding: "utf8", env: { PATH: process.env.PATH } }),
+      };
+    });
+    expect(got.PATH.split(":").slice(0, 2)).toEqual([path.join(home, ".local", "bin"), path.join(home, "tools")]);
+    expect(got.LANG).toMatch(/\.UTF-8$/);
+    expect(got.HTTPS_PROXY).toBe("http://proxy.invalid:3128");
+    expect(got.key).toBeUndefined();
+    expect(got.ran).toBe("found");
+  } finally {
+    await app?.close().catch(() => undefined);
+    spawnSync(LSREGISTER, ["-u", lobby]);
+    if (before !== "" && handler() !== before) setHandler(before);
+  }
+  const now = opener();
+  expect(now === "" || !now.startsWith(`${fs.realpathSync(copy)}/`)).toBe(true);
+});

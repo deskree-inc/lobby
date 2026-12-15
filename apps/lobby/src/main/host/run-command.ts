@@ -150,13 +150,17 @@ function holdsSettings(folder: string, home: string): boolean {
   return first.startsWith(".") || first === "Library";
 }
 
-export function whyNoAlways(argv: string[], cwd: string, writable: string[], offerAlways = OFFER_ALWAYS, home = homedir()): string | undefined {
+export function whyNoAlways(argv: string[], cwd: string, writable: string[], offerAlways = OFFER_ALWAYS, home = homedir(),
+  path = process.env.PATH ?? ""): string | undefined {
   if (!offerAlways) return NOT_OFFERED;
   const program = argv[0];
   if (!isAbsolute(program)) return NOT_FULL_PATH;
   const folders = [cwd, ...writable];
   const roots = new Set(folders.flatMap((folder) => identityOf(folder) ?? []));
   if (onTheWay(program).some((id) => roots.has(id)) || links(program) > 1) return CHANGEABLE;
+  // A program named without its folder, through env or a shell, is found on PATH (the person's, ADR 0067): a folder
+  // the microapp can write on it, or one named from wherever the command runs, could put another in its place.
+  if (path !== "" && path.split(":").some((dir) => !isAbsolute(dir) || onTheWay(dir).some((id) => roots.has(id)))) return CHANGEABLE;
   const realHome = real(home);
   // The microapp's own data folder, which holds its work folder, sits in Lobby's folder: Lobby's, not a program's settings.
   // Only that data folder and what lies inside it: a granted folder that merely holds it (the home folder, its
@@ -505,7 +509,7 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
       const cwd = deps.workDir(id);
       const timeoutMs = Math.min(opts?.timeoutMs ?? deps.maxTimeoutMs, deps.maxTimeoutMs);
       const purpose = opts?.purpose;
-      const noAlways = whyNoAlways(args, cwd, deps.writableFolders(id), deps.offerAlways ?? OFFER_ALWAYS, deps.home);
+      const noAlways = whyNoAlways(args, cwd, deps.writableFolders(id), deps.offerAlways ?? OFFER_ALWAYS, deps.home, envOf().PATH ?? "");
       const always = noAlways === undefined;
       // A command the dialog could not show whole is never asked about.
       if (!fitsDialog(commandDialog(m.name, args, cwd, noAlways, purpose))) return { ok: false, reason: NOT_VALID };

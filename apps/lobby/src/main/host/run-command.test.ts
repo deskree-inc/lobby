@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -541,6 +541,19 @@ describe("direct commands", () => {
     expect(ask.calls.at(-1)?.why).toBeUndefined();
   });
 
+  it("Always is not offered while a folder the microapp can write, or a relative one, is on PATH (ADR 0067)", () => {
+    const cwd = join(home, "Library", "Lobby", "microapp-data", "probe", "work");
+    const granted = join(home, "Projects");
+    mkdirSync(join(granted, "bin"), { recursive: true });
+    const env = ["/usr/bin/env", "made-up-tool"];
+    expect(whyNoAlways(env, cwd, [granted], true, home, "/usr/bin:/bin")).toBeUndefined();
+    expect(whyNoAlways(env, cwd, [granted], true, home, `/usr/bin:${join(granted, "bin")}:/bin`)).toBe(CHANGEABLE);
+    expect(whyNoAlways(["/bin/sh", "-c", "made-up-tool"], cwd, [granted], true, home, `${granted}:/usr/bin`)).toBe(CHANGEABLE);
+    expect(whyNoAlways(env, cwd, [granted], true, home, "/usr/bin::/bin")).toBe(CHANGEABLE);
+    expect(whyNoAlways(env, cwd, [granted], true, home, "bin:/usr/bin")).toBe(CHANGEABLE);
+    expect(whyNoAlways(env, cwd, [granted], true, home, "")).toBeUndefined();
+  });
+
   it("Always is not offered while a folder granted for writing holds the home folder's settings", async () => {
     ask.answer = "run-once";
     // (The folder above home holds this test's programs too, so it is caught as changeable first; not listed here.)
@@ -550,8 +563,8 @@ describe("direct commands", () => {
       expect(ask.calls.at(-1)?.why).toBe(HOME_WRITABLE);
     }
     // A granted folder that holds Lobby's own data folder (here, home holds it) is checked all the same.
-    expect(whyNoAlways(["/usr/bin/true"], join(home, "Library", "Lobby", "microapp-data", "probe", "work"), [home], true, home)).toBe(HOME_WRITABLE);
-    expect(whyNoAlways(["/usr/bin/true"], join(home, "Library", "Lobby", "microapp-data", "probe", "work"), [join(home, "Library", "Lobby", "microapp-data", "probe")], true, home)).toBeUndefined();
+    expect(whyNoAlways(["/usr/bin/true"], join(home, "Library", "Lobby", "microapp-data", "probe", "work"), [home], true, home, "/usr/bin:/bin")).toBe(HOME_WRITABLE);
+    expect(whyNoAlways(["/usr/bin/true"], join(home, "Library", "Lobby", "microapp-data", "probe", "work"), [join(home, "Library", "Lobby", "microapp-data", "probe")], true, home, "/usr/bin:/bin")).toBeUndefined();
     // A folder of the person's own work under home is not settings.
     writable = [join(home, "Projects")];
     await commands.run("probe", exe("args.js", "plain"));

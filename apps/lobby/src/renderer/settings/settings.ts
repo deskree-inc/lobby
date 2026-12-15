@@ -499,7 +499,8 @@ function renderGeneral(): Node[] {
         (t) => {
           if (THEMES[t] !== general?.theme) changeGeneral({ theme: THEMES[t] });
         }))),
-    group("Terminal", commandRow()),
+    // (a build with no command-line tool, as a packaged one, shows the row only to remove one already there)
+    ...(launcher?.available === false && !launcher.installed ? [] : [group("Terminal", commandRow())]),
   ];
 }
 
