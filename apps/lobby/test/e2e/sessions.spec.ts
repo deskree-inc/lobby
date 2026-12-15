@@ -63,12 +63,18 @@ async function joinedPair(opts?: Opts, name = "Guest", beforeOpen?: () => Promis
   return guestJoins(hostPage, invitation, opts, name);
 }
 
-async function guestJoins(hostPage: Page, invitation: string, opts?: Opts, name = "Guest"): Promise<{ hostPage: Page; guestPage: Page; guestView: number; you: number }> {
+// The guest gets the microapp through the normal review, with shared-sessions on, and joins nothing yet.
+async function guestHasMicroapp(invitation: string, opts?: Opts, name = "Guest"): Promise<number> {
   const guestView = await settingsView(two!.guest);
   const offered = await join(guestView, invitation, opts, name);
   if (!("review" in offered)) throw new Error(`no review: ${JSON.stringify(offered)}`);
   expect(await inSettings(two!.guest, guestView, `window.lobbySettings.approveImport(${JSON.stringify(offered.review.token)}, ["shared-sessions"])`))
     .toEqual({ ok: true, id: PROBE });
+  return guestView;
+}
+
+async function guestJoins(hostPage: Page, invitation: string, opts?: Opts, name = "Guest"): Promise<{ hostPage: Page; guestPage: Page; guestView: number; you: number }> {
+  const guestView = await guestHasMicroapp(invitation, opts, name);
   expect(await join(guestView, invitation, opts, name)).toEqual({ ok: true });
   const guestPage = await openPage(two!.guest);
   await listenIn(guestPage);
@@ -1117,12 +1123,7 @@ test("a page's join() shows Lobby's join box, which joins the invitation pasted 
   test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
   test.setTimeout(120_000);
   const { hostPage, invitation } = await hosting();
-  // The guest gets the microapp first, through the normal review, and joins nothing yet.
-  const view = await settingsView(two!.guest);
-  const offered = await join(view, invitation);
-  if (!("review" in offered)) throw new Error(`no review: ${JSON.stringify(offered)}`);
-  expect(await inSettings(two!.guest, view, `window.lobbySettings.approveImport(${JSON.stringify(offered.review.token)}, ["shared-sessions"])`))
-    .toEqual({ ok: true, id: PROBE });
+  await guestHasMicroapp(invitation);
   const guestPage = await openPage(two!.guest);
   await listenIn(guestPage);
 
@@ -1134,8 +1135,7 @@ test("a page's join() shows Lobby's join box, which joins the invitation pasted 
     .toEqual({ ok: false, reason: "Lobby's join box opens only right after the person clicks or presses a key." });
   expect(askWindow(two!.guest)).toBeUndefined();
 
-  // Right after a click, the box: text that is not an invitation is said in it, and the box stays.
-  await guestPage.mouse.click(5, 5);
+  // With one (Playwright's evaluate counts as one), the box: text that is not an invitation is said in it, and the box stays.
   await inPage(guestPage, "window.joining = window.lobby.shared.join(); true");
   await expect.poll(() => askWindow(two!.guest) !== undefined, LOADED).toBe(true);
   let box = askWindow(two!.guest)!;
@@ -1162,7 +1162,6 @@ test("a page's join() shows Lobby's join box, which joins the invitation pasted 
   expect(await inPage(guestPage, "document.documentElement.outerHTML")).not.toContain(invitation.slice("lobby:join#".length));
 
   // In a session, join() shows no box.
-  await guestPage.mouse.click(5, 5);
   expect(await inPage(guestPage, "window.lobby.shared.join()")).toEqual({ ok: false, reason: "That microapp is already in a session." });
   expect(askWindow(two!.guest)).toBeUndefined();
 });
@@ -1170,16 +1169,13 @@ test("a page's join() shows Lobby's join box, which joins the invitation pasted 
 test("Cancel in Lobby's join box joins nothing and tells the page", async () => {
   test.skip(!BIN, "LOBBY_RELAY_BIN is not set");
   test.setTimeout(120_000);
-  await hosting();
-  const view = await settingsView(two!.guest);
-  const offered = await join(view, await hook(two!.host, "invitation", PROBE) as string);
-  if (!("review" in offered)) throw new Error(`no review: ${JSON.stringify(offered)}`);
-  await inSettings(two!.guest, view, `window.lobbySettings.approveImport(${JSON.stringify(offered.review.token)}, ["shared-sessions"])`);
+  const { hostPage, invitation } = await hosting();
+  await guestHasMicroapp(invitation);
   const guestPage = await openPage(two!.guest);
-  await guestPage.mouse.click(5, 5);
   await inPage(guestPage, "window.joining = window.lobby.shared.join(); true");
   await expect.poll(() => askWindow(two!.guest) !== undefined, LOADED).toBe(true);
   await askWindow(two!.guest)!.locator("#a-cancel").click();
   expect(await inPage(guestPage, "window.joining")).toEqual({ ok: false, reason: "The person did not join." });
   expect(await current(guestPage)).toBe("undefined");
+  expect(await peopleOf(hostPage)).toEqual(["Host"]);
 });

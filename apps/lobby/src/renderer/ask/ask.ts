@@ -3,7 +3,7 @@
 // it has no approval for (issue #294), the first time a microapp opens a session (ADR 0053), or the join box a microapp
 // asks for on the person's click (ADR 0062), where the person pastes an invitation and gives their name. The main process hands
 // it what to show; the page draws it with text only and sends back one answer. "Don't run", "Don't allow", "Don't start"
-// or "Not now" has the focus, and Escape or closing the window is that answer. The buttons that say yes wait half a
+// or "Not now" has the focus (in the join box, a field), and Escape or closing the window is that answer. The buttons that say yes wait half a
 // second after the dialog shows, so a click meant for the microapp's page cannot land on one.
 type Permission = { kind: "permission"; title: string; note: string };
 type Server = {
@@ -181,13 +181,15 @@ async function askSession(d: Session): Promise<void> {
 
 // A microapp's join box: the invitation and the name, why the last try was refused, the address notice when there is
 // one, then Cancel and Join. Enter in the name field is Join. The invitation field has the focus, or the name field
-// when only the name was refused.
+// when the invitation is there and the name is empty. The dialog is described by the refusal and the notice, so a screen
+// reader says why the last try was refused.
 async function askJoin(d: Join): Promise<void> {
   document.title = "Join a session";
   byId("a-command-actions").hidden = true;
   byId("a-note").hidden = true;
   byId("a-join").hidden = false;
   byId("a-join-actions").hidden = false;
+  document.querySelector("main")!.setAttribute("aria-describedby", "a-join-error a-join-notice");
   const text = byId<HTMLTextAreaElement>("a-join-text");
   const name = byId<HTMLInputElement>("a-join-name");
   const error = byId("a-join-error");
@@ -203,7 +205,7 @@ async function askJoin(d: Join): Promise<void> {
   const join = () => { if (!go.disabled) answer({ text: text.value, name: name.value }); };
   cancel.addEventListener("click", () => answer("cancel"));
   go.addEventListener("click", join);
-  name.addEventListener("keydown", (event) => { if (event.key === "Enter") join(); });
+  name.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.isComposing) join(); });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") answer("cancel");
   });

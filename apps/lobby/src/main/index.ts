@@ -1046,11 +1046,10 @@ async function start(): Promise<void> {
       // Lobby's join box (ADR 0062): its text is read and joined here, and an invitation whose microapp needs a review
       // goes to the join page as a link's would.
       join: (id) => joinFromPage(id, {
-        name: (microapp) => { const m = registry.get(microapp); return m && shown(m.name); },
+        name: (microapp) => { const m = registry.get(microapp); return m && !removing(microapp) ? shown(m.name) : undefined; },
         ask: (details) => (askInWindow ? askInWindow.join(details) : Promise.resolve("cancel" as const)),
         relayOnly: () => sessionSettings.relayOnly(),
         savedName: () => sessionSettings.name(),
-        saveName: (name) => sessionSettings.set({ name }),
         noticeWords: directWords,
         prepare: shared.prepare,
         discard: (token) => imports.discard(token),

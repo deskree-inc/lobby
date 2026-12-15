@@ -14,11 +14,10 @@ export interface JoinBoxDetails { kind: "join"; title: string; note: string; tex
 export type JoinBoxAnswer = { text: string; name: string } | "cancel";
 
 export interface JoinBoxDeps {
-  name(id: string): string | undefined;                        // the microapp's name, as installed
+  name(id: string): string | undefined;                        // the microapp's name, as installed; undefined once gone or being removed
   ask(details: JoinBoxDetails): Promise<JoinBoxAnswer>;        // Lobby's own dialog
   relayOnly(): boolean;
-  savedName(): string;                                         // the name the person joins with, from settings
-  saveName(name: string): Promise<unknown>;
+  savedName(): string;                                         // the name the person joins with, from settings (never changed here)
   noticeWords(): string;                                       // the address notice
   prepare(invitation: Invitation): Promise<JoinStep>;
   discard(token: string): Promise<void>;                       // a staged review nobody will look at
@@ -45,7 +44,10 @@ export async function joinFromPage(id: string, deps: JoinBoxDeps): Promise<{ ok:
     const note = deps.relayOnly() ? "" : deps.noticeWords();
     const answer = await deps.ask({ kind: "join", title: `Join a session of ${microapp}`, note, text, name, error });
     if (answer === "cancel") return { ok: false, reason: CANCELLED };
-    ({ text, name } = answer);
+    // Removed while the box was up: join nothing, and never hand its invitation to the join page to be added again.
+    if (deps.name(id) === undefined) return { ok: false, reason: NOT_INSTALLED };
+    text = answer.text;
+    name = answer.name.trim();
     if (text.trim() === "") {
       error = EMPTY;
       continue;
@@ -86,7 +88,6 @@ export async function joinFromPage(id: string, deps: JoinBoxDeps): Promise<{ ok:
       error = joined.reason;
       continue;
     }
-    if (name.trim() !== deps.savedName()) await deps.saveName(name.trim()).catch(() => undefined);
     return { ok: true };
   }
 }

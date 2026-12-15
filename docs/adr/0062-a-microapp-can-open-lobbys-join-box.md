@@ -13,14 +13,14 @@ An invitation holds the session's key, so a page must never see one (0026, 0052)
 
 ## Decision
 
-- **`window.lobby.shared.join()` shows Lobby's join box.** It is one of Lobby's own dialogs, in the window the first-open question and the permission asks use: `Join a session of <name>`, a field for the invitation, a field for the person's name (the one they last joined with is filled in), the address notice when "Stay on the relay" is off, and Cancel and Join. *The product owner asked for the key and the paste; the box is the writer's call.*
+- **`window.lobby.shared.join()` shows Lobby's join box.** It is one of Lobby's own dialogs, in the window the first-open question and the permission asks use: `Join a session of <name>`, a field for the invitation, a field for the person's name (the one in Lobby's settings is filled in), the address notice when "Stay on the relay" is off, and Cancel and Join. *The product owner asked for the key and the paste; the box is the writer's call.*
 - **The page never sees what is pasted.** The box is Lobby's window, its text goes to the main process, and the page learns only `{ ok: true }` or `{ ok: false, reason }` in fixed words. The page hears it joined through `current()` and `onChange`, as before.
 - *Writer's call:* **only right after the person's click or key press in that frame**, read in the preload as `copyInvitation()` is, so a page cannot put the box up on its own. Not from a page loaded unseen for a tool call, nor from a host page.
 - *Writer's call:* **only an invitation to the microapp that asked.** Another microapp's invitation is refused in the box. One box per microapp at a time, and none while it is in a session.
 - *Writer's call:* **a refusal is said in the box,** with what the person typed kept, until they join or cancel. Every reason is Lobby's fixed words or the service's, none holding the invitation.
 - *Writer's call:* **a host's copy that differs from the person's goes to Lobby's join page.** The box closes, and the invitation is handed over as a `lobby:` link's is (Task 108), so the normal review comes first. The box does not draw a review.
 - *Writer's call:* **Join counts as having seen the address notice** when the box showed it, as Allow in the first-open dialog does for hosts (0048).
-- *Writer's call:* **the name a person joins with is kept** in the session settings, so the next join box fills it in.
+- *Writer's call:* **the box changes no setting.** The name typed is used for that join only, as on the join page; only the settings view changes the saved one.
 
 ## Alternatives considered
 
@@ -31,6 +31,7 @@ An invitation holds the session's key, so a page must never see one (0026, 0052)
 ## Consequences
 
 - A microapp can make Lobby show a dialog, only on the person's own click or key, and only one at a time. New row 84 of the threat model.
+- The box does not show the relay an invitation names, as the join page does; the person trusts the invitation they paste. While Lobby joins, the box is closed and nothing says it is working (up to 30 s while the host answers).
 - `join()` is new in `lobby.d.ts` and the guide. A microapp written for an earlier Lobby does not have it: check `typeof window.lobby.shared.join === "function"`.
 - Rocket gains J to join.
 - **Design section:** none.

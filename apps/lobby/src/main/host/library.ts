@@ -47,7 +47,7 @@ const NOT_IN_A_SESSION = "This microapp is not in a session.";
 const ONLY_THE_HOST = "Only the session's host can copy its invitation.";
 const ALREADY_IN = "That microapp is already in a session.";
 const JOIN_SHOWN = "Lobby's join box is already open.";
-const NOT_JOINED = "The person did not join.";
+const JOIN_FAILED = "Lobby's join box could not be shown.";   // not Cancel's words, so a page can tell the two apart
 
 // JSON: null, a boolean, a finite number, a string, an array of JSON, or a plain object of JSON with no cycle.
 // The same rule is written out again in the preload, which may require nothing but electron.
@@ -459,7 +459,7 @@ export function startLibrary(deps: {
       try {
         return await shared.join(id);
       } catch {
-        return { ok: false, reason: NOT_JOINED };
+        return { ok: false, reason: JOIN_FAILED };
       } finally {
         joining.delete(id);
       }

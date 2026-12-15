@@ -365,10 +365,10 @@ describe("the library's shared sessions", () => {
     expect(await first).toEqual({ ok: true });
     // a box that throws reaches the page as Lobby's words
     t.join.mockImplementationOnce(async () => { throw new Error("lobby:join#secret"); });
-    expect(await t.call("lobby:shared-join", t.page)).toEqual({ ok: false, reason: "The person did not join." });
+    expect(await t.call("lobby:shared-join", t.page)).toEqual({ ok: false, reason: "Lobby's join box could not be shown." });
     // a background page and another microapp's frame get nothing
     await expect(t.call("lobby:shared-join", t.backgroundFrame)).rejects.toThrow(NOT_ALLOWED);
-    await expect(t.call("lobby:shared-join", t.stranger)).rejects.toThrow();
+    await expect(t.call("lobby:shared-join", t.stranger)).rejects.toThrow(NOT_ALLOWED);
     // a microapp already in a session is told so, with no box, and its host page gets nothing
     t.allowed.set("probe", "shipped:probe");
     expect(await t.call("lobby:shared-open", t.page)).toEqual({ ok: true });

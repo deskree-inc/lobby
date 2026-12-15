@@ -13,7 +13,6 @@ const invitationTo = (id: string) => writeInvitation({
 // The box answers in turn with what each test types; every time it is shown, what it showed is kept.
 function make(answers: JoinBoxAnswer[], over: Partial<JoinBoxDeps> = {}) {
   const shown: JoinBoxDetails[] = [];
-  let saved = "Ada";
   const deps: JoinBoxDeps = {
     name: (id) => (id === "rocket" ? "Rocket" : undefined),
     ask: vi.fn(async (d: JoinBoxDetails) => {
@@ -21,8 +20,7 @@ function make(answers: JoinBoxAnswer[], over: Partial<JoinBoxDeps> = {}) {
       return answers.shift() ?? "cancel";
     }),
     relayOnly: () => false,
-    savedName: () => saved,
-    saveName: vi.fn(async (name: string) => { saved = name; }),
+    savedName: () => "Ada",
     noticeWords: () => NOTICE,
     prepare: vi.fn(async (): Promise<JoinStep> => ({ step: "ready" })),
     discard: vi.fn(async () => undefined),
@@ -43,16 +41,15 @@ describe("a microapp's join box", () => {
     expect(deps.join).not.toHaveBeenCalled();
   });
 
-  it("an invitation to this microapp is joined under the name typed, with the notice seen, and the name is kept", async () => {
+  it("an invitation to this microapp is joined under the name typed, with the notice seen", async () => {
     const text = invitationTo("rocket");
     const { deps } = make([{ text: `  ${text}\n`, name: " Grace " }]);
     expect(await joinFromPage("rocket", deps)).toEqual({ ok: true });
     expect(deps.join).toHaveBeenCalledTimes(1);
     const [invitation, name, opts] = vi.mocked(deps.join).mock.calls[0]!;
     expect(invitation.microapp.id).toBe("rocket");
-    expect(name).toBe(" Grace ");
+    expect(name).toBe("Grace");
     expect(opts).toEqual({ sawAddressNotice: true });
-    expect(deps.saveName).toHaveBeenCalledWith("Grace");
   });
 
   it("on the relay only, the box shows no notice and the join says none was seen", async () => {
@@ -60,7 +57,6 @@ describe("a microapp's join box", () => {
     expect(await joinFromPage("rocket", deps)).toEqual({ ok: true });
     expect(shown[0]!.note).toBe("");
     expect(vi.mocked(deps.join).mock.calls[0]![2]).toEqual({ sawAddressNotice: false });
-    expect(deps.saveName).not.toHaveBeenCalled();
   });
 
   it("each refusal is shown in the box with what was typed kept, until the person joins", async () => {
@@ -114,5 +110,14 @@ describe("a microapp's join box", () => {
     const { deps } = make([]);
     expect(await joinFromPage("gone", deps)).toEqual({ ok: false, reason: "That microapp is not installed." });
     expect(deps.ask).not.toHaveBeenCalled();
+  });
+
+  it("a microapp removed while its box is up joins nothing and is not offered again", async () => {
+    let installed = true;
+    const { deps } = make([{ text: invitationTo("rocket"), name: "Ada" }], { name: () => (installed ? "Rocket" : undefined) });
+    vi.mocked(deps.ask).mockImplementationOnce(async () => { installed = false; return { text: invitationTo("rocket"), name: "Ada" }; });
+    expect(await joinFromPage("rocket", deps)).toEqual({ ok: false, reason: "That microapp is not installed." });
+    expect(deps.prepare).not.toHaveBeenCalled();
+    expect(deps.review).not.toHaveBeenCalled();
   });
 });
