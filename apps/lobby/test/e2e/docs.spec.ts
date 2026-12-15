@@ -330,6 +330,9 @@ test("Community and Docs open last, are dragged among the apps' tabs as theirs a
     await page.mouse.down();
     for (let k = 1; k <= 10; k++) await page.mouse.move(from.x + from.width / 2 + ((to.x - from.x) * k) / 10, y);
     await page.mouse.up();
+    // Let go, it stays where it was let go and eases on into its place: it never goes back to where it came from first.
+    const left = await page.locator(selector).evaluate((t) => t.getBoundingClientRect().left);
+    expect(Math.abs(left - to.x)).toBeLessThan(Math.abs(left - from.x));
   };
 
   // Each opens at the end of the strip, as an app does.

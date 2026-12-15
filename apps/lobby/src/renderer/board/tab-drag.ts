@@ -82,7 +82,10 @@ export function settleDraggedTab(strip: HTMLElement): void {
   const tab = tabs.find((t) => t.dataset.id === s.id);
   if (tab === undefined) return;
   tab.classList.add("is-dragged");
+  // Measured with no transform: the tab may be the one dragged, moved in place and still shifted by the drag, and its
+  // shift counted twice would put it back where it came from before it eased forward.
   tab.style.transition = "none";
+  tab.style.transform = "";
   const dx = s.left - tab.getBoundingClientRect().left;
   tab.style.transform = `translateX(${dx}px)`;
   const b = back(dx);
