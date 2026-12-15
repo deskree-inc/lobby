@@ -4,7 +4,6 @@ import { CANCELLED, joinFromPage, OTHER_MICROAPP, TO_REVIEW, type JoinBoxAnswer,
 import { newSessionKey } from "./seal";
 import type { JoinStep } from "./transfer";
 
-const NOTICE = "If you connect directly, the other people in this session can see your network address.";
 const invitationTo = (id: string) => writeInvitation({
   relay: "wss://relay.example.com", session: "0123456789abcdef0123456789abcdef", key: newSessionKey(),
   microapp: { id, name: id, digest: "ab".repeat(32) },
@@ -19,12 +18,10 @@ function make(answers: JoinBoxAnswer[], over: Partial<JoinBoxDeps> = {}) {
       shown.push(d);
       return answers.shift() ?? "cancel";
     }),
-    relayOnly: () => false,
     savedName: () => "Ada",
-    noticeWords: () => NOTICE,
     prepare: vi.fn(async (): Promise<JoinStep> => ({ step: "ready" })),
     discard: vi.fn(async () => undefined),
-    join: vi.fn(async (_i: Invitation, _name: string, _opts: { sawAddressNotice: boolean }) => ({ ok: true as const })),
+    join: vi.fn(async (_i: Invitation, _name: string) => ({ ok: true as const })),
     review: vi.fn(),
     allowLoopback: false,
     ...over,
@@ -36,27 +33,19 @@ describe("a microapp's join box", () => {
   it("Cancel joins nothing and asks no service", async () => {
     const { deps, shown } = make(["cancel"]);
     expect(await joinFromPage("rocket", deps)).toEqual({ ok: false, reason: CANCELLED });
-    expect(shown).toEqual([{ kind: "join", title: "Join a session of Rocket", note: NOTICE, text: "", name: "Ada", error: "" }]);
+    expect(shown).toEqual([{ kind: "join", title: "Join a session of Rocket", text: "", name: "Ada", error: "" }]);
     expect(deps.prepare).not.toHaveBeenCalled();
     expect(deps.join).not.toHaveBeenCalled();
   });
 
-  it("an invitation to this microapp is joined under the name typed, with the notice seen", async () => {
+  it("an invitation to this microapp is joined under the name typed", async () => {
     const text = invitationTo("rocket");
     const { deps } = make([{ text: `  ${text}\n`, name: " Grace " }]);
     expect(await joinFromPage("rocket", deps)).toEqual({ ok: true });
     expect(deps.join).toHaveBeenCalledTimes(1);
-    const [invitation, name, opts] = vi.mocked(deps.join).mock.calls[0]!;
+    const [invitation, name] = vi.mocked(deps.join).mock.calls[0]!;
     expect(invitation.microapp.id).toBe("rocket");
     expect(name).toBe("Grace");
-    expect(opts).toEqual({ sawAddressNotice: true });
-  });
-
-  it("on the relay only, the box shows no notice and the join says none was seen", async () => {
-    const { deps, shown } = make([{ text: invitationTo("rocket"), name: "Ada" }], { relayOnly: () => true });
-    expect(await joinFromPage("rocket", deps)).toEqual({ ok: true });
-    expect(shown[0]!.note).toBe("");
-    expect(vi.mocked(deps.join).mock.calls[0]![2]).toEqual({ sawAddressNotice: false });
   });
 
   it("each refusal is shown in the box with what was typed kept, until the person joins", async () => {

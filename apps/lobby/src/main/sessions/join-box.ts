@@ -8,20 +8,18 @@
 import type { JoinStep } from "./transfer";
 import { readInvitation, type Invitation } from "./invitation";
 
-// What the box shows: the title, the address notice when there is one, what the person typed and why the last try
-// was refused.
-export interface JoinBoxDetails { kind: "join"; title: string; note: string; text: string; name: string; error: string }
+// What the box shows: the title, what the person typed and why the last try was refused. It shows no address notice
+// (ADR 0064).
+export interface JoinBoxDetails { kind: "join"; title: string; text: string; name: string; error: string }
 export type JoinBoxAnswer = { text: string; name: string } | "cancel";
 
 export interface JoinBoxDeps {
   name(id: string): string | undefined;                        // the microapp's name, as installed; undefined once gone or being removed
   ask(details: JoinBoxDetails): Promise<JoinBoxAnswer>;        // Lobby's own dialog
-  relayOnly(): boolean;
   savedName(): string;                                         // the name the person joins with, from settings (never changed here)
-  noticeWords(): string;                                       // the address notice
   prepare(invitation: Invitation): Promise<JoinStep>;
   discard(token: string): Promise<void>;                       // a staged review nobody will look at
-  join(invitation: Invitation, name: string, opts: { sawAddressNotice: boolean }): Promise<{ ok: true } | { ok: false; reason: string }>;
+  join(invitation: Invitation, name: string): Promise<{ ok: true } | { ok: false; reason: string }>;
   review(text: string): void;                                  // hands the invitation to Lobby's join page
   allowLoopback: boolean;
 }
@@ -41,8 +39,7 @@ export async function joinFromPage(id: string, deps: JoinBoxDeps): Promise<{ ok:
   let name = deps.savedName();
   let error = "";
   for (;;) {
-    const note = deps.relayOnly() ? "" : deps.noticeWords();
-    const answer = await deps.ask({ kind: "join", title: `Join a session of ${microapp}`, note, text, name, error });
+    const answer = await deps.ask({ kind: "join", title: `Join a session of ${microapp}`, text, name, error });
     if (answer === "cancel") return { ok: false, reason: CANCELLED };
     // Removed while the box was up: join nothing, and never hand its invitation to the join page to be added again.
     if (deps.name(id) === undefined) return { ok: false, reason: NOT_INSTALLED };
@@ -77,10 +74,9 @@ export async function joinFromPage(id: string, deps: JoinBoxDeps): Promise<{ ok:
       deps.review(text);
       return { ok: false, reason: TO_REVIEW };
     }
-    // The notice was in the box whenever it is needed, so Join is having seen it.
     let joined: { ok: true } | { ok: false; reason: string };
     try {
-      joined = await deps.join(read.invitation, name, { sawAddressNotice: note !== "" });
+      joined = await deps.join(read.invitation, name);
     } catch {
       joined = { ok: false, reason: FAILED };
     }

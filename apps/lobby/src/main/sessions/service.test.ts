@@ -83,7 +83,6 @@ const TOO_FAST = "Messages were sent faster than this session allows.";
 const NAME_TAKEN = "Someone in this session already uses that name.";
 const OTHER_COPY = "Your copy of this microapp is not the same as the host's.";
 const NOT_FETCHED = "The microapp could not be fetched from the host.";
-const SAW = { sawAddressNotice: true };                          // the person saw the address notice before joining
 
 type Events = Parameters<RelayLink["on"]>[0];
 interface Frame { link: FakeLink; from: number; to: number; target?: FakeLink; kind: Kind; sealed: Uint8Array; away: boolean; at: number }
@@ -378,7 +377,7 @@ function invite(a: Lobby, session: string): Invitation {
 }
 
 async function joined(relay: FakeRelay, b: Lobby, invitation: Invitation, name: string) {
-  const result = b.sessions.join(invitation, name, SAW);
+  const result = b.sessions.join(invitation, name);
   await settle(relay);
   return result;
 }
@@ -504,18 +503,18 @@ describe("the session service", { timeout: 60_000 }, () => {
 
     const session = await opened(a);
     expect(await a.sessions.open("probe")).toEqual({ ok: false, reason: "That microapp is already in a session." });
-    expect(await a.sessions.join(invite(a, session), "Ada", SAW)).toEqual({ ok: false, reason: "That microapp is already in a session." });
+    expect(await a.sessions.join(invite(a, session), "Ada")).toEqual({ ok: false, reason: "That microapp is already in a session." });
     expect(relay.openOnRelay).toHaveBeenCalledTimes(1);
 
     // join is refused the same way.
     const b = lobby(relay);
     b.granted.delete("probe");
-    expect(await b.sessions.join(invite(a, session), "Ada", SAW)).toEqual({ ok: false, reason: "The Shared sessions switch is off for this microapp. Turn it on in Settings › Microapps." });
+    expect(await b.sessions.join(invite(a, session), "Ada")).toEqual({ ok: false, reason: "The Shared sessions switch is off for this microapp. Turn it on in Settings › Microapps." });
     b.granted.add("probe");
     b.removing.add("probe");
-    expect(await b.sessions.join(invite(a, session), "Ada", SAW)).toEqual({ ok: false, reason: "That microapp is being removed." });
+    expect(await b.sessions.join(invite(a, session), "Ada")).toEqual({ ok: false, reason: "That microapp is being removed." });
     b.removing.delete("probe");
-    expect(await b.sessions.join(invite(a, session), "   ", SAW)).toEqual({ ok: false, reason: "Choose a name to join with." });
+    expect(await b.sessions.join(invite(a, session), "   ")).toEqual({ ok: false, reason: "Choose a name to join with." });
     expect(relay.openOnRelay).toHaveBeenCalledTimes(1);
   });
 
@@ -610,7 +609,7 @@ describe("the session service", { timeout: 60_000 }, () => {
     // The hello is held back from the host.
     relay.hold = (f) => f.from === 1 && f.sealed.length > 16;
     let result: unknown;
-    const joining = b.sessions.join(invitation, "  Ada  ", SAW).then((r) => (result = r));
+    const joining = b.sessions.join(invitation, "  Ada  ").then((r) => (result = r));
     await settle(relay);
     const guestLink = relay.links[1];
     const hostLink = relay.links[0];
@@ -1021,7 +1020,7 @@ describe("the session service", { timeout: 60_000 }, () => {
     const session = await opened(a);
     relay.lose = (f) => f.from === 0;
     const b = lobby(relay);
-    const joining = b.sessions.join(invite(a, session), "Ada", SAW);
+    const joining = b.sessions.join(invite(a, session), "Ada");
     await settle(relay);
     vi.advanceTimersByTime(30_000);
     expect(await joining).toEqual({ ok: false, reason: "The host did not answer." });
@@ -1075,7 +1074,7 @@ describe("the session service", { timeout: 60_000 }, () => {
     const d = lobby(relay);
     await track(joined(relay, d, invitation, "ada"));
     await track(joined(relay, d, invitation, ""));
-    await track(d.sessions.join({ ...invitation, relay: "ws://relay.example.com" }, "Dee", SAW));
+    await track(d.sessions.join({ ...invitation, relay: "ws://relay.example.com" }, "Dee"));
     said.push(b.sessions.fromPage("probe", "x".repeat(MAX_MESSAGE_BYTES), "reliable"));
     said.push(a.sessions.fromHost(session, 7, 1, "reliable"));
     said.push(a.sessions.fromHost("0".repeat(32), 1, 1, "reliable"));
@@ -1280,7 +1279,7 @@ describe("the session service", { timeout: 60_000 }, () => {
     const session = await opened(a);
     const b = lobby(relay);
     const loopback = { ...invite(a, session), relay: "ws://127.0.0.1:4100" };
-    expect(await b.sessions.join(loopback, "Ada", SAW)).toEqual({ ok: false, reason: relayAddressProblem("ws://127.0.0.1:4100") });
+    expect(await b.sessions.join(loopback, "Ada")).toEqual({ ok: false, reason: relayAddressProblem("ws://127.0.0.1:4100") });
     expect(relay.openOnRelay).toHaveBeenCalledTimes(1);
 
     // With the test flag, the loopback relay passes, and the connection is made only through the bounded socket.
@@ -1289,7 +1288,7 @@ describe("the session service", { timeout: 60_000 }, () => {
       deps.connect("ws://127.0.0.1:4100");
       return { ok: false, reason: "The relay could not be reached." };
     });
-    expect(await tester.sessions.join(loopback, "Ada", SAW)).toEqual({ ok: false, reason: "The relay could not be reached." });
+    expect(await tester.sessions.join(loopback, "Ada")).toEqual({ ok: false, reason: "The relay could not be reached." });
     expect(boundedSocket).toHaveBeenCalledTimes(1);
     const [url, opts] = vi.mocked(boundedSocket).mock.calls[0];
     expect(url).toBe("ws://127.0.0.1:4100");
@@ -1500,7 +1499,7 @@ describe("direct connections", { timeout: 60_000 }, () => {
         connect(s, peer, as);
       };
     }
-    const result = b.sessions.join(invite(a, session), "Ada", SAW).then((r) => {
+    const result = b.sessions.join(invite(a, session), "Ada").then((r) => {
       order.push("join resolved");
       return r;
     });
@@ -1672,22 +1671,12 @@ describe("direct connections", { timeout: 60_000 }, () => {
     expect(ta.of("connect")).toEqual(numbers.map((n) => ["connect", session, n, "caller"]));
   });
 
-  it("join without the address notice is refused, and with relay-only it is not needed", async () => {
+  it("join needs no address notice with relay-only off (ADR 0064)", async () => {
     const relay = new FakeRelay();
     const a = lobby(relay);
     const session = await opened(a);
-    const invitation = invite(a, session);
     const b = lobby(relay);
-    const calls = relay.openOnRelay.mock.calls.length;
-    expect(await b.sessions.join(invitation, "Ada", { sawAddressNotice: false })).toEqual({ ok: false, reason: directWords() });
-    expect(await b.sessions.join(invitation, "Ada", undefined as never)).toEqual({ ok: false, reason: directWords() });
-    // The refusals before it keep their place.
-    expect(await b.sessions.join(invitation, "  ", { sawAddressNotice: false })).toEqual({ ok: false, reason: "Choose a name to join with." });
-    expect(relay.openOnRelay.mock.calls.length).toBe(calls);
-    expect(b.sessions.inSession("probe")).toBe(false);
-
-    b.values.relayOnly = true;
-    const result = b.sessions.join(invitation, "Ada", { sawAddressNotice: false });
+    const result = b.sessions.join(invite(a, session), "Ada");
     await settle(relay);
     expect(await result).toEqual({ ok: true, session });
   });

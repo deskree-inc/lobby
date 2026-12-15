@@ -412,7 +412,7 @@ test("Install on a Community app's page opens its review straight away, fetching
   clonesFrom(repo);
   const page = await launch();
   await page.getByRole("button", { name: "Add apps" }).click();
-  await page.getByRole("menu", { name: "Add apps" }).getByRole("menuitem", { name: "Community apps…" }).click();
+  await page.getByRole("menu", { name: "Add apps" }).getByRole("menuitem", { name: "Community apps" }).click();
   await page.locator('.x-comm-row[data-id="page-only"]').click(LOADED);
   const install = page.getByRole("button", { name: "Install" });
 

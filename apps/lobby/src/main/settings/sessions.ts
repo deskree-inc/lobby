@@ -72,8 +72,6 @@ function isPatch(patch: unknown): patch is Parameters<SessionSettings["set"]>[0]
 }
 
 const personOf = (p: Person) => ({ participant: p.participant, name: p.name });
-const sawAddressNotice = (opts: unknown) =>
-  isPlainObject(opts) && Object.keys(opts).length === 1 && Object.hasOwn(opts, "sawAddressNotice") && opts.sawAddressNotice === true;
 
 // The calls both pages share, built once over the same deps.
 function callsOf(deps: Omit<SessionChannelDeps, "check">) {
@@ -143,15 +141,14 @@ export function registerSessionChannels(deps: SessionChannelDeps): string[] {
     }
     return { ok: true, microapp: { id, name }, relayHost: new URL(read.invitation.relay).host, have };
   };
-  // The session's id is not given back; a microapp the person lacks goes to the normal review and joins nothing. The
-  // address notice counts as seen only when opts is exactly { sawAddressNotice: true }.
-  const joinWith = async (text: string, name: string, opts: unknown): Promise<JoinAnswer> => {
+  // The session's id is not given back; a microapp the person lacks goes to the normal review and joins nothing.
+  const joinWith = async (text: string, name: string): Promise<JoinAnswer> => {
     const read = readInvitation(text, { allowLoopback });
     if (!read.ok) return { ok: false, reason: read.reason };
     const step = await ask(() => prepare(read.invitation));
     if (step.step === "review") return { review: step.staged };
     if (step.step === "refused") return { ok: false, reason: step.reason };
-    const joined = await ask(() => sessions.join(read.invitation, name, { sawAddressNotice: sawAddressNotice(opts) }));
+    const joined = await ask(() => sessions.join(read.invitation, name));
     return joined.ok ? { ok: true } : { ok: false, reason: joined.reason };
   };
   return registerAll("settings", check, {
@@ -174,19 +171,19 @@ export function registerSessionChannels(deps: SessionChannelDeps): string[] {
       const text = await ask(() => pending());
       return text === undefined ? undefined : pendingSummary(text);
     },
-    [SETTINGS_SESSIONS_JOIN]: async (text, name, opts): Promise<JoinAnswer> => {
+    [SETTINGS_SESSIONS_JOIN]: async (text, name): Promise<JoinAnswer> => {
       valid(isString(text) && isString(name));
-      return joinWith(text as string, name as string, opts);
+      return joinWith(text as string, name as string);
     },
     // The invitation a link brought, joined as join joins pasted text: its text stays in the main process, so a page never
     // holds it. Only the invitation the page was shown is joined: when another link has replaced it since, nothing is asked
     // and the page is given what the new one says. Once joined it is no longer pending.
-    [SETTINGS_SESSIONS_JOIN_PENDING]: async (name, token, opts): Promise<JoinPendingAnswer> => {
+    [SETTINGS_SESSIONS_JOIN_PENDING]: async (name, token): Promise<JoinPendingAnswer> => {
       valid(isString(name) && isString(token));
       const text = await ask(() => pending());
       if (text === undefined) return { ok: false, reason: NO_PENDING };
       if (tokenFor(text) !== token) return { ok: false, reason: LINK_CHANGED, pending: await pendingSummary(text) };
-      const answer = await joinWith(text, name as string, opts);
+      const answer = await joinWith(text, name as string);
       // Cleared only while it is still the one joined: a link that came during the join stays pending.
       if ("ok" in answer && answer.ok && pending() === text) clearPending();
       return answer;

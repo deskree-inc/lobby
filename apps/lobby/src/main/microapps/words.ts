@@ -118,7 +118,8 @@ export function laterWords(m: Microapp): { localProgram?: string } {
   return words;
 }
 
-// Design 6.8: said before a person joins a session that may go direct (stage 4 Task 97), unless they stay on the relay.
+// Design 6.8: said before a person first hosts a session that may go direct (ADR 0048), unless they stay on the relay. A
+// joiner is not shown it (ADR 0064).
 export function directWords(): string {
   return "If you connect directly, the other people in this session, and the service that helps machines find each other, can see your network address. You can stay on the relay in settings.";
 }

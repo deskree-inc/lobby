@@ -1,6 +1,6 @@
 # 0041. An unsigned preview for people with access to the repository
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0063](0063-the-preview-is-also-a-disk-image.md) (the package script also writes a disk image)
 - **Date:** 2026-12-09
 - **Decided by:** the product owner, 2026-12-08, in chat: before the Apple Developer Program account exists, people with access to the private repository can install an unsigned build from a GitHub pre-release; the packaging tool is `@electron/packager` at exactly `20.3.1`; the bundle id is `com.deskree.lobby`. On 2026-12-09 the product owner accepted what the packaged launch test leaves on the machine that runs it. The rest is the writer's call, built in issue #264.
 - **Amends:** 0032 (the packaging tool is chosen, and an unsigned preview ships before the signed release)

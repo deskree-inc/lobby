@@ -4,7 +4,6 @@
 // process checks. The parts with no backend yet show the sample values in samples.ts and change only this page; Shared
 // sessions' settings are real (Task 100), and so is joining a session with an invitation (Task 101).
 import type { LauncherStatus } from "../../main/launcher";
-import { directWords } from "../../main/microapps/words";
 import type { RelayCheck } from "../../main/sessions/relay-check";
 import type { PendingInvitationRead } from "../../main/settings/sessions";
 import type { HarnessStatus, InvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
@@ -21,7 +20,6 @@ type SharedPatch = { relay?: string; accessKey?: string; relayOnly?: boolean; di
 // What a join gives back: joined, the review of a microapp the person lacks, or why not (src/main/settings/sessions.ts),
 // with what the pending invitation says now when another link replaced the one shown.
 type JoinAnswer = { ok: true } | { review: Staged } | { ok: false; reason: string; pending?: PendingInvitationRead };
-type SeenNotice = { sawAddressNotice: true } | undefined;
 interface SettingsApi extends MicroappApi {
   harnessStatus(): Promise<HarnessStatus[]>;
   onHarnessStatus(cb: (all: HarnessStatus[]) => void): () => void;
@@ -59,8 +57,8 @@ interface SettingsApi extends MicroappApi {
     setSettings(patch: SharedPatch): Promise<{ ok: true } | { ok: false; reason: string }>;
     readInvitation(text: string): Promise<InvitationRead>;
     pendingInvitation(): Promise<PendingInvitationRead | undefined>;
-    join(text: string, name: string, opts: SeenNotice): Promise<JoinAnswer>;
-    joinPending(name: string, token: string, opts: SeenNotice): Promise<JoinAnswer>;
+    join(text: string, name: string): Promise<JoinAnswer>;
+    joinPending(name: string, token: string): Promise<JoinAnswer>;
   };
   onMicroappsChange(cb: () => void): () => void;
   chrome(): Promise<{ barHeight: number; inset: number; fullScreen: boolean }>;
@@ -1720,14 +1718,13 @@ const REPLACED = "Another invitation came from a link and replaced the one you w
 
 // The join step while it is on screen. The text is what the person pasted; an invitation a link brought is never on this
 // page, only its summary and the token that names it, and is joined in the main process (joinPending) only while it is
-// still the one shown. The text field is kept across redraws, so typing in it keeps its caret. `noticeDrawn` is whether
-// the address notice is on screen now: Join says it was seen only then. A review of a microapp the person lacks replaces
-// the step until it is approved or cancelled. `shownAt` is when a link last put an invitation on screen, and a review's
+// still the one shown. The text field is kept across redraws, so typing in it keeps its caret. It shows no address
+// notice (ADR 0064). A review of a microapp the person lacks replaces the step until it is approved or cancelled. `shownAt` is when a link last put an invitation on screen, and a review's
 // when it was drawn: Join, Enter in the name field and Add and join ignore a press sooner than SETTLE_MS after it, so a
 // click meant for what was there before never acts on what a link just put there; both restart when the view is shown.
 // `replaced` says a link replaced the invitation the person was looking at, and `replacing` that a link doing so is still
 // being read, so a link right behind it replaces that one too.
-interface JoinReview { staged: Staged; on: Set<string>; busy: boolean; error?: string; notice: boolean; shownAt: number }
+interface JoinReview { staged: Staged; on: Set<string>; busy: boolean; error?: string; shownAt: number }
 interface Joining {
   area: HTMLTextAreaElement;
   text: string;
@@ -1739,7 +1736,6 @@ interface Joining {
   nameError?: string;
   refusal?: string;
   busy: boolean;
-  noticeDrawn: boolean;
   shownAt: number;
   replaced: boolean;
   replacing: boolean;
@@ -1755,7 +1751,7 @@ function newJoining(): Joining {
   area.autocomplete = "off";
   area.dataset.key = "join:text";
   const j: Joining = { area, text: "", fromLink: false, token: undefined, read: undefined, reading: 0, name: shared?.name ?? "", busy: false,
-    noticeDrawn: false, shownAt: -SETTLE_MS, replaced: false, replacing: false };
+    shownAt: -SETTLE_MS, replaced: false, replacing: false };
   area.addEventListener("input", () => void readPasted(j));
   return j;
 }
@@ -1839,18 +1835,17 @@ function pressJoin(j: Joining, event: Event): void {
     return;
   }
   j.nameError = undefined;
-  void joinNow(j, j.read.microapp.id, j.noticeDrawn, false);
+  void joinNow(j, j.read.microapp.id, false);
 }
 
-// One join of the invitation on screen, pasted or from a link. `notice` is whether the address notice was on screen when
-// Join was pressed, and `approved` whether the microapp was added for this join.
-async function joinNow(j: Joining, id: string, notice: boolean, approved: boolean): Promise<void> {
+// One join of the invitation on screen, pasted or from a link. `approved` is whether the microapp was added for this
+// join.
+async function joinNow(j: Joining, id: string, approved: boolean): Promise<void> {
   j.busy = true;
   render();
-  const opts: SeenNotice = notice ? { sawAddressNotice: true } : undefined;
   let answer: JoinAnswer;
   try {
-    answer = j.fromLink ? await api.sessions.joinPending(j.name, j.token ?? "", opts) : await api.sessions.join(j.text, j.name, opts);
+    answer = j.fromLink ? await api.sessions.joinPending(j.name, j.token ?? "") : await api.sessions.join(j.text, j.name);
   } catch (error) {
     answer = { ok: false, reason: messageOf(error) };
   }
@@ -1861,15 +1856,10 @@ async function joinNow(j: Joining, id: string, notice: boolean, approved: boolea
   j.busy = false;
   if ("review" in answer) {
     const staged = answer.review;
-    j.review = { staged, on: new Set(staged.asks.filter((a) => a.startOn).map((a) => a.key)), busy: false, notice, shownAt: performance.now() };
+    j.review = { staged, on: new Set(staged.asks.filter((a) => a.startOn).map((a) => a.key)), busy: false, shownAt: performance.now() };
   } else if (answer.ok) {
     // Settings closes, and the microapp's page opens in the session.
     api.openTab(id);
-  } else if (answer.reason === directWords()) {
-    // The setting changed behind the page: read again, the notice is drawn, and Join can be pressed again.
-    await loadShared();
-    if (joining !== j) return;
-    if (shared?.relayOnly !== false) j.refusal = approved ? answer.reason : `${answer.reason}${NOTHING_DONE}`;
   } else if (answer.reason === NAME_TAKEN || answer.reason === JOIN_NO_NAME) {
     j.nameError = answer.reason;
   } else {
@@ -1885,7 +1875,7 @@ async function joinNow(j: Joining, id: string, notice: boolean, approved: boolea
 }
 
 // Add and join: the review's approval, then the summary read again, so the step says the person has it, then the same
-// join again, with the same name and notice. A refusal after that shows on the step, where it can be corrected.
+// join again, with the same name. A refusal after that shows on the step, where it can be corrected.
 async function addAndJoin(j: Joining, event: Event): Promise<void> {
   const r = j.review;
   if (r === undefined || r.busy || !r.on.has("shared-sessions") || event.timeStamp - r.shownAt < SETTLE_MS) return;
@@ -1915,7 +1905,7 @@ async function addAndJoin(j: Joining, event: Event): Promise<void> {
   if (joining !== j) return;
   // A link's summary is taken only while it is the one shown; the join with the shown token says if another replaced it.
   if (!j.fromLink || (read?.ok === true && "token" in read && read.token === j.token)) j.read = read;
-  await joinNow(j, r.staged.id, r.notice, true);
+  await joinNow(j, r.staged.id, true);
 }
 
 // Cancel in the review: its staged copy goes, and the step is back as it was.
@@ -1971,17 +1961,12 @@ function renderJoin(): Node[] {
   if (refused !== undefined) box.append(el("div", "c-help err", refused));
   out.push(group(undefined, box));
   const ok = read?.ok === true ? read : undefined;
-  j.noticeDrawn = false;
   if (ok !== undefined) {
     // The microapp's name is the inviter's words, set as text; the relay's host is the one Lobby would connect to.
     out.push(group("What the invitation says",
       row(words(el("span", "s-said", ok.microapp.name), el("span", "c-tag", "Their words")), ok.have ? HAVE : LACK,
         el("span", "s-badge", ok.have ? "On this Mac" : "Not on this Mac")),
       row("Relay", el("span", "s-mono", ok.relayHost))));
-    if (shared?.relayOnly === false) {
-      out.push(callout("warning", "triangle-alert", directWords()));
-      j.noticeDrawn = true;
-    }
     let nameError: HTMLElement | undefined;
     if (j.nameError !== undefined) {
       nameError = el("div", "d s-error", j.nameError);

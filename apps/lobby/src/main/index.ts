@@ -1048,13 +1048,11 @@ async function start(): Promise<void> {
       join: (id) => joinFromPage(id, {
         name: (microapp) => { const m = registry.get(microapp); return m && !removing(microapp) ? shown(m.name) : undefined; },
         ask: (details) => (askInWindow ? askInWindow.join(details) : Promise.resolve("cancel" as const)),
-        relayOnly: () => sessionSettings.relayOnly(),
         savedName: () => sessionSettings.name(),
-        noticeWords: directWords,
         prepare: shared.prepare,
         discard: (token) => imports.discard(token),
-        join: async (invitation, name, opts) => {
-          const joined = await sharedSessions.join(invitation, name, opts);
+        join: async (invitation, name) => {
+          const joined = await sharedSessions.join(invitation, name);
           return joined.ok ? { ok: true } : joined;
         },
         review: (text) => void links.take(text),

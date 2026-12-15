@@ -1,6 +1,6 @@
 # 0048. A host sees the address notice too, and the permission's words name everyone who sees the address
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0064](0064-a-joiner-is-not-shown-the-address-notice.md) (the joiner's notice is gone; the host's stays)
 - **Date:** 2026-12-09
 - **Decided by:** the product owner (asked on 2026-12-09, from the security review of Task 97, #213)
 - **Amends:** [0035](0035-shorter-permission-words.md) (the `shared-sessions` words) and [0026](0026-how-a-shared-session-is-carried.md) (who is told about direct connections before they happen)

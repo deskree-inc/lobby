@@ -565,7 +565,8 @@ function makeCard(m: MicroappEntry): HTMLElement {
   frame.src = `lobby-app://${m.site}/${m.widgetFile}`;
 
   // Edit mode lays this over the page: it takes the drag, and holds Remove, the menu button that moves the widget from
-  // the keyboard and, for a widget with more than one size, the resize handle at its bottom-right corner.
+  // the keyboard (seen only once Tab reaches it) and, for a widget with more than one size, the resize handle at its
+  // bottom-right corner.
   const cover = el("div", "x-widget-edit");
   const remove = button("x-remove", `Remove ${m.name}`, "minus");
   const move = button("x-move", `Move ${m.name}`, "ellipsis");
@@ -1546,8 +1547,8 @@ function makeCommunityTab(): HTMLElement {
 
 // Add: the ways a microapp comes to this Mac (the product owner, 2026-12-04). Adding one is the settings view's to do
 // (the board can install nothing), so the first two open Settings on Microapps with that way's dialog open. Community
-// apps opens the Community tab (ADR 0056), whose Install hands over to Settings' review. No icons; a line keeps
-// Community apps apart from the two that add your own.
+// apps opens the Community tab (ADR 0056), whose Install hands over to Settings' review; it opens no dialog, so unlike
+// the first two its label has no ellipsis. No icons; a line keeps Community apps apart from the two that add your own.
 function addMenu(): HTMLElement {
   const menu = el("div", "c-menu x-addmenu");
   menu.setAttribute("role", "menu");
@@ -1565,7 +1566,7 @@ function addMenu(): HTMLElement {
   const how = item(DOCS_LINK, openDocs);
   how.append(icon("circle-help"));
   menu.append(item("From a folder…", toSettings("add-folder")), item("From a Git URL…", toSettings("add-git")),
-    item("Community apps…", () => openCommunity()), el("hr"), how);
+    item("Community apps", () => openCommunity()), el("hr"), how);
   return menu;
 }
 
