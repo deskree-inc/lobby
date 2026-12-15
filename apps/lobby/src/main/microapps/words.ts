@@ -55,7 +55,7 @@ export function wordsFor(
 ): PermissionWords {
   if (key === "shared-sessions") {
     return { key, label: "Shared sessions", weight: "strong",
-      text: "Start or join sessions with other people. They see what it sends. The relay sees your network address, and unless you stay on the relay, so do they and the service that helps machines find each other." };
+      text: "Start or join sessions with other people. They see what it sends and, unless you stay on the relay, your network address." };
   }
   if (key.startsWith("domain:")) {
     const label = `Connect to ${key.slice("domain:".length)}`;
