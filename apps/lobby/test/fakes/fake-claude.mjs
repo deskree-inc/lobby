@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // A stand-in for the `claude` program (plan Task 12). It replays the fixtures Task 1 captured and never
 // invents a stream line. Controls, all optional, come from the environment:
-//   FAKE_SCENARIO  allow-flow | partial | whole | exit-nonzero | hangs | no-output, played on every launch.
+//   FAKE_SCENARIO  allow-flow | partial | whole | exit-nonzero | hangs | no-output | failed, played on every launch.
+//   FAKE_FAILED    for failed: which test/fixtures/claude-code/failed-<name>.ndjson to print before exit code 1, as the
+//                  real program does for a failure it explains
 //                  partial replays what the program printed with --include-partial-messages (experiment 12);
 //                  whole replays the same run without its stream_event lines
 //   FAKE_ARGS_OUT  file that gets one {"pid","args"} line per launch
@@ -154,6 +156,9 @@ switch (process.env.FAKE_SCENARIO) {
       await fail(url + "x".repeat(Number(n)));
     }
     await fail("fake-claude: exit-nonzero");
+    process.exit(1);
+  case "failed":
+    await printAll(lines(`failed-${process.env.FAKE_FAILED}.ndjson`));
     process.exit(1);
   case "hangs":
     await print(allowed[4]);

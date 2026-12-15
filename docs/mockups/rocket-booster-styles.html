@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rocket: booster details (mockup)</title>
+<style>
+@font-face { font-family: "Space Mono"; src: url(../../design/fonts/space-mono-latin-400-normal.woff2) format("woff2"); }
+body { margin: 0; padding: 32px; background: #000; color: #999; font: 12px/16px "Space Mono", monospace; }
+h1 { margin: 0 0 6px; color: #eee; font-size: 13px; font-weight: 400; }
+p.lead { margin: 0 0 24px; max-width: 760px; }
+.row { display: grid; grid-template-columns: repeat(3, 280px); gap: 20px; }
+figure { margin: 0; }
+canvas { display: block; width: 280px; border-radius: 8px; }
+.close canvas { height: 420px; }
+.game canvas { height: 220px; margin-top: 12px; }
+figcaption { margin-top: 8px; }
+figcaption b { display: block; color: #ddd; font-weight: 400; }
+</style>
+</head>
+<body>
+<h1>The booster: F2 is F with one joint across the middle</h1>
+<p class="lead">Each: legs folded on the left, down on the right, and below it at the size the game draws it (90 px tall). Folded legs now sit on the outside of the body with their own outline, so their shape shows at the bottom.</p>
+<div class="row close" id="close"></div>
+<div class="row game" id="game"></div>
+<script>
+const BG = '#0b0b0b', LINE = '#a7b5b9', BODY = '#111', DARK = '#070707', YELLOW = '#ffd60a';
+const S = 90 / 1412;
+
+const STYLES = [
+  { name: 'F2 · Your line drawing, two compartments', text: 'F, with one joint across the middle of the tank.', line: true, middle: true },
+  { name: 'G · E and D: ridges down the last third', text: 'E, in three compartments, with four ridges down the bottom one, behind the two cones.', grey: true, thirds: true, ridges3: 'full' },
+  { name: 'H · E and D: a band of ridges', text: 'The same, with short ridges in a band at the top of the bottom compartment.', grey: true, thirds: true, ridges3: 'band' },
+  { name: 'F · Your line drawing', text: 'Outlines only, as the game draws everything: the collar and its ring, the cable run with its kink, the panel, the two housings.', line: true },
+  { name: 'A · Ring seams', text: 'Panel joints across the tank, a darker band at the top.', seams: true, top: true },
+  { name: 'B · Vertical ridges', text: 'Three faint stringers down the body, a darker band at the top.', ridges: true, top: true },
+  { name: 'C · Components', text: 'Seams, a cable run up one side, fin housings and the engine fairings.', seams: true, top: true, raceway: true, fairings: true },
+  { name: 'D · Components, soft light', text: 'C, with a faint light down the left edge and shade down the right.', seams: true, top: true, raceway: true, fairings: true, light: true },
+  { name: 'E · Your image, less shading', text: 'Grey body, a darker cap with a ring under it, the cable run down the left with its kink, an access panel, pointed housings at the base.', grey: true },
+];
+
+// The booster, from the reference (1024 × 1536, centre line x 512.5, feet on y 1480). deploy: 0 legs folded up its
+// sides, 1 down. thr: its flame, 0 to 1.
+function booster(g, x, y, deploy, thr, st, scale = S, tilt = 0) {
+  g.save(); g.translate(x, y); g.rotate(tilt * Math.PI / 180); g.scale(scale, scale); g.translate(-512.5, -1480);
+  const px = 1 / scale, faint = (a) => `rgba(167,181,185,${a})`;
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  if (thr > 0) {
+    const len = 260 + 420 * thr, fx = 512.5, fy = 1420, f = g.createLinearGradient(0, fy, 0, fy + len);
+    f.addColorStop(0, 'rgba(255,250,235,0.95)'); f.addColorStop(0.25, 'rgba(255,196,110,0.85)'); f.addColorStop(0.7, 'rgba(255,120,40,0.35)'); f.addColorStop(1, 'rgba(255,90,20,0)');
+    g.fillStyle = f; g.beginPath(); g.moveTo(fx - 30, fy); g.quadraticCurveTo(fx - 48, fy + len * 0.35, fx, fy + len); g.quadraticCurveTo(fx + 48, fy + len * 0.35, fx + 30, fy); g.closePath(); g.fill();
+  }
+  const line = (w = 1.1) => { g.strokeStyle = LINE; g.lineWidth = w * px; };
+  const shape = (pts, fill = BODY) => { g.beginPath(); pts.forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b))); g.closePath(); g.fillStyle = fill; g.fill(); line(); g.stroke(); };
+  // engine skirt and nozzle
+  shape([[487, 1395], [540, 1395], [540, 1420], [487, 1420]]);
+  shape([[455, 1350], [570, 1350], [585, 1396], [440, 1396]]);
+  // fins at the top: a small tab each side, in a housing in C and D
+  const fin = (s) => shape([[512.5 + s * 65.5, 240], [512.5 + s * 76.5, 250], [512.5 + s * 76.5, 282], [512.5 + s * 65.5, 284]]);
+  fin(-1); fin(1);
+  // the body
+  g.beginPath(); g.roundRect(447, 68, 131, 1284, 22); g.fillStyle = st.grey ? '#2b2e32' : BODY; g.fill();
+  g.save(); g.clip();
+  if (st.line) {
+    const stroke = (fn, a = 1) => { g.strokeStyle = faint(a); g.lineWidth = 1.1 * px; g.beginPath(); fn(); g.stroke(); };
+    // the collar under the cap, and a double ring under it
+    stroke(() => { g.moveTo(447, 240); g.lineTo(578, 240); g.moveTo(447, 284); g.lineTo(578, 284); });
+    stroke(() => { g.moveTo(447, 296); g.lineTo(578, 296); g.moveTo(447, 306); g.lineTo(578, 306); }, 0.85);
+    // the cable run: two lines down the left, stepping in near the bottom
+    stroke(() => { for (const cx of [466, 478]) { g.moveTo(cx, 306); g.lineTo(cx, 1050); g.lineTo(cx - 10, 1074); g.lineTo(cx - 10, 1112); } });
+    if (st.middle) stroke(() => { g.moveTo(447, 829); g.lineTo(578, 829); }, 0.7);
+    // the access panel, its four bolts
+    stroke(() => { g.roundRect(530, 870, 26, 50, 3); });
+    g.fillStyle = faint(0.9); for (const [bx, by] of [[536, 877], [550, 877], [536, 913], [550, 913]]) { g.beginPath(); g.arc(bx, by, 2.4, 0, 7); g.fill(); }
+    // the two pointed housings at the base
+    stroke(() => { for (const hx of [482, 542]) { g.moveTo(hx - 18, 1352); g.quadraticCurveTo(hx - 15, 1170, hx, 1105); g.quadraticCurveTo(hx + 15, 1170, hx + 18, 1352); } });
+  }
+  if (st.grey) {
+    // a soft light from the left, much less than the image's
+    const l = g.createLinearGradient(447, 0, 578, 0);
+    l.addColorStop(0, 'rgba(255,255,255,0.07)'); l.addColorStop(0.35, 'rgba(255,255,255,0.03)'); l.addColorStop(1, 'rgba(0,0,0,0.22)');
+    g.fillStyle = l; g.fillRect(447, 68, 131, 1284);
+    // the cap: darker, a faint streak of light down it, and a dark ring with a light line under it
+    g.fillStyle = '#17191b'; g.fillRect(447, 68, 131, 172);
+    g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(470, 86, 10, 140);
+    g.fillStyle = '#121315'; g.fillRect(447, 252, 131, 22);
+    g.strokeStyle = faint(0.8); g.lineWidth = 1.2 * px; g.beginPath(); g.moveTo(447, 282); g.lineTo(578, 282); g.stroke();
+    // the cable run down the left, stepping in near the bottom
+    g.strokeStyle = faint(0.75); g.lineWidth = 7; g.beginPath(); g.moveTo(476, 290); g.lineTo(476, 1050); g.lineTo(466, 1072); g.lineTo(466, 1120); g.stroke();
+    g.strokeStyle = '#2b2e32'; g.lineWidth = 3; g.beginPath(); g.moveTo(476, 290); g.lineTo(476, 1050); g.lineTo(466, 1072); g.lineTo(466, 1120); g.stroke();
+    // three compartments, and ridges in the bottom one
+    if (st.thirds) { g.strokeStyle = faint(0.5); g.lineWidth = px; g.beginPath(); for (const sy of [655, 1005]) { g.moveTo(447, sy); g.lineTo(578, sy); } g.stroke(); }
+    if (st.ridges3) {
+      const [y0, y1] = st.ridges3 === 'full' ? [1005, 1352] : [1005, 1075];
+      g.strokeStyle = faint(0.35); g.lineWidth = px; g.beginPath();
+      for (const rx of [496, 512.5, 529, 562]) { g.moveTo(rx, y0); g.lineTo(rx, y1); }
+      g.stroke();
+      if (st.ridges3 === 'band') { g.strokeStyle = faint(0.5); g.beginPath(); g.moveTo(447, 1075); g.lineTo(578, 1075); g.stroke(); }
+    }
+    // an access panel
+    g.fillStyle = '#202326'; g.strokeStyle = faint(0.6); g.lineWidth = px; g.beginPath(); g.roundRect(527, 912, 28, 48, 3); g.fill(); g.stroke();
+    // pointed housings round the base, lit along one edge
+    for (const [hx, w] of [[485, 24], [541, 22]]) {
+      g.fillStyle = '#1f2225'; g.beginPath(); g.moveTo(hx - w, 1352); g.quadraticCurveTo(hx - w * 0.6, 1180, hx, 1112); g.quadraticCurveTo(hx + w * 0.6, 1180, hx + w, 1352); g.closePath(); g.fill();
+      g.strokeStyle = faint(0.55); g.lineWidth = px; g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,0.18)'; g.lineWidth = 4; g.beginPath(); g.moveTo(hx - w + 6, 1340); g.quadraticCurveTo(hx - w * 0.5, 1190, hx - 2, 1126); g.stroke();
+    }
+  }
+  if (st.top) { g.fillStyle = DARK; g.fillRect(447, 68, 131, 172); }
+  if (st.light) {
+    const l = g.createLinearGradient(447, 0, 578, 0);
+    l.addColorStop(0, 'rgba(255,255,255,0.10)'); l.addColorStop(0.22, 'rgba(255,255,255,0.03)'); l.addColorStop(0.6, 'rgba(255,255,255,0)'); l.addColorStop(1, 'rgba(0,0,0,0.35)');
+    g.fillStyle = l; g.fillRect(447, 68, 131, 1284);
+  }
+  g.lineWidth = px;
+  if (st.seams) { g.strokeStyle = faint(0.45); g.beginPath(); for (const sy of [430, 640, 850, 1060, 1250]) { g.moveTo(447, sy); g.lineTo(578, sy); } g.stroke(); }
+  if (st.ridges) { g.strokeStyle = faint(0.35); g.beginPath(); for (const sx of [478, 512.5, 547]) { g.moveTo(sx, 252); g.lineTo(sx, 1340); } g.stroke(); }
+  if (st.fairings) {
+    g.fillStyle = DARK; g.strokeStyle = faint(0.7);
+    for (const fx of [474, 512.5, 551]) { g.beginPath(); g.moveTo(fx - 13, 1352); g.lineTo(fx - 9, 1268); g.quadraticCurveTo(fx, 1250, fx + 9, 1268); g.lineTo(fx + 13, 1352); g.closePath(); g.fill(); g.stroke(); }
+  }
+  g.restore();
+  line(); g.beginPath(); g.roundRect(447, 68, 131, 1284, 22); g.stroke();
+  if (!st.grey && !st.line) { g.beginPath(); g.moveTo(447, 240); g.lineTo(578, 240); g.stroke(); }
+  if (st.raceway) shape([[566, 262], [574, 262], [574, 1236], [566, 1236]]);
+  // legs: on the outside of the body, drawn over it, each its own outlined part
+  for (const side of [-1, 1]) {
+    const hx = 512.5 + side * 62, hy = 1356, ax = 512.5 + side * 66, ay = 1205;
+    const L = 250, down = Math.atan2(116, side * 220), up = -Math.PI / 2;
+    let turn = down - up; if (side < 0 && turn > 0) turn -= 2 * Math.PI; if (side > 0 && turn < 0) turn += 2 * Math.PI;
+    const a = up + turn * deploy, fx = hx + Math.cos(a) * L, fy = hy + Math.sin(a) * L;
+    const bar = (x0, y0, x1, y1, w) => {
+      g.strokeStyle = LINE; g.lineWidth = w + 2.2 * px; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+      g.strokeStyle = BODY; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    };
+    if (deploy > 0.02) bar(ax, ay, fx, fy, 14);
+    // the leg itself: a tapered panel, wide at the hinge, narrow at the foot
+    const nx = -Math.sin(a), ny = Math.cos(a), w0 = 15, w1 = 8;
+    shape([[hx + nx * w0, hy + ny * w0], [fx + nx * w1, fy + ny * w1], [fx - nx * w1, fy - ny * w1], [hx - nx * w0, hy - ny * w0]]);
+    // its foot: a pad when it's down, a cap at the leg's top when folded
+    const fw = 22 + 12 * deploy;
+    g.save(); g.translate(fx, fy); g.rotate(a + Math.PI / 2 - (Math.PI / 2 + (side < 0 ? -1 : 1) * 0) * deploy + (side < 0 ? 0 : 0));
+    g.restore();
+    if (deploy > 0.5) shape([[fx - fw, fy - 4], [fx + fw, fy - 4], [fx + fw, fy + 8], [fx - fw, fy + 8]]);
+    else shape([[fx - 11, fy - 8], [fx + 11, fy - 8], [fx + 11, fy + 6], [fx - 11, fy + 6]]);
+  }
+  g.restore();
+}
+
+function sky(g, w, h) {
+  g.fillStyle = BG; g.fillRect(0, 0, w, h);
+  const fog = g.createLinearGradient(0, h, 0, h * 0.2);
+  fog.addColorStop(0, 'rgba(255,255,255,0.13)'); fog.addColorStop(0.5, 'rgba(255,255,255,0.05)'); fog.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = fog; g.fillRect(0, 0, w, h);
+  let seed = 11; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 30; i++) { g.globalAlpha = 0.2 + r() * 0.5; g.fillStyle = '#f1f4fa'; g.beginPath(); g.arc(r() * w, r() * h * 0.6, 0.5 + r() * 0.6, 0, 7); g.fill(); }
+  g.globalAlpha = 1;
+}
+function tower(g, cx, top) {
+  const width = 116, x = cx - width / 2, ground = 32, bay = (width - 12) / 4;
+  g.fillStyle = '#000'; g.beginPath(); g.moveTo(0, 300); for (let i = 0; i <= 280; i += 4) g.lineTo(i, top + ground - 2 + Math.sin(i / 40) * 4); g.lineTo(280, 300); g.fill();
+  g.save(); g.translate(x, top);
+  g.fillStyle = '#0b1013'; g.fillRect(5, 6, width - 10, ground - 6);
+  g.strokeStyle = '#3c474e'; g.lineWidth = 1.4; g.beginPath();
+  for (let i = 0; i <= 4; i++) { const post = 6 + bay * i; g.fillStyle = '#39434a'; g.fillRect(post - 1.5, 6, 3, ground - 6); if (i < 4) { g.moveTo(post, ground - 4); g.lineTo(post + bay, 7); g.moveTo(post, 7); g.lineTo(post + bay, ground - 4); } }
+  g.stroke(); g.fillStyle = '#252c32'; g.fillRect(0, 0, width, 6);
+  g.fillStyle = YELLOW; for (const sx of [4, width - 16]) for (let i = 0; i < 3; i++) g.fillRect(sx + i * 4, 1, 2, 3);
+  g.restore();
+}
+
+const close = document.getElementById('close'), game = document.getElementById('game');
+for (const st of STYLES) {
+  const fig = document.createElement('figure'), c = document.createElement('canvas');
+  c.width = 560; c.height = 840; let g = c.getContext('2d'); g.scale(2, 2);
+  g.fillStyle = BG; g.fillRect(0, 0, 280, 420);
+  booster(g, 78, 398, 0, 0, st, 0.24); booster(g, 202, 398, 1, 0, st, 0.24);
+  const cap = document.createElement('figcaption'); cap.innerHTML = `<b>${st.name}</b>${st.text}`;
+  fig.append(c, cap); close.append(fig);
+  const f2 = document.createElement('figure'), c2 = document.createElement('canvas');
+  c2.width = 560; c2.height = 440; g = c2.getContext('2d'); g.scale(2, 2);
+  sky(g, 280, 220); tower(g, 80, 160); booster(g, 80, 160, 1, 0, st);
+  booster(g, 200, 120, 0, 0.7, st, S, 12);
+  const cap2 = document.createElement('figcaption'); cap2.innerHTML = `<b>${st.name.split(' · ')[0]}, in the game</b>On the tower, and flying with its legs folded.`;
+  f2.append(c2, cap2); game.append(f2);
+}
+</script>
+</body>
+</html>

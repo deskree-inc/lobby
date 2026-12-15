@@ -12,11 +12,12 @@
 //
 // A split pair is one entry and moves whole. A tab dragged down below the tabs goes over the page instead: the tabs go
 // back to their places and the main process lays the pages out as letting go would leave them (hover): a single tab
-// splits with the page in front, one half of a pair leaves it (drop). Dragged back up, it is put in order again.
+// splits with the page in front, one half of a pair leaves it (drop). Dragged back up, it is put in order again. The
+// board's own Community and Docs tabs move among the others but are never split.
 
 const SLIDE = "transform 180ms cubic-bezier(0.2, 0, 0, 1)";
 const BACK = "transform 260ms cubic-bezier(0.2, 0, 0, 1)";
-const TABS = ":scope > .x-apptab, :scope > .x-pair";
+const TABS = ":scope > .x-apptab, :scope > .x-pair, :scope > .x-commtab, :scope > .x-docstab";
 const BELOW = 16;   // how far under the tabs the pointer goes before the page takes the drag
 const GIVE = 7.5;  // px: the smaller, the stiffer the stretch past the ends
 
@@ -107,7 +108,8 @@ export function dragTab(event: PointerEvent, said: TabDrag): void {
   const pointer = event.pointerId;
   const id = me.dataset.id ?? "";
   // Dragged down: a single tab, to split with the page in front; one half of a pair (the one pressed), to leave it.
-  const half = me.classList.contains("x-pair") ? (event.target as HTMLElement).closest<HTMLElement>(".x-apptab")?.dataset.id : id;
+  const half = me.classList.contains("x-pair") ? (event.target as HTMLElement).closest<HTMLElement>(".x-apptab")?.dataset.id
+    : me.classList.contains("x-apptab") ? id : undefined;
   const canSplit = half !== undefined;
   const floor = strip.getBoundingClientRect().bottom + BELOW;
   let dragging = false;

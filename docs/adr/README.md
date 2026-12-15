@@ -73,14 +73,16 @@ Each record says whether the product owner made the decision in conversation, or
 | [0054](0054-community-apps-from-lobbys-public-microapps-repository.md) | Community apps: a list read from Lobby's public microapps repository | Accepted, amended by 0056 |
 | [0055](0055-the-relay-has-a-settings-page-of-its-own.md) | The relay has a settings page of its own | Accepted |
 | [0058](0058-a-read-only-task-may-read-a-project-the-person-clicks.md) | A read-only task may read a project the person clicks | Accepted |
-| [0056](0056-community-a-tab-of-its-own.md) | Community: a tab of its own, with a page per app | Accepted, amended by 0057 |
+| [0056](0056-community-a-tab-of-its-own.md) | Community: a tab of its own, with a page per app | Accepted, amended by 0057 and 0065 |
 | [0057](0057-no-way-to-make-a-microapp-with-an-agent-for-now.md) | Lobby offers no way to make a microapp with an agent, for now | Accepted |
 | [0059](0059-a-full-page-is-told-what-the-fingers-on-the-trackpad-did.md) | A full page is told what the fingers on the trackpad did | Accepted |
-| [0060](0060-a-microapp-hears-a-tasks-text-as-it-is-written.md) | A microapp hears a task's text as it is written, and which message each piece is part of | Accepted |
-| [0061](0061-docs-a-tab-of-the-boards-own.md) | Docs: a tab of the board's own, drawn from Lobby's README for apps and the microapp guide | Accepted |
+| [0060](0060-a-microapp-hears-a-tasks-text-as-it-is-written.md) | A microapp hears a task's text as it is written, and which message each piece is part of | Accepted, amended by 0066 |
+| [0061](0061-docs-a-tab-of-the-boards-own.md) | Docs: a tab of the board's own, drawn from Lobby's README for apps and the microapp guide | Accepted, amended by 0065 |
 | [0062](0062-a-microapp-can-open-lobbys-join-box.md) | A microapp can open Lobby's join box, and never sees what is pasted in it | Accepted |
 | [0063](0063-the-preview-is-also-a-disk-image.md) | The unsigned preview is also a disk image | Accepted |
 | [0064](0064-a-joiner-is-not-shown-the-address-notice.md) | A joiner is not shown the address notice | Accepted |
+| [0065](0065-community-and-docs-move-like-an-apps-tab.md) | Community and Docs open last and move like an app's tab | Accepted |
+| [0066](0066-a-failed-task-says-why-in-lobbys-words.md) | A failed task tells its microapp why, in Lobby's own words | Accepted |
 
 ## Template
 

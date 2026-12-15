@@ -229,12 +229,12 @@ describe("host pages", () => {
     expect(gone).toEqual([[SESSION, CRASHED]]);
   });
 
-  it("the web preferences are a background page's, with the host argument", () => {
+  it("the web preferences are a background page's, with the host argument and timers not slowed while hidden", () => {
     const { pages } = setup();
     void pages.start("session-probe", SESSION);
     const view = views[0]!;
     const prefs = view.options.webPreferences as Record<string, unknown>;
-    expect(prefs).toEqual({ preload: PRELOAD, sandbox: true, contextIsolation: true, nodeIntegration: false, additionalArguments: ["--lobby-surface=host"] });
+    expect(prefs).toEqual({ preload: PRELOAD, sandbox: true, contextIsolation: true, nodeIntegration: false, additionalArguments: ["--lobby-surface=host"], backgroundThrottling: false });
     expect(prefs).not.toHaveProperty("nodeIntegrationInSubFrames");
     expect(prefs).not.toHaveProperty("partition");
     expect(view.webContents.setWindowOpenHandler.mock.calls[0]![0]()).toEqual({ action: "deny" });

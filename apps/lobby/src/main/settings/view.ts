@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { ipcMain, WebContentsView, type BrowserWindow, type Event, type WebFrameMain } from "electron";
 import {
   CONFIG_OPENED_DAYS, CONFIG_SET_TASK_MODEL, CONFIG_TASK_MODEL, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
-  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_COMMUNITY_ADD, SETTINGS_OPEN_COMMUNITY, SETTINGS_COMMUNITY_APP, SETTINGS_COMMUNITY_OPEN, SETTINGS_OPEN_DOCS, SETTINGS_DOCS_OPEN, SETTINGS_CLOSE_DOCS, SETTINGS_HOME, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED,
+  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_COMMUNITY_ADD, SETTINGS_OPEN_COMMUNITY, SETTINGS_COMMUNITY_APP, SETTINGS_COMMUNITY_PLACE, SETTINGS_OPEN_DOCS, SETTINGS_DOCS_PLACE, SETTINGS_CLOSE_DOCS, SETTINGS_HOME, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED,
   SETTINGS_GENERAL, SETTINGS_SET_GENERAL,
   SETTINGS_PRIVACY_BACKUPS, SETTINGS_PRIVACY_CLEAR_OPENS, SETTINGS_PRIVACY_CLEAR_SESSIONS, SETTINGS_PRIVACY_SHOW_BACKUPS,
   SETTINGS_PRIVACY_SHOW_FOLDER,
@@ -53,11 +53,12 @@ export function createSettingsView(deps: {
   openTasks: () => void;
   // The board's Community tab (ADR 0057): on its list (null), on an app's page (its id), or where it was (undefined).
   openCommunity?: (view: string | null | undefined) => void;
-  // A Community app on the last list read, and whether the board's Community tab is open, so settings' bar shows it.
-  community?: { appOf(id: string): CommunityApp | undefined; isOpen(): boolean };
-  // The board's Docs tab (ADR 0061): whether it is open, so settings' bar shows it, and the board told to bring it to
-  // the front (true) or close it (false).
-  docs?: { isOpen(): boolean; show(open: boolean): void };
+  // A Community app on the last list read, and where the board's Community tab is among the apps' tabs (null when it
+  // is closed), so settings' bar shows it there.
+  community?: { appOf(id: string): CommunityApp | undefined; place(): number | null };
+  // The board's Docs tab (ADR 0061): where it is, as Community's, and the board told to bring it to the front (true) or
+  // close it (false).
+  docs?: { place(): number | null; show(open: boolean): void };
   showHome?: () => void;                                               // Home in front on the board, as its Home tab does
   shared: Omit<SessionChannelDeps, "check">;
   // Open at login, the menu bar, sound, the Dock badge and the theme (Task 111): read and changed from here only.
@@ -334,10 +335,10 @@ export function createSettingsView(deps: {
     const app = deps.community?.appOf(id);
     return app === undefined ? null : { name: app.name, path: app.path, icon: app.icon };
   });
-  handle(SETTINGS_COMMUNITY_OPEN, () => deps.community?.isOpen() ?? false);
+  handle(SETTINGS_COMMUNITY_PLACE, () => deps.community?.place() ?? null);
   // The Docs tab in the page's bar, and How to build apps on Microapps: the board brings it to the front, and settings
   // closes over it. Its close button closes it on the board, and settings stays, as with an app's tab.
-  handle(SETTINGS_DOCS_OPEN, () => deps.docs?.isOpen() ?? false);
+  handle(SETTINGS_DOCS_PLACE, () => deps.docs?.place() ?? null);
   handle(SETTINGS_OPEN_DOCS, () => {
     deps.docs?.show(true);
     setImmediate(close);

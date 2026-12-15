@@ -1,0 +1,138 @@
+<!doctype html>
+<!-- A mockup of a Community app's page in Lobby's Community tab, to agree on it before community-view.ts changes:
+     the header as now, then the app's screens in a row that slides, with a dot for each screen under it, then two
+     columns: what it does on the left, what it asks for and its details on the right. Rocket's three screens are cut
+     from its banner here; a real app would list its own in the catalog. It uses Lobby's design system from design/,
+     so serve the repository's root (the "mockups" server, port 4320). Nothing here is imported by apps/lobby. -->
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Community app page (mockup)</title>
+<link rel="stylesheet" href="/design/tokens.css">
+<link rel="stylesheet" href="/design/components.css">
+<style>
+  @font-face { font-family: "Space Grotesk"; src: url("/design/fonts/space-grotesk-latin.woff2") format("woff2"); font-weight: 300 700; }
+  html, body { margin: 0; }
+  body { overflow-x: clip; min-height: 100vh; background: var(--lobby-color-bg); color: var(--lobby-color-text); font-family: var(--lobby-font-ui); font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); -webkit-font-smoothing: antialiased; }
+  main { width: 880px; margin: 0 auto; padding: 32px 0 96px; }
+  .grow { flex: 1; min-width: 0; }
+
+  /* As the page is now: crumbs, then the logo, name, version and the one button. */
+  .c-crumbs { margin-bottom: var(--lobby-space-12); }
+  .c-crumbs button { padding: 0; border: 0; background: transparent; font: inherit; color: color-mix(in srgb, var(--lobby-color-text) 50%, transparent); cursor: pointer; }
+  .c-crumbs button:hover { color: var(--lobby-color-text); }
+  .c-crumbs .cur { font-weight: inherit; color: color-mix(in srgb, var(--lobby-color-text) 50%, transparent); }
+  .c-crumbs .sep svg { width: 14px; height: 14px; display: block; }
+  .head { display: flex; align-items: center; gap: var(--lobby-space-16); margin-bottom: var(--lobby-space-24); }
+  .logo { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--lobby-color-hover); color: var(--lobby-color-text-muted); }
+  .logo svg { width: 24px; height: 24px; }
+  h1 { margin: 0; font-size: var(--lobby-text-18); line-height: var(--lobby-leading-18); letter-spacing: var(--lobby-tracking-18); font-weight: var(--lobby-weight-550); }
+  .lead { margin: var(--lobby-space-4) 0 0; color: var(--lobby-color-text-muted); }
+
+  /* The screens: the row starts at the text's left edge and runs out to both edges of the window, so the next one
+     shows past the column and a screen scrolled away slides off the left; each snaps to the column's left edge. The
+     arrows sit on the column's edges and show on hover; the dots under it are one a screen, the one in view long. */
+  .shots { position: relative; }
+  .track { display: flex; gap: var(--lobby-space-12); overflow-x: auto; margin-inline: calc(50% - 50vw); padding-inline: calc(50vw - 50%); scroll-padding-inline: max(0px, calc((100% - 880px) / 2)); /* the same, as a share of the row itself */ scroll-snap-type: x mandatory; scrollbar-width: none; scroll-behavior: smooth; overscroll-behavior-x: contain; }
+  .track::-webkit-scrollbar { display: none; }
+  .shot { flex: none; width: 640px; aspect-ratio: 16 / 10; margin: 0; scroll-snap-align: start; border-radius: var(--lobby-radius-12); overflow: hidden; border: 1px solid var(--lobby-color-border); background: var(--lobby-color-surface); }
+  .shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .shot.p1 img { object-position: 0% 50%; } .shot.p2 img { object-position: 50% 50%; } .shot.p3 img { object-position: 100% 50%; }
+  .nav { position: absolute; top: 50%; translate: 0 -50%; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--lobby-color-border); border-radius: 50%;
+    background: color-mix(in srgb, var(--lobby-color-popover) 90%, transparent); color: var(--lobby-color-text); cursor: pointer; opacity: 0; transition: opacity .2s, background-color .2s; }
+  .nav svg { width: 16px; height: 16px; }
+  .nav.prev { left: 12px; } .nav.next { right: 12px; }
+  .shots:hover .nav:not([disabled]) { opacity: 1; }
+  .nav:hover { background: var(--lobby-color-popover); }
+  .dots { display: flex; justify-content: center; gap: 6px; margin: var(--lobby-space-12) 0 var(--lobby-space-32); }
+  .dots button { width: 6px; height: 6px; padding: 0; border: 0; border-radius: 3px; background: var(--lobby-color-text-faint); opacity: .5; cursor: pointer;
+    transition: width .3s cubic-bezier(.1, -.01, 0, .99), opacity .2s; }
+  .dots button.on { width: 18px; opacity: 1; background: var(--lobby-color-text); }
+  .dots button:hover { opacity: 1; }
+
+  /* Two columns: the words, 60 characters wide at most, and beside them the facts. */
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--lobby-space-40); align-items: start; }
+  .about p { margin: 0 0 var(--lobby-space-12); font-size: var(--lobby-text-14); line-height: 150%; max-width: 60ch; }
+  .about .keys { margin-top: var(--lobby-space-20); }
+  .about h2 { margin: 0 0 var(--lobby-space-8); font-size: var(--lobby-text-13); line-height: var(--lobby-leading-13); font-weight: var(--lobby-weight-400); color: var(--lobby-color-text-faint); }
+  .about ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--lobby-space-8); font-size: var(--lobby-text-13); }
+  .about li { display: flex; align-items: center; gap: var(--lobby-space-8); color: var(--lobby-color-text-muted); }
+  kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border: 1px solid var(--lobby-color-border); border-radius: 5px; font: inherit; font-size: var(--lobby-text-12); color: var(--lobby-color-text); }
+  .side .s-group + .s-group { margin-top: var(--lobby-space-24); }
+  .side .c-sh { padding: 0; color: var(--lobby-color-text-faint); }
+  .side .x-setlist > .x-set:first-child { border-top: 0; }
+  .side .x-set .grow { flex: 1; min-width: 0; }
+  .side .x-set .d { overflow-wrap: anywhere; line-height: 120%; }
+  .side .x-set .v { flex: none; color: var(--lobby-color-text-muted); font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<main>
+  <nav class="c-crumbs" aria-label="Breadcrumb"><button type="button">Community</button><span class="sep"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span><span class="cur" aria-current="page">Rocket</span></nav>
+  <div class="head">
+    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg></div>
+    <div class="grow"><h1>Rocket</h1><p class="lead">Version 1.8.0 · Installed</p></div>
+    <button type="button" class="c-btn">Open</button>
+  </div>
+
+  <section class="shots" aria-label="Screens of Rocket" aria-roledescription="carousel">
+    <div class="track" id="track">
+      <figure class="shot p1" aria-label="Screen 1 of 3"><img src="assets/rocket-hero.jpg" alt=""></figure>
+      <figure class="shot p2" aria-label="Screen 2 of 3"><img src="assets/rocket-hero.jpg" alt=""></figure>
+      <figure class="shot p3" aria-label="Screen 3 of 3"><img src="assets/rocket-hero.jpg" alt=""></figure>
+    </div>
+    <button type="button" class="nav prev" aria-label="Previous screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
+    <button type="button" class="nav next" aria-label="Next screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
+  </section>
+  <div class="dots" id="dots"></div>
+
+  <div class="cols">
+    <div class="about">
+      <p>Land on one pad after another, some down in pits, some in the dark. At night, sonar pings show the ground and a readout gives your speed and height.</p>
+      <p>Press H to host a game and share the invitation. Up to 6 people fly 10 pads; whoever lands first scores most.</p>
+    </div>
+    <aside class="side">
+      <section class="s-group">
+        <div class="c-sh normal">What it asks for</div>
+        <div class="x-setlist">
+          <div class="x-set"><div class="grow"><div class="l">Shared sessions</div><div class="d">Start or join sessions with other people. They see what it sends. The relay sees your network address, and unless you stay on the relay, so do they and the service that helps machines find each other.</div></div></div>
+        </div>
+      </section>
+      <section class="s-group">
+        <div class="c-sh normal">Details</div>
+        <div class="x-setlist">
+          <div class="x-set"><div class="grow"><div class="l">Size</div></div><span class="v">333 KB</span></div>
+          <div class="x-set"><div class="grow"><div class="l">Source</div><div class="d">github.com/deskree-inc/lobby-microapps · rocket/dist</div></div></div>
+        </div>
+      </section>
+    </aside>
+  </div>
+</main>
+<script>
+  const track = document.querySelector("#track"), shots = [...track.children], dots = document.querySelector("#dots");
+  const prev = document.querySelector(".prev"), next = document.querySelector(".next");
+  const step = shots[1].offsetLeft - shots[0].offsetLeft;
+  const most = () => track.scrollWidth - track.clientWidth;
+  const go = (i) => track.scrollTo({ left: Math.min(Math.max(0, Math.min(i, shots.length - 1)) * step, most()) });
+  shots.forEach((_, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-label", `Screen ${i + 1} of ${shots.length}`);
+    b.addEventListener("click", () => go(i));
+    dots.append(b);
+  });
+  // The last screen can't come to the left edge: scrolled to the end, it is the one in view.
+  const now = () => track.scrollLeft >= most() - 2 ? shots.length - 1 : Math.round(track.scrollLeft / step);
+  const mark = () => {
+    const i = now();
+    [...dots.children].forEach((d, j) => { d.classList.toggle("on", j === i); d.setAttribute("aria-current", String(j === i)); });
+    prev.disabled = i === 0;
+    next.disabled = i === shots.length - 1;
+  };
+  prev.addEventListener("click", () => go(now() - 1));
+  next.addEventListener("click", () => go(now() + 1));
+  track.addEventListener("scroll", () => requestAnimationFrame(mark), { passive: true });
+  mark();
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # 0060. A microapp hears a task's text as it is written, and which message each piece is part of
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0066](0066-a-failed-task-says-why-in-lobbys-words.md) (a failed task's reason)
 - **Date:** 2026-12-14
 - **Decided by:** the product owner, 2026-12-14, in chat, asked for the Architecture map microapp's chat: an answer should come in as the agent writes it, and the page needs both what the agent says on the way and its final answer. The form it takes is a writer's call, marked below.
 

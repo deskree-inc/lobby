@@ -5,6 +5,7 @@ import { chmod, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PermissionEndpoint, PermissionRoute } from "../permissions/mcp-endpoint";
+import type { TaskFailure } from "../../shared/task-failure";
 import { resolveProgram } from "./resolve-program";
 import {
   dropCutStart, hideAddress, SessionBusyError, SessionClosedError,
@@ -51,8 +52,23 @@ type Turn = {
   writing: Map<string, string>;                     // the message being written: the task's own under "", a subagent's under its tool id
   streamed: Set<string>;                            // the messages whose text came piece by piece
   reportedSessionId?: string;
-  resultError?: string;
+  resultError?: string;                             // a result line that is an error: its subtype
+  resultText?: string;                              // and its text, when it has one
+  replyError?: string;                              // the kind on the reply Claude Code wrote instead of an answer
 };
+
+// Claude Code's kind for a reply it wrote in place of an answer, and that reply's text, as Lobby's reason (ADR 0066).
+// The kinds are the program's own; the four seen are in test/fixtures/claude-code/failed-*.ndjson.
+export function failureOf(kind: string | undefined, text: string): TaskFailure {
+  switch (kind) {
+    case "authentication_failed": return "signed-out";
+    case "rate_limit": return "limit";
+    case "billing_error": return "billing";
+    case "model_not_found": return "model";
+    case "server_error": return /ECONN|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|connection|network|proxy|fetch failed/i.test(text) ? "offline" : "service";
+    default: return "unknown";
+  }
+}
 
 export function claudeCodeConnector(opts: Options): HarnessConnector {
   let found = opts.program;
@@ -225,6 +241,13 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     const content = (msg.message as { content?: unknown } | undefined)?.content;
     const blocks = (Array.isArray(content) ? content : []) as Record<string, unknown>[];
     if (msg.type === "assistant") {
+      // A reply Claude Code writes in place of an answer, such as "Not logged in", carries a kind in error. It is not
+      // the agent's text and never reaches a page: only its kind is kept, and only the task's own, not a subagent's,
+      // says how the task ends (ADR 0066).
+      if (typeof msg.error === "string") {
+        if (msg.parent_tool_use_id == null) turn.replyError = msg.error;
+        return;
+      }
       const id = (msg.message as { id?: unknown } | undefined)?.id;
       const message = typeof id === "string" ? id : "";
       for (const b of blocks) {
@@ -243,7 +266,9 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
         emit(turn, { type: "tool", id: b.tool_use_id, name, status: b.is_error === true ? "failed" : "completed" });
       }
     } else if (msg.type === "result") {
+      const said = msg.is_error === true && typeof msg.result === "string" && msg.result.trim() !== "";
       turn.resultError = msg.is_error === true ? String(msg.subtype) : undefined;
+      turn.resultText = said ? (msg.result as string) : undefined;
     }
   }
 
@@ -293,7 +318,7 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
 
   async function launch(turn: Turn, text: string, setup: { configDir?: string; url?: string }): Promise<Done> {
     const path = await program();
-    if (!path) return { type: "done", outcome: "failed", error: NOT_INSTALLED };
+    if (!path) return { type: "done", outcome: "failed", error: NOT_INSTALLED, failure: "not-installed" };
     // A read-only task with Lobby's tools keeps its allow-list and gets the approval tool, so each call to the scope
     // is asked; every other tool it would ask about is denied below, unasked, as a read-only task's is without it.
     const readOnly = req.mode === "read-only";
@@ -330,15 +355,20 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     ];
     const exit = await runChild(turn, path, args, text);
     if (turn.stopRequested) return { type: "done", outcome: "cancelled" };
-    if (route && opts.endpoint.stopped()) return { type: "done", outcome: "failed", error: ENDPOINT_STOPPED };
-    if (exit.spawnError) return { type: "done", outcome: "failed", error: exit.spawnError.message };
+    if (route && opts.endpoint.stopped()) return { type: "done", outcome: "failed", error: ENDPOINT_STOPPED, failure: "stopped" };
+    if (exit.spawnError) return { type: "done", outcome: "failed", error: exit.spawnError.message, failure: "unknown" };
+    // A failure Claude Code explains, such as a sign-in or a usage limit, comes as a result line with its text, then
+    // exit code 1 and nothing on stderr: that text is the error, before stderr. Hidden before it is cut, so no part of
+    // an address is left at the cut.
+    const said = turn.resultText === undefined ? undefined : hidden(turn.resultText, setup.url).trim().slice(0, STDERR_LIMIT);
+    const failure = turn.resultError === undefined ? "unknown" : failureOf(turn.replyError, said ?? "");
     if (exit.code !== 0) {
       const kept = exit.cut ? dropCutStart(exit.stderr, [setup.url, req.lobbyTools?.url]) : exit.stderr;
       const stderr = hidden(kept, setup.url).trim().slice(-STDERR_LIMIT);
       const fallback = exit.code === null ? `claude was ended by ${exit.signal}` : `claude exited with code ${exit.code}`;
-      return { type: "done", outcome: "failed", error: stderr || fallback };
+      return { type: "done", outcome: "failed", error: said ?? (stderr || fallback), failure };
     }
-    if (turn.resultError !== undefined) return { type: "done", outcome: "failed", error: turn.resultError };
+    if (turn.resultError !== undefined) return { type: "done", outcome: "failed", error: said ?? turn.resultError, failure };
     return { type: "done", outcome: "completed" };
   }
 
@@ -350,7 +380,7 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     } catch (e) {
       done = turn.stopRequested
         ? { type: "done", outcome: "cancelled" }
-        : { type: "done", outcome: "failed", error: e instanceof Error ? e.message : String(e) };
+        : { type: "done", outcome: "failed", error: e instanceof Error ? e.message : String(e), failure: "unknown" };
     }
     denyPending(turn);
     if (setup.configDir) await rm(setup.configDir, { recursive: true, force: true }).catch(() => {});

@@ -947,7 +947,7 @@ test("Add apps offers a folder and a Git URL, each opening Settings with that wa
   await expect.poll(settingsUrl).toBe("lobby-app://settings/#add-git");
   await add.click();
   await menu.getByRole("menuitem", { name: "Community apps" }).click();
-  // Community opens beside Home as a tab of the board's own, in front, in place of Home; its close button takes it away.
+  // Community opens as a tab of the board's own, in front, in place of Home; its close button takes it away.
   const community = page.locator(".x-commtab");
   await expect(community).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".c-tab.home")).toHaveAttribute("aria-selected", "false");

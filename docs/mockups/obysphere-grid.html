@@ -1,0 +1,168 @@
+<!doctype html>
+<!-- A throwaway mockup: Activity's "Who asked whom" as a grid instead of a map, to see whether it reads better.
+     Askers down the side, the Obys they asked across the top; each cell is how many asks went that way. Uses the
+     design system's tokens and components from /design; open it through the mockups server (port 4320).
+     Nothing here is imported by apps/lobby. The names are made up. -->
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Obysphere: who asked whom as a grid (mockup)</title>
+<link rel="stylesheet" href="/design/tokens.css">
+<link rel="stylesheet" href="/design/components.css">
+<style>
+@font-face { font-family: "Space Grotesk"; src: url("/design/fonts/space-grotesk-latin.woff2") format("woff2"); font-weight: 300 700; }
+@font-face { font-family: "Space Mono"; src: url("/design/fonts/space-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; }
+:root { --o-bg: #0b0b0b; }
+html, body { margin: 0; background: var(--o-bg); color: var(--lobby-color-text); font-family: var(--lobby-font-ui); font-size: var(--lobby-text-14); line-height: var(--lobby-leading-14); -webkit-font-smoothing: antialiased; }
+main { max-width: 884px; margin: 0 auto; padding: 32px 40px 64px; }
+.top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+h1 { margin: 0; font-size: var(--lobby-text-18); line-height: var(--lobby-leading-18); font-weight: var(--lobby-weight-550); }
+.picks { display: flex; gap: 8px; align-items: center; }
+.seg { display: inline-flex; padding: 2px; border-radius: 8px; background: color-mix(in srgb, #fff 4%, var(--o-bg)); }
+.seg button { border: 0; background: none; font: inherit; font-size: var(--lobby-text-13); color: var(--lobby-color-text-muted); padding: 4px 10px; border-radius: 6px; cursor: pointer; }
+.seg button.on { background: var(--lobby-color-hover); color: var(--lobby-color-text); }
+.head { font-size: var(--lobby-text-13); font-weight: var(--lobby-weight-550); color: var(--lobby-color-text-faint); margin: 0 0 12px; }
+.card { border: 1px solid var(--lobby-color-border); border-radius: 12px; background: color-mix(in srgb, #fff 2%, var(--o-bg)); }
+.overview { display: grid; grid-template-columns: minmax(0, 1fr) 232px; gap: 8px; align-items: stretch; }
+.gridcard { padding: 16px 16px 12px; overflow-x: auto; }
+.stats { display: grid; grid-template-rows: repeat(3, 1fr); gap: 8px; }
+.stat { display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 12px 16px; }
+.stat .l { font-size: var(--lobby-text-13); color: var(--lobby-color-text-muted); }
+.stat .v { font-size: var(--lobby-text-24); line-height: var(--lobby-leading-24); font-weight: var(--lobby-weight-550); }
+.stat .v small { font-size: var(--lobby-text-15); font-weight: 400; color: var(--lobby-color-text-faint); }
+.stat .s { font-size: var(--lobby-text-12); color: var(--lobby-color-text-faint); }
+
+/* The grid */
+table.g { border-collapse: separate; border-spacing: 3px; margin: 0 auto; }
+.g th { font-weight: 400; color: var(--lobby-color-text-muted); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); }
+.g thead th { vertical-align: bottom; padding: 0 0 6px; }
+.g thead th .col { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.g thead .corner { text-align: left; color: var(--lobby-color-text-faint); padding-left: 4px; }
+.g tbody th { text-align: left; padding: 0 10px 0 4px; white-space: nowrap; }
+.g tbody th .row { display: flex; align-items: center; gap: 8px; }
+.g .rock { width: 20px; height: 20px; flex: none; }
+.g td { width: var(--cell); height: var(--cell); min-width: var(--cell); padding: 0; text-align: center; border-radius: 6px; font-family: var(--lobby-font-mono); font-size: var(--lobby-text-12); font-variant-numeric: tabular-nums; cursor: pointer; position: relative;
+  background: color-mix(in srgb, var(--lobby-color-text) calc(var(--a, 0) * 1%), transparent); color: var(--lobby-color-text); transition: box-shadow 120ms ease-out, background 120ms ease-out; }
+.g td.zero { color: var(--lobby-color-text-faint); background: color-mix(in srgb, #fff 3%, transparent); cursor: default; }
+.g td.self { background: none; cursor: default; }
+.g td.self::after { content: ""; position: absolute; inset: 50% 30%; border-top: 1px solid var(--lobby-color-border); }
+.g td.waiting { box-shadow: inset 0 0 0 1px var(--lobby-color-waiting); color: var(--lobby-color-waiting); }
+.g td.working::before { content: ""; position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--lobby-color-running); }
+.g td:not(.zero):not(.self):hover, .g td.on { box-shadow: inset 0 0 0 1px var(--lobby-color-text); }
+.g .dim { opacity: .35; }
+.g .tot { color: var(--lobby-color-text-faint); background: none; cursor: default; font-size: var(--lobby-text-11); }
+.legend { display: flex; gap: 16px; justify-content: center; margin-top: 10px; font-size: var(--lobby-text-12); color: var(--lobby-color-text-faint); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.picked { margin: 24px 0 12px; font-size: var(--lobby-text-13); font-weight: var(--lobby-weight-550); color: var(--lobby-color-text-faint); display: flex; gap: 12px; align-items: baseline; }
+.picked button { border: 0; background: none; font: inherit; font-weight: 400; color: var(--lobby-color-text-muted); cursor: pointer; padding: 0; }
+.list { border-top: 1px solid var(--lobby-color-border); }
+.list div { display: grid; grid-template-columns: 90px 1fr 70px; gap: 16px; padding: 12px 16px; border-bottom: 1px solid var(--lobby-color-border); font-size: var(--lobby-text-14); }
+.list .t { font-family: var(--lobby-font-mono); font-size: var(--lobby-text-13); }
+.list .q { color: var(--lobby-color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list .k { font-family: var(--lobby-font-mono); font-size: var(--lobby-text-13); text-align: right; }
+.note { margin-top: 32px; font-size: var(--lobby-text-13); line-height: 120%; color: var(--lobby-color-text-faint); max-width: 640px; }
+.stone { fill: var(--c, #d4b68b); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <radialGradient id="oby-light" cx=".34" cy=".2" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".38"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".3"/></radialGradient>
+    <symbol id="oby" viewBox="0 0 32 32">
+      <path d="M4 20.5C4 12 8.8 6 16 6s12 6 12 14.5c0 4.2-3.6 5.5-12 5.5S4 24.7 4 20.5Z" class="stone"/>
+      <path d="M4 20.5C4 12 8.8 6 16 6s12 6 12 14.5c0 4.2-3.6 5.5-12 5.5S4 24.7 4 20.5Z" fill="url(#oby-light)"/>
+      <circle cx="12.3" cy="17.6" r="2.2" fill="#0b0b0b"/><circle cx="19.7" cy="17.6" r="2.2" fill="#0b0b0b"/>
+      <circle cx="13" cy="16.9" r=".7" fill="#fff"/><circle cx="20.4" cy="16.9" r=".7" fill="#fff"/>
+    </symbol>
+  </defs>
+</svg>
+<main>
+  <div class="top">
+    <h1>Activity</h1>
+    <div class="picks">
+      <div class="seg" id="size"><button class="on" data-n="6">6 Obys</button><button data-n="16">16 Obys</button></div>
+      <select class="c-select" aria-label="Show"><option>Live</option><option selected>Today</option><option>7 days</option></select>
+    </div>
+  </div>
+  <p class="head">Who asked whom</p>
+  <div class="overview">
+    <div class="card gridcard"><table class="g" id="grid"></table>
+      <div class="legend"><span><i style="background:color-mix(in srgb,#fff 12%,transparent)"></i>Fewer</span><span><i style="background:color-mix(in srgb,#fff 50%,transparent)"></i>More</span><span><i style="box-shadow:inset 0 0 0 1px var(--lobby-color-waiting)"></i>Waiting</span><span><i style="background:var(--lobby-color-running);width:6px;height:6px;border-radius:50%"></i>Working now</span></div>
+    </div>
+    <div class="stats">
+      <div class="card stat"><div class="l">Obys online now</div><div class="v" id="online"></div></div>
+      <div class="card stat"><div class="l">Exchanges today</div><div class="v" id="total"></div></div>
+      <div class="card stat"><div class="l">Median answer</div><div class="v">1m 12s</div><div class="s">95% within 2m 05s</div></div>
+    </div>
+  </div>
+  <p class="picked"><span id="picked">Everyone · pick a cell to see those asks</span><button id="clear" hidden>Show everyone</button></p>
+  <div class="list" id="list"></div>
+  <p class="note">Rows are who asked; columns are who was asked; the number is how many asks went that way. The last row and column are totals. Hover a cell to see its row and column; click it to list those asks below, as an arrow on the map does today. Switch to 16 Obys to see how it holds up as a team grows.</p>
+</main>
+<script>
+const SIX = [
+  ["You", "#d4b68b"], ["Priya", "#97c0a1"], ["Mateo", "#c7a197"], ["Jonas", "#58636f"], ["Leo", "#9e6a61"], ["Hana", "#e8e6e0", true],
+];
+const MORE = [["Anya", "#b7a6d6"], ["Tomas", "#8fb3c9"], ["Kite", "#d6c38f"], ["Rocco", "#a3b18a"], ["Ines", "#c98f9f"], ["Omar", "#7f8fa6"], ["Sana", "#d9a77e"], ["Wren", "#9cc5b8"], ["Yuki", "#c2b8a3"], ["Bea", "#a88fb8"]];
+// asks[from][to] for the six, from today's sample: Leo is waiting on you; you → Mateo is working.
+const BASE = { "0,2": 2, "0,1": 3, "1,0": 4, "1,4": 1, "2,0": 1, "2,1": 1, "2,3": 2, "3,0": 3, "4,0": 1, "4,3": 2, "5,1": 1 };
+const FLAGS = { "4,0": "waiting", "0,2": "working" };
+const Q = ["Did the new webhook retries ship?", "Where did we land on the retry policy?", "Which runbook covers a failed export?", "Is the staging database on the new plan?", "Can I see the notes from the vendor call?", "Who signed off on the new rate limits?", "Is the refund webhook on the new key?"];
+let n = 6, pick = null;
+const rock = (c) => `<svg class="rock" style="--c:${c}"><use href="#oby"/></svg>`;
+function counts() {
+  const m = Array.from({ length: n }, () => Array(n).fill(0));
+  for (const [k, v] of Object.entries(BASE)) { const [a, b] = k.split(",").map(Number); m[a][b] = v; }
+  if (n > 6) { let s = 7; for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) { s = (s * 9301 + 49297) % 233280; if (a !== b && (a >= 6 || b >= 6) && s / 233280 < .22) m[a][b] = 1 + Math.floor((s % 7) / 2); } }
+  return m;
+}
+function draw() {
+  const people = [...SIX, ...MORE].slice(0, n), m = counts(), max = Math.max(...m.flat());
+  const cell = n > 8 ? 24 : 44;
+  const grid = document.getElementById("grid");
+  grid.style.setProperty("--cell", cell + "px");
+  const colTot = people.map((_, b) => m.reduce((t, r) => t + r[b], 0));
+  const short = (name) => (n > 8 ? name.slice(0, 3) : name);
+  grid.innerHTML = `<thead><tr><th class="corner">asked →</th>${people.map((p, b) => `<th data-c="${b}"><div class="col">${rock(p[1])}<span>${short(p[0])}</span></div></th>`).join("")}<th class="tot">all</th></tr></thead><tbody>${people.map((p, a) => {
+    const tot = m[a].reduce((x, y) => x + y, 0);
+    return `<tr><th data-r="${a}"><div class="row">${rock(p[1])}<span>${p[0]}</span></div></th>${people.map((_, b) => {
+      if (a === b) return `<td class="self" data-r="${a}" data-c="${b}"></td>`;
+      const v = m[a][b], f = FLAGS[`${a},${b}`] || "";
+      return v ? `<td class="${f}${pick === `${a},${b}` ? " on" : ""}" data-r="${a}" data-c="${b}" style="--a:${Math.round(8 + 44 * v / max)}" title="${p[0]} asked ${people[b][0]} ${v} time${v > 1 ? "s" : ""}">${v}</td>` : `<td class="zero" data-r="${a}" data-c="${b}">·</td>`;
+    }).join("")}<td class="tot">${tot}</td></tr>`;
+  }).join("")}<tr><th class="tot" style="padding-left:4px">all</th>${colTot.map((t) => `<td class="tot">${t}</td>`).join("")}<td class="tot">${colTot.reduce((x, y) => x + y, 0)}</td></tr></tbody>`;
+  document.getElementById("online").innerHTML = `${n - 1}<small> / ${n}</small>`;
+  document.getElementById("total").textContent = colTot.reduce((x, y) => x + y, 0);
+  list(people, m);
+}
+function list(people, m) {
+  const out = [];
+  const add = (a, b) => { for (let i = 0; i < m[a][b]; i++) out.push([a, b]); };
+  if (pick) { const [a, b] = pick.split(",").map(Number); add(a, b); } else for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) add(a, b);
+  document.getElementById("picked").textContent = pick ? `${people[+pick.split(",")[0]][0]} → ${people[+pick.split(",")[1]][0]} · ${out.length} ask${out.length > 1 ? "s" : ""}` : `Everyone · ${out.length} asks`;
+  document.getElementById("clear").hidden = !pick;
+  document.getElementById("list").innerHTML = out.slice(0, 8).map(([a, b], i) => `<div><span class="t">${String(15 - i % 6).padStart(2, "0")}:${String(42 - i * 5 % 40).padStart(2, "0")}</span><span class="q">${people[a][0]} → ${people[b][0]}: ${Q[(a + b + i) % Q.length]}</span><span class="k">${(20 + (a * 7 + b * 13 + i * 5) % 39)}s</span></div>`).join("");
+}
+const grid = document.getElementById("grid");
+grid.addEventListener("mouseover", (e) => {
+  const td = e.target.closest("td[data-r]"); if (!td || td.classList.contains("self")) return;
+  const { r, c } = td.dataset;
+  for (const x of grid.querySelectorAll("[data-r],[data-c]")) x.classList.toggle("dim", x.dataset.r !== r && x.dataset.c !== c && !(x.dataset.r === undefined && x.dataset.c === undefined));
+});
+grid.addEventListener("mouseleave", () => grid.querySelectorAll(".dim").forEach((x) => x.classList.remove("dim")));
+grid.addEventListener("click", (e) => {
+  const td = e.target.closest("td[data-r]"); if (!td || td.classList.contains("self") || td.classList.contains("zero")) return;
+  const k = `${td.dataset.r},${td.dataset.c}`; pick = pick === k ? null : k; draw();
+});
+document.getElementById("clear").addEventListener("click", () => { pick = null; draw(); });
+document.getElementById("size").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  n = +b.dataset.n; pick = null;
+  for (const x of document.querySelectorAll("#size button")) x.classList.toggle("on", x === b);
+  draw();
+});
+draw();
+</script>
+</body>
+</html>

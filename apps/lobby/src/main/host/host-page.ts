@@ -97,8 +97,12 @@ export function createHostPages(deps: { registry: MicroappRegistry; preload: str
       if (m === undefined || !(m.declared ?? []).includes("shared-sessions") || pages.has(session)) {
         return Promise.resolve({ ok: false, reason: NOT_STARTED });
       }
+      // A view attached to no window is a hidden page, whose timers Chromium slows to one a second, then one a minute
+      // after five minutes. host.js runs a session's clock on its timers, so they run at full speed.
       const view = new WebContentsView({
-        webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false, additionalArguments: [HOST_ARGUMENT] },
+        webPreferences: {
+          preload, sandbox: true, contextIsolation: true, nodeIntegration: false, additionalArguments: [HOST_ARGUMENT], backgroundThrottling: false,
+        },
       });
       const page: HostPage = { id: microapp, session, view, recorded: undefined, committed: false, starting: undefined };
       const started = new Promise<Started>((resolve) => {

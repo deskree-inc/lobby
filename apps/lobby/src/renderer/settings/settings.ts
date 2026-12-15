@@ -46,9 +46,9 @@ interface SettingsApi extends MicroappApi {
   importGit(url: string, subfolder?: string): Promise<Staged>;
   openCommunity(view?: string | null): void;
   communityApp(id: string): Promise<{ name: string; path: string; icon: boolean } | null>;
-  communityOpen(): Promise<boolean>;
+  communityPlace(): Promise<number | null>;
   openDocs(): void;
-  docsOpen(): Promise<boolean>;
+  docsPlace(): Promise<number | null>;
   closeDocs(): void;
   home(): void;
   sessions: {
@@ -2200,15 +2200,15 @@ const close = () => api.close();
 const goHome = () => api.home();
 const home = document.querySelector<HTMLElement>(".c-tab.home")!;
 
-// The open apps' tabs, after Home and the Community and Docs tabs when they are open, as Home's bar shows them and
-// none in front: settings is. A tab brings its app, Community or Docs to the front and closes settings; an app's close
+// The open apps' tabs after Home, with the Community and Docs tabs where the board has them when they are open, as
+// Home's bar shows them and none in front: settings is. A tab brings its app, Community or Docs to the front and closes settings; an app's close
 // button closes the app and settings stays, and so does Docs'. The Community tab's is there but unseen: it is closed
 // from Home's bar.
 const tabStrip = home.parentElement!;
 const tabTemplate = document.querySelector<HTMLTemplateElement>(".x-apptab-template")!;
 async function showTabs(): Promise<void> {
-  const [tabs, communityOpen, docsOpen] = await Promise.all([api.tabs().catch(() => []), api.communityOpen().catch(() => false),
-    api.docsOpen().catch(() => false)]);
+  const [tabs, communityPlace, docsPlace] = await Promise.all([api.tabs().catch(() => []), api.communityPlace().catch(() => null),
+    api.docsPlace().catch(() => null)]);
   for (const old of tabStrip.querySelectorAll(":scope > .x-apptab, :scope > .x-pair")) old.remove();
   // A tab of the board's own, as wide here as in Home's bar, so its name does not move when settings opens (the
   // product owner, 2026-12-15). Docs' close button works here; Community's is kept only for its width.
@@ -2240,8 +2240,19 @@ async function showTabs(): Promise<void> {
     }
     tabStrip.append(tab);
   };
-  if (communityOpen) own("Community", "x-commtab", () => api.openCommunity());
-  if (docsOpen) own("Docs", "x-docstab", () => api.openDocs(), () => api.closeDocs());
+  // Each place counts the tabs before it after Home, the other of the two included and a split's two as two.
+  const owns: [number, () => void][] = [];
+  if (communityPlace !== null) owns.push([communityPlace, () => own("Community", "x-commtab", () => api.openCommunity())]);
+  if (docsPlace !== null) owns.push([docsPlace, () => own("Docs", "x-docstab", () => api.openDocs(), () => api.closeDocs())]);
+  owns.sort((a, b) => a[0] - b[0]);
+  let drawn = 0;
+  // Draws those whose place has come, or all that are left once the apps' tabs are drawn.
+  const ownsDue = (all = false) => {
+    while (owns.length > 0 && (all || owns[0]![0] <= drawn)) {
+      owns.shift()![1]();
+      drawn++;
+    }
+  };
   const make = (t: { id: string; name: string }) => {
     const tab = tabTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement;
     tab.dataset.id = t.id;
@@ -2266,6 +2277,7 @@ async function showTabs(): Promise<void> {
     return tab;
   };
   for (let k = 0; k < tabs.length; k++) {
+    ownsDue();
     const t = tabs[k]!;
     const next = tabs[k + 1];
     if (t.split === "left" && next?.split === "right") {
@@ -2279,9 +2291,14 @@ async function showTabs(): Promise<void> {
       apart.addEventListener("click", () => api.separate(t.id));
       pair.append(make(t), make(next), apart);
       tabStrip.append(pair);
+      drawn += 2;
       k++;
-    } else tabStrip.append(make(t));
+    } else {
+      tabStrip.append(make(t));
+      drawn++;
+    }
   }
+  ownsDue(true);
 }
 api.onTabs(() => void showTabs());
 home.addEventListener("click", goHome);
