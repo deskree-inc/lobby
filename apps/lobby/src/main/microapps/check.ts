@@ -18,7 +18,7 @@ export interface PageTools { loaded: boolean; tools: string[] }
 export interface CheckModeResult { page?: PageTools; widget?: PageTools }
 
 // The top-level fields parseManifest reads; any other is reported, never refused.
-const KNOWN = ["id", "name", "version", "description", "icon", "page", "widget", "permissions", "tools", "uses", "network", "folders", "sharedSessions", "sessionControls", "service"];
+const KNOWN = ["id", "name", "version", "description", "icon", "page", "widget", "permissions", "tools", "uses", "network", "local", "folders", "sharedSessions", "sessionControls", "service"];
 const BUILD = ["package.json", "node_modules", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"];
 const SHOWN_KEY = /^[A-Za-z0-9_$-]{1,64}$/;
 // A name is the author's text: one with a control, format (bidi) or line-break character could fake another line.

@@ -264,7 +264,7 @@ function permissionTitle(label: string, weight: Weight): string | HTMLElement {
 
 // Decision 7: shared sessions together with acting tasks or commands. Turning on the switch that completes the pair asks
 // first, with the warning's words; turning either off, or on while the pair is already incomplete, does not.
-const ACTING = ["agent-act", "commands"];
+const ACTING = ["agent-act", "commands", "local"];
 function completesMix(isOn: (key: string) => boolean, key: string): boolean {
   if (key !== "shared-sessions" && !ACTING.includes(key)) return false;
   const after = (k: string) => k === key || isOn(k);

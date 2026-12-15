@@ -1,5 +1,7 @@
 import type { IpcMainInvokeEvent, WebFrameMain } from "electron";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Servers } from "../servers";
 import type { SessionEvent, Sessions } from "../sessions/service";
 
@@ -41,6 +43,8 @@ function setup() {
   const microappOf = new Map<Frame, string>([[widget, "probe"], [page, "probe"], [hostFrame, "probe"], [backgroundFrame, "probe"], [otherWidget, "other"]]);
 
   const switches = new Set(["probe", "other"]);
+  const localOn = new Set(["probe", "other"]);
+  const declared: number[] = [];
   const serversOn = new Set(["probe", "other"]);
   const servers = {
     board: vi.fn(async (_caller: string) => ({ projects: [], quiet: 0, totals: { running: 0, over24h: 0, rss: 0, cpu: 0 } })),
@@ -108,12 +112,14 @@ function setup() {
 
   startLibrary({
     check: { of: (f) => (f !== null && microappOf.has(f as unknown as Frame) ? { kind: "microapp", id: microappOf.get(f as unknown as Frame)! } : null) },
-    grants: { has: (id: string, p: string) => (p === "shared-sessions" && switches.has(id)) || (p === "servers" && serversOn.has(id)),
+    grants: { has: (id: string, p: string) => (p === "shared-sessions" && switches.has(id)) || (p === "servers" && serversOn.has(id))
+      || (p === "local" && localOn.has(id)),
       onChange: () => () => undefined } as never,
     sessions: { state: async () => ({ records: [], harnesses: [] }), onChange: () => () => undefined } as never,
     identity: { microappOf: (f) => microappOf.get(f as unknown as Frame) },
     widgets: () => [widget, page, hostFrame, otherWidget] as unknown as WebFrameMain[],
     openSettings: () => undefined, openPage: async () => false, showFolder: async () => false,
+    manifestOf: (id: string) => (id === "probe" ? { local: declared } : { local: [] }) as never,
     state: {} as never,
     servers: servers as Servers,
     shared: {
@@ -133,7 +139,7 @@ function setup() {
   const call = (channel: string, from: Frame, ...args: unknown[]) =>
     Promise.resolve().then(() => handlers.get(channel)!({ senderFrame: from } as unknown as IpcMainInvokeEvent, ...args));
   return {
-    widget, page, hostFrame, backgroundFrame, otherWidget, stranger, servers, serversOn, sessions, settings, ask, switches, removing, allowed, call, pageListeners, hostListeners,
+    widget, page, hostFrame, backgroundFrame, otherWidget, stranger, servers, serversOn, localOn, declared, sessions, settings, ask, switches, removing, allowed, call, pageListeners, hostListeners,
     answer: (a: "allow" | "not-now") => answer(a),
     noRelay: () => { relay = undefined; },
     update: () => { install = "imported:2:new"; },
@@ -391,5 +397,54 @@ describe("the library's servers calls", () => {
     await t.call("lobby:servers-board", t.otherWidget, "probe");
     expect(t.servers.board).toHaveBeenLastCalledWith("other");
     expect(t.servers.board).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the library's requests to programs on this Mac", () => {
+  const OFF = { ok: false, reason: "Talking to programs on this Mac is switched off for this microapp." };
+  let t: ReturnType<typeof setup>;
+  let program: Server;
+  let port: number;
+  let holding = false;                          // the program waits to answer until answer() is called
+  let answer: (() => void) | undefined;
+  beforeEach(async () => {
+    t = setup();
+    holding = false;
+    answer = undefined;
+    program = createServer((_req, res) => {
+      const send = () => { res.writeHead(200, { "content-type": "text/plain" }); res.end("hi"); };
+      if (holding) answer = send;
+      else send();
+    });
+    await new Promise<void>((ready) => program.listen(0, "127.0.0.1", () => ready()));
+    port = (program.address() as AddressInfo).port;
+    t.declared.push(port);
+  });
+  afterEach(() => new Promise<void>((done) => program.close(() => done())));
+
+  it("reaches a port the microapp declares, with its switch on", async () => {
+    expect(await t.call("lobby:local-fetch", t.widget, port, "/x")).toEqual({ ok: true, status: 200, type: "text/plain", body: "hi", truncated: false });
+  });
+
+  it("refuses a port the microapp does not declare, or with its switch off", async () => {
+    expect(await t.call("lobby:local-fetch", t.otherWidget, port, "/x")).toEqual(OFF);
+    t.localOn.delete("probe");
+    expect(await t.call("lobby:local-fetch", t.widget, port, "/x")).toEqual(OFF);
+    expect(await t.call("lobby:local-fetch", t.widget, 80, "/x")).toEqual(OFF);
+  });
+
+  it("gives back nothing when the switch went off while the program answered", async () => {
+    holding = true;
+    const pending = t.call("lobby:local-fetch", t.widget, port, "/x");
+    while (answer === undefined) await new Promise((r) => setTimeout(r, 5));
+    t.localOn.delete("probe");
+    answer();
+    expect(await pending).toEqual(OFF);
+  });
+
+  it("refuses a request Lobby would not send", async () => {
+    expect(await t.call("lobby:local-fetch", t.widget, port, "//evil.example/", undefined)).toEqual({ ok: false, reason: "That request isn't one Lobby sends." });
+    expect(await t.call("lobby:local-fetch", t.widget, port, "/x", { headers: { Origin: "https://evil.example" } }))
+      .toEqual({ ok: false, reason: "That request isn't one Lobby sends." });
   });
 });

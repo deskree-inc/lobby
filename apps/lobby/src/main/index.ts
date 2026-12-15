@@ -21,6 +21,8 @@ import { installMediaHandlers } from "./host/media";
 import { networkGuard } from "./host/network-guard";
 import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme";
 import { showFolder } from "./host/show-folder";
+import { chooseFolder } from "./host/choose-folder";
+import { openLink } from "./host/open-link";
 import { createSurfaces, type SurfaceHost } from "./host/surfaces";
 import { createAskWindow, type AskWindow, type PermissionAnswer } from "./host/ask-window";
 import { directWords, wordsFor } from "./microapps/words";
@@ -979,6 +981,14 @@ async function start(): Promise<void> {
     openSettings: () => settings?.open(),
     openPage: async (id) => registry.get(id)?.page !== undefined && (await commands.run("open_microapp", { id, where: "inside" })).ok,
     showFolder: (path) => showFolder(path, shell),
+    // Over the window the click came from, which is the focused one; the main window if none is.
+    chooseFolder: () => {
+      const window = BrowserWindow.getFocusedWindow() ?? current?.window;
+      return chooseFolder(() => window
+        ? dialog.showOpenDialog(window, { properties: ["openDirectory", "createDirectory"] })
+        : dialog.showOpenDialog({ properties: ["openDirectory", "createDirectory"] }));
+    },
+    openLink: (url) => openLink(url, (href) => shell.openExternal(href)),
     state,
     agent,
     commands: directCommands,

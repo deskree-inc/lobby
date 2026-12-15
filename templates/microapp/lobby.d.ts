@@ -219,6 +219,28 @@ interface LobbyLibrary {
     openPage(): Promise<boolean>;
     /** Opens a folder in a Finder window: an absolute path, or one starting with "~/" for the person's home folder. Only right after the person clicks or presses a key in this frame, and only a folder: resolves to false for a file, a path that does not exist, or no click just before. A folder macOS treats as an app or a package is only selected in its parent, never opened. */
     showFolder(path: string): Promise<boolean>;
+    /** Opens the system's folder dialog and resolves to the folder the person picked: "~/..." inside their home folder, an absolute path anywhere else, or null when they cancel. Only right after the person clicks or presses a key in this frame; resolves to null without a dialog otherwise. */
+    chooseFolder(): Promise<string | null>;
+    /** Opens an https web page in the person's default browser. Only right after the person clicks or presses a key in this frame; resolves to false without opening anything otherwise, or for any other kind of address (http, file:, an app's own scheme, one with a name or password in it). */
+    openLink(url: string): Promise<boolean>;
+    /** Requests to a program on this Mac, such as a local console, sent by Lobby for this microapp. Each port must be in lobby.json's "local" and switched on by the person. */
+    local: {
+        /** Sends one HTTP request to http://127.0.0.1:<port><path>, from Lobby rather than the page: no Origin or cookie goes with it, and a redirect is not followed. `path` starts with "/"; `init` holds `method` (GET, POST, PUT, PATCH or DELETE), `headers` and a text `body`, each optional. Resolves to `{ ok: true, status, type, body, truncated }` with the body as text (at most 8 MB), or `{ ok: false, reason }` when the port is not declared or switched on, nothing listens, or nothing answers in 30 seconds. */
+        fetch(port: number, path: string, init?: {
+            method?: string;
+            headers?: Record<string, string>;
+            body?: string;
+        }): Promise<{
+            ok: true;
+            status: number;
+            type: string;
+            body: string;
+            truncated: boolean;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+    };
     /** Calls cb with what the fingers on the trackpad just did over this microapp's full page, which its own wheel events never say: "touch" and "lift" as the two fingers of a scroll land and lift, "glide" and "glide-end" as the glide macOS adds after a flick starts and ends, "pinch-end" as a pinch's fingers lift. Returns a function that stops it. macOS only, and never in a widget. */
     onTrackpad(cb: (moment: TrackpadMoment) => void): () => void;
     /** One-turn tasks on the person's agent, in this microapp's own folder. Each task uses the person's plan. */
