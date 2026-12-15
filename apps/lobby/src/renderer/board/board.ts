@@ -1558,11 +1558,11 @@ function addMenu(): HTMLElement {
     node.append(label);
     return chooser(node, "menuitem", onChoose);
   };
-  // The Docs tab (ADR 0061): first, with a help mark at its right end and a line under it.
+  // The Docs tab (ADR 0061): last, under the menu's one line, with a help mark at its right end.
   const how = item(DOCS_LINK, openDocs);
   how.append(icon("circle-help"));
-  menu.append(how, el("hr"), item("From a folder…", toSettings("add-folder")), item("From a Git URL…", toSettings("add-git")), el("hr"),
-    item("Community apps…", () => openCommunity()));
+  menu.append(item("From a folder…", toSettings("add-folder")), item("From a Git URL…", toSettings("add-git")),
+    item("Community apps…", () => openCommunity()), el("hr"), how);
   return menu;
 }
 
