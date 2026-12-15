@@ -44,7 +44,9 @@
 
 .x-docs-prose { font: var(--t-body); letter-spacing: var(--lobby-tracking-15); color: var(--lobby-color-text-muted); }
 .x-docs-prose h1 { margin: 0; font: var(--t-title); font-weight: var(--lobby-weight-550); letter-spacing: var(--lobby-tracking-40); color: var(--lobby-color-text); }
-.x-docs-prose h1:focus { outline: none; } /* the keyboard lands here when the tab opens; nothing to act on */
+/* The keyboard lands on the title when the tab opens, and on a part's heading when the list's link is chosen; there
+   is nothing to act on there. */
+.x-docs-prose :is(h1, h2, h3):focus { outline: none; }
 .x-docs-prose .lead { margin: var(--lobby-space-16) 0 var(--lobby-space-32); max-width: 32em; font: var(--t-lead); letter-spacing: var(--lobby-tracking-18); }
 .x-docs-prose .meta { display: flex; align-items: center; gap: var(--lobby-space-12); font: var(--t-small); color: var(--lobby-color-text-faint); }
 .x-docs-prose section { margin-top: var(--lobby-space-48); padding-top: var(--lobby-space-48); border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
@@ -70,13 +72,11 @@
   border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
 .x-docs-prose .defs > div:first-child { border-top: 0; }
 .x-docs-prose .defs dt { color: var(--lobby-color-text); font-weight: var(--lobby-weight-550); }
-.x-docs-prose .defs dt b { font-weight: inherit; }
 .x-docs-prose .defs dd { margin: 0; }
 .x-docs-prose ol.steps { margin: var(--lobby-space-24) 0 var(--lobby-space-16); padding: 0; list-style: none; counter-reset: step; }
 .x-docs-prose ol.steps > li { position: relative; padding-left: var(--lobby-space-40); margin-bottom: var(--lobby-space-24); counter-increment: step; }
 .x-docs-prose ol.steps > li::before { content: counter(step, decimal-leading-zero); position: absolute; left: 0; top: 0; font: var(--t-code); line-height: 24px; color: var(--lobby-color-text-faint); }
 .x-docs-prose ol.steps .t { display: block; color: var(--lobby-color-text); font-weight: var(--lobby-weight-550); }
-.x-docs-prose ol.steps .t b { font-weight: inherit; }
 
 /* Blocks: code, with the file it shows named above it, and a table. */
 .x-docs-prose .code { margin: var(--lobby-space-12) 0 var(--lobby-space-16); }
@@ -94,4 +94,4 @@
 .x-docs-prose .tight td { font: var(--t-small); line-height: 20px; }
 
 .x-docstab { user-select: none; }
-.x-addmenu .mi > .ic { margin-left: auto; color: var(--lobby-color-text-faint); } /* How to add apps: its help mark at the right end */
+.x-addmenu .mi > .ic { margin-left: auto; color: var(--lobby-color-text-faint); } /* How to build apps: its help mark at the right end */

@@ -20,7 +20,7 @@ export function docsMarkdown(readme: string, guide: string): string {
   let started = false;
   for (const line of guide.replace(/\r\n?/g, "\n").split("\n")) {
     if (line.startsWith("```")) fenced = !fenced;
-    if (!started && !line.startsWith("## ")) continue;
+    if (!started && (fenced || !line.startsWith("## "))) continue;
     started = true;
     out.push(!fenced && /^#{1,3} /.test(line) ? `#${line}` : line);
   }

@@ -5,7 +5,7 @@
      drawn in the tab, and the reference is docs/microapps/guide.md as it stands; here it is cut short after the
      manifest. The bar is the app's, from the settings stylesheet. The page itself is set on one type scale, written
      out below, every size, line height and letter spacing a token of design/tokens.css except the reading line height
-     of 24px on 15px text. Nothing here is imported by apps/lobby. Not settled: what opens the tab, and the
+     of 24px on 15px text. Nothing here is imported by apps/lobby. Not settled: the
      Command-line tool line assumes the app ships the lobby command, which the preview does not yet. -->
 <html lang="en" class="is-shown is-ready">
 <head>
@@ -111,12 +111,6 @@
   .cut { margin-top: var(--lobby-space-32); padding: var(--lobby-space-16); border: var(--lobby-border-1) dashed var(--lobby-color-border-strong);
     border-radius: var(--lobby-radius-10); font: var(--t-small); color: var(--lobby-color-text-faint); text-align: center; }
 
-  /* A narrow window: the rail goes, the column keeps its measure. */
-  @media (max-width: 960px) {
-    .doc-grid { grid-template-columns: minmax(0, var(--measure)); padding-top: var(--lobby-space-40); }
-    .rail { display: none; }
-    .defs div { grid-template-columns: 1fr; gap: var(--lobby-space-4); }
-  }
 </style>
 </head>
 <body class="x-lobby">
@@ -280,7 +274,7 @@ Run lobby check --tools on it before you hand it over.</pre>
               <tr><td><code>widget</code></td><td>object</td><td>no</td><td><code>file</code>, and <code>sizes</code> from <code>small</code>, <code>medium</code> and <code>large</code>.</td></tr>
             </tbody>
           </table>
-          <div class="cut">Mockup: the reference is cut here. In the build it is the whole guide, 893 lines, unchanged.</div>
+          <div class="cut">Mockup: the reference is cut here. In the build it is the whole guide from its first section on, each heading one level down.</div>
         </section>
 
       </article>

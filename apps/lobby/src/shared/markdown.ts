@@ -28,7 +28,7 @@ function blocks(lines: string[]): Block[] {
   let i = 0;
   while (i < lines.length) {
     const line = lines[i]!;
-    if (line.trim() === "" || /^<!--.*-->$/.test(line.trim())) {
+    if (line.trim() === "") {
       i++;
       continue;
     }

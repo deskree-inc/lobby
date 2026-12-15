@@ -158,6 +158,8 @@ test("How to build apps opens Docs as a tab: Lobby's README, then the guide for 
   await expect(rail.locator("a.on")).toHaveText("What Lobby is");
   await rail.getByRole("link", { name: "Build an app" }).click();
   await expect(rail.locator("a.on")).toHaveText("Build an app");
+  await expect(rail.locator("a.on")).toHaveAttribute("aria-current", "location");
+  await expect(docs.locator("h2", { hasText: "Build an app" })).toBeFocused();
   await expect(docs.locator("section", { has: page.locator("h2", { hasText: "Build an app" }) })).toBeInViewport();
   await docs.evaluate((node) => node.scrollTo(0, node.scrollHeight));
   await expect(rail.locator("a.on")).toHaveClass(/sub/);
@@ -184,7 +186,7 @@ test("How to build apps opens Docs as a tab: Lobby's README, then the guide for 
 });
 
 test("Docs stays a tab of its own through Home, an app, Community, settings and a reload of the board", async () => {
-  test.setTimeout(120_000); // one long walk: settings opens seven times
+  test.setTimeout(120_000); // one long walk: settings opens eight times
   const { page, errors } = await launch();
   await openDocs(page);
   await inFront(page, "docs");
@@ -281,6 +283,7 @@ test("Docs stays a tab of its own through Home, an app, Community, settings and 
   await expect.poll(() => inView(id, box)).toEqual(onBoard);
 
   // Its close button there closes Docs and leaves settings open; Home is in front underneath.
+  await page.locator(".x-docs").evaluate((node) => node.scrollTo(0, 900));
   await clickIn(id, ".x-docstab .x");
   await expect.poll(() => tabsIn(id)).toEqual(["Home", "Page only"]);
   expect(await settingsId()).toBe(id);

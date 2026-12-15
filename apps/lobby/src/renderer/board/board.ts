@@ -1443,6 +1443,8 @@ function openDocs(): void {
   docs = { open: true, shown: true };
   saveDocs();
   docsLand = !wasShown;
+  // A read that failed is tried again each time the tab is opened.
+  if (docsText !== undefined && docsText !== "loading" && !docsText.ok) docsText = undefined;
   if (open.front !== null) api.showHome();
   showCommunity();
 }
@@ -1450,6 +1452,7 @@ function openDocs(): void {
 function closeDocs(): void {
   docs = { open: false, shown: false };
   saveDocs();
+  docsDrawn = undefined; // opened again, the page is drawn anew, from its top
   showCommunity();
   homeTab.focus();
 }

@@ -6,6 +6,7 @@ import { REFERENCE, type Docs } from "../../shared/docs";
 import { parseMarkdown, plain, type Block, type Inline } from "../../shared/markdown";
 
 export type DocsText = Docs | "loading";
+const COPIED_MS = 2_000; // as the board's Copy invitation
 export interface DocsActions {
   copy(): Promise<boolean>;   // the page's Markdown to the clipboard, by main
   retry(): void;
@@ -53,12 +54,17 @@ export function docsNodes(docs: DocsText, act: DocsActions): Node[] {
   const head = el("header");
   head.append(title(name?.kind === "heading" ? plain(name.text) : "Docs"));
   if (lead?.kind === "para") head.append(inlineInto(el("p", "lead"), lead.text));
-  const said = el("span", "", "Copies this page as Markdown.");
+  // What Copy does, then how it went for a moment, then what it does again, so a second copy is answered too.
+  const SAYS = "Copies this page as Markdown.";
+  const said = el("span", "", SAYS);
   said.setAttribute("aria-live", "polite");
+  let saidTimer: number | undefined;
   const meta = el("div", "meta");
   meta.append(button("Copy for your agent", "c-btn", () => {
-    void act.copy().then((ok) => ok, () => false).then((ok) => {
+    void act.copy().catch(() => false).then((ok) => {
       said.textContent = ok ? "Copied." : "Lobby couldn't copy it.";
+      clearTimeout(saidTimer);
+      saidTimer = window.setTimeout(() => { said.textContent = SAYS; }, COPIED_MS);
     });
   }), said);
   head.append(meta);
@@ -76,14 +82,17 @@ export function docsNodes(docs: DocsText, act: DocsActions): Node[] {
     ids.add(id);
     return id;
   };
-  const link = (text: string, target: HTMLElement, sub: boolean) => {
+  // A link of the list: it brings its part to the top and puts the keyboard, and a screen reader, on its heading.
+  const link = (text: string, target: HTMLElement, heading: HTMLElement, sub: boolean) => {
     const a = el("a", sub ? "sub" : "", text);
     a.title = text;
     a.href = `#${target.id}`;
     a.dataset.for = target.id;
+    heading.tabIndex = -1;
     a.addEventListener("click", (event) => {
       event.preventDefault();
       target.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+      heading.focus({ preventScroll: true });
     });
     const li = el("li");
     li.append(a);
@@ -101,16 +110,17 @@ export function docsNodes(docs: DocsText, act: DocsActions): Node[] {
       section = el("section");
       section.id = anchor(text);
       if (reference) section.append(el("span", "c-tag", "For agents"));
-      section.append(el("p", "num", String(++count).padStart(2, "0")), inlineInto(el("h2"), block.text));
+      const heading = inlineInto(el("h2"), block.text);
+      section.append(el("p", "num", String(++count).padStart(2, "0")), heading);
       prose.append(section);
-      link(reference ? `${text}, for agents` : text, section, false);
+      link(reference ? `${text}, for agents` : text, section, heading, false);
       continue;
     }
     if (section === undefined) continue;
     const node = blockNode(block, !reference);
-    if (block.kind === "heading" && block.level === 3) {
+    if (reference && block.kind === "heading" && block.level === 3) {
       node.id = anchor(plain(block.text));
-      if (reference) link(plain(block.text), node, true);
+      link(plain(block.text), node, node, true);
     }
     section.append(node);
   }
@@ -122,10 +132,7 @@ export function docsNodes(docs: DocsText, act: DocsActions): Node[] {
 function inlineInto<T extends HTMLElement>(node: T, text: Inline[]): T {
   for (const piece of text) {
     let part: Node = document.createTextNode(piece.text);
-    if (piece.code) {
-      const code = el("code", "", piece.text);
-      part = code;
-    }
+    if (piece.code) part = el("code", "", piece.text);
     if (piece.bold) {
       const b = el("b");
       b.append(part);
@@ -220,5 +227,9 @@ export function markDocsRail(page: HTMLElement): void {
     const target = document.getElementById(a.dataset.for ?? "");
     if (target !== null && target.getBoundingClientRect().top <= line) at = a;
   }
-  for (const a of links) a.classList.toggle("on", a === at);
+  for (const a of links) {
+    a.classList.toggle("on", a === at);
+    if (a === at) a.setAttribute("aria-current", "location");
+    else a.removeAttribute("aria-current");
+  }
 }

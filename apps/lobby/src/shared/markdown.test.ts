@@ -55,6 +55,8 @@ it("the Docs tab's text is the README up to its mark, then the guide one level d
   expect(under.every((h) => h.level > 2)).toBe(true);
   const guideSections = parseMarkdown(guide).filter((b) => b.kind === "heading" && b.level === 2).map((h) => plain((h as Extract<Block, { kind: "heading" }>).text));
   expect(under.filter((h) => h.level === 3).map((h) => plain(h.text))).toEqual(["Start here", ...guideSections]);
+  // The guide's parts of parts are the page's smallest headings: it has no smaller one to push down.
+  expect(guide).not.toMatch(/^#{4,} /m);
   // Nothing of the README's note for GitHub, and no table or fence left unread.
   expect(docsMarkdown(readme, guide)).not.toContain("the microapp guide](guide.md)");
   const texts = docs.flatMap((b) => (b.kind === "para" ? [plain(b.text)] : []));
