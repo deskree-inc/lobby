@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rocket: seven rockets, each its own (mockup)</title>
+<style>
+@font-face { font-family: "Space Mono"; src: url(../../design/fonts/space-mono-latin-400-normal.woff2) format("woff2"); }
+body { margin: 0; padding: 32px; background: #000; color: #999; font: 12px/16px "Space Mono", monospace; }
+h1, h2 { margin: 0 0 6px; color: #eee; font-size: 13px; font-weight: 400; }
+h2 { margin-top: 36px; }
+p.lead { margin: 0 0 20px; max-width: 900px; }
+.row { display: flex; flex-wrap: wrap; gap: 20px; }
+figure { margin: 0; width: 300px; }
+.card { position: relative; height: 300px; border-radius: 8px; background: #0b0b0b; }
+.big { position: absolute; left: 16px; bottom: 24px; width: 180px; height: 220px; }
+.small { position: absolute; left: 222px; bottom: 24px; width: 44px; height: 46px; }
+.tag { position: absolute; left: 214px; bottom: 6px; color: #555; font-size: 10px; }
+.name { position: absolute; right: 16px; top: 4px; color: #ddd; text-align: right; white-space: nowrap; }
+.name small { display: block; color: #777; font-size: 12px; }
+figcaption { margin-top: 8px; }
+figcaption b { display: block; color: #ddd; font-weight: 400; }
+table { border-collapse: collapse; margin-top: 8px; }
+th, td { padding: 8px 14px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid #1c1c1c; }
+th { color: #666; font-weight: 400; }
+td:first-child { color: #ddd; white-space: nowrap; }
+td.new { color: #ddd; }
+td.new::after { content: " new"; color: #ffd60a; }
+.feel { color: #bbb; max-width: 300px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+  <!-- Flying Bedstead: an open frame round a jet engine, on four splayed legs -->
+  <symbol id="llrv" viewBox="0 0 220 230">
+    <path d="M60 150 L28 220 L33 222 L64 152 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M160 150 L192 220 L187 222 L156 152 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M18 222 L42 222 L38 217 L22 217 Z M178 222 L202 222 L198 217 L182 217 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5"/>
+    <path d="M58 150 L162 150 M70 96 L150 96 M58 150 L70 96 M162 150 L150 96 M58 150 L150 96 M162 150 L70 96" fill="none" stroke="#a7b5b9" stroke-width="1.5" opacity="0.8"/>
+    <path d="M98 62 L122 62 L124 160 L96 160 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5"/>
+    <path d="M94 56 L126 56 L122 62 L98 62 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5"/>
+    <path d="M100 160 L120 160 L124 172 L96 172 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5"/>
+    <circle cx="76" cy="132" r="11" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5"/>
+    <circle cx="144" cy="132" r="11" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5"/>
+    <path d="M150 104 L176 104 L176 112 L150 112 Z M164 104 L164 88 L176 88" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5"/>
+    <path d="M58 140 L50 140 M162 140 L170 140" fill="none" stroke="#a7b5b9" stroke-width="1.5" opacity="0.7"/>
+  </symbol>
+  <!-- Luna 16: a four-legged base of ball tanks, a return rocket stacked on it, a ball capsule on top -->
+  <symbol id="luna" viewBox="0 0 220 230">
+    <path d="M62 170 L26 214 L31 217 L67 173 Z M158 170 L194 214 L189 217 L153 173 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M68 176 L44 196 L47 199 L71 179 Z M152 176 L176 196 L173 199 L149 179 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M12 222 Q28 210 44 222 Z M176 222 Q192 210 208 222 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M100 178 L120 178 L124 192 L96 192 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M58 150 L162 150 L162 178 L58 178 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <circle cx="80" cy="162" r="16" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/><circle cx="140" cy="162" r="16" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M100 150 L120 150 L120 178 L100 178 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M162 156 L178 100 M178 100 L184 96" fill="none" stroke="#a7b5b9" stroke-width="1.5"/>
+    <path d="M94 110 L126 110 L126 150 L94 150 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M94 126 L126 126" fill="none" stroke="#a7b5b9" stroke-width="1" opacity="0.6"/>
+    <path d="M100 84 L120 84 L120 110 L100 110 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <circle cx="110" cy="70" r="13" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M103 59 L92 38 M117 59 L128 38" fill="none" stroke="#a7b5b9" stroke-width="1.5"/>
+  </symbol>
+  <!-- Surveyor, sturdier: a solid three-sided frame, thick legs with braces, broad crushable pads -->
+  <symbol id="surveyor" viewBox="0 0 220 230">
+    <path d="M106 112 L114 112 L114 62 L106 62 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M84 52 L136 60 L134 70 L82 62 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M128 76 Q144 68 152 84 Q138 90 128 76 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/><path d="M140 80 L118 98" fill="none" stroke="#a7b5b9" stroke-width="1" opacity="0.6"/>
+    <path d="M60 116 L72 112 L30 208 L22 206 Z M160 116 L148 112 L190 208 L198 206 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M70 160 L36 192 L40 196 L74 164 Z M150 160 L184 192 L180 196 L146 164 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M58 168 L162 168 L148 112 L72 112 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M78 122 L102 122 L102 156 L78 156 Z M118 122 L142 122 L142 156 L118 156 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M110 112 L110 168" fill="none" stroke="#a7b5b9" stroke-width="1" opacity="0.6"/>
+    <path d="M98 168 L122 168 L126 182 L94 182 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M70 168 L80 168 L82 178 L68 178 Z M140 168 L150 168 L152 178 L138 178 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M8 222 Q26 208 44 222 Z M176 222 Q194 208 212 222 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round"/>
+  </symbol>
+</defs></svg>
+
+<h1>Seven rockets, each its own</h1>
+<p class="lead">What makes each one fly differently: how it turns, how fast, how long its engine takes to answer, how hard it pushes against its weight, how long its fuel lasts, how gently it has to land, and whether it stops a spin by itself when you let go of the turn keys (without that, every spin you start, you stop). Times are real seconds at full throttle. The pad's lamp, green on a good approach, goes by each one's own landing limit.</p>
+
+<table>
+<tr><th></th><th>turns by</th><th>turn</th><th>engine answers in</th><th>thrust / weight</th><th>fuel</th><th>lands at most</th><th>steadies itself</th><th>how it feels</th></tr>
+<tr><td>Falcon R-27</td><td>swinging its engine, only while it burns</td><td>14°/s</td><td>0.35 s</td><td>1.4</td><td>40 s</td><td>6 m/s</td><td>yes</td><td class="feel">Heavy and tall. You plan a turn before you need it.</td></tr>
+<tr><td>Kestrel K-4</td><td>jets high on its sides</td><td>38°/s</td><td>0.1 s</td><td>1.5</td><td>30 s</td><td>6 m/s</td><td>yes</td><td class="feel">The all-rounder: does what you ask.</td></tr>
+<tr><td>Apollo LM</td><td>jets on its corners, low; engine swings a little</td><td>20°/s</td><td>0.6 s</td><td>1.25</td><td>35 s</td><td>6 m/s</td><td>yes</td><td class="feel">Lazy throttle, barely more push than weight: you lead every move. Wide legs: hardest to tip over.</td></tr>
+<tr><td>Mercury</td><td>jets on its nose</td><td>55°/s</td><td>0.1 s</td><td>1.6</td><td>15 s</td><td>5 m/s</td><td>no</td><td class="feel">Twitchy and thirsty: quick hops, tap the turns, don't hang about.</td></tr>
+<tr><td class="new">Flying Bedstead</td><td>small jets on its frame</td><td>30°/s</td><td>1.5 s</td><td>1.3</td><td>60 s</td><td>6 m/s</td><td>no</td><td class="feel">A jet engine, not a rocket: it takes 1.5 s to spool up or down. Plenty of fuel; the hard part is timing the throttle.</td></tr>
+<tr><td class="new">Luna 16</td><td>jets on its base</td><td>30°/s</td><td>0.15 s</td><td>1.45</td><td>35 s</td><td>6 m/s, and within 6° of upright (the rest: 12°)</td><td>yes</td><td class="feel">Top-heavy: its return rocket sits on top. It rocks on its legs as it lands and tips over if you come in leaning.</td></tr>
+<tr><td class="new">Surveyor</td><td>throttling its two side engines apart</td><td>30°/s</td><td>0.15 s</td><td>1.35</td><td>25 s</td><td>3 m/s</td><td>yes</td><td class="feel">Turning takes lift from one side, so it sinks as it turns. Fragile legs: land softly.</td></tr>
+</table>
+
+<h2>The three new ones</h2>
+<div class="row">
+<figure><div class="card">
+<svg class="big"><use href="#llrv"/></svg><svg class="small" viewBox="0 0 220 230"><use href="#llrv"/></svg>
+<p class="name">Flying Bedstead<small>research vehicle</small></p><span class="tag">game size</span>
+</div><figcaption><b>Lunar Landing Research Vehicle · 1964</b>Trained the Apollo crews to land. An open frame round a jet engine, on four legs, nicknamed the Flying Bedstead.</figcaption></figure>
+<figure><div class="card">
+<svg class="big"><use href="#luna"/></svg><svg class="small" viewBox="0 0 220 230"><use href="#luna"/></svg>
+<p class="name">Luna 16<small>sample return</small></p><span class="tag">game size</span>
+</div><figcaption><b>Luna 16 · 1970</b>Landed on the Moon, drilled up soil, and flew it home: a return rocket and a ball-shaped capsule stacked on its landing base, its drill arm folded up its side.</figcaption></figure>
+<figure><div class="card">
+<svg class="big"><use href="#surveyor"/></svg><svg class="small" viewBox="0 0 220 230"><use href="#surveyor"/></svg>
+<p class="name">Surveyor<small>lander</small></p><span class="tag">game size</span>
+</div><figcaption><b>Surveyor · 1966</b>The first American soft landing on the Moon. A three-legged frame on crushable pads, steered by throttling its engines. Drawn sturdier: thick legs, braces, broad pads.</figcaption></figure>
+</div>
+</body>
+</html>

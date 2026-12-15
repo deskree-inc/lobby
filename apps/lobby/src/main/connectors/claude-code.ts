@@ -52,8 +52,9 @@ type Turn = {
   writing: Map<string, string>;                     // the message being written: the task's own under "", a subagent's under its tool id
   streamed: Set<string>;                            // the messages whose text came piece by piece
   reportedSessionId?: string;
-  resultError?: string;                             // the text of a result line that is an error
-  replyError?: string;                              // the kind Claude Code put on the reply it wrote in place of an answer
+  resultError?: string;                             // a result line that is an error: its subtype
+  resultText?: string;                              // and its text, when it has one
+  replyError?: string;                              // the kind on the reply Claude Code wrote instead of an answer
 };
 
 // Claude Code's kind for a reply it wrote in place of an answer, and that reply's text, as Lobby's reason (ADR 0066).
@@ -240,7 +241,13 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     const content = (msg.message as { content?: unknown } | undefined)?.content;
     const blocks = (Array.isArray(content) ? content : []) as Record<string, unknown>[];
     if (msg.type === "assistant") {
-      if (typeof msg.error === "string") turn.replyError = msg.error;
+      // A reply Claude Code writes in place of an answer, such as "Not logged in", carries a kind in error. It is not
+      // the agent's text and never reaches a page: only its kind is kept, and only the task's own, not a subagent's,
+      // says how the task ends (ADR 0066).
+      if (typeof msg.error === "string") {
+        if (msg.parent_tool_use_id == null) turn.replyError = msg.error;
+        return;
+      }
       const id = (msg.message as { id?: unknown } | undefined)?.id;
       const message = typeof id === "string" ? id : "";
       for (const b of blocks) {
@@ -259,8 +266,9 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
         emit(turn, { type: "tool", id: b.tool_use_id, name, status: b.is_error === true ? "failed" : "completed" });
       }
     } else if (msg.type === "result") {
-      const said = typeof msg.result === "string" && msg.result.trim() !== "" ? msg.result.trim().slice(0, STDERR_LIMIT) : String(msg.subtype);
-      turn.resultError = msg.is_error === true ? said : undefined;
+      const said = msg.is_error === true && typeof msg.result === "string" && msg.result.trim() !== "";
+      turn.resultError = msg.is_error === true ? String(msg.subtype) : undefined;
+      turn.resultText = said ? (msg.result as string) : undefined;
     }
   }
 
@@ -349,16 +357,18 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     if (turn.stopRequested) return { type: "done", outcome: "cancelled" };
     if (route && opts.endpoint.stopped()) return { type: "done", outcome: "failed", error: ENDPOINT_STOPPED, failure: "stopped" };
     if (exit.spawnError) return { type: "done", outcome: "failed", error: exit.spawnError.message, failure: "unknown" };
-    // A failure Claude Code explains, such as a sign-in or a usage limit, comes as a result line, then exit code 1 and
-    // nothing on stderr: its result's text is the error, before stderr.
-    const failure = failureOf(turn.replyError, turn.resultError ?? "");
+    // A failure Claude Code explains, such as a sign-in or a usage limit, comes as a result line with its text, then
+    // exit code 1 and nothing on stderr: that text is the error, before stderr. Hidden before it is cut, so no part of
+    // an address is left at the cut.
+    const said = turn.resultText === undefined ? undefined : hidden(turn.resultText, setup.url).trim().slice(0, STDERR_LIMIT);
+    const failure = turn.resultError === undefined ? "unknown" : failureOf(turn.replyError, said ?? "");
     if (exit.code !== 0) {
       const kept = exit.cut ? dropCutStart(exit.stderr, [setup.url, req.lobbyTools?.url]) : exit.stderr;
       const stderr = hidden(kept, setup.url).trim().slice(-STDERR_LIMIT);
       const fallback = exit.code === null ? `claude was ended by ${exit.signal}` : `claude exited with code ${exit.code}`;
-      return { type: "done", outcome: "failed", error: turn.resultError ?? (stderr || fallback), failure };
+      return { type: "done", outcome: "failed", error: said ?? (stderr || fallback), failure };
     }
-    if (turn.resultError !== undefined) return { type: "done", outcome: "failed", error: turn.resultError, failure };
+    if (turn.resultError !== undefined) return { type: "done", outcome: "failed", error: said ?? turn.resultError, failure };
     return { type: "done", outcome: "completed" };
   }
 

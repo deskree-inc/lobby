@@ -206,7 +206,7 @@ describe("Connector", () => {
   ])("a failure Claude Code explains (%s) ends with its text as the error and Lobby's word for it", async (name, failure, error) => {
     fake("failed", { FAKE_FAILED: name });
     const result = await run(open("read-only"));
-    expect(result.events.at(-1)).toEqual({ type: "done", outcome: "failed", error, failure });
+    expect(result.events).toEqual([{ type: "done", outcome: "failed", error, failure }]);
   }, TIMEOUT);
 
   it("failureOf gives the kinds no fixture shows their own word, and anything else unknown", () => {

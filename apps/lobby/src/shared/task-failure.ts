@@ -8,7 +8,7 @@ export const TASK_FAILURE_WORDS: Record<TaskFailure, string> = {
   "signed-out": "Claude Code is not signed in. Run claude in a terminal and type /login, then try again.",
   limit: "Your Claude usage limit is reached. Try again once it resets.",
   billing: "Your Anthropic account is out of credit. Add credit, then try again.",
-  model: "Claude Code does not know the model Lobby asks for. Pick another under Settings, Agents, then try again.",
+  model: "Claude Code cannot use the model Lobby asks for. Pick another under Settings, Agents, then try again.",
   offline: "Claude Code could not reach Anthropic. Check your internet connection or proxy, then try again.",
   service: "Anthropic's service had a problem. Try again in a minute.",
   stopped: "Lobby stopped the task before it finished. Try again.",

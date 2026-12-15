@@ -20,7 +20,7 @@ They are kept, with their ids zeroed, as `apps/lobby/test/fixtures/claude-code/f
 
 ## Decision
 
-- **The connector keeps the reason.** A failed task's `error` is the result line's text when there is one, before stderr and before the exit code. The connector also gives a word for it, `failure`, from the reply's kind:
+- **The connector keeps the reason.** A failed task's `error` is the result line's text when there is one, before stderr and before the exit code; with none, stderr comes first, as before. A failure with no result line that is an error is `unknown`, whatever reply came before it. The connector also gives a word for it, `failure`, from the reply's kind:
   - `authentication_failed` is `signed-out`.
   - `rate_limit` is `limit`.
   - `billing_error` is `billing`.
@@ -28,6 +28,7 @@ They are kept, with their ids zeroed, as `apps/lobby/test/fixtures/claude-code/f
   - `server_error` is `offline` when its text names a refused, timed-out or unresolved connection, a network or a proxy, and `service` otherwise.
   - A missing program is `not-installed`; Lobby's approval endpoint stopping is `stopped`; anything else is `unknown`.
 - **A microapp's failed task ends with `reason`:** `{ type: "done", outcome: "failed", reason }`, where `reason` is Lobby's sentence for that word, from `apps/lobby/src/shared/task-failure.ts`. Each says what happened and what the person can do, for example "Claude Code is not signed in. Run claude in a terminal and type /login, then try again." The guide lists all nine.
+- **The reply Claude Code writes in place of an answer is not passed on as text.** A reply that carries a kind in `error` is kept only for its kind, and only the task's own, not a subagent's. Before this, its words reached the page as the agent's text.
 - *Writer's call:* **Lobby's sentences, never the harness's text.** The text can name a model the person set, a path or a proxy's address, and an `unknown` failure's stderr can hold anything the program printed. A fixed sentence tells the page only which of nine things happened.
 - *Writer's call:* **a sentence, not a code.** Pages show it as it is, and a new failure Lobby learns to name reaches every page without a change to it. A page that wants its own words can compare the sentence.
 

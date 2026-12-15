@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rocket: names and folded legs (mockup)</title>
+<style>
+@font-face { font-family: "Space Mono"; src: url(../../design/fonts/space-mono-latin-400-normal.woff2) format("woff2"); }
+body { margin: 0; padding: 32px; background: #000; color: #999; font: 12px/16px "Space Mono", monospace; }
+h1 { margin: 0 0 6px; color: #eee; font-size: 13px; font-weight: 400; }
+h2 { margin: 40px 0 6px; color: #eee; font-size: 13px; font-weight: 400; }
+p.lead { margin: 0 0 20px; max-width: 820px; }
+.row { display: flex; flex-wrap: wrap; gap: 20px; }
+figure { margin: 0; }
+figcaption { margin-top: 8px; max-width: 520px; }
+figcaption b { display: block; color: #ddd; font-weight: 400; }
+.shot { position: relative; width: 520px; height: 270px; overflow: hidden; border-radius: 8px; }
+.shot > i { position: absolute; inset: 0; background-repeat: no-repeat; background-size: 1220px 696px; }
+.shot > i.flip { transform: scaleX(-1); }
+.name { position: absolute; transform: translateY(-50%); font: 400 12px/16px "Space Mono", monospace; color: #ddd; white-space: nowrap; }
+.name small { display: block; color: #777; font-size: 12px; }
+.name.lead::before { content: ""; position: absolute; top: 8px; width: 12px; height: 1px; background: #777; }
+.name.lead.r { padding-left: 18px; } .name.lead.r::before { left: 0; }
+.name.lead.l { padding-right: 18px; text-align: right; } .name.lead.l::before { right: 0; }
+.name.l { text-align: right; }
+.names { display: grid; grid-template-columns: repeat(3, max-content); gap: 6px 28px; margin: 8px 0 0; }
+.names b { color: #ddd; font-weight: 400; }
+canvas { display: block; border-radius: 8px; }
+.legs figure { width: 300px; }
+</style>
+</head>
+<body>
+<h1>The rocket's name, shown when you press C</h1>
+<p class="lead">The name of the rocket you've switched to fades in beside it, level with its middle, on whichever side has more room (right if it's left of the view's middle, left if it's right), 16 px from its widest part. It stays 2.5 s, then fades over 0.4 s. Names proposed: <b style="color:#ddd;font-weight:400">Heron</b> for the booster (tall, thin, folds its legs when it flies) and <b style="color:#ddd;font-weight:400">Wren</b> for the capsule (small and quick).</p>
+
+<div class="row">
+<figure>
+<div class="shot"><i style="background-image:url(rocket-name/booster-deck-nohint.png);background-position:-560px -330px"></i>
+<span class="name r" style="left:288px;top:138px">Heron</span></div>
+<figcaption><b>A · Name only</b>The booster on the deck, name to its right.</figcaption>
+</figure>
+<figure>
+<div class="shot"><i style="background-image:url(rocket-name/booster-deck-nohint.png);background-position:-560px -330px"></i>
+<span class="name r" style="left:288px;top:138px">Heron<small>booster</small></span></div>
+<figcaption><b>B · Name, and what it is</b>The plain word under it, muted.</figcaption>
+</figure>
+<figure>
+<div class="shot"><i style="background-image:url(rocket-name/booster-deck-nohint.png);background-position:-560px -330px"></i>
+<span class="name lead r" style="left:274px;top:138px">Heron</span></div>
+<figcaption><b>C · Name on a short line</b>A 12 px line from the rocket's side to the name.</figcaption>
+</figure>
+</div>
+
+<div class="row" style="margin-top:20px">
+<figure>
+<div class="shot"><i style="background-image:url(rocket-name/capsule-deck.png);background-position:-560px -330px"></i>
+<span class="name r" style="left:296px;top:163px">Wren<small>capsule</small></span></div>
+<figcaption><b>B, for the capsule</b>Smaller, so the name sits closer to the deck.</figcaption>
+</figure>
+<figure>
+<div class="shot"><i style="background-image:url(rocket-name/booster-flying.png);background-position:0 -150px"></i>
+<span class="name r" style="left:91px;top:158px">Heron<small>booster</small></span></div>
+<figcaption><b>Near the left edge</b>More room to the right: the name goes there.</figcaption>
+</figure>
+<figure>
+<div class="shot"><i class="flip" style="background-image:url(rocket-name/booster-flying.png);background-position:0 -150px"></i>
+<span class="name l" style="right:91px;top:158px">Heron<small>booster</small></span></div>
+<figcaption><b>Near the right edge</b>More room to the left: the name goes there, set right.</figcaption>
+</figure>
+</div>
+
+<p class="names"><span>Other names, if not these:</span><span><b>Booster</b>: Heron, Stilt, Spire</span><span><b>Capsule</b>: Wren, Pip, Acorn</span></p>
+
+<h2>The folded legs: sticking out more</h2>
+<p class="lead">Each version large, legs folded, then at the size the game draws it (90 px tall) and that size doubled. Today's legs stick out 0.7 px past the body at game size, so they vanish.</p>
+<div class="row legs" id="legs"></div>
+
+<script>
+const PATHS = [{"d": "M447 240 L447 90 A22 22 0 0 1 469 68 L556 68 A22 22 0 0 1 578 90 L578 240 Z", "fill": "none", "stroke": "#a7b5b9", "op": 0.81}, {"d": "M447 240 L578 240 L578 284 L447 284 Z", "fill": "none", "stroke": "#a7b5b9", "op": 0.81}, {"d": "M447 240 L436 250 L436 282 L447 284 Z", "fill": "none", "stroke": "#a7b5b9", "op": 0.81}, {"d": "M578 240 L589 250 L589 282 L578 284 Z", "fill": "none", "stroke": "#a7b5b9", "op": 0.81}, {"d": "M447 284 L578 284 L578 1352 L447 1352 Z", "fill": "none", "stroke": "#a7b5b9", "op": 0.81}, {"d": "M447 296 L578 296 M447 306 L578 306", "fill": "none", "stroke": "#a7b5b9", "op": 0.7}, {"d": "M447 829 L578 829", "fill": "none", "stroke": "#a7b5b9", "op": 0.57}, {"d": "M466 306 L466 1050 L456 1074 L456 1112 M478 306 L478 1050 L468 1074 L468 1112", "fill": "none", "stroke": "#a7b5b9", "op": 0.81}, {"d": "M533 870 L553 870 L556 873 L556 917 L553 920 L533 920 L530 917 L530 873 L533 870", "fill": "none", "stroke": "#a7b5b9", "op": 0.81}, {"d": "M534.5 875.5 L537.5 875.5 L537.5 878.5 L534.5 878.5 Z M548.5 875.5 L551.5 875.5 L551.5 878.5 L548.5 878.5 Z M534.5 911.5 L537.5 911.5 L537.5 914.5 L534.5 914.5 Z M548.5 911.5 L551.5 911.5 L551.5 914.5 L548.5 914.5 Z", "fill": "#a7b5b9", "stroke": null, "op": 0.73}, {"d": "M464 1352 Q467 1170 482 1105 Q497 1170 500 1352 M524 1352 Q527 1170 542 1105 Q557 1170 560 1352", "fill": "none", "stroke": "#a7b5b9", "op": 0.81}, {"d": "M455 1352 L570 1352 L585 1396 L440 1396 Z", "fill": "none", "stroke": "#a7b5b9", "op": 0.81}];
+const LINE = '#a7b5b9', BG = '#0b0b0b';
+const VARIANTS = [
+  { name: 'Today', text: 'Narrow, mostly inside the body: 0.7 px out at game size.', hx: 62, w0: 15, w1: 8 },
+  { name: 'A · Wider, outside', text: 'Wider panels, set against the outside of the body: 1.8 px out.', hx: 76, w0: 18, w1: 11 },
+  { name: 'B · Thick', text: 'Thicker still: 2.6 px out, about a third of the body\'s width each side.', hx: 84, w0: 24, w1: 14 },
+  { name: 'C · Thick, with a rib', text: 'B, with a line down each leg so it reads as a panel.', hx: 84, w0: 24, w1: 14, rib: true },
+  { name: 'D · Thick, tapered to a point', text: 'B, narrowing to the foot, so the bottom of the rocket widens like a skirt.', hx: 84, w0: 28, w1: 7, rib: true },
+];
+const shapes = PATHS.map((p) => ({ ...p, fill: p.fill === 'none' ? null : p.fill, path: new Path2D(p.d), closed: /z\s*$/i.test(p.d) }));
+// the booster, folded, in its drawing's units (centre line 512.5, feet on 1480), drawn so 1 unit is `s` px
+function draw(g, cx, feet, s, v) {
+  g.save(); g.translate(cx, feet); g.scale(s, s); g.translate(-512.5, -1480);
+  const px = 1 / s;
+  g.lineWidth = px; g.lineJoin = 'round'; g.lineCap = 'round';
+  // the bell under the skirt
+  g.beginPath(); g.moveTo(498, 1396); g.lineTo(527, 1396); g.lineTo(538, 1432); g.lineTo(487, 1432); g.closePath(); g.fillStyle = BG; g.fill(); g.strokeStyle = LINE; g.globalAlpha = 0.8; g.stroke(); g.globalAlpha = 1;
+  g.fillStyle = BG; for (const p of shapes) if (p.stroke && p.closed) g.fill(p.path);
+  for (const p of shapes) { g.globalAlpha = p.op; if (p.fill) { g.fillStyle = p.fill; g.fill(p.path); } else { g.strokeStyle = p.stroke; g.stroke(p.path); } }
+  g.globalAlpha = 1;
+  for (const side of [-1, 1]) {
+    const hx = 512.5 + side * v.hx, hy = 1356, top = hy - 253, w0 = v.w0, w1 = v.w1;
+    g.beginPath(); g.moveTo(hx - w0, hy); g.lineTo(hx - w1, top); g.lineTo(hx + w1, top); g.lineTo(hx + w0, hy); g.closePath();
+    g.fillStyle = BG; g.fill(); g.strokeStyle = LINE; g.stroke();
+    if (v.rib) { g.globalAlpha = 0.6; g.beginPath(); g.moveTo(hx, hy - 10); g.lineTo(hx, top + 14); g.stroke(); g.globalAlpha = 1; }
+    g.beginPath(); g.rect(hx - w1 - 3, top - 8, (w1 + 3) * 2, 14); g.fillStyle = BG; g.fill(); g.stroke();
+  }
+  g.restore();
+}
+const host = document.getElementById('legs'), dpr = 2;
+for (const v of VARIANTS) {
+  const fig = document.createElement('figure'), c = document.createElement('canvas'), W = 300, H = 340;
+  c.width = W * dpr; c.height = H * dpr; c.style.width = W + 'px'; c.style.height = H + 'px';
+  const g = c.getContext('2d'); g.scale(dpr, dpr); g.fillStyle = BG; g.fillRect(0, 0, W, H);
+  draw(g, 64, 300, 0.19, v);            // large
+  draw(g, 160, 300, 90 / 1412, v);      // game size
+  draw(g, 245, 300, 180 / 1412, v);     // game size, doubled
+  g.fillStyle = '#666'; g.font = '10px "Space Mono", monospace'; g.textAlign = 'center'; g.fillText('game size', 160, 322); g.fillText('doubled', 245, 322);
+  const cap = document.createElement('figcaption'); cap.innerHTML = `<b>${v.name}</b>${v.text}`;
+  fig.append(c, cap); host.append(fig);
+}
+</script>
+</body>
+</html>

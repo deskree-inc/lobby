@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rocket: the booster (mockup)</title>
+<style>
+@font-face { font-family: "Space Mono"; src: url(../../design/fonts/space-mono-latin-400-normal.woff2) format("woff2"); }
+body { margin: 0; padding: 32px; background: #000; color: #999; font: 12px/16px "Space Mono", monospace; }
+h1 { margin: 0 0 20px; color: #eee; font-size: 13px; font-weight: 400; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, 320px); gap: 24px; }
+figure { margin: 0; }
+canvas { display: block; width: 320px; height: 300px; border-radius: 8px; }
+figcaption { margin-top: 8px; }
+figcaption b { display: block; color: #ddd; font-weight: 400; }
+.big { margin-top: 32px; }
+.big canvas { width: 320px; height: 420px; }
+</style>
+</head>
+<body>
+<h1>Rocket, flying a booster drawn from the reference. Same game: the sky, hills, tower, keys and HUD don't change.</h1>
+<div class="grid" id="moments"></div>
+<div class="big"><figure><canvas id="close" width="640" height="840"></canvas><figcaption><b>Close up, legs down and legs folded</b>The fins at the top, the engine skirt and nozzle, and an A-frame leg each side that folds flat up its flank.</figcaption></figure></div>
+<script>
+const BG = '#0b0b0b', LINE = '#a7b5b9', BODY = '#111', YELLOW = '#ffd60a';
+const S = 90 / 1412;   // the booster 90 px tall, legs down (the capsule is 40)
+
+// The booster, from the reference (1024 × 1536, centre line x 512.5, feet on y 1480). deploy: 0 legs flat up its
+// sides, 1 down. thr: its flame, 0 to 1.
+function booster(g, x, y, deploy, thr, tilt = 0, scale = S) {
+  g.save(); g.translate(x, y); g.rotate(tilt * Math.PI / 180); g.scale(scale, scale); g.translate(-512.5, -1480);
+  const px = 1 / scale;
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  // flame
+  if (thr > 0) {
+    const len = 260 + 420 * thr, fx = 512.5, fy = 1420;
+    const f = g.createLinearGradient(0, fy, 0, fy + len);
+    f.addColorStop(0, 'rgba(255,250,235,0.95)'); f.addColorStop(0.25, 'rgba(255,196,110,0.85)'); f.addColorStop(0.7, 'rgba(255,120,40,0.35)'); f.addColorStop(1, 'rgba(255,90,20,0)');
+    g.fillStyle = f; g.beginPath(); g.moveTo(fx - 30, fy); g.quadraticCurveTo(fx - 48, fy + len * 0.35, fx, fy + len); g.quadraticCurveTo(fx + 48, fy + len * 0.35, fx + 30, fy); g.closePath(); g.fill();
+  }
+  // legs, behind the body
+  for (const side of [-1, 1]) {
+    const hx = 512.5 + side * 60, hy = 1362, ax = 512.5 + side * 65, ay = 1205;
+    const L = Math.hypot(220, 116), down = Math.atan2(116, -220), up = -Math.PI / 2;
+    const a = side < 0 ? up + (down - up - 2 * Math.PI) * deploy : Math.PI - (up + (down - up - 2 * Math.PI) * deploy);
+    const ang = side < 0 ? a : a;
+    const fx = hx + Math.cos(ang) * L * (side < 0 ? 1 : 1), fy = hy + Math.sin(ang) * L;
+    const bar = (x0, y0, x1, y1, w) => {
+      g.strokeStyle = LINE; g.lineWidth = w + 2.2 * px; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+      g.strokeStyle = BODY; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    };
+    bar(ax, ay, fx, fy, 16);
+    bar(hx, hy, fx, fy, 16);
+    if (deploy > 0.55) {
+      g.globalAlpha = Math.min(1, (deploy - 0.55) / 0.3);
+      g.fillStyle = BODY; g.strokeStyle = LINE; g.lineWidth = 1.1 * px;
+      g.beginPath(); g.rect(fx - 34, fy - 4, 68, 12); g.fill(); g.stroke();
+      g.globalAlpha = 1;
+    }
+  }
+  g.fillStyle = BODY; g.strokeStyle = LINE; g.lineWidth = 1.1 * px;
+  const shape = (pts) => { g.beginPath(); pts.forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b))); g.closePath(); g.fill(); g.stroke(); };
+  // engine skirt and nozzle
+  shape([[487, 1395], [540, 1395], [540, 1420], [487, 1420]]);
+  shape([[455, 1350], [570, 1350], [585, 1396], [440, 1396]]);
+  // fins at the top: a small tab each side
+  shape([[447, 240], [436, 250], [436, 282], [447, 284]]);
+  shape([[578, 240], [589, 250], [589, 282], [578, 284]]);
+  // the body
+  g.beginPath(); g.roundRect(447, 68, 131, 1284, 22); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(447, 240); g.lineTo(578, 240); g.stroke();
+  g.restore();
+}
+
+function sky(g, w, h) {
+  g.fillStyle = BG; g.fillRect(0, 0, w, h);
+  const fog = g.createLinearGradient(0, h, 0, h * 0.25);
+  fog.addColorStop(0, 'rgba(255,255,255,0.13)'); fog.addColorStop(0.5, 'rgba(255,255,255,0.05)'); fog.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = fog; g.fillRect(0, 0, w, h);
+  let seed = 7; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 40; i++) { g.globalAlpha = 0.2 + r() * 0.5; g.fillStyle = '#f1f4fa'; g.beginPath(); g.arc(r() * w, r() * h * 0.7, 0.5 + r() * 0.6, 0, 7); g.fill(); }
+  g.globalAlpha = 1;
+}
+function hills(g, w, h, level) {
+  g.fillStyle = '#000'; g.beginPath(); g.moveTo(0, h);
+  for (let x = 0; x <= w; x += 4) g.lineTo(x, level + Math.sin(x / 70) * 10 + Math.sin(x / 23) * 3);
+  g.lineTo(w, h); g.closePath(); g.fill();
+}
+function tower(g, cx, top) {
+  const width = 116, x = cx - width / 2, ground = 32, bay = (width - 12) / 4;
+  g.save(); g.translate(x, top);
+  g.fillStyle = '#0b1013'; g.fillRect(5, 6, width - 10, ground - 6);
+  g.strokeStyle = '#3c474e'; g.lineWidth = 1.4; g.beginPath();
+  for (let i = 0; i <= 4; i++) {
+    const post = 6 + bay * i;
+    g.fillStyle = '#39434a'; g.fillRect(post - 1.5, 6, 3, ground - 6);
+    if (i < 4) { g.moveTo(post, ground - 4); g.lineTo(post + bay, 7); g.moveTo(post, 7); g.lineTo(post + bay, ground - 4); }
+  }
+  g.stroke(); g.fillStyle = '#252c32'; g.fillRect(0, 0, width, 6);
+  g.fillStyle = YELLOW; for (const sx of [4, width - 16]) for (let i = 0; i < 3; i++) g.fillRect(sx + i * 4, 1, 2, 3);
+  g.restore();
+  // ground under it
+  g.fillStyle = '#000'; g.fillRect(cx - 80, top + ground, 160, 200);
+}
+function pad(g, cx, y, len) {
+  g.save(); g.beginPath(); g.rect(cx - len / 2, y, len, 8); g.clip();
+  g.fillStyle = YELLOW; g.fillRect(cx - len / 2, y, len, 8); g.fillStyle = BG;
+  for (let i = -8; i < len; i += 10) { const x = cx - len / 2 + i; g.beginPath(); g.moveTo(x, y + 8); g.lineTo(x + 5, y + 8); g.lineTo(x + 13, y); g.lineTo(x + 8, y); g.closePath(); g.fill(); }
+  g.restore();
+  g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(cx + len / 2 - 3, y - 5, 1, 5);
+  g.fillStyle = 'rgb(255,159,10)'; g.beginPath(); g.arc(cx + len / 2 - 2.5, y - 6.5, 1.75, 0, 7); g.fill();
+}
+
+const moments = [
+  { title: 'On the tower', text: 'Standing on its legs, engine off. 90 px tall, about twice the capsule.', draw(g) { tower(g, 160, 230); booster(g, 160, 230, 1, 0); pad(g, 270, 120, 64); } },
+  { title: 'Lift-off: the legs fold up', text: 'Off the tower, they swing up flat against its sides over about a second.', draw(g) { tower(g, 160, 230); booster(g, 160, 175, 0.45, 0.9); pad(g, 270, 120, 64); } },
+  { title: 'Flying', text: 'Legs flat. The same flame as the capsule, no smoke going up.', draw(g) { booster(g, 140, 170, 0, 0.7, 14); pad(g, 250, 150, 64); } },
+  { title: 'Near the pad: the legs come down', text: 'Falling, and close over the pad or the ground: they swing down on their own.', draw(g) { pad(g, 160, 230, 64); booster(g, 160, 196, 0.6, 0.8, -3); } },
+  { title: 'Landed', text: 'Both feet on the pad. The pad is 64 px, up from 40, so the legs fit on it.', draw(g) { pad(g, 160, 230, 64); booster(g, 160, 230, 1, 0); } },
+];
+const grid = document.getElementById('moments');
+for (const m of moments) {
+  const fig = document.createElement('figure'), c = document.createElement('canvas');
+  c.width = 640; c.height = 600; const g = c.getContext('2d'); g.scale(2, 2);
+  sky(g, 320, 300); hills(g, 320, 300, 262);
+  m.draw(g);
+  const cap = document.createElement('figcaption'); cap.innerHTML = `<b>${m.title}</b>${m.text}`;
+  fig.append(c, cap); grid.append(fig);
+}
+const c = document.getElementById('close'), g = c.getContext('2d'); g.scale(2, 2);
+g.fillStyle = BG; g.fillRect(0, 0, 320, 420);
+booster(g, 90, 395, 1, 0, 0, 0.24); booster(g, 235, 395, 0, 0, 0, 0.24);
+</script>
+</body>
+</html>

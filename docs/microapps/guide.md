@@ -352,7 +352,7 @@ The sentences a failed task's `reason` may be:
 - `Claude Code is not signed in. Run claude in a terminal and type /login, then try again.`
 - `Your Claude usage limit is reached. Try again once it resets.`
 - `Your Anthropic account is out of credit. Add credit, then try again.`
-- `Claude Code does not know the model Lobby asks for. Pick another under Settings, Agents, then try again.`
+- `Claude Code cannot use the model Lobby asks for. Pick another under Settings, Agents, then try again.`
 - `Claude Code could not reach Anthropic. Check your internet connection or proxy, then try again.`
 - `Anthropic's service had a problem. Try again in a minute.`
 - `Lobby stopped the task before it finished. Try again.`

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rocket: capsules from history (mockup)</title>
+<style>
+@font-face { font-family: "Space Mono"; src: url(../../design/fonts/space-mono-latin-400-normal.woff2) format("woff2"); }
+body { margin: 0; padding: 32px; background: #000; color: #999; font: 12px/16px "Space Mono", monospace; }
+h1 { margin: 0 0 6px; color: #eee; font-size: 13px; font-weight: 400; }
+p.lead { margin: 0 0 24px; max-width: 820px; }
+.row { display: flex; flex-wrap: wrap; gap: 20px; }
+figure { margin: 0; width: 300px; }
+.card { position: relative; height: 300px; border-radius: 8px; background: #0b0b0b; }
+.big { position: absolute; left: 16px; bottom: 24px; width: 180px; height: 220px; }
+.small { position: absolute; left: 214px; bottom: 24px; height: 44px; }
+.tag { position: absolute; left: 214px; bottom: 6px; color: #555; font-size: 10px; }
+.name { position: absolute; right: 16px; top: 4px; color: #ddd; text-align: right; white-space: nowrap; }
+.name small { display: block; color: #777; font-size: 12px; }
+figcaption { margin-top: 8px; }
+figcaption b { display: block; color: #ddd; font-weight: 400; }
+svg .l { fill: #0b0b0b; stroke: #a7b5b9; stroke-width: 1.5; stroke-linejoin: round; }
+svg .t { fill: none; stroke: #a7b5b9; stroke-width: 1; opacity: 0.6; }
+svg .d { fill: #a7b5b9; opacity: 0.35; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+<defs>
+  <!-- the legs the game gives a capsule: solid struts, a knee, a flat foot -->
+  <g id="legs">
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M74 176 L48 196 L52 199 L77 180 Z"/><path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M48 196 L54 220 L58 219 L52 197 Z"/>
+    <circle fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" cx="50" cy="197" r="4"/><path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M45 224 L65 224 L61 219 L49 219 Z"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M146 176 L172 196 L168 199 L143 180 Z"/><path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M172 196 L166 220 L162 219 L168 197 Z"/>
+    <circle fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" cx="170" cy="197" r="4"/><path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M155 224 L175 224 L171 219 L159 219 Z"/>
+  </g>
+  <symbol id="lm" viewBox="0 0 220 230">
+    <!-- the descent stage's legs: a main strut to a footpad with its probe, and a brace -->
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M56 126 L14 212 L19 214 L60 130 Z"/><path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M60 160 L30 184 L33 188 L62 165 Z"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M4 218 Q16 210 30 218 L28 222 L6 222 Z"/><path fill="none" stroke="#a7b5b9" stroke-width="1" opacity="0.6" d="M17 222 L17 229"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M164 126 L206 212 L201 214 L160 130 Z"/><path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M160 160 L190 184 L187 188 L158 165 Z"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M190 218 Q204 210 216 218 L214 222 L192 222 Z"/><path fill="none" stroke="#a7b5b9" stroke-width="1" opacity="0.6" d="M203 222 L203 229"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M100 166 L120 166 L127 184 L93 184 Z"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M48 120 L172 120 L172 166 L48 166 Z"/>
+    <path fill="none" stroke="#a7b5b9" stroke-width="1" opacity="0.6" d="M80 120 L80 166 M140 120 L140 166 M48 143 L80 143 M140 143 L172 143"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M58 120 L54 88 L66 64 L92 56 L128 56 L150 66 L160 92 L156 120 Z"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M100 46 L120 46 L120 56 L100 56 Z"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M72 76 L86 72 L84 90 Z"/><path fill="none" stroke="#a7b5b9" stroke-width="1" opacity="0.6" d="M58 100 L156 100 M110 56 L110 100"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M40 86 L52 86 L52 96 L40 96 Z"/><path fill="none" stroke="#a7b5b9" stroke-width="1" opacity="0.6" d="M40 91 L32 91 M46 86 L46 80"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M168 86 L180 86 L180 96 L168 96 Z"/><path fill="none" stroke="#a7b5b9" stroke-width="1" opacity="0.6" d="M180 91 L188 91 M174 86 L174 80"/>
+    <path fill="none" stroke="#a7b5b9" stroke-width="1" opacity="0.6" d="M140 62 L150 42"/><circle fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" cx="152" cy="38" r="6"/>
+  </symbol>
+  <symbol id="mercury" viewBox="0 0 220 230">
+    <use href="#legs"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M98 184 L122 184 L124 196 L96 196 Z"/><path fill="none" stroke="#a7b5b9" stroke-width="1" opacity="0.6" d="M96 190 L76 180 M124 190 L144 180"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M70 180 L94 92 L126 92 L150 180 Z"/>
+    <path fill="none" stroke="#a7b5b9" stroke-width="1" opacity="0.6" d="M82 180 L99 92 M94 180 L104 92 M106 180 L108 92 M118 180 L113 92 M130 180 L118 92 M142 180 L122 92"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M104 114 L116 114 L118 128 L102 128 Z"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M96 66 L124 66 L124 92 L96 92 Z"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M102 42 L118 42 L118 66 L102 66 Z"/><path fill="none" stroke="#a7b5b9" stroke-width="1" opacity="0.6" d="M110 42 L110 30"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M64 180 Q110 194 156 180 Z"/>
+  </symbol>
+  <symbol id="soyuz" viewBox="0 0 220 230">
+    <use href="#legs"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M88 188 L96 188 L98 196 L86 196 Z"/><path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M124 188 L132 188 L134 196 L122 196 Z"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M62 182 Q58 122 86 96 Q110 78 134 96 Q162 122 158 182 Z"/>
+    <path fill="none" stroke="#a7b5b9" stroke-width="1" opacity="0.6" d="M74 120 Q110 108 146 120 M64 152 Q110 142 156 152"/>
+    <circle fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" cx="96" cy="134" r="8"/><circle fill="none" stroke="#a7b5b9" stroke-width="1" opacity="0.6" cx="96" cy="134" r="4"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M100 80 L120 80 L120 88 L100 88 Z"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M132 104 L142 108 L140 122 L130 118 Z"/>
+    <path fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.5" stroke-linejoin="round" d="M58 182 Q110 198 162 182 Z"/>
+  </symbol>
+</defs>
+</svg>
+
+<h1>More capsules to fly, from history</h1>
+<p class="lead">C goes round all of them: Falcon R-27, Kestrel K-4, then these. Each keeps its own best. Drawn in the game's line style, large and at game size (44 px tall). The name shows beside it on C, as now.</p>
+
+<div class="row">
+<figure>
+<div class="card">
+<img class="big" src="rocket-name/kestrel.svg" style="object-fit:contain;object-position:bottom">
+<img class="small" src="rocket-name/kestrel.svg">
+<p class="name">Kestrel K-4<small>capsule</small></p><span class="tag">game size</span>
+</div>
+<figcaption><b>Kestrel K-4 · today's capsule</b>For comparison. Side jets, legs that bend at the knee.</figcaption>
+</figure>
+<figure>
+<div class="card">
+<svg class="big"><use href="#lm"/></svg><svg class="small" viewBox="0 0 220 230" style="width:42px"><use href="#lm"/></svg>
+<p class="name">Apollo LM<small>lunar module</small></p><span class="tag">game size</span>
+</div>
+<figcaption><b>Apollo Lunar Module · 1969</b>Landed on the Moon six times, on its engine. Wide, squat, four legs: the most stable of all, but only one engine and its jets. The one I'd add first.</figcaption>
+</figure>
+<figure>
+<div class="card">
+<svg class="big"><use href="#mercury"/></svg><svg class="small" viewBox="0 0 220 230" style="width:42px"><use href="#mercury"/></svg>
+<p class="name">Mercury<small>capsule</small></p><span class="tag">game size</span>
+</div>
+<figcaption><b>Mercury · 1961</b>The first American crewed capsule. It came down on a parachute, so the legs are the game's. Tiny and twitchy.</figcaption>
+</figure>
+<figure>
+<div class="card">
+<svg class="big"><use href="#soyuz"/></svg><svg class="small" viewBox="0 0 220 230" style="width:42px"><use href="#soyuz"/></svg>
+<p class="name">Soyuz<small>descent module</small></p><span class="tag">game size</span>
+</div>
+<figcaption><b>Soyuz · 1967 to today</b>Fires small rockets about 1 m off the ground just before touchdown. Round and heavy; legs are the game's.</figcaption>
+</figure>
+</div>
+</body>
+</html>

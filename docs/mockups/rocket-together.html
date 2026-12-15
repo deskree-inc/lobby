@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rocket: playing together (mockup)</title>
+<style>
+@font-face { font-family: "Space Mono"; src: url(../../design/fonts/space-mono-latin-400-normal.woff2) format("woff2"); }
+body { margin: 0; padding: 32px; background: #000; color: #999; font: 12px/16px "Space Mono", monospace; }
+h1, h2 { margin: 0 0 6px; color: #eee; font-size: 13px; font-weight: 400; }
+h2 { margin-top: 40px; }
+p { margin: 0 0 10px; max-width: 900px; }
+.step { display: grid; grid-template-columns: 720px 300px; gap: 24px; margin-top: 16px; align-items: start; }
+.note b { display: block; color: #ddd; font-weight: 400; margin-bottom: 4px; }
+.lobby { color: #6aa9ff; }
+svg.scene { width: 720px; height: 405px; border-radius: 8px; background: #0b0b0b; display: block; }
+ol { margin: 0; padding-left: 18px; max-width: 900px; }
+li { margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d0d0d"/><stop offset="0.55" stop-color="#151515"/><stop offset="1" stop-color="#4a4a4a"/></linearGradient>
+  <pattern id="haz" width="8" height="6" patternUnits="userSpaceOnUse" patternTransform="skewX(-35)"><rect width="4" height="6" fill="#ffd60a"/></pattern>
+  <g id="capsule"><path d="M-6 -4 L-10 0 M6 -4 L10 0" stroke="#a7b5b9" stroke-width="1.4"/><path d="M-5 -4 L5 -4 L3 -15 L-3 -15 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.2"/></g>
+  <g id="booster"><path d="M-3 -2 L-9 1 M3 -2 L9 1" stroke="#a7b5b9" stroke-width="1.4"/><rect x="-3" y="-34" width="6" height="32" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.2"/></g>
+  <g id="lander"><path d="M-7 -5 L-12 0 M7 -5 L12 0" stroke="#a7b5b9" stroke-width="1.4"/><rect x="-7" y="-11" width="14" height="6" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.2"/><path d="M-4 -11 L4 -11 L3 -18 L-3 -18 Z" fill="#0b0b0b" stroke="#a7b5b9" stroke-width="1.2"/></g>
+  <g id="flame"><path d="M-3 0 Q0 16 3 0 Z" fill="#ffb340" opacity="0.9"/><path d="M-1.5 0 Q0 9 1.5 0 Z" fill="#fff6d6"/></g>
+  <g id="stars" fill="#888"><circle cx="40" cy="30" r="1"/><circle cx="130" cy="70" r="0.8"/><circle cx="260" cy="24" r="1"/><circle cx="350" cy="90" r="0.8"/><circle cx="470" cy="40" r="1"/><circle cx="560" cy="80" r="0.8"/><circle cx="650" cy="28" r="1"/><circle cx="690" cy="120" r="0.8"/><circle cx="90" cy="140" r="0.8"/><circle cx="600" cy="150" r="0.8"/></g>
+  <path id="ground" d="M0 330 C120 300 200 262 300 300 C380 328 470 322 560 300 C640 284 690 300 720 312 L720 405 L0 405 Z" fill="#000"/>
+</defs></svg>
+
+<h1>Rocket, played together</h1>
+<p>One launch pad that widens for everyone, then a landing pad on the ground, one after another. Lobby carries it: the host hosts, a friend joins with the link. <span class="lobby">Blue</span> is Lobby, not Rocket.</p>
+
+<h2>1 · On your own, H is new on the key row</h2>
+<div class="step">
+<svg class="scene" viewBox="0 0 720 405">
+  <rect width="720" height="405" fill="url(#sky)"/><use href="#stars"/><use href="#ground"/>
+  <g transform="translate(430 318)"><rect x="-30" y="0" width="60" height="6" fill="#1d2226" stroke="#3a4248"/><rect x="-28" y="1" width="56" height="4" fill="url(#haz)"/><use href="#capsule"/></g>
+  <g font-size="11" fill="#ccc" text-anchor="middle"><text x="140" y="190">↑ fire</text><text x="245" y="190">← → turn</text><text x="365" y="190">C change rocket</text><text x="480" y="190">M sound</text><text x="590" y="190" fill="#ffd60a">H host a game</text></g>
+</svg>
+<div class="note"><b>H hosts a game</b><p>That's the only new key. Joining is through the link a friend sends.</p></div>
+</div>
+
+<h2>2 · You host: the invitation is in Lobby's bar</h2>
+<div class="step">
+<svg class="scene" viewBox="0 0 720 405">
+  <rect width="720" height="405" fill="url(#sky)"/><use href="#stars"/>
+  <rect x="0" y="0" width="720" height="30" fill="#141414"/><text x="16" y="19" font-size="11" fill="#888">Rocket</text>
+  <rect x="540" y="6" width="164" height="18" rx="9" fill="#1f1f1f" stroke="#333"/><circle cx="553" cy="15" r="3" fill="#34c759"/><text x="562" y="19" font-size="10" fill="#ccc">Live · just you ▾</text>
+  <path d="M640 40 L640 30" stroke="#6aa9ff"/><path d="M636 36 L640 30 L644 36" fill="none" stroke="#6aa9ff"/>
+  <use href="#ground"/>
+  <g transform="translate(430 318)"><rect x="-30" y="0" width="60" height="6" fill="#1d2226" stroke="#3a4248"/><rect x="-28" y="1" width="56" height="4" fill="url(#haz)"/><use href="#capsule"/></g>
+  <g font-size="11" text-anchor="middle"><text x="360" y="160" fill="#eee">Waiting for others</text><text x="360" y="180" fill="#888">Invite them: session button above → Copy invitation</text><text x="360" y="198" fill="#888">C picks your rocket · R ready · H again ends the game</text></g>
+  <g font-size="11"><text x="560" y="62" fill="#666">ready</text><text x="560" y="80" fill="#eee">you</text><text x="690" y="80" fill="#888" text-anchor="end">–</text></g>
+</svg>
+<div class="note"><b>Copy invitation, send it any way</b><p class="lobby">The first time, Lobby asks whether Rocket may host. Then its bar shows the session button: who's in, Copy invitation, End session.</p></div>
+</div>
+
+<h2>3 · A friend clicks the link</h2>
+<div class="step">
+<svg class="scene" viewBox="0 0 720 405">
+  <rect width="720" height="405" fill="#101010"/>
+  <rect x="190" y="70" width="340" height="250" rx="12" fill="#1c1c1c" stroke="#333"/>
+  <text x="212" y="102" font-size="14" fill="#eee">Join Rocket</text>
+  <text x="212" y="124" font-size="11" fill="#888">Nothing connects until you press Join.</text>
+  <text x="212" y="160" font-size="11" fill="#aaa">Your name</text>
+  <rect x="212" y="168" width="296" height="28" rx="6" fill="#111" stroke="#444"/><text x="222" y="186" font-size="11" fill="#ddd">Mika</text>
+  <text x="212" y="226" font-size="10" fill="#777">No Rocket here? Lobby shows the host's copy</text><text x="212" y="240" font-size="10" fill="#777">to review and add first.</text>
+  <rect x="434" y="276" width="74" height="28" rx="6" fill="#eee"/><text x="471" y="294" font-size="11" fill="#111" text-anchor="middle">Join</text>
+</svg>
+<div class="note"><b>Name, Join, in</b><p class="lobby">Lobby's own join step, already built. After Join, Rocket opens in the game.</p></div>
+</div>
+
+<h2>4 · Everyone's in: the launch pad has widened, all press R</h2>
+<div class="step">
+<svg class="scene" viewBox="0 0 720 405">
+  <rect width="720" height="405" fill="url(#sky)"/><use href="#stars"/><use href="#ground"/>
+  <g transform="translate(430 318)">
+    <rect x="-90" y="0" width="180" height="6" fill="#1d2226" stroke="#3a4248"/><rect x="-88" y="1" width="176" height="4" fill="url(#haz)"/>
+    <g stroke="#555"><path d="M-60 -2 L-60 0 M0 -2 L0 0 M60 -2 L60 0"/></g>
+    <use href="#booster" x="-60"/><use href="#capsule" x="0"/><use href="#lander" x="60"/>
+    <g font-size="10" text-anchor="middle"><text x="-60" y="-44" fill="#888">Jo</text><text x="0" y="-24" fill="#eee">you</text><text x="60" y="-26" fill="#888">Mika</text></g>
+  </g>
+  <g font-size="11"><text x="560" y="62" fill="#666">ready</text><text x="560" y="80" fill="#eee">you</text><text x="690" y="80" fill="#34c759" text-anchor="end">✓</text><text x="560" y="98" fill="#aaa">Mika</text><text x="690" y="98" fill="#34c759" text-anchor="end">✓</text><text x="560" y="116" fill="#aaa">Jo</text><text x="690" y="116" fill="#888" text-anchor="end">–</text></g>
+  <text x="360" y="170" font-size="11" fill="#888" text-anchor="middle">Waiting for Jo · Start (host)</text>
+</svg>
+<div class="note"><b>One pad, one spot each</b><p>It widens with each player, one rocket-width between spots, so a wobble at liftoff hits no one.</p><p>When all are ready, 3-2-1 and the clamps let go. The host can start once 2 are ready. C is locked from then on.</p></div>
+</div>
+
+<h2>5 · A landing pad appears, maybe off-screen</h2>
+<div class="step">
+<svg class="scene" viewBox="0 0 720 405">
+  <rect width="720" height="405" fill="url(#sky)"/><use href="#stars"/><use href="#ground"/>
+  <g transform="translate(300 180) rotate(12)"><use href="#capsule"/><use href="#flame"/></g><text x="300" y="150" font-size="10" fill="#eee" text-anchor="middle">you</text>
+  <g transform="translate(430 230) rotate(18)"><use href="#lander"/><use href="#flame"/></g><text x="430" y="196" font-size="10" fill="#888" text-anchor="middle">Mika</text>
+  <g transform="translate(200 110) rotate(8)"><use href="#booster"/><use href="#flame"/></g><text x="200" y="60" font-size="10" fill="#888" text-anchor="middle">Jo</text>
+  <g transform="translate(700 210)"><path d="M0 0 L-14 -9 L-14 9 Z" fill="#ffd60a"/><text x="-20" y="4" font-size="10" fill="#ffd60a" text-anchor="end">pad 3 · 410 m</text></g>
+  <g font-size="11"><text x="24" y="40" fill="#666">pad 3 of 10</text></g>
+</svg>
+<div class="note"><b>Follow the arrow</b><p>Pads are always on the ground, wide enough for 4–5 rockets. The arrow at the edge points the way and says how far. Your view follows your rocket.</p><p>Everyone takes off from where they landed last.</p></div>
+</div>
+
+<h2>6 · On the pad: the first ones wait for the rest</h2>
+<div class="step">
+<svg class="scene" viewBox="0 0 720 405">
+  <rect width="720" height="405" fill="url(#sky)"/><use href="#stars"/>
+  <path d="M0 340 C140 330 220 300 300 296 L420 296 C500 300 600 330 720 336 L720 405 L0 405 Z" fill="#000"/>
+  <g transform="translate(360 296)"><rect x="-110" y="0" width="220" height="5" fill="url(#haz)"/><path d="M110 0 L110 -8" stroke="#777"/><circle cx="110" cy="-10" r="2.5" fill="#34c759"/>
+    <use href="#lander" x="-70"/><text x="-70" y="-26" font-size="10" fill="#888" text-anchor="middle">Mika 1st</text>
+    <use href="#booster" x="-10"/><text x="-10" y="-42" font-size="10" fill="#888" text-anchor="middle">Jo 2nd</text>
+  </g>
+  <g transform="translate(420 200) rotate(-6)"><use href="#capsule"/><use href="#flame"/></g><text x="420" y="172" font-size="10" fill="#eee" text-anchor="middle">you</text>
+  <path d="M378 296 L378 286 M462 296 L462 286" stroke="#555" stroke-dasharray="2 2"/>
+  <text x="360" y="60" font-size="13" fill="#eee" text-anchor="middle">0:21</text><text x="360" y="78" font-size="11" fill="#888" text-anchor="middle">to land before the next pad</text>
+  <g font-size="11"><text x="560" y="110" fill="#666">points</text><text x="560" y="128" fill="#aaa">Mika</text><text x="690" y="128" fill="#aaa" text-anchor="end">14</text><text x="560" y="146" fill="#aaa">Jo</text><text x="690" y="146" fill="#aaa" text-anchor="end">11</text><text x="560" y="164" fill="#eee">you</text><text x="690" y="164" fill="#eee" text-anchor="end">9</text></g>
+</svg>
+<div class="note"><b>Land in a gap, without touching</b><p>Touching a rocket that's standing on the pad blows you up. In the air, rockets pass through each other.</p><p>Once the first lands, the rest have 30 s. When all are down or time's up, the next pad appears.</p><p>A crash puts you back on your last pad, full tank, after 2 s.</p></div>
+</div>
+
+<h2>The rules, in a list</h2>
+<ol>
+<li>H hosts. Friends join with the invitation link and a name, in Lobby. A friend without Rocket gets the host's copy to review and add.</li>
+<li>One launch pad, widening with each player; one spot each.</li>
+<li>Pick a rocket with C, press R. All ready (or the host's Start with 2+), and the game begins. C is locked.</li>
+<li>One landing pad at a time, on the ground, often off-screen; an arrow at the edge shows where.</li>
+<li>Points by landing order on each pad; a crash or a miss scores 0.</li>
+<li>After the first lands, 30 s for the rest; then the next pad.</li>
+<li>Touch a standing rocket and you explode; mid-air, no contact.</li>
+<li>10 pads, then the most points wins. Your solo best per rocket isn't touched.</li>
+<li>A latecomer watches until the next pad. Up to 8 fly; more watch.</li>
+</ol>
+</body>
+</html>

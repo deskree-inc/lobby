@@ -10,8 +10,7 @@ export interface SessionsFeed {
   harnesses: { id: HarnessId; state: HookState }[];
 }
 
-/** What a microapp hears of an agent task it started: its text, in pieces as the agent writes it, then its end. Never a permission ask. message numbers the task's messages from 0 in the order they began: every piece of one message carries the same number, a message the agent writes after using a tool carries a higher one, and the highest is its answer. Absent in a Lobby from before it. */
-// reason: only when outcome is "failed", Lobby's own sentence for why, with what the person can do (ADR 0066).
+/** What a microapp hears of an agent task it started: its text, in pieces as the agent writes it, then its end. Never a permission ask. message numbers the task's messages from 0 in the order they began: every piece of one message carries the same number, a message the agent writes after using a tool carries a higher one, and the highest is its answer. Absent in a Lobby from before it. reason, only when outcome is "failed": Lobby's own sentence for why, which says what the person can do; absent in a Lobby from before it. */
 export type MicroappTaskEvent = { type: "text"; text: string; message?: number } | { type: "done"; outcome: "completed" | "failed" | "cancelled"; reason?: string };
 
 /** A tool the page serves. Only its name and execute are used: the manifest's description and inputSchema are the ones listed. */

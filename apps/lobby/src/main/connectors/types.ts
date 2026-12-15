@@ -10,8 +10,9 @@ export interface SessionRequest {
   lobbyTools?: { url: string };  // the task's own scope on the Lobby connector's server; a secret, never on a command line
 }
 // done.failure: why a failed task failed, in a word Lobby has its own sentence for (ADR 0066); error is the harness's
-// own text and stays in the main process. text.message: which of the turn's messages the text is part of, numbered from 0 in the order they began. Every
-// piece of one message carries the same number, and a later message a higher one. Absent: the harness did not say.
+// own text and stays in the main process. text.message: which of the turn's messages the text is part of, numbered
+// from 0 in the order they began. Every piece of one message carries the same number, and a later message a higher
+// one. Absent: the harness did not say.
 export type TaskEvent =
   | { type: "text"; text: string; message?: number }
   | { type: "tool"; id: string; name: string; status: "started" | "completed" | "failed" }
