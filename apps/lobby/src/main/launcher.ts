@@ -3,7 +3,8 @@ import { lstat, mkdir, readFile, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { writePrivate } from "./private-file";
 
-export interface LauncherStatus { installed: boolean; path: string; onPath: boolean; note?: string }
+// available: false when the build has no command-line tool to point at, as a packaged one has none (decision 18).
+export interface LauncherStatus { installed: boolean; path: string; onPath: boolean; note?: string; available?: false }
 export interface Launcher { status(): Promise<LauncherStatus>; install(): Promise<LauncherStatus>; remove(): Promise<LauncherStatus> }
 
 // The line that marks the script as Lobby's: written into it, and the only thing that lets Lobby replace or remove it.
@@ -43,7 +44,7 @@ async function whatIsThere(path: string): Promise<"none" | "lobby" | "foreign"> 
 // Installs, reports and removes `<home>/.local/bin/lobby`. home, pathVar and target always come from the caller; it runs
 // no program, so never sudo, and writes nowhere but that folder. A linked .local or .local/bin is followed, as people
 // link their bin folder on purpose; the file itself is never written or removed through a link.
-export function launcher(deps: { home: string; pathVar: string; target: string }): Launcher {
+export function launcher(deps: { home: string; pathVar: string; target: string; available?: boolean }): Launcher {
   const bin = join(deps.home, ".local", "bin");
   const path = join(bin, "lobby");
   const onPath = deps.pathVar.split(":").some((entry) => entry !== "" && resolve(entry) === resolve(bin));
@@ -56,10 +57,13 @@ export function launcher(deps: { home: string; pathVar: string; target: string }
   return {
     async status() {
       const there = await whatIsThere(path);
-      return result(there === "lobby", there === "foreign");
+      const s = result(there === "lobby", there === "foreign");
+      return deps.available === false ? { ...s, available: false } : s;
     },
     async install() {
       if (await whatIsThere(path) === "foreign") return result(false, true);
+      // Nothing to point the command at: nothing is written.
+      if (deps.available === false) return { ...result(false), available: false };
       await mkdir(bin, { recursive: true });
       // 0755 exactly, set on the open temp file before the rename, never on the path after it.
       await writePrivate(bin, "lobby", script(deps.target), 0o755, { exactMode: true });

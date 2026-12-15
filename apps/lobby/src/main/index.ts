@@ -67,6 +67,7 @@ import { prepareJoin } from "./sessions/transfer";
 import { createPrivacy } from "./settings/privacy";
 import { endSessionsOnRemove, registerBoardSessionChannels } from "./settings/sessions";
 import { createSettingsView, type SettingsHost } from "./settings/view";
+import { readShellEnv, withShellEnv } from "./shell-env";
 import { createTaskService } from "./tasks/service";
 import { createTasksView, permissionFeed, type TasksHost } from "./tasks/view";
 import { testHost } from "./test-host";
@@ -92,6 +93,8 @@ const AGENT_WINDOW_MS = 60 * 60 * 1000;
 const AGENT_CAP_RANGE: [number, number] = [1, 100];
 // At quit, how long the running tasks may take to end before Lobby quits without waiting for them.
 const QUIT_WAIT_MS = 5_000;
+// How long the login shell has to give its environment at start; most answer in well under a second.
+const SHELL_ENV_TIMEOUT_MS = 4_000;
 
 // A tool's result is at most 100 KB of text, and a tool call at most 30 s (decision 27).
 const TOOL_RESULT_MAX_BYTES = 100 * 1024;
@@ -151,7 +154,9 @@ if (!checking && process.env.LOBBY_USER_DATA) {
 // hands its command line to the first and exits before it does any work. Check mode never asks and never takes a link.
 // A link that comes before start has made the window is held, the command line's first, and taken in arrival order
 // once it exists. A link only fills in the join step, and its text is never written anywhere.
-if (!checking && !app.requestSingleInstanceLock()) app.exit(0);
+// (a second start still runs the rest of this file while it exits, so what starts a program checks `first`)
+const first = checking || app.requestSingleInstanceLock();
+if (!first) app.exit(0);
 let showWindow: () => void = () => undefined;
 // Whether Keep in the menu bar is on, set once start() has read the general settings (Task 112).
 let inMenuBar: () => boolean = () => false;
@@ -568,7 +573,30 @@ async function trustTestCertificate(certFile: string): Promise<void> {
   });
 }
 
+// Opened from the disk image, or from Downloads, where macOS runs an app it has not seen from a hidden copy, Lobby works
+// until the disk is ejected or the copy goes, and a lobby: link or Open at login names a place that will not last: it
+// offers once a start to move itself to Applications, which starts it again from there.
+function offerMoveToApplications(): void {
+  if (!app.isPackaged || quiet || app.isInApplicationsFolder()) return;
+  const at = process.execPath;
+  if (!at.startsWith("/Volumes/") && !at.includes("/AppTranslocation/") && !at.startsWith(`${join(homedir(), "Downloads")}/`)) return;
+  void dialog.showMessageBox({
+    type: "question", buttons: ["Move to Applications", "Not now"], defaultId: 0, cancelId: 1,
+    message: "Move Lobby to your Applications folder?",
+    detail: "Lobby is running from the disk image or Downloads. In Applications it keeps working once the disk image is ejected, and links to Lobby open it.",
+  }).then(({ response }) => {
+    if (response !== 0) return;
+    try {
+      // An older Lobby already there is replaced.
+      app.moveToApplicationsFolder({ conflictHandler: () => true });
+    } catch (error) {
+      dialog.showErrorBox("Lobby could not move itself", `${(error as Error).message}\n\nDrag Lobby to Applications in the Finder instead.`);
+    }
+  });
+}
+
 async function start(): Promise<void> {
+  offerMoveToApplications();
   if (testNet) await trustTestCertificate(testNet.certFile);
   const userData = app.getPath("userData");
   const sessions = await startSessions({ dir: userData, claudeSettingsPath: claudeSettingsPath(), env: process.env, now: Date.now });
@@ -845,7 +873,7 @@ async function start(): Promise<void> {
   await mkdir(draftsDir, { recursive: true, mode: 0o700 });
   await chmod(draftsDir, 0o700);
   const drafts = createDrafts({ dir: userData, tasks, importer: imports, templateDir: templateDir(), guideFile: guideFile() });
-  const lobbyCommand = launcher({ home: homedir(), pathVar: process.env.PATH ?? "", target: join(__dirname, "../cli/lobby.mjs") });
+  const lobbyCommand = launcher({ home: homedir(), pathVar: process.env.PATH ?? "", target: join(__dirname, "../cli/lobby.mjs"), available: !app.isPackaged });
 
   const identity = createFrameIdentity(registry);
   // The pages loaded unseen for tool calls (decision 12), one set for the app, whatever window is open.
@@ -1189,7 +1217,17 @@ const startCheckMode = () => runCheckMode({
   designDir: designDir(), waitMs: CHECK_WAIT_MS, quietMs: CHECK_QUIET_MS, maxNames: CHECK_MAX_NAMES,
 });
 
-app.whenReady().then(() => {
+// Opened from the Finder, a packaged Lobby has launchd's bare environment: before anything starts a program, it takes
+// PATH, LANG, the proxy and certificate settings and the harnesses' folders from the person's login shell (ADR 0067).
+// A run from a terminal already has them; a test hands its own.
+const shellReady = app.isPackaged && !checking && first && process.env.SHELL
+  ? readShellEnv(process.env.SHELL, process.env, SHELL_ENV_TIMEOUT_MS)
+    .then((got) => { Object.assign(process.env, withShellEnv(process.env, got, homedir(), Intl.DateTimeFormat().resolvedOptions().locale)); })
+    .catch(() => undefined)
+  : Promise.resolve();
+
+app.whenReady().then(async () => {
+  await shellReady;
   // A quiet app is an accessory since module load (keepInBackground above), so no window opened below takes the front.
   // And every window it opens is see-through and lets the person's clicks pass to what is under it: a test drives its
   // pages directly, so it needs them shown, never seen. (Shown, not hidden, so pages stay "visible" and unthrottled.)

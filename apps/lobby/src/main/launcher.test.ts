@@ -102,6 +102,13 @@ it("install writes the launcher with mode 0755 and it runs check", async () => {
   }
 });
 
+it("a build with no tool installs nothing and says it is not available", async () => {
+  const lobby = launcher({ home, pathVar: "", target: TARGET, available: false });
+  expect(await lobby.install()).toMatchObject({ installed: false, available: false });
+  expect(await lobby.status()).toMatchObject({ installed: false, available: false });
+  await expect(lstat(join(home, ".local", "bin", "lobby"))).rejects.toThrow();
+});
+
 it("a target that starts with - is never read as a node option", async () => {
   // Without the script's `--`, node would run this as --eval and write the file.
   const target = '--eval=require("fs").writeFileSync("evaluated", "")';

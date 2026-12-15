@@ -71,7 +71,8 @@ export async function findProgram(name: string, cwd: string, pathDirs: string[])
 
 export function usualDirs(home: string): string[] {
   return [join(home, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", join(home, ".npm-global/bin"), join(home, ".bun/bin"),
-    join(home, ".volta/bin"), "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+    join(home, ".volta/bin"), join(home, "Library/pnpm"), join(home, ".cargo/bin"), join(home, ".claude/local"), "/usr/bin", "/bin",
+    "/usr/sbin", "/sbin"];
 }
 
 // The entry's arguments and environment, with its own port moved to `port` when it runs elsewhere this once.

@@ -31,6 +31,8 @@ const HARNESS_IDS: readonly string[] = ["claude-code", "codex", "cursor"] satisf
 const STATUSES: readonly string[] = ["running", "waiting", "idle", "finished", "stale"] satisfies SessionStatus[];
 // The model becomes the one argument after --model, so it may not start with a dash or hold a space.
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:\[\]-]*$/;
+// How soon Claude Code, not found, is looked for again.
+const NOT_FOUND_AGAIN_MS = 60_000;
 
 function isModel(model: string): boolean {
   return model.length >= 1 && model.length <= 100 && MODEL.test(model);
@@ -94,11 +96,18 @@ export async function startSessions(opts: {
   store.startSweeping();
 
   const installer = hookInstaller({ target: claudeCodeTarget(opts.claudeSettingsPath), supportDir: dir });
-  // Looked up once, on first use: a login shell can take seconds, and start never waits on it.
+  // Looked up on first use, and kept once found: a login shell can take seconds, and start never waits on it. Not
+  // found is looked up again a minute later at the soonest, so Claude Code installed while Lobby runs shows without a
+  // restart, and a page that reads sessions often does not start a login shell each time.
   let program: Promise<string | null> | undefined;
+  let lookedAt = 0;
 
   async function claudeStatus(): Promise<HarnessStatus> {
-    program ??= resolveProgram("claude", opts.env);
+    if (program !== undefined && (await program) === null && opts.now() - lookedAt >= NOT_FOUND_AGAIN_MS) program = undefined;
+    if (program === undefined) {
+      lookedAt = opts.now();
+      program = resolveProgram("claude", opts.env);
+    }
     const status: HarnessStatus = { id: "claude-code", installed: (await program) !== null, hooks: "not-installed" };
     const last = store.lastHookEventAt("claude-code");
     if (last !== undefined) status.lastHookEventAt = last;
