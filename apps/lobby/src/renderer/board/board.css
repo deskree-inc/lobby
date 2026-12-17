@@ -407,3 +407,10 @@ body {
 .x-commtab { user-select: none; }
 /* The Community tab: a blue globe before its name (the product owner, 2026-12-16), in Home's bar and in settings'. */
 .x-commtab > .ic { color: var(--lobby-color-info); }
+/* Something can be updated (ADR 0074): a small button beside the gear, with a dot in the link colour. It steps aside
+   while Home is being edited, as the gear does. */
+.x-update { flex: none; height: var(--lobby-size-24); padding: 0 var(--lobby-space-8); margin-inline-end: var(--lobby-space-4); gap: var(--lobby-space-6); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); letter-spacing: var(--lobby-tracking-12); -webkit-app-region: no-drag; }
+.x-update .c-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--lobby-color-link); }
+.x-update.is-lobby .c-dot { background: var(--lobby-color-success); }
+.is-editing .x-update { display: none; }
+.x-community .s-badge.is-update { color: var(--lobby-color-link); }

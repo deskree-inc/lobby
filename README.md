@@ -145,7 +145,7 @@ The [threat model](docs/security/threat-model.md) lists what Lobby protects, aga
 | Session status from Claude Code, Codex, Grok Build (Cursor) and OpenCode | Yes | Yes | Yes |
 | Local servers app | Yes | Not yet | Yes |
 
-Lobby reads session status from Claude Code, Codex and Grok Build (Cursor) through their own hooks ([ADR 0074](docs/adr/0074-codex-and-cursor-connect-through-their-own-hooks.md)), and from OpenCode through a plugin of its own ([ADR 0075](docs/adr/0075-opencode-connects-through-a-plugin-of-lobbys-own.md)). Agent tasks that microapps start run on Claude Code.
+Lobby reads session status from Claude Code, Codex and Grok Build (Cursor) through their own hooks ([ADR 0075](docs/adr/0075-codex-and-cursor-connect-through-their-own-hooks.md)), and from OpenCode through a plugin of its own ([ADR 0076](docs/adr/0076-opencode-connects-through-a-plugin-of-lobbys-own.md)). Agent tasks that microapps start run on Claude Code.
 
 ---
 

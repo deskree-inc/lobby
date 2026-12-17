@@ -3,7 +3,7 @@ import { normalizeCodex } from "./normalize-codex";
 import { reduce } from "./state";
 
 // Codex has not been run on the build machine (ADR 0042), so these payloads follow its hooks documentation: every
-// event carries session_id, transcript_path, cwd, hook_event_name and model (ADR 0074). Made-up values only.
+// event carries session_id, transcript_path, cwd, hook_event_name and model (ADR 0075). Made-up values only.
 const NOW = 9_000;
 const BASE = { session_id: "11111111-1111-4111-8111-111111111111", transcript_path: "/t", cwd: "/w", model: "a-model" };
 

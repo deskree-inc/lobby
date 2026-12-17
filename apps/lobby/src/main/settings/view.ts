@@ -35,7 +35,7 @@ const isAppId = (id: unknown): id is string => typeof id === "string" && /^[a-z0
 // or the join step a lobby: link fills in (Task 101). A microapp's own page in settings is microapp:<id>, opened when a
 // microapp's permission ask says Open settings. community:<id> opens the review of that app of Lobby's public microapps
 // repository, from Install in the Community tab (ADR 0056).
-export type SettingsSection = "microapps" | "add-folder" | "add-git" | "join" | `microapp:${string}` | `community:${string}`;
+export type SettingsSection = "microapps" | "updates" | "add-folder" | "add-git" | "join" | `microapp:${string}` | `community:${string}`;
 export interface SettingsView { open(section?: SettingsSection): void; prepare(on: boolean): void; close(): void; isOpen(): boolean }
 // `panelWidth` passes on the side panels' width dragged on Home, to a view made ahead and not yet shown (ADR 0072).
 export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean; panelWidth(width: number): void }

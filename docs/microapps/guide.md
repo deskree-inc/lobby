@@ -30,7 +30,7 @@ An import is also refused when a microapp with the same `id` is already installe
 |---|---|---|---|
 | `id` | string | yes | Matches `^[a-z0-9][a-z0-9-]{0,39}$`: 1 to 40 lower-case letters, digits or hyphens, starting with a letter or digit. It names the microapp everywhere and never changes between versions. |
 | `name` | string | yes | Not empty. Shown to the person. At import it must be at most 60 characters, hold no control character or line break, and not be "Lobby" or start with "Lobby". |
-| `version` | string | yes | Any string, such as `"0.1.0"`. Shown when the person updates. |
+| `version` | string | yes | Any string, such as `"0.1.0"`. Shown when the person updates. For a microapp on Community, Lobby tells the people who added it that an update is out when the catalog's copy has a higher version, compared as dotted numbers (`1.10.0` comes after `1.9.0`), so raise it with each change you publish. |
 | `description` | string | yes | Any string, which may be empty. Shown in the review. |
 | `icon` | string | no | A relative path to a `.png` or `.svg` file inside the folder. The board serves an icon only with one of those two extensions. |
 | `page` | string | no | A relative path to the full page's HTML file inside the folder. |

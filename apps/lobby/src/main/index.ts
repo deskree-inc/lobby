@@ -4,8 +4,8 @@ import { realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { app, autoUpdater, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, Notification, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, BOARD_PANEL_WIDTH, BOARD_PANEL_WIDTH_CHANGED, LOBBY_EVENT, LOBBY_HOME_SHOWN, LOBBY_WAKE, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { app, autoUpdater, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, net, Notification, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
+import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, BOARD_OPEN_UPDATE, BOARD_UPDATES, BOARD_UPDATES_CHANGED, BOARD_PANEL_WIDTH, BOARD_PANEL_WIDTH_CHANGED, LOBBY_EVENT, LOBBY_HOME_SHOWN, LOBBY_WAKE, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadHeld, loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -40,6 +40,7 @@ import { launcher } from "./launcher";
 import { createMenuBar, type TraySeam } from "./menu-bar";
 import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
 import { loadAgentGate } from "./microapps/agent-gate";
+import { createAppUpdates } from "./microapps/app-updates";
 import { createCommunity } from "./microapps/catalog";
 import { docsMarkdown, type Docs } from "../shared/docs";
 import { createDrafts } from "./microapps/drafts";
@@ -70,7 +71,8 @@ import { loadSessionSettings, MAIN_RELAY, testSessionSettings } from "./sessions
 import { boundedSocket } from "./sessions/socket";
 import { prepareJoin } from "./sessions/transfer";
 import { createPrivacy } from "./settings/privacy";
-import { appBundleOf, createUpdates, RELEASES_URL, whyCannotUpdate } from "./updates";
+import { appBundleOf, createUpdates, RELEASES_API_URL, RELEASES_URL, whyCannotUpdate } from "./updates";
+import type { UpdateNotice } from "../shared/update-notice";
 import { endSessionsOnRemove, registerBoardSessionChannels } from "./settings/sessions";
 import { createSettingsView, type SettingsHost } from "./settings/view";
 import { readShellEnv, withShellEnv } from "./shell-env";
@@ -223,7 +225,7 @@ function claudeSettingsPath(): string {
   return join(homedir(), ".claude", "settings.json");
 }
 
-// Codex's user hook file (ADR 0074). Tests name a temp one, or a temp Claude Code file, beside which a folder that does
+// Codex's user hook file (ADR 0075). Tests name a temp one, or a temp Claude Code file, beside which a folder that does
 // not exist stands in, so a test that knows nothing of Codex never reads the real one.
 function codexHooksPath(): string {
   if (process.env.LOBBY_CODEX_HOOKS) return process.env.LOBBY_CODEX_HOOKS;
@@ -231,14 +233,14 @@ function codexHooksPath(): string {
   return join(process.env.CODEX_HOME || join(homedir(), ".codex"), "hooks.json");
 }
 
-// Cursor's, now Grok Build's, user hook file (ADR 0074). Tests stand in for it as for Codex's.
+// Cursor's, now Grok Build's, user hook file (ADR 0075). Tests stand in for it as for Codex's.
 function cursorHooksPath(): string {
   if (process.env.LOBBY_CURSOR_HOOKS) return process.env.LOBBY_CURSOR_HOOKS;
   if (process.env.LOBBY_CLAUDE_SETTINGS) return join(dirname(process.env.LOBBY_CLAUDE_SETTINGS), "lobby-test-cursor", "hooks.json");
   return join(homedir(), ".cursor", "hooks.json");
 }
 
-// OpenCode's settings folder, where Lobby's plugin goes under plugins/ (ADR 0075). Tests stand in for it as for Codex's.
+// OpenCode's settings folder, where Lobby's plugin goes under plugins/ (ADR 0076). Tests stand in for it as for Codex's.
 function opencodeConfigDir(): string {
   if (process.env.LOBBY_OPENCODE_CONFIG) return process.env.LOBBY_OPENCODE_CONFIG;
   if (process.env.LOBBY_CLAUDE_SETTINGS) return join(dirname(process.env.LOBBY_CLAUDE_SETTINGS), "lobby-test-opencode");
@@ -874,6 +876,17 @@ async function start(): Promise<void> {
   const ownPlace = (place: unknown) => (Number.isInteger(place) && (place as number) >= 0 && (place as number) <= 1000 ? place as number : null);
   const communityWatchers = new Set<() => void>();
   const community = createCommunity({ git: systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env }), tempDir: stagingDir });
+  // Which installed microapps Community has a newer version of (ADR 0074): from every list the Community tab reads, and
+  // on its own every few hours while one of them came from Community.
+  let automaticChecks = (): boolean => true;   // set once updates exists, below
+  const appUpdates = createAppUpdates({
+    installed: () => registry.list().map((m) => ({ id: m.id, name: m.name, version: m.version, source: registry.sourceOf(m.id) })),
+    read: () => community.read(),
+    // The same switch as Lobby's own checks: off, only the Community tab reads the list.
+    automatic: () => automaticChecks(),
+    timers: { after: (ms, fn) => setTimeout(fn, ms), every: (ms, fn) => setInterval(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
+  });
+  registry.onChange(() => appUpdates.installedChanged());
   // A held widget goes back once its microapp is approved again, after its switches are written, and its entry goes
   // when the microapp is removed.
   imports.onApproved((id) => void commands.recheckHeld(id));
@@ -925,7 +938,7 @@ async function start(): Promise<void> {
   // the person's account can open, whatever mode it had before. The launcher runs the repository's command-line build
   // until the app is packaged (decision 18), and is given the home folder and PATH from here only.
   const microappSettings = createMicroappSettings({ dir: userData, installed: registry, grants, gate, importer: imports,
-    commands: directCommands, folders });
+    commands: directCommands, folders, updates: appUpdates });
   const draftsDir = join(userData, "drafts");
   await mkdir(draftsDir, { recursive: true, mode: 0o700 });
   await chmod(draftsDir, 0o700);
@@ -1036,7 +1049,11 @@ async function start(): Promise<void> {
   });
   // Community (ADR 0056): the board reads the public list, which grants nothing, and asks Settings to open the review
   // of a microapp on it, by id: only a folder on the list main last read can be asked for. Adding stays Settings'.
-  handleFor("board", BOARD_COMMUNITY, check, () => community.read());
+  handleFor("board", BOARD_COMMUNITY, check, async () => {
+    const list = await community.read();
+    appUpdates.seen(list);
+    return list;
+  });
   handleFor("board", BOARD_COMMUNITY_ADD, check, (_caller, id) => {
     if (typeof id === "string" && community.appOf(id) !== undefined) settings?.open(`community:${id}`);
   });
@@ -1290,6 +1307,12 @@ async function start(): Promise<void> {
         autoUpdater.on("error", () => events.error());
       },
     },
+    // A packaged build that can't update itself reads GitHub's list of releases, with no login (ADR 0074).
+    releases: async () => {
+      const response = await net.fetch(RELEASES_API_URL, { headers: { Accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(30_000) });
+      if (!response.ok) throw new Error("No list of releases");
+      return response.json() as Promise<unknown>;
+    },
     timers: {
       after: (ms, fn) => setTimeout(fn, ms),
       every: (ms, fn) => setInterval(fn, ms),
@@ -1297,6 +1320,28 @@ async function start(): Promise<void> {
     },
   });
   void updates.start();
+  automaticChecks = () => updates.state().automatic;
+  appUpdates.start();
+  // The board's bar says when Lobby or an installed microapp has an update (ADR 0074). The board gets what to show and
+  // can ask for one page of settings: Updates, or the page of a microapp on that list. It can't update anything itself.
+  const updateNotice = (): UpdateNotice => {
+    const { phase } = updates.state();
+    const lobby = phase.kind === "ready" ? { version: phase.version, action: "restart" as const }
+      : phase.kind === "unavailable" && phase.newer !== undefined ? { version: phase.newer, action: "download" as const } : undefined;
+    return { ...(lobby === undefined ? {} : { lobby }), apps: appUpdates.list().map(({ id, name, to }) => ({ id, name, to })) };
+  };
+  const pushNotice = () => {
+    const main = mainFrame();
+    if (main && isBoard(main)) main.send(BOARD_UPDATES_CHANGED, updateNotice());
+  };
+  updates.onChange(pushNotice);
+  appUpdates.onChange(pushNotice);
+  handleFor("board", BOARD_UPDATES, check, () => updateNotice());
+  handleFor("board", BOARD_OPEN_UPDATE, check, (_caller, which) => {
+    if (which === "lobby") return settings?.open("updates");
+    if (typeof which === "string" && appUpdates.updateOf(which) !== undefined) return settings?.open(`microapp:${which}`);
+    settings?.open("microapps");
+  });
   // The system's folder dialog, opened here: a page never names a folder it was not given by the person.
   const chooseFolderIn = (window: BrowserWindow) => async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });

@@ -30,7 +30,7 @@ export function claudeCodeTarget(settingsPath: string): HookTarget { // real pat
   };
 }
 
-// Codex (ADR 0074): ~/.codex/hooks.json, or $CODEX_HOME/hooks.json. The same nesting as Claude Code's: an event holds
+// Codex (ADR 0075): ~/.codex/hooks.json, or $CODEX_HOME/hooks.json. The same nesting as Claude Code's: an event holds
 // matcher groups, and a group holds handlers. Codex has no notification event, and runs a new hook only after the
 // person trusts it with /hooks.
 export function codexTarget(hooksPath: string): HookTarget {
@@ -48,7 +48,7 @@ export function codexTarget(hooksPath: string): HookTarget {
   };
 }
 
-// Cursor, now Grok Build (ADR 0074): ~/.cursor/hooks.json, which holds "version": 1 and a flat list of handlers per
+// Cursor, now Grok Build (ADR 0075): ~/.cursor/hooks.json, which holds "version": 1 and a flat list of handlers per
 // event. Only the events Experiment 6 saw fire with nothing printed, and stop and postToolUseFailure, whose answers are
 // optional. beforeSubmitPrompt is left out: its answer says whether the prompt goes ahead.
 export function cursorTarget(hooksPath: string): HookTarget {

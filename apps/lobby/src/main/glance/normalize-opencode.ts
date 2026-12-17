@@ -2,7 +2,7 @@ import type { GlanceEvent } from "./state";
 
 type Kind = GlanceEvent["kind"];
 
-// What Lobby's OpenCode plugin sends (ADR 0075): the plugin has already cut each event down to its name, session_id,
+// What Lobby's OpenCode plugin sends (ADR 0076): the plugin has already cut each event down to its name, session_id,
 // cwd and, for a permission, tool_name. Names from OpenCode 2 and OpenCode 1 both arrive, as captured from 2.6.3 and
 // 1.19.6.
 const KIND_BY_EVENT: Record<string, Kind> = {

@@ -5,6 +5,7 @@
 // why. The person's switch, and when Lobby last heard back from the feed, are kept in updates.json, mode 0600.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isNewer, parseVersion } from "../shared/version";
 import { writePrivateSync } from "./private-file";
 
 // The repository whose GitHub releases are the feed (the product owner, 2026-12-17). update.electronjs.org serves public
@@ -12,6 +13,9 @@ import { writePrivateSync } from "./private-file";
 export const UPDATE_REPO = "deskree-inc/lobby";
 export const RELEASES_URL = `https://github.com/${UPDATE_REPO}/releases`;
 export const FEED_HOST = "update.electronjs.org";
+// A packaged build that cannot update itself still says when a newer release is out (ADR 0074): it reads the list of
+// the repository's releases from GitHub's API, with no login, and offers the releases page. It downloads nothing.
+export const RELEASES_API_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=20`;
 
 // The first automatic check waits for Lobby to settle; then one every few hours while it runs.
 export const FIRST_CHECK_MS = 60_000;
@@ -25,7 +29,8 @@ export const NOT_IN_APPLICATIONS = "Move Lobby to your Applications folder so it
 export const NOT_ON_THIS_SYSTEM = "Lobby can't update itself on this system yet. Download the newest release to get updates.";
 
 export type UpdatePhase =
-  | { kind: "unavailable"; reason: string }     // this build never checks
+  // This build never updates itself. watching: it reads the list of releases (ADR 0074); newer: a newer one is out.
+  | { kind: "unavailable"; reason: string; watching?: true; newer?: string }
   | { kind: "idle" }                            // nothing checked since Lobby started
   | { kind: "checking" }
   | { kind: "downloading" }                     // a newer release was found and is on its way
@@ -55,6 +60,27 @@ export interface UpdaterSeam {
   install(): void;           // quit, install the downloaded release and start it
   listen(events: UpdaterEvents): void;
 }
+
+// The newest release on GitHub's list of releases: drafts left out, pre-releases kept (the previews are pre-releases),
+// its tag without the leading "v". Undefined when the list holds no release with a version for a tag.
+export function newestRelease(json: unknown): string | undefined {
+  if (!Array.isArray(json)) return undefined;
+  let best: string | undefined;
+  for (const r of json.slice(0, 100)) {
+    if (!isPlainObject(r) || r.draft === true || typeof r.tag_name !== "string") continue;
+    const tag = r.tag_name.replace(/^v/, "");
+    if (parseVersion(tag) === undefined) continue;
+    if (best === undefined || isNewer(tag, best)) best = tag;
+  }
+  return best;
+}
+
+// A release's version as the person reads it: its numbers, without a tail such as "-unsigned".
+export const shortVersion = (version: string) => parseVersion(version)?.parts.join(".") ?? version;
+
+// Whether `release` is newer than the running build. The running version has no tail ("0.1.1") while the preview's tag
+// has one ("0.1.1-unsigned"), so only the numbers are compared.
+export const releaseIsNewer = (release: string, running: string) => isNewer(shortVersion(release), shortVersion(running));
 
 export interface TimerSeam {
   after(ms: number, fn: () => void): unknown;
@@ -109,6 +135,9 @@ export function createUpdates(deps: {
   updater: UpdaterSeam;
   timers: TimerSeam;
   now(): number;
+  // GitHub's list of releases, parsed, for a packaged build that cannot update itself (ADR 0074). Left out, such a
+  // build contacts nothing, as before.
+  releases?(): Promise<unknown>;
 }): {
   start(): Promise<void>;
   state(): UpdatesState;
@@ -121,6 +150,7 @@ export function createUpdates(deps: {
   const saved = read(deps.dir);
   let phase: UpdatePhase = { kind: "idle" };
   let ready = false;   // the updater is fed and listening
+  let watching = false; // this build can't update itself, but reads the list of releases
   let first: unknown;
   let repeat: unknown;
   const listeners = new Set<() => void>();
@@ -153,7 +183,21 @@ export function createUpdates(deps: {
   };
 
   const busy = () => phase.kind === "checking" || phase.kind === "downloading" || phase.kind === "ready";
+  // A build that can't update itself: the list of releases, read; a newer one goes on the page with the reason.
+  let reading = false;
+  const readReleases = () => {
+    if (!watching || reading || phase.kind !== "unavailable" || deps.releases === undefined) return;
+    const reason = phase.reason;
+    reading = true;
+    void deps.releases().then((json) => {
+      const newest = newestRelease(json);
+      heard();
+      if (newest !== undefined && releaseIsNewer(newest, deps.version)) set({ kind: "unavailable", reason, watching: true, newer: shortVersion(newest) });
+      else changed();
+    }, () => undefined).finally(() => { reading = false; });
+  };
   const runCheck = () => {
+    if (watching) return readReleases();
     if (!ready || busy()) return;
     set({ kind: "checking" });
     try {
@@ -165,7 +209,7 @@ export function createUpdates(deps: {
 
   const schedule = () => {
     unschedule();
-    if (!ready || !saved.automatic) return;
+    if ((!ready && !watching) || !saved.automatic) return;
     first = deps.timers.after(FIRST_CHECK_MS, runCheck);
     repeat = deps.timers.every(CHECK_EVERY_MS, runCheck);
   };
@@ -189,7 +233,13 @@ export function createUpdates(deps: {
       } catch {
         reason = NOT_SIGNED;
       }
-      if (reason !== undefined) return set({ kind: "unavailable", reason });
+      if (reason !== undefined) {
+        // Run from source, it never contacts anything; a packaged one reads the list of releases.
+        watching = reason !== NOT_FROM_A_RELEASE && deps.releases !== undefined;
+        set({ kind: "unavailable", reason, ...(watching ? { watching: true as const } : {}) });
+        schedule();
+        return;
+      }
       let url: string;
       try {
         url = feedUrl(deps.platform, deps.arch, deps.version);
@@ -213,7 +263,10 @@ export function createUpdates(deps: {
         });
         deps.updater.setFeed(url);
       } catch {
-        return set({ kind: "unavailable", reason: NOT_SIGNED });
+        watching = deps.releases !== undefined;
+        set({ kind: "unavailable", reason: NOT_SIGNED, ...(watching ? { watching: true as const } : {}) });
+        schedule();
+        return;
       }
       ready = true;
       schedule();

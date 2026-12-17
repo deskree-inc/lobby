@@ -9,6 +9,7 @@ import type { SharedSession } from "../../shared/types";
 import { communityNodes, type CommunityList } from "./community-view";
 import { docsNodes, markDocsRail, type DocsText } from "./docs-view";
 import { DOCS_LINK } from "../../shared/docs";
+import { noticeWords, type UpdateNotice } from "../../shared/update-notice";
 import { cellAt, fitting } from "./grid";
 import { matches } from "./microapps-view";
 import { canRemove, headLine, letterOf, readsSessions, sessionStatus, trail } from "./session-view";
@@ -57,6 +58,9 @@ interface BoardApi {
   copyInvitation(microapp: string): Promise<void>;
   removeFromSession(microapp: string, participant: number): Promise<void>;
   leaveSession(microapp: string): Promise<void>;
+  updates(): Promise<UpdateNotice>;
+  onUpdates(cb: (notice: UpdateNotice) => void): () => void;
+  openUpdate(which: string): void;
 }
 
 const api = (window as unknown as { lobbyBoard: BoardApi }).lobbyBoard;
@@ -66,6 +70,7 @@ const board = document.querySelector<HTMLElement>(".x-board")!;
 const empty = document.querySelector<HTMLElement>(".x-empty")!;
 const doneButton = document.querySelector<HTMLButtonElement>(".edit")!;
 const gearButton = document.querySelector<HTMLButtonElement>(".x-bar-end > .settings")!;
+const updateButton = document.querySelector<HTMLButtonElement>(".x-update")!;
 const homeTab = document.querySelector<HTMLElement>(".c-tab.home")!;
 const tabStrip = homeTab.parentElement!;
 const main = document.querySelector<HTMLElement>(".x-main")!;
@@ -1396,6 +1401,8 @@ function showCommunity(): void {
       if (infos.get(id)?.hasPage) void api.run("open_microapp", { id, where: "inside" });
     },
     install: (id) => api.addFromCommunity(id),
+    update: (id) => notice.apps.find((a) => a.id === id)?.to,
+    openUpdate: (id) => api.openUpdate(id),
     retry: () => {
       loadCommunity();
       communityPage.querySelector<HTMLElement>("h1")?.focus();
@@ -1717,7 +1724,38 @@ async function chrome(): Promise<void> {
   }
 }
 
+// ---- Updates (ADR 0074)
+
+// What has an update, as main last said. The bar shows a button for it beside the gear: a newer Lobby first, else the
+// microapps Community has a newer version of. Its words come from Lobby and the microapps' names, set as text.
+let notice: UpdateNotice = { apps: [] };
+
+function showNotice(next: UpdateNotice): void {
+  const appsBefore = JSON.stringify(notice.apps);
+  notice = { ...(next.lobby === undefined ? {} : { lobby: next.lobby }), apps: Array.isArray(next.apps) ? next.apps : [] };
+  const words = noticeWords(notice);
+  updateButton.hidden = words === undefined;
+  updateButton.querySelector(".t")!.textContent = words?.label ?? "";
+  updateButton.title = words?.detail ?? "";
+  updateButton.setAttribute("aria-label", words?.detail ?? "");
+  updateButton.classList.toggle("is-lobby", notice.lobby !== undefined);
+  // The Community tab marks the apps too: drawn again if it is drawn.
+  if (communityDrawn !== undefined && JSON.stringify(notice.apps) !== appsBefore) {
+    communityDrawn = undefined;
+    showCommunity();
+  }
+}
+
+// Lobby's own first; one microapp opens its own page, several the Microapps list.
+function openNotice(): void {
+  if (notice.lobby !== undefined) return api.openUpdate("lobby");
+  api.openUpdate(notice.apps.length === 1 ? notice.apps[0]!.id : "microapps");
+}
+
 async function start(): Promise<void> {
+  updateButton.addEventListener("click", openNotice);
+  api.onUpdates(showNotice);
+  void api.updates().then(showNotice, () => undefined);
   // The pointer or the keyboard on the gear makes settings ahead, hidden, so the click shows it at once.
   const gear = gearButton;
   gear.addEventListener("click", () => api.openSettings());

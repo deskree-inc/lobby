@@ -1,6 +1,6 @@
-# 0074. Codex and Cursor connect through their own hooks
+# 0075. Codex and Cursor connect through their own hooks
 
-- **Status:** Accepted, amended by [0075](0075-opencode-connects-through-a-plugin-of-lobbys-own.md) (OpenCode joins, through a plugin)
+- **Status:** Accepted, amended by [0076](0076-opencode-connects-through-a-plugin-of-lobbys-own.md) (OpenCode joins, through a plugin)
 - **Date:** 2026-12-17
 - **Decided by:** the product owner, 2026-12-17, in chat, asked that Lobby's Codex and Cursor connections work. How they work is the writer's call.
 - **Amends:** 0042 (Codex's sessions reach Lobby now, through hooks; how Lobby starts a Codex task is still open), 0051 (Cursor's and Codex's sessions are listed beside Claude Code's, for the microapps the person lets read them)

@@ -10,7 +10,7 @@ import { reduce, type GlanceState } from "../glance/state";
 import { OPENCODE_MARKER, opencodeInstaller, opencodePlugin } from "./opencode-plugin";
 
 // Raw events captured from the real OpenCode 2.6.3 and 1.19.6, each run against a stand-in model, with one shell
-// command whose permission was asked and rejected (ADR 0075). Folders are rewritten to /work/project.
+// command whose permission was asked and rejected (ADR 0076). Folders are rewritten to /work/project.
 const FIXTURES = fileURLToPath(new URL("../../../test/fixtures/opencode/", import.meta.url));
 const read = (name: string) => readFileSync(join(FIXTURES, name), "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
 const V2_EVENTS = read("events-2.6.3.ndjson");

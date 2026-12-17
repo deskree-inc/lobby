@@ -229,7 +229,7 @@ test("Connect shows the plan as text and changes nothing until the person confir
   expect(JSON.parse(fs.readFileSync(claudeSettings, "utf8"))).toEqual(original);
 });
 
-test("Codex, Grok Build (Cursor) and OpenCode are real rows: Connect writes each one's own file, and Disconnect takes Lobby's out (ADR 0074, 0075)", async () => {
+test("Codex, Grok Build (Cursor) and OpenCode are real rows: Connect writes each one's own file, and Disconnect takes Lobby's out (ADR 0075, 0076)", async () => {
   test.setTimeout(60_000);
   const codexHooks = path.join(temp("lobby-e2e-codex-"), "hooks.json");
   const cursorHooks = path.join(temp("lobby-e2e-cursor-"), "hooks.json");
