@@ -8,9 +8,10 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApprovals } from "./approvals";
-import { createServers, serversAllowed, systemRun } from "./index";
+import { createServers, serversAllowed, systemProgram, systemRun } from "./index";
 import type { Projects } from "./projects";
 import { answers, type Launch } from "./start";
+import { expectMode } from "../../../test/mode";
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fake-server.mjs");
 
@@ -314,7 +315,7 @@ describe("what a microapp is told about a run", () => {
       expect(ids(b)).toEqual(first);
       expect(ids(await s.board("probe"))).toEqual(first);
       expect(ids(await make().board("probe"))).toEqual(first);
-      expect((await stat(join(state, "board-key"))).mode & 0o777).toBe(0o600);
+      expectMode((await stat(join(state, "board-key"))), 0o600);
       await rm(join(state, "board-key"));
       const after = ids(await make().board("probe"));
       expect(after).toHaveLength(2);
@@ -589,4 +590,15 @@ describe("asking before a start", () => {
     expect(env.KEEP_ME).toBe("kept");
     for (const name of Object.keys(dropped)) expect(env).not.toHaveProperty(name);
   }, 30_000);
+});
+
+describe("where the scan's programs live", () => {
+  it("macOS keeps its paths, Linux finds lsof in /usr/bin when /usr/sbin has none, and Windows finds git on the PATH", () => {
+    expect(systemProgram("/usr/sbin/lsof", "darwin", () => false)).toBe("/usr/sbin/lsof");
+    expect(systemProgram("/usr/sbin/lsof", "linux", () => false)).toBe("/usr/bin/lsof");
+    expect(systemProgram("/usr/sbin/lsof", "linux", () => true)).toBe("/usr/sbin/lsof");
+    expect(systemProgram("/bin/ps", "linux", () => false)).toBe("/bin/ps");
+    expect(systemProgram("/usr/bin/git", "win32")).toBe("git");
+    expect(systemProgram("/bin/ps", "win32")).toBe("/bin/ps");
+  });
 });

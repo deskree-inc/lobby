@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { HarnessId, SessionRecord } from "../shared/types";
 import { startSessions, type SessionsService } from "./sessions";
 import { ensureConnectorAddress, loadOrCreateConfig, updateConfig } from "./config";
+import { expectMode } from "../../test/mode";
 
 const FIXTURES = fileURLToPath(new URL("../../test/fixtures/claude-code/hooks/", import.meta.url));
 const SUFFIX = 'hook-forward.sh" claude-code';
@@ -224,7 +225,7 @@ describe("the sessions service", () => {
     await post(fixture("PermissionRequest", { session_id: id(3) }));
     await service.close();
 
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expectMode((await stat(file)), 0o600);
     const text = await readFile(file, "utf8");
     expect(text).not.toContain((await savedConfig()).ingestToken);
     const saved = JSON.parse(text) as SessionRecord[];
@@ -401,7 +402,7 @@ describe("the sessions service", () => {
     expect(saved.connectorToken).toBe(address.connectorToken);
     expect(saved.agentOn).toEqual(["claude-code"]);
     expect(saved.taskModel).toBe("haiku");
-    expect((await stat(join(dir, "config.json"))).mode & 0o777).toBe(0o600);
+    expectMode((await stat(join(dir, "config.json"))), 0o600);
   });
 
   it("a saved ingest port that is taken is replaced without dropping the connector's fields", async () => {

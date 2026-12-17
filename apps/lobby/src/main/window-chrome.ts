@@ -5,7 +5,8 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 
 export interface Lights { lightsLeft: number; lightsTop: number; lightsCenterY: number; lightsRight: number }
-export interface BarChrome { barHeight: number; inset: number }
+// end: the room kept at the bar's right for the window's own buttons, on Windows and Linux; none on macOS.
+export interface BarChrome { barHeight: number; inset: number; end?: number }
 export interface WindowStyle {
   useToolbarWindow(handle: Buffer): Lights | undefined;   // undefined when it cannot read the lights
   // "touch", "lift", "glide" or "glide-end", as the fingers of a two-finger scroll land and lift and macOS's glide
@@ -22,6 +23,24 @@ const FALLBACK: BarChrome = { barHeight: 52, inset: 86 };
 export function barFrom(lights: Lights | null): BarChrome {
   if (!lights) return FALLBACK;
   return { barHeight: Math.round(lights.lightsCenterY * 2), inset: Math.round(lights.lightsRight + 16) };
+}
+
+// Windows and Linux draw no traffic lights: Electron draws the minimise, maximise and close buttons over the bar's right
+// end (the title bar overlay), so the bar's content starts near the left edge and stops short of them. OVERLAY_END is
+// wider than Windows 11's three 46 px buttons, and than GNOME's and KDE's.
+export const OVERLAY_END = 144;
+export const OVERLAY_BAR: BarChrome = { barHeight: 52, inset: 16, end: OVERLAY_END };
+
+// The colours of that overlay: the bar's background and its text, from design/tokens.css, for the theme shown.
+export function overlayColors(dark: boolean): { color: string; symbolColor: string } {
+  return dark ? { color: "#0b0b0b", symbolColor: "#ececec" } : { color: "#ffffff", symbolColor: "#0c0c0c" };
+}
+
+// The window's title-bar options for a platform: macOS hides the bar and keeps its lights; Windows and Linux hide it
+// and draw their buttons over the board's bar, above its 1 px bottom border.
+export function titleBarFor(platform: string, dark: boolean): Pick<Electron.BrowserWindowConstructorOptions, "titleBarStyle" | "trafficLightPosition" | "titleBarOverlay"> {
+  if (platform === "darwin") return { titleBarStyle: "hidden", trafficLightPosition: FALLBACK_LIGHTS };
+  return { titleBarStyle: "hidden", titleBarOverlay: { ...overlayColors(dark), height: OVERLAY_BAR.barHeight - 1 } };
 }
 
 export function loadWindowStyle(appDir: string, platform: string): WindowStyle | null {

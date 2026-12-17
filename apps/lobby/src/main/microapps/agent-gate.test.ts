@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadAgentGate, type AgentMode } from "./agent-gate";
+import { expectMode } from "../../../test/mode";
 
 const HOUR = 3_600_000;
 const START = 1_000_000_000;
@@ -25,7 +26,7 @@ const gate = (allowed: (id: string, mode: AgentMode) => boolean = () => true, kn
   loadAgentGate(dir, { allowed, windowMs: HOUR, capRange: [1, 100], now: () => clock, knownIds });
 
 async function expectPrivateFileAlone(): Promise<void> {
-  expect((await stat(file())).mode & 0o777).toBe(0o600);
+  expectMode((await stat(file())), 0o600);
   expect(await readdir(dir)).toEqual(["agent-starts.json"]);
 }
 

@@ -21,6 +21,10 @@ import { parseManifest, permissionsOf, type PermissionKey } from "./manifest";
 import { stateStore } from "./state";
 import { importHeading, wordsFor } from "./words";
 
+// These need what Windows does not have (ADR 0070): a save made to fail by chmod, a FIFO, a file name Windows refuses,
+// a relative path to another drive, or an executable script.
+const POSIX_ONLY = process.platform === "win32";
+
 // Every folder checkFolder is given, recorded through the real check.
 const checked = vi.hoisted(() => ({ dirs: [] as string[] }));
 vi.mock("./check", async (importOriginal) => {
@@ -980,7 +984,7 @@ describe("importer", () => {
     expect(Object.keys(await grantsFile())).not.toContain("fails");
   });
 
-  it("a remove whose record cannot be saved is refused and leaves it installed with its grants", async () => {
+  it.skipIf(POSIX_ONLY)("a remove whose record cannot be saved is refused and leaves it installed with its grants", async () => {
     const w = await world();
     await imported(w, await app(join(sources, "stays"), { id: "stays", permissions: ["agent-read"] }), ["agent-read"]);
     const heard: string[] = [];

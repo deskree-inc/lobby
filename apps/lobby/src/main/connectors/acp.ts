@@ -131,7 +131,7 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest): ConnectorSession 
       // No shell. With no variables of its own there is no env option: the agent inherits Lobby's environment
       // unchanged, and runs on the person's existing sign-in.
       const options = Object.keys(env).length === 0 ? {} : { env: { ...process.env, ...env } };
-      c = spawn(file, args, { cwd: req.cwd, stdio: ["pipe", "pipe", "pipe"], ...options });
+      c = spawn(file, args, { cwd: req.cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], ...options });
     } catch {
       return undefined;
     }

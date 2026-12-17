@@ -322,6 +322,7 @@ describe("boundedSocket", () => {
     client.close();
   });
 
+  // 30 s: openssl makes a 2048-bit RSA key first, which alone can take seconds on a Windows runner.
   it("a wss server with a certificate the system does not trust is refused", async () => {
     // A missing openssl fails the test: it is never skipped.
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lobby-socket-cert-"));
@@ -350,7 +351,7 @@ describe("boundedSocket", () => {
     expect(seen.closes).toEqual([[]]);
     expect(secured).toBe(0);
     expect(request).toBe(0);
-  });
+  }, 30_000);
 
   it("a ws address is refused unless it is 127.0.0.1 with allowLoopback", async () => {
     const srv = await serve();

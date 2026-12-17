@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_TASK_MODEL, ensureConnectorAddress, loadOrCreateConfig, saveConfig, writeIngestAddresses, type LobbyConfig } from "./config";
 import { updateConfig } from "./config";
+import { expectMode } from "../../test/mode";
 
 // Made-up test values, never a real token.
 const TOKEN_A = "a".repeat(64);
@@ -29,7 +30,7 @@ describe("config", () => {
     const first = await loadOrCreateConfig(dir);
     expect(first.ingestToken).toMatch(/^[0-9a-f]{64}$/);
     expect(Number.isInteger(first.ingestPort) && first.ingestPort >= 1 && first.ingestPort <= 65535).toBe(true);
-    expect(await modeOf(file)).toBe(0o600);
+    expectMode({ mode: await modeOf(file) }, 0o600);
 
     const before = await stat(file);
     const second = await loadOrCreateConfig(dir);
@@ -45,7 +46,7 @@ describe("config", () => {
     await writeIngestAddresses(dir, cfg, ["claude-code", "codex", "cursor"]);
     expect((await readdir(dir)).sort()).toEqual(["ingest-claude-code.conf", "ingest-codex.conf", "ingest-cursor.conf"]);
     for (const harness of ["claude-code", "codex", "cursor"]) {
-      expect(await modeOf(join(dir, `ingest-${harness}.conf`)), harness).toBe(0o600);
+      expectMode({ mode: await modeOf(join(dir, `ingest-${harness}.conf`)) }, 0o600);
     }
   });
 
@@ -66,7 +67,7 @@ describe("config", () => {
     await writeIngestAddresses(dir, { ingestPort: 42_000, ingestToken: TOKEN_B, taskModel: "sonnet" }, ["claude-code"]);
     const content = await readFile(file, "utf8");
     expect(content === `url = "http://127.0.0.1:42000/hooks/claude-code/${TOKEN_B}"\n`).toBe(true);
-    expect(await modeOf(file)).toBe(0o600);
+    expectMode({ mode: await modeOf(file) }, 0o600);
     expect(await readdir(dir)).toEqual(["ingest-claude-code.conf"]);
   });
 
@@ -85,7 +86,7 @@ describe("config", () => {
   it("saveConfig keeps mode 0600 and the next load returns the saved taskModel", async () => {
     const created = await loadOrCreateConfig(dir);
     await saveConfig(dir, { ...created, taskModel: "opus" });
-    expect(await modeOf(join(dir, "config.json"))).toBe(0o600);
+    expectMode({ mode: await modeOf(join(dir, "config.json")) }, 0o600);
     expect(await loadOrCreateConfig(dir)).toEqual({ ...created, taskModel: "opus" });
     expect(await readdir(dir)).toEqual(["config.json"]);
   });
@@ -153,14 +154,14 @@ describe("config", () => {
     const cfg = await ensureConnectorAddress(dir, await loadOrCreateConfig(dir));
     expect(cfg.connectorToken).toMatch(/^[0-9a-f]{64}$/);
     expect(cfg.connectorToken).not.toBe(cfg.ingestToken);
-    expect(await modeOf(join(dir, "config.json"))).toBe(0o600);
+    expectMode({ mode: await modeOf(join(dir, "config.json")) }, 0o600);
   });
 
   it("a later saveConfig with a new taskModel keeps both connector fields", async () => {
     const cfg = await ensureConnectorAddress(dir, await loadOrCreateConfig(dir));
     await saveConfig(dir, { ...cfg, taskModel: "opus" });
     expect(await loadOrCreateConfig(dir)).toEqual({ ...cfg, taskModel: "opus" });
-    expect(await modeOf(join(dir, "config.json"))).toBe(0o600);
+    expectMode({ mode: await modeOf(join(dir, "config.json")) }, 0o600);
   });
 
   it("two ensureConnectorAddress calls started together return one address", async () => {
@@ -226,7 +227,7 @@ describe("config", () => {
     expect(await loadOrCreateConfig(dir)).toEqual({ ...cfg, agentOn: ["claude-code"] });
     await saveConfig(dir, { ...cfg, agentOn: [] });
     expect((await loadOrCreateConfig(dir)).agentOn).toEqual([]);
-    expect(await modeOf(join(dir, "config.json"))).toBe(0o600);
+    expectMode({ mode: await modeOf(join(dir, "config.json")) }, 0o600);
   });
 
   it("an agentOn that is not a list of harness ids rejects with the path and none of the contents", async () => {

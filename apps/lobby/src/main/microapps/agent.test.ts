@@ -29,6 +29,7 @@ import { parseManifest, type FolderAsk, type Microapp, type PermissionKey, type 
 import type { MicroappRegistry } from "./registry";
 import { createToolRegistry } from "./tools";
 import { gateWords } from "./words";
+import { expectMode } from "../../../test/mode";
 
 // Made-up text; the tests check it never reaches a file.
 const PROMPT = "prompt-marker-not-kept: summarise the notes";
@@ -233,7 +234,7 @@ describe("agent tasks a microapp starts", () => {
       req: { cwd: workDir("probe"), mode: "read-only", title: "Made-up probe" },
       opts: { startedBy: "Made-up probe" },
     }]);
-    expect((await stat(workDir("probe"))).mode & 0o777).toBe(0o700);
+    expectMode((await stat(workDir("probe"))), 0o700);
     expect(await readdir(workDir("probe"))).toEqual([]);
 
     const acting = await agent.start("probe", { prompt: PROMPT, mode: "acting" }, heard().onEvent);

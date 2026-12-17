@@ -37,7 +37,7 @@ body {
 .x-lobby { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--lobby-board-bar-height) minmax(0, 1fr); overflow: hidden; }
 /* Home in the middle of the space the list leaves; the list keeps to the window's right edge. */
 .x-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 0; }
-.x-bar { height: var(--lobby-board-bar-height); padding-left: var(--lobby-board-bar-inset); -webkit-app-region: drag; }
+.x-bar { height: var(--lobby-board-bar-height); padding-left: var(--lobby-board-bar-inset); padding-right: var(--lobby-board-bar-end, 0px); -webkit-app-region: drag; }
 /* The slide is on only once the page has its first values (is-ready), so it does not play at load. */
 .is-ready .x-bar { transition: padding-left .35s cubic-bezier(.2, .7, .2, 1); }
 .x-bar button, .x-bar .c-tab { -webkit-app-region: no-drag; }
