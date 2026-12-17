@@ -22,7 +22,7 @@ const POSIX_ONLY = [
   "src/main/shell-env.test.ts",                // login shells
   "src/main/launcher.test.ts",                 // the lobby command is a sh script, not offered on Windows
   "test/hook-forward.test.ts",                 // hook-forward.sh; hook-forward-windows.test.ts covers Windows
-  "test/publish-preview.test.ts",              // the Mac release scripts, which use a stand-in gh written as a script
+  "test/publish-preview.test.ts",              // the Mac release scripts, run by hand on a Mac only
   "test/publish-release.test.ts",
   "test/cli.test.ts",
   "test/measure-footprint.test.ts",
