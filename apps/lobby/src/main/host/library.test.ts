@@ -43,6 +43,16 @@ function setup() {
   const microappOf = new Map<Frame, string>([[widget, "probe"], [page, "probe"], [hostFrame, "probe"], [backgroundFrame, "probe"], [otherWidget, "other"]]);
 
   const switches = new Set(["probe", "other"]);
+  const projectsOn = new Set(["probe"]);
+  const agentStarts: { id: string; req: unknown }[] = [];
+  const agent = {
+    start: vi.fn(async (id: string, req: unknown) => {
+      agentStarts.push({ id, req });
+      return { ok: true as const, taskId: `task-${agentStarts.length}` };
+    }),
+    followUp: vi.fn(), end: vi.fn(), cancel: vi.fn(), cancelAll: vi.fn(),
+  };
+  const projects = { list: async () => [{ id: "p", name: "p", places: [{ folder: "/projects/app", branch: null, worktree: false }], harnesses: [] }] };
   const localOn = new Set(["probe", "other"]);
   const declared: number[] = [];
   const serversOn = new Set(["probe", "other"]);
@@ -117,7 +127,7 @@ function setup() {
   startLibrary({
     check: { of: (f) => (f !== null && microappOf.has(f as unknown as Frame) ? { kind: "microapp", id: microappOf.get(f as unknown as Frame)! } : null) },
     grants: { has: (id: string, p: string) => (p === "shared-sessions" && switches.has(id)) || (p === "servers" && serversOn.has(id))
-      || (p === "local" && localOn.has(id)),
+      || (p === "local" && localOn.has(id)) || (p === "agent-projects" && projectsOn.has(id)),
       onChange: () => () => undefined } as never,
     sessions: { state: async () => ({ records: [], harnesses: [] }), onChange: () => () => undefined } as never,
     identity: { microappOf: (f) => microappOf.get(f as unknown as Frame) },
@@ -126,6 +136,8 @@ function setup() {
     manifestOf: (id: string) => (id === "probe" ? { local: declared } : { local: [] }) as never,
     state: {} as never,
     servers: servers as Servers,
+    agent: agent as never,
+    projects: projects as never,
     shared: {
       sessions: sessions as unknown as Sessions,
       settings,
@@ -144,7 +156,7 @@ function setup() {
   const call = (channel: string, from: Frame, ...args: unknown[]) =>
     Promise.resolve().then(() => handlers.get(channel)!({ senderFrame: from } as unknown as IpcMainInvokeEvent, ...args));
   return {
-    widget, page, hostFrame, backgroundFrame, otherWidget, stranger, servers, serversOn, localOn, declared, sessions, settings, ask, switches, removing, allowed, call, pageListeners, hostListeners,
+    widget, page, hostFrame, backgroundFrame, otherWidget, stranger, agentStarts, projectsOn, servers, serversOn, localOn, declared, sessions, settings, ask, switches, removing, allowed, call, pageListeners, hostListeners,
     join, joined: (a: { ok: true } | { ok: false; reason: string }) => joined(a),
     answer: (a: "allow" | "not-now") => answer(a),
     noRelay: () => { relay = undefined; },
@@ -157,6 +169,35 @@ function setup() {
 
 // Lets every promise that is ready run.
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+describe("a project for host.js (ADR 0068)", () => {
+  it("a session opened with a project lets host.js give only that project to a task, while it lasts", async () => {
+    const t = setup();
+    t.allowed.set("probe", "shipped:probe");
+    expect(await t.call("lobby:shared-open", t.page, { project: "/elsewhere" })).toEqual({ ok: false, reason: expect.stringContaining("not a project") });
+    t.projectsOn.delete("probe");
+    expect((await t.call("lobby:shared-open", t.page, { project: "/projects/app" }) as { ok: boolean }).ok).toBe(false);
+    t.projectsOn.add("probe");
+    expect(await t.call("lobby:shared-open", t.page, { project: "/projects/app" })).toEqual({ ok: true });
+    expect(await t.call("lobby:host-project", t.hostFrame)).toBe("/projects/app");
+
+    expect(await t.call("lobby:agent-run", t.hostFrame, { prompt: "x", project: "/projects/app" })).toEqual({ ok: true, taskId: "task-1" });
+    expect((await t.call("lobby:agent-run", t.hostFrame, { prompt: "x", project: "/projects/other" }) as { ok: boolean }).ok).toBe(false);
+    // A widget's preload checked its click; main passes its project on to the task service's own checks.
+    expect((await t.call("lobby:agent-run", t.widget, { prompt: "x", project: "/projects/other" }) as { ok: boolean }).ok).toBe(true);
+    expect(t.agentStarts).toHaveLength(2);
+
+    // Once the session ends the project is forgotten.
+    t.pageListeners.forEach((cb) => cb({ t: "ended", reason: "ended" }));
+    expect(await t.call("lobby:host-project", t.hostFrame)).toBeNull();
+    expect((await t.call("lobby:agent-run", t.hostFrame, { prompt: "x", project: "/projects/app" }) as { ok: boolean }).ok).toBe(false);
+  });
+
+  it("surface says where a frame runs", async () => {
+    const t = setup();
+    expect(await t.call("lobby:surface", t.widget)).toBe("page");   // no surfaceOf given: the default
+  });
+});
 
 describe("the library's shared sessions", () => {
   let t: ReturnType<typeof setup>;

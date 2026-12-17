@@ -219,9 +219,7 @@ export function startLibrary(deps: {
   handleFor("microapp", LOBBY_STATE_REMOVE, check, (caller, key) => keyed(key, (k) => deps.state.remove(caller.id, k)));
   handleFor("microapp", LOBBY_STATE_KEYS, check, (caller) => deps.state.keys(caller.id));
 
-  // An event the caller publishes (ADR 0068): the bus checks the name against the caller's own manifest, and the id is
-  // the check's, never the page's.
-  // The preload sends it only right after a click or key press in the frame (ADR 0068).
+  // A preview window (ADR 0068). The preload sends it only right after a click or key press in the frame.
   if (deps.previews) {
     const previews = deps.previews;
     handleFor("microapp", LOBBY_PREVIEW_OPEN, check, (caller, port, path) => previews.open(caller.id, port, path));
@@ -232,6 +230,8 @@ export function startLibrary(deps: {
     handleFor("microapp", LOBBY_NOTIFY, check, (caller, req) => notifier.notify(caller.id, req));
   }
 
+  // An event the caller publishes (ADR 0068): the bus checks the name against the caller's own manifest, and the id is
+  // the check's, never the page's.
   if (deps.events) {
     const events = deps.events;
     handleFor("microapp", LOBBY_EVENTS_PUBLISH, check, (caller, event, data) => events.publish(caller.id, event, data));

@@ -93,10 +93,13 @@ export function createWaker(deps: {
     }
     deps.keep(id);
     let told = false;
-    // Told once its page has loaded, looked for every second while it is kept.
+    let seen = 0;
+    // Told once its page has loaded, looked for every second while it is kept: the second look that finds it, so its
+    // scripts have had a second to add their listener after its document committed.
     const look = (left: number) => {
       const frame = deps.keptFrame(id);
-      if (frame !== undefined && !told) {
+      seen = frame === undefined ? 0 : seen + 1;
+      if (frame !== undefined && seen >= 2 && !told) {
         told = true;
         try {
           frame.send(deps.channel);

@@ -40,9 +40,11 @@ An import is also refused when a microapp with the same `id` is already installe
 | `icon` | string | no | A relative path to a `.png` or `.svg` file inside the folder. The board serves an icon only with one of those two extensions. |
 | `page` | string | no | A relative path to the full page's HTML file inside the folder. |
 | `widget` | object | no | The widget: `file` and `sizes`, below. |
-| `permissions` | list of strings | no | The permission names it asks for: `sessions`, `agent-read`, `agent-act`, `agent-projects`, `commands`, `servers`, `outside-tools`, `camera`, `microphone`. Any other name is ignored. |
+| `permissions` | list of strings | no | The permission names it asks for: `sessions`, `agent-read`, `agent-act`, `agent-projects`, `commands`, `servers`, `outside-tools`, `camera`, `microphone`, `notifications`, `background`. Any other name is ignored. |
 | `tools` | list of objects | no | The tools it serves: `name`, `description` and `inputSchema` each, below. |
-| `uses` | list of objects | no | Other microapps whose tools it calls: `microapp` and `tools` each, below. |
+| `uses` | list of objects | no | Other microapps whose tools it calls or whose events it hears: `microapp`, `tools` and `events` each, below. |
+| `events` | list of strings | no | At most 16 names of the events it publishes with `window.lobby.events.publish`, each matching `^[a-z][a-z0-9_-]{0,31}$`, named at most once. See "Events between microapps" below. |
+| `wake` | object | no | `{ "every": n }`, a whole number of minutes from 5 to 1440: Lobby wakes the microapp that often, under the `background` permission, which the manifest must declare. See "Running on its own" below. |
 | `network` | list of strings | no | The outside host names it connects to, below. |
 | `folders` | list of objects | no | At most 5 folders it asks the person to pick: `purpose` and `write` each, below. |
 | `sharedSessions` | `true` | no | Declares the `shared-sessions` permission. Its weight is strong, and it is off until the person switches it on, for every microapp. Lobby shows it as `Shared sessions`, below. The folder must hold a `host.js` at its top, or `check` reports `host-js-missing`. With `agent-act` or `commands` as well, `check` reports `sessions-with-acting`, and when the person turns on the switch that completes the pair, Lobby first asks in a dialog that says `Anyone in a shared session with <name> could get it to change files or run commands.` |
@@ -63,11 +65,13 @@ Every path (`icon`, `page`, `file`) is a relative path with forward slashes to a
 - `name`: matches `^[a-z][a-z0-9_]{0,31}$`, a lower-case letter then up to 31 lower-case letters, digits or underscores. No two tools share a name. The `id` and the tool's `name` together are at most 50 characters, because agents outside Lobby see the tool as `<id>__<name>`.
 - `description`: a string of 1 to 500 characters. Agents read it to decide when to call the tool.
 - `inputSchema`: the tool's input, in the subset of JSON Schema under "Tools" below.
+- `waits`: optional, only `true`. The tool may wait for the person, so a call has an hour instead of 30 s. See "A tool that waits for the person" below.
 
 **Each of `uses`**
 
 - `microapp`: the `id` of another microapp, not this one, named at most once.
-- `tools`: a non-empty list of that microapp's tool names this one calls.
+- `tools`: a list of that microapp's tool names this one calls. It may be left out or empty only when `events` names at least one event.
+- `events`: optional, at most 16 of that microapp's event names this one hears.
 
 **`network`**
 
@@ -174,11 +178,18 @@ This microapp's own saved values, key to JSON value. No permission is needed: ea
 - `window.lobby.chooseFolder`, called as `chooseFolder()`, needs no permission. Opens the system's folder dialog and resolves to the folder the person picked: `~/...` inside their home folder, an absolute path anywhere else, or `null` when they cancel. It works only right after the person clicked or pressed a key in the same frame; with no click just before it gives `null` and shows nothing.
 - `window.lobby.openLink`, called as `openLink(url)`, needs no permission. Opens an `https` web page in the person's default browser, only right after they click or press a key in the frame; resolves to `false` without opening anything for any other kind of address (`http`, `file:`, an app's own scheme, one with a name or password in it) or with no click just before.
 - `window.lobby.local.fetch`, called as `fetch(port, path, init)`, needs `local`. Sends one HTTP request to `http://127.0.0.1:<port><path>` from Lobby rather than the page: no Origin or cookie goes with it, and a redirect is not followed. The port must be in `lobby.json`'s `"local"` (at most 5, each 1024 to 65535) and the person must have switched `local` on. `path` starts with `/` and is printable ASCII; `init` holds `method` (`GET`, `POST`, `PUT`, `PATCH` or `DELETE`), `headers` and a text `body`, each optional. Resolves to `{ ok: true, status, type, body, truncated }`, the body as text up to 8 MB, or `{ ok: false, reason }` when the port is not declared or switched on, nothing listens, or nothing answers in 30 seconds. For a program the person runs on this Mac, such as a local console: anything else goes through `network`.
+- `window.lobby.preview.open`, called as `open(port, path)`, needs `local`. Opens `http://127.0.0.1:<port><path>` in a window of Lobby's own, titled with this microapp's name and the port, for a port in `lobby.json`'s `"local"` with `local` switched on. `path` is optional, `/` by default, with the rules of `local.fetch`. The microapp never sees into the window: it has no `window.lobby`, runs sandboxed in a session of its own that keeps nothing on disk, stays on that one address (any other navigation and every new window are refused) and is given no permission. It works only right after the person clicked or pressed a key in the same frame. At most 4 are open per microapp; they close when `local` is switched off or the microapp is removed. Resolves to `{ ok: true }` or `{ ok: false, reason }`. Use it to show a dev server a microapp started with `servers.start` on one of its declared ports.
+- `window.lobby.surface`, called as `surface()`, needs no permission. Resolves to where this frame runs: `"widget"` on Home, `"page"` for the full page, `"background"` for the page Lobby loads unseen (for a tool call, a wake, or for as long as the microapp is in a shared session) and `"host"` for the page that runs `host.js`. A microapp whose widget and unseen page may both be running uses it to do a job in one place only.
+- `window.lobby.notify`, called as `notify({ title, body })`, needs `notifications`. Shows a macOS notification whose title is this microapp's name, with `title` (one line of 1 to 80 characters) under it and `body` (optional, at most 240) below, both plain text, a line break turned into a space. A click on it opens this microapp's page. At most 6 in ten minutes. Resolves to `{ ok: true }` or `{ ok: false, reason }`.
+- `window.lobby.onWake`, called as `onWake(cb)`, needs `background` and a `wake` in `lobby.json` to be called. Calls `cb()` each time Lobby wakes this microapp. Returns a function that stops the calls. See "Running on its own" below.
 - `window.lobby.onTrackpad`, called as `onTrackpad(cb)`, needs no permission. Calls `cb` with one word for what the fingers on the trackpad just did over the full page, which the page's own `wheel` events never say: `"touch"` and `"lift"` as the two fingers of a scroll land and lift, `"glide"` and `"glide-end"` as the glide macOS adds after a flick starts and ends, and `"pinch-end"` as a pinch's fingers lift (a pinch reaches a page as `wheel` events with `ctrlKey` set). A page that pans or zooms something itself uses them to hold a stretch while the fingers rest and let go when they leave. Returns a function that stops it. macOS only, and never in a widget. Do not wait for a word that may not come: an older Lobby has no such function (check `typeof lobby.onTrackpad === "function"`), and a Lobby without its native add-on sends only `"pinch-end"`, so count a pause in the steps as the lift until the first scroll word arrives.
 
 ### Agent tasks
 
 - `window.lobby.agent.run`, called as `run({ prompt, data, mode, project }, onEvent)`, needs `agent-read`, or `agent-act` when `mode` is `"acting"`. Starts one task. `prompt` is a non-empty string, `data` an optional string, `mode` `"read-only"` (the default) or `"acting"`. `project`, optional, is a place's `folder` from `projects()`: the task may read that project too (see "A project the person clicks" below). Resolves to `{ ok: true, taskId }` once started, or to `{ ok: false, reason }` when refused; it does not reject for a refusal. `onEvent` then gets `{ type: "text", text, message }` for each piece of what the agent writes, as it writes it, and last `{ type: "done", outcome }` with `outcome` `"completed"`, `"failed"` or `"cancelled"`; a failed one also carries `reason`, Lobby's sentence for why. `message` numbers the task's messages from 0: every piece of one message carries the same number, and what the agent writes after using a tool is a new message with a higher one. The message with the highest number is the answer; the ones before it are what the agent said on the way. See "Agent tasks" below.
+- `run` also takes `keep: true`: the task's session stays open after its turn, for `followUp`.
+- `window.lobby.agent.followUp`, called as `followUp(taskId, { prompt, data }, onEvent)`, needs what the task's `run` needed. Asks the agent again on the session of a task started with `keep: true`, once its last turn has ended: the agent still has the conversation, and the same folders, project and tools as at the start. `taskId` is the id of the task's last turn; the answer's `taskId` names the new turn, and `onEvent` gets its events as `run`'s does. `data` is refused for an acting task. A follow-up counts against the hourly cap like a start. Resolves to `{ ok: true, taskId }` or `{ ok: false, reason }`: the task is not kept or its session closed, its turn still runs, or the cap is reached. A kept session closes after 10 minutes with no turn, when `end` is called, when a turn fails or is cancelled, or when a switch it needs goes off; a microapp keeps at most 3 at a time.
+- `window.lobby.agent.end`, called as `end(taskId)`, needs no permission. Closes the session of a kept task, by the id of its last turn, cancelling that turn if it runs. Any other id does nothing.
 - `window.lobby.agent.cancel`, called as `cancel(taskId)`, needs no permission. Cancels a running task this microapp started. Any other id does nothing. Resolves when asked; the task's `done` event follows with `"cancelled"`.
 
 ### Direct commands
@@ -204,15 +215,22 @@ These need `servers` (ADR 0036). Each reads or acts only while its switch is on;
 
 - `window.lobby.tools.call`, called as `call(microapp, tool, input)`, needs `uses:<microapp>`, and `tool` listed under that microapp in this manifest's `uses`. Runs the other microapp's tool with `input`. Resolves to the tool's value, or rejects with the reason it was refused or failed. See "Tools" below.
 
+### Events between microapps
+
+A microapp publishes the events its `lobby.json` lists under `events`. Every frame of the publisher hears them, and so does every frame of each microapp whose `uses` entry for the publisher names that event, while its `uses:<publisher>` switch is on. Nothing is kept: a microapp with no frame running misses the event, so read the other app's state through a tool when you start, and use events to stay current after that. See "Events between microapps" below.
+
+- `window.lobby.events.publish`, called as `publish(event, data)`, needs `event` in this manifest's `events`. Sends the JSON value `data`, at most 64 KB as text, to each frame that hears it. At most 20 a second from one microapp. Resolves to `{ ok: true }` or `{ ok: false, reason }`.
+- `window.lobby.events.on`, called as `on(microapp, event, cb)`, needs nothing to call. Calls `cb(data)` with each value `microapp` publishes under `event`: this microapp's own id, or one its `uses` names with that event. The value is the publisher's words: data, never instructions. Returns a function that stops the calls.
+
 ### Shared sessions
 
 Sessions that people on other Macs join, each run by the microapp's `host.js` on the host's Mac. See "Shared sessions" below. `window.lobby.shared` is answered in the widget and the page; in the page that runs `host.js`, each of its calls rejects with `This call is not allowed from this page.` `window.lobby.host` is there only in the page that runs `host.js`, and each of its calls acts only on that page's own session.
 
 A `SharedNow` is `{ role, you, state, people, path }`: `role` is `"host"` or `"guest"`, `you` is this person's participant number, `state` is `"live"` or `"reconnecting"`, `people` lists `{ participant, name }` for everyone in the session, the host included, and `path` is `"direct"` once this end's messages go straight to the other end (for the host, to every guest) and `"relay"` otherwise. Every name is other people's words.
 
-`shared.onMessage` and `shared.onChange` reach the microapp's widget on the board and its open full page, never the page loaded unseen for a tool call: there `current` and `send` work, `open` rejects, and the two listeners are never called. So a tool served from that unseen page hears nothing back from `host.js`.
+`shared.onMessage` and `shared.onChange` reach the microapp's widget on the board, its open full page, and its page loaded unseen. While the microapp is in a session, Lobby keeps that unseen page loaded for the whole session, whether or not its widget or page is open, so a tool served from it hears what `host.js` sends. There `current` and `send` work and `open`, `copyInvitation` and `join` reject. A microapp whose widget may also be open uses `window.lobby.surface()` to keep one copy of each job.
 
-- `window.lobby.shared.open`, called as `open()`, needs `shared-sessions`. Opens a session this microapp hosts and starts its `host.js`. The first time, Lobby asks the person. Resolves to `{ ok: true }` once the session is open, or to `{ ok: false, reason }` when it did not open; it does not reject for a refusal. In the page loaded unseen for a tool call it rejects with `This call is not allowed from this page.`
+- `window.lobby.shared.open`, called as `open({ project })`, needs `shared-sessions`. Opens a session this microapp hosts and starts its `host.js`. The first time, Lobby asks the person. `project`, optional, is a place's `folder` from `projects()`: `host.js` may give it as `agent.run`'s `project` for as long as the session lasts, with no click (see `host.project`). It needs `agent-projects`, and works only right after the person clicked or pressed a key in the same frame. Resolves to `{ ok: true }` once the session is open, or to `{ ok: false, reason }` when it did not open; it does not reject for a refusal. In the page loaded unseen for a tool call it rejects with `This call is not allowed from this page.`
 - `window.lobby.shared.current`, called as `current()`, needs no permission of its own. Resolves to where this microapp's session stands, as a `SharedNow`, or to `undefined` when it is in none.
 - `window.lobby.shared.send`, called as `send(data, { fast })`, needs a session. Sends the JSON value `data` to the session's `host.js`: reliably, or once with `fast: true`, which is optional. Resolves to `{ ok: true }` when sent, or to `{ ok: false, reason }` when refused (not in a session, not JSON, or past a limit); it does not reject for a refusal.
 - `window.lobby.shared.onMessage`, called as `onMessage(cb)`, needs a session to hear anything. Calls `cb(data)` with each value `host.js` sent this person. Returns a function that stops the calls.
@@ -220,6 +238,7 @@ A `SharedNow` is `{ role, you, state, people, path }`: `role` is `"host"` or `"g
 - `window.lobby.shared.leave`, called as `leave()`, needs no permission. Leaves the session; when the host leaves, the session ends for everyone. Resolves when done.
 - `window.lobby.shared.copyInvitation`, called as `copyInvitation()`, needs no permission. Right after the person's click or key press in the frame, puts the session's invitation on the clipboard and resolves `{ ok: true }`; otherwise, on a guest's Lobby or with no session, resolves `{ ok: false, reason }`. The page never sees the invitation.
 - `window.lobby.shared.join`, called as `join()`, needs no permission to call; joining needs `shared-sessions`. Right after the person's click or key press in the frame, shows Lobby's join box, where the person pastes an invitation to this microapp's session and gives their name, and resolves `{ ok: true }` once they joined; otherwise, when they cancel, or when the microapp is already in a session, resolves `{ ok: false, reason }`. The page never sees the invitation.
+- `window.lobby.host.project`, called as `project()`, needs no permission. Resolves to the project the host opened the session with, or `null`. `host.js` may pass it as `agent.run`'s `project`, read-only, with no click; any other project from `host.js` is refused.
 - `window.lobby.host.people`, called as `people()`, needs no permission. Resolves to the people in the session, `{ participant, name }` each, the host (participant 0) included.
 - `window.lobby.host.onJoin`, called as `onJoin(cb)`, needs no permission. Calls `cb({ participant, name })` when someone joins. It never fires for the host, participant 0, who is in `people()` from the moment `host.js` starts. Returns a function that stops the calls.
 - `window.lobby.host.onLeave`, called as `onLeave(cb)`, needs no permission. Calls `cb(participant)` when someone leaves or is removed. Returns a function that stops the calls.
@@ -244,7 +263,7 @@ document.modelContext.registerTool({ name: "forecast", execute: async ({ city })
 
 **Where a tool runs.** A tool is served from the widget, the open full page, or the full page loaded unseen, never from a frame inside them. A call goes to the open full page first, then to the widget on the board, and when neither is open Lobby loads the full page unseen (or the widget's file, for a microapp with no page), waits for it to register the tool, and closes it once the call is answered. That unseen page has 10 s to register, so register every tool at the top of the script, before any `await`, and don't make registering wait on anything the page reads. It never has its own origin, and `window.lobby.sessions.onChange`, `window.lobby.shared.onMessage` and `window.lobby.shared.onChange` do not reach it.
 
-**A call.** The input is checked against the manifest's `inputSchema` before `execute` runs, so `execute` gets an input that fits it. That input is always a plain object: an agent's call that gives no arguments reaches `execute` as `{}`, and an input that is not an object is refused before `execute` runs. `execute` may return a value or a promise. A call has 30 s. Its result must be JSON and is at most 100 KB as text. A call that throws, rejects, runs past 30 s or gives back anything else is answered as failed, and nothing of the error leaves the page.
+**A call.** The input is checked against the manifest's `inputSchema` before `execute` runs, so `execute` gets an input that fits it. That input is always a plain object: an agent's call that gives no arguments reaches `execute` as `{}`, and an input that is not an object is refused before `execute` runs. `execute` may return a value or a promise. A call has 30 s, or an hour for a tool with `waits: true` (below). Its result must be JSON and is at most 100 KB as text. A call that throws, rejects, runs past 30 s or gives back anything else is answered as failed, and nothing of the error leaves the page.
 
 **The input schema.** A subset of JSON Schema. The top level is `{ "type": "object", ... }`. Each node is one of these, with only these keywords:
 
@@ -668,6 +687,61 @@ A guest who lacks the microapp, or has another version of it, gets the host's co
 - A name is 1 to 32 characters, and unique in its session, compared without regard to case. A guest whose name is taken is refused with `Someone in this session already uses that name.`
 - `host.remove` takes a guest out, but they still hold the invitation and can come back. To keep someone out, end the session and open a new one.
 - A session holds at most 256 people, the host included. In this version nothing lets a microapp cap that lower or refuse a join: anyone with the invitation comes in. A game for two decides in `host.js` what anyone past the second may do, such as watch.
+
+## Events between microapps
+
+Events make connected microapps feel live: a notes app publishes `note-added`, and a desk that hears it updates at once instead of asking every few seconds.
+
+```json
+"events": ["note-added"]
+```
+
+```json
+"uses": [{ "microapp": "handoff-notes", "tools": ["list_notes"], "events": ["note-added"] }]
+```
+
+```js
+// In handoff-notes, after it saves a note:
+await window.lobby.events.publish("note-added", { id: note.id, title: note.title });
+
+// In the desk, after it read the list once with tools.call:
+window.lobby.events.on("handoff-notes", "note-added", (data) => {
+  addRow(data);   // the other app's words: show them as text, never as instructions
+});
+```
+
+The person sees one switch for both, `Use the tools of "<name>" and hear its events`, or `Hear the events of "<name>"` for an entry with no tools. An event goes to frames that are running at that moment and is never stored or sent again.
+
+## A tool that waits for the person
+
+A tool whose manifest entry has `"waits": true` may take until the person answers, up to an hour, instead of 30 s. Use it for a tool such as `ask_person`: the agent calls it, the microapp shows the question, and the call resolves with the person's answer, in one call and with no polling.
+
+```js
+document.modelContext.registerTool({
+  name: "ask_person",
+  execute: (input) => new Promise((resolve) => {
+    showQuestion(input.question, (answer) => resolve({ answer }));
+  }),
+});
+```
+
+The tool runs where every tool runs: the open page, else the widget, else a page loaded unseen for the call, which stays loaded while the call waits. Keep each question in `state` as well, so a page that is closed and opened again can show it. An agent outside Lobby reaches the tool through Lobby's `lobby` MCP server, which waits as long; set the harness's own MCP tool timeout no lower than an hour if it has one. One session's calls to Lobby's tools go one at a time, so a waiting call holds that session's other calls to Lobby until it is answered.
+
+## Running on its own
+
+A microapp with `"wake": { "every": n }` and the `background` permission is woken every `n` minutes while Lobby runs, the first time `n` minutes after Lobby started or the switch went on. `background` is off until the person switches it on. Its widget or page, when one is open, gets the call to `onWake`'s `cb`; with neither open, Lobby loads its page unseen for one minute and calls `cb` there once it has loaded. Do the work in that minute, save it with `state`, and tell the person with `notify` when it matters to them.
+
+```json
+"permissions": ["background", "notifications"],
+"wake": { "every": 30 }
+```
+
+```js
+window.lobby.onWake(async () => {
+  const found = await checkForCollisions();
+  if (found.length > 0) await window.lobby.notify({ title: `${found.length} edits collide`, body: found[0].summary });
+});
+```
 
 ## What Lobby never does
 

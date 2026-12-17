@@ -92,6 +92,8 @@ describe("wakes (ADR 0068)", () => {
     const page = { send: vi.fn<(channel: string) => void>() };
     load(page);
     await vi.advanceTimersByTimeAsync(1_000);
+    expect(page.send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(page.send).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(WAKE_KEEP_MS);
     expect(page.send).toHaveBeenCalledTimes(1);
