@@ -84,6 +84,12 @@ export interface LobbyLibrary {
     /** Lists the keys saved. */
     keys(): Promise<string[]>;
   };
+  /** Shows a notification, with this microapp's name as its title, under the notifications switch (ADR 0068). title is one line of 1 to 80 characters and body at most 240, both plain text. A click on it opens this microapp's page. At most 6 in ten minutes. Resolves with the reason when it was not shown. */
+  notify(req: { title: string; body?: string }): Promise<{ ok: true } | { ok: false; reason: string }>;
+  /** Calls cb each time Lobby wakes this microapp: every "wake".every minutes of its lobby.json, under the background switch (ADR 0068). An open widget or page is told; with neither open, its page is loaded unseen for a minute and told once. The function it returns stops the calls. */
+  onWake(cb: () => void): () => void;
+  /** Where this frame runs (ADR 0068): "widget" on Home, "page" for its full page, "background" for its page loaded unseen (for a tool call, or kept for as long as the microapp is in a shared session), "host" for the page that runs host.js. */
+  surface(): Promise<"widget" | "page" | "background" | "host">;
   /** Opens Lobby's settings view. */
   openSettings(): Promise<void>;
   /** Opens this microapp's own full page in a tab and brings it to the front. Only right after the person clicks or presses a key in this frame; resolves to false when it did not open (no click just before, or no page). */
@@ -99,6 +105,11 @@ export interface LobbyLibrary {
     /** Sends one HTTP request to http://127.0.0.1:<port><path>, from Lobby rather than the page: no Origin or cookie goes with it, and a redirect is not followed. `path` starts with "/"; `init` holds `method` (GET, POST, PUT, PATCH or DELETE), `headers` and a text `body`, each optional. Resolves to `{ ok: true, status, type, body, truncated }` with the body as text (at most 8 MB), or `{ ok: false, reason }` when the port is not declared or switched on, nothing listens, or nothing answers in 30 seconds. */
     fetch(port: number, path: string, init?: { method?: string; headers?: Record<string, string>; body?: string }): Promise<
       { ok: true; status: number; type: string; body: string; truncated: boolean } | { ok: false; reason: string }>;
+  };
+  /** Windows of Lobby's own that show a program on this Mac (ADR 0068). */
+  preview: {
+    /** Opens http://127.0.0.1:<port><path> in a window of Lobby's own, for a port in lobby.json's "local" with that switch on. The microapp never sees into the window, and the window stays on that address. Only right after the person clicks or presses a key in this frame; at most 4 open per microapp. Resolves with the reason when it did not open. */
+    open(port: number, path?: string): Promise<{ ok: true } | { ok: false; reason: string }>;
   };
   /** Calls cb with what the fingers on the trackpad just did over this microapp's full page, which its own wheel events never say: "touch" and "lift" as the two fingers of a scroll land and lift, "glide" and "glide-end" as the glide macOS adds after a flick starts and ends, "pinch-end" as a pinch's fingers lift. Returns a function that stops it. macOS only, and never in a widget. */
   onTrackpad(cb: (moment: TrackpadMoment) => void): () => void;
@@ -148,8 +159,8 @@ export interface LobbyLibrary {
   };
   /** Shared sessions, from this microapp's page or widget. Each call needs the shared-sessions switch; none is answered in the page that runs host.js. */
   shared: {
-    /** Opens a session this microapp hosts and starts its host.js. The first time, Lobby asks the person. Resolves with the reason when it did not open. */
-    open(): Promise<{ ok: true } | { ok: false; reason: string }>;
+    /** Opens a session this microapp hosts and starts its host.js. The first time, Lobby asks the person. project, a place's folder from sessions.projects(), lets host.js give that project to its read-only agent tasks for as long as the session lasts (ADR 0068): it needs agent-projects, and only right after the person clicks or presses a key in this frame. Resolves with the reason when it did not open. */
+    open(opts?: { project?: string }): Promise<{ ok: true } | { ok: false; reason: string }>;
     /** Where this microapp's session stands, or undefined when it is in none. */
     current(): Promise<SharedNow | undefined>;
     /** Sends a JSON value to the session's host.js; fast ones may be lost and are never sent again. Resolves with the reason when it was refused. */
@@ -167,6 +178,8 @@ export interface LobbyLibrary {
   };
   /** Only in the page that runs host.js, and only for its own session. */
   host?: {
+    /** The project the host opened the session with, or null (ADR 0068). host.js may pass it as agent.run's project with no click; any other project is refused here. */
+    project(): Promise<string | null>;
     /** The people in the session, the host included. Each name is other people's words: text they typed, to show as plain text. */
     people(): Promise<{ participant: number; name: string }[]>;
     /** Calls cb when someone joins. Their name is other people's words: text they typed, to show as plain text. The function it returns stops the calls. */

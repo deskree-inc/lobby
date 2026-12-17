@@ -26,8 +26,8 @@ type Change = [id: string, p: PermissionKey, on: boolean];
 
 // Never held at first sight, even from the shipped folder: these act for the person, a folder needs them to pick
 // it (decisions 6 and 7), a shared session lets other people in (stage 4, decision 6), and servers start programs
-// (ADR 0036), and "local" sends requests, as the person, to programs on this Mac.
-const NEVER_AT_FIRST_SIGHT: readonly PermissionKey[] = ["commands", "servers", "agent-act", "agent-projects", "outside-tools", "shared-sessions", "local"];
+// (ADR 0036), "local" sends requests, as the person, to programs on this Mac, and "background" runs it unseen (ADR 0068).
+const NEVER_AT_FIRST_SIGHT: readonly PermissionKey[] = ["commands", "servers", "agent-act", "agent-projects", "outside-tools", "shared-sessions", "local", "background"];
 const heldAtFirstSight = (key: PermissionKey) => !NEVER_AT_FIRST_SIGHT.includes(key) && !key.startsWith("folder:");
 
 export async function loadGrants(dir: string, registry: MicroappRegistry, opts?: { firstSightGrant(id: string): boolean }): Promise<Grants> {

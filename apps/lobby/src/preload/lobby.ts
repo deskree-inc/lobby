@@ -76,7 +76,8 @@ function agentDeliver({ taskId, event }: AgentMessage): void {
 const PROJECT_NEEDS_CLICK = "A task that reads a project starts only right after a click or key press.";
 
 async function agentRun(req: unknown, onEvent: (e: MicroappTaskEvent) => void): Promise<AgentResult> {
-  if (req !== null && typeof req === "object" && (req as { project?: unknown }).project !== undefined && !navigator.userActivation.isActive) {
+  // host.js gives only its session's project, which main checks (ADR 0068): there is no click in a host page.
+  if (!onHost && req !== null && typeof req === "object" && (req as { project?: unknown }).project !== undefined && !navigator.userActivation.isActive) {
     return { ok: false, reason: PROJECT_NEEDS_CLICK };
   }
   return agentStart(() => ipcRenderer.invoke("lobby:agent-run", req) as Promise<AgentResult>, onEvent);
@@ -358,6 +359,10 @@ if (onBoard) {
       projects: () => ipcRenderer.invoke("lobby:sessions-projects"),
     },
     openSettings: () => ipcRenderer.invoke("lobby:open-settings"),
+    // A notification under the notifications switch, and the wakes of a microapp that runs on its own (ADR 0068).
+    notify: (req: unknown) => ipcRenderer.invoke("lobby:notify", req) as Promise<Sent>,
+    onWake: (cb: () => void) => listen<void>("lobby:wake", () => cb()),
+    surface: () => ipcRenderer.invoke("lobby:surface") as Promise<"widget" | "page" | "background" | "host">,
     // Only right after the person clicked or pressed a key in this frame, so a widget cannot pull them away unasked.
     // The frame's activation is read here, in the preload, where the page cannot reach it.
     openPage: () => navigator.userActivation.isActive
@@ -375,6 +380,12 @@ if (onBoard) {
     openLink: (url: unknown) => navigator.userActivation.isActive
       ? ipcRenderer.invoke("lobby:open-link", url) as Promise<boolean>
       : Promise.resolve(false),
+    // A preview window of a program on this Mac (ADR 0068), only right after a click or key press in this frame.
+    preview: {
+      open: (port: unknown, path?: unknown) => navigator.userActivation.isActive
+        ? ipcRenderer.invoke("lobby:preview-open", port, path) as Promise<Sent>
+        : Promise.resolve({ ok: false, reason: "A preview opens only right after the person clicks or presses a key." } as const),
+    },
     // One request to a program on this Mac, sent by main to a port this microapp declares and the person switched on.
     local: {
       fetch: (port: unknown, path: unknown, init?: unknown) => ipcRenderer.invoke("lobby:local-fetch", port, path, init) as ReturnType<LobbyLibrary["local"]["fetch"]>,
@@ -431,7 +442,10 @@ if (onBoard) {
     },
     // In every frame; the main process refuses it from a host page.
     shared: {
-      open: () => ipcRenderer.invoke("lobby:shared-open") as Promise<Sent>,
+      // With a project for host.js (ADR 0068), only right after a click or key press in this frame, as a task's project.
+      open: (opts?: unknown) => opts !== null && typeof opts === "object" && (opts as { project?: unknown }).project !== undefined && !navigator.userActivation.isActive
+        ? Promise.resolve({ ok: false, reason: "A session opens with a project only right after a click or key press." } as const)
+        : ipcRenderer.invoke("lobby:shared-open", opts) as Promise<Sent>,
       current: () => ipcRenderer.invoke("lobby:shared-current") as Promise<SharedNow | undefined>,
       send: (data: unknown, opts?: unknown) => isJson(data) ? ipcRenderer.invoke("lobby:shared-send", data, opts) as Promise<Sent> : notJson(),
       onMessage: (cb: (data: JsonValue) => void) => listen<SharedEvent>("lobby:shared-event", (m) => {
@@ -456,6 +470,7 @@ if (onBoard) {
   // A host page's own calls. The main process answers them only from a host page's own frame, for its own session.
   const host = {
     people: () => ipcRenderer.invoke("lobby:host-people") as Promise<Person[]>,
+    project: () => ipcRenderer.invoke("lobby:host-project") as Promise<string | null>,
     onJoin: (cb: (person: Person) => void) => listen<HostEvent>("lobby:host-event", (m) => {
       if (m.t === "join") cb(m.person);
     }),

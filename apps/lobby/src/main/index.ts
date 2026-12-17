@@ -3,8 +3,8 @@ import { realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_EVENT, LOBBY_HOME_SHOWN, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, Notification, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
+import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_EVENT, LOBBY_HOME_SHOWN, LOBBY_WAKE, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadHeld, loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -14,6 +14,8 @@ import { createGeneral } from "./general";
 import { needsYou } from "./glance/state";
 import { createBackgroundPages } from "./host/background";
 import { createEventBus } from "./host/events";
+import { createNotifier, createWaker } from "./host/notify";
+import { createPreviews } from "./host/preview";
 import { callerCheck, handleFor } from "./host/callers";
 import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host/frames";
 import { createHostPages, handleHostCalls } from "./host/host-page";
@@ -27,7 +29,7 @@ import { openLink } from "./host/open-link";
 import { createSurfaces, type SurfaceHost } from "./host/surfaces";
 import { createAskWindow, type AskWindow, type PermissionAnswer } from "./host/ask-window";
 import { directWords, wordsFor } from "./microapps/words";
-import type { Microapp, PermissionName } from "./microapps/manifest";
+import { isLocalPort, type Microapp, type PermissionName } from "./microapps/manifest";
 import { askDetails, createDirectCommands, shown, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { frameToolRunner } from "./host/tool-runner";
 import { createTransport } from "./host/transport";
@@ -104,6 +106,8 @@ const TOOL_CALL_TIMEOUT_MS = 30_000;
 const TOOL_WAIT_TIMEOUT_MS = 60 * 60_000;
 // A closed microapp's page, loaded for a tool call, has 10 s to register a tool (decision 27).
 const TOOL_REGISTER_TIMEOUT_MS = 10_000;
+// How often Lobby looks for microapps that entered or left a shared session, to keep their page loaded (ADR 0068).
+const SESSION_KEEP_POLL_MS = 2_000;
 // A session's host.js has 10 s to load and run (stage 4 Task 89).
 const HOST_LOAD_TIMEOUT_MS = 10_000;
 
@@ -888,6 +892,27 @@ async function start(): Promise<void> {
   // A frame's microapp: a widget's frame, or the main frame of an open full page, a background page or a host page.
   const microappOf = (frame: WebFrameMain | null): string | undefined =>
     identity.microappOf(frame) ?? host?.microappOf(frame) ?? background.microappOf(frame) ?? hostPages.microappOf(frame);
+  // A microapp in a shared session keeps its page loaded unseen for the whole session (ADR 0068), so what the session
+  // sends reaches it with no widget or page open. Read every 2 seconds: a session opened, joined or ended any way.
+  const keptInSession = new Set<string>();
+  setInterval(() => {
+    for (const m of registry.list()) {
+      const inSession = sharedSessions.inSession(m.id) && !removing(m.id);
+      if (inSession && !keptInSession.has(m.id)) {
+        keptInSession.add(m.id);
+        background.keep(m.id);
+      } else if (!inSession && keptInSession.has(m.id)) {
+        keptInSession.delete(m.id);
+        background.release(m.id);
+      }
+    }
+    for (const id of [...keptInSession]) {
+      if (registry.get(id) === undefined) {
+        keptInSession.delete(id);
+        background.release(id);
+      }
+    }
+  }, SESSION_KEEP_POLL_MS).unref();
   // A microapp's widget: the board's direct child the widget identity names, by node and token.
   const widgetOf = (id: string): WebFrameMain | undefined => (mainFrame()?.frames ?? []).find((f) => identity.microappOf(f) === id);
   const pageOf = (id: string): WebFrameMain | undefined => pageFrames().find((f) => host?.microappOf(f) === id);
@@ -1052,10 +1077,58 @@ async function start(): Promise<void> {
     now: () => Date.now(),
   });
 
+  // Notifications and wakes (ADR 0068). A click on a notification opens the microapp's page, as its own click would.
+  const notifier = createNotifier({
+    allowed: (id) => grants.has(id, "notifications"),
+    nameOf: (id) => registry.get(id)?.name,
+    show: ({ title, subtitle, body, onClick }) => {
+      if (!Notification.isSupported()) return;
+      const n = new Notification({ title, subtitle, body, silent: false });
+      n.on("click", onClick);
+      n.show();
+    },
+    openPage: (id) => {
+      if (registry.get(id)?.page !== undefined) void commands.run("open_microapp", { id, where: "inside" });
+    },
+    now: () => Date.now(),
+  });
+  const waker = createWaker({
+    list: () => registry.list().flatMap((m) => (m.wake ? [{ id: m.id, every: m.wake.every }] : [])),
+    allowed: (id) => grants.has(id, "background") && !removing(id),
+    openFrames: (id) => [widgetOf(id), pageOf(id)].filter((f): f is WebFrameMain => f !== undefined),
+    keep: (id) => background.keep(id),
+    release: (id) => background.release(id),
+    keptFrame: (id) => background.frames().find((f) => background.microappOf(f) === id),
+    channel: LOBBY_WAKE,
+    now: () => Date.now(),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+  });
+  setInterval(() => waker.tick(), 60_000).unref();
+
+  // Preview windows for a declared local port (ADR 0068), in a session of their own that keeps nothing on disk. They
+  // close when the local switch goes off or the microapp is removed.
+  const previews = createPreviews({
+    allowed: (id, port) => isLocalPort(port) && registry.get(id)?.local?.includes(port) === true && grants.has(id, "local"),
+    nameOf: (id) => registry.get(id)?.name ?? id,
+    makeWindow: ({ title, partition }) => new BrowserWindow({
+      width: 1100, height: 760, title, show: true,
+      webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true },
+    }),
+  });
+  grants.onChange((id, p, on) => {
+    if (p === "local" && !on) previews.closeAll(id);
+  });
+  imports.onRemove(async (id) => previews.closeAll(id));
+
   startLibrary({
-    check, grants, sessions, events,
+    check, grants, sessions, events, notifier, previews,
     identity: { microappOf },
-    widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames(), ...hostPages.frames()],
+    widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames(), ...hostPages.frames(), ...background.frames()],
+    // Where a frame runs (ADR 0068), so a page loaded unseen can tell it is not the one the person sees.
+    surfaceOf: (frame) => hostPages.microappOf(frame) !== undefined ? "host"
+      : background.microappOf(frame) !== undefined ? "background"
+      : identity.microappOf(frame) !== undefined ? "widget" : "page",
     openSettings: () => settings?.open(),
     openPage: async (id) => registry.get(id)?.page !== undefined && (await commands.run("open_microapp", { id, where: "inside" })).ok,
     showFolder: (path) => showFolder(path, shell),

@@ -4,7 +4,7 @@ import { parseSchema, type JsonSchema } from "./schema";
 
 export type WidgetSize = "small" | "medium" | "large";
 export type PermissionName = "sessions" | "agent-read" | "agent-act" | "agent-projects" | "commands" | "servers"
-  | "outside-tools" | "camera" | "microphone" | "shared-sessions";
+  | "outside-tools" | "camera" | "microphone" | "notifications" | "background" | "shared-sessions";
 export type PermissionKey = PermissionName | `domain:${string}` | "local" | `uses:${string}` | `folder:${number}`;
 // waits: the tool may take until the person answers, up to Lobby's longer limit for such a tool (ADR 0068).
 export interface ToolDef { name: string; description: string; inputSchema: JsonSchema; waits?: true }
@@ -18,6 +18,7 @@ export interface Microapp {
   tools?: ToolDef[];
   uses?: { microapp: string; tools: string[]; events?: string[] }[];   // events: the other app's events it hears (ADR 0068)
   events?: string[];                               // the names of the events it publishes (ADR 0068)
+  wake?: { every: number };                        // minutes between wakes of its page, under "background" (ADR 0068)
   network?: string[];                              // host names that pass isAllowedDomain
   local?: number[];                                // ports on this Mac that main may send requests to, all under one switch, "local"
   folders?: FolderAsk[];                           // the key of the n-th is folder:<n>
@@ -33,7 +34,7 @@ export const MICROAPP_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const SIZES: readonly string[] = ["small", "medium", "large"];
 // The names the permissions list may hold, in permissionsOf's fixed order. shared-sessions comes only from the
 // sharedSessions field, never from that list, and is shown after them.
-const NAMES: readonly PermissionName[] = ["sessions", "agent-read", "agent-act", "agent-projects", "commands", "servers", "outside-tools", "camera", "microphone"];
+const NAMES: readonly PermissionName[] = ["sessions", "agent-read", "agent-act", "agent-projects", "commands", "servers", "outside-tools", "camera", "microphone", "notifications", "background"];
 const ORDER: readonly PermissionName[] = [...NAMES, "shared-sessions"];
 export const TOOL_NAME = /^[a-z][a-z0-9_]{0,31}$/;
 // An event's name: lower-case words joined by - or _, as "note-added".
@@ -43,7 +44,7 @@ const LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
 export function parseManifest(json: unknown, dir: string): Microapp {
   if (!isPlainObject(json)) throw new ManifestError("lobby.json isn't a JSON object.");
-  const { id, name, version, description, icon, page, widget, permissions, tools, uses, events, network, local, folders, sharedSessions, sessionControls, service } = json;
+  const { id, name, version, description, icon, page, widget, permissions, tools, uses, events, wake, network, local, folders, sharedSessions, sessionControls, service } = json;
 
   if (typeof id !== "string" || !MICROAPP_ID.test(id)) throw new ManifestError("The \"id\" in lobby.json isn't valid.");
   if (typeof name !== "string" || name === "") throw new ManifestError("lobby.json has no \"name\".");
@@ -133,6 +134,15 @@ export function parseManifest(json: unknown, dir: string): Microapp {
       if (events.indexOf(e) !== i) throw new ManifestError("lobby.json lists an event twice.");
     }
     if (events.length > 0) m.events = [...events] as string[];
+  }
+
+  if (wake !== undefined) {
+    const every = isPlainObject(wake) ? wake.every : undefined;
+    if (!Number.isInteger(every) || (every as number) < 5 || (every as number) > 1440) {
+      throw new ManifestError("The \"wake\" in lobby.json needs \"every\": a whole number of minutes from 5 to 1440.");
+    }
+    if (!(m.declared ?? []).includes("background")) throw new ManifestError("The \"wake\" in lobby.json needs \"background\" in its permissions.");
+    m.wake = { every: every as number };
   }
 
   if (network !== undefined) {

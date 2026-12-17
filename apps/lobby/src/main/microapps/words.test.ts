@@ -28,6 +28,8 @@ describe("permission words", () => {
       "outside-tools": ["Share tools with your agents", "Agent sessions outside Lobby can use this app's tools.", "strong"],
       camera: ["Use the camera", "It can send the video to other machines.", "strong"],
       microphone: ["Use the microphone", "It can send the audio to other machines.", "strong"],
+      notifications: ["Show notifications", "It can show you notifications, even when it is not open.", "normal"],
+      background: ["Run on its own", "Lobby opens it unseen every so often, even when you have not opened it.", "strong"],
     };
     for (const [key, [label, text, weight]] of Object.entries(expected)) {
       expect(wordsFor(key as PermissionName, ctx())).toEqual({ key, label, text, weight });

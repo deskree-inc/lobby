@@ -146,6 +146,38 @@ describe("background pages", () => {
     expect(pages.processes()).toEqual(new Map());
   });
 
+  it("a kept page stays loaded with no call and no registration, and goes once released and no call waits (ADR 0068)", async () => {
+    const pages = setup();
+    pages.keep("tool-probe");
+    expect(views).toHaveLength(1);
+    const contents = views[0]!.webContents;
+    contents.commit("first");
+    const main = frame(contents.mainFrame.frameTreeNodeId, "first");
+    expect(pages.frames()).toEqual([contents.mainFrame]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(contents.isDestroyed()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // A call to a kept page that never registers is refused at the timeout, and the page stays; a later one still works.
+    const first = pages.frame("tool-probe");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await settled(first)).toEqual({ value: undefined });
+    expect(contents.isDestroyed()).toBe(false);
+    const second = pages.frame("tool-probe");
+    pages.registered(main);
+    expect(await settled(second)).toEqual({ value: main });
+    expect(views).toHaveLength(1);
+
+    // Released while a call waits: it ends with the call.
+    pages.release("tool-probe");
+    expect(contents.isDestroyed()).toBe(false);
+    pages.done("tool-probe");
+    expect(contents.isDestroyed()).toBe(true);
+    expect(pages.frames()).toEqual([]);
+    pages.keep("bare");
+    expect(views).toHaveLength(1);
+  });
+
   it("a microapp with neither page nor widget loads nothing", async () => {
     const pages = setup();
     expect(await settled(pages.frame("bare"))).toEqual({ value: undefined });
