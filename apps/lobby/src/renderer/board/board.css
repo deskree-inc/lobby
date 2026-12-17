@@ -30,7 +30,7 @@ body {
 .x-lobby { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--lobby-board-bar-height) minmax(0, 1fr); overflow: hidden; }
 /* Home in the middle of the space the list leaves; the list keeps to the window's right edge. */
 .x-main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 0;
-  /* On a wide window the grid grows rather than adding columns (ADR 0068): board.ts sets the scale here, on Home's part
+  /* On a wide window the grid grows rather than adding columns (ADR 0072): board.ts sets the scale here, on Home's part
      of the page only, from the room beside the panel: 1 until that is 1240 px, then smoothly up to 1.5. Each widget's
      page is drawn bigger by the same amount, so a widget looks the same, only bigger. Every length the drag code reads
      is a real pixel. */
@@ -38,7 +38,7 @@ body {
   --lobby-board-gap: calc(var(--lobby-space-12) * var(--lobby-board-scale));
   --lobby-board-cell: calc((var(--lobby-size-48) * 3 + var(--lobby-space-8)) * var(--lobby-board-scale)); /* 152, square, at 1 */
   --lobby-board-radius: calc(var(--lobby-radius-16) * var(--lobby-board-scale)); }
-.x-bar { height: var(--lobby-board-bar-height); padding-left: var(--lobby-board-bar-inset); -webkit-app-region: drag; }
+.x-bar { height: var(--lobby-board-bar-height); padding-left: var(--lobby-board-bar-inset); padding-right: var(--lobby-board-bar-end, 0px); -webkit-app-region: drag; }
 /* The slide is on only once the page has its first values (is-ready), so it does not play at load. */
 .is-ready .x-bar { transition: padding-left .35s cubic-bezier(.2, .7, .2, 1); }
 .x-bar button, .x-bar .c-tab { -webkit-app-region: no-drag; }

@@ -48,7 +48,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0029](0029-the-bar-starts-16-px-past-the-traffic-lights.md) | The bar starts 16 px past the traffic lights | Accepted |
 | [0030](0030-settings-is-made-when-the-pointer-reaches-the-gear.md) | Settings is made when the pointer reaches the gear | Accepted |
 | [0031](0031-what-the-settings-view-holds.md) | What the settings view holds | Accepted |
-| [0032](0032-lobby-updates-itself.md) | Lobby updates itself | Proposed (an Apple account, a public repository and an experiment), amended by 0041 |
+| [0032](0032-lobby-updates-itself.md) | Lobby updates itself | Proposed (an Apple account, a public repository and an experiment), amended by 0041, 0069 and 0071 |
 | [0033](0033-a-microapp-can-show-a-folder-without-asking.md) | A microapp can show a folder without asking | Accepted |
 | [0034](0034-always-run-comes-back-in-a-new-empty-folder.md) | "Always run" comes back, in a new, empty folder | Accepted, amended by 0038 |
 | [0035](0035-shorter-permission-words.md) | Shorter permission words, and the shared-session warning as a confirmation | Accepted, amended by 0048 |
@@ -79,12 +79,16 @@ Each record says whether the product owner made the decision in conversation, or
 | [0060](0060-a-microapp-hears-a-tasks-text-as-it-is-written.md) | A microapp hears a task's text as it is written, and which message each piece is part of | Accepted, amended by 0066 |
 | [0061](0061-docs-a-tab-of-the-boards-own.md) | Docs: a tab of the board's own, drawn from Lobby's README for apps and the microapp guide | Accepted, amended by 0065 |
 | [0062](0062-a-microapp-can-open-lobbys-join-box.md) | A microapp can open Lobby's join box, and never sees what is pasted in it | Accepted |
-| [0063](0063-the-preview-is-also-a-disk-image.md) | The unsigned preview is also a disk image | Accepted |
+| [0063](0063-the-preview-is-also-a-disk-image.md) | The unsigned preview is also a disk image | Accepted, amended by 0069 |
 | [0064](0064-a-joiner-is-not-shown-the-address-notice.md) | A joiner is not shown the address notice | Accepted |
 | [0065](0065-community-and-docs-move-like-an-apps-tab.md) | Community and Docs open last and move like an app's tab | Accepted |
 | [0066](0066-a-failed-task-says-why-in-lobbys-words.md) | A failed task tells its microapp why, in Lobby's own words | Accepted |
 | [0067](0067-a-packaged-lobby-takes-its-environment-from-the-login-shell.md) | A packaged Lobby takes a few names from the person's login shell | Accepted |
-| [0068](0068-one-resizable-side-panel-width-and-a-grid-that-grows.md) | One resizable side-panel width, and a Home grid that grows on wide windows | Accepted |
+| [0068](0068-microapps-hear-each-other-wait-for-the-person-and-run-on-their-own.md) | Microapps hear each other, wait for the person, and run on their own | Accepted |
+| [0069](0069-the-first-signed-release-is-built-by-hand.md) | The first signed release is built by hand | Accepted |
+| [0070](0070-lobby-runs-and-ships-on-windows-and-linux.md) | Lobby runs and ships on Windows and Linux | Accepted |
+| [0071](0071-lobby-updates-itself-from-its-own-releases.md) | Lobby updates itself from its own releases | Accepted |
+| [0072](0072-one-resizable-side-panel-width-and-a-grid-that-grows.md) | One resizable side-panel width, and a Home grid that grows on wide windows | Accepted |
 
 ## Template
 

@@ -13,10 +13,11 @@
     "cli": "pnpm run --silent build:cli && node out/cli/lobby.mjs",
     "icon": "node scripts/icon.mjs",
     "build:native": "node-gyp rebuild --directory native/window-style --target=45.5.0 --dist-url=https://electronjs.org/headers",
-    "package": "electron-vite build && pnpm run build:native && node scripts/package.mjs",
+    "package": "electron-vite build && node scripts/build-native.mjs && node scripts/package.mjs",
     "e2e:packaged": "pnpm run package && playwright test --config test/e2e/packaged.config.ts packaged-static",
     "e2e:packaged-launch": "pnpm run package && playwright test --config test/e2e/packaged.config.ts packaged-launch",
-    "publish:preview": "node scripts/publish-preview.mjs"
+    "publish:preview": "node scripts/publish-preview.mjs",
+    "publish:release": "node scripts/publish-release.mjs"
   },
   "dependencies": {},
   "devDependencies": {
@@ -27,7 +28,7 @@
     "electron": "45.5.0",
     "electron-vite": "6.0.0",
     "fast-check": "4.11.0",
-    "node-gyp": "12.4.0",
+    "node-gyp": "13.2.0",
     "typescript": "7.0.2",
     "vite": "8.3.8",
     "vitest": "5.1.2"

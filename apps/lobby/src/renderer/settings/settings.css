@@ -31,7 +31,7 @@ button { font: inherit; letter-spacing: inherit; }
 
 /* The bar: Home's bar, with the Home tab and the gear. It is the window's title bar, so it drags the window. */
 .x-lobby { display: grid; grid-template-rows: var(--lobby-board-bar-height) minmax(0, 1fr); overflow: hidden; }
-.x-bar { height: var(--lobby-board-bar-height); padding-left: var(--lobby-board-bar-inset); -webkit-app-region: drag; }
+.x-bar { height: var(--lobby-board-bar-height); padding-left: var(--lobby-board-bar-inset); padding-right: var(--lobby-board-bar-end, 0px); -webkit-app-region: drag; }
 .is-ready .x-bar { transition: padding-left .35s cubic-bezier(.2, .7, .2, 1); }
 .x-bar button, .x-bar .c-tab { -webkit-app-region: no-drag; }
 /* The open apps' tabs after Home, laid out as Home's bar lays them out (board.css), so nothing moves as settings opens

@@ -10,6 +10,10 @@ import { loadHeld, loadLayout, type BoardLayout } from "./board/layout";
 import { COMMAND_NAMES, createCommands, type Result, type Surfaces, type Where } from "./commands";
 import { folderRegistry, type MicroappRegistry } from "./microapps/registry";
 
+// These need what Windows does not have (ADR 0070): a save made to fail by chmod, a FIFO, a file name Windows refuses,
+// a relative path to another drive, or an executable script.
+const POSIX_ONLY = process.platform === "win32";
+
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../test/fixtures/microapps");
 
 let dir: string;
@@ -633,7 +637,7 @@ describe("commands", () => {
     expect(changes).toEqual([]);
   });
 
-  it("a failed save while putting a held widget back changes nothing and tells no listener", async () => {
+  it.skipIf(POSIX_ONLY)("a failed save while putting a held widget back changes nothing and tells no listener", async () => {
     const saved = [
       { id: "widget-only", size: "small", column: 0, row: 0 }, { id: "both", size: "large", column: 3, row: 1 },
       { id: "page-only", size: "small", column: 2, row: 0 },

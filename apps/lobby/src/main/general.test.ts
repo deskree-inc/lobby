@@ -3,6 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createGeneral, type GeneralSettings } from "./general";
+import { expectMode } from "../../test/mode";
+
+// These need what Windows does not have (ADR 0070): a save made to fail by chmod, a FIFO, a file name Windows refuses,
+// a relative path to another drive, or an executable script.
+const POSIX_ONLY = process.platform === "win32";
 
 let dir: string;
 
@@ -66,7 +71,7 @@ describe("general settings", () => {
     expect(general.get()).toEqual(chosen);
     expect(system.setThemeSource).toHaveBeenLastCalledWith("light");
     expect(JSON.parse(readFileSync(file(), "utf8"))).toEqual(chosen);
-    expect(statSync(file()).mode & 0o777).toBe(0o600);
+    expectMode(statSync(file()), 0o600);
     // No temp file is left beside it.
     expect(readdirSync(dir)).toEqual(["general.json"]);
 
@@ -113,7 +118,7 @@ describe("general settings", () => {
     expect(system.playSound).not.toHaveBeenCalled();
   });
 
-  it("switching the menu bar on and off calls setMenuBar, and the saved value is applied at start", () => {
+  it.skipIf(POSIX_ONLY)("switching the menu bar on and off calls setMenuBar, and the saved value is applied at start", () => {
     const { general, system } = make();
     expect(system.setMenuBar).toHaveBeenCalledExactlyOnceWith(false);
     general.set({ menuBar: true });
@@ -181,7 +186,7 @@ describe("general settings", () => {
     expect(system.playSound).toHaveBeenCalledTimes(3);
   });
 
-  it("an unknown field or a value of the wrong type is refused and nothing is saved", () => {
+  it.skipIf(POSIX_ONLY)("an unknown field or a value of the wrong type is refused and nothing is saved", () => {
     const { general, system } = make();
     general.set({ menuBar: true });
     const saved = readFileSync(file(), "utf8");

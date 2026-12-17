@@ -3,7 +3,7 @@
 // Nothing here logs, and no error carries a file's contents.
 import { randomBytes } from "node:crypto";
 import { mkdir, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, posix, win32 } from "node:path";
 import type { HookTarget } from "./targets";
 
 export interface HookInstaller {
@@ -23,6 +23,38 @@ const SCRIPT = [
   "exit 0",
 ].join("\n") + "\n";
 
+// Byte for byte resources/hook-forward.ps1, the forwarder on Windows, where there is no /bin/sh to count on: Claude Code
+// runs a hook's command in Git Bash, or in PowerShell when Git Bash is missing, and both start powershell.exe.
+const SCRIPT_WINDOWS = [
+  "# Lobby's hook forwarder for Windows, the twin of hook-forward.sh. It sends the hook's standard input, as bytes, to",
+  "# the address in ingest-<harness>.conf beside it, with no proxy and a 1 second limit, and always exits 0.",
+  "param([string]$Harness)",
+  "try {",
+  "  if ($Harness -cnotmatch '^[a-z0-9-]+$') { exit 0 }",
+  "  $conf = Join-Path $PSScriptRoot \"ingest-$Harness.conf\"",
+  "  if (-not (Test-Path -LiteralPath $conf -PathType Leaf)) { exit 0 }",
+  "  $line = [System.IO.File]::ReadAllLines($conf)[0]",
+  "  if ($line -cnotmatch '^url = \"(http://127\\.0\\.0\\.1:[0-9]{1,5}/[A-Za-z0-9/_-]+)\"$') { exit 0 }",
+  "  $url = $Matches[1]",
+  "  $body = New-Object System.IO.MemoryStream",
+  "  [Console]::OpenStandardInput().CopyTo($body)",
+  "  $bytes = $body.ToArray()",
+  "  $request = [System.Net.HttpWebRequest]::Create($url)",
+  "  $request.Method = 'POST'",
+  "  $request.ContentType = 'application/json'",
+  "  $request.Proxy = $null",
+  "  $request.Timeout = 1000",
+  "  $request.ReadWriteTimeout = 1000",
+  "  $request.ContentLength = $bytes.Length",
+  "  $stream = $request.GetRequestStream()",
+  "  $stream.Write($bytes, 0, $bytes.Length)",
+  "  $stream.Close()",
+  "  $request.GetResponse().Close()",
+  "} catch {",
+  "}",
+  "exit 0",
+].join("\n") + "\n";
+
 // The folder is pasted inside double quotes in a command /bin/sh runs: these would end the quotes or expand.
 const UNSAFE_IN_QUOTES = /["`$\\\u0000-\u001f]/;
 
@@ -36,17 +68,35 @@ function errorCode(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException).code;
 }
 
-export function hookInstaller(opts: { target: HookTarget; supportDir: string }): HookInstaller {
+// The forwarder and the command a hook runs, for a platform. On Windows the folder is written with forward slashes,
+// which PowerShell takes and which Git Bash leaves as they are (it would eat backslashes), and the command names
+// powershell.exe, which both shells find on the PATH.
+export function forwarderFor(supportDir: string, harness: string, platform: NodeJS.Platform = process.platform): { name: string; text: string; folder: string; command: string } {
+  if (platform !== "win32") {
+    return { name: "hook-forward.sh", text: SCRIPT, folder: supportDir, command: `/bin/sh "${posix.join(supportDir, "hook-forward.sh")}" ${harness}` };
+  }
+  const folder = supportDir.replaceAll("\\", "/");
+  return {
+    name: "hook-forward.ps1", text: SCRIPT_WINDOWS, folder,
+    command: `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${folder}/hook-forward.ps1" ${harness}`,
+  };
+}
+
+export function hookInstaller(opts: { target: HookTarget; supportDir: string; platform?: NodeJS.Platform }): HookInstaller {
   const { target, supportDir } = opts;
+  const platform = opts.platform ?? process.platform;
   const file = target.filePath;
   const backup = `${file}.lobby-backup`;
-  const script = join(supportDir, "hook-forward.sh");
-  const command = `/bin/sh "${script}" ${target.harness}`;
-  const suffix = `hook-forward.sh" ${target.harness}`;
+  const forwarder = forwarderFor(supportDir, target.harness, platform);
+  const script = join(supportDir, forwarder.name);
+  const command = forwarder.command;
+  // Either forwarder's entry is Lobby's, so a settings file carried from one platform to another is still cleaned up.
+  const suffixes = [`hook-forward.sh" ${target.harness}`, `hook-forward.ps1" ${target.harness}`];
 
   function checkSupportDir(): void {
-    if (!isAbsolute(supportDir)) throw new Error(`Lobby's support folder is not an absolute path: ${supportDir}`);
-    if (UNSAFE_IN_QUOTES.test(supportDir)) {
+    const absolute = platform === "win32" ? win32.isAbsolute(supportDir) : isAbsolute(supportDir);
+    if (!absolute) throw new Error(`Lobby's support folder is not an absolute path: ${supportDir}`);
+    if (UNSAFE_IN_QUOTES.test(forwarder.folder)) {
       throw new Error("Lobby's support folder holds a quote, backquote, dollar sign, backslash or control character");
     }
   }
@@ -54,7 +104,7 @@ export function hookInstaller(opts: { target: HookTarget; supportDir: string }):
   // An entry is Lobby's by its command's ending alone, whatever its type or folder.
   function isLobbys(handler: unknown): boolean {
     if (!isObject(handler) || !Object.hasOwn(handler, "command")) return false;
-    return typeof handler.command === "string" && handler.command.endsWith(suffix);
+    return typeof handler.command === "string" && suffixes.some((suffix) => (handler.command as string).endsWith(suffix));
   }
 
   function holdsLobbys(groups: unknown): boolean {
@@ -189,7 +239,7 @@ export function hookInstaller(opts: { target: HookTarget; supportDir: string }):
       }
 
       await mkdir(supportDir, { recursive: true });
-      await write(script, SCRIPT, 0o700);
+      await write(script, forwarder.text, 0o700);
 
       if (!hasHooks) root.hooks = {};
       const hooks = root.hooks as Json;

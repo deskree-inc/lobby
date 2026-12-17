@@ -189,7 +189,7 @@ export function bridgeScript(tools: McpTool[]): string {
     "  local address='' out='' status=1",
     "  if [ -r \"$ADDRESS_FILE\" ]; then address=$(cat \"$ADDRESS_FILE\"); fi",
     "  if [ -n \"$address\" ]; then",
-    "    out=$(printf '%s' \"$line\" | /usr/bin/curl -q -sS --fail --noproxy '*' --connect-timeout 2 --max-time 120 \\",
+    "    out=$(printf '%s' \"$line\" | /usr/bin/curl -q -sS --fail --noproxy '*' --connect-timeout 2 --max-time 3720 \\",
     "      -K <(printf 'url = \"%s\"\\n' \"$address\") \\",
     "      -H 'Content-Type: application/json' -H 'Accept: application/json' --data-binary @-)",
     "    status=$?",

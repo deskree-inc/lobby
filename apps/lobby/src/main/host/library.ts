@@ -7,7 +7,7 @@
 // session of the frame that sent it, and nothing that crosses holds the session's id, key, invitation or relay.
 import { clipboard, type WebFrameMain } from "electron";
 import {
-  LOBBY_AGENT_CANCEL, LOBBY_AGENT_EVENT, LOBBY_AGENT_RUN, LOBBY_CHOOSE_FOLDER, LOBBY_OPEN_LINK, LOBBY_LOCAL_FETCH, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_HOST_END, LOBBY_HOST_EVENT, LOBBY_HOST_PEOPLE,
+  LOBBY_AGENT_CANCEL, LOBBY_AGENT_END, LOBBY_AGENT_EVENT, LOBBY_AGENT_FOLLOW_UP, LOBBY_AGENT_RUN, LOBBY_CHOOSE_FOLDER, LOBBY_OPEN_LINK, LOBBY_LOCAL_FETCH, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_EVENTS_PUBLISH, LOBBY_HOST_PROJECT, LOBBY_NOTIFY, LOBBY_PREVIEW_OPEN, LOBBY_SURFACE, LOBBY_HOST_END, LOBBY_HOST_EVENT, LOBBY_HOST_PEOPLE,
   LOBBY_HOST_REMOVE, LOBBY_HOST_SEND, LOBBY_OPEN_PAGE, LOBBY_OPEN_SETTINGS, LOBBY_PERMISSIONS_REQUEST, LOBBY_SERVERS_BOARD, LOBBY_SERVERS_START, LOBBY_SERVERS_STOP, LOBBY_SERVERS_STOP_ALL, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_PROJECTS, LOBBY_SESSIONS_READ, LOBBY_SHARED_CURRENT, LOBBY_SHARED_EVENT,
   LOBBY_SHARED_COPY_INVITATION, LOBBY_SHARED_JOIN, LOBBY_SHARED_LEAVE, LOBBY_SHARED_OPEN, LOBBY_SHARED_SEND, LOBBY_SHOW_FOLDER, LOBBY_STATE_GET, LOBBY_STATE_KEYS, LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL,
   LOBBY_TOOL_REGISTER, LOBBY_TOOL_REPLY, LOBBY_TOOL_UNREGISTER,
@@ -26,6 +26,9 @@ import type { Person, SessionEvent, Sessions } from "../sessions/service";
 import type { SessionSettings } from "../sessions/settings";
 import type { Kind, SessionId } from "../sessions/wire";
 import { handleFor, handleFrameFor, type CallerCheck } from "./callers";
+import type { EventBus } from "./events";
+import type { Notifier } from "./notify";
+import type { Previews } from "./preview";
 import type { FrameIdentity } from "./frames";
 import { handleForHost, type HostPages } from "./host-page";
 import { localInit, localPath, sendLocal, type LocalResult } from "./local-port";
@@ -51,7 +54,7 @@ const JOIN_FAILED = "Lobby's join box could not be shown.";   // not Cancel's wo
 
 // JSON: null, a boolean, a finite number, a string, an array of JSON, or a plain object of JSON with no cycle.
 // The same rule is written out again in the preload, which may require nothing but electron.
-function isJson(value: unknown, path: Set<object> = new Set()): value is JsonValue {
+export function isJson(value: unknown, path: Set<object> = new Set()): value is JsonValue {
   if (value === null || typeof value === "boolean" || typeof value === "string") return true;
   if (typeof value === "number") return Number.isFinite(value);
   if (typeof value !== "object" || path.has(value)) return false;
@@ -97,7 +100,7 @@ function kindOf(opts: unknown): Kind | undefined {
 }
 
 // The names a microapp may ask for in place: every named permission but shared sessions.
-const ASKABLE: ReadonlySet<string> = new Set<PermissionName>(["sessions", "agent-read", "agent-act", "agent-projects", "commands", "servers", "outside-tools", "camera", "microphone"]);
+const ASKABLE: ReadonlySet<string> = new Set<PermissionName>(["sessions", "agent-read", "agent-act", "agent-projects", "commands", "servers", "outside-tools", "camera", "microphone", "notifications", "background"]);
 
 // start's options: none, or a plain object with a port from 1 to 65535 and replace as a boolean, each optional.
 function startOptions(opts: unknown): { port?: number; replace?: boolean } | undefined {
@@ -117,13 +120,17 @@ export function startLibrary(deps: {
   sessions: SessionsService;
   identity: Pick<FrameIdentity, "microappOf">;
   manifestOf?(id: string): Microapp | undefined;
-  widgets(): WebFrameMain[];                               // the board's direct children and the open full pages' main frames
+  widgets(): WebFrameMain[];                               // the board's direct children, the open full pages', host pages' and background pages' main frames
+  surfaceOf?(frame: WebFrameMain): "widget" | "page" | "background" | "host";
   openSettings(): void;
   openPage(id: string): Promise<boolean>;               // this microapp's own full page, inside, in front; false when it has none
   showFolder(path: unknown): Promise<boolean>;          // a folder in a Finder window; false for anything that is not a folder
   chooseFolder?(): Promise<string | null>;              // the system's folder dialog; the folder picked, or null
   openLink?(url: unknown): Promise<boolean>;            // an https page in the default browser; false for any other address
   state: MicroappState;
+  events?: EventBus;
+  notifier?: Notifier;
+  previews?: Previews;
   agent?: MicroappTasks;
   commands?: DirectCommands;
   projects?: Pick<Projects, "list">;
@@ -165,6 +172,13 @@ export function startLibrary(deps: {
     return true;
   });
 
+  handleFrameFor("microapp", LOBBY_SURFACE, check, (_caller, frame) => deps.surfaceOf?.(frame) ?? "page");
+
+  // The project a host chose when it opened its session (ADR 0068), by microapp, while that session lasts. host.js may
+  // give it to a read-only task with no click, as the host clicked to open the session with it.
+  const sessionProjects = new Map<string, string>();
+  const hostFrame = (frame: WebFrameMain) => deps.shared?.hostPages.sessionOf(frame) !== undefined;
+
   // Opens the settings view and does nothing else: no grant changes and nothing comes back.
   handleFor("microapp", LOBBY_OPEN_SETTINGS, check, () => {
     deps.openSettings();
@@ -205,6 +219,24 @@ export function startLibrary(deps: {
   handleFor("microapp", LOBBY_STATE_REMOVE, check, (caller, key) => keyed(key, (k) => deps.state.remove(caller.id, k)));
   handleFor("microapp", LOBBY_STATE_KEYS, check, (caller) => deps.state.keys(caller.id));
 
+  // A preview window (ADR 0068). The preload sends it only right after a click or key press in the frame.
+  if (deps.previews) {
+    const previews = deps.previews;
+    handleFor("microapp", LOBBY_PREVIEW_OPEN, check, (caller, port, path) => previews.open(caller.id, port, path));
+  }
+
+  if (deps.notifier) {
+    const notifier = deps.notifier;
+    handleFor("microapp", LOBBY_NOTIFY, check, (caller, req) => notifier.notify(caller.id, req));
+  }
+
+  // An event the caller publishes (ADR 0068): the bus checks the name against the caller's own manifest, and the id is
+  // the check's, never the page's.
+  if (deps.events) {
+    const events = deps.events;
+    handleFor("microapp", LOBBY_EVENTS_PUBLISH, check, (caller, event, data) => events.publish(caller.id, event, data));
+  }
+
   if (deps.agent) {
     const agent = deps.agent;
     // A task's events go to each frame of the microapp that started it, checked again just before each send.
@@ -219,18 +251,35 @@ export function startLibrary(deps: {
     };
     // The task's id is known only once start resolves, so the events that come first wait for it. The request
     // is checked by start, and nothing in it names who the caller is.
-    handleFor("microapp", LOBBY_AGENT_RUN, check, async (caller, req) => {
+    const started = async (id: string, begin: (onEvent: (e: MicroappTaskEvent) => void) => Promise<{ ok: true; taskId: string } | { ok: false; reason: string }>) => {
       let taskId: string | undefined;
       const early: MicroappTaskEvent[] = [];
-      const result = await agent.start(caller.id, req as Parameters<MicroappTasks["start"]>[1], (event) => {
+      const result = await begin((event) => {
         if (taskId === undefined) early.push(event);
-        else sendEvent(caller.id, taskId, event);
+        else sendEvent(id, taskId, event);
       });
       if (result.ok) {
         taskId = result.taskId;
-        for (const event of early) sendEvent(caller.id, taskId, event);
+        for (const event of early) sendEvent(id, taskId, event);
       }
       return result;
+    };
+    // From a host page, a project is taken only when it is the one the host opened the session with (ADR 0068); any
+    // other frame's preload sent it only right after a click.
+    handleFrameFor("microapp", LOBBY_AGENT_RUN, check, (caller, frame, req) => {
+      const project = typeof req === "object" && req !== null ? (req as { project?: unknown }).project : undefined;
+      if (project !== undefined && hostFrame(frame) && (sessionProjects.get(caller.id) !== project || deps.shared?.sessions.of(caller.id)?.role !== "host")) {
+        return { ok: false, reason: "host.js may give a task only the project its session was opened with." };
+      }
+      return started(caller.id, (onEvent) => agent.start(caller.id, req as Parameters<MicroappTasks["start"]>[1], onEvent));
+    });
+    // A kept task's next turn (ADR 0068): only the caller's own task, by the id of its last turn.
+    handleFor("microapp", LOBBY_AGENT_FOLLOW_UP, check, (caller, taskId, req) =>
+      typeof taskId === "string"
+        ? started(caller.id, (onEvent) => agent.followUp(caller.id, taskId, req as { prompt: string; data?: string }, onEvent))
+        : { ok: false, reason: "That task is not kept open, or its session has closed." });
+    handleFor("microapp", LOBBY_AGENT_END, check, async (caller, taskId) => {
+      if (typeof taskId === "string") await agent.end(caller.id, taskId);
     });
     handleFor("microapp", LOBBY_AGENT_CANCEL, check, async (caller, taskId) => {
       if (typeof taskId === "string") await agent.cancel(caller.id, taskId);
@@ -368,7 +417,10 @@ export function startLibrary(deps: {
       watched.add(id);
       sessions.onPage(id, (e: SessionEvent) => {
         if (e.t === "message") toPages(id, { t: "message", data: e.data });
-        else if (e.t === "ended") toPages(id, { t: "change" });
+        else if (e.t === "ended") {
+          sessionProjects.delete(id);
+          toPages(id, { t: "change" });
+        }
         else toPages(id, { t: "change", now: nowOf(id) });
       });
     };
@@ -405,8 +457,21 @@ export function startLibrary(deps: {
     // relay-only off, the address notice for hosts is asked once, beside the first-open question in the same dialog
     // (issue #305), and kept only on Allow.
     const asking = new Set<string>();
-    handleShared(LOBBY_SHARED_OPEN, async (id, frame) => {
+    handleShared(LOBBY_SHARED_OPEN, async (id, frame, opts) => {
       if (background.microappOf(frame) !== undefined) throw new Error(NOT_ALLOWED);
+      // A project for host.js (ADR 0068): one on Lobby's list, under agent-projects. The preload sent it only right
+      // after a click.
+      const project = typeof opts === "object" && opts !== null ? (opts as { project?: unknown }).project : undefined;
+      if (project !== undefined) {
+        const listed = typeof project === "string" && grants.has(id, "agent-projects")
+          && (await deps.projects?.list() ?? []).some((p) => p.places.some((pl) => pl.folder === project));
+        if (!listed) return { ok: false, reason: "That folder is not a project on Lobby's list, or reading projects is switched off for this microapp." };
+      }
+      const opened = await openAsked(id, frame);
+      if (opened.ok && typeof project === "string") sessionProjects.set(id, project);
+      return opened;
+    });
+    const openAsked = async (id: string, _frame: WebFrameMain): Promise<{ ok: true } | { ok: false; reason: string }> => {
       if (!grants.has(id, "shared-sessions") || shared.removing(id) || sessions.inSession(id) || settings.relay() === undefined) {
         return resultOf(await sessions.open(id));
       }
@@ -428,7 +493,7 @@ export function startLibrary(deps: {
       if (needs.open && install !== undefined && grants.has(id, "shared-sessions") && !shared.removing(id)) await settings.allowOpen(id, install);
       if (needs.notice) await settings.sawHostNotice();
       return open(id);
-    });
+    };
     handleShared(LOBBY_SHARED_CURRENT, (id) => nowOf(id));
     handleShared(LOBBY_SHARED_SEND, (id, _frame, data, opts) => {
       const kind = kindOf(opts);
@@ -470,6 +535,8 @@ export function startLibrary(deps: {
 
     // Each acts on the session of the host page that sent it, and on nothing its arguments name.
     const ownSession = (id: string, session: SessionId) => sessions.of(id)?.session === session;
+    handleForHost(LOBBY_HOST_PROJECT, check, hostPages, (session, caller) =>
+      ownSession(caller.id, session) ? sessionProjects.get(caller.id) ?? null : null);
     handleForHost(LOBBY_HOST_PEOPLE, check, hostPages, (session, caller) =>
       ownSession(caller.id, session) ? sessions.of(caller.id)!.people.map(personOf) : []);
     handleForHost(LOBBY_HOST_SEND, check, hostPages, (session, _caller, to, data, opts) => {

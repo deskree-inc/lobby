@@ -5,11 +5,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { writeIngestAddresses } from "../config";
-import { hookInstaller } from "./installer";
+import { forwarderFor, hookInstaller } from "./installer";
 import { claudeCodeTarget } from "./targets";
+import { expectMode } from "../../../test/mode";
 
 const FIXTURE = fileURLToPath(new URL("../../../test/fixtures/claude-code/settings-with-hooks.json", import.meta.url));
 const SCRIPT = fileURLToPath(new URL("../../../resources/hook-forward.sh", import.meta.url));
+const SCRIPT_WINDOWS = fileURLToPath(new URL("../../../resources/hook-forward.ps1", import.meta.url));
 const EVENTS = [
   "SessionStart", "UserPromptSubmit", "PermissionRequest", "PermissionDenied", "PostToolUse",
   "PostToolUseFailure", "Notification", "Stop", "StopFailure", "SessionEnd",
@@ -78,7 +80,8 @@ describe("claudeCodeTarget", () => {
   });
 });
 
-describe("hookInstaller on the Claude Code target", () => {
+// The POSIX forwarder: its folder is pasted into a /bin/sh command, so a Windows folder (backslashes) is refused there.
+describe.skipIf(process.platform === "win32")("hookInstaller on the Claude Code target", () => {
   it("install then remove leaves the parsed file deep-equal to the original", async () => {
     const original = await useFixture();
     const installer = installerFor();
@@ -116,7 +119,7 @@ describe("hookInstaller on the Claude Code target", () => {
     const installer = installerFor();
     await installer.install();
     expect(await installer.isInstalled()).toBe(true);
-    expect((await stat(settings)).mode & 0o777).toBe(0o600);
+    expectMode((await stat(settings)), 0o600);
     await installer.remove();
     expect(await parsed()).toEqual({});
     expect(await readdir(dir)).not.toContain("settings.json.lobby-backup");
@@ -198,7 +201,7 @@ describe("hookInstaller on the Claude Code target", () => {
     const backup = `${settings}.lobby-backup`;
     await installer.install();
     expect((await readFile(backup)).equals(original)).toBe(true);
-    expect((await stat(backup)).mode & 0o777).toBe(0o600);
+    expectMode((await stat(backup)), 0o600);
     await installer.remove();
     await writeFile(settings, JSON.stringify({ edited: true }));
     await installer.install();
@@ -246,9 +249,9 @@ describe("hookInstaller on the Claude Code target", () => {
     await chmod(settings, 0o640);
     const installer = installerFor();
     await installer.install();
-    expect((await stat(settings)).mode & 0o777).toBe(0o640);
+    expectMode((await stat(settings)), 0o640);
     await installer.remove();
-    expect((await stat(settings)).mode & 0o777).toBe(0o640);
+    expectMode((await stat(settings)), 0o640);
   });
 
   it("install through a symlink keeps the link", async () => {
@@ -289,7 +292,7 @@ describe("hookInstaller on the Claude Code target", () => {
   });
 });
 
-describe("properties over generated hook files", () => {
+describe.skipIf(process.platform === "win32")("properties over generated hook files", () => {
   const OTHER_EVENTS = ["PreToolUse", "SubagentStart", "PostToolBatch"];
   const noProto = (key: string) => key !== "__proto__";
 
@@ -369,4 +372,40 @@ describe("properties over generated hook files", () => {
       expect((await readFile(file)).equals(bytes)).toBe(true);
     })));
   }, 60_000);
+});
+
+describe("hookInstaller on Windows", () => {
+  const windowsInstaller = () => hookInstaller({ target: claudeCodeTarget(settings), supportDir, platform: "win32" });
+
+  it("each hook starts powershell.exe on hook-forward.ps1, its folder written with forward slashes", () => {
+    const made = forwarderFor("C:\\Users\\someone\\AppData\\Roaming\\Lobby", "claude-code", "win32");
+    expect(made.name).toBe("hook-forward.ps1");
+    expect(made.command).toBe('powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:/Users/someone/AppData/Roaming/Lobby/hook-forward.ps1" claude-code');
+    expect(forwarderFor("/x", "claude-code", "linux").command).toBe('/bin/sh "/x/hook-forward.sh" claude-code');
+  });
+
+  it("installs the PowerShell forwarder byte for byte as resources/hook-forward.ps1, and every entry names it", async () => {
+    await useFixture();
+    await windowsInstaller().install();
+    expect((await readFile(join(supportDir, "hook-forward.ps1"))).equals(await readFile(SCRIPT_WINDOWS))).toBe(true);
+    const hooks = (await parsed()).hooks as Json;
+    for (const event of EVENTS) {
+      const ours = (hooks[event] as Json[]).flatMap((g) => g.hooks as Json[]).filter((h) => String(h.command).endsWith('hook-forward.ps1" claude-code'));
+      expect(ours, event).toHaveLength(1);
+      expect(ours[0]).toMatchObject({ type: "command", timeout: 2, async: true });
+    }
+    expect(await windowsInstaller().isInstalled()).toBe(true);
+  });
+
+  it("remove takes out a Windows entry and a POSIX one alike, and leaves the person's own hooks", async () => {
+    const before = await useFixture();
+    await windowsInstaller().install();
+    await windowsInstaller().remove();
+    expect(await parsed()).toEqual(JSON.parse(before.toString("utf8")));
+  });
+
+  it("a folder holding a quote or a dollar sign is refused, as on macOS", async () => {
+    const bad = hookInstaller({ target: claudeCodeTarget(settings), supportDir: "C:\\Users\\a$b\\Lobby", platform: "win32" });
+    await expect(bad.plan()).rejects.toThrow(/quote, backquote, dollar sign/);
+  });
 });

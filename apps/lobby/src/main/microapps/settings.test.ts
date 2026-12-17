@@ -20,6 +20,10 @@ import type { PermissionKey } from "./manifest";
 import { createMicroappSettings, forgetOnRemove, type MicroappSettingsEntry } from "./settings";
 import { stateStore } from "./state";
 
+// These need what Windows does not have (ADR 0070): a save made to fail by chmod, a FIFO, a file name Windows refuses,
+// a relative path to another drive, or an executable script.
+const POSIX_ONLY = process.platform === "win32";
+
 const LIMITS = { maxFiles: 2000, maxBytes: 50 * 1024 * 1024 };
 const PAGE = "<!doctype html><title>Fixture</title>";
 
@@ -187,7 +191,7 @@ async function remember(w: World, id: string, marker: string): Promise<string[]>
 }
 
 describe("microapp settings", () => {
-  it("list gives every installed microapp with its permissions' words and switches", async () => {
+  it.skipIf(POSIX_ONLY)("list gives every installed microapp with its permissions' words and switches", async () => {
     const w = await world();
     await imported(w, NOTES, ["agent-read", "commands", "domain:api.example.com"]);
     // Before a folder is chosen its entry holds no path, and its switch is off.
@@ -360,7 +364,7 @@ describe("microapp settings", () => {
     }
   });
 
-  it("forgetAlwaysRun removes that command only", async () => {
+  it.skipIf(POSIX_ONLY)("forgetAlwaysRun removes that command only", async () => {
     const w = await world();
     await imported(w);
     const first = await remember(w, "notes", "first");
@@ -406,7 +410,7 @@ describe("microapp settings", () => {
     expect(count).toBe(was);
   });
 
-  it("removing a microapp with a running task cancels it, ends and forgets its commands, forgets its folders and clears its page's storage, in that order", async () => {
+  it.skipIf(POSIX_ONLY)("removing a microapp with a running task cancels it, ends and forgets its commands, forgets its folders and clears its page's storage, in that order", async () => {
     const w = await world();
     await imported(w);
     const tasks = new FakeTasks();

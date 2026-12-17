@@ -1,4 +1,4 @@
-# 0068. One resizable side-panel width, and a Home grid that grows on wide windows
+# 0072. One resizable side-panel width, and a Home grid that grows on wide windows
 
 - **Status:** Accepted
 - **Date:** 2026-12-16

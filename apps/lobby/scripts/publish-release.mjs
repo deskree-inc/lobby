@@ -1,0 +1,55 @@
+// Publishes a signed and notarised release of Lobby as a GitHub release of this checkout's own repository:
+// `LOBBY_SIGN_IDENTITY=… LOBBY_NOTARY_PROFILE=… pnpm --filter lobby publish:release`. A person runs it by hand on the
+// Mac whose keychain holds the Developer ID identity and the notarytool profile (see scripts/package.mjs).
+//
+// It refuses, before building or publishing anything, when either variable is unset, when the tree has any change
+// (untracked files count), or when the tag v<version> exists here or on GitHub, as a release or as a bare tag. Then it
+// packages the clean HEAD, which signs, notarises and staples the app and the disk image, and creates the release from
+// that commit with the zip and the disk image as its files. It names no owner or repository: gh takes both from the
+// checkout.
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { releaseDmgName, releaseTagName, releaseZipName } from "./preview-names.mjs";
+
+function fail(message) {
+  console.error(`publish:release: ${message}`);
+  process.exit(1);
+}
+
+function output(command, args, cwd) {
+  const result = spawnSync(command, args, { cwd, encoding: "utf8" });
+  if (result.status !== 0) fail(`${command} ${args.join(" ")} failed: ${(result.stderr ?? "").trim()}`);
+  return result.stdout.trim();
+}
+
+const succeeds = (command, args, cwd) => spawnSync(command, args, { cwd, stdio: "ignore" }).status === 0;
+
+if (!process.env.LOBBY_SIGN_IDENTITY || !process.env.LOBBY_NOTARY_PROFILE) {
+  fail("set LOBBY_SIGN_IDENTITY and LOBBY_NOTARY_PROFILE: a release is signed and notarised");
+}
+
+const top = output("git", ["rev-parse", "--show-toplevel"], process.cwd());
+const { version } = JSON.parse(readFileSync(join(top, "apps", "lobby", "package.json"), "utf8"));
+const tag = releaseTagName(version);
+const assets = [releaseZipName(version), releaseDmgName(version)].map((name) => join(top, "apps", "lobby", "dist", name));
+
+if (output("git", ["status", "--porcelain"], top) !== "") fail("the tree has changes or untracked files: commit or remove them first");
+if (succeeds("git", ["rev-parse", "-q", "--verify", `refs/tags/${tag}`], top)) fail(`the tag ${tag} exists in this checkout`);
+if (succeeds("gh", ["release", "view", tag], top)) fail(`a release ${tag} exists on GitHub`);
+if (succeeds("gh", ["api", `repos/{owner}/{repo}/git/ref/tags/${tag}`], top)) fail(`the tag ${tag} exists on GitHub`);
+
+if (spawnSync("pnpm", ["--filter", "lobby", "package"], { cwd: top, stdio: "inherit" }).status !== 0) fail("packaging failed");
+for (const asset of assets) if (!existsSync(asset)) fail(`${asset} is missing after packaging`);
+
+const notes = [
+  `Lobby ${version} for Apple Silicon Macs, signed with Deskree's Developer ID and notarised by Apple.`,
+  "Open the disk image and drag Lobby into Applications.",
+  "Run from the Applications folder, it checks this repository's releases for updates and installs them itself (ADR 0071). "
+    + "A copy of an unsigned preview never updates: replace it with this release by hand.",
+].join("\n\n");
+const head = output("git", ["rev-parse", "HEAD"], top);
+const created = spawnSync("gh", [
+  "release", "create", tag, ...assets, "--target", head, "--title", `Lobby ${version}`, "--notes", notes,
+], { cwd: top, stdio: "inherit" });
+if (created.status !== 0) fail("creating the release failed");

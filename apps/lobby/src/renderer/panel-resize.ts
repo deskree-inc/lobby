@@ -1,4 +1,4 @@
-// The side panels' edge (ADR 0068): Home's list of installed apps and settings' sidebar are one width, set on the root
+// The side panels' edge (ADR 0072): Home's list of installed apps and settings' sidebar are one width, set on the root
 // as --lobby-panel-width, and dragging the line between a panel and its page changes it. The width is kept by the main
 // process, so both pages open at it; it is saved when a drag ends, not on every move, and a click that moves nothing
 // saves nothing. The handle is a thin strip over the line, wider than the line so it is easy to catch; the arrow keys

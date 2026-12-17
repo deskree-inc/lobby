@@ -40,7 +40,7 @@ interface BoardApi {
   homeMenu(): void;
   editing(on: boolean): void;
   onEditLayout(cb: () => void): () => void;
-  chrome(): Promise<{ barHeight: number; inset: number; fullScreen: boolean; panelWidth: number }>;
+  chrome(): Promise<{ barHeight: number; inset: number; end?: number; fullScreen: boolean; panelWidth: number }>;
   setPanelWidth(width: number): void;
   onPanelWidth(cb: (width: number) => void): () => void;
   onFullScreen(cb: (full: boolean) => void): () => void;
@@ -1708,6 +1708,7 @@ async function chrome(): Promise<void> {
     const bar = await api.chrome();
     root.style.setProperty("--lobby-board-bar-height", `${bar.barHeight}px`);
     root.style.setProperty("--lobby-board-bar-inset", `${bar.inset}px`);
+    root.style.setProperty("--lobby-board-bar-end", `${bar.end ?? 0}px`);
     fullScreen(bar.fullScreen);
     keptPanel = bar.panelWidth;
     fitPanel();

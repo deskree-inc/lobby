@@ -8,6 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkFolder } from "./check";
 import { loadGrants } from "./grants";
 import { loadInstalled, reloadBoardOnChange, type InstalledMicroapps } from "./installed";
+import { expectMode } from "../../../test/mode";
+
+// These need what Windows does not have (ADR 0070): a save made to fail by chmod, a FIFO, a file name Windows refuses,
+// a relative path to another drive, or an executable script.
+const POSIX_ONLY = process.platform === "win32";
 
 // Every file read through node:fs/promises, by path, while `counting` is on.
 const reads = vi.hoisted(() => ({ counting: false, paths: [] as string[] }));
@@ -244,7 +249,7 @@ describe("installed", () => {
     expect(await refusedLeavesNothing(from)).toBe("A link in this folder leads in a loop or nowhere.");
   });
 
-  it("install refuses a FIFO and leaves nothing behind", async () => {
+  it.skipIf(POSIX_ONLY)("install refuses a FIFO and leaves nothing behind", async () => {
     const from = await app(join(tmp, "from"));
     mkfifo(join(from, "pipe"));
     expect(await refusedLeavesNothing(from)).toBe("This folder holds something that isn't a file or folder.");
@@ -344,7 +349,7 @@ describe("installed", () => {
     expect(ids(installed)).toEqual(["glance"]);
   });
 
-  it("uninstall that cannot save its record is refused with words that hold no path", async () => {
+  it.skipIf(POSIX_ONLY)("uninstall that cannot save its record is refused with words that hold no path", async () => {
     const installed = await load();
     await installed.install(await app(join(tmp, "from")), folder);
     const records = await readFile(recordsFile, "utf8");
@@ -426,7 +431,7 @@ describe("installed", () => {
     expect(ids(installed)).toEqual(["zz-shipped", "listed"]);
   });
 
-  it("an install whose record cannot be saved puts back the folder it replaced and leaves nothing new", async () => {
+  it.skipIf(POSIX_ONLY)("an install whose record cannot be saved puts back the folder it replaced and leaves nothing new", async () => {
     const installed = await load();
     const first = await app(join(tmp, "first"), { name: "First" });
     await writeFile(join(first, "old.txt"), "old");
@@ -468,10 +473,10 @@ describe("installed", () => {
     await mkdir(join(from, "assets"), { mode: 0o755 });
     await writeFile(join(from, "assets", "a.txt"), "some text", { mode: 0o644 });
     await (await load()).install(from, folder);
-    expect((await stat(recordsFile)).mode & 0o777).toBe(0o600);
+    expectMode((await stat(recordsFile)), 0o600);
     const found = await walk(join(importedDir, "imported"));
-    for (const dir of found.folders) expect((await stat(dir)).mode & 0o777, dir).toBe(0o700);
-    expect(found.fileModes).toEqual([0o600, 0o600, 0o600]);
+    for (const dir of found.folders) expectMode(await stat(dir), 0o700);
+    if (process.platform !== "win32") expect(found.fileModes).toEqual([0o600, 0o600, 0o600]);
     const [record] = await readRecords();
     expect(record).toEqual({
       id: "imported", version: "1.0.0", source: folder, approvedAt: expect.any(Number),
@@ -490,7 +495,7 @@ describe("installed", () => {
     expect(JSON.parse(await readFile(join(tmp, "data", "grants.json"), "utf8"))).toEqual({ shipped: { sessions: true }, both: { sessions: false } });
   });
 
-  it("start reads no file of a microapp but its lobby.json", async () => {
+  it.skipIf(POSIX_ONLY)("start reads no file of a microapp but its lobby.json", async () => {
     for (const at of [join(shippedDir, "shipped"), join(tmp, "from")]) {
       await app(at, { id: at.endsWith("from") ? "imported" : "shipped", widget: { file: "widget.html", sizes: ["small"] } });
       await writeFile(join(at, "widget.html"), PAGE);

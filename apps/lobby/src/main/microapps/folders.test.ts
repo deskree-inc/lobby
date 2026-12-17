@@ -6,6 +6,11 @@ import { loadFolderGrants } from "./folders";
 import { loadGrants } from "./grants";
 import { parseManifest, type Microapp } from "./manifest";
 import type { MicroappRegistry } from "./registry";
+import { expectMode } from "../../../test/mode";
+
+// These need what Windows does not have (ADR 0070): a save made to fail by chmod, a FIFO, a file name Windows refuses,
+// a relative path to another drive, or an executable script.
+const POSIX_ONLY = process.platform === "win32";
 
 // Lobby's data folder is dir; the folders the person picks sit beside it, inside the same temp folder.
 let root: string;
@@ -85,7 +90,7 @@ describe("folders", () => {
     expect(folders.forTask("app")).toEqual(given);
   });
 
-  it("a path that is a file, or does not exist, is refused", async () => {
+  it.skipIf(POSIX_ONLY)("a path that is a file, or does not exist, is refused", async () => {
     const registry = memoryRegistry([{ id: "app", folders: [{ purpose: "notes", write: true }] }]);
     const grants = await loadGrants(dir, registry);
     const folders = await loadFolderGrants(dir, { registry, grants });
@@ -192,7 +197,7 @@ describe("folders", () => {
     const grants = await loadGrants(dir, registry);
     const folders = await loadFolderGrants(dir, { registry, grants });
     expect(await folders.choose("app", 0, await picked("notes"))).toEqual({ ok: true });
-    expect((await stat(file())).mode & 0o777).toBe(0o600);
+    expectMode((await stat(file())), 0o600);
   });
 
   it("an update that makes a folder writable does not give write access to the folder already chosen", async () => {

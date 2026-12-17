@@ -1,10 +1,11 @@
+import { execFile } from "node:child_process";
 import { X509Certificate } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, BOARD_PANEL_WIDTH, BOARD_PANEL_WIDTH_CHANGED, LOBBY_HOME_SHOWN, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { app, autoUpdater, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, Notification, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
+import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, BOARD_PANEL_WIDTH, BOARD_PANEL_WIDTH_CHANGED, LOBBY_EVENT, LOBBY_HOME_SHOWN, LOBBY_WAKE, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadHeld, loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -14,10 +15,13 @@ import { createGeneral } from "./general";
 import { needsYou } from "./glance/state";
 import { createPanelWidth } from "./panel-width";
 import { createBackgroundPages } from "./host/background";
+import { createEventBus } from "./host/events";
+import { createNotifier, createWaker } from "./host/notify";
+import { createPreviews } from "./host/preview";
 import { callerCheck, handleFor } from "./host/callers";
 import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host/frames";
 import { createHostPages, handleHostCalls } from "./host/host-page";
-import { startLibrary } from "./host/library";
+import { isJson, startLibrary } from "./host/library";
 import { installMediaHandlers } from "./host/media";
 import { networkGuard } from "./host/network-guard";
 import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme";
@@ -27,7 +31,7 @@ import { openLink } from "./host/open-link";
 import { createSurfaces, type SurfaceHost } from "./host/surfaces";
 import { createAskWindow, type AskWindow, type PermissionAnswer } from "./host/ask-window";
 import { directWords, wordsFor } from "./microapps/words";
-import type { Microapp, PermissionName } from "./microapps/manifest";
+import { isLocalPort, type Microapp, type PermissionName } from "./microapps/manifest";
 import { askDetails, createDirectCommands, shown, testCommandAnswer, type CommandAnswer } from "./host/run-command";
 import { frameToolRunner } from "./host/tool-runner";
 import { createTransport } from "./host/transport";
@@ -66,6 +70,7 @@ import { loadSessionSettings, MAIN_RELAY, testSessionSettings } from "./sessions
 import { boundedSocket } from "./sessions/socket";
 import { prepareJoin } from "./sessions/transfer";
 import { createPrivacy } from "./settings/privacy";
+import { appBundleOf, createUpdates, RELEASES_URL, whyCannotUpdate } from "./updates";
 import { endSessionsOnRemove, registerBoardSessionChannels } from "./settings/sessions";
 import { createSettingsView, type SettingsHost } from "./settings/view";
 import { readShellEnv, withShellEnv } from "./shell-env";
@@ -78,7 +83,8 @@ import { keepInBackground, quietCrashes, testQuiet } from "./test-quiet";
 import { testSessions } from "./test-sessions";
 import { testTools } from "./test-tools";
 import { testTransport } from "./test-transport";
-import { barFrom, FALLBACK_LIGHTS, loadWindowStyle, useToolbarWindowSafely, type BarChrome } from "./window-chrome";
+import { barFrom, loadWindowStyle, OVERLAY_BAR, overlayColors, titleBarFor, useToolbarWindowSafely, type BarChrome } from "./window-chrome";
+import { commandEnvNames } from "./platform";
 
 const BOARD_URL = "lobby-app://board/";
 
@@ -100,8 +106,12 @@ const SHELL_ENV_TIMEOUT_MS = 4_000;
 // A tool's result is at most 100 KB of text, and a tool call at most 30 s (decision 27).
 const TOOL_RESULT_MAX_BYTES = 100 * 1024;
 const TOOL_CALL_TIMEOUT_MS = 30_000;
+// A tool whose manifest says it waits for the person may take up to an hour (ADR 0068).
+const TOOL_WAIT_TIMEOUT_MS = 60 * 60_000;
 // A closed microapp's page, loaded for a tool call, has 10 s to register a tool (decision 27).
 const TOOL_REGISTER_TIMEOUT_MS = 10_000;
+// How often Lobby looks for microapps that entered or left a shared session, to keep their page loaded (ADR 0068).
+const SESSION_KEEP_POLL_MS = 2_000;
 // A session's host.js has 10 s to load and run (stage 4 Task 89).
 const HOST_LOAD_TIMEOUT_MS = 10_000;
 
@@ -185,6 +195,10 @@ if (!checking) {
     if (url !== undefined) takeLink(url);
   });
 }
+
+// macOS learns the lobby: scheme from the bundle and Linux from the .desktop file the .deb installs; on Windows a
+// packaged Lobby tells the registry itself, for the person only, pointing at the Lobby.exe that runs now.
+if (!checking && first && app.isPackaged && process.platform === "win32") app.setAsDefaultProtocolClient("lobby");
 
 // The scheme's privileges can only be set before the app is ready.
 registerScheme();
@@ -396,8 +410,9 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
     width: WINDOW_WIDTH,
     height: WINDOW_HEIGHT,
     minWidth: WINDOW_WIDTH,
-    titleBarStyle: "hidden",
-    trafficLightPosition: FALLBACK_LIGHTS,
+    ...titleBarFor(process.platform, nativeTheme.shouldUseDarkColors),
+    // Linux shows this in the task switcher and the dock; Windows takes the .exe's own icon, and macOS the bundle's.
+    ...(process.platform === "linux" ? { icon: join(resourcesDir(), "appIcon.png") } : {}),
     // Dark --lobby-color-bg from design/tokens.css, painted before the board's stylesheet has loaded.
     backgroundColor: "#0b0b0b",
     // As in the IDE: a click on the window while Lobby is in the background also acts (ADR 0028).
@@ -422,7 +437,13 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
     mainWindow.setWindowButtonPosition({ x: Math.round(lights.lightsLeft), y: Math.round(lights.lightsTop) });
     mainWindow.setSize(WINDOW_WIDTH, WINDOW_HEIGHT);
   }
-  bar = barFrom(lights);
+  bar = process.platform === "darwin" ? barFrom(lights) : OVERLAY_BAR;
+  // Off macOS the window's own buttons follow the theme shown.
+  if (process.platform !== "darwin") {
+    const recolor = () => { if (!mainWindow.isDestroyed()) mainWindow.setTitleBarOverlay(overlayColors(nativeTheme.shouldUseDarkColors)); };
+    nativeTheme.on("updated", recolor);
+    mainWindow.on("closed", () => nativeTheme.off("updated", recolor));
+  }
   // Full screen hides the lights; the board eases its bar's content to where they were.
   const fullScreen = () => {
     const main = mainFrame();
@@ -578,7 +599,7 @@ async function trustTestCertificate(certFile: string): Promise<void> {
 // until the disk is ejected or the copy goes, and a lobby: link or Open at login names a place that will not last: it
 // offers once a start to move itself to Applications, which starts it again from there.
 function offerMoveToApplications(): void {
-  if (!app.isPackaged || quiet || app.isInApplicationsFolder()) return;
+  if (process.platform !== "darwin" || !app.isPackaged || quiet || app.isInApplicationsFolder()) return;
   const at = process.execPath;
   if (!at.startsWith("/Volumes/") && !at.includes("/AppTranslocation/") && !at.startsWith(`${join(homedir(), "Downloads")}/`)) return;
   void dialog.showMessageBox({
@@ -630,11 +651,16 @@ async function start(): Promise<void> {
     };
   })() : {
     show: (icon, title, menu) => {
-      const image = nativeImage.createFromPath(join(resourcesDir(), icon));
-      image.setTemplateImage(true);
+      // macOS tints the black template mark for its menu bar; Windows and Linux show the app's own icon in colour, and
+      // the count, which they cannot write beside a tray icon, as its tooltip.
+      const mac = process.platform === "darwin";
+      const image = mac ? nativeImage.createFromPath(join(resourcesDir(), icon))
+        : nativeImage.createFromPath(join(resourcesDir(), "appIcon.png")).resize({ width: 32, height: 32 });
+      if (mac) image.setTemplateImage(true);
       if (tray === undefined) tray = new Tray(image);
       else tray.setImage(image);
-      tray.setTitle(title);
+      if (mac) tray.setTitle(title);
+      else tray.setToolTip(title === "" ? "Lobby" : `Lobby: ${title}`);
       tray.setContextMenu(Menu.buildFromTemplate(menu));
     },
     hide: () => {
@@ -643,7 +669,7 @@ async function start(): Promise<void> {
     },
   };
   const menuBar = createMenuBar({ tray: traySeam, waiting: () => waiting, onWaiting, openLobby: () => showWindow(), quit: () => app.quit() });
-  // The side panels' width (ADR 0068), which the board and settings read with their bar's size.
+  // The side panels' width (ADR 0072), which the board and settings read with their bar's size.
   const panel = createPanelWidth(userData);
   // The general settings, made before the first window so the saved theme is there for its first paint. The system is
   // reached only through this seam: no login item outside a packaged app, and no beep in the end-to-end tests.
@@ -653,7 +679,8 @@ async function start(): Promise<void> {
       setLoginItem: (on) => {
         if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: on });
       },
-      setBadge: (text) => app.dock?.setBadge(text),
+      // The Dock's badge on macOS; Linux desktops that show a count on the launcher icon take it as a number.
+      setBadge: (text) => (process.platform === "darwin" ? app.dock?.setBadge(text) : app.setBadgeCount(Number(text) || 0)),
       playSound: () => {
         if (!quiet) shell.beep();
       },
@@ -754,7 +781,7 @@ async function start(): Promise<void> {
   });
   const directCommands = createDirectCommands({
     dir: userData, grants, registry, workDir: (id) => join(userData, "microapp-data", id, "work"),
-    env: ["HOME", "PATH", "USER", "LANG"], ask: askToRun,
+    env: commandEnvNames(), ask: askToRun,
     maxOutputBytes: COMMAND_MAX_OUTPUT_BYTES, maxTimeoutMs: COMMAND_MAX_TIMEOUT_MS,
     installOf,
     writableFolders: (id) => [join(userData, "microapp-data", id), ...folders.forTask(id).filter((f) => f.write).map((f) => f.path)],
@@ -785,6 +812,7 @@ async function start(): Promise<void> {
   // An approval holds the microapp's version, taken only from the registry (issue #303).
   const approvals = createApprovals({ dir: serversDir, grants });
   const servers = createServers({ stateDir: serversDir, home: homedir(), projects, run: runProgram, now: Date.now, self: process.pid, env: process.env,
+    supported: process.platform !== "win32",
     approvals, confirm: (id, ask) => askToStart(registry.get(id)?.name ?? id, ask),
     allowed: serversAllowed(grants, removing), versionOf: (id) => registry.get(id)?.version });
 
@@ -876,7 +904,8 @@ async function start(): Promise<void> {
   await mkdir(draftsDir, { recursive: true, mode: 0o700 });
   await chmod(draftsDir, 0o700);
   const drafts = createDrafts({ dir: userData, tasks, importer: imports, templateDir: templateDir(), guideFile: guideFile() });
-  const lobbyCommand = launcher({ home: homedir(), pathVar: process.env.PATH ?? "", target: join(__dirname, "../cli/lobby.mjs"), available: !app.isPackaged });
+  // The command is a POSIX shell script, so Windows has none (ADR 0070).
+  const lobbyCommand = launcher({ home: homedir(), pathVar: process.env.PATH ?? "", target: join(__dirname, "../cli/lobby.mjs"), available: !app.isPackaged && process.platform !== "win32" });
 
   const identity = createFrameIdentity(registry);
   // The pages loaded unseen for tool calls (decision 12), one set for the app, whatever window is open.
@@ -888,6 +917,27 @@ async function start(): Promise<void> {
   // A frame's microapp: a widget's frame, or the main frame of an open full page, a background page or a host page.
   const microappOf = (frame: WebFrameMain | null): string | undefined =>
     identity.microappOf(frame) ?? host?.microappOf(frame) ?? background.microappOf(frame) ?? hostPages.microappOf(frame);
+  // A microapp in a shared session keeps its page loaded unseen for the whole session (ADR 0068), so what the session
+  // sends reaches it with no widget or page open. Read every 2 seconds: a session opened, joined or ended any way.
+  const keptInSession = new Set<string>();
+  setInterval(() => {
+    for (const m of registry.list()) {
+      const inSession = sharedSessions.inSession(m.id) && !removing(m.id);
+      if (inSession && !keptInSession.has(m.id)) {
+        keptInSession.add(m.id);
+        background.keep(m.id);
+      } else if (!inSession && keptInSession.has(m.id)) {
+        keptInSession.delete(m.id);
+        background.release(m.id);
+      }
+    }
+    for (const id of [...keptInSession]) {
+      if (registry.get(id) === undefined) {
+        keptInSession.delete(id);
+        background.release(id);
+      }
+    }
+  }, SESSION_KEEP_POLL_MS).unref();
   // A microapp's widget: the board's direct child the widget identity names, by node and token.
   const widgetOf = (id: string): WebFrameMain | undefined => (mainFrame()?.frames ?? []).find((f) => identity.microappOf(f) === id);
   const pageOf = (id: string): WebFrameMain | undefined => pageFrames().find((f) => host?.microappOf(f) === id);
@@ -934,6 +984,7 @@ async function start(): Promise<void> {
     runner: runTool,
     maxResultBytes: TOOL_RESULT_MAX_BYTES,
     timeoutMs: TOOL_CALL_TIMEOUT_MS,
+    waitMs: TOOL_WAIT_TIMEOUT_MS,
   });
   const check = callerCheck({
     isBoard,
@@ -1046,10 +1097,70 @@ async function start(): Promise<void> {
     if (main && isBoard(main)) main.send(BOARD_CHANGED, next);
   });
 
+  // Events between microapps (ADR 0068), to every frame a microapp runs in, each frame's microapp read just before the send.
+  const events = createEventBus({
+    manifests: () => registry.list(),
+    manifestOf: (id) => registry.get(id),
+    grantedUse: (id, other) => grants.has(id, `uses:${other}`),
+    frames: () => [...(mainFrame()?.frames ?? []), ...pageFrames(), ...hostPages.frames(), ...background.frames()],
+    microappOf: (frame) => microappOf(frame),
+    send: (frame, message) => frame.send(LOBBY_EVENT, message),
+    isJson,
+    now: () => Date.now(),
+  });
+
+  // Notifications and wakes (ADR 0068). A click on a notification opens the microapp's page, as its own click would.
+  const notifier = createNotifier({
+    allowed: (id) => grants.has(id, "notifications"),
+    nameOf: (id) => registry.get(id)?.name,
+    show: ({ title, subtitle, body, onClick }) => {
+      if (!Notification.isSupported()) return;
+      const n = new Notification({ title, subtitle, body, silent: false });
+      n.on("click", onClick);
+      n.show();
+    },
+    openPage: (id) => {
+      if (registry.get(id)?.page !== undefined) void commands.run("open_microapp", { id, where: "inside" });
+    },
+    now: () => Date.now(),
+  });
+  const waker = createWaker({
+    list: () => registry.list().flatMap((m) => (m.wake ? [{ id: m.id, every: m.wake.every }] : [])),
+    allowed: (id) => grants.has(id, "background") && !removing(id),
+    openFrames: (id) => [widgetOf(id), pageOf(id)].filter((f): f is WebFrameMain => f !== undefined),
+    keep: (id) => background.keep(id),
+    release: (id) => background.release(id),
+    keptFrame: (id) => background.frames().find((f) => background.microappOf(f) === id),
+    channel: LOBBY_WAKE,
+    now: () => Date.now(),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+  });
+  setInterval(() => waker.tick(), 60_000).unref();
+
+  // Preview windows for a declared local port (ADR 0068), in a session of their own that keeps nothing on disk. They
+  // close when the local switch goes off or the microapp is removed.
+  const previews = createPreviews({
+    allowed: (id, port) => isLocalPort(port) && registry.get(id)?.local?.includes(port) === true && grants.has(id, "local"),
+    nameOf: (id) => registry.get(id)?.name ?? id,
+    makeWindow: ({ title, partition }) => new BrowserWindow({
+      width: 1100, height: 760, title, show: true,
+      webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true },
+    }),
+  });
+  grants.onChange((id, p, on) => {
+    if (p === "local" && !on) previews.closeAll(id);
+  });
+  imports.onRemove(async (id) => previews.closeAll(id));
+
   startLibrary({
-    check, grants, sessions,
+    check, grants, sessions, events, notifier, previews,
     identity: { microappOf },
-    widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames(), ...hostPages.frames()],
+    widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames(), ...hostPages.frames(), ...background.frames()],
+    // Where a frame runs (ADR 0068), so a page loaded unseen can tell it is not the one the person sees.
+    surfaceOf: (frame) => hostPages.microappOf(frame) !== undefined ? "host"
+      : background.microappOf(frame) !== undefined ? "background"
+      : identity.microappOf(frame) !== undefined ? "widget" : "page",
     openSettings: () => settings?.open(),
     openPage: async (id) => registry.get(id)?.page !== undefined && (await commands.run("open_microapp", { id, where: "inside" })).ok,
     showFolder: (path) => showFolder(path, shell),
@@ -1126,6 +1237,40 @@ async function start(): Promise<void> {
     backups: () => [`${claudeSettingsPath()}.lobby-backup`],
     finder: { reveal: (p) => shell.showItemInFolder(p), open: (d) => void shell.openPath(d) },
   });
+  // Lobby's own updates (ADR 0071). Only a signed release in Applications names the feed and checks; any other build
+  // says why on the Updates page and contacts nothing.
+  const updates = createUpdates({
+    dir: userData, version: app.getVersion(), platform: process.platform, arch: process.arch, now: () => Date.now(),
+    unavailable: () => whyCannotUpdate({
+      isPackaged: app.isPackaged, platform: process.platform,
+      inApplications: () => app.isInApplicationsFolder(),
+      signature: () => new Promise((resolveSignature, reject) => {
+        const bundle = appBundleOf(process.execPath);
+        if (bundle === undefined) return reject(new Error("Not an app bundle"));
+        // codesign describes a signature on stderr; it exits non-zero for an app that is not signed at all.
+        execFile("/usr/bin/codesign", ["-dv", "--verbose=2", "--", bundle], { timeout: 10_000 }, (error, _out, err) =>
+          error ? reject(error) : resolveSignature(String(err)));
+      }),
+    }),
+    updater: {
+      setFeed: (url) => autoUpdater.setFeedURL({ url }),
+      check: () => autoUpdater.checkForUpdates(),
+      install: () => autoUpdater.quitAndInstall(),
+      listen: (events) => {
+        autoUpdater.on("checking-for-update", () => events.checking());
+        autoUpdater.on("update-available", () => events.available());
+        autoUpdater.on("update-not-available", () => events.notAvailable());
+        autoUpdater.on("update-downloaded", (_event, notes, name) => events.downloaded(String(name ?? "").replace(/^v/, ""), String(notes ?? "")));
+        autoUpdater.on("error", () => events.error());
+      },
+    },
+    timers: {
+      after: (ms, fn) => setTimeout(fn, ms),
+      every: (ms, fn) => setInterval(fn, ms),
+      clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    },
+  });
+  void updates.start();
   // The system's folder dialog, opened here: a page never names a folder it was not given by the person.
   const chooseFolderIn = (window: BrowserWindow) => async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });
@@ -1133,6 +1278,7 @@ async function start(): Promise<void> {
   };
   const settingsFor = (window: BrowserWindow) => createSettingsView({
     window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
+    updates: { ...updates, openReleases: () => void shell.openExternal(RELEASES_URL) },
     openCommunity: (view) => {
       const main = mainFrame();
       if (main && isBoard(main)) main.send(BOARD_OPEN_COMMUNITY, view);
@@ -1236,7 +1382,8 @@ const startCheckMode = () => runCheckMode({
 // Opened from the Finder, a packaged Lobby has launchd's bare environment: before anything starts a program, it takes
 // PATH, LANG, the proxy and certificate settings and the harnesses' folders from the person's login shell (ADR 0067).
 // A run from a terminal already has them; a test hands its own.
-const shellReady = app.isPackaged && !checking && first && process.env.SHELL
+// Windows has no login shell to ask: a program started from the Start menu already has the person's PATH.
+const shellReady = app.isPackaged && !checking && first && process.platform !== "win32" && process.env.SHELL
   ? readShellEnv(process.env.SHELL, process.env, SHELL_ENV_TIMEOUT_MS)
     .then((got) => { Object.assign(process.env, withShellEnv(process.env, got, homedir(), Intl.DateTimeFormat().resolvedOptions().locale)); })
     .catch(() => undefined)

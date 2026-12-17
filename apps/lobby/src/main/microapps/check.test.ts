@@ -7,6 +7,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkFolder, type CheckCode, type CheckReport } from "./check";
 import { ManifestError, parseManifest } from "./manifest";
 
+// These need what Windows does not have (ADR 0070): a save made to fail by chmod, a FIFO, a file name Windows refuses,
+// a relative path to another drive, or an executable script.
+const POSIX_ONLY = process.platform === "win32";
+
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/microapps");
 const LIMITS = { maxFiles: 2000, maxBytes: 50 * 1024 * 1024 };
 const BUILD_WORDS = "Lobby uses these files as they are and never runs a build";
@@ -114,7 +118,7 @@ describe("check", () => {
     expect(missing.some((f) => f.message.includes("icon.svg"))).toBe(true);
   });
 
-  it("with maxFiles 2000, 2001 files is an error and the walk stops there", async () => {
+  it.skipIf(POSIX_ONLY)("with maxFiles 2000, 2001 files is an error and the walk stops there", async () => {
     const dir = await app();
     await manyFiles(dir, 0, 1998);
     const exact = await checkFolder(dir, LIMITS);
@@ -249,7 +253,7 @@ describe("check", () => {
     expect((await readdir(dir)).sort()).toEqual(["lobby.json", "package.json", "page.html"]);
   });
 
-  it("a FIFO in the folder is special-file, and the check does not block", async () => {
+  it.skipIf(POSIX_ONLY)("a FIFO in the folder is special-file, and the check does not block", async () => {
     const dir = await app();
     mkfifo(join(dir, "pipe"));
     const report = await checkFolder(dir, LIMITS);
@@ -297,7 +301,7 @@ describe("check", () => {
     expect(report.findings[0]!.message).not.toContain(absent);
   });
 
-  it("no message holds the folder's absolute path", async () => {
+  it.skipIf(POSIX_ONLY)("no message holds the folder's absolute path", async () => {
     const outside = join(tmp, "secret.txt");
     await writeFile(outside, "outside");
     const dir = await app({ page: "missing.html", service: "service/", sharedSessions: true, colour: "red" });
@@ -342,7 +346,7 @@ describe("check", () => {
     expect(report.findings).toEqual([{ level: "error", code: "link-outside", message: expect.stringContaining(".git") }]);
   });
 
-  it("a nested .git folder is checked like any other folder", async () => {
+  it.skipIf(POSIX_ONLY)("a nested .git folder is checked like any other folder", async () => {
     const dir = await app();
     const without = await checkFolder(dir, LIMITS);
     await mkdir(join(dir, "sub", ".git"), { recursive: true });
@@ -362,7 +366,7 @@ describe("check", () => {
     expect(await checkFolder(file, LIMITS)).toMatchObject({ ok: true, findings: [], files: without.files + 1 });
   });
 
-  it("a file name with a line break or a bidi override is not repeated in any message", async () => {
+  it.skipIf(POSIX_ONLY)("a file name with a line break or a bidi override is not repeated in any message", async () => {
     const outside = join(tmp, "secret.txt");
     await writeFile(outside, "outside");
     const dir = await app({ page: "pages/main\u202Ehtml.exe" });

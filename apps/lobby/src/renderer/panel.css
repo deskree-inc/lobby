@@ -1,4 +1,4 @@
-/* The side panels' width and their edge (panel-resize.ts, ADR 0068). Home's list of installed apps and settings'
+/* The side panels' width and their edge (panel-resize.ts, ADR 0072). Home's list of installed apps and settings'
    sidebar are one width; the line between a panel and its page can be dragged. The handle is 7 px wide, centred on the
    1 px line, and lights the line as the split's divider does (board.css .x-divider); with the keyboard on it, it has
    the focus ring. */
