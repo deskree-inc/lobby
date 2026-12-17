@@ -35,7 +35,7 @@ The release is signed with a Developer ID and notarised by Apple, so it opens wi
 2. Unzip it wherever you keep apps, and open **`Lobby.exe`**.
 3. The Windows build is not code-signed yet, so SmartScreen warns the first time. Choose **More info › Run anyway**.
 
-On Windows, Lobby does not update itself yet, and the **Servers** panel is not available.
+On Windows, Lobby does not update itself yet, and the Local servers app cannot see the servers running on your machine.
 
 ### Linux (x64 and arm64)
 
@@ -87,7 +87,7 @@ You can also add an app from a GitHub address or from a folder on your disk, in 
 
 A microapp is a small web app: a widget on Lobby's board, a full page in its own tab, or both. It starts with no permissions, and asks only for the ones it names:
 
-| It can | Permission in `lobby.json` |
+| It can | Field or permission in `lobby.json` |
 |---|---|
 | Ask your agent to read and answer, or to change files | `agent-read`, `agent-act` |
 | See which agent sessions are waiting on you | `sessions` |
@@ -118,7 +118,7 @@ my-app/
 The fastest way is to let your agent write it:
 
 1. Open Lobby's **Docs** tab and press **Copy for your agent**, or point your agent at [docs/microapps/README.md](docs/microapps/README.md).
-2. Tell it what you want, and to run `lobby check <folder> --tools` before it hands the app over.
+2. Tell it what you want. From a clone of this repository, it can check the app with `pnpm --filter lobby cli check <folder> --tools` before it hands it over.
 3. Add the folder in **Settings › Microapps › From a folder**.
 4. Push it to a public GitHub repository, and anyone can add it by its address. To list it in Community, open a pull request on [lobby-microapps](https://github.com/deskree-inc/lobby-microapps).
 
@@ -128,7 +128,7 @@ The full reference is [the microapp guide](docs/microapps/guide.md).
 
 ## Privacy and security
 
-- **No telemetry.** Lobby leaves your machine only for what you turn on: the update check on a signed Mac build, Community's catalog, apps' declared hosts, and the relay when you share a session.
+- **No telemetry.** Lobby goes online only to check for updates on a signed Mac build (on by default, one switch turns it off), to fetch Community's catalog, to reach the hosts an app declares and you allow, and to reach the relay when you share a session.
 - **No credentials.** Lobby starts the installed `claude` program and exchanges messages with it. It never reads, stores or forwards a harness login or token, and a Lobby hook never answers for you.
 - **Sandboxed apps.** Each microapp runs in its own sandboxed frame. The main process checks which frame sent every call, and only the settings view can connect an agent or change a setting.
 
@@ -143,7 +143,7 @@ The [threat model](docs/security/threat-model.md) lists what Lobby protects, aga
 | Download | Signed and notarised `.dmg` | Unsigned `.zip` | `.deb` and `.tar.gz` |
 | Updates itself | Yes | Not yet | Not yet |
 | Session status from Claude Code | Yes | Yes | Yes |
-| Servers panel | Yes | Not yet | Yes |
+| Local servers app | Yes | Not yet | Yes |
 
 Claude Code is the first agent Lobby connects. Cursor is next, through the Agent Client Protocol; Codex comes later ([ADR 0042](docs/adr/0042-codex-moves-past-v1.md)).
 
