@@ -1,6 +1,6 @@
 # Lobby
 
-**A desktop home for your AI coding agents.** Lobby sits beside Claude Code, shows which of your agent sessions are waiting on you, and runs small apps that your agent can both power and use.
+**A desktop home for your AI coding agents.** Lobby sits beside Claude Code, Codex, Grok Build (Cursor) and OpenCode, shows which of your agent sessions are waiting on you, and runs small apps that your agent can both power and use.
 
 [![Latest release](https://img.shields.io/github/v/release/deskree-inc/lobby?label=release)](https://github.com/deskree-inc/lobby/releases/latest)
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
@@ -75,7 +75,7 @@ pnpm --filter lobby package    # or build an app for this machine into apps/lobb
 
 ## First steps
 
-1. **Connect Claude Code.** Open **Settings › Agents** and press **Connect** beside Claude Code. Lobby shows exactly what it will add to Claude Code's settings file (a few hooks that tell Lobby when a session changes), keeps a copy of the file first, and leaves your other settings alone. **Disconnect** takes the hooks out again.
+1. **Connect your agents.** Open **Settings › Agents** and press **Connect** beside Claude Code, Codex, Grok Build (Cursor) or OpenCode. Lobby shows exactly what it will add: a few hooks in the agent's own settings file that tell Lobby when a session changes, or for OpenCode a small plugin file of Lobby's own. It keeps a copy of any file it changes and leaves your other settings alone. **Disconnect** takes it out again. Codex runs a new hook only once you trust it: type `/hooks` in Codex after connecting.
 2. **Add an app.** Press **+ › Community apps**, pick one and press **Install**. You see every permission it asks for before anything runs.
 3. **Make your own.** Ask your agent: *"Build me a Lobby app that …"*. See [Build a microapp](#build-a-microapp).
 
@@ -142,10 +142,10 @@ The [threat model](docs/security/threat-model.md) lists what Lobby protects, aga
 |---|---|---|---|
 | Download | Signed and notarised `.dmg` | Unsigned `.zip` | `.deb` and `.tar.gz` |
 | Updates itself | Yes | Not yet | Not yet |
-| Session status from Claude Code | Yes | Yes | Yes |
+| Session status from Claude Code, Codex, Grok Build (Cursor) and OpenCode | Yes | Yes | Yes |
 | Local servers app | Yes | Not yet | Yes |
 
-Claude Code is the first agent Lobby connects. Cursor is next, through the Agent Client Protocol; Codex comes later ([ADR 0042](docs/adr/0042-codex-moves-past-v1.md)).
+Lobby reads session status from Claude Code, Codex and Grok Build (Cursor) through their own hooks ([ADR 0075](docs/adr/0075-codex-and-cursor-connect-through-their-own-hooks.md)), and from OpenCode through a plugin of its own ([ADR 0076](docs/adr/0076-opencode-connects-through-a-plugin-of-lobbys-own.md)). Agent tasks that microapps start run on Claude Code.
 
 ---
 

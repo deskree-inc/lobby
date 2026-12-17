@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { writeIngestAddresses } from "../config";
 import { forwarderFor, hookInstaller } from "./installer";
-import { claudeCodeTarget } from "./targets";
+import { claudeCodeTarget, codexTarget, cursorTarget } from "./targets";
 import { expectMode } from "../../../test/mode";
 
 const FIXTURE = fileURLToPath(new URL("../../../test/fixtures/claude-code/settings-with-hooks.json", import.meta.url));
@@ -407,5 +407,113 @@ describe("hookInstaller on Windows", () => {
   it("a folder holding a quote or a dollar sign is refused, as on macOS", async () => {
     const bad = hookInstaller({ target: claudeCodeTarget(settings), supportDir: "C:\\Users\\a$b\\Lobby", platform: "win32" });
     await expect(bad.plan()).rejects.toThrow(/quote, backquote, dollar sign/);
+  });
+});
+
+describe("codexTarget and cursorTarget", () => {
+  it("Codex: Claude Code's nesting, six events, no matcher", () => {
+    const t = codexTarget("/x/hooks.json");
+    expect(t).toMatchObject({ harness: "codex", filePath: "/x/hooks.json" });
+    expect(t.format).toBeUndefined();
+    expect(t.events.map((e) => e.name)).toEqual(["SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "SessionEnd"]);
+    expect(t.events.every((e) => e.matcher === undefined)).toBe(true);
+  });
+
+  it("Cursor: the flat shape, and no event whose answer decides anything", () => {
+    const t = cursorTarget("/x/hooks.json");
+    expect(t).toMatchObject({ harness: "cursor", format: "flat" });
+    expect(t.events.map((e) => e.name)).toEqual(["sessionStart", "postToolUse", "postToolUseFailure", "stop", "sessionEnd"]);
+    for (const deciding of ["beforeSubmitPrompt", "preToolUse", "beforeShellExecution", "beforeMCPExecution", "beforeReadFile"]) {
+      expect(t.events.map((e) => e.name)).not.toContain(deciding);
+    }
+  });
+});
+
+describe.skipIf(process.platform === "win32")("hookInstaller on the Codex target", () => {
+  function codex() {
+    return hookInstaller({ target: codexTarget(settings), supportDir });
+  }
+
+  it("adds one nested, async entry per event naming the codex forwarder, and remove leaves an empty object", async () => {
+    await codex().install();
+    const root = await parsed();
+    const hooks = root.hooks as Json;
+    expect(Object.keys(hooks)).toEqual(codexTarget(settings).events.map((e) => e.name));
+    for (const groups of Object.values(hooks)) {
+      expect(groups).toEqual([{ hooks: [{ type: "command", command: `/bin/sh "${join(supportDir, "hook-forward.sh")}" codex`, timeout: 2, async: true }] }]);
+    }
+    expect(await codex().isInstalled()).toBe(true);
+    await codex().remove();
+    expect(await parsed()).toEqual({});
+    expect(await codex().isInstalled()).toBe(false);
+  });
+
+  it("leaves Claude Code's entries alone in a file that holds both", async () => {
+    await useFixture();
+    await installerFor().install();
+    await codex().install();
+    await codex().remove();
+    expect(await installerFor().isInstalled()).toBe(true);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("hookInstaller on the Cursor target", () => {
+  const CURSOR_FIXTURE = fileURLToPath(new URL("../../../test/fixtures/cursor/hooks-with-hooks.json", import.meta.url));
+  const CURSOR_SUFFIX = 'hook-forward.sh" cursor';
+  function cursor() {
+    return hookInstaller({ target: cursorTarget(settings), supportDir });
+  }
+
+  it("missing file: install creates version 1 with one flat entry per event, remove leaves version 1 alone", async () => {
+    await cursor().install();
+    const root = await parsed();
+    expect(root.version).toBe(1);
+    const hooks = root.hooks as Json;
+    expect(Object.keys(hooks)).toEqual(cursorTarget(settings).events.map((e) => e.name));
+    for (const entries of Object.values(hooks)) {
+      expect(entries).toEqual([{ command: `/bin/sh "${join(supportDir, "hook-forward.sh")}" cursor`, timeout: 2 }]);
+    }
+    expect(await cursor().isInstalled()).toBe(true);
+    await cursor().remove();
+    expect(await parsed()).toEqual({ version: 1 });
+  });
+
+  it("on a person's file: keeps every entry, adds beside them, and install then remove is deep-equal to it", async () => {
+    await copyFile(CURSOR_FIXTURE, settings);
+    const before = await parsed();
+    await cursor().install();
+    await cursor().install();
+    const hooks = (await parsed()).hooks as Record<string, Json[]>;
+    expect(hooks.stop).toHaveLength(2);
+    expect(hooks.stop[0]).toEqual((before.hooks as Record<string, Json[]>).stop[0]);
+    expect(hooks.stop.filter((h) => (h.command as string).endsWith(CURSOR_SUFFIX))).toHaveLength(1);
+    expect(hooks.beforeSubmitPrompt).toEqual((before.hooks as Record<string, Json[]>).beforeSubmitPrompt);
+    expect(await readFile(`${settings}.lobby-backup`)).toEqual(await readFile(CURSOR_FIXTURE));
+    await cursor().remove();
+    expect(await parsed()).toEqual(before);
+  });
+
+  it("a file with no version key gets none: install then remove gives back each shape as it was", async () => {
+    for (const before of [{ hooks: { stop: [{ command: "x" }] } }, {}, { hooks: {} }]) {
+      await writeFile(settings, JSON.stringify(before));
+      await rm(`${settings}.lobby-backup`, { force: true });
+      await cursor().install();
+      expect(await cursor().isInstalled()).toBe(true);
+      await cursor().remove();
+      expect(await parsed()).toEqual(before);
+    }
+  });
+
+  it("refuses a version it does not know and writes nothing", async () => {
+    await writeFile(settings, '{"version":2,"hooks":{}}\n');
+    expect((await rejection(cursor().install())).message).toContain("version");
+    expect(await readFile(settings, "utf8")).toBe('{"version":2,"hooks":{}}\n');
+  });
+
+  it("plan names the file and the events, and says nothing of async", async () => {
+    const plan = await cursor().plan();
+    expect(plan.split("\n")[0]).toBe(`Lobby will add one hook to each of these events in ${settings}:`);
+    expect(plan).toContain("  sessionStart");
+    expect(plan).not.toContain("async");
   });
 });

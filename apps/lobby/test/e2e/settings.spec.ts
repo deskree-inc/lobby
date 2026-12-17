@@ -18,6 +18,7 @@ let microapps: string;
 let claudeSettings: string;
 let app: ElectronApplication | undefined;
 let dialogs: string[] = [];
+let extraEnv: Record<string, string> = {};
 
 const temp = (prefix: string) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -32,6 +33,7 @@ test.beforeEach(() => {
   claudeSettings = path.join(temp("lobby-e2e-claude-"), "settings.json");
   fs.writeFileSync(path.join(userData, "board.json"), JSON.stringify({ widgets: [{ id: "sessions-probe", size: "medium" }] }));
   dialogs = [];
+  extraEnv = {};
 });
 
 test.afterEach(async () => {
@@ -46,7 +48,7 @@ async function launch(): Promise<Page> {
     args: ["."],
     // A temp home folder of the test's own, which launchLobby keeps: the settings page reads the lobby command's
     // status from it.
-    env: { ...process.env, HOME: temp("lobby-e2e-home-"), LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings },
+    env: { ...process.env, HOME: temp("lobby-e2e-home-"), LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings, ...extraEnv },
   });
   const page = await app.firstWindow();
   page.on("dialog", (dialog) => {
@@ -225,6 +227,61 @@ test("Connect shows the plan as text and changes nothing until the person confir
   await click(id, '[data-key="disconnect:claude-code"]');
   await expect.poll(() => text(id, CLAUDE_ROW)).not.toContain("Connected");
   expect(JSON.parse(fs.readFileSync(claudeSettings, "utf8"))).toEqual(original);
+});
+
+test("Codex, Grok Build (Cursor) and OpenCode are real rows: Connect writes each one's own file, and Disconnect takes Lobby's out (ADR 0075, 0076)", async () => {
+  test.setTimeout(60_000);
+  const codexHooks = path.join(temp("lobby-e2e-codex-"), "hooks.json");
+  const cursorHooks = path.join(temp("lobby-e2e-cursor-"), "hooks.json");
+  const opencodeConfig = temp("lobby-e2e-opencode-");
+  extraEnv = { LOBBY_CODEX_HOOKS: codexHooks, LOBBY_CURSOR_HOOKS: cursorHooks, LOBBY_OPENCODE_CONFIG: opencodeConfig };
+  const page = await launch();
+  const id = await openFromGear(page);
+  await toAgents(id);
+  const CODEX_ROW = '[data-harness="codex"]';
+  const CURSOR_ROW = '[data-harness="cursor"]';
+  await expect.poll(() => text(id, CURSOR_ROW), FIRST_FEED).toContain("Grok Build (Cursor)");
+  expect(await text(id, CODEX_ROW)).not.toContain("Connected");
+  expect(await text(id, CURSOR_ROW)).not.toContain("Connected");
+  // No sample row is left beside the real ones.
+  expect(await inView(id, `document.querySelectorAll('[data-key^="sample-harness:"]').length`)).toBe(0);
+
+  await click(id, '[data-key="connect:codex"]');
+  await expect.poll(() => inView(id, "document.querySelector('.s-facts')?.textContent ?? ''")).toContain("/hooks");
+  await new Promise((r) => setTimeout(r, 500));
+  await click(id, '[data-key="confirm:yes"]');
+  await expect.poll(() => fs.existsSync(codexHooks)).toBe(true);
+  expect(JSON.stringify(JSON.parse(fs.readFileSync(codexHooks, "utf8")).hooks.Stop)).toContain('hook-forward.sh\\" codex');
+  await expect.poll(() => text(id, CODEX_ROW)).toContain("Connected");
+  expect(await text(id, CODEX_ROW)).toContain("/hooks");
+
+  await click(id, '[data-key="connect:cursor"]');
+  await expect.poll(() => inView(id, `!!document.querySelector('[data-key="confirm:yes"]')`)).toBe(true);
+  await new Promise((r) => setTimeout(r, 500));
+  await click(id, '[data-key="confirm:yes"]');
+  await expect.poll(() => fs.existsSync(cursorHooks)).toBe(true);
+  expect(JSON.parse(fs.readFileSync(cursorHooks, "utf8")).version).toBe(1);
+  await expect.poll(() => text(id, CURSOR_ROW)).toContain("Connected");
+
+  await click(id, '[data-key="disconnect:cursor"]');
+  await expect.poll(() => text(id, CURSOR_ROW)).not.toContain("Connected");
+  expect(JSON.parse(fs.readFileSync(cursorHooks, "utf8"))).toEqual({ version: 1 });
+  await click(id, '[data-key="disconnect:codex"]');
+  await expect.poll(() => text(id, CODEX_ROW)).not.toContain("Connected");
+  expect(JSON.parse(fs.readFileSync(codexHooks, "utf8"))).toEqual({});
+
+  const OPENCODE_ROW = '[data-harness="opencode"]';
+  const plugin = path.join(opencodeConfig, "plugins", "lobby.js");
+  expect(await text(id, OPENCODE_ROW)).toContain("OpenCode");
+  await click(id, '[data-key="connect:opencode"]');
+  await expect.poll(() => inView(id, "document.querySelector('.s-facts')?.textContent ?? ''")).toContain("Changes no file of yours");
+  await new Promise((r) => setTimeout(r, 500));
+  await click(id, '[data-key="confirm:yes"]');
+  await expect.poll(() => fs.existsSync(plugin)).toBe(true);
+  await expect.poll(() => text(id, OPENCODE_ROW)).toContain("Connected");
+  await click(id, '[data-key="disconnect:opencode"]');
+  await expect.poll(() => text(id, OPENCODE_ROW)).not.toContain("Connected");
+  expect(fs.existsSync(plugin)).toBe(false);
 });
 
 test("the Claude Code row shows no status, then connected, then its last update after one posted event, without reopening settings", async () => {

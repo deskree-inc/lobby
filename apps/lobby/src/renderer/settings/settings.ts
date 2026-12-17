@@ -98,8 +98,11 @@ const side = document.querySelector<HTMLElement>(".s-side")!;
 const sidebarEdge = panelHandle(side, "left", { save: (width) => api.setPanelWidth(width) });
 const content = document.querySelector<HTMLElement>(".s-content")!;
 
-const HARNESS_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor" };
-const HARNESS_LOGOS: Record<string, string> = { "claude-code": "CC", codex: "CX", cursor: "CU" };
+// Cursor is now Grok Build, and still keeps its hooks in ~/.cursor (ADR 0075).
+const HARNESS_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Grok Build (Cursor)", opencode: "OpenCode" };
+const HARNESS_LOGOS: Record<string, string> = { "claude-code": "CC", codex: "CX", cursor: "GB", opencode: "OC" };
+// Codex runs a hook only once the person trusts it, so until its first event the row says how.
+const CODEX_TRUST = "In Codex, type /hooks and trust Lobby's hook.";
 // The theme as the Theme row names it, and the value each is saved as.
 const THEMES = { System: "system", Light: "light", Dark: "dark" } as const satisfies Record<string, Theme>;
 type ThemeName = keyof typeof THEMES;
@@ -533,7 +536,7 @@ function statusOf(h: HarnessStatus): { word: string; cls: string; detail: string
   }
   // Only "Connected" is shown, with a green dot, and once events arrive, when the last one came (the product owner,
   // 2026-12-04). An agent that isn't connected shows no status: its Connect button says it.
-  if (h.hooks === "installed-silent") return { word: "Connected", cls: "on", detail: "" };
+  if (h.hooks === "installed-silent") return { word: "Connected", cls: "on", detail: h.id === "codex" ? CODEX_TRUST : "" };
   return { word: "", cls: "", detail: "" };
 }
 
@@ -553,7 +556,7 @@ function harnessRows(h: HarnessStatus): Node[] {
     acts.push(button("Connect…", "s-agent-act", `connect:${h.id}`, () => {
       void attempt(`harness:${h.id}`, async () => {
         const plan = await api.harnessPlan(h.id);
-        if (!await confirmConnect(name, plan)) return;
+        if (!await confirmConnect(name, plan, h.id === "codex" ? CODEX_TRUST : undefined, h.id === "opencode")) return;
         await api.harnessConnect(h.id);
         harnesses = await api.harnessStatus();
       });
@@ -572,12 +575,19 @@ function harnessRows(h: HarnessStatus): Node[] {
 
 // What connecting does, in a dialog over the page so the row never moves: why, three plain facts, and the installer's
 // exact plan behind "Exact changes". The plan's first line names the settings file.
-function confirmConnect(name: string, plan: string): Promise<boolean> {
+// A plugin (OpenCode, ADR 0076) is a file of Lobby's own, so its facts say that no file of the person's changes.
+function confirmConnect(name: string, plan: string, then?: string, plugin = false): Promise<boolean> {
   const file = /\bin (\/.+):$/u.exec(plan.split("\n")[0] ?? "")?.[1]?.replace(/^\/(?:Users|home)\/[^/]+\//u, "~/");
   const facts = el("ul", "s-facts");
   const changes = el("li");
-  changes.append("Adds hooks to ", file === undefined ? "its settings file" : el("code", "s-path", file));
-  facts.append(changes, el("li", undefined, "Saves a copy of that file first"), el("li", undefined, "Keeps your other hooks and settings"));
+  if (plugin) {
+    changes.append("Adds Lobby's plugin to ", file === undefined ? "its plugins folder" : el("code", "s-path", file));
+    facts.append(changes, el("li", undefined, "Changes no file of yours"), el("li", undefined, `${name} picks it up the next time it starts`));
+  } else {
+    changes.append("Adds hooks to ", file === undefined ? "its settings file" : el("code", "s-path", file));
+    facts.append(changes, el("li", undefined, "Saves a copy of that file first"), el("li", undefined, "Keeps your other hooks and settings"));
+  }
+  if (then !== undefined) facts.append(el("li", undefined, `Then: ${then}`));
   const exact = el("pre", "c-code s-plan", plan);
   exact.hidden = true;
   const toggle = el("button", "s-more");

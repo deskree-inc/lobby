@@ -13,12 +13,8 @@ export const SAMPLES = {
   // Agents: the harnesses Lobby can't connect yet (each shows only while the real list lacks it), who can operate
   // Lobby, and the parts of a task's settings beyond its model.
   agents: {
-    harnesses: [
-      // Neither can be connected yet, so neither claims to be (the product owner, 2026-12-16: testers read Codex's sample
-      // "Connected" as real, and Cursor's Connect… did nothing): each says so, and its button is off.
-      { id: "codex", logo: "CX", name: "Codex", detail: "Coming soon" },
-      { id: "cursor", logo: "CU", name: "Cursor", detail: "Coming soon" },
-    ] as SampleHarness[],
+    // Codex and Cursor are real since ADR 0075, so none is left here.
+    harnesses: [] as SampleHarness[],
     operators: [
       { key: "claude-code", name: "Claude Code", on: true },
       { key: "codex", name: "Codex", on: false },

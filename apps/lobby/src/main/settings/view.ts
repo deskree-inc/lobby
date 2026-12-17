@@ -41,7 +41,7 @@ export interface SettingsView { open(section?: SettingsSection): void; prepare(o
 export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean; panelWidth(width: number): void }
 
 const SETTINGS_URL = "lobby-app://settings/";
-const HARNESS_IDS: readonly unknown[] = ["claude-code", "codex", "cursor"] satisfies HarnessId[];
+const HARNESS_IDS: readonly unknown[] = ["claude-code", "codex", "cursor", "opencode"] satisfies HarnessId[];
 
 function harnessId(id: unknown): HarnessId {
   if (!HARNESS_IDS.includes(id)) throw new Error("Not a harness id");
