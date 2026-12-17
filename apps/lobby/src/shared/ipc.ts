@@ -64,6 +64,9 @@ export const LOBBY_STATE_REMOVE = "lobby:state-remove" as const;
 export const LOBBY_STATE_KEYS = "lobby:state-keys" as const;
 export const LOBBY_AGENT_RUN = "lobby:agent-run" as const;
 export const LOBBY_AGENT_CANCEL = "lobby:agent-cancel" as const;
+// A kept task's next turn, and closing its session (ADR 0068).
+export const LOBBY_AGENT_FOLLOW_UP = "lobby:agent-follow-up" as const;
+export const LOBBY_AGENT_END = "lobby:agent-end" as const;
 export const LOBBY_AGENT_EVENT = "lobby:agent-event" as const;
 export const LOBBY_COMMANDS_RUN = "lobby:commands-run" as const;
 export const LOBBY_SESSIONS_PROJECTS = "lobby:sessions-projects" as const;
@@ -77,6 +80,18 @@ export const LOBBY_TOOL_UNREGISTER = "lobby:tool-unregister" as const;
 export const LOBBY_TOOL_CALL = "lobby:tool-call" as const;
 export const LOBBY_TOOL_RUN = "lobby:tool-run" as const;      // main to the microapp's frame: run one tool
 export const LOBBY_TOOL_REPLY = "lobby:tool-reply" as const;
+// Events between microapps (ADR 0068): a publish from the page, and each event main sends to the frames that hear it.
+// Where the calling frame runs: "widget", "page", "background" or "host" (ADR 0068).
+export const LOBBY_SURFACE = "lobby:surface" as const;
+// The project the host chose when it opened the session, for host.js (ADR 0068).
+export const LOBBY_HOST_PROJECT = "lobby:host-project" as const;
+// A notification a microapp shows, and main telling a microapp's frame it was woken (ADR 0068).
+export const LOBBY_NOTIFY = "lobby:notify" as const;
+export const LOBBY_WAKE = "lobby:wake" as const;
+// A preview window for a declared local port (ADR 0068).
+export const LOBBY_PREVIEW_OPEN = "lobby:preview-open" as const;
+export const LOBBY_EVENTS_PUBLISH = "lobby:events-publish" as const;
+export const LOBBY_EVENT = "lobby:event" as const;
 // Shared sessions (stage 4 Task 90), refused from a host page's frame.
 export const LOBBY_SHARED_OPEN = "lobby:shared-open" as const;
 export const LOBBY_SHARED_CURRENT = "lobby:shared-current" as const;
