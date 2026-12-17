@@ -6,10 +6,7 @@
 export type Effort = "Low" | "Medium" | "High";
 export type StartAs = "Read-only" | "Can change files";
 
-export interface SampleHarness {
-  id: string; logo: string; name: string; status: string; cls: "" | "on" | "wait"; detail: string;
-  action: "Connect…" | "Disconnect"; disabled?: boolean;
-}
+export interface SampleHarness { id: string; logo: string; name: string; detail: string }
 export interface SampleOperator { key: string; name: string; detail?: string; on: boolean }
 
 export const SAMPLES = {
@@ -17,8 +14,10 @@ export const SAMPLES = {
   // Lobby, and the parts of a task's settings beyond its model.
   agents: {
     harnesses: [
-      { id: "codex", logo: "CX", name: "Codex", status: "Connected", cls: "on", detail: "", action: "Disconnect" },
-      { id: "cursor", logo: "CU", name: "Cursor", status: "", cls: "", detail: "", action: "Connect…" },
+      // Neither can be connected yet, so neither claims to be (the product owner, 2026-12-16: testers read Codex's sample
+      // "Connected" as real, and Cursor's Connect… did nothing): each says so, and its button is off.
+      { id: "codex", logo: "CX", name: "Codex", detail: "Coming soon" },
+      { id: "cursor", logo: "CU", name: "Cursor", detail: "Coming soon" },
     ] as SampleHarness[],
     operators: [
       { key: "claude-code", name: "Claude Code", on: true },

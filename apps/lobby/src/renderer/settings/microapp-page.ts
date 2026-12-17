@@ -15,7 +15,7 @@ export interface Microapp {
   removable: boolean;
   hasIcon?: true;                                       // served at /_icons/<id>
   mixed?: string;                                       // decision 7's warning, when it declares the switches it names
-  update?: string;                                      // a newer version Community lists for it (ADR 0072)
+  update?: string;                                      // a newer version Community lists for it (ADR 0074)
 }
 // A microapp under review, as the importer stages it (src/main/microapps/importer.ts). One with a refusal cannot be
 // added, and the dialog shows why on the step it came from instead of a review. An update says what changed.
@@ -194,7 +194,7 @@ export function microappPages(kit: PageKit) {
     if (microapps.length === 0) return [...out, el("p", "s-empty", "No microapps are installed.")];
     const rows = microapps.map((m) => {
       const from = SOURCES[m.source];
-      // One Community has a newer version of says so beside its name (ADR 0072).
+      // One Community has a newer version of says so beside its name (ADR 0074).
       const name = m.update === undefined ? m.name : nameWithUpdate(m.name, m.update);
       const r = row(name, from === undefined ? summary(m) : `${summary(m)} ${from}.`, icon("chevron-right", "chev"));
       r.prepend(kit.appLogo(m.name, m.hasIcon ? `/_icons/${encodeURIComponent(m.id)}` : undefined));

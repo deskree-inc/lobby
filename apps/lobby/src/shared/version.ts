@@ -1,4 +1,4 @@
-// Which of two versions is newer, for Lobby's own releases and for microapps (ADR 0072). A version is dotted whole
+// Which of two versions is newer, for Lobby's own releases and for microapps (ADR 0074). A version is dotted whole
 // numbers, with an optional leading "v" and an optional "-" tail ("0.1.1-unsigned", "1.2"). Missing parts count as 0.
 // Equal numbers with a tail on only one side: the one without the tail is newer, as in semver. Anything that is not a
 // version gives undefined, so a made-up string never reads as an update.

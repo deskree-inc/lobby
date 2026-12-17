@@ -87,8 +87,9 @@ Each record says whether the product owner made the decision in conversation, or
 | [0068](0068-microapps-hear-each-other-wait-for-the-person-and-run-on-their-own.md) | Microapps hear each other, wait for the person, and run on their own | Accepted |
 | [0069](0069-the-first-signed-release-is-built-by-hand.md) | The first signed release is built by hand | Accepted |
 | [0070](0070-lobby-runs-and-ships-on-windows-and-linux.md) | Lobby runs and ships on Windows and Linux | Accepted |
-| [0071](0071-lobby-updates-itself-from-its-own-releases.md) | Lobby updates itself from its own releases | Accepted, amended by 0072 |
-| [0072](0072-lobby-says-when-it-or-a-microapp-has-an-update.md) | Lobby says when it or a microapp has an update | Accepted |
+| [0071](0071-lobby-updates-itself-from-its-own-releases.md) | Lobby updates itself from its own releases | Accepted, amended by 0074 |
+| [0072](0072-one-resizable-side-panel-width-and-a-grid-that-grows.md) | One resizable side-panel width, and a Home grid that grows on wide windows | Accepted |
+| [0074](0074-lobby-says-when-it-or-a-microapp-has-an-update.md) | Lobby says when it or a microapp has an update | Accepted |
 
 ## Template
 

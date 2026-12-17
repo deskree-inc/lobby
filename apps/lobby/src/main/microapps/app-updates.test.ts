@@ -12,7 +12,7 @@ const fromRepo = (id: string, version: string, extra: Partial<{ url: string; sub
   source: { kind: "git", url: extra.url ?? COMMUNITY_REPO, subfolder: extra.subfolder ?? `${id}/dist`, commit: "abc", ...(extra.invited ? { invited: true } : {}) },
 });
 
-describe("updatesFrom (ADR 0072)", () => {
+describe("updatesFrom (ADR 0074)", () => {
   it("lists an installed Community app whose catalog version is newer", () => {
     expect(updatesFrom([fromRepo("rocket", "1.0.0"), fromRepo("poker", "2.0.0")], catalog(entry("rocket", "1.1.0"), entry("poker", "2.0.0"))))
       .toEqual([{ id: "rocket", name: "ROCKET", version: "1.0.0", to: "1.1.0" }]);

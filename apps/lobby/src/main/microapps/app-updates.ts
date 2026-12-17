@@ -1,4 +1,4 @@
-// Which installed microapps have a newer version on Community (ADR 0072). A microapp counts as Community's when it was
+// Which installed microapps have a newer version on Community (ADR 0074). A microapp counts as Community's when it was
 // added from git at Lobby's public microapps repository, from the folder a catalog entry names, and the entry has its
 // id. Its update is the entry's version when that is newer than the installed one's. Nothing here installs anything:
 // the person still updates from the microapp's page, through the ordinary Check for update and its review (ADR 0023).

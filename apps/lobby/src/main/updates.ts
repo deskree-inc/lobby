@@ -13,7 +13,7 @@ import { writePrivateSync } from "./private-file";
 export const UPDATE_REPO = "deskree-inc/lobby";
 export const RELEASES_URL = `https://github.com/${UPDATE_REPO}/releases`;
 export const FEED_HOST = "update.electronjs.org";
-// A packaged build that cannot update itself still says when a newer release is out (ADR 0072): it reads the list of
+// A packaged build that cannot update itself still says when a newer release is out (ADR 0074): it reads the list of
 // the repository's releases from GitHub's API, with no login, and offers the releases page. It downloads nothing.
 export const RELEASES_API_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=20`;
 
@@ -29,7 +29,7 @@ export const NOT_IN_APPLICATIONS = "Move Lobby to your Applications folder so it
 export const NOT_ON_THIS_SYSTEM = "Lobby can't update itself on this system yet. Download the newest release to get updates.";
 
 export type UpdatePhase =
-  // This build never updates itself. watching: it reads the list of releases (ADR 0072); newer: a newer one is out.
+  // This build never updates itself. watching: it reads the list of releases (ADR 0074); newer: a newer one is out.
   | { kind: "unavailable"; reason: string; watching?: true; newer?: string }
   | { kind: "idle" }                            // nothing checked since Lobby started
   | { kind: "checking" }
@@ -135,7 +135,7 @@ export function createUpdates(deps: {
   updater: UpdaterSeam;
   timers: TimerSeam;
   now(): number;
-  // GitHub's list of releases, parsed, for a packaged build that cannot update itself (ADR 0072). Left out, such a
+  // GitHub's list of releases, parsed, for a packaged build that cannot update itself (ADR 0074). Left out, such a
   // build contacts nothing, as before.
   releases?(): Promise<unknown>;
 }): {

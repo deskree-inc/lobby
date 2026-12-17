@@ -1,4 +1,4 @@
-// Home: Lobby's bar over a grid of square cells, beside the list of available apps. Each widget is a microapp's
+// Home: Lobby's bar over a grid of square cells, beside the list of installed apps. Each widget is a microapp's
 // page in a sandboxed frame on its own site, taking 1, 2 or 4 cells, at the cell it was put on. In edit mode the empty
 // cells show, and widgets can be moved anywhere, resized, added and removed; saved, the widgets sit on the page with
 // nothing around them. The page owns nothing: every change is a command, and it redraws from the layout the main
@@ -15,6 +15,8 @@ import { matches } from "./microapps-view";
 import { canRemove, headLine, letterOf, readsSessions, sessionStatus, trail } from "./session-view";
 import { dragTab, settleDraggedTab } from "./tab-drag";
 import { easeTabs, tabPlaces } from "./tab-join";
+import { PANEL_DEFAULT } from "../../shared/panel";
+import { panelHandle, setPanelWidth } from "../panel-resize";
 
 interface Saved { id: string; size: string; column?: number; row?: number }
 interface BoardLayout { widgets: Saved[] }
@@ -39,7 +41,9 @@ interface BoardApi {
   homeMenu(): void;
   editing(on: boolean): void;
   onEditLayout(cb: () => void): () => void;
-  chrome(): Promise<{ barHeight: number; inset: number; end?: number; fullScreen: boolean }>;
+  chrome(): Promise<{ barHeight: number; inset: number; end?: number; fullScreen: boolean; panelWidth: number }>;
+  setPanelWidth(width: number): void;
+  onPanelWidth(cb: (width: number) => void): () => void;
   onFullScreen(cb: (full: boolean) => void): () => void;
   onSurface(cb: (open: OpenInside) => void): () => void;
   surfaceMenu(id: string): void;
@@ -64,14 +68,16 @@ const root = document.documentElement;
 const home = document.querySelector<HTMLElement>(".x-home")!;
 const board = document.querySelector<HTMLElement>(".x-board")!;
 const empty = document.querySelector<HTMLElement>(".x-empty")!;
-const editButton = document.querySelector<HTMLButtonElement>(".edit")!;
+const doneButton = document.querySelector<HTMLButtonElement>(".edit")!;
 const gearButton = document.querySelector<HTMLButtonElement>(".x-bar-end > .settings")!;
 const updateButton = document.querySelector<HTMLButtonElement>(".x-update")!;
 const homeTab = document.querySelector<HTMLElement>(".c-tab.home")!;
 const tabStrip = homeTab.parentElement!;
 const main = document.querySelector<HTMLElement>(".x-main")!;
 const addButton = document.querySelector<HTMLButtonElement>(".x-add")!;
-const collapseButton = document.querySelector<HTMLButtonElement>(".x-collapse")!;
+const microappsButton = document.querySelector<HTMLButtonElement>(".x-microapps")!;
+const editLayoutButton = document.querySelector<HTMLButtonElement>(".x-editlayout")!;
+const apps = document.querySelector<HTMLElement>(".x-apps")!;
 // One app's tab, copied for each app open inside. Its name is set as text.
 const tabTemplate = document.querySelector<HTMLTemplateElement>(".x-apptab-template")!;
 const appList = document.querySelector<HTMLElement>(".x-applist")!;
@@ -1214,18 +1220,16 @@ divider.addEventListener("pointerdown", (event) => {
 divider.addEventListener("dblclick", () => api.splitRatio(0.5));
 const MIN_HALF = 320;
 
-// Edit mode starts from Home's menu (a right-click on Home or a widget) or from an empty Home's own button. While it
-// lasts, Done takes the gear's place in the bar (the product owner, 2026-12-04), so the tabs keep their room; the
-// stylesheet swaps the two. The bar's end glides to Done's width, measured as laid out.
+// Edit mode starts from the pencil beside the panel's line, Home's menu (a right-click on Home or a widget) or an
+// empty Home's own button. While it lasts, Done takes the pencil's place (the product owner, 2026-12-16); the
+// stylesheet swaps the two.
 function setEditing(on: boolean): void {
   editStart = on ? layout.widgets.map((w) => ({ ...w })) : undefined;
   editing = on;
-  if (on) {
-    const style = getComputedStyle(editButton);
-    const width = editButton.offsetWidth + parseFloat(style.marginLeft) + parseFloat(style.marginRight);
-    root.style.setProperty("--lobby-board-done-width", `${width}px`);
-  }
+  // The keyboard on the one going moves to the one coming, so it is not dropped when the first hides.
+  const handOver = document.activeElement === (on ? editLayoutButton : doneButton);
   root.classList.toggle("is-editing", on);
+  if (handOver) (on ? doneButton : editLayoutButton).focus();
   api.editing(on);
   // Edit mode started from a right-click inside a widget leaves the keys with that widget's frame; Home takes them
   // back, so Esc reaches it.
@@ -1265,30 +1269,44 @@ function cancelEdit(): void {
   });
 }
 
-// The apps list can be hidden; Home then has the window to itself, centred. The choice is kept on this Mac only
-// where the page may keep it, and the list shows when it cannot be read.
-const COLLAPSED_KEY = "lobby.apps-hidden";
-function setCollapsed(on: boolean, focus = false): void {
-  closeMenu();
-  main.classList.toggle("is-collapsed", on);
-  const label = on ? "Show apps" : "Hide apps";
-  collapseButton.setAttribute("aria-label", label);
-  collapseButton.title = label;
-  collapseButton.setAttribute("aria-expanded", String(!on));
-  try {
-    if (on) localStorage.setItem(COLLAPSED_KEY, "1");
-    else localStorage.removeItem(COLLAPSED_KEY);
-  } catch {
-    // A page that may not keep it shows the list next time.
-  }
-  if (focus) collapseButton.focus();
+// The grid's scale on a wide window (the product owner, 2026-12-16). Nothing changes until the room beside the panel
+// is 1240 px, a window of about 1520 with the panel at its default: 300 px past the smallest. From there it grows in
+// a straight line, with no steps, to 1.5 at 2000 px of room, so a window being resized grows it smoothly, frame by
+// frame. It never grows past what four rows fit in the height. The stylesheet scales the cells, the gaps, the corners
+// and the widgets' pages by it; a widget's page keeps its own layout and only draws bigger.
+const SCALE_FROM = 1240;
+const SCALE_TO = 2000;
+const SCALE_MAX = 1.5;
+const CELL_AT_ONE = 152;
+const GAP_AT_ONE = 12;
+const HOME_AT_ONE = 5 * CELL_AT_ONE + 4 * GAP_AT_ONE + 2 * 40;   // the grid and its 40 px sides
+// Read from the observer and the handle, never from the page as it is drawn, so working out the scale forces no layout.
+let mainWidth = 0;
+let mainHeight = 0;
+let homePaddingY: number | undefined;
+let drawnPanel = PANEL_DEFAULT;
+function rescale(): void {
+  homePaddingY ??= (() => { const style = getComputedStyle(home); return parseFloat(style.paddingTop) + parseFloat(style.paddingBottom); })();
+  const room = mainWidth - drawnPanel;
+  const byWidth = 1 + (SCALE_MAX - 1) * (room - SCALE_FROM) / (SCALE_TO - SCALE_FROM);
+  const byHeight = (mainHeight - homePaddingY) / (4 * CELL_AT_ONE + 3 * GAP_AT_ONE);
+  const scale = Math.min(SCALE_MAX, Math.max(1, Math.min(byWidth, byHeight)));
+  // To the thousandth: smooth to the eye, and no restyle for a change too small to see. Set on Home's part of the page
+  // only, so the bar and the tabs are not restyled with it.
+  const value = String(Math.round(scale * 1000) / 1000);
+  if (main.style.getPropertyValue("--lobby-board-scale") !== value) main.style.setProperty("--lobby-board-scale", value);
 }
-function collapsedBefore(): boolean {
-  try {
-    return localStorage.getItem(COLLAPSED_KEY) === "1";
-  } catch {
-    return false;
-  }
+
+// The panel never takes the room Home's grid needs at 1: in a narrow window it is drawn narrower than the width kept,
+// which comes back when the window widens.
+let keptPanel = PANEL_DEFAULT;
+const panelRoom = () => mainWidth - HOME_AT_ONE;
+let panelEdge: ReturnType<typeof panelHandle> | undefined;
+function fitPanel(): void {
+  if (mainWidth === 0) return;   // not laid out yet: the observer's first call comes
+  drawnPanel = setPanelWidth(keptPanel, panelRoom());
+  panelEdge?.sync(drawnPanel);
+  rescale();
 }
 
 // ---- Community (ADR 0056)
@@ -1640,6 +1658,7 @@ function makeCommunityTab(): HTMLElement {
   tab.addEventListener("pointerdown", dragInStrip);
   tab.title = "Community";
   tab.querySelector(".t")!.textContent = "Community";
+  tab.prepend(icon("globe"));
   const close = tab.querySelector<HTMLElement>(".x")!;
   close.setAttribute("aria-label", "Close Community");
   const toFront = () => {
@@ -1674,11 +1693,15 @@ function addMenu(): HTMLElement {
     node.append(label);
     return chooser(node, "menuitem", onChoose);
   };
-  // The Docs tab (ADR 0061): last, under the menu's one line, with a help mark at its right end.
+  // How to build (the Docs tab, ADR 0061) first, with its help mark; then the two ways to add your own; then Community,
+  // set apart with a blue globe, as its tab has (the product owner, 2026-12-16).
   const how = item(DOCS_LINK, openDocs);
   how.append(icon("circle-help"));
-  menu.append(item("From a folder…", toSettings("add-folder")), item("From a Git URL…", toSettings("add-git")),
-    item("Community apps", () => openCommunity()), el("hr"), how);
+  const community = item("Community apps", () => openCommunity());
+  community.classList.add("is-community");
+  community.append(icon("globe"));
+  menu.append(how, el("hr"), item("From a folder…", toSettings("add-folder")), item("From a Git URL…", toSettings("add-git")),
+    el("hr"), community);
   return menu;
 }
 
@@ -1694,12 +1717,14 @@ async function chrome(): Promise<void> {
     root.style.setProperty("--lobby-board-bar-inset", `${bar.inset}px`);
     root.style.setProperty("--lobby-board-bar-end", `${bar.end ?? 0}px`);
     fullScreen(bar.fullScreen);
+    keptPanel = bar.panelWidth;
+    fitPanel();
   } finally {
     requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add("is-ready")));
   }
 }
 
-// ---- Updates (ADR 0072)
+// ---- Updates (ADR 0074)
 
 // What has an update, as main last said. The bar shows a button for it beside the gear: a newer Lobby first, else the
 // microapps Community has a newer version of. Its words come from Lobby and the microapps' names, set as text.
@@ -1737,7 +1762,7 @@ async function start(): Promise<void> {
   gear.addEventListener("focus", () => api.prepareSettings(true));
   gear.addEventListener("pointerleave", () => api.prepareSettings(false));
   gear.addEventListener("blur", () => api.prepareSettings(false));
-  editButton.addEventListener("click", () => setEditing(false));
+  doneButton.addEventListener("click", () => setEditing(false));
   api.onEditLayout(() => { if (!editing) setEditing(true); });
   // A right-click on Home asks Lobby for Home's menu; one inside a widget reaches Lobby without the board. In edit mode
   // its one item has nothing to do, so there is no menu.
@@ -1750,8 +1775,37 @@ async function start(): Promise<void> {
     if (addButton.parentElement!.querySelector(":scope > .c-menu")) return closeMenu();
     showMenu(addButton.parentElement!, addMenu());
   });
-  collapseButton.addEventListener("click", () => setCollapsed(!main.classList.contains("is-collapsed"), true));
-  if (collapsedBefore()) setCollapsed(true);
+  // A shortcut to Microapps in settings, where the installed apps are managed.
+  microappsButton.addEventListener("click", () => {
+    cancelEdit();
+    api.openSettings("microapps");
+  });
+  editLayoutButton.addEventListener("click", () => setEditing(true));
+  // The panel's line: dragged, it changes settings' sidebar too; dragged there, this page follows.
+  panelEdge = panelHandle(apps, "right", {
+    save: (width) => {
+      // At the window's limit a wider kept width is only drawn narrower: widening into the limit keeps it, so it comes
+      // back when the window widens. Narrowing below the limit saves as ever.
+      if (width >= panelRoom() && keptPanel > width) return;
+      keptPanel = width;
+      api.setPanelWidth(width);
+    },
+    onChange: (width) => {
+      drawnPanel = width;
+      rescale();
+    },
+    max: panelRoom,
+  });
+  main.append(panelEdge.edge);
+  api.onPanelWidth((width) => {
+    keptPanel = width;
+    fitPanel();
+  });
+  new ResizeObserver(([entry]) => {
+    mainWidth = entry!.contentRect.width;
+    mainHeight = entry!.contentRect.height;
+    fitPanel();
+  }).observe(main);
   // A mouse wheel scrolls the tabs sideways once they no longer fit.
   tabStrip.addEventListener("wheel", (event) => {
     if (tabStrip.scrollWidth <= tabStrip.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;

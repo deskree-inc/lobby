@@ -107,6 +107,15 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     };
   },
   chrome: () => ipcRenderer.invoke("settings:chrome"),
+  setPanelWidth: (width: number) => void ipcRenderer.invoke("settings:panel-width", width).catch(() => undefined),
+  // The side panels' width dragged on Home while this view was made ahead and not yet shown.
+  onPanelWidth(cb: (width: number) => void): () => void {
+    const listener = (_event: IpcRendererEvent, width: unknown) => { if (typeof width === "number") cb(width); };
+    ipcRenderer.on("settings:panel-width-changed", listener);
+    return () => {
+      ipcRenderer.removeListener("settings:panel-width-changed", listener);
+    };
+  },
   tabs: () => ipcRenderer.invoke("settings:tabs"),
   onTabs(cb: () => void): () => void {
     const listener = () => cb();

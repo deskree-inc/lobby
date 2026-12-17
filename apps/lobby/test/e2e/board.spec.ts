@@ -172,7 +172,7 @@ const editLayout = () => app!.evaluate(({ BrowserWindow }) => {
 async function edit(page: Page): Promise<void> {
   await editLayout();
   await expect(page.locator("html")).toHaveClass(/is-editing/);
-  await expect(page.locator(".edit")).toHaveText("Done");
+  await expect(page.locator(".edit")).toHaveAccessibleName("Done");
   for (const control of await page.locator(".x-widget .x-widget-edit").all()) await expect(control).toBeVisible();
   await settled(page);
 }
@@ -864,67 +864,64 @@ test("the apps list shows only microapps with a page and filters as the person t
   await expect(search).toHaveValue("");
   await expect(names).toHaveText(["Both", "Keeps state", "Page only"]);
   await expect(page.locator("html")).toHaveClass(/is-editing/);
-  await expect(page.locator(".edit")).toHaveText("Done");
+  await expect(page.locator(".edit")).toHaveAccessibleName("Done");
   expect(errors).toEqual([]);
 });
 
-test("the bar has no Edit button; Edit widget layout starts edit mode, and Done takes Settings' place until it ends it", async () => {
+test("the pencil beside the panel's line starts edit mode, and Done takes its place until it ends it; Settings stays in the bar", async () => {
   saveBoard([]);
   const { page, errors } = await launch();
+  const pencil = page.getByRole("button", { name: "Edit widget layout" });
   const done = page.locator(".edit");
   const gear = page.locator(".x-bar-end > .settings");
   await expect(done).toBeHidden();
   await expect(page.locator(".x-bar").getByRole("button")).toHaveText([""]);   // Settings, one icon
-  const gearRight = await gear.evaluate((e) => Math.round(e.getBoundingClientRect().right));
-  await editLayout();
+  // The pencil's icon ends 24 px left of the panel's line, level with the panel's own icons.
+  const line = await page.locator(".x-apps").evaluate((e) => Math.round(e.getBoundingClientRect().left));
+  const pencilBox = await pencil.locator(".ic").evaluate((e) => { const r = e.getBoundingClientRect(); return { right: Math.round(r.right), top: Math.round(r.top) }; });
+  expect(line - pencilBox.right).toBe(24);
+  expect(pencilBox.top).toBe(await page.locator(".x-add .ic").evaluate((e) => Math.round(e.getBoundingClientRect().top)));
+  await pencil.click();
   await expect(page.locator("html")).toHaveClass(/is-editing/);
   await expect(done).toBeVisible();
-  await expect(done).toHaveText("Done");
-  await expect(gear).toBeHidden();
-  // In the gear's place, and small: 24 px tall, ending where the gear did, give or take its 4 px margin, once it has
-  // eased in.
-  const box = () => done.evaluate((e) => { const r = e.getBoundingClientRect(); return { right: Math.round(r.right), height: Math.round(r.height) }; });
-  await expect.poll(async () => (await box()).height).toBe(24);
-  expect(Math.abs((await box()).right - gearRight)).toBeLessThanOrEqual(4);
-  // Neither reaches past the bar's 12 px end padding.
-  expect(gearRight).toBeLessThanOrEqual(await page.evaluate(() => document.documentElement.clientWidth - 12));
-  // They cross: the gear eases out as Done eases in, and the bar's end glides to Done's width.
-  const swap = await page.locator(".x-bar-end").evaluate((e) => getComputedStyle(e).transitionProperty);
-  expect(swap).toContain("width");
+  await expect(done).toHaveAccessibleName("Done");
+  await expect(pencil).toBeHidden();
+  await expect(gear).toBeVisible();
+  // In the pencil's place, a 24 px checkmark, once it has eased in.
+  await expect.poll(() => done.evaluate((e) => Math.round(e.getBoundingClientRect().height))).toBe(24);
   await done.click();
   await expect(page.locator("html")).not.toHaveClass(/is-editing/);
   await expect(done).toBeHidden();
-  await expect(gear).toBeVisible();
+  await expect(pencil).toBeVisible();
   expect(errors).toEqual([]);
 });
 
-test("Hide apps slides the list closed to the right with its Show button at the edge, Home ends centred in the window, and the choice is kept after a restart", async () => {
+test("the panel's line is dragged to resize the list, which settings' sidebar shares, and the width is kept after a restart; Microapps opens settings there", async () => {
   const { page, errors } = await launch();
-  const list = page.locator(".x-applist");
   const panelWidth = () => page.locator(".x-apps").evaluate((e) => Math.round(e.getBoundingClientRect().width));
-  const showRight = () => page.locator(".x-collapse .ic").evaluate((e) => Math.round(document.documentElement.clientWidth - e.getBoundingClientRect().right));
-  const centre = () => page.evaluate(() => {
-    const r = document.querySelector(".x-home")!.getBoundingClientRect();
-    return Math.round(r.left + r.width / 2 - document.documentElement.clientWidth / 2);
-  });
-  const top = () => page.locator(".x-board").evaluate((e) => Math.round(e.getBoundingClientRect().top));
-  const boardTop = await top();
-  await expect(list).toBeVisible();
-  expect(await panelWidth()).toBe(332);
-  await page.getByRole("button", { name: "Hide apps" }).click();
-  await expect(list).toBeHidden();
-  await expect(page.getByRole("button", { name: "Add apps" })).toBeHidden();
-  await expect(page.getByRole("button", { name: "Show apps" })).toBeFocused();
-  await expect.poll(panelWidth).toBe(65);
-  expect(await showRight()).toBe(24);
-  await expect.poll(async () => Math.abs(await centre())).toBeLessThanOrEqual(1);
-  expect(await top()).toBe(boardTop);
+  expect(await panelWidth()).toBe(280);
+  const edge = page.getByRole("separator", { name: "Resize panel" });
+  const box = (await edge.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 - 40, box.y + 300, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(panelWidth).toBe(320);
+  await expect.poll(() => JSON.parse(fs.readFileSync(path.join(userData, "panel.json"), "utf8")).width).toBe(320);
+  // The keyboard moves it 8 px a step.
+  await edge.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(panelWidth).toBe(312);
+
+  await page.getByRole("button", { name: "Microapps settings" }).click();
+  const inSettings = (code: string) => app!.evaluate(({ webContents }, code) =>
+    webContents.getAllWebContents().find((w) => w.getURL().startsWith("lobby-app://settings/"))?.executeJavaScript(code), code);
+  await expect.poll(() => app!.evaluate(({ webContents }) =>
+    webContents.getAllWebContents().find((w) => w.getURL().startsWith("lobby-app://settings/"))?.getURL())).toBe("lobby-app://settings/#microapps");
+  await expect.poll(() => inSettings(`Math.round(document.querySelector(".s-side").getBoundingClientRect().width)`)).toBe(312);
 
   const again = await restart();
-  await expect(again.page.locator(".x-applist")).toBeHidden();
-  await again.page.getByRole("button", { name: "Show apps" }).click();
-  await expect(again.page.locator(".x-applist")).toBeVisible();
-  await expect(again.page.getByRole("button", { name: "Hide apps" })).toBeFocused();
+  await expect.poll(() => again.page.locator(".x-apps").evaluate((e) => Math.round(e.getBoundingClientRect().width))).toBe(312);
   expect(errors).toEqual([]);
 });
 
@@ -933,11 +930,13 @@ test("Add apps offers a folder and a Git URL, each opening Settings with that wa
   const add = page.getByRole("button", { name: "Add apps" });
   await add.click();
   const menu = page.getByRole("menu", { name: "Add apps" });
-  // How to build apps is last, under the menu's one line, its help mark at its right end (docs.spec.ts opens it).
-  await expect(menu.getByRole("menuitem")).toHaveText(["From a folder…", "From a Git URL…", "Community apps", "How to build apps"]);
-  await expect(menu.locator(".ic")).toHaveCount(1);
-  await expect(menu.locator(":scope > *").nth(3)).toHaveJSProperty("tagName", "HR");
-  await expect(menu.locator("hr")).toHaveCount(1);
+  // How to build apps first, its help mark at its right end (docs.spec.ts opens it); a line; the two ways to add your
+  // own; a line; Community apps, its globe at its right end.
+  await expect(menu.getByRole("menuitem")).toHaveText(["How to build apps", "From a folder…", "From a Git URL…", "Community apps"]);
+  await expect(menu.locator(".ic")).toHaveCount(2);
+  await expect(menu.locator(":scope > *").nth(1)).toHaveJSProperty("tagName", "HR");
+  await expect(menu.locator(":scope > *").nth(4)).toHaveJSProperty("tagName", "HR");
+  await expect(menu.locator("hr")).toHaveCount(2);
   await expect(menu.getByRole("menuitem").first()).toBeFocused();
   await expect(add.locator(".x-tip")).toHaveCSS("opacity", "1");
   await menu.getByRole("menuitem", { name: "From a Git URL…" }).click();
@@ -950,6 +949,7 @@ test("Add apps offers a folder and a Git URL, each opening Settings with that wa
   // Community opens as a tab of the board's own, in front, in place of Home; its close button takes it away.
   const community = page.locator(".x-commtab");
   await expect(community).toHaveAttribute("aria-selected", "true");
+  await expect(community.locator(":scope > .ic")).toHaveCount(1);   // its globe, before its name
   await expect(page.locator(".c-tab.home")).toHaveAttribute("aria-selected", "false");
   await expect(page.locator(".x-community h1")).toHaveText("Community");
   await expect(page.locator(".x-home")).toBeHidden();
@@ -1243,16 +1243,16 @@ test("every control is reachable and operable from the keyboard", async () => {
     // A widget's frame takes stops of its own once its page has loaded; what is inside it is the microapp's.
     return names.filter((n) => n !== "(frame)");
   };
-  expect((await tabOrder(8)).slice(0, 6)).toEqual(["Settings", "Add apps", "Hide apps", "Search apps", "Open Keeps state", "Home"]);
+  expect((await tabOrder(10)).slice(0, 8)).toEqual(["Settings", "Edit widget layout", "Add apps", "Microapps settings", "Search apps", "Open Keeps state", "Resize panel", "Home"]);
   const edit = page.locator(".edit");
   await expect(edit).toBeHidden();
   await editLayout();
   await expect(page.locator("html")).toHaveClass(/is-editing/);
-  await expect(edit).toHaveText("Done");
-  await expect(page.locator(".x-bar-end > .settings")).toBeHidden();
+  await expect(edit).toHaveAccessibleName("Done");
+  await expect(page.getByRole("button", { name: "Edit widget layout" })).toBeHidden();
 
-  // Done in Settings' place: Settings is hidden while editing.
-  expect((await tabOrder(10)).slice(0, 8)).toEqual(["Done", "Remove Alpha", "Move Alpha", "Resize Alpha", "Remove Beta", "Move Beta", "Add a widget here", "Add a widget here"]);
+  // Done in the pencil's place, after Settings.
+  expect((await tabOrder(11)).slice(0, 9)).toEqual(["Settings", "Done", "Remove Alpha", "Move Alpha", "Resize Alpha", "Remove Beta", "Move Beta", "Add a widget here", "Add a widget here"]);
 
   // An empty cell opens the add list with the first widget it can add focused; Enter adds it.
   await page.locator(".x-cell").first().focus();
@@ -1308,7 +1308,7 @@ test("every control is reachable and operable from the keyboard", async () => {
   await expect(tab).toBeHidden();
 
   // Settings opens the settings view over the window.
-  await page.getByRole("button", { name: "Settings" }).focus();
+  await page.getByRole("button", { name: "Settings", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect.poll(() => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.contentView.children
     .some((v) => (v as { webContents?: Electron.WebContents }).webContents?.getURL().startsWith("lobby-app://settings/")))).toBe(true);

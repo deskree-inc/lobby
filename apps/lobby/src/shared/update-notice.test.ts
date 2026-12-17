@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { noticeWords } from "./update-notice";
 
-describe("noticeWords (ADR 0072)", () => {
+describe("noticeWords (ADR 0074)", () => {
   it("shows nothing when nothing has an update", () => {
     expect(noticeWords({ apps: [] })).toBeUndefined();
   });

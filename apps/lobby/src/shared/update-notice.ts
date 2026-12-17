@@ -1,4 +1,4 @@
-// What the board shows in its bar when something can be updated (ADR 0072): a newer Lobby, ready to restart into or out
+// What the board shows in its bar when something can be updated (ADR 0074): a newer Lobby, ready to restart into or out
 // to download, and the installed microapps Community has a newer version of. Main builds it; the board only draws it.
 export interface UpdateNotice {
   lobby?: { version: string; action: "restart" | "download" };

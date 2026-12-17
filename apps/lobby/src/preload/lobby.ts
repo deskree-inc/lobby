@@ -287,6 +287,17 @@ if (onBoard) {
       ipcRenderer.invoke("board:move-tab", id, to).catch(() => undefined);
     },
     chrome: () => ipcRenderer.invoke("board:chrome"),
+    // The side panels' width: dragged here, or in settings, which this page then follows.
+    setPanelWidth(width: number): void {
+      ipcRenderer.invoke("board:panel-width", width).catch(() => undefined);
+    },
+    onPanelWidth(cb: (width: number) => void): () => void {
+      const listener = (_event: unknown, width: unknown) => { if (typeof width === "number") cb(width); };
+      ipcRenderer.on("board:panel-width-changed", listener);
+      return () => {
+        ipcRenderer.removeListener("board:panel-width-changed", listener);
+      };
+    },
     onFullScreen(cb: (full: boolean) => void): () => void {
       const listener = (_event: IpcRendererEvent, full: boolean) => cb(full === true);
       ipcRenderer.on("board:full-screen", listener);
@@ -294,7 +305,7 @@ if (onBoard) {
         ipcRenderer.removeListener("board:full-screen", listener);
       };
     },
-    // What has an update (ADR 0072), when it changes, and Settings on Updates ("lobby") or on a microapp's page.
+    // What has an update (ADR 0074), when it changes, and Settings on Updates ("lobby") or on a microapp's page.
     updates: () => ipcRenderer.invoke("board:updates"),
     onUpdates(cb: (notice: unknown) => void): () => void {
       const listener = (_event: IpcRendererEvent, notice: unknown) => cb(notice);

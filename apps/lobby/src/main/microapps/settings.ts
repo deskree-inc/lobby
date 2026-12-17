@@ -18,7 +18,7 @@ export interface MicroappSettingsEntry { id: string; name: string; version: stri
   folders: { index: number; purpose: string; write: boolean; path?: string; on: boolean }[];
   alwaysRun: RememberedCommand[]; removable: boolean;
   hasIcon?: true;                                    // its manifest names an icon, served at the settings view's /_icons/<id>
-  update?: string;                                   // a newer version Community lists for it (ADR 0072)
+  update?: string;                                   // a newer version Community lists for it (ADR 0074)
   mixed?: string }                                   // decision 7's warning, asked before the switches it names are all on
 export interface MicroappSettings {
   list(): MicroappSettingsEntry[];
@@ -45,7 +45,7 @@ const CAP_NOT_SAVED = "The cap could not be saved.";
 
 export function createMicroappSettings(deps: { dir: string; installed: InstalledMicroapps; grants: Grants; gate: AgentGate; importer: Importer;
   commands: DirectCommands; folders: FolderGrants;
-  // The newer version Community lists for a microapp, and when that list changes (ADR 0072). Left out: none.
+  // The newer version Community lists for a microapp, and when that list changes (ADR 0074). Left out: none.
   updates?: { updateOf(id: string): string | undefined; onChange(cb: () => void): () => void } }): MicroappSettings {
   const { installed, grants, gate, importer, commands, folders } = deps;
   const listeners = new Set<() => void>();

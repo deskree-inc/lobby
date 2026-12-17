@@ -260,7 +260,7 @@ describe("newestRelease", () => {
   });
 });
 
-describe("a packaged build that cannot update itself, reading the list of releases (ADR 0072)", () => {
+describe("a packaged build that cannot update itself, reading the list of releases (ADR 0074)", () => {
   const list = (...tags: string[]) => async () => tags.map((tag_name) => ({ tag_name, prerelease: true }));
 
   it("reads it a minute after start and every few hours, and says when a newer one is out, never naming the feed", async () => {

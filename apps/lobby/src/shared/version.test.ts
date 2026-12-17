@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compareVersions, isNewer, parseVersion } from "./version";
 
-describe("versions (ADR 0072)", () => {
+describe("versions (ADR 0074)", () => {
   it("compares dotted numbers as numbers, missing parts as 0", () => {
     expect(compareVersions("1.10.0", "1.9.9")).toBe(1);
     expect(compareVersions("1.2", "1.2.0")).toBe(0);

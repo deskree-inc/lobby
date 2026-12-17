@@ -1,11 +1,11 @@
 @import "../fonts.css";
+@import "../panel.css";
 
 /* Settings. The pieces come from components.css (the bar, tabs, sidebar rows, settings rows, switches, buttons);
    these rules only place them, from --lobby-* values, in the same window Home uses. */
 :root {
   --lobby-board-bar-height: var(--lobby-window-frame-titlebar-height); /* the page sets both from where macOS */
   --lobby-board-bar-inset: calc(var(--lobby-size-40) * 2 + var(--lobby-space-6));             /* put the traffic lights, as Home does */
-  --lobby-settings-side-width: 232px;
   --lobby-settings-content-width: 640px;
 }
 
@@ -40,6 +40,8 @@ button { font: inherit; letter-spacing: inherit; }
 .x-bar > .c-tabs::-webkit-scrollbar { display: none; }
 .x-apptab { user-select: none; }
 .x-commtab .x { visibility: hidden; }
+/* The Community tab: a blue globe before its name (the product owner, 2026-12-16), in Home's bar and in settings'. */
+.x-commtab > .ic { color: var(--lobby-color-info); }
 .x-pair { position: relative; display: flex; flex: none; border-radius: var(--lobby-tabs-radius); box-shadow: inset 0 0 0 var(--lobby-border-1) var(--lobby-color-border-strong); }
 .x-pair > .x-apptab { border-radius: 0; background: transparent; }
 .x-pair > .x-apptab:first-child { border-radius: var(--lobby-tabs-radius) 0 0 var(--lobby-tabs-radius); }
@@ -60,7 +62,7 @@ button { font: inherit; letter-spacing: inherit; }
 .x-bar .c-tab.home:hover { background: var(--lobby-icon-button-hover-bg); }
 
 /* The sidebar on the left, the section on the right. */
-.s-main { display: grid; grid-template-columns: var(--lobby-settings-side-width) minmax(0, 1fr); min-height: 0; }
+.s-main { position: relative; display: grid; grid-template-columns: var(--lobby-panel-width) minmax(0, 1fr); min-height: 0; }
 .s-side { display: flex; flex-direction: column; gap: var(--lobby-space-2); padding: var(--lobby-space-12); }
 .s-side .c-row { width: 100%; border: 0; background: transparent; color: var(--lobby-color-text-muted); text-align: left; cursor: pointer; }
 .s-side .c-row:hover { background: var(--lobby-list-row-hover-bg); color: var(--lobby-color-text); }
@@ -92,7 +94,7 @@ button { font: inherit; letter-spacing: inherit; }
 .s-titlerow + * { margin-top: var(--lobby-space-24); }
 .s-content .s-titlerow > .s-docs { margin: 0 calc(-1 * var(--lobby-button-padding-x)) 0 0; } /* not the space under a title */
 .s-docs > .ic { width: var(--lobby-size-16); height: var(--lobby-size-16); }
-.s-group > .c-sh { padding: 0; color: var(--lobby-color-text-faint); } /* sentence case and dim, as Home's "Available apps" */
+.s-group > .c-sh { padding: 0; color: var(--lobby-color-text-faint); } /* sentence case and dim, as Home's "Installed apps" */
 .x-setlist > .x-set:first-child { border-top: 0; }
 .x-set .grow { flex: 1; min-width: 0; }
 .x-set.s-none { justify-content: center; padding-block: var(--lobby-space-24); font-size: var(--lobby-settings-row-desc-size); line-height: var(--lobby-settings-row-desc-size-leading); color: var(--lobby-color-text-muted); }

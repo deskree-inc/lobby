@@ -12,7 +12,7 @@ export interface CommunityActions {
   show(view: string | null): void;    // an app's page by id, or the list
   open(id: string): void;             // an installed one, in its tab
   install(id: string): void;          // Settings, on its review
-  update(id: string): string | undefined;   // the newer version on this list of an installed one (ADR 0072)
+  update(id: string): string | undefined;   // the newer version on this list of an installed one (ADR 0074)
   openUpdate(id: string): void;       // Settings, on its page, where Check for update reviews it
   retry(): void;
 }
@@ -87,7 +87,7 @@ function appSkeleton(): Node[] {
   top.append(skel("x-comm-skel-logo is-big"), name);
   const track = el("div", "x-comm-track");
   track.setAttribute("aria-hidden", "true");
-  track.append(skel("x-comm-shot"), skel("x-comm-shot"));
+  track.append(skel("x-comm-shot"));
   const about = el("div", "x-comm-about");
   for (const w of ["is-full", "is-full", "is-short"]) about.append(skel(`x-comm-skel-line ${w}`));
   const cols = el("div", "x-comm-cols");
@@ -212,19 +212,24 @@ function appPage(entry: CatalogEntry, url: string, act: CommunityActions): Node[
   return out;
 }
 
-// The screens: a row that starts at the column's left edge and runs out to both edges of the window, each snapping to
-// the column's edge, with arrows on the column's edges and a dot a screen under it, the one in view drawn long. One
-// screen has neither.
+// The screens (the product owner, 2026-12-16): one at a time, as wide as the page's column, with an arrow on each side
+// just outside the column and a dot a screen under it, the one in view drawn long. The arrows go round from the last
+// to the first. Left alone, it moves on every 5 seconds; never while the pointer or the keyboard is on it or its dots,
+// for 5 seconds after it was moved by hand, while it or the window is hidden, or with reduced motion asked for. One
+// screen has neither arrows nor dots.
+const AUTO_MS = 5000;
 function screens(entry: CatalogEntry): Node[] {
   const count = entry.screens;
   if (count === 0) return [];
   const box = el("section", "x-comm-shots");
+  box.setAttribute("role", "group");
   box.setAttribute("aria-label", `Screens of ${entry.name}`);
   box.setAttribute("aria-roledescription", "carousel");
   const track = el("div", "x-comm-track");
   const shots: HTMLElement[] = [];
   for (let i = 0; i < count; i++) {
     const shot = el("figure", "x-comm-shot");
+    shot.setAttribute("aria-roledescription", "slide");
     const img = el("img");
     img.alt = `${entry.name}, screen ${i + 1} of ${count}`;
     img.draggable = false;
@@ -236,19 +241,20 @@ function screens(entry: CatalogEntry): Node[] {
   box.append(track);
   if (count === 1) return [box];
 
-  const most = () => track.scrollWidth - track.clientWidth;
   const step = () => shots[1]!.offsetLeft - shots[0]!.offsetLeft || 1;   // 1 while not laid out, never a division by 0
-  // Scrolled to the end, the last is the one in view: it can't come to the column's edge.
-  const now = () => (track.scrollLeft >= most() - 2 ? count - 1 : Math.round(track.scrollLeft / step()));
-  const go = (i: number) => track.scrollTo({ left: Math.min(Math.max(0, Math.min(i, count - 1)) * step(), most()) });
+  const now = () => Math.min(count - 1, Math.max(0, Math.round(track.scrollLeft / step())));
+  let touched = 0;                                                         // when it was last moved by hand
+  const go = (i: number, byHand = true) => {
+    if (byHand) touched = Date.now();
+    track.scrollTo({ left: (((i % count) + count) % count) * step() });
+  };
   const arrow = (dir: "left" | "right", label: string, by: number) => {
     const b = button("", `x-comm-nav is-${dir}`, () => go(now() + by));
     b.setAttribute("aria-label", label);
     b.append(svg(iconSvg(`chevron-${dir}`, "ic")));
     return b;
   };
-  const prev = arrow("left", "Previous screen", -1), next = arrow("right", "Next screen", 1);
-  box.append(prev, next);
+  box.append(arrow("left", "Previous screen", -1), arrow("right", "Next screen", 1));
   const dots = el("div", "x-comm-dots");
   for (let i = 0; i < count; i++) {
     const d = button("", "", () => go(i));
@@ -261,16 +267,22 @@ function screens(entry: CatalogEntry): Node[] {
       d.classList.toggle("on", j === i);
       d.setAttribute("aria-current", String(j === i));
     });
-    prev.disabled = i === 0;
-    next.disabled = i === count - 1;
   };
   let frame = 0;
   track.addEventListener("scroll", () => {
     if (frame === 0) frame = requestAnimationFrame(() => { frame = 0; mark(); });
   }, { passive: true });
+  for (const type of ["wheel", "pointerdown", "keydown"]) track.addEventListener(type, () => { touched = Date.now(); }, { passive: true });
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const timer = setInterval(() => {
+    if (!box.isConnected) return clearInterval(timer);
+    const held = [box, dots].some((part) => part.matches(":hover") || part.contains(document.activeElement));
+    if (reduced.matches || document.hidden || !box.checkVisibility() || held) return;
+    if (Date.now() - touched < AUTO_MS) return;
+    go(now() + 1, false);
+  }, AUTO_MS);
   // The first screen is in view: marked now, as it is drawn, and again once it is laid out.
   dots.firstElementChild!.classList.add("on");
-  prev.disabled = true;
   requestAnimationFrame(mark);
   return [box, dots];
 }
