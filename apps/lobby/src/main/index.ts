@@ -5,7 +5,7 @@ import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { app, autoUpdater, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, Notification, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_EVENT, LOBBY_HOME_SHOWN, LOBBY_WAKE, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, BOARD_PANEL_WIDTH, BOARD_PANEL_WIDTH_CHANGED, LOBBY_EVENT, LOBBY_HOME_SHOWN, LOBBY_WAKE, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadHeld, loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -13,6 +13,7 @@ import { claudeCodeConnector } from "./connectors/claude-code";
 import { resolveProgram } from "./connectors/resolve-program";
 import { createGeneral } from "./general";
 import { needsYou } from "./glance/state";
+import { createPanelWidth } from "./panel-width";
 import { createBackgroundPages } from "./host/background";
 import { createEventBus } from "./host/events";
 import { createNotifier, createWaker } from "./host/notify";
@@ -668,6 +669,8 @@ async function start(): Promise<void> {
     },
   };
   const menuBar = createMenuBar({ tray: traySeam, waiting: () => waiting, onWaiting, openLobby: () => showWindow(), quit: () => app.quit() });
+  // The side panels' width (ADR 0072), which the board and settings read with their bar's size.
+  const panel = createPanelWidth(userData);
   // The general settings, made before the first window so the saved theme is there for its first paint. The system is
   // reached only through this seam: no login item outside a packaged app, and no beep in the end-to-end tests.
   const general = createGeneral({
@@ -1079,8 +1082,15 @@ async function start(): Promise<void> {
   handleFor("board", BOARD_MOVE_TAB, check, (_caller, id, to) => {
     if (typeof id === "string" && typeof to === "number") host?.moveTab(id, to);
   });
-  // The bar's size and whether the window is full screen: how the board lays out its title bar, nothing more.
-  handleFor("board", BOARD_CHROME, check, () => ({ ...bar, fullScreen: current?.window.isFullScreen() ?? false }));
+  // The bar's size, whether the window is full screen and the side panels' width: how the board lays out its title
+  // bar and its list, nothing more.
+  handleFor("board", BOARD_CHROME, check, () => ({ ...bar, fullScreen: current?.window.isFullScreen() ?? false, panelWidth: panel.get() }));
+  // The side panels' width, dragged on Home. Settings reads it each time it is made; one made ahead and not yet shown
+  // is told.
+  handleFor("board", BOARD_PANEL_WIDTH, check, (_caller, width) => {
+    const kept = panel.set(width);
+    if (kept !== undefined) settings?.panelWidth(kept);
+  });
   registerBoardSessionChannels({ check, ...shared });
   commands.onBoardChange((next) => {
     const main = mainFrame();
@@ -1286,7 +1296,13 @@ async function start(): Promise<void> {
       if (main && isBoard(main)) main.send(BOARD_GO_HOME);
       else host?.showHome();
     },
-    chrome: () => bar,
+    chrome: () => ({ ...bar, panelWidth: panel.get() }),
+    // Settings' sidebar dragged: the same width for Home's list, which is under settings and follows it at once.
+    setPanelWidth: (width) => {
+      if (panel.set(width) === undefined) return;
+      const main = mainFrame();
+      if (main && isBoard(main)) main.send(BOARD_PANEL_WIDTH_CHANGED, panel.get());
+    },
     tabs: {
       current: () => host?.current() ?? { tabs: [], front: null },
       // The Community tab opening or closing changes settings' bar as an app's tab does.

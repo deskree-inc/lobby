@@ -41,6 +41,8 @@ export const BOARD_EDITING = "board:editing" as const;
 export const BOARD_EDIT_LAYOUT = "board:edit-layout" as const;
 export const BOARD_CHROME = "board:chrome" as const;
 export const BOARD_FULL_SCREEN = "board:full-screen" as const;
+export const BOARD_PANEL_WIDTH = "board:panel-width" as const;                 // the side panels' width, dragged on Home
+export const BOARD_PANEL_WIDTH_CHANGED = "board:panel-width-changed" as const; // main to the board: a push, never registered
 
 // The library in a microapp's frame, registered for microapp callers only.
 export const LOBBY_SESSIONS_READ = "lobby:sessions-read" as const;
@@ -158,6 +160,8 @@ export const SETTINGS_PRIVACY_CLEAR_OPENS = "settings:privacy-clear-opens" as co
 export const SETTINGS_PRIVACY_BACKUPS = "settings:privacy-backups" as const;
 export const SETTINGS_PRIVACY_SHOW_BACKUPS = "settings:privacy-show-backups" as const;
 export const SETTINGS_PRIVACY_SHOW_FOLDER = "settings:privacy-show-folder" as const;
+export const SETTINGS_PANEL_WIDTH = "settings:panel-width" as const;          // the side panels' width, dragged in settings
+export const SETTINGS_PANEL_WIDTH_CHANGED = "settings:panel-width-changed" as const; // main to the settings view: a push, never registered
 // The Updates page's calls (ADR 0071), registered for the settings caller only. Only setAutomatic takes an argument.
 export const SETTINGS_UPDATES = "settings:updates" as const;
 export const SETTINGS_UPDATES_CHECK = "settings:updates-check" as const;

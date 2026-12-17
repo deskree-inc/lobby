@@ -14,7 +14,7 @@
      code    13 / 20   Space Mono, in blocks; 0.87em inline
    Two weights: 400 for prose, 550 for headings and the words that name a thing. Three colours: text for what names,
    muted for what explains, faint for what labels. */
-.is-docs .x-main > .x-home, .is-docs .x-main > .x-apps { display: none; }
+.is-docs .x-main > .x-home, .is-docs .x-main > .x-apps, .is-docs .x-main > .x-edit-end, .is-docs .x-main > .x-panel-edge { display: none; }
 .x-docs {
   --t-title: var(--lobby-text-40) / var(--lobby-leading-40) var(--lobby-font-ui);
   --t-lead: var(--lobby-text-18) / var(--lobby-leading-18) var(--lobby-font-ui);
@@ -94,4 +94,6 @@
 .x-docs-prose .tight td { font: var(--t-small); line-height: 20px; }
 
 .x-docstab { user-select: none; }
-.x-addmenu .mi > .ic { margin-left: auto; color: var(--lobby-color-text-faint); } /* How to build apps: its help mark at the right end */
+/* How to build apps' help mark and Community's globe, at the right end; the globe is blue. */
+.x-addmenu .mi > .ic { margin-left: auto; color: var(--lobby-color-text-faint); }
+.x-addmenu .mi.is-community > .ic { color: var(--lobby-color-info); }

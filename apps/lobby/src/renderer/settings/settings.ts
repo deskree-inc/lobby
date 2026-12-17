@@ -13,6 +13,7 @@ import { DOCS_LINK } from "../../shared/docs";
 import { sizeWords as sizeOf } from "../../shared/size";
 import { from, microappPages, ONE_LINE, OWN_CONTROLS, OWN_CONTROLS_DETAIL, TAGS, type Microapp, type MicroappApi, type Staged, type Weight } from "./microapp-page";
 import { SAMPLES, type SampleHarness, type StartAs } from "./samples";
+import { panelHandle, setPanelWidth } from "../panel-resize";
 
 type Theme = "system" | "light" | "dark";
 interface General { openAtLogin: boolean; menuBar: boolean; sound: boolean; dockBadge: boolean; theme: Theme; githubLogin: boolean }
@@ -74,7 +75,9 @@ interface SettingsApi extends MicroappApi {
     joinPending(name: string, token: string): Promise<JoinAnswer>;
   };
   onMicroappsChange(cb: () => void): () => void;
-  chrome(): Promise<{ barHeight: number; inset: number; end?: number; fullScreen: boolean }>;
+  chrome(): Promise<{ barHeight: number; inset: number; end?: number; fullScreen: boolean; panelWidth?: number }>;
+  setPanelWidth(width: number): void;
+  onPanelWidth(cb: (width: number) => void): () => void;
   onFullScreen(cb: (full: boolean) => void): () => void;
   ready(): void;
   tabs(): Promise<{ id: string; name: string; split?: "left" | "right" }[]>;
@@ -91,6 +94,8 @@ interface SettingsApi extends MicroappApi {
 const api = (window as unknown as { lobbySettings: SettingsApi }).lobbySettings;
 const root = document.documentElement;
 const side = document.querySelector<HTMLElement>(".s-side")!;
+// The sidebar's edge (ADR 0072): dragged, it changes Home's list of installed apps too.
+const sidebarEdge = panelHandle(side, "left", { save: (width) => api.setPanelWidth(width) });
 const content = document.querySelector<HTMLElement>(".s-content")!;
 
 const HARNESS_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor" };
@@ -588,10 +593,9 @@ function confirmConnect(name: string, plan: string): Promise<boolean> {
   return confirmAsk(`Connect ${name}?`, `Apps can then see your ${name} sessions: each one's folder, title and status. Only apps you allow can see them.`, "Connect", "primary", more);
 }
 
-// A harness Lobby can't connect yet, as the mockup shows it. Its button does nothing.
+// A harness Lobby can't connect yet. Its button is off.
 function sampleHarnessRow(s: SampleHarness): Node {
-  const action = inert(s.action, s.action === "Disconnect" ? "ghost s-agent-act" : "s-agent-act", `sample-harness:${s.id}`, s.disabled === true);
-  const r = row(agentName(s.name, s.status, s.cls), s.detail || undefined, action);
+  const r = row(s.name, s.detail, inert("Connect…", "s-agent-act", `sample-harness:${s.id}`, true));
   r.prepend(logo(s.logo));
   return r;
 }
@@ -2260,6 +2264,7 @@ async function chrome(): Promise<void> {
     root.style.setProperty("--lobby-board-bar-inset", `${bar.inset}px`);
     root.style.setProperty("--lobby-board-bar-end", `${bar.end ?? 0}px`);
     root.classList.toggle("is-full-screen", bar.fullScreen);
+    if (bar.panelWidth !== undefined) sidebarEdge.sync(setPanelWidth(bar.panelWidth));
   } finally {
     requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add("is-ready")));
   }
@@ -2290,6 +2295,7 @@ async function showTabs(): Promise<void> {
     tab.classList.add(className);
     tab.title = name;
     tab.querySelector(".t")!.textContent = name;
+    if (className === "x-commtab") tab.prepend(icon("globe"));   // its blue globe, as on Home's bar
     const x = tab.querySelector<HTMLElement>(".x")!;
     if (closeIt === undefined) {
       // Its close button stays, unseen and out of reach, so the tab keeps the width it has in Home's bar.
@@ -2447,6 +2453,8 @@ api.onShown(() => {
 });
 
 async function start(): Promise<void> {
+  side.parentElement!.append(sidebarEdge.edge);
+  api.onPanelWidth((width) => sidebarEdge.sync(setPanelWidth(width)));
   const [h, m, g, l, u] = await Promise.all([
     api.harnessStatus().catch(() => [] as HarnessStatus[]),
     api.taskModel().catch(() => ""),

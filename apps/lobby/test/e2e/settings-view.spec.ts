@@ -16,9 +16,9 @@ const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s
 const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeDocs", "closeTab",
   "communityApp", "communityPlace", "discardImport", "docsPlace", "forgetAlwaysRun", "general", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus", "home",
   "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "microapps", "onCommunityAdd", "onFullScreen",
-  "onHarnessStatus", "onJoinStep", "onMicroappsChange", "onShown", "onTabs", "openCommunity", "openDocs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
-  "removeMicroapp", "separate", "sessions", "setCap", "setGeneral", "setPermission", "setTaskModel", "stageDraft", "startDraft",
-  "tabs", "taskModel", "usage"];
+  "onHarnessStatus", "onJoinStep", "onMicroappsChange", "onPanelWidth", "onShown", "onTabs", "onUpdatesChange", "openCommunity", "openDocs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
+  "removeMicroapp", "separate", "sessions", "setCap", "setGeneral", "setPanelWidth", "setPermission", "setTaskModel", "stageDraft", "startDraft",
+  "tabs", "taskModel", "updates", "usage"];
 // window.lobbySettings.sessions's keys (stage 4 Task 93).
 const SESSION_NAMES = ["checkRelay", "copyInvitation", "join", "joinPending", "leave", "list", "pendingInvitation", "readInvitation", "remove",
   "setSettings", "settings"];
@@ -269,8 +269,8 @@ test("the board's globals and window.lobby hold none of the new calls", async ()
     "installLauncher", "removeLauncher", "onMicroappsChange", "general", "setGeneral", "openCommunity", "onCommunityAdd", "communityApp", "communityPlace", "openDocs", "docsPlace", "closeDocs"];
   // window.lobbyBoard's keys, as host.spec.ts pins them.
   const boardKeys = ["addFromCommunity", "chrome", "community", "communityTab", "copyDocs", "copyInvitation", "docs", "docsTab", "editing", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
-    "onEditLayout", "onFullScreen", "onGoHome", "onOpenCommunity", "onOpenDocs", "onSurface", "openBehind", "openSettings", "prepareSettings", "removeFromSession",
-    "run", "separate", "session", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu"];
+    "onEditLayout", "onFullScreen", "onGoHome", "onOpenCommunity", "onOpenDocs", "onPanelWidth", "onSurface", "openBehind", "openSettings", "prepareSettings", "removeFromSession",
+    "run", "separate", "session", "setPanelWidth", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu"];
   const page = await launch();
   await firstFeed(page);
   expect(await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort())).toEqual(boardKeys);

@@ -1,0 +1,14 @@
+/* The side panels' width and their edge (panel-resize.ts, ADR 0072). Home's list of installed apps and settings'
+   sidebar are one width; the line between a panel and its page can be dragged. The handle is 7 px wide, centred on the
+   1 px line, and lights the line as the split's divider does (board.css .x-divider); with the keyboard on it, it has
+   the focus ring. */
+:root { --lobby-panel-width: 280px; } /* PANEL_DEFAULT in src/shared/panel.ts */
+.x-panel-edge { position: absolute; z-index: 4; top: 0; bottom: 0; width: 7px; cursor: col-resize; outline: none; -webkit-app-region: no-drag; }
+.x-panel-edge.is-left { left: calc(var(--lobby-panel-width) - 4px); }
+.x-panel-edge.is-right { right: calc(var(--lobby-panel-width) - 4px); }
+.x-panel-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: var(--lobby-border-1); background: transparent; transition: background-color .2s; }
+.x-panel-edge:hover::after, .x-panel-edge.is-dragging::after { background: var(--lobby-color-border-hover); }
+.x-panel-edge:focus-visible::after { left: 2px; width: 3px; border-radius: var(--lobby-radius-full); background: var(--lobby-input-focus-color); }
+/* While dragging, the pointer is the resize arrow everywhere, and no page under it takes it. */
+.is-panel-resizing, .is-panel-resizing * { cursor: col-resize !important; user-select: none; }
+.is-panel-resizing iframe { pointer-events: none; }
