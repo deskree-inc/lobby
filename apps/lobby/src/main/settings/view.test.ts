@@ -121,7 +121,14 @@ function standIns() {
     clearSessions: vi.fn(async () => {}), clearOpens: vi.fn(async () => {}), backups: vi.fn(() => [{ path: "/made-up/settings.json.lobby-backup", savedAt: 0 }]),
     showBackups: vi.fn(), showFolder: vi.fn(),
   };
-  return { sessions, microapps, unsubscribeMicroapps, drafts, launcher, chooseFolder, openTasks, shared, general, privacy };
+  // The Updates page's calls (ADR 0071), every one a spy.
+  const unsubscribeUpdates = vi.fn();
+  const updates = {
+    state: vi.fn(() => ({ version: "0.2.0", phase: { kind: "idle" }, automatic: true })),
+    check: vi.fn(() => ({ version: "0.2.0", phase: { kind: "checking" }, automatic: true })),
+    install: vi.fn(() => false), setAutomatic: vi.fn(), openReleases: vi.fn(), onChange: vi.fn(() => unsubscribeUpdates),
+  };
+  return { sessions, microapps, unsubscribeMicroapps, drafts, launcher, chooseFolder, openTasks, shared, general, privacy, updates, unsubscribeUpdates };
 }
 
 function make(quiet?: boolean) {
@@ -141,6 +148,7 @@ function make(quiet?: boolean) {
     shared: { ...s.shared, allowLoopback: false } as unknown as Omit<SessionChannelDeps, "check">,
     general: s.general,
     privacy: s.privacy as unknown as ReturnType<typeof createPrivacy>,
+    updates: s.updates as unknown as Parameters<typeof createSettingsView>[0]["updates"],
     ...(quiet === undefined ? {} : { quiet }),
   });
   return { window, host, ...s };
@@ -162,11 +170,12 @@ beforeEach(() => {
 
 describe("settings view", () => {
   it("every settings channel is registered for the settings caller only", async () => {
-    const { host, sessions, microapps, drafts, launcher, chooseFolder, openTasks, shared, general, privacy } = make();
-    // Open, so a settings frame exists while the others call; opening adds its two listeners, cleared here.
+    const { host, sessions, microapps, drafts, launcher, chooseFolder, openTasks, shared, general, privacy, updates } = make();
+    // Open, so a settings frame exists while the others call; opening adds its listeners, cleared here.
     host.open();
     sessions.onChange.mockClear();
     microapps.onChange.mockClear();
+    updates.onChange.mockClear();
     const channels = [...handlers.keys()];
     expect(channels.length).toBeGreaterThan(0);
 
@@ -178,7 +187,8 @@ describe("settings view", () => {
     const used = [sessions.state, sessions.onChange, sessions.harnessPlan, sessions.harnessConnect, sessions.harnessDisconnect,
       sessions.taskModel, sessions.setTaskModel, ...Object.values(microapps), ...Object.values(drafts), ...Object.values(launcher),
       chooseFolder, openTasks, ...Object.values(shared.sessions), ...Object.values(shared.settings), shared.prepare, shared.digestOf, shared.installed,
-      shared.clipboard.writeText, shared.pending, shared.clearPending, shared.connect, ...Object.values(general), ...Object.values(privacy)];
+      shared.clipboard.writeText, shared.pending, shared.clearPending, shared.connect, ...Object.values(general), ...Object.values(privacy),
+      ...Object.values(updates)];
     for (const fn of used) expect(fn).not.toHaveBeenCalled();
 
     // Every channel the preload invokes is among those registered here, and the new ones are all there.
@@ -194,13 +204,15 @@ describe("settings view", () => {
       "settings:sessions-pending-invitation", "settings:sessions-join", "settings:sessions-list", "settings:sessions-copy-invitation",
       "settings:sessions-remove", "settings:sessions-leave", "settings:sessions-check-relay", "settings:privacy-clear-sessions",
       "settings:privacy-clear-opens", "settings:privacy-backups", "settings:privacy-show-backups", "settings:privacy-show-folder",
-      "settings:general", "settings:set-general"]) {
+      "settings:general", "settings:set-general", "settings:updates", "settings:updates-check", "settings:updates-install",
+      "settings:updates-set-automatic", "settings:updates-releases"]) {
       expect(invoked).toContain(channel);
       expect(channels).toContain(channel);
     }
     // The pushes are never registered channels.
     expect(channels).not.toContain("settings:microapps-changed");
     expect(channels).not.toContain("settings:join-step");
+    expect(channels).not.toContain("settings:updates-changed");
     expect(invoked).toContain("settings:sessions-join-pending");
     expect(channels).toContain("settings:sessions-join-pending");
 
@@ -227,6 +239,24 @@ describe("settings view", () => {
     await call("settings:privacy-show-backups", main, "/made-up/elsewhere");
     await call("settings:privacy-show-folder", main, "/made-up/elsewhere");
     for (const fn of Object.values(privacy)) expect(fn).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it("the update calls from the settings view run with nothing the page sent but the switch, and a change is pushed", async () => {
+    const { host, updates, unsubscribeUpdates } = make();
+    host.open();
+    const main = views[0]!.webContents.mainFrame;
+    await expect(call("settings:updates", main, "/made-up/elsewhere")).resolves.toMatchObject({ phase: { kind: "idle" } });
+    await call("settings:updates-check", main, "https://made-up.example/feed");
+    await call("settings:updates-install", main, "/made-up/elsewhere");
+    await call("settings:updates-releases", main, "https://made-up.example/");
+    await call("settings:updates-set-automatic", main, false);
+    for (const fn of [updates.state, updates.check, updates.install, updates.openReleases]) expect(fn).toHaveBeenCalledExactlyOnceWith();
+    expect(updates.setAutomatic).toHaveBeenCalledExactlyOnceWith(false);
+    const push = (updates.onChange.mock.calls as unknown as [() => void][])[0]![0];
+    push();
+    expect(main.send).toHaveBeenCalledWith("settings:updates-changed");
+    host.close();
+    expect(unsubscribeUpdates).toHaveBeenCalled();
   });
 
   it("the view stays hidden until its page says it is laid out, or a second has passed", async () => {

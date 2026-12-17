@@ -1,9 +1,10 @@
+import { execFile } from "node:child_process";
 import { X509Certificate } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, Notification, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
+import { app, autoUpdater, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, Notification, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
 import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_EVENT, LOBBY_HOME_SHOWN, LOBBY_WAKE, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadHeld, loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
@@ -68,6 +69,7 @@ import { loadSessionSettings, MAIN_RELAY, testSessionSettings } from "./sessions
 import { boundedSocket } from "./sessions/socket";
 import { prepareJoin } from "./sessions/transfer";
 import { createPrivacy } from "./settings/privacy";
+import { appBundleOf, createUpdates, RELEASES_URL, whyCannotUpdate } from "./updates";
 import { endSessionsOnRemove, registerBoardSessionChannels } from "./settings/sessions";
 import { createSettingsView, type SettingsHost } from "./settings/view";
 import { readShellEnv, withShellEnv } from "./shell-env";
@@ -1225,6 +1227,40 @@ async function start(): Promise<void> {
     backups: () => [`${claudeSettingsPath()}.lobby-backup`],
     finder: { reveal: (p) => shell.showItemInFolder(p), open: (d) => void shell.openPath(d) },
   });
+  // Lobby's own updates (ADR 0071). Only a signed release in Applications names the feed and checks; any other build
+  // says why on the Updates page and contacts nothing.
+  const updates = createUpdates({
+    dir: userData, version: app.getVersion(), platform: process.platform, arch: process.arch, now: () => Date.now(),
+    unavailable: () => whyCannotUpdate({
+      isPackaged: app.isPackaged, platform: process.platform,
+      inApplications: () => app.isInApplicationsFolder(),
+      signature: () => new Promise((resolveSignature, reject) => {
+        const bundle = appBundleOf(process.execPath);
+        if (bundle === undefined) return reject(new Error("Not an app bundle"));
+        // codesign describes a signature on stderr; it exits non-zero for an app that is not signed at all.
+        execFile("/usr/bin/codesign", ["-dv", "--verbose=2", "--", bundle], { timeout: 10_000 }, (error, _out, err) =>
+          error ? reject(error) : resolveSignature(String(err)));
+      }),
+    }),
+    updater: {
+      setFeed: (url) => autoUpdater.setFeedURL({ url }),
+      check: () => autoUpdater.checkForUpdates(),
+      install: () => autoUpdater.quitAndInstall(),
+      listen: (events) => {
+        autoUpdater.on("checking-for-update", () => events.checking());
+        autoUpdater.on("update-available", () => events.available());
+        autoUpdater.on("update-not-available", () => events.notAvailable());
+        autoUpdater.on("update-downloaded", (_event, notes, name) => events.downloaded(String(name ?? "").replace(/^v/, ""), String(notes ?? "")));
+        autoUpdater.on("error", () => events.error());
+      },
+    },
+    timers: {
+      after: (ms, fn) => setTimeout(fn, ms),
+      every: (ms, fn) => setInterval(fn, ms),
+      clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    },
+  });
+  void updates.start();
   // The system's folder dialog, opened here: a page never names a folder it was not given by the person.
   const chooseFolderIn = (window: BrowserWindow) => async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });
@@ -1232,6 +1268,7 @@ async function start(): Promise<void> {
   };
   const settingsFor = (window: BrowserWindow) => createSettingsView({
     window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
+    updates: { ...updates, openReleases: () => void shell.openExternal(RELEASES_URL) },
     openCommunity: (view) => {
       const main = mainFrame();
       if (main && isBoard(main)) main.send(BOARD_OPEN_COMMUNITY, view);

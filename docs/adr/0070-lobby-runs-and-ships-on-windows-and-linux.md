@@ -19,14 +19,14 @@ Lobby was built and tested on Apple Silicon Macs only. `scripts/package.mjs` ref
 - **The command-line tool** is a POSIX script, so Windows does not offer it.
 - **Packaging.** `pnpm --filter lobby package` on Windows or Linux runs `scripts/package-other.mjs`, which builds for the machine it runs on: `Lobby-<v>-win32-<arch>.zip`, and `Lobby-<v>-linux-<arch>.tar.gz` with `lobby_<v>_<amd64|arm64>.deb`. The `.deb` installs into `/opt/Lobby`, gives Chromium's sandbox helper the setuid bit it needs where unprivileged user namespaces are off (Ubuntu 24.04), adds a menu entry that opens `lobby:` links, and links `/usr/bin/lobby`. A packaged Lobby on Windows registers `lobby:` for the person itself. `icon/Lobby.ico` is drawn by `scripts/icon.mjs`.
 - **Nothing is signed.** Windows shows SmartScreen's warning on first start until a code-signing certificate or an Azure Trusted Signing account is provided; Linux packages need no signature.
-- **A workflow builds them.** `.github/workflows/windows-linux.yml` type-checks and runs the unit tests on Ubuntu and Windows, packages Linux x64, Linux arm64 and Windows x64, and starts each packaged build to check that its board opens (`scripts/smoke-packaged.mjs`), on every pull request and push to `main`. When a person publishes a release, by hand as ADR 0069 and ADR 0063 say, it builds from that release's tag and adds the files to it. The Mac build stays by hand: this amends ADR 0069 only in that the release gains files a workflow adds.
+- **A workflow builds them.** `.github/workflows/windows-linux.yml` type-checks and runs the unit tests on Ubuntu and Windows, packages Linux x64, Linux arm64 and Windows x64, and starts each packaged build to check that its board opens (`scripts/smoke-packaged.mjs`), on every pull request and push to `main`. When a person publishes a release, by hand as ADR 0063 says (and ADR 0069, for the signed build), it builds from that release's tag and adds the files to it. The Mac build stays by hand: this amends ADR 0069 only in that the release gains files a workflow adds.
 
 ## Not built
 
 - **The MCP bridge** (`lobby-bridge.sh`) stays a bash script. It is not wired into the app yet; when it is, Windows needs a bridge of its own.
 - **The Servers scan on Windows.**
 - **End-to-end tests on Windows and Linux.** The Playwright suite runs on macOS. On Linux, under `xvfb-run`, the app starts and most of it passes, but some board drags fail there; making the suite pass off macOS is left for later.
-- **Updates.** ADR 0032's feed is for the Mac zip; Windows and Linux builds do not update themselves.
+- **Updates.** The updater of ADR 0071 checks only on macOS; Windows and Linux builds do not update themselves. Fitting them to update.electronjs.org would need Squirrel.Windows output (`.nupkg` and `RELEASES`) for Windows, and Electron's updater does not cover Linux at all.
 
 ## Alternatives considered
 

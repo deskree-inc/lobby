@@ -9,7 +9,8 @@ import {
   HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_COMMUNITY_ADD, SETTINGS_OPEN_COMMUNITY, SETTINGS_COMMUNITY_APP, SETTINGS_COMMUNITY_PLACE, SETTINGS_OPEN_DOCS, SETTINGS_DOCS_PLACE, SETTINGS_CLOSE_DOCS, SETTINGS_HOME, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED,
   SETTINGS_GENERAL, SETTINGS_SET_GENERAL,
   SETTINGS_PRIVACY_BACKUPS, SETTINGS_PRIVACY_CLEAR_OPENS, SETTINGS_PRIVACY_CLEAR_SESSIONS, SETTINGS_PRIVACY_SHOW_BACKUPS,
-  SETTINGS_PRIVACY_SHOW_FOLDER,
+  SETTINGS_PRIVACY_SHOW_FOLDER, SETTINGS_UPDATES, SETTINGS_UPDATES_CHANGED, SETTINGS_UPDATES_CHECK, SETTINGS_UPDATES_INSTALL,
+  SETTINGS_UPDATES_RELEASES, SETTINGS_UPDATES_SET_AUTOMATIC,
 } from "../../shared/ipc";
 import type { HarnessId } from "../../shared/types";
 import type { createGeneral, GeneralSettings } from "../general";
@@ -23,6 +24,7 @@ import { barFrom } from "../window-chrome";
 import { registerMicroappChannels } from "./microapps";
 import type { createPrivacy } from "./privacy";
 import { registerSessionChannels, type SessionChannelDeps } from "./sessions";
+import type { createUpdates } from "../updates";
 import type { CommunityApp } from "../microapps/catalog";
 
 const isAppId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(id);
@@ -64,6 +66,9 @@ export function createSettingsView(deps: {
   // Open at login, the menu bar, sound, the Dock badge and the theme (Task 111): read and changed from here only.
   general: Pick<ReturnType<typeof createGeneral>, "get" | "set">;
   privacy: ReturnType<typeof createPrivacy>;
+  // Lobby's own updates (ADR 0071), and the releases page opened in the person's browser: its address is the main
+  // process's, never the page's.
+  updates: Pick<ReturnType<typeof createUpdates>, "state" | "check" | "install" | "setAutomatic" | "onChange"> & { openReleases(): void };
   // The window's bar, as the board gets it: the page draws its own bar the same height, past the traffic lights.
   chrome?: () => { barHeight: number; inset: number; end?: number };
   // The end-to-end tests' quiet mode: focusing a view would make Lobby the active app, so the view is never focused.
@@ -213,6 +218,12 @@ export function createSettingsView(deps: {
       const main = contents.mainFrame;
       if (isSettings(main)) main.send(SETTINGS_MICROAPPS_CHANGED);
     });
+    // Lobby's update state, pushed with nothing in it on each change: the page asks again.
+    const unsubscribeUpdates = deps.updates.onChange(() => {
+      if (contents.isDestroyed()) return;
+      const main = contents.mainFrame;
+      if (isSettings(main)) main.send(SETTINGS_UPDATES_CHANGED);
+    });
     // Full screen hides the traffic lights; the page eases its bar's content to the edge, as the board does.
     const fullScreen = () => {
       if (contents.isDestroyed()) return;
@@ -225,6 +236,7 @@ export function createSettingsView(deps: {
       unsubscribe();
       unsubscribeTabs();
       unsubscribeMicroapps();
+      unsubscribeUpdates();
       window.off("resize", fit);
       window.off("enter-full-screen", fullScreen);
       window.off("leave-full-screen", fullScreen);
@@ -287,6 +299,12 @@ export function createSettingsView(deps: {
   handle(SETTINGS_PRIVACY_BACKUPS, () => deps.privacy.backups());
   handle(SETTINGS_PRIVACY_SHOW_BACKUPS, () => deps.privacy.showBackups());
   handle(SETTINGS_PRIVACY_SHOW_FOLDER, () => deps.privacy.showFolder());
+  // The Updates page: what is checked, installed and opened is the main process's own; only the switch takes a value.
+  handle(SETTINGS_UPDATES, () => deps.updates.state());
+  handle(SETTINGS_UPDATES_CHECK, () => deps.updates.check());
+  handle(SETTINGS_UPDATES_INSTALL, () => deps.updates.install());
+  handle(SETTINGS_UPDATES_SET_AUTOMATIC, (on) => deps.updates.setAutomatic(on));
+  handle(SETTINGS_UPDATES_RELEASES, () => deps.updates.openReleases());
   channels.push(...registerMicroappChannels({
     check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder, usage: deps.usage,
     openTasks: deps.openTasks,

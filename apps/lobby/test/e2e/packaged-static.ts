@@ -6,15 +6,15 @@ import { expect, test } from "@playwright/test";
 import { APP_NAME, zipName } from "../../scripts/preview-names.mjs";
 
 // The packaged preview (issue #264), read from its zip and never started: the signature, Info.plist, what the app
-// holds, and that no file in it holds the builder's home folder or an updater. `pnpm --filter lobby e2e:packaged`
-// packages first. Not a *.spec.ts, so only packaged.config.ts runs it.
+// holds, that no file in it holds the builder's home folder, and that only the main process names the updater (ADR
+// 0071). `pnpm --filter lobby e2e:packaged` packages first. Not a *.spec.ts, so only packaged.config.ts runs it.
 const LOBBY = path.join(__dirname, "../..");
 const ROOT = path.join(LOBBY, "../..");
 const VERSION = (JSON.parse(fs.readFileSync(path.join(LOBBY, "package.json"), "utf8")) as { version: string }).version;
 const ADDON = "native/window-style/build/Release/window_style.node";
 // The app's own folder holds these and nothing else.
 const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", ADDON];
-const UPDATER = ["autoUpdater", "setFeedURL", "checkForUpdates", "update.electronjs.org"];
+const UPDATER = ["autoUpdater", "setFeedURL", "checkForUpdates", "quitAndInstall"];
 
 let temp: string;
 let app: string;
@@ -94,9 +94,10 @@ test("no file in the app holds the home folder's path", () => {
   expect(hits).toEqual([]);
 });
 
-test("no file of Lobby's own names an updater or an update feed", () => {
+test("only the main process names Electron's updater: no page or preload of Lobby's own does", () => {
   // Electron's frameworks ship Squirrel and are not scanned: only what Lobby put in the app's own folder.
-  const hits = files(path.join(app, "Contents/Resources/app")).flatMap((file) => {
+  const own = path.join(app, "Contents/Resources/app");
+  const hits = files(own).filter((file) => !path.relative(own, file).startsWith(`out${path.sep}main${path.sep}`)).flatMap((file) => {
     const bytes = fs.readFileSync(file);
     return UPDATER.filter((word) => bytes.includes(word)).map((word) => `${path.relative(temp, file)}: ${word}`);
   });
