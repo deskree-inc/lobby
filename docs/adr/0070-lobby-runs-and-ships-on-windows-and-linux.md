@@ -36,7 +36,7 @@ Lobby was built and tested on Apple Silicon Macs only. `scripts/package.mjs` ref
 
 ## Consequences
 
-- A release has a Mac build made by hand and Windows and Linux builds the workflow adds a few minutes later. Windows runners count double against a private repository's minutes.
+- A release has a Mac build made by hand and Windows and Linux builds the workflow adds a few minutes later. The repository is public, so the workflow's runners cost nothing.
 - Tests that need a POSIX shell, `chmod` modes or `ps` are skipped on Windows, each with its reason.
 
 ## Revisit when
