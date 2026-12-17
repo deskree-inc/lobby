@@ -80,7 +80,8 @@ import { keepInBackground, quietCrashes, testQuiet } from "./test-quiet";
 import { testSessions } from "./test-sessions";
 import { testTools } from "./test-tools";
 import { testTransport } from "./test-transport";
-import { barFrom, FALLBACK_LIGHTS, loadWindowStyle, useToolbarWindowSafely, type BarChrome } from "./window-chrome";
+import { barFrom, loadWindowStyle, OVERLAY_BAR, overlayColors, titleBarFor, useToolbarWindowSafely, type BarChrome } from "./window-chrome";
+import { commandEnvNames } from "./platform";
 
 const BOARD_URL = "lobby-app://board/";
 
@@ -191,6 +192,10 @@ if (!checking) {
     if (url !== undefined) takeLink(url);
   });
 }
+
+// macOS learns the lobby: scheme from the bundle and Linux from the .desktop file the .deb installs; on Windows a
+// packaged Lobby tells the registry itself, for the person only, pointing at the Lobby.exe that runs now.
+if (!checking && first && app.isPackaged && process.platform === "win32") app.setAsDefaultProtocolClient("lobby");
 
 // The scheme's privileges can only be set before the app is ready.
 registerScheme();
@@ -402,8 +407,9 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
     width: WINDOW_WIDTH,
     height: WINDOW_HEIGHT,
     minWidth: WINDOW_WIDTH,
-    titleBarStyle: "hidden",
-    trafficLightPosition: FALLBACK_LIGHTS,
+    ...titleBarFor(process.platform, nativeTheme.shouldUseDarkColors),
+    // Linux shows this in the task switcher and the dock; Windows takes the .exe's own icon, and macOS the bundle's.
+    ...(process.platform === "linux" ? { icon: join(resourcesDir(), "appIcon.png") } : {}),
     // Dark --lobby-color-bg from design/tokens.css, painted before the board's stylesheet has loaded.
     backgroundColor: "#0b0b0b",
     // As in the IDE: a click on the window while Lobby is in the background also acts (ADR 0028).
@@ -428,7 +434,13 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
     mainWindow.setWindowButtonPosition({ x: Math.round(lights.lightsLeft), y: Math.round(lights.lightsTop) });
     mainWindow.setSize(WINDOW_WIDTH, WINDOW_HEIGHT);
   }
-  bar = barFrom(lights);
+  bar = process.platform === "darwin" ? barFrom(lights) : OVERLAY_BAR;
+  // Off macOS the window's own buttons follow the theme shown.
+  if (process.platform !== "darwin") {
+    const recolor = () => { if (!mainWindow.isDestroyed()) mainWindow.setTitleBarOverlay(overlayColors(nativeTheme.shouldUseDarkColors)); };
+    nativeTheme.on("updated", recolor);
+    mainWindow.on("closed", () => nativeTheme.off("updated", recolor));
+  }
   // Full screen hides the lights; the board eases its bar's content to where they were.
   const fullScreen = () => {
     const main = mainFrame();
@@ -584,7 +596,7 @@ async function trustTestCertificate(certFile: string): Promise<void> {
 // until the disk is ejected or the copy goes, and a lobby: link or Open at login names a place that will not last: it
 // offers once a start to move itself to Applications, which starts it again from there.
 function offerMoveToApplications(): void {
-  if (!app.isPackaged || quiet || app.isInApplicationsFolder()) return;
+  if (process.platform !== "darwin" || !app.isPackaged || quiet || app.isInApplicationsFolder()) return;
   const at = process.execPath;
   if (!at.startsWith("/Volumes/") && !at.includes("/AppTranslocation/") && !at.startsWith(`${join(homedir(), "Downloads")}/`)) return;
   void dialog.showMessageBox({
@@ -636,11 +648,16 @@ async function start(): Promise<void> {
     };
   })() : {
     show: (icon, title, menu) => {
-      const image = nativeImage.createFromPath(join(resourcesDir(), icon));
-      image.setTemplateImage(true);
+      // macOS tints the black template mark for its menu bar; Windows and Linux show the app's own icon in colour, and
+      // the count, which they cannot write beside a tray icon, as its tooltip.
+      const mac = process.platform === "darwin";
+      const image = mac ? nativeImage.createFromPath(join(resourcesDir(), icon))
+        : nativeImage.createFromPath(join(resourcesDir(), "appIcon.png")).resize({ width: 32, height: 32 });
+      if (mac) image.setTemplateImage(true);
       if (tray === undefined) tray = new Tray(image);
       else tray.setImage(image);
-      tray.setTitle(title);
+      if (mac) tray.setTitle(title);
+      else tray.setToolTip(title === "" ? "Lobby" : `Lobby: ${title}`);
       tray.setContextMenu(Menu.buildFromTemplate(menu));
     },
     hide: () => {
@@ -657,7 +674,8 @@ async function start(): Promise<void> {
       setLoginItem: (on) => {
         if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: on });
       },
-      setBadge: (text) => app.dock?.setBadge(text),
+      // The Dock's badge on macOS; Linux desktops that show a count on the launcher icon take it as a number.
+      setBadge: (text) => (process.platform === "darwin" ? app.dock?.setBadge(text) : app.setBadgeCount(Number(text) || 0)),
       playSound: () => {
         if (!quiet) shell.beep();
       },
@@ -758,7 +776,7 @@ async function start(): Promise<void> {
   });
   const directCommands = createDirectCommands({
     dir: userData, grants, registry, workDir: (id) => join(userData, "microapp-data", id, "work"),
-    env: ["HOME", "PATH", "USER", "LANG"], ask: askToRun,
+    env: commandEnvNames(), ask: askToRun,
     maxOutputBytes: COMMAND_MAX_OUTPUT_BYTES, maxTimeoutMs: COMMAND_MAX_TIMEOUT_MS,
     installOf,
     writableFolders: (id) => [join(userData, "microapp-data", id), ...folders.forTask(id).filter((f) => f.write).map((f) => f.path)],
@@ -789,6 +807,7 @@ async function start(): Promise<void> {
   // An approval holds the microapp's version, taken only from the registry (issue #303).
   const approvals = createApprovals({ dir: serversDir, grants });
   const servers = createServers({ stateDir: serversDir, home: homedir(), projects, run: runProgram, now: Date.now, self: process.pid, env: process.env,
+    supported: process.platform !== "win32",
     approvals, confirm: (id, ask) => askToStart(registry.get(id)?.name ?? id, ask),
     allowed: serversAllowed(grants, removing), versionOf: (id) => registry.get(id)?.version });
 
@@ -880,7 +899,8 @@ async function start(): Promise<void> {
   await mkdir(draftsDir, { recursive: true, mode: 0o700 });
   await chmod(draftsDir, 0o700);
   const drafts = createDrafts({ dir: userData, tasks, importer: imports, templateDir: templateDir(), guideFile: guideFile() });
-  const lobbyCommand = launcher({ home: homedir(), pathVar: process.env.PATH ?? "", target: join(__dirname, "../cli/lobby.mjs"), available: !app.isPackaged });
+  // The command is a POSIX shell script, so Windows has none (ADR 0070).
+  const lobbyCommand = launcher({ home: homedir(), pathVar: process.env.PATH ?? "", target: join(__dirname, "../cli/lobby.mjs"), available: !app.isPackaged && process.platform !== "win32" });
 
   const identity = createFrameIdentity(registry);
   // The pages loaded unseen for tool calls (decision 12), one set for the app, whatever window is open.
@@ -1309,7 +1329,8 @@ const startCheckMode = () => runCheckMode({
 // Opened from the Finder, a packaged Lobby has launchd's bare environment: before anything starts a program, it takes
 // PATH, LANG, the proxy and certificate settings and the harnesses' folders from the person's login shell (ADR 0067).
 // A run from a terminal already has them; a test hands its own.
-const shellReady = app.isPackaged && !checking && first && process.env.SHELL
+// Windows has no login shell to ask: a program started from the Start menu already has the person's PATH.
+const shellReady = app.isPackaged && !checking && first && process.platform !== "win32" && process.env.SHELL
   ? readShellEnv(process.env.SHELL, process.env, SHELL_ENV_TIMEOUT_MS)
     .then((got) => { Object.assign(process.env, withShellEnv(process.env, got, homedir(), Intl.DateTimeFormat().resolvedOptions().locale)); })
     .catch(() => undefined)

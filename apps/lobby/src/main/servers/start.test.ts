@@ -8,7 +8,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApprovals } from "./approvals";
-import { createServers, serversAllowed, systemRun } from "./index";
+import { createServers, serversAllowed, systemProgram, systemRun } from "./index";
 import type { Projects } from "./projects";
 import { answers, type Launch } from "./start";
 
@@ -589,4 +589,15 @@ describe("asking before a start", () => {
     expect(env.KEEP_ME).toBe("kept");
     for (const name of Object.keys(dropped)) expect(env).not.toHaveProperty(name);
   }, 30_000);
+});
+
+describe("where the scan's programs live", () => {
+  it("macOS keeps its paths, Linux finds lsof in /usr/bin when /usr/sbin has none, and Windows finds git on the PATH", () => {
+    expect(systemProgram("/usr/sbin/lsof", "darwin", () => false)).toBe("/usr/sbin/lsof");
+    expect(systemProgram("/usr/sbin/lsof", "linux", () => false)).toBe("/usr/bin/lsof");
+    expect(systemProgram("/usr/sbin/lsof", "linux", () => true)).toBe("/usr/sbin/lsof");
+    expect(systemProgram("/bin/ps", "linux", () => false)).toBe("/bin/ps");
+    expect(systemProgram("/usr/bin/git", "win32")).toBe("git");
+    expect(systemProgram("/bin/ps", "win32")).toBe("/bin/ps");
+  });
 });

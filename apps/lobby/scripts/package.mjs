@@ -49,6 +49,18 @@ function copyTracked(file, to) {
   copyFileSync(join(root, file), to);
 }
 
+// Windows and Linux are built by package-other.mjs (ADR 0070).
+if (process.platform === "win32" || process.platform === "linux") {
+  const { packageOther } = await import("./package-other.mjs");
+  try {
+    await packageOther();
+  } catch (e) {
+    console.error(`package: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  }
+  process.exit(0);
+}
+
 if (process.platform !== "darwin" || process.arch !== "arm64") {
   console.error("package: the preview is built on an Apple Silicon Mac only");
   process.exit(1);

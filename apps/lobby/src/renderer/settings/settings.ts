@@ -61,7 +61,7 @@ interface SettingsApi extends MicroappApi {
     joinPending(name: string, token: string): Promise<JoinAnswer>;
   };
   onMicroappsChange(cb: () => void): () => void;
-  chrome(): Promise<{ barHeight: number; inset: number; fullScreen: boolean }>;
+  chrome(): Promise<{ barHeight: number; inset: number; end?: number; fullScreen: boolean }>;
   onFullScreen(cb: (full: boolean) => void): () => void;
   ready(): void;
   tabs(): Promise<{ id: string; name: string; split?: "left" | "right" }[]>;
@@ -2187,6 +2187,7 @@ async function chrome(): Promise<void> {
     const bar = await api.chrome();
     root.style.setProperty("--lobby-board-bar-height", `${bar.barHeight}px`);
     root.style.setProperty("--lobby-board-bar-inset", `${bar.inset}px`);
+    root.style.setProperty("--lobby-board-bar-end", `${bar.end ?? 0}px`);
     root.classList.toggle("is-full-screen", bar.fullScreen);
   } finally {
     requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add("is-ready")));

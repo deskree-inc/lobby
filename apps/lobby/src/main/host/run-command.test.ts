@@ -447,7 +447,8 @@ describe("direct commands", () => {
     expect(dialog.detail.split("\n").at(-1)).toBe(`"Always run this command" is not offered because ${CHANGEABLE}.`);
   });
 
-  it("a path differing only in case from the work folder is treated as inside it", async () => {
+  // Needs a file system that ignores case, as macOS's and Windows' do; Linux's does not.
+  it.skipIf(process.platform === "linux")("a path differing only in case from the work folder is treated as inside it", async () => {
     await mkdir(workDir("probe"), { recursive: true });
     writeFileSync(join(workDir("probe"), "tool"), "", { mode: 0o755 });
     ask.answer = "always";

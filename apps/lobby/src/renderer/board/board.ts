@@ -38,7 +38,7 @@ interface BoardApi {
   homeMenu(): void;
   editing(on: boolean): void;
   onEditLayout(cb: () => void): () => void;
-  chrome(): Promise<{ barHeight: number; inset: number; fullScreen: boolean }>;
+  chrome(): Promise<{ barHeight: number; inset: number; end?: number; fullScreen: boolean }>;
   onFullScreen(cb: (full: boolean) => void): () => void;
   onSurface(cb: (open: OpenInside) => void): () => void;
   surfaceMenu(id: string): void;
@@ -1685,6 +1685,7 @@ async function chrome(): Promise<void> {
     const bar = await api.chrome();
     root.style.setProperty("--lobby-board-bar-height", `${bar.barHeight}px`);
     root.style.setProperty("--lobby-board-bar-inset", `${bar.inset}px`);
+    root.style.setProperty("--lobby-board-bar-end", `${bar.end ?? 0}px`);
     fullScreen(bar.fullScreen);
   } finally {
     requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add("is-ready")));

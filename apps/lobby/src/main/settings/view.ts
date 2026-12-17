@@ -65,7 +65,7 @@ export function createSettingsView(deps: {
   general: Pick<ReturnType<typeof createGeneral>, "get" | "set">;
   privacy: ReturnType<typeof createPrivacy>;
   // The window's bar, as the board gets it: the page draws its own bar the same height, past the traffic lights.
-  chrome?: () => { barHeight: number; inset: number };
+  chrome?: () => { barHeight: number; inset: number; end?: number };
   // The end-to-end tests' quiet mode: focusing a view would make Lobby the active app, so the view is never focused.
   quiet?: boolean;
   // The apps open inside, so the page's bar shows their tabs as Home's does, none of them in front while settings is.

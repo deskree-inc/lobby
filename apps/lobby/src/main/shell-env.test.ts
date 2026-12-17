@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -82,7 +82,8 @@ describe("readShellEnv", () => {
     expect(await readShellEnv(shell("exit 3"), { PATH: "/usr/bin:/bin", HOME: dir }, 1_000)).toEqual({});
   });
 
-  it("the real zsh, with a startup file that adds a folder to PATH", async () => {
+  // macOS has zsh at /bin/zsh; a Linux machine may have none.
+  it.skipIf(!existsSync("/bin/zsh"))("the real zsh, with a startup file that adds a folder to PATH", async () => {
     writeFileSync(join(dir, ".zshrc"), `export PATH="${dir}/tools:$PATH"\n`);
     const got = await readShellEnv("/bin/zsh", { PATH: "/usr/bin:/bin", HOME: dir, ZDOTDIR: dir }, 5_000);
     expect(got.PATH?.split(":")[0]).toBe(`${dir}/tools`);

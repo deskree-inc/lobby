@@ -277,7 +277,7 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
       let child: ChildProcess;
       try {
         // No shell and no env option: the child inherits Lobby's environment unchanged.
-        child = spawn(path, args, { cwd: req.cwd, stdio: ["pipe", "pipe", "pipe"] });
+        child = spawn(path, args, { cwd: req.cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
       } catch (e) {
         resolve({ code: null, signal: null, spawnError: e as Error, stderr: "", cut: false });
         return;
