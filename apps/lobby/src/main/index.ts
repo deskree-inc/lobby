@@ -237,6 +237,13 @@ function cursorHooksPath(): string {
   return join(homedir(), ".cursor", "hooks.json");
 }
 
+// OpenCode's settings folder, where Lobby's plugin goes under plugins/ (ADR 0073). Tests stand in for it as for Codex's.
+function opencodeConfigDir(): string {
+  if (process.env.LOBBY_OPENCODE_CONFIG) return process.env.LOBBY_OPENCODE_CONFIG;
+  if (process.env.LOBBY_CLAUDE_SETTINGS) return join(dirname(process.env.LOBBY_CLAUDE_SETTINGS), "lobby-test-opencode");
+  return join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode");
+}
+
 // Home on a new profile: the shipped calendar card (the day, the time, the date and the month), then Footprint's
 // widget and Local servers' at 2 by 2 (the product owner, 2026-12-09, in place of the calendar and the session glance
 // of 2026-12-07).
@@ -637,6 +644,7 @@ async function start(): Promise<void> {
   const userData = app.getPath("userData");
   const sessions = await startSessions({
     dir: userData, claudeSettingsPath: claudeSettingsPath(), codexHooksPath: codexHooksPath(), cursorHooksPath: cursorHooksPath(),
+    opencodeConfigDir: opencodeConfigDir(),
     env: process.env, now: Date.now,
   });
   // The number of sessions waiting on the person, recounted from the store on each change.

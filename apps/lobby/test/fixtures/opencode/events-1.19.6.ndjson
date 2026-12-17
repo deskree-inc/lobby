@@ -1,0 +1,7 @@
+{"type":"session.created","properties":{"sessionID":"ses_d79f50bf5ffe7QrI2hxMCyZM56","info":{"id":"ses_d79f50bf5ffe7QrI2hxMCyZM56","slug":"calm-meadow","version":"1.19.6","projectID":"global","directory":"/work/project","path":"work/project","title":"New session - 2026-12-17T22:06:34.506Z","permission":[{"permission":"question","pattern":"*","action":"deny"},{"permission":"plan_enter","pattern":"*","action":"deny"},{"permission":"plan_exit","pattern":"*","action":"deny"}],"cost":0,"tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}},"time":{"created":1797545194506,"updated":1797545194506}}}}
+{"type":"session.status","properties":{"sessionID":"ses_d79f50bf5ffe7QrI2hxMCyZM56","status":{"type":"busy"}}}
+{"type":"session.status","properties":{"sessionID":"ses_d79f50bf5ffe7QrI2hxMCyZM56","status":{"type":"busy"}}}
+{"type":"permission.asked","properties":{"id":"per_2860af9a8001F9435OWXN175Cz","sessionID":"ses_d79f50bf5ffe7QrI2hxMCyZM56","permission":"bash","patterns":["ls /etc"],"metadata":{"command":"ls /etc"},"always":["ls *"],"tool":{"messageID":"msg_2860af760001tJbcEf2Tn8cWkm","callID":"call_1"}}}
+{"type":"permission.replied","properties":{"sessionID":"ses_d79f50bf5ffe7QrI2hxMCyZM56","requestID":"per_2860af9a8001F9435OWXN175Cz","reply":"reject"}}
+{"type":"session.status","properties":{"sessionID":"ses_d79f50bf5ffe7QrI2hxMCyZM56","status":{"type":"idle"}}}
+{"type":"session.idle","properties":{"sessionID":"ses_d79f50bf5ffe7QrI2hxMCyZM56"}}

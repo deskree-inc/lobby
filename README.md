@@ -24,6 +24,7 @@ Lobby is the place to be while agents work:
 | Claude Code | Starts the installed, unmodified `claude` program; its sessions through its hooks | First |
 | Cursor, now Grok Build | Its sessions through its hooks in `~/.cursor/hooks.json` ([ADR 0072](docs/adr/0072-codex-and-cursor-connect-through-their-own-hooks.md)) | Second |
 | Codex | Its sessions through its hooks in `~/.codex/hooks.json` ([ADR 0072](docs/adr/0072-codex-and-cursor-connect-through-their-own-hooks.md)) | After v1 |
+| OpenCode | Its sessions through a plugin of Lobby's own in `~/.config/opencode/plugins/` ([ADR 0073](docs/adr/0073-opencode-connects-through-a-plugin-of-lobbys-own.md)) | After v1 |
 
 **A microapp is a folder.**
 
@@ -47,7 +48,7 @@ To make one, read [the microapp guide](docs/microapps/guide.md), or hand it to y
 
 - macOS only, built with Electron and TypeScript. The relay is written in Rust. No telemetry.
 - As light as its shell allows: nothing polls, nothing runs while idle beyond the app itself, and a microapp costs nothing while closed.
-- Session status from Claude Code, Cursor (now Grok Build) and Codex, for microapps allowed to read it ([ADR 0072](docs/adr/0072-codex-and-cursor-connect-through-their-own-hooks.md)). No session glance ships with Lobby (ADR 0051).
+- Session status from Claude Code, Cursor (now Grok Build), Codex and OpenCode, for microapps allowed to read it ([ADR 0072](docs/adr/0072-codex-and-cursor-connect-through-their-own-hooks.md), [0073](docs/adr/0073-opencode-connects-through-a-plugin-of-lobbys-own.md)). No session glance ships with Lobby (ADR 0051).
 - The microapp platform: the manifest, the toolkit, tools, permissions, a command-line tool with `create` and `check`, and a guide written so that an agent can follow it.
 - A relay, shared sessions and direct connections. The project runs the main relay, and anyone can host their own.
 - Two example microapps: a meeting companion for one person, and a small real-time multiplayer game that an agent generates from the guide alone.

@@ -229,11 +229,12 @@ test("Connect shows the plan as text and changes nothing until the person confir
   expect(JSON.parse(fs.readFileSync(claudeSettings, "utf8"))).toEqual(original);
 });
 
-test("Codex and Grok Build (Cursor) are real rows: Connect writes each one's own hook file, and Disconnect takes Lobby's entries out (ADR 0072)", async () => {
+test("Codex, Grok Build (Cursor) and OpenCode are real rows: Connect writes each one's own file, and Disconnect takes Lobby's out (ADR 0072, 0073)", async () => {
   test.setTimeout(60_000);
   const codexHooks = path.join(temp("lobby-e2e-codex-"), "hooks.json");
   const cursorHooks = path.join(temp("lobby-e2e-cursor-"), "hooks.json");
-  extraEnv = { LOBBY_CODEX_HOOKS: codexHooks, LOBBY_CURSOR_HOOKS: cursorHooks };
+  const opencodeConfig = temp("lobby-e2e-opencode-");
+  extraEnv = { LOBBY_CODEX_HOOKS: codexHooks, LOBBY_CURSOR_HOOKS: cursorHooks, LOBBY_OPENCODE_CONFIG: opencodeConfig };
   const page = await launch();
   const id = await openFromGear(page);
   await toAgents(id);
@@ -268,6 +269,19 @@ test("Codex and Grok Build (Cursor) are real rows: Connect writes each one's own
   await click(id, '[data-key="disconnect:codex"]');
   await expect.poll(() => text(id, CODEX_ROW)).not.toContain("Connected");
   expect(JSON.parse(fs.readFileSync(codexHooks, "utf8"))).toEqual({});
+
+  const OPENCODE_ROW = '[data-harness="opencode"]';
+  const plugin = path.join(opencodeConfig, "plugins", "lobby.js");
+  expect(await text(id, OPENCODE_ROW)).toContain("OpenCode");
+  await click(id, '[data-key="connect:opencode"]');
+  await expect.poll(() => inView(id, "document.querySelector('.s-facts')?.textContent ?? ''")).toContain("Changes no file of yours");
+  await new Promise((r) => setTimeout(r, 500));
+  await click(id, '[data-key="confirm:yes"]');
+  await expect.poll(() => fs.existsSync(plugin)).toBe(true);
+  await expect.poll(() => text(id, OPENCODE_ROW)).toContain("Connected");
+  await click(id, '[data-key="disconnect:opencode"]');
+  await expect.poll(() => text(id, OPENCODE_ROW)).not.toContain("Connected");
+  expect(fs.existsSync(plugin)).toBe(false);
 });
 
 test("the Claude Code row shows no status, then connected, then its last update after one posted event, without reopening settings", async () => {

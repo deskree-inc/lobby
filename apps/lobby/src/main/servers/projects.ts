@@ -27,7 +27,7 @@ const HEAD_BYTES = 64 * 1024;                              // how much of a sess
 const MAX_FOLDERS = 2_000;
 const REPO_TTL_MS = 60_000;
 const PAST_TTL_MS = 60_000;
-const HARNESSES: readonly HarnessId[] = ["claude-code", "codex", "cursor"];
+const HARNESSES: readonly HarnessId[] = ["claude-code", "codex", "cursor", "opencode"];
 
 // past: the agents' own folders whose session files list() reads, ~/.claude and ~/.codex as a rule.
 export async function createProjects(opts: { dir: string; home: string; run: Run; now(): number; past?: { claude: string[]; codex: string[] } }): Promise<Projects> {

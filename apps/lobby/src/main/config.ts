@@ -16,7 +16,7 @@ export interface LobbyConfig {
 export const DEFAULT_TASK_MODEL = "sonnet";
 
 const TOKEN = /^[0-9a-f]{64}$/;
-const HARNESS_IDS: readonly string[] = ["claude-code", "codex", "cursor"] satisfies HarnessId[];
+const HARNESS_IDS: readonly string[] = ["claude-code", "codex", "cursor", "opencode"] satisfies HarnessId[];
 
 export async function loadOrCreateConfig(dir: string): Promise<LobbyConfig> {
   const file = join(dir, "config.json");

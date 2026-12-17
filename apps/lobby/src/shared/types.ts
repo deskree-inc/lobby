@@ -1,4 +1,4 @@
-export type HarnessId = "claude-code" | "codex" | "cursor";
+export type HarnessId = "claude-code" | "codex" | "cursor" | "opencode";
 export type SessionStatus = "running" | "waiting" | "idle" | "finished" | "stale";
 export interface SessionRecord {
   key: string;            // `${harness}:${sessionId}`

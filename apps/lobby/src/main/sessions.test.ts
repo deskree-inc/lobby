@@ -422,17 +422,19 @@ describe("the sessions service", () => {
   });
 });
 
-describe("Codex and Cursor (ADR 0072)", () => {
+describe("Codex, Cursor and OpenCode (ADR 0072, 0073)", () => {
   let codexFile: string;
   let cursorFile: string;
+  let opencodeDir: string;
 
   beforeEach(async () => {
     codexFile = join(root, "codex", "hooks.json");
     cursorFile = join(root, "cursor", "hooks.json");
+    opencodeDir = join(root, "opencode");
   });
 
   async function startAll(): Promise<SessionsService> {
-    const service = await startSessions({ dir, claudeSettingsPath: settings, codexHooksPath: codexFile, cursorHooksPath: cursorFile, env, now: () => clock });
+    const service = await startSessions({ dir, claudeSettingsPath: settings, codexHooksPath: codexFile, cursorHooksPath: cursorFile, opencodeConfigDir: opencodeDir, env, now: () => clock });
     started.push(service);
     return service;
   }
@@ -443,10 +445,14 @@ describe("Codex and Cursor (ADR 0072)", () => {
       { id: "claude-code", installed: false, hooks: "not-installed" },
       { id: "codex", installed: false, hooks: "not-installed" },
       { id: "cursor", installed: false, hooks: "not-installed" },
+      { id: "opencode", installed: false, hooks: "not-installed" },
     ]);
     await mkdir(join(root, "codex"));
     await mkdir(join(root, "cursor"));
-    expect((await service.state()).harnesses.map((h) => h.installed)).toEqual([false, true, true]);
+    await mkdir(opencodeDir);
+    expect((await service.state()).harnesses.map((h) => h.installed)).toEqual([false, true, true, true]);
+    expect(await readdir(opencodeDir)).toEqual([]);
+    expect(await exists(join(dir, "ingest-opencode.conf"))).toBe(true);
     expect(await readdir(join(root, "codex"))).toEqual([]);
     expect(await readdir(join(root, "cursor"))).toEqual([]);
     expect(await exists(join(dir, "ingest-codex.conf"))).toBe(true);
@@ -496,5 +502,20 @@ describe("Codex and Cursor (ADR 0072)", () => {
 
     await service.harnessDisconnect("cursor");
     expect(JSON.parse(await readFile(cursorFile, "utf8"))).toEqual({ version: 1 });
+  });
+
+  it("OpenCode: connect writes Lobby's plugin, what it sends shows a session, and disconnect deletes the plugin", async () => {
+    await mkdir(opencodeDir);
+    const service = await startAll();
+    expect(await service.harnessPlan("opencode")).toContain(join(opencodeDir, "plugins"));
+    expect(await service.harnessConnect("opencode")).toEqual({ id: "opencode", installed: true, hooks: "installed-silent" });
+    const plugin = join(opencodeDir, "plugins", "lobby.js");
+    expect(await readFile(plugin, "utf8")).toContain(JSON.stringify(join(dir, "ingest-opencode.conf")));
+
+    expect(await post({ hook_event_name: "permission.asked", session_id: "ses_1", cwd: "/w", tool_name: "bash" }, "opencode")).toBe(200);
+    expect((await service.state()).records).toEqual([expect.objectContaining({ key: "opencode:ses_1", status: "waiting", waitingTool: "bash" })]);
+
+    await service.harnessDisconnect("opencode");
+    expect(await exists(plugin)).toBe(false);
   });
 });
