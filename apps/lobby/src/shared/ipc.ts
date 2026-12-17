@@ -43,6 +43,9 @@ export const BOARD_CHROME = "board:chrome" as const;
 export const BOARD_FULL_SCREEN = "board:full-screen" as const;
 export const BOARD_PANEL_WIDTH = "board:panel-width" as const;                 // the side panels' width, dragged on Home
 export const BOARD_PANEL_WIDTH_CHANGED = "board:panel-width-changed" as const; // main to the board: a push, never registered
+export const BOARD_UPDATES = "board:updates" as const;                  // what has an update (ADR 0074), read when asked
+export const BOARD_UPDATES_CHANGED = "board:updates-changed" as const;  // main to the board, with the new notice: a push, never registered
+export const BOARD_OPEN_UPDATE = "board:open-update" as const;          // Settings, on Updates ("lobby") or on that microapp's page
 
 // The library in a microapp's frame, registered for microapp callers only.
 export const LOBBY_SESSIONS_READ = "lobby:sessions-read" as const;

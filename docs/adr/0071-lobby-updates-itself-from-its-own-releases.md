@@ -1,6 +1,6 @@
 # 0071. Lobby updates itself from its own releases
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0074](0074-lobby-says-when-it-or-a-microapp-has-an-update.md) (a packaged build that can't update itself reads the list of releases)
 - **Date:** 2026-12-17
 - **Decided by:** the product owner, 2026-12-17, in chat: start building the updater now, and keep the feed on the Lobby repository's own GitHub Releases, which means making the repository public (chosen over a separate public repository holding only installers, and over a feed of Lobby's own). The rest is the writer's call.
 - **Amends:** 0032 (the mechanism is built ahead of its experiment and plan file; which builds check), 0041 (the unsigned preview now holds the updater's code, though it never checks)

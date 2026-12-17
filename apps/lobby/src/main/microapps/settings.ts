@@ -18,6 +18,7 @@ export interface MicroappSettingsEntry { id: string; name: string; version: stri
   folders: { index: number; purpose: string; write: boolean; path?: string; on: boolean }[];
   alwaysRun: RememberedCommand[]; removable: boolean;
   hasIcon?: true;                                    // its manifest names an icon, served at the settings view's /_icons/<id>
+  update?: string;                                   // a newer version Community lists for it (ADR 0074)
   mixed?: string }                                   // decision 7's warning, asked before the switches it names are all on
 export interface MicroappSettings {
   list(): MicroappSettingsEntry[];
@@ -43,7 +44,9 @@ const OUT_OF_RANGE = "A cap is a whole number from 1 to 100 an hour.";
 const CAP_NOT_SAVED = "The cap could not be saved.";
 
 export function createMicroappSettings(deps: { dir: string; installed: InstalledMicroapps; grants: Grants; gate: AgentGate; importer: Importer;
-  commands: DirectCommands; folders: FolderGrants }): MicroappSettings {
+  commands: DirectCommands; folders: FolderGrants;
+  // The newer version Community lists for a microapp, and when that list changes (ADR 0074). Left out: none.
+  updates?: { updateOf(id: string): string | undefined; onChange(cb: () => void): () => void } }): MicroappSettings {
   const { installed, grants, gate, importer, commands, folders } = deps;
   const listeners = new Set<() => void>();
 
@@ -59,6 +62,7 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
   // A switch changed, a microapp installed or removed, by this service or any other path.
   grants.onChange(() => changed());
   installed.onChange(() => changed());
+  deps.updates?.onChange(() => changed());
 
   const isListed = (id: string) => installed.list().some((m) => m.id === id);
   const isChanged = (id: string) => installed.changedOnDisk().some((c) => c.id === id);
@@ -69,6 +73,7 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
     const cap = gate.capOf(m.id);
     const chosen = folders.chosen(m.id);
     const mixed = mixWords(m, grants.keys(m.id).map((k) => k.key));
+    const update = deps.updates?.updateOf(m.id);
     return [{
       id: m.id, name: m.name, version: m.version, source: source.kind, changedOnDisk: false,
       permissions: grants.keys(m.id).map(({ key, on }) => ({ ...wordsFor(key, { microapp: m, lookup: (x) => installed.get(x), cap }), on })),
@@ -81,6 +86,7 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
       removable: source.kind !== "shipped",
       ...(m.icon === undefined ? {} : { hasIcon: true as const }),
       ...(mixed === undefined ? {} : { mixed }),
+      ...(update === undefined ? {} : { update }),
     }];
   }
 

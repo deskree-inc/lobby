@@ -15,6 +15,7 @@ export interface Microapp {
   removable: boolean;
   hasIcon?: true;                                       // served at /_icons/<id>
   mixed?: string;                                       // decision 7's warning, when it declares the switches it names
+  update?: string;                                      // a newer version Community lists for it (ADR 0074)
 }
 // A microapp under review, as the importer stages it (src/main/microapps/importer.ts). One with a refusal cannot be
 // added, and the dialog shows why on the step it came from instead of a review. An update says what changed.
@@ -177,6 +178,12 @@ export function microappPages(kit: PageKit) {
     return nav;
   }
 
+  function nameWithUpdate(name: string, version: string): HTMLElement {
+    const label = el("span", "s-namerow");
+    label.append(name, " ", el("span", "s-badge is-update", `Update ${version}`));
+    return label;
+  }
+
   function renderMicroapps(): Node[] {
     const microapps = kit.microapps();
     // The person's GitHub login, for a private github.com repository (issue #320), after the ways to add one.
@@ -187,7 +194,9 @@ export function microappPages(kit: PageKit) {
     if (microapps.length === 0) return [...out, el("p", "s-empty", "No microapps are installed.")];
     const rows = microapps.map((m) => {
       const from = SOURCES[m.source];
-      const r = row(m.name, from === undefined ? summary(m) : `${summary(m)} ${from}.`, icon("chevron-right", "chev"));
+      // One Community has a newer version of says so beside its name (ADR 0074).
+      const name = m.update === undefined ? m.name : nameWithUpdate(m.name, m.update);
+      const r = row(name, from === undefined ? summary(m) : `${summary(m)} ${from}.`, icon("chevron-right", "chev"));
       r.prepend(kit.appLogo(m.name, m.hasIcon ? `/_icons/${encodeURIComponent(m.id)}` : undefined));
       r.classList.add("is-link");
       r.tabIndex = 0;
@@ -510,7 +519,8 @@ export function microappPages(kit: PageKit) {
         b = button("Check for update", "", at, () => check(m, at));
         b.disabled = checking === at;
         if (b.disabled) b.replaceChildren(kit.spinner(), "Checking…");
-        note = upToDate.has(m.id) ? "Up to date" : updated.has(m.id) ? "Updated" : undefined;
+        note = upToDate.has(m.id) ? "Up to date" : updated.has(m.id) ? "Updated"
+          : m.update !== undefined ? `Version ${m.update} is on Community. Check for update to review it.` : undefined;
         // (an Update that failed is gone, so its reason shows here)
         out.push(group("Updates", withProblem(withProblem(row(`Version ${m.version}`, note, b), `apply:${m.id}`), at)));
       }

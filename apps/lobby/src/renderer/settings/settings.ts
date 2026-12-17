@@ -19,7 +19,7 @@ type Theme = "system" | "light" | "dark";
 interface General { openAtLogin: boolean; menuBar: boolean; sound: boolean; dockBadge: boolean; theme: Theme; githubLogin: boolean }
 // Lobby's own updates as the main process gives them (src/main/updates.ts).
 type UpdatePhase =
-  | { kind: "unavailable"; reason: string } | { kind: "idle" } | { kind: "checking" } | { kind: "downloading" }
+  | { kind: "unavailable"; reason: string; watching?: true; newer?: string } | { kind: "idle" } | { kind: "checking" } | { kind: "downloading" }
   | { kind: "ready"; version: string; notes: string } | { kind: "up-to-date" } | { kind: "failed"; reason: string };
 interface UpdatesState { version: string; phase: UpdatePhase; automatic: boolean; checkedAt?: number }
 type SharedPatch = { relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string };
@@ -128,7 +128,7 @@ const MICROAPP_FROM_HASH = /^#microapp:([a-z0-9][a-z0-9-]{0,39})$/.exec(location
 let section: Section = MICROAPP_FROM_HASH !== undefined ? { kind: "microapp", id: MICROAPP_FROM_HASH }
   : location.hash === "#join" ? { kind: "join" }
   : { kind: location.hash === "#microapps" || ADD_FROM_HASH !== undefined || COMMUNITY_FROM_HASH !== undefined ? "microapps"
-    : location.hash === "#shared" ? "shared" : "general" };
+    : location.hash === "#shared" ? "shared" : location.hash === "#updates" ? "updates" : "general" };
 let harnesses: HarnessStatus[] = [];
 let model = "";
 let microapps: Microapp[] = [];
@@ -2139,7 +2139,13 @@ function updateRow(u: UpdatesState): HTMLDivElement {
   const detail = (line: string | undefined) => problemFor("updates") ?? line;
   switch (p.kind) {
     case "unavailable":
-      return row(name, detail(p.reason), button("Download", "ghost", "releases", () => void api.updates.openReleases().catch(() => undefined)));
+      // A newer release is out, but this copy can't install it (ADR 0074): the download is the person's.
+      if (p.newer !== undefined) {
+        return row(words(name, status(`Lobby ${p.newer} is out`, "on")), detail(p.reason),
+          button("Download", "primary", "releases", () => void api.updates.openReleases().catch(() => undefined)));
+      }
+      return row(name, detail(p.watching === true ? p.reason + (u.checkedAt === undefined ? "" : ` ${checkedWords(u.checkedAt)}`) : p.reason),
+        button("Download", "ghost", "releases", () => void api.updates.openReleases().catch(() => undefined)));
     case "checking":
       return row(words(name, status("Checking…", "wait")), detail(checkedWords(u.checkedAt)), check(true));
     case "downloading":
@@ -2168,7 +2174,7 @@ function renderUpdates(): Node[] {
     void attempt("updates", async () => {
       updates = await api.updates.setAutomatic(on);
     });
-  }, u.phase.kind === "unavailable");
+  }, u.phase.kind === "unavailable" && u.phase.watching !== true);
   const whatsNew = u.phase.kind === "ready" && u.phase.notes !== ""
     ? [row(u.phase.version === "" ? "The update" : `Lobby ${u.phase.version}`, u.phase.notes)] : [];
   return [
@@ -2177,7 +2183,10 @@ function renderUpdates(): Node[] {
       updateRow(u),
       row("Check for updates automatically",
         // Said plainly next to the switch, as the product owner asked (issue #229).
-        "Every few hours Lobby asks update.electronjs.org for a newer release, sending Lobby's version, your system and chip, and your network address. Nothing else is sent.",
+        u.phase.kind === "unavailable" && u.phase.watching === true
+          // A copy that can't update itself only reads the list of releases (ADR 0074).
+          ? "Every few hours Lobby reads the list of its releases from GitHub, sending your network address, and tells you when a newer one is out. It downloads nothing. Nothing else is sent."
+          : "Every few hours Lobby asks update.electronjs.org for a newer release, sending Lobby's version, your system and chip, and your network address. Nothing else is sent.",
         automatic)),
     group("What's new",
       ...whatsNew,
@@ -2424,6 +2433,7 @@ document.addEventListener("pointerup", () => (pressing = false), true);
 // A hash change keeps the document, and its frame: #shared shows Shared sessions, and #join the join step.
 window.addEventListener("hashchange", () => {
   if (location.hash === "#shared") show({ kind: "shared" });
+  if (location.hash === "#updates") show({ kind: "updates" });
   const id = /^#microapp:([a-z0-9][a-z0-9-]{0,39})$/.exec(location.hash)?.[1];
   if (id !== undefined) show({ kind: "microapp", id });
   if (location.hash === "#join") void showJoin(true);
