@@ -17,6 +17,7 @@ const POSIX_ONLY = [
   "src/main/microapps/agent-gate.test.ts",
   "src/main/microapps/agent.test.ts",
   "src/main/microapps/git.test.ts",
+  "src/main/microapps/drafts.test.ts",         // fake-claude.mjs
   "src/main/sessions.test.ts",                 // written for the sh forwarder; the Windows installer has tests of its own            // a stand-in git as an executable script
   "src/main/shell-env.test.ts",                // login shells
   "src/main/launcher.test.ts",                 // the lobby command is a sh script, not offered on Windows

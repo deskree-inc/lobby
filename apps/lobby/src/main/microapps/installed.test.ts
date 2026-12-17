@@ -475,8 +475,8 @@ describe("installed", () => {
     await (await load()).install(from, folder);
     expectMode((await stat(recordsFile)), 0o600);
     const found = await walk(join(importedDir, "imported"));
-    for (const dir of found.folders) expect((await stat(dir)).mode & 0o777, dir).toBe(0o700);
-    expect(found.fileModes).toEqual([0o600, 0o600, 0o600]);
+    for (const dir of found.folders) expectMode(await stat(dir), 0o700);
+    if (process.platform !== "win32") expect(found.fileModes).toEqual([0o600, 0o600, 0o600]);
     const [record] = await readRecords();
     expect(record).toEqual({
       id: "imported", version: "1.0.0", source: folder, approvedAt: expect.any(Number),

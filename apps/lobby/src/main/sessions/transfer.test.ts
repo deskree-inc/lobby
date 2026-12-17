@@ -11,6 +11,7 @@ import { stateStore } from "../microapps/state";
 import { folderDigest } from "./digest";
 import type { Invitation } from "./invitation";
 import { prepareJoin, receiveFolder, sendFolder, type FetchFromHost } from "./transfer";
+import { expectMode } from "../../../test/mode";
 
 const LIMITS = { maxFiles: 2000, maxBytes: 50 * 1024 * 1024 };
 const NOT_NAMED = "What arrived is not the microapp this invitation names.";
@@ -310,8 +311,8 @@ describe("a guest without the microapp", { timeout: 60_000 }, () => {
     for (let at = 0; at < whole.length - 1; at++) expect(await writer.write(whole.subarray(at, at + 1))).toEqual({ ok: true, done: false });
     expect(await writer.write(whole.subarray(whole.length - 1))).toEqual({ ok: true, done: true });
     expect(await readFile(join(into, "dir", "one.txt"), "utf8")).toBe("one");
-    expect(((await lstat(join(into, "dir"))).mode & 0o777)).toBe(0o700);
-    expect(((await lstat(join(into, "two.txt"))).mode & 0o777)).toBe(0o600);
+    expectMode(await lstat(join(into, "dir")), 0o700);
+    expectMode(await lstat(join(into, "two.txt")), 0o600);
   });
 
   it("a guest with another version is staged as an update and keeps their state", async () => {
