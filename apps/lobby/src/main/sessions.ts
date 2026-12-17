@@ -47,6 +47,8 @@ function isModel(model: string): boolean {
 // Claude Code (ADR 0075, 0076).
 export async function startSessions(opts: {
   dir: string; claudeSettingsPath: string; codexHooksPath?: string; cursorHooksPath?: string; opencodeConfigDir?: string;
+  // Where a harness's desktop app may be, as <name>.app on macOS; none by default, so a test never sees the machine's.
+  appFolders?: string[];
   env: NodeJS.ProcessEnv; now(): number;
 }): Promise<SessionsService> {
   const { dir } = opts;
@@ -72,15 +74,24 @@ export async function startSessions(opts: {
 
   // Codex, Cursor and OpenCode: each one's installer, made only when the caller named its file or folder. Each counts as
   // installed when the folder Lobby writes into, or under, exists, which is all connecting needs.
-  const others = new Map<HarnessId, { installer: HookInstaller; folder: string }>();
+  // Codex and OpenCode also need their program, or Codex its desktop app: a folder left by an old install, an editor
+  // extension or another tool is not enough (the product owner, 2026-12-17, saw Codex offered on a Mac without it).
+  type Other = { installer: HookInstaller; folder: string; programs?: string[]; apps?: string[] };
+  const others = new Map<HarnessId, Other>();
   if (opts.codexHooksPath !== undefined) {
-    others.set("codex", { installer: hookInstaller({ target: codexTarget(opts.codexHooksPath), supportDir: dir }), folder: dirname(opts.codexHooksPath) });
+    others.set("codex", {
+      installer: hookInstaller({ target: codexTarget(opts.codexHooksPath), supportDir: dir }), folder: dirname(opts.codexHooksPath),
+      programs: ["codex"], apps: ["Codex.app"],
+    });
   }
   if (opts.cursorHooksPath !== undefined) {
     others.set("cursor", { installer: hookInstaller({ target: cursorTarget(opts.cursorHooksPath), supportDir: dir }), folder: dirname(opts.cursorHooksPath) });
   }
   if (opts.opencodeConfigDir !== undefined) {
-    others.set("opencode", { installer: opencodeInstaller({ configDir: opts.opencodeConfigDir, supportDir: dir }), folder: opts.opencodeConfigDir });
+    others.set("opencode", {
+      installer: opencodeInstaller({ configDir: opts.opencodeConfigDir, supportDir: dir }), folder: opts.opencodeConfigDir,
+      programs: ["opencode"], apps: ["OpenCode.app"],
+    });
   }
 
   const NORMALIZERS: Record<HarnessId, (payload: unknown, now: number) => GlanceEvent | null> = {
@@ -148,15 +159,35 @@ export async function startSessions(opts: {
     return status;
   }
 
+  // As for Claude Code: kept once found, looked for again a minute later at the soonest when not.
+  const presence = new Map<HarnessId, { at: number; found: Promise<boolean> }>();
+  async function present(id: HarnessId, other: Other): Promise<boolean> {
+    if (other.programs === undefined) return true;
+    const known = presence.get(id);
+    if (known !== undefined && ((await known.found) || opts.now() - known.at < NOT_FOUND_AGAIN_MS)) return known.found;
+    const found = (async () => {
+      for (const app of other.apps ?? []) {
+        for (const folder of opts.appFolders ?? []) {
+          if ((await stat(join(folder, app)).catch(() => undefined))?.isDirectory()) return true;
+        }
+      }
+      for (const name of other.programs ?? []) if ((await resolveProgram(name, opts.env)) !== null) return true;
+      return false;
+    })();
+    presence.set(id, { at: opts.now(), found });
+    return found;
+  }
+
   async function otherStatus(id: HarnessId): Promise<HarnessStatus> {
-    const { installer: other, folder } = others.get(id)!;
-    const found = await stat(folder).catch(() => undefined);
-    const status: HarnessStatus = { id, installed: found?.isDirectory() === true, hooks: "not-installed" };
+    const other = others.get(id)!;
+    const found = await stat(other.folder).catch(() => undefined);
+    const status: HarnessStatus = { id, installed: found?.isDirectory() === true && await present(id, other), hooks: "not-installed" };
+    const { installer: other2 } = other;
     const last = store.lastHookEventAt(id);
     if (last !== undefined) status.lastHookEventAt = last;
     let connected: boolean;
     try {
-      connected = await other.isInstalled();
+      connected = await other2.isInstalled();
     } catch (error) {
       status.reason = (error as Error).message;
       return status;
@@ -211,6 +242,8 @@ export async function startSessions(opts: {
 
     async harnessConnect(id) {
       const chosen = installerFor(id);
+      // The page offers Connect only for an installed harness; the main process holds to that too.
+      if (id !== "claude-code" && !(await otherStatus(id)).installed) throw new Error("It isn't installed on this computer");
       if (id === "codex") await checkCodexConfig();
       await chosen.install();
       notify();

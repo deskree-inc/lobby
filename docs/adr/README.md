@@ -90,8 +90,9 @@ Each record says whether the product owner made the decision in conversation, or
 | [0071](0071-lobby-updates-itself-from-its-own-releases.md) | Lobby updates itself from its own releases | Accepted, amended by 0074 |
 | [0072](0072-one-resizable-side-panel-width-and-a-grid-that-grows.md) | One resizable side-panel width, and a Home grid that grows on wide windows | Accepted |
 | [0074](0074-lobby-says-when-it-or-a-microapp-has-an-update.md) | Lobby says when it or a microapp has an update | Accepted |
-| [0075](0075-codex-and-cursor-connect-through-their-own-hooks.md) | Codex and Cursor connect through their own hooks | Accepted, amended by 0076 |
-| [0076](0076-opencode-connects-through-a-plugin-of-lobbys-own.md) | OpenCode connects through a plugin of Lobby's own | Accepted |
+| [0075](0075-codex-and-cursor-connect-through-their-own-hooks.md) | Codex and Cursor connect through their own hooks | Accepted, amended by 0076 and 0077 |
+| [0076](0076-opencode-connects-through-a-plugin-of-lobbys-own.md) | OpenCode connects through a plugin of Lobby's own | Accepted, amended by 0077 |
+| [0077](0077-a-harness-is-installed-when-its-program-is.md) | A harness is installed when its program or app is there | Accepted |
 
 ## Template
 

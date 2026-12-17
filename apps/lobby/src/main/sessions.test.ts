@@ -431,6 +431,11 @@ describe("Codex, Cursor and OpenCode (ADR 0075, 0076)", () => {
     codexFile = join(root, "codex", "hooks.json");
     cursorFile = join(root, "cursor", "hooks.json");
     opencodeDir = join(root, "opencode");
+    // Stand-ins for the programs, on the test's own PATH.
+    for (const name of ["codex", "opencode"]) {
+      await writeFile(join(bin, name), "#!/bin/sh\nexit 0\n");
+      await chmod(join(bin, name), 0o755);
+    }
   });
 
   async function startAll(): Promise<SessionsService> {
@@ -517,5 +522,35 @@ describe("Codex, Cursor and OpenCode (ADR 0075, 0076)", () => {
 
     await service.harnessDisconnect("opencode");
     expect(await exists(plugin)).toBe(false);
+  });
+
+  it("a folder without the program is not installed, and Connect is refused with nothing written; the program or the app makes it installed", async () => {
+    await rm(join(bin, "codex"));
+    await mkdir(join(root, "codex"));
+    await mkdir(join(root, "codex", "skills"));
+    const apps = join(root, "Applications");
+    await mkdir(apps);
+    const service = await startSessions({ dir, claudeSettingsPath: settings, codexHooksPath: codexFile, appFolders: [apps], env, now: () => clock });
+    started.push(service);
+    expect((await service.state()).harnesses[1]).toEqual({ id: "codex", installed: false, hooks: "not-installed" });
+    await expect(service.harnessConnect("codex")).rejects.toThrow("isn't installed");
+    expect(await exists(codexFile)).toBe(false);
+
+    // Not looked for again within the minute; then the desktop app counts.
+    await mkdir(join(apps, "Codex.app"));
+    expect((await service.state()).harnesses[1].installed).toBe(false);
+    clock += 60_000;
+    expect((await service.state()).harnesses[1].installed).toBe(true);
+  });
+
+  it("the program alone, found later on the PATH, makes Codex installed", async () => {
+    await rm(join(bin, "codex"));
+    await mkdir(join(root, "codex"));
+    const service = await startAll();
+    expect((await service.state()).harnesses[1].installed).toBe(false);
+    await writeFile(join(bin, "codex"), "#!/bin/sh\nexit 0\n");
+    await chmod(join(bin, "codex"), 0o755);
+    clock += 60_000;
+    expect((await service.state()).harnesses[1].installed).toBe(true);
   });
 });

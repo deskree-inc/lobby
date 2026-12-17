@@ -1,6 +1,6 @@
 # 0076. OpenCode connects through a plugin of Lobby's own
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0077](0077-a-harness-is-installed-when-its-program-is.md) (when it counts as installed)
 - **Date:** 2026-12-17
 - **Decided by:** the product owner, 2026-12-17, in chat, asked to add OpenCode beside Codex and Cursor. How it connects is the writer's call.
 - **Amends:** 0075 (the same Connect and Disconnect, through a plugin file in place of a hook file)
