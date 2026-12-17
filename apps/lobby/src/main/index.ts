@@ -222,6 +222,21 @@ function claudeSettingsPath(): string {
   return join(homedir(), ".claude", "settings.json");
 }
 
+// Codex's user hook file (ADR 0072). Tests name a temp one, or a temp Claude Code file, beside which a folder that does
+// not exist stands in, so a test that knows nothing of Codex never reads the real one.
+function codexHooksPath(): string {
+  if (process.env.LOBBY_CODEX_HOOKS) return process.env.LOBBY_CODEX_HOOKS;
+  if (process.env.LOBBY_CLAUDE_SETTINGS) return join(dirname(process.env.LOBBY_CLAUDE_SETTINGS), "lobby-test-codex", "hooks.json");
+  return join(process.env.CODEX_HOME || join(homedir(), ".codex"), "hooks.json");
+}
+
+// Cursor's, now Grok Build's, user hook file (ADR 0072). Tests stand in for it as for Codex's.
+function cursorHooksPath(): string {
+  if (process.env.LOBBY_CURSOR_HOOKS) return process.env.LOBBY_CURSOR_HOOKS;
+  if (process.env.LOBBY_CLAUDE_SETTINGS) return join(dirname(process.env.LOBBY_CLAUDE_SETTINGS), "lobby-test-cursor", "hooks.json");
+  return join(homedir(), ".cursor", "hooks.json");
+}
+
 // Home on a new profile: the shipped calendar card (the day, the time, the date and the month), then Footprint's
 // widget and Local servers' at 2 by 2 (the product owner, 2026-12-09, in place of the calendar and the session glance
 // of 2026-12-07).
@@ -620,7 +635,10 @@ async function start(): Promise<void> {
   offerMoveToApplications();
   if (testNet) await trustTestCertificate(testNet.certFile);
   const userData = app.getPath("userData");
-  const sessions = await startSessions({ dir: userData, claudeSettingsPath: claudeSettingsPath(), env: process.env, now: Date.now });
+  const sessions = await startSessions({
+    dir: userData, claudeSettingsPath: claudeSettingsPath(), codexHooksPath: codexHooksPath(), cursorHooksPath: cursorHooksPath(),
+    env: process.env, now: Date.now,
+  });
   // The number of sessions waiting on the person, recounted from the store on each change.
   // The store answers at once; state() could wait seconds on the harness lookup and come back out of order.
   const countWaiting = () => sessions.store.snapshot().filter(needsYou).length;
@@ -1224,7 +1242,7 @@ async function start(): Promise<void> {
   // Code's settings file; Finder is reached only here.
   const privacy = createPrivacy({
     dir: userData, sessions, today,
-    backups: () => [`${claudeSettingsPath()}.lobby-backup`],
+    backups: () => [claudeSettingsPath(), codexHooksPath(), cursorHooksPath()].map((file) => `${file}.lobby-backup`),
     finder: { reveal: (p) => shell.showItemInFolder(p), open: (d) => void shell.openPath(d) },
   });
   // Lobby's own updates (ADR 0071). Only a signed release in Applications names the feed and checks; any other build

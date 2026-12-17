@@ -16,10 +16,8 @@ export const SAMPLES = {
   // Agents: the harnesses Lobby can't connect yet (each shows only while the real list lacks it), who can operate
   // Lobby, and the parts of a task's settings beyond its model.
   agents: {
-    harnesses: [
-      { id: "codex", logo: "CX", name: "Codex", status: "Connected", cls: "on", detail: "", action: "Disconnect" },
-      { id: "cursor", logo: "CU", name: "Cursor", status: "", cls: "", detail: "", action: "Connect…" },
-    ] as SampleHarness[],
+    // Codex and Cursor are real since ADR 0072, so none is left here.
+    harnesses: [] as SampleHarness[],
     operators: [
       { key: "claude-code", name: "Claude Code", on: true },
       { key: "codex", name: "Codex", on: false },

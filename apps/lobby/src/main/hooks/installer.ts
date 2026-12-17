@@ -92,6 +92,8 @@ export function hookInstaller(opts: { target: HookTarget; supportDir: string; pl
   const command = forwarder.command;
   // Either forwarder's entry is Lobby's, so a settings file carried from one platform to another is still cleaned up.
   const suffixes = [`hook-forward.sh" ${target.harness}`, `hook-forward.ps1" ${target.harness}`];
+  // Cursor's file lists handlers straight under each event, with "version": 1 beside "hooks".
+  const flat = target.format === "flat";
 
   function checkSupportDir(): void {
     const absolute = platform === "win32" ? win32.isAbsolute(supportDir) : isAbsolute(supportDir);
@@ -108,11 +110,14 @@ export function hookInstaller(opts: { target: HookTarget; supportDir: string; pl
   }
 
   function holdsLobbys(groups: unknown): boolean {
+    if (flat) return Array.isArray(groups) && groups.some(isLobbys);
     return Array.isArray(groups) && groups.some((group) =>
       isObject(group) && Object.hasOwn(group, "hooks") && Array.isArray(group.hooks) && group.hooks.some(isLobbys));
   }
 
   function lobbyGroup(event: HookTarget["events"][number]): Json {
+    // Cursor runs every hook of an event and waits for none it need not; it has no async field.
+    if (flat) return { command, timeout: 2 };
     const handler = { type: "command", command, timeout: 2, async: true };
     return event.matcher === undefined ? { hooks: [handler] } : { matcher: event.matcher, hooks: [handler] };
   }
@@ -215,7 +220,7 @@ export function hookInstaller(opts: { target: HookTarget; supportDir: string; pl
         `Lobby will add one hook to each of these events in ${file}:`,
         ...events,
         `Each hook runs: ${command}`,
-        "with a timeout of 2 seconds, in the background (async).",
+        flat ? "with a timeout of 2 seconds." : "with a timeout of 2 seconds, in the background (async).",
         `The forwarding script is copied to ${script}.`,
         `Before the file's first change, a copy is saved as ${backup}.`,
         "Existing hooks are kept as they are, and nothing else in the file changes.",
@@ -225,7 +230,10 @@ export function hookInstaller(opts: { target: HookTarget; supportDir: string; pl
     async install() {
       checkSupportDir();
       const current = await read();
-      const root = current?.root ?? {};
+      const root = current?.root ?? (flat ? { version: 1 } : {});
+      if (flat && Object.hasOwn(root, "version") && root.version !== 1) {
+        throw new Error(`The hook settings file has a version Lobby does not know: ${file}`);
+      }
       const hasHooks = Object.hasOwn(root, "hooks");
       if (hasHooks && !isObject(root.hooks)) throw new Error(`The hooks in the settings file are not an object: ${file}`);
       for (const event of target.events) {
@@ -252,6 +260,7 @@ export function hookInstaller(opts: { target: HookTarget; supportDir: string; pl
         added = true;
       }
       if (!added) return;
+      if (flat && !Object.hasOwn(root, "version")) root.version = 1;
 
       if (current !== undefined) await writeBackup(current.bytes);
       await writeSettings(root, current !== undefined);
@@ -273,6 +282,13 @@ export function hookInstaller(opts: { target: HookTarget; supportDir: string; pl
         let removedGroup = false;
         for (let i = groups.length - 1; i >= 0; i--) {
           const group: unknown = groups[i];
+          if (flat) {
+            if (!isLobbys(group)) continue;
+            changed = true;
+            groups.splice(i, 1);
+            removedGroup = true;
+            continue;
+          }
           if (!isObject(group) || !Object.hasOwn(group, "hooks") || !Array.isArray(group.hooks)) continue;
           const kept = group.hooks.filter((handler) => !isLobbys(handler));
           if (kept.length === group.hooks.length) continue;

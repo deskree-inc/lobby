@@ -1,6 +1,6 @@
 # 0051. Lobby ships no session glance, and starts no task of the person's own
 
-- **Status:** Accepted, amended by [0057](0057-no-way-to-make-a-microapp-with-an-agent-for-now.md) (nothing in Lobby starts a draft's task now)
+- **Status:** Accepted, amended by [0057](0057-no-way-to-make-a-microapp-with-an-agent-for-now.md) (nothing in Lobby starts a draft's task now) and [0072](0072-codex-and-cursor-connect-through-their-own-hooks.md) (Codex's and Cursor's sessions are listed too)
 - **Date:** 2026-12-09
 - **Decided by:** the product owner, 2026-12-09, in chat: take the session glance out of the stock microapps, take "start a new session" out of the interface, and put Footprint's and Local servers' widgets on the first home. Keeping the task view for answering asks, and opening it by itself when one arrives, was the writer's recommendation, which the product owner chose. Keeping the menu bar count is the writer's call.
 - **Amends:** 0009 (a default session glance as the one built-in microapp), 0013 (its 2026-12-01 section: Lobby offers Cursor and says what a Cursor task inherits), 0019 (the session glance is no longer shipped or added by default), 0025 (no task view task for the person to start; Cursor is no longer offered there)

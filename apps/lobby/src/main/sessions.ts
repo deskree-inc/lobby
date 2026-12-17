@@ -2,16 +2,19 @@
 // its address files, the glance store and its snapshot, and each harness's hook state. Both paths come in
 // through opts, so nothing here reads a real harness file unless the caller names it.
 import { randomBytes } from "node:crypto";
-import { open, readFile, rename, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { open, readFile, rename, rm, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import type { HarnessId, HarnessStatus, SessionRecord, SessionStatus } from "../shared/types";
 import { DEFAULT_TASK_MODEL, loadOrCreateConfig, updateConfig, writeIngestAddresses, type LobbyConfig } from "./config";
 import { resolveProgram } from "./connectors/resolve-program";
 import { startIngestServer, type IngestServer } from "./glance/ingest-server";
 import { normalizeClaude } from "./glance/normalize-claude";
+import { normalizeCodex } from "./glance/normalize-codex";
+import { normalizeCursor } from "./glance/normalize-cursor";
 import { GlanceStore } from "./glance/store";
-import { hookInstaller } from "./hooks/installer";
-import { claudeCodeTarget } from "./hooks/targets";
+import { hookInstaller, type HookInstaller } from "./hooks/installer";
+import { claudeCodeTarget, codexTarget, cursorTarget } from "./hooks/targets";
+import type { GlanceEvent } from "./glance/state";
 
 export interface SessionsState { records: SessionRecord[]; harnesses: HarnessStatus[] }
 export interface SessionsService {
@@ -38,8 +41,9 @@ function isModel(model: string): boolean {
   return model.length >= 1 && model.length <= 100 && MODEL.test(model);
 }
 
+// Codex's and Cursor's hook files are optional here: a caller that names none offers only Claude Code (ADR 0072).
 export async function startSessions(opts: {
-  dir: string; claudeSettingsPath: string; env: NodeJS.ProcessEnv; now(): number;
+  dir: string; claudeSettingsPath: string; codexHooksPath?: string; cursorHooksPath?: string; env: NodeJS.ProcessEnv; now(): number;
 }): Promise<SessionsService> {
   const { dir } = opts;
   let cfg: LobbyConfig = await loadOrCreateConfig(dir);
@@ -62,10 +66,14 @@ export async function startSessions(opts: {
   const store = new GlanceStore({ now: opts.now, onChange: () => { if (!applying) notify(); } });
   store.load(await readSnapshot(dir));
 
-  // Only Claude Code has a normaliser yet; anything else is answered by the endpoint and dropped here.
+  const NORMALIZERS: Record<HarnessId, (payload: unknown, now: number) => GlanceEvent | null> = {
+    "claude-code": normalizeClaude, codex: normalizeCodex, cursor: normalizeCursor,
+  };
+  // A harness Lobby was not given a file for is answered by the endpoint and dropped here.
   function onEvent(harness: HarnessId, payload: unknown): void {
-    if (closed || harness !== "claude-code") return;
-    const e = normalizeClaude(payload, opts.now());
+    if (closed || !Object.hasOwn(NORMALIZERS, harness)) return;
+    if (harness !== "claude-code" && !others.has(harness)) return;
+    const e = NORMALIZERS[harness](payload, opts.now());
     if (e === null) return;
     applying = true;
     try {
@@ -75,6 +83,16 @@ export async function startSessions(opts: {
     }
     // Even an event the store ignores moved the harness's last-hook time.
     notify();
+  }
+
+  // Codex and Cursor: each one's installer, made only when the caller named its file. Either counts as installed when
+  // the folder its hook file goes in exists, which is all connecting needs.
+  const others = new Map<HarnessId, { installer: HookInstaller; file: string }>();
+  if (opts.codexHooksPath !== undefined) {
+    others.set("codex", { installer: hookInstaller({ target: codexTarget(opts.codexHooksPath), supportDir: dir }), file: opts.codexHooksPath });
+  }
+  if (opts.cursorHooksPath !== undefined) {
+    others.set("cursor", { installer: hookInstaller({ target: cursorTarget(opts.cursorHooksPath), supportDir: dir }), file: opts.cursorHooksPath });
   }
 
   let server: IngestServer;
@@ -88,7 +106,7 @@ export async function startSessions(opts: {
     if (server.port !== cfg.ingestPort) {
       cfg = await updateConfig(dir, (saved) => ({ ...saved, ingestPort: server.port }));
     }
-    await writeIngestAddresses(dir, cfg, ["claude-code"]);
+    await writeIngestAddresses(dir, cfg, ["claude-code", ...others.keys()]);
   } catch (error) {
     await server.close();
     throw error;
@@ -122,8 +140,42 @@ export async function startSessions(opts: {
     return status;
   }
 
-  function supported(id: HarnessId): void {
-    if (id !== "claude-code") throw new Error("This harness is not supported yet");
+  async function otherStatus(id: HarnessId): Promise<HarnessStatus> {
+    const { installer: other, file } = others.get(id)!;
+    const folder = await stat(dirname(file)).catch(() => undefined);
+    const status: HarnessStatus = { id, installed: folder?.isDirectory() === true, hooks: "not-installed" };
+    const last = store.lastHookEventAt(id);
+    if (last !== undefined) status.lastHookEventAt = last;
+    let connected: boolean;
+    try {
+      connected = await other.isInstalled();
+    } catch (error) {
+      status.reason = (error as Error).message;
+      return status;
+    }
+    if (connected) status.hooks = last === undefined ? "installed-silent" : "receiving";
+    return status;
+  }
+
+  function installerFor(id: HarnessId): HookInstaller {
+    if (id === "claude-code") return installer;
+    const other = others.get(id);
+    if (other === undefined) throw new Error("This harness is not supported yet");
+    return other.installer;
+  }
+
+  function statusOf(id: HarnessId): Promise<HarnessStatus> {
+    return id === "claude-code" ? claudeStatus() : otherStatus(id);
+  }
+
+  // Codex reads hooks from hooks.json or from [hooks] in config.toml, and not from both in the same folder.
+  async function checkCodexConfig(): Promise<void> {
+    const file = others.get("codex")?.file;
+    if (file === undefined) return;
+    const toml = await readFile(join(dirname(file), "config.toml"), "utf8").catch(() => "");
+    if (/^[ \t]*\[\[?[ \t]*hooks[ \t]*[.\]]/m.test(toml)) {
+      throw new Error("Codex's hooks are set in its config.toml, and Codex wants them in config.toml or hooks.json, not both. Move them to hooks.json, then connect again.");
+    }
   }
 
   let closing: Promise<void> | undefined;
@@ -132,7 +184,7 @@ export async function startSessions(opts: {
     store,
 
     async state() {
-      return { records: store.snapshot(), harnesses: [await claudeStatus()] };
+      return { records: store.snapshot(), harnesses: [await claudeStatus(), ...await Promise.all([...others.keys()].map(otherStatus))] };
     },
 
     onChange(cb) {
@@ -144,22 +196,23 @@ export async function startSessions(opts: {
     },
 
     async harnessPlan(id) {
-      supported(id);
-      return installer.plan();
+      const plan = await installerFor(id).plan();
+      // Codex skips a hook nobody has trusted yet (ADR 0072).
+      return id === "codex" ? `${plan}\nCodex runs a new hook only once you trust it: open Codex and type /hooks.` : plan;
     },
 
     async harnessConnect(id) {
-      supported(id);
-      await installer.install();
+      const chosen = installerFor(id);
+      if (id === "codex") await checkCodexConfig();
+      await chosen.install();
       notify();
-      return claudeStatus();
+      return statusOf(id);
     },
 
     async harnessDisconnect(id) {
-      supported(id);
-      await installer.remove();
+      await installerFor(id).remove();
       notify();
-      return claudeStatus();
+      return statusOf(id);
     },
 
     taskModel() {
