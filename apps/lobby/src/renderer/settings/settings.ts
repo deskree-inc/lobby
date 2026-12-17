@@ -16,6 +16,11 @@ import { SAMPLES, type SampleHarness, type StartAs } from "./samples";
 
 type Theme = "system" | "light" | "dark";
 interface General { openAtLogin: boolean; menuBar: boolean; sound: boolean; dockBadge: boolean; theme: Theme; githubLogin: boolean }
+// Lobby's own updates as the main process gives them (src/main/updates.ts).
+type UpdatePhase =
+  | { kind: "unavailable"; reason: string } | { kind: "idle" } | { kind: "checking" } | { kind: "downloading" }
+  | { kind: "ready"; version: string; notes: string } | { kind: "up-to-date" } | { kind: "failed"; reason: string };
+interface UpdatesState { version: string; phase: UpdatePhase; automatic: boolean; checkedAt?: number }
 type SharedPatch = { relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string };
 // What a join gives back: joined, the review of a microapp the person lacks, or why not (src/main/settings/sessions.ts),
 // with what the pending invitation says now when another link replaced the one shown.
@@ -41,6 +46,14 @@ interface SettingsApi extends MicroappApi {
     showBackups(): Promise<void>;
     showFolder(): Promise<void>;
   };
+  updates: {
+    state(): Promise<UpdatesState>;
+    check(): Promise<UpdatesState>;
+    install(): Promise<boolean>;
+    setAutomatic(on: boolean): Promise<UpdatesState>;
+    openReleases(): Promise<void>;
+  };
+  onUpdatesChange(cb: () => void): () => void;
   chooseFolderToImport(): Promise<Staged | null>;
   importDroppedFolder(file: File): Promise<Staged>;
   importGit(url: string, subfolder?: string): Promise<Staged>;
@@ -118,6 +131,8 @@ let microappsRead = false;   // until the list is first read, a microapp's page 
 let opened: number | undefined;
 // The general settings as last saved, or undefined when they could not be read.
 let general: General | undefined;
+// Lobby's own update state as last read, or undefined when it could not be read.
+let updates: UpdatesState | undefined;
 // The lobby command as the launcher last reported it, or undefined when it could not be read.
 let launcher: LauncherStatus | undefined;
 // The agent settings backups that exist, once known.
@@ -2098,16 +2113,72 @@ function renderPrivacy(): Node[] {
 
 // ---- Updates ----
 
+// When the feed last answered, in the words the other pages use.
+function checkedWords(at: number | undefined): string | undefined {
+  return at === undefined ? undefined : `Last checked ${ago(at)}.`;
+}
+
+// The version row: Lobby's version, where its updates stand, and the one button that fits.
+function updateRow(u: UpdatesState): HTMLDivElement {
+  const p = u.phase;
+  const name = `Lobby ${u.version}`;
+  const check = (disabled = false) => {
+    const b = button("Check now", "", "check-update", () => {
+      void attempt("updates", async () => {
+        updates = await api.updates.check();
+      });
+    });
+    b.disabled = disabled;
+    return b;
+  };
+  // A refusal from the last click shows in place of the row's own line, until the next change.
+  const detail = (line: string | undefined) => problemFor("updates") ?? line;
+  switch (p.kind) {
+    case "unavailable":
+      return row(name, detail(p.reason), button("Download", "ghost", "releases", () => void api.updates.openReleases().catch(() => undefined)));
+    case "checking":
+      return row(words(name, status("Checking…", "wait")), detail(checkedWords(u.checkedAt)), check(true));
+    case "downloading":
+      return row(words(name, status("Downloading an update…", "wait")), detail("Lobby will ask you to restart when it's ready."), check(true));
+    case "ready":
+      return row(words(name, status(p.version === "" ? "Update ready" : `Lobby ${p.version} is ready`, "on")),
+        detail("Restart Lobby to finish updating. A task Lobby is running stops when it restarts."),
+        button("Restart to update", "", "install-update", () => {
+          void attempt("updates", async () => {
+            if (!(await api.updates.install())) throw new Error("The update isn't ready yet.");
+          });
+        }));
+    case "up-to-date":
+      return row(words(name, status("Up to date", "on")), detail(checkedWords(u.checkedAt)), check());
+    case "failed":
+      return row(words(name, status("Couldn't check", "")), detail(p.reason), check());
+    default:
+      return row(name, detail(checkedWords(u.checkedAt)), check());
+  }
+}
+
 function renderUpdates(): Node[] {
-  const u = mock.updates;
+  const u = updates;
+  if (u === undefined) return [...heading("Updates"), group(undefined, row("Lobby couldn't read its update settings."))];
+  const automatic = toggle("Check for updates automatically", u.automatic, "auto-update", (on) => {
+    void attempt("updates", async () => {
+      updates = await api.updates.setAutomatic(on);
+    });
+  }, u.phase.kind === "unavailable");
+  const whatsNew = u.phase.kind === "ready" && u.phase.notes !== ""
+    ? [row(u.phase.version === "" ? "The update" : `Lobby ${u.phase.version}`, u.phase.notes)] : [];
   return [
     ...heading("Updates"),
     group(undefined,
-      row(words(`Lobby ${u.version}`, status("Up to date", "on")), u.checked, inert("Check now", "", "check-update")),
-      row("Check for updates automatically", undefined,
-        sampleToggle("Check for updates automatically", u.automatic, "auto-update", (on) => (u.automatic = on)))),
-    group("What's new", ...u.releases.map((r) =>
-      row(words(r.version, r.onThisMac ? el("span", "s-badge", "On this Mac") : undefined), r.detail, inert("Read", "ghost", `read:${r.version}`)))),
+      updateRow(u),
+      row("Check for updates automatically",
+        // Said plainly next to the switch, as the product owner asked (issue #229).
+        "Every few hours Lobby asks update.electronjs.org for a newer release, sending Lobby's version, your system and chip, and your network address. Nothing else is sent.",
+        automatic)),
+    group("What's new",
+      ...whatsNew,
+      row("Every release", "What changed in each version, and the installers to download.",
+        button("Open", "ghost", "releases", () => void api.updates.openReleases().catch(() => undefined)))),
   ];
 }
 
@@ -2375,11 +2446,12 @@ api.onShown(() => {
 });
 
 async function start(): Promise<void> {
-  const [h, m, g, l] = await Promise.all([
+  const [h, m, g, l, u] = await Promise.all([
     api.harnessStatus().catch(() => [] as HarnessStatus[]),
     api.taskModel().catch(() => ""),
     api.general().catch(() => undefined),
     api.launcherStatus().catch(() => undefined),
+    api.updates.state().catch(() => undefined),
     loadMicroapps(),
     loadBackups(),
     loadShared(),
@@ -2389,6 +2461,7 @@ async function start(): Promise<void> {
   model = m;
   general = g;
   launcher = l;
+  updates = u;
   if (ADD_FROM_HASH !== undefined) openAdd(ADD_FROM_HASH, false);
   if (COMMUNITY_FROM_HASH !== undefined) await addFromCommunity(COMMUNITY_FROM_HASH);
   // Opened on the join step, it is filled in from a link before the view is shown.
@@ -2405,6 +2478,12 @@ async function start(): Promise<void> {
     harnesses = all;
     render();
     void loadBackups().then(render);
+  });
+  api.onUpdatesChange(() => {
+    void api.updates.state().then((next) => {
+      updates = next;
+      render();
+    }, () => undefined);
   });
   api.onMicroappsChange(() => {
     void Promise.all([loadMicroapps(), loadSessions()]).then(() => render());

@@ -11,7 +11,6 @@ export interface SampleHarness {
   action: "Connect…" | "Disconnect"; disabled?: boolean;
 }
 export interface SampleOperator { key: string; name: string; detail?: string; on: boolean }
-export interface SampleRelease { version: string; onThisMac: boolean; detail: string }
 
 export const SAMPLES = {
   // Agents: the harnesses Lobby can't connect yet (each shows only while the real list lacks it), who can operate
@@ -32,16 +31,5 @@ export const SAMPLES = {
     efforts: ["Low", "Medium", "High"] as Effort[],
     effort: "Medium" as Effort,
     startAs: "Read-only" as StartAs,
-  },
-  // Updates: Lobby has no updater yet.
-  updates: {
-    version: "0.4.0",
-    checked: "Checked today at 9:12.",
-    automatic: true,
-    releases: [
-      { version: "0.4.0", onThisMac: true, detail: "1 December. Settings, with a page for every microapp." },
-      { version: "0.3.0", onThisMac: false, detail: "24 November. Home is a board of widgets you arrange." },
-      { version: "0.2.0", onThisMac: false, detail: "17 November. Claude Code sessions that need you, on Home." },
-    ] as SampleRelease[],
   },
 };

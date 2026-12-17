@@ -365,3 +365,15 @@ test("every control is reachable and operable from the keyboard", async () => {
   await press(id, "Escape");
   await closed();
 });
+
+test("Updates, run from source, says it doesn't update itself, offers the releases and contacts no feed (ADR 0071)", async () => {
+  const id = await openFromGear(await launch());
+  await click(id, '[data-key="side:updates"]');
+  await expect.poll(() => text(id, ".s-content h1")).toBe("Updates");
+  const page = await text(id, ".s-content");
+  expect(page).toContain("runs from its source, so it doesn't update itself");
+  expect(page).toContain("update.electronjs.org");
+  expect(await inView(id, `document.querySelector('[data-key="check-update"]') === null`)).toBe(true);
+  expect(await inView(id, `document.querySelector('[data-key="auto-update"]').disabled`)).toBe(true);
+  expect(await inView(id, `document.querySelectorAll('[data-key="releases"]').length`)).toBe(2);
+});
