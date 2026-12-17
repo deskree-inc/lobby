@@ -16,7 +16,8 @@
     "package": "electron-vite build && node scripts/build-native.mjs && node scripts/package.mjs",
     "e2e:packaged": "pnpm run package && playwright test --config test/e2e/packaged.config.ts packaged-static",
     "e2e:packaged-launch": "pnpm run package && playwright test --config test/e2e/packaged.config.ts packaged-launch",
-    "publish:preview": "node scripts/publish-preview.mjs"
+    "publish:preview": "node scripts/publish-preview.mjs",
+    "publish:release": "node scripts/publish-release.mjs"
   },
   "dependencies": {},
   "devDependencies": {

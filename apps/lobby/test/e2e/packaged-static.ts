@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { APP_NAME, zipName } from "../../scripts/preview-names.mjs";
+import { APP_NAME, releaseZipName, zipName } from "../../scripts/preview-names.mjs";
 
 // The packaged preview (issue #264), read from its zip and never started: the signature, Info.plist, what the app
 // holds, that no file in it holds the builder's home folder, and that only the main process names the updater (ADR
@@ -14,6 +14,8 @@ const VERSION = (JSON.parse(fs.readFileSync(path.join(LOBBY, "package.json"), "u
 const ADDON = "native/window-style/build/Release/window_style.node";
 // The app's own folder holds these and nothing else.
 const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", ADDON];
+// With LOBBY_SIGN_IDENTITY set, as when it was packaged, it reads the signed release's zip instead of the preview's.
+const RELEASE = (process.env.LOBBY_SIGN_IDENTITY ?? "") !== "";
 const UPDATER = ["autoUpdater", "setFeedURL", "checkForUpdates", "quitAndInstall"];
 
 let temp: string;
@@ -31,7 +33,7 @@ test.describe.configure({ mode: "serial" });
 
 test.beforeAll(() => {
   temp = fs.mkdtempSync(path.join(os.tmpdir(), "lobby-packaged-"));
-  execFileSync("ditto", ["-x", "-k", path.join(LOBBY, "dist", zipName(VERSION)), temp]);
+  execFileSync("ditto", ["-x", "-k", path.join(LOBBY, "dist", RELEASE ? releaseZipName(VERSION) : zipName(VERSION)), temp]);
   app = path.join(temp, APP_NAME);
 });
 
@@ -40,6 +42,7 @@ test.afterAll(() => {
 });
 
 test("the app and the add-on are signed ad hoc, and the signature verifies", () => {
+  test.skip(RELEASE, "a signed release is checked by the next test");
   expect(spawnSync("codesign", ["--verify", "--deep", "--strict", app]).status).toBe(0);
   for (const file of [app, path.join(app, "Contents/Resources/app", ADDON)]) {
     const shown = spawnSync("codesign", ["-dv", file], { encoding: "utf8" });
@@ -47,6 +50,22 @@ test("the app and the add-on are signed ad hoc, and the signature verifies", () 
     expect(shown.stderr).toContain("Signature=adhoc");
     expect(shown.stderr).not.toContain("Authority=");
   }
+});
+
+test("a signed release carries the Developer ID, the hardened runtime and a stapled ticket Gatekeeper accepts", () => {
+  test.skip(!RELEASE, "the preview is signed ad hoc");
+  expect(spawnSync("codesign", ["--verify", "--deep", "--strict", app]).status).toBe(0);
+  for (const file of [app, path.join(app, "Contents/Resources/app", ADDON)]) {
+    const shown = spawnSync("codesign", ["-dv", "--verbose=4", file], { encoding: "utf8" });
+    expect(shown.status).toBe(0);
+    expect(shown.stderr).toContain(`Authority=${process.env.LOBBY_SIGN_IDENTITY}`);
+    expect(shown.stderr).toContain("Timestamp=");
+    expect(shown.stderr).toMatch(/flags=0x10000\(runtime\)/);
+  }
+  expect(spawnSync("xcrun", ["stapler", "validate", app]).status).toBe(0);
+  const assessed = spawnSync("spctl", ["--assess", "--type", "execute", "--verbose=4", app], { encoding: "utf8" });
+  expect(assessed.status).toBe(0);
+  expect(assessed.stderr).toContain("Notarized Developer ID");
 });
 
 test("Info.plist names the version and the bundle id, declares lobby: and names no update feed", () => {
