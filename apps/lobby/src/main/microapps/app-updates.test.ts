@@ -43,12 +43,13 @@ describe("updatesFrom (ADR 0074)", () => {
 });
 
 describe("createAppUpdates", () => {
-  function make(installed: InstalledApp[], read: () => Promise<Catalog>) {
+  function make(installed: InstalledApp[], read: () => Promise<Catalog>, automatic?: () => boolean) {
     const timers: { ms: number; fn: () => void; cleared: boolean; kind: string }[] = [];
     let reads = 0;
     const u = createAppUpdates({
       installed: () => installed,
       read: () => (reads++, read()),
+      ...(automatic === undefined ? {} : { automatic }),
       timers: {
         after: (ms, fn) => { const t = { ms, fn, cleared: false, kind: "after" }; timers.push(t); return t; },
         every: (ms, fn) => { const t = { ms, fn, cleared: false, kind: "every" }; timers.push(t); return t; },
@@ -84,6 +85,16 @@ describe("createAppUpdates", () => {
     timers[0]!.fn();
     await settle();
     expect(reads()).toBe(0);
+  });
+
+  it("with automatic checks off, the timer reads nothing, and the Community tab's reads still count", async () => {
+    const { u, timers, reads } = make([fromRepo("rocket", "1.0.0")], async () => catalog(entry("rocket", "1.1.0")), () => false);
+    u.start();
+    timers[0]!.fn();
+    await settle();
+    expect(reads()).toBe(0);
+    u.seen(catalog(entry("rocket", "1.1.0")));
+    expect(u.list()).toHaveLength(1);
   });
 
   it("a failed read keeps what the last good one found", async () => {

@@ -1731,6 +1731,7 @@ async function chrome(): Promise<void> {
 let notice: UpdateNotice = { apps: [] };
 
 function showNotice(next: UpdateNotice): void {
+  const appsBefore = JSON.stringify(notice.apps);
   notice = { ...(next.lobby === undefined ? {} : { lobby: next.lobby }), apps: Array.isArray(next.apps) ? next.apps : [] };
   const words = noticeWords(notice);
   updateButton.hidden = words === undefined;
@@ -1739,7 +1740,7 @@ function showNotice(next: UpdateNotice): void {
   updateButton.setAttribute("aria-label", words?.detail ?? "");
   updateButton.classList.toggle("is-lobby", notice.lobby !== undefined);
   // The Community tab marks the apps too: drawn again if it is drawn.
-  if (communityDrawn !== undefined) {
+  if (communityDrawn !== undefined && JSON.stringify(notice.apps) !== appsBefore) {
     communityDrawn = undefined;
     showCommunity();
   }

@@ -852,9 +852,12 @@ async function start(): Promise<void> {
   const community = createCommunity({ git: systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env }), tempDir: stagingDir });
   // Which installed microapps Community has a newer version of (ADR 0074): from every list the Community tab reads, and
   // on its own every few hours while one of them came from Community.
+  let automaticChecks = (): boolean => true;   // set once updates exists, below
   const appUpdates = createAppUpdates({
     installed: () => registry.list().map((m) => ({ id: m.id, name: m.name, version: m.version, source: registry.sourceOf(m.id) })),
     read: () => community.read(),
+    // The same switch as Lobby's own checks: off, only the Community tab reads the list.
+    automatic: () => automaticChecks(),
     timers: { after: (ms, fn) => setTimeout(fn, ms), every: (ms, fn) => setInterval(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
   });
   registry.onChange(() => appUpdates.installedChanged());
@@ -1280,7 +1283,7 @@ async function start(): Promise<void> {
     },
     // A packaged build that can't update itself reads GitHub's list of releases, with no login (ADR 0074).
     releases: async () => {
-      const response = await net.fetch(RELEASES_API_URL, { headers: { Accept: "application/vnd.github+json" } });
+      const response = await net.fetch(RELEASES_API_URL, { headers: { Accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(30_000) });
       if (!response.ok) throw new Error("No list of releases");
       return response.json() as Promise<unknown>;
     },
@@ -1291,6 +1294,7 @@ async function start(): Promise<void> {
     },
   });
   void updates.start();
+  automaticChecks = () => updates.state().automatic;
   appUpdates.start();
   // The board's bar says when Lobby or an installed microapp has an update (ADR 0074). The board gets what to show and
   // can ask for one page of settings: Updates, or the page of a microapp on that list. It can't update anything itself.

@@ -44,6 +44,8 @@ export interface Timers { after(ms: number, fn: () => void): unknown; every(ms: 
 export function createAppUpdates(deps: {
   installed(): InstalledApp[];
   read(): Promise<Catalog>;
+  // Whether automatic update checks are on (ADR 0074); off, only the Community tab's own reads count. Left out: on.
+  automatic?(): boolean;
   timers: Timers;
   repo?: string;
 }): {
@@ -77,7 +79,7 @@ export function createAppUpdates(deps: {
   const anyFromCommunity = () => deps.installed().some((a) => fromCommunity(a.source, repo));
   // A failed read keeps what the last good one found: being offline doesn't take a notice away.
   const readNow = () => {
-    if (!anyFromCommunity()) return;
+    if (deps.automatic?.() === false || !anyFromCommunity()) return;
     void deps.read().then((catalog) => {
       if (catalog.ok) seen(catalog);
     }, () => undefined);
