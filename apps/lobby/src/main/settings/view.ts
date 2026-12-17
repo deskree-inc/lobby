@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { ipcMain, WebContentsView, type BrowserWindow, type Event, type WebFrameMain } from "electron";
 import {
   CONFIG_OPENED_DAYS, CONFIG_SET_TASK_MODEL, CONFIG_TASK_MODEL, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
-  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_COMMUNITY_ADD, SETTINGS_OPEN_COMMUNITY, SETTINGS_COMMUNITY_APP, SETTINGS_COMMUNITY_PLACE, SETTINGS_OPEN_DOCS, SETTINGS_DOCS_PLACE, SETTINGS_CLOSE_DOCS, SETTINGS_HOME, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED,
+  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_COMMUNITY_ADD, SETTINGS_OPEN_COMMUNITY, SETTINGS_COMMUNITY_APP, SETTINGS_COMMUNITY_PLACE, SETTINGS_OPEN_DOCS, SETTINGS_DOCS_PLACE, SETTINGS_CLOSE_DOCS, SETTINGS_HOME, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED, SETTINGS_PANEL_WIDTH, SETTINGS_PANEL_WIDTH_CHANGED,
   SETTINGS_GENERAL, SETTINGS_SET_GENERAL,
   SETTINGS_PRIVACY_BACKUPS, SETTINGS_PRIVACY_CLEAR_OPENS, SETTINGS_PRIVACY_CLEAR_SESSIONS, SETTINGS_PRIVACY_SHOW_BACKUPS,
   SETTINGS_PRIVACY_SHOW_FOLDER,
@@ -35,7 +35,8 @@ const isAppId = (id: unknown): id is string => typeof id === "string" && /^[a-z0
 // repository, from Install in the Community tab (ADR 0056).
 export type SettingsSection = "microapps" | "add-folder" | "add-git" | "join" | `microapp:${string}` | `community:${string}`;
 export interface SettingsView { open(section?: SettingsSection): void; prepare(on: boolean): void; close(): void; isOpen(): boolean }
-export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean }
+// `panelWidth` passes on the side panels' width dragged on Home, to a view made ahead and not yet shown (ADR 0068).
+export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean; panelWidth(width: number): void }
 
 const SETTINGS_URL = "lobby-app://settings/";
 const HARNESS_IDS: readonly unknown[] = ["claude-code", "codex", "cursor"] satisfies HarnessId[];
@@ -64,8 +65,11 @@ export function createSettingsView(deps: {
   // Open at login, the menu bar, sound, the Dock badge and the theme (Task 111): read and changed from here only.
   general: Pick<ReturnType<typeof createGeneral>, "get" | "set">;
   privacy: ReturnType<typeof createPrivacy>;
-  // The window's bar, as the board gets it: the page draws its own bar the same height, past the traffic lights.
-  chrome?: () => { barHeight: number; inset: number };
+  // The window's bar, as the board gets it: the page draws its own bar the same height, past the traffic lights; and
+  // the side panels' width (ADR 0068).
+  chrome?: () => { barHeight: number; inset: number; panelWidth?: number };
+  // The sidebar's edge dragged: the side panels' width, for Home's list too.
+  setPanelWidth?: (width: unknown) => void;
   // The end-to-end tests' quiet mode: focusing a view would make Lobby the active app, so the view is never focused.
   quiet?: boolean;
   // The apps open inside, so the page's bar shows their tabs as Home's does, none of them in front while settings is.
@@ -292,8 +296,10 @@ export function createSettingsView(deps: {
     openTasks: deps.openTasks,
   }));
   channels.push(...registerSessionChannels({ check, ...deps.shared }));
-  // The bar's size and whether the window is full screen: how the page lays out its bar, nothing more.
+  // The bar's size, whether the window is full screen and the side panels' width: how the page lays out its bar and
+  // sidebar, nothing more.
   handle(SETTINGS_CHROME, () => ({ ...(deps.chrome?.() ?? barFrom(null)), fullScreen: window.isFullScreen() }));
+  handle(SETTINGS_PANEL_WIDTH, (width) => deps.setPanelWidth?.(width));
   // The open apps' tabs, and a tab clicked in the page's bar: settings closes and that app comes to the front; its
   // close button closes the app and settings stays.
   handle(SETTINGS_TABS, () => {
@@ -360,5 +366,11 @@ export function createSettingsView(deps: {
     for (const channel of channels) ipcMain.removeHandler(channel);
   });
 
-  return { open: show, prepare, close, isOpen: () => open?.wanted === true, isSettings };
+  function panelWidth(width: number): void {
+    const contents = open?.view.webContents;
+    if (contents === undefined || contents.isDestroyed()) return;
+    if (isSettings(contents.mainFrame)) contents.mainFrame.send(SETTINGS_PANEL_WIDTH_CHANGED, width);
+  }
+
+  return { open: show, prepare, close, isOpen: () => open?.wanted === true, isSettings, panelWidth };
 }

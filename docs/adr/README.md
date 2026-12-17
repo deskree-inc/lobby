@@ -84,6 +84,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0065](0065-community-and-docs-move-like-an-apps-tab.md) | Community and Docs open last and move like an app's tab | Accepted |
 | [0066](0066-a-failed-task-says-why-in-lobbys-words.md) | A failed task tells its microapp why, in Lobby's own words | Accepted |
 | [0067](0067-a-packaged-lobby-takes-its-environment-from-the-login-shell.md) | A packaged Lobby takes a few names from the person's login shell | Accepted |
+| [0068](0068-one-resizable-side-panel-width-and-a-grid-that-grows.md) | One resizable side-panel width, and a Home grid that grows on wide windows | Accepted |
 
 ## Template
 

@@ -41,6 +41,8 @@ export const BOARD_EDITING = "board:editing" as const;
 export const BOARD_EDIT_LAYOUT = "board:edit-layout" as const;
 export const BOARD_CHROME = "board:chrome" as const;
 export const BOARD_FULL_SCREEN = "board:full-screen" as const;
+export const BOARD_PANEL_WIDTH = "board:panel-width" as const;                 // the side panels' width, dragged on Home
+export const BOARD_PANEL_WIDTH_CHANGED = "board:panel-width-changed" as const; // main to the board: a push, never registered
 
 // The library in a microapp's frame, registered for microapp callers only.
 export const LOBBY_SESSIONS_READ = "lobby:sessions-read" as const;
@@ -143,6 +145,8 @@ export const SETTINGS_PRIVACY_CLEAR_OPENS = "settings:privacy-clear-opens" as co
 export const SETTINGS_PRIVACY_BACKUPS = "settings:privacy-backups" as const;
 export const SETTINGS_PRIVACY_SHOW_BACKUPS = "settings:privacy-show-backups" as const;
 export const SETTINGS_PRIVACY_SHOW_FOLDER = "settings:privacy-show-folder" as const;
+export const SETTINGS_PANEL_WIDTH = "settings:panel-width" as const;          // the side panels' width, dragged in settings
+export const SETTINGS_PANEL_WIDTH_CHANGED = "settings:panel-width-changed" as const; // main to the settings view: a push, never registered
 // Shared sessions in Lobby's own pages (stage 4 Task 93): the settings view's, registered for the settings caller only,
 // and the board's, registered for the board caller only.
 export const SETTINGS_SESSIONS_SETTINGS = "settings:sessions-settings" as const;
