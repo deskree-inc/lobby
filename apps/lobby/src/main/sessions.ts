@@ -70,6 +70,19 @@ export async function startSessions(opts: {
   const store = new GlanceStore({ now: opts.now, onChange: () => { if (!applying) notify(); } });
   store.load(await readSnapshot(dir));
 
+  // Codex, Cursor and OpenCode: each one's installer, made only when the caller named its file or folder. Each counts as
+  // installed when the folder Lobby writes into, or under, exists, which is all connecting needs.
+  const others = new Map<HarnessId, { installer: HookInstaller; folder: string }>();
+  if (opts.codexHooksPath !== undefined) {
+    others.set("codex", { installer: hookInstaller({ target: codexTarget(opts.codexHooksPath), supportDir: dir }), folder: dirname(opts.codexHooksPath) });
+  }
+  if (opts.cursorHooksPath !== undefined) {
+    others.set("cursor", { installer: hookInstaller({ target: cursorTarget(opts.cursorHooksPath), supportDir: dir }), folder: dirname(opts.cursorHooksPath) });
+  }
+  if (opts.opencodeConfigDir !== undefined) {
+    others.set("opencode", { installer: opencodeInstaller({ configDir: opts.opencodeConfigDir, supportDir: dir }), folder: opts.opencodeConfigDir });
+  }
+
   const NORMALIZERS: Record<HarnessId, (payload: unknown, now: number) => GlanceEvent | null> = {
     "claude-code": normalizeClaude, codex: normalizeCodex, cursor: normalizeCursor, opencode: normalizeOpencode,
   };
@@ -89,18 +102,6 @@ export async function startSessions(opts: {
     notify();
   }
 
-  // Codex, Cursor and OpenCode: each one's installer, made only when the caller named its file or folder. Each counts as
-  // installed when the folder Lobby writes into, or under, exists, which is all connecting needs.
-  const others = new Map<HarnessId, { installer: HookInstaller; folder: string }>();
-  if (opts.codexHooksPath !== undefined) {
-    others.set("codex", { installer: hookInstaller({ target: codexTarget(opts.codexHooksPath), supportDir: dir }), folder: dirname(opts.codexHooksPath) });
-  }
-  if (opts.cursorHooksPath !== undefined) {
-    others.set("cursor", { installer: hookInstaller({ target: cursorTarget(opts.cursorHooksPath), supportDir: dir }), folder: dirname(opts.cursorHooksPath) });
-  }
-  if (opts.opencodeConfigDir !== undefined) {
-    others.set("opencode", { installer: opencodeInstaller({ configDir: opts.opencodeConfigDir, supportDir: dir }), folder: opts.opencodeConfigDir });
-  }
 
   let server: IngestServer;
   try {

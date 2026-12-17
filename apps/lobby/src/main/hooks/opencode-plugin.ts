@@ -56,7 +56,12 @@ function forward(name, data, folder, fallback) {
   const cwd = folder || info || folders.get(session) || fallback;
   if (typeof cwd !== "string" || cwd === "") return;
   folders.set(session, cwd);
-  if (name === "session.deleted" || name === "session.archived") folders.delete(session);
+  if (name === "session.deleted" || name === "session.archived") {
+    folders.delete(session);
+    last.delete(session);
+    send({ hook_event_name: name, session_id: session, cwd });
+    return;
+  }
   // A busy session repeats its status; only a change is sent.
   if (last.get(session) === name && name !== "permission.asked") return;
   last.set(session, name);

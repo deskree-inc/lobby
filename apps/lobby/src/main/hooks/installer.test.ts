@@ -493,6 +493,17 @@ describe.skipIf(process.platform === "win32")("hookInstaller on the Cursor targe
     expect(await parsed()).toEqual(before);
   });
 
+  it("a file with no version key gets none: install then remove gives back each shape as it was", async () => {
+    for (const before of [{ hooks: { stop: [{ command: "x" }] } }, {}, { hooks: {} }]) {
+      await writeFile(settings, JSON.stringify(before));
+      await rm(`${settings}.lobby-backup`, { force: true });
+      await cursor().install();
+      expect(await cursor().isInstalled()).toBe(true);
+      await cursor().remove();
+      expect(await parsed()).toEqual(before);
+    }
+  });
+
   it("refuses a version it does not know and writes nothing", async () => {
     await writeFile(settings, '{"version":2,"hooks":{}}\n');
     expect((await rejection(cursor().install())).message).toContain("version");

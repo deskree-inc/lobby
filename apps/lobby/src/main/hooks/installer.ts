@@ -260,7 +260,7 @@ export function hookInstaller(opts: { target: HookTarget; supportDir: string; pl
         added = true;
       }
       if (!added) return;
-      if (flat && !Object.hasOwn(root, "version")) root.version = 1;
+      // A file Cursor already reads without "version" is left without it, so remove gives it back as it was.
 
       if (current !== undefined) await writeBackup(current.bytes);
       await writeSettings(root, current !== undefined);
