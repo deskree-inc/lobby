@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   appBundleOf, CHECK_EVERY_MS, COULD_NOT_CHECK, createUpdates, feedUrl, FIRST_CHECK_MS, NOT_FROM_A_RELEASE, NOT_IN_APPLICATIONS,
-  NOT_ON_THIS_SYSTEM, NOT_SIGNED, plainNotes, UPDATE_REPO, whyCannotUpdate,
+  NOT_ON_THIS_SYSTEM, NOT_SIGNED, newestRelease, plainNotes, releaseIsNewer, RELEASES_API_URL, UPDATE_REPO, whyCannotUpdate,
   type UpdaterEvents,
 } from "./updates";
 import { expectMode } from "../../test/mode";
@@ -21,7 +21,7 @@ afterEach(() => {
 
 // A fake updater that records what it was asked and lets the test answer as Electron's would, and timers the test
 // fires by hand.
-function make(opts: { unavailable?: string; setFeedThrows?: boolean; version?: string } = {}) {
+function make(opts: { unavailable?: string; setFeedThrows?: boolean; version?: string; releases?: () => Promise<unknown> } = {}) {
   const calls: string[] = [];
   let events: UpdaterEvents | undefined;
   const timers: { kind: "after" | "every"; ms: number; fn: () => void; cleared: boolean }[] = [];
@@ -56,6 +56,7 @@ function make(opts: { unavailable?: string; setFeedThrows?: boolean; version?: s
       },
     },
     now: () => now,
+    ...(opts.releases === undefined ? {} : { releases: opts.releases }),
   });
   const live = () => timers.filter((t) => !t.cleared);
   return { updates, calls, timers, live, events: () => events!, tick: (ms: number) => (now += ms) };
@@ -227,6 +228,103 @@ describe("a build that can update", () => {
     await updates.start();
     updates.stop();
     expect(live()).toEqual([]);
+  });
+});
+
+describe("newestRelease", () => {
+  it("is the newest tag on GitHub's list, drafts left out and pre-releases kept, without its v", () => {
+    expect(newestRelease([
+      { tag_name: "v0.1.0-unsigned", prerelease: true },
+      { tag_name: "v0.3.0", draft: true },
+      { tag_name: "v0.2.0-unsigned", prerelease: true },
+      { tag_name: "v0.1.1-unsigned", prerelease: true },
+      { tag_name: "not-a-version" },
+      "junk", null,
+    ])).toBe("0.2.0-unsigned");
+  });
+
+  it("is undefined for anything that isn't a list of releases", () => {
+    expect(newestRelease({ message: "Not Found" })).toBeUndefined();
+    expect(newestRelease([])).toBeUndefined();
+    expect(newestRelease([{ tag_name: 3 }])).toBeUndefined();
+  });
+
+  it("compares the numbers only, so the preview's own tag is not newer than the build", () => {
+    expect(releaseIsNewer("0.1.1-unsigned", "0.1.1")).toBe(false);
+    expect(releaseIsNewer("0.1.2-unsigned", "0.1.1")).toBe(true);
+    expect(releaseIsNewer("0.1.0", "0.1.1")).toBe(false);
+  });
+
+  it("reads the repository's own releases, from GitHub's API", () => {
+    expect(RELEASES_API_URL).toBe(`https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=20`);
+  });
+});
+
+describe("a packaged build that cannot update itself, reading the list of releases (ADR 0072)", () => {
+  const list = (...tags: string[]) => async () => tags.map((tag_name) => ({ tag_name, prerelease: true }));
+
+  it("reads it a minute after start and every few hours, and says when a newer one is out, never naming the feed", async () => {
+    let reads = 0;
+    const { updates, calls, live } = make({ unavailable: NOT_SIGNED, version: "0.1.1", releases: async () => {
+      reads++;
+      return [{ tag_name: "v0.1.2-unsigned" }];
+    } });
+    await updates.start();
+    expect(updates.state().phase).toEqual({ kind: "unavailable", reason: NOT_SIGNED, watching: true });
+    expect(live().map((t) => [t.kind, t.ms])).toEqual([["after", FIRST_CHECK_MS], ["every", CHECK_EVERY_MS]]);
+    live()[0]!.fn();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(reads).toBe(1);
+    expect(updates.state().phase).toEqual({ kind: "unavailable", reason: NOT_SIGNED, watching: true, newer: "0.1.2" });
+    expect(updates.state().checkedAt).toBe(1_000);
+    expect(calls).toEqual([]);
+  });
+
+  it("says nothing new when the newest release is this one", async () => {
+    const { updates } = make({ unavailable: NOT_IN_APPLICATIONS, version: "0.1.1", releases: list("v0.1.1-unsigned", "v0.1.0-unsigned") });
+    await updates.start();
+    updates.check();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(updates.state().phase).toEqual({ kind: "unavailable", reason: NOT_IN_APPLICATIONS, watching: true });
+  });
+
+  it("a list that can't be read changes nothing", async () => {
+    const { updates } = make({ unavailable: NOT_SIGNED, version: "0.1.1", releases: async () => { throw new Error("offline"); } });
+    await updates.start();
+    updates.check();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(updates.state().phase).toEqual({ kind: "unavailable", reason: NOT_SIGNED, watching: true });
+    expect(updates.state().checkedAt).toBeUndefined();
+  });
+
+  it("with automatic checks off, only Check now reads it", async () => {
+    let reads = 0;
+    const { updates, live } = make({ unavailable: NOT_SIGNED, version: "0.1.1", releases: async () => (reads++, []) });
+    await updates.start();
+    updates.setAutomatic(false);
+    expect(live()).toEqual([]);
+    updates.check();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(reads).toBe(1);
+  });
+
+  it("a run from source never reads it", async () => {
+    let reads = 0;
+    const { updates, timers } = make({ unavailable: NOT_FROM_A_RELEASE, releases: async () => (reads++, []) });
+    await updates.start();
+    updates.check();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(updates.state().phase).toEqual({ kind: "unavailable", reason: NOT_FROM_A_RELEASE });
+    expect(timers).toEqual([]);
+    expect(reads).toBe(0);
+  });
+
+  it("an updater that refuses the feed reads the list instead", async () => {
+    const { updates } = make({ setFeedThrows: true, version: "0.1.1", releases: list("v0.2.0") });
+    await updates.start();
+    updates.check();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(updates.state().phase).toEqual({ kind: "unavailable", reason: NOT_SIGNED, watching: true, newer: "0.2.0" });
   });
 });
 

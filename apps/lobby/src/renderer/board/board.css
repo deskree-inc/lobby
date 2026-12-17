@@ -411,3 +411,10 @@ body {
 .x-comm-wait { color: var(--lobby-color-text-muted); }
 .x-comm-error { color: var(--lobby-color-danger); }
 .x-commtab { user-select: none; }
+/* Something can be updated (ADR 0072): a small button beside the gear, with a dot in the link colour. It steps aside
+   while Home is being edited, as the gear does. */
+.x-update { flex: none; height: var(--lobby-size-24); padding: 0 var(--lobby-space-8); margin-inline-end: var(--lobby-space-4); gap: var(--lobby-space-6); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); letter-spacing: var(--lobby-tracking-12); -webkit-app-region: no-drag; }
+.x-update .c-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--lobby-color-link); }
+.x-update.is-lobby .c-dot { background: var(--lobby-color-success); }
+.is-editing .x-update { display: none; }
+.x-community .s-badge.is-update { color: var(--lobby-color-link); }

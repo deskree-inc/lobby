@@ -294,6 +294,18 @@ if (onBoard) {
         ipcRenderer.removeListener("board:full-screen", listener);
       };
     },
+    // What has an update (ADR 0072), when it changes, and Settings on Updates ("lobby") or on a microapp's page.
+    updates: () => ipcRenderer.invoke("board:updates"),
+    onUpdates(cb: (notice: unknown) => void): () => void {
+      const listener = (_event: IpcRendererEvent, notice: unknown) => cb(notice);
+      ipcRenderer.on("board:updates-changed", listener);
+      return () => {
+        ipcRenderer.removeListener("board:updates-changed", listener);
+      };
+    },
+    openUpdate(which: string): void {
+      ipcRenderer.invoke("board:open-update", which).catch(() => undefined);
+    },
     // An open microapp's shared session (stage 4 Task 93). copyInvitation resolves to nothing: the main process writes
     // the clipboard.
     session: (microapp: unknown) => ipcRenderer.invoke("board:session", microapp),

@@ -295,3 +295,4 @@ button.c-switch { padding: 0; border: 0; }
 .s-perm-title { display: inline-flex; align-items: center; gap: var(--lobby-space-6); }
 .s-perm-title .ic { flex: none; width: 14px; height: 14px; color: var(--lobby-color-text-muted); }
 .s-agent-act { min-width: 104px; justify-content: center; } /* Connect… and Disconnect the same width */
+.s-badge.is-update { color: var(--lobby-color-link); }

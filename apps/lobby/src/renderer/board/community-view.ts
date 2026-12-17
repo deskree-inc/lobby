@@ -12,6 +12,8 @@ export interface CommunityActions {
   show(view: string | null): void;    // an app's page by id, or the list
   open(id: string): void;             // an installed one, in its tab
   install(id: string): void;          // Settings, on its review
+  update(id: string): string | undefined;   // the newer version on this list of an installed one (ADR 0072)
+  openUpdate(id: string): void;       // Settings, on its page, where Check for update reviews it
   retry(): void;
 }
 
@@ -152,7 +154,9 @@ function appRow(entry: CatalogEntry, act: CommunityActions): HTMLElement {
   text.append(el("div", "l", entry.name));
   if (entry.description !== "") text.append(el("div", "d", entry.description));
   const acts = el("div", "acts");
-  if (act.installed(entry.id)) acts.append(el("span", "s-badge", "Installed"));
+  const newer = act.update(entry.id);
+  if (newer !== undefined) acts.append(el("span", "s-badge is-update", `Update ${newer}`));
+  else if (act.installed(entry.id)) acts.append(el("span", "s-badge", "Installed"));
   acts.append(svg(iconSvg("chevron-right", "ic chev")));
   r.append(logo(entry.name, entry), text, acts);
   const go = () => act.show(entry.id);
@@ -177,9 +181,11 @@ function appPage(entry: CatalogEntry, url: string, act: CommunityActions): Node[
   const installed = act.installed(entry.id);
   const top = el("div", "x-comm-head");
   const name = el("div", "grow");
-  name.append(title(entry.name), el("p", "s-lead", `Version ${entry.version}${installed ? " · Installed" : ""}`));
+  const newer = installed ? act.update(entry.id) : undefined;
+  name.append(title(entry.name), el("p", "s-lead", `Version ${entry.version}${newer !== undefined ? " · An update for yours" : installed ? " · Installed" : ""}`));
   top.append(logo(entry.name, entry), name,
-    installed ? button("Open", "c-btn", () => act.open(entry.id)) : button("Install", "c-btn primary", () => act.install(entry.id)));
+    newer !== undefined ? button("Update", "c-btn primary", () => act.openUpdate(entry.id))
+      : installed ? button("Open", "c-btn", () => act.open(entry.id)) : button("Install", "c-btn primary", () => act.install(entry.id)));
 
   // The app's screens, then two columns: what it does, and beside it what it asks for and its details.
   const out: Node[] = [crumbs, top, ...screens(entry)];
