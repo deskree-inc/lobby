@@ -7,6 +7,7 @@ import {
   NOT_ON_THIS_SYSTEM, NOT_SIGNED, plainNotes, UPDATE_REPO, whyCannotUpdate,
   type UpdaterEvents,
 } from "./updates";
+import { expectMode } from "../../test/mode";
 
 let dir: string;
 
@@ -126,7 +127,7 @@ describe("a build that can update", () => {
     expect(first.updates.state().automatic).toBe(true);
     first.updates.setAutomatic(false);
     expect(first.live()).toEqual([]);
-    expect(statSync(join(dir, "updates.json")).mode & 0o777).toBe(0o600);
+    expectMode(statSync(join(dir, "updates.json")), 0o600);
 
     const again = make();
     await again.updates.start();

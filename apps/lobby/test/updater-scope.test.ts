@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
@@ -18,7 +18,7 @@ it("only index.ts names Electron's updater, and only the updates module and the 
   for (const entry of readdirSync(SRC, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const file = join(entry.parentPath, entry.name);
-    const name = relative(SRC, file);
+    const name = relative(SRC, file).split(sep).join("/");
     const text = readFileSync(file, "utf8");
     for (const word of UPDATER) if (text.includes(word) && !MAY_NAME_THE_UPDATER.includes(name)) hits.push(`${name}: ${word}`);
     for (const word of FEED) if (text.includes(word) && !MAY_NAME_THE_FEED.includes(name)) hits.push(`${name}: ${word}`);
