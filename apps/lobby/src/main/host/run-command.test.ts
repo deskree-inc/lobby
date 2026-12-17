@@ -10,6 +10,7 @@ import {
   askDetails, commandDialog, createDirectCommands, DIALOG_MAX_BYTES, DIALOG_MAX_ROWS, fitsDialog, programIdentity, testCommandAnswer, whyNoAlways, type CommandAnswer,
   type DirectCommands,
 } from "./run-command";
+import { expectMode } from "../../../test/mode";
 
 const OFF = { ok: false, reason: "Direct commands are switched off for this microapp." };
 const DECLINED = { ok: false, reason: "The person chose not to run this command." };
@@ -338,7 +339,7 @@ describe("direct commands", () => {
     const result = await commands.run("probe", exe("say.js"));
     expect(result).toMatchObject({ ok: true, stdout: `${OUTPUT_MARKER}\n` });
     const file = join(config, "always-run.json");
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectMode(statSync(file), 0o600);
     expect(saved()).toEqual({ probe: [{ argv: exe("say.js"), cwd: workDir("probe"), since: expect.any(Number), install: "install-1", program: programIdentity(join(scripts, "say.js")) }] });
     const files = (readdirSync(config, { recursive: true }) as string[]).map((f) => join(config, f)).filter((f) => statSync(f).isFile());
     expect(files.length).toBeGreaterThan(0);
@@ -347,7 +348,7 @@ describe("direct commands", () => {
     expect(existsSync(workDir("probe"))).toBe(false);
     ask.answer = "run-once";
     await commands.run("probe", exe("args.js", "once"));
-    expect(statSync(workDir("probe")).mode & 0o777).toBe(0o700);
+    expectMode(statSync(workDir("probe")), 0o700);
   });
 
   it("a file of remembered commands is read at start, and one that is not that shape remembers nothing", async () => {

@@ -11,6 +11,7 @@ import { createApprovals } from "./approvals";
 import { createServers, serversAllowed, systemProgram, systemRun } from "./index";
 import type { Projects } from "./projects";
 import { answers, type Launch } from "./start";
+import { expectMode } from "../../../test/mode";
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fake-server.mjs");
 
@@ -314,7 +315,7 @@ describe("what a microapp is told about a run", () => {
       expect(ids(b)).toEqual(first);
       expect(ids(await s.board("probe"))).toEqual(first);
       expect(ids(await make().board("probe"))).toEqual(first);
-      expect((await stat(join(state, "board-key"))).mode & 0o777).toBe(0o600);
+      expectMode((await stat(join(state, "board-key"))), 0o600);
       await rm(join(state, "board-key"));
       const after = ids(await make().board("probe"));
       expect(after).toHaveLength(2);

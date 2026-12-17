@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PermissionKey } from "../microapps/manifest";
 import { createApprovals, launchDigest, startDetails, testServerAnswer } from "./approvals";
 import { dropLoaderEnv, type Launch } from "./start";
+import { expectMode } from "../../../test/mode";
 
 let dir: string;
 beforeEach(async () => {
@@ -38,7 +39,7 @@ describe("approvals", () => {
     expect(approvals.has("a", "/p/orbit", "web", "d1", "1.0.0")).toBe(false);
     await approvals.add("a", "/p/orbit", "web", "d1", "1.0.0");
     expect(approvals.has("a", "/p/orbit", "web", "d1", "1.0.0")).toBe(true);
-    expect(statSync(file()).mode & 0o777).toBe(0o600);
+    expectMode(statSync(file()), 0o600);
     const again = createApprovals({ dir, grants: fakeGrants() });
     expect(again.has("a", "/p/orbit", "web", "d1", "1.0.0")).toBe(true);
     expect(again.has("a", "/p/orbit", "web", "d2", "1.0.0")).toBe(false);

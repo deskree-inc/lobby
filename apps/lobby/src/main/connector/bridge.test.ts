@@ -16,6 +16,7 @@ import { BRIDGE_ADDRESS_FILE, BRIDGE_DOWN, BRIDGE_FILE, bridgeScript, writeBridg
 import { microappConnectorTools } from "./microapp-tools";
 import { startConnectorServer, type ConnectorServer } from "./server";
 import { connectorTools } from "./tools";
+import { expectMode } from "../../../test/mode";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/microapps");
 
@@ -393,7 +394,7 @@ describe("the bridge", () => {
   it("writeBridge makes the file 0700 and leaves an identical file untouched", async () => {
     const path = join(support, BRIDGE_FILE);
     expect(script).toBe(path);
-    expect((await stat(path)).mode & 0o777).toBe(0o700);
+    expectMode((await stat(path)), 0o700);
     const before = await stat(path);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(await writeBridge(support, connectorTools())).toBe(path);
@@ -404,7 +405,7 @@ describe("the bridge", () => {
     const tools = connectorTools().slice(0, 2);
     await writeBridge(support, tools);
     expect(await readFile(path, "utf8")).toBe(bridgeScript(tools));
-    expect((await stat(path)).mode & 0o777).toBe(0o700);
+    expectMode((await stat(path)), 0o700);
     expect((await stat(path)).ino).not.toBe(before.ino);
   });
 
@@ -413,7 +414,7 @@ describe("the bridge", () => {
     const url = `http://127.0.0.1:41000/mcp/${"b".repeat(64)}`;
     await writeBridgeAddress(support, url);
     expect(await readFile(path, "utf8")).toBe(`${url}\n`);
-    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    expectMode((await stat(path)), 0o600);
     await writeBridgeAddress(support, null);
     expect(existsSync(path)).toBe(false);
     await expect(writeBridgeAddress(support, null)).resolves.toBeUndefined();

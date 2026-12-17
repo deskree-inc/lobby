@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openedDays, recordOpen } from "../opens";
 import { startSessions, type SessionsService } from "../sessions";
 import { createPrivacy, type FinderSeam } from "./privacy";
+import { expectMode } from "../../../test/mode";
 
 // Everything here is in temp folders: Lobby's folder, a stand-in Claude Code settings file and its backup, and an empty
 // PATH so no claude is found. Finder is a fake that only records what it was asked.
@@ -81,7 +82,7 @@ describe("the privacy actions", () => {
     await privacy.clearSessions();
     expect((await sessions.state()).records).toEqual([]);
     expect(JSON.parse(await readFile(join(dir, "snapshot.json"), "utf8"))).toEqual([]);
-    expect((await stat(join(dir, "snapshot.json"))).mode & 0o777).toBe(0o600);
+    expectMode((await stat(join(dir, "snapshot.json"))), 0o600);
     expect(calls).toBe(1);
     // The harness's last-hook time stays, so its status does not drop back to silent.
     expect(sessions.store.lastHookEventAt("claude-code")).toBe(1_000_000);
@@ -102,7 +103,7 @@ describe("the privacy actions", () => {
     expect(await openedDays(dir, "2026-12-01")).toEqual({ last14: 0 });
     await recordOpen(dir, "2026-12-02");
     expect(await openedDays(dir, "2026-12-02")).toEqual({ last14: 1 });
-    expect((await stat(join(dir, "opens.log"))).mode & 0o777).toBe(0o600);
+    expectMode((await stat(join(dir, "opens.log"))), 0o600);
   });
 
   it("backups lists only backup files that exist", async () => {

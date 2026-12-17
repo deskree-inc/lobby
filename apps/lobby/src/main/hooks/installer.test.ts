@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { writeIngestAddresses } from "../config";
 import { forwarderFor, hookInstaller } from "./installer";
 import { claudeCodeTarget } from "./targets";
+import { expectMode } from "../../../test/mode";
 
 const FIXTURE = fileURLToPath(new URL("../../../test/fixtures/claude-code/settings-with-hooks.json", import.meta.url));
 const SCRIPT = fileURLToPath(new URL("../../../resources/hook-forward.sh", import.meta.url));
@@ -118,7 +119,7 @@ describe.skipIf(process.platform === "win32")("hookInstaller on the Claude Code 
     const installer = installerFor();
     await installer.install();
     expect(await installer.isInstalled()).toBe(true);
-    expect((await stat(settings)).mode & 0o777).toBe(0o600);
+    expectMode((await stat(settings)), 0o600);
     await installer.remove();
     expect(await parsed()).toEqual({});
     expect(await readdir(dir)).not.toContain("settings.json.lobby-backup");
@@ -200,7 +201,7 @@ describe.skipIf(process.platform === "win32")("hookInstaller on the Claude Code 
     const backup = `${settings}.lobby-backup`;
     await installer.install();
     expect((await readFile(backup)).equals(original)).toBe(true);
-    expect((await stat(backup)).mode & 0o777).toBe(0o600);
+    expectMode((await stat(backup)), 0o600);
     await installer.remove();
     await writeFile(settings, JSON.stringify({ edited: true }));
     await installer.install();
@@ -248,9 +249,9 @@ describe.skipIf(process.platform === "win32")("hookInstaller on the Claude Code 
     await chmod(settings, 0o640);
     const installer = installerFor();
     await installer.install();
-    expect((await stat(settings)).mode & 0o777).toBe(0o640);
+    expectMode((await stat(settings)), 0o640);
     await installer.remove();
-    expect((await stat(settings)).mode & 0o777).toBe(0o640);
+    expectMode((await stat(settings)), 0o640);
   });
 
   it("install through a symlink keeps the link", async () => {

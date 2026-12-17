@@ -1,0 +1,6 @@
+# Text files are checked out with LF everywhere, Windows included (ADR 0070): scripts, fixtures and generated files
+# are compared byte for byte, and a shell script with CRLF does not run.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.icns binary

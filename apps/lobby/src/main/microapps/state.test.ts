@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stateStore } from "./state";
+import { expectMode } from "../../../test/mode";
 
 const PUT_ASIDE = "This microapp's saved state could not be read and was put aside";
 const MB = 1024 * 1024;
@@ -144,9 +145,9 @@ describe("state", () => {
   it("the file has mode 0600", async () => {
     const store = stateStore(data, { maxBytes: MB });
     await store.set("app", "k", 1);
-    expect((await stat(join(data, "app", "state.json"))).mode & 0o777).toBe(0o600);
+    expectMode((await stat(join(data, "app", "state.json"))), 0o600);
     await store.set("app", "k", 2);
-    expect((await stat(join(data, "app", "state.json"))).mode & 0o777).toBe(0o600);
+    expectMode((await stat(join(data, "app", "state.json"))), 0o600);
   });
 
   it("keys named like an object's own properties are ordinary keys", async () => {

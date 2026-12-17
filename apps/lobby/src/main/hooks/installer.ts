@@ -3,7 +3,7 @@
 // Nothing here logs, and no error carries a file's contents.
 import { randomBytes } from "node:crypto";
 import { mkdir, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, win32 } from "node:path";
+import { basename, dirname, isAbsolute, join, posix, win32 } from "node:path";
 import type { HookTarget } from "./targets";
 
 export interface HookInstaller {
@@ -73,7 +73,7 @@ function errorCode(error: unknown): string | undefined {
 // powershell.exe, which both shells find on the PATH.
 export function forwarderFor(supportDir: string, harness: string, platform: NodeJS.Platform = process.platform): { name: string; text: string; folder: string; command: string } {
   if (platform !== "win32") {
-    return { name: "hook-forward.sh", text: SCRIPT, folder: supportDir, command: `/bin/sh "${join(supportDir, "hook-forward.sh")}" ${harness}` };
+    return { name: "hook-forward.sh", text: SCRIPT, folder: supportDir, command: `/bin/sh "${posix.join(supportDir, "hook-forward.sh")}" ${harness}` };
   }
   const folder = supportDir.replaceAll("\\", "/");
   return {
