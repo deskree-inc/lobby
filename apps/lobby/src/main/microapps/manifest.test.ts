@@ -327,6 +327,29 @@ describe("the full manifest", () => {
     expect(five.folders?.[4]).toEqual({ purpose: " a".repeat(100), write: true });
   });
 
+  it("events: a list of names is read; a bad name, a repeat or more than 16 is refused (ADR 0068)", () => {
+    expect(parseManifest(with_({ events: ["note-added", "closed_2"] }), DIR).events).toEqual(["note-added", "closed_2"]);
+    expect(parseManifest(with_({ events: [] }), DIR).events).toBeUndefined();
+    for (const events of ["x", ["Note"], ["a", "a"], [""], [7], ["-a"], Array.from({ length: 17 }, (_, i) => `e${i}`)]) {
+      expect(() => parseManifest(with_({ events }), DIR), JSON.stringify(events)).toThrow(ManifestError);
+    }
+  });
+
+  it("a uses entry may hear events, with or without tools; one with neither is refused (ADR 0068)", () => {
+    expect(parseManifest(with_({ uses: [{ microapp: "a", events: ["note-added"] }] }), DIR).uses).toEqual([{ microapp: "a", tools: [], events: ["note-added"] }]);
+    expect(parseManifest(with_({ uses: [{ microapp: "a", tools: ["x"], events: ["e", "e"] }] }), DIR).uses).toEqual([{ microapp: "a", tools: ["x"], events: ["e"] }]);
+    for (const u of [{ microapp: "a" }, { microapp: "a", tools: [], events: [] }, { microapp: "a", events: ["Bad"] }, { microapp: "a", events: "e" }]) {
+      expect(() => parseManifest(with_({ uses: [u] }), DIR), JSON.stringify(u)).toThrow(ManifestError);
+    }
+  });
+
+  it("a tool may say it waits for the person; waits is only true (ADR 0068)", () => {
+    const tool = { name: "ask", description: "Asks.", inputSchema: { type: "object", properties: {} } };
+    expect(parseManifest(with_({ tools: [{ ...tool, waits: true }] }), DIR).tools?.[0]?.waits).toBe(true);
+    expect(parseManifest(with_({ tools: [tool] }), DIR).tools?.[0]).not.toHaveProperty("waits");
+    expect(() => parseManifest(with_({ tools: [{ ...tool, waits: "yes" }] }), DIR)).toThrow(ManifestError);
+  });
+
   it("an empty tools, uses, network or folders list gives no key", () => {
     const m = parseManifest(with_({ tools: [], uses: [], network: [], folders: [] }), DIR);
     for (const key of ["tools", "uses", "network", "folders", "later", "declared"]) expect(key in m, key).toBe(false);

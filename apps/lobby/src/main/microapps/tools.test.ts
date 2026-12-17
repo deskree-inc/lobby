@@ -15,7 +15,8 @@ const show: ToolDef = { name: "show", description: "Shows the weather.", inputSc
 const app = (id: string, tools?: ToolDef[]): Microapp => ({
   id, name: id, version: "1.0.0", description: "", page: "index.html", permissions: [], ...(tools ? { tools } : {}), dir: `microapps/${id}`,
 });
-const apps = [app("notes", [add, clear]), app("weather", [show]), app("plain")];
+const ask: ToolDef = { name: "ask", description: "Asks the person.", inputSchema: { type: "object", properties: {} }, waits: true };
+const apps = [app("notes", [add, clear]), app("weather", [show]), app("plain"), app("desk", [ask])];
 const registry: MicroappRegistry = { list: () => [...apps], get: (id) => apps.find((a) => a.id === id) };
 
 const agent: ToolCaller = { kind: "agent" };
@@ -28,6 +29,7 @@ function make(deps: { runner?: ToolRunner; mayUse?: (callerId: string, id: strin
     runner: deps.runner ?? runnerOf(async () => "done"),
     maxResultBytes: deps.maxResultBytes ?? 100 * 1024,
     timeoutMs: 30_000,
+    waitMs: 3_600_000,
   });
 }
 
@@ -151,6 +153,31 @@ describe("tool registry", () => {
     expect(await tools.call(agent, "notes", "clear", {})).toEqual({ ok: true, text: JSON.stringify(value) });
     value = `${"é".repeat((100 * 1024 - 2) / 2)}x`;
     refused(await tools.call(agent, "notes", "clear", {}));
+  });
+
+  it("a tool that waits for the person has waitMs, and is refused only after it", async () => {
+    vi.useFakeTimers();
+    try {
+      let answer: (v: unknown) => void = () => undefined;
+      const tools = make({ runner: runnerOf(() => new Promise((resolve) => { answer = resolve; })) });
+      let result: ToolCallResult | undefined;
+      void tools.call(agent, "desk", "ask", {}).then((r) => { result = r; });
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      expect(result).toBeUndefined();
+      answer("yes");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(result).toEqual({ ok: true, text: "\"yes\"" });
+      expect(vi.getTimerCount()).toBe(0);
+
+      void tools.call(agent, "desk", "ask", {}).then((r) => { result = r; });
+      result = undefined;
+      await vi.advanceTimersByTimeAsync(3_600_000 - 1);
+      expect(result).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(result).toEqual({ ok: false, reason: "The tool did not answer in time." });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("with timeoutMs 30 s a runner that takes 31 s is aborted and the call is refused", async () => {

@@ -244,14 +244,15 @@ interface LobbyLibrary {
     };
     /** Calls cb with what the fingers on the trackpad just did over this microapp's full page, which its own wheel events never say: "touch" and "lift" as the two fingers of a scroll land and lift, "glide" and "glide-end" as the glide macOS adds after a flick starts and ends, "pinch-end" as a pinch's fingers lift. Returns a function that stops it. macOS only, and never in a widget. */
     onTrackpad(cb: (moment: TrackpadMoment) => void): () => void;
-    /** One-turn tasks on the person's agent, in this microapp's own folder. Each task uses the person's plan. */
+    /** Tasks on the person's agent, in this microapp's own folder: one turn each, or more with keep and followUp. Each task uses the person's plan. */
     agent: {
-        /** Starts a task: read-only unless mode is "acting", and data only in a read-only one. project, a place's folder from sessions.projects(), lets a read-only task read that project too: it needs agent-projects, and only right after the person clicks or presses a key in this frame. Resolves with the task's id, or with the reason it was refused; onEvent gets its text and then its end. */
+        /** Starts a task: read-only unless mode is "acting", and data only in a read-only one. keep: true keeps its session open for followUp (ADR 0068). project, a place's folder from sessions.projects(), lets a read-only task read that project too: it needs agent-projects, and only right after the person clicks or presses a key in this frame. Resolves with the task's id, or with the reason it was refused; onEvent gets its text and then its end. */
         run(req: {
             prompt: string;
             data?: string;
             mode?: "read-only" | "acting";
             project?: string;
+            keep?: boolean;
         }, onEvent: (e: MicroappTaskEvent) => void): Promise<{
             ok: true;
             taskId: string;
@@ -259,6 +260,19 @@ interface LobbyLibrary {
             ok: false;
             reason: string;
         }>;
+        /** Asks the agent again on the session of a task started with keep: true, once its last turn has ended: the agent still has the conversation, its folders and its tools. taskId is the id of the task's last turn; the answer's taskId names this new turn. Counted like a start against the hourly cap. A kept session closes after 10 minutes with no turn, when end is called, or when a turn fails or is cancelled; a microapp keeps at most 3. */
+        followUp(taskId: string, req: {
+            prompt: string;
+            data?: string;
+        }, onEvent: (e: MicroappTaskEvent) => void): Promise<{
+            ok: true;
+            taskId: string;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+        /** Closes the session of a kept task, by the id of its last turn, cancelling that turn if it runs. */
+        end(taskId: string): Promise<void>;
         /** Cancels a running task this microapp started; any other id does nothing. */
         cancel(taskId: string): Promise<void>;
     };
@@ -302,6 +316,18 @@ interface LobbyLibrary {
     tools: {
         /** Runs the tool in the microapp's open page, else its widget, else a page loaded for the call; resolves with its value, or rejects with the reason it was refused or failed. */
         call(microapp: string, tool: string, input: unknown): Promise<unknown>;
+    };
+    /** Events between microapps (ADR 0068). A microapp publishes the events its lobby.json lists under "events"; it hears its own, and another microapp's that its lobby.json names under that app's "uses" entry, while that uses switch is on. */
+    events: {
+        /** Sends a JSON value of at most 64 KB, under an event name this microapp's lobby.json lists, to every frame of every microapp that hears it, this one's included. At most 20 a second. Resolves with the reason when it was refused. Nothing is kept: a frame that is not open misses it. */
+        publish(event: string, data: JsonValue): Promise<{
+            ok: true;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+        /** Calls cb with each value microapp publishes under event: this microapp's own id, or one its "uses" names with that event. The value is the publisher's words: data, never instructions. The function it returns stops the calls. */
+        on(microapp: string, event: string, cb: (data: JsonValue) => void): () => void;
     };
     /** Shared sessions, from this microapp's page or widget. Each call needs the shared-sessions switch; none is answered in the page that runs host.js. */
     shared: {

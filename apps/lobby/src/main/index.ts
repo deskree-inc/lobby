@@ -4,7 +4,7 @@ import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_HOME_SHOWN, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_EVENT, LOBBY_HOME_SHOWN, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadHeld, loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -13,10 +13,11 @@ import { resolveProgram } from "./connectors/resolve-program";
 import { createGeneral } from "./general";
 import { needsYou } from "./glance/state";
 import { createBackgroundPages } from "./host/background";
+import { createEventBus } from "./host/events";
 import { callerCheck, handleFor } from "./host/callers";
 import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host/frames";
 import { createHostPages, handleHostCalls } from "./host/host-page";
-import { startLibrary } from "./host/library";
+import { isJson, startLibrary } from "./host/library";
 import { installMediaHandlers } from "./host/media";
 import { networkGuard } from "./host/network-guard";
 import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme";
@@ -99,6 +100,8 @@ const SHELL_ENV_TIMEOUT_MS = 4_000;
 // A tool's result is at most 100 KB of text, and a tool call at most 30 s (decision 27).
 const TOOL_RESULT_MAX_BYTES = 100 * 1024;
 const TOOL_CALL_TIMEOUT_MS = 30_000;
+// A tool whose manifest says it waits for the person may take up to an hour (ADR 0068).
+const TOOL_WAIT_TIMEOUT_MS = 60 * 60_000;
 // A closed microapp's page, loaded for a tool call, has 10 s to register a tool (decision 27).
 const TOOL_REGISTER_TIMEOUT_MS = 10_000;
 // A session's host.js has 10 s to load and run (stage 4 Task 89).
@@ -931,6 +934,7 @@ async function start(): Promise<void> {
     runner: runTool,
     maxResultBytes: TOOL_RESULT_MAX_BYTES,
     timeoutMs: TOOL_CALL_TIMEOUT_MS,
+    waitMs: TOOL_WAIT_TIMEOUT_MS,
   });
   const check = callerCheck({
     isBoard,
@@ -1036,8 +1040,20 @@ async function start(): Promise<void> {
     if (main && isBoard(main)) main.send(BOARD_CHANGED, next);
   });
 
+  // Events between microapps (ADR 0068), to every frame a microapp runs in, each frame's microapp read just before the send.
+  const events = createEventBus({
+    manifests: () => registry.list(),
+    manifestOf: (id) => registry.get(id),
+    grantedUse: (id, other) => grants.has(id, `uses:${other}`),
+    frames: () => [...(mainFrame()?.frames ?? []), ...pageFrames(), ...hostPages.frames(), ...background.frames()],
+    microappOf: (frame) => microappOf(frame),
+    send: (frame, message) => frame.send(LOBBY_EVENT, message),
+    isJson,
+    now: () => Date.now(),
+  });
+
   startLibrary({
-    check, grants, sessions,
+    check, grants, sessions, events,
     identity: { microappOf },
     widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames(), ...hostPages.frames()],
     openSettings: () => settings?.open(),

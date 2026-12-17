@@ -13,6 +13,7 @@ export interface BackgroundPages {
   done(id: string): void;                                    // destroys it once no call is waiting
   processes(): Map<number, string>;
   microappOf(frame: WebFrameMain | null): string | undefined; // a background page's main frame, by its recorded node and token
+  frames(): WebFrameMain[];                                  // each live page's recorded main frame
   registered(frame: WebFrameMain): void;                     // a registration from that frame was accepted: ends the wait
 }
 
@@ -115,6 +116,21 @@ export function createBackgroundPages(deps: { registry: MicroappRegistry; preloa
         // A frame that is gone names none.
       }
       return undefined;
+    },
+
+    frames() {
+      const list: WebFrameMain[] = [];
+      for (const page of pages.values()) {
+        try {
+          const contents = page.view.webContents;
+          if (contents.isDestroyed()) continue;
+          const frame = contents.mainFrame;
+          if (isRecorded(page, frame)) list.push(frame);
+        } catch {
+          // A page that is gone gives no frame.
+        }
+      }
+      return list;
     },
 
     registered(frame) {

@@ -79,6 +79,14 @@ async function agentRun(req: unknown, onEvent: (e: MicroappTaskEvent) => void): 
   if (req !== null && typeof req === "object" && (req as { project?: unknown }).project !== undefined && !navigator.userActivation.isActive) {
     return { ok: false, reason: PROJECT_NEEDS_CLICK };
   }
+  return agentStart(() => ipcRenderer.invoke("lobby:agent-run", req) as Promise<AgentResult>, onEvent);
+}
+
+// A kept task's next turn (ADR 0068): its events go to this onEvent, by the new turn's id.
+const agentFollowUp = (taskId: unknown, req: unknown, onEvent: (e: MicroappTaskEvent) => void): Promise<AgentResult> =>
+  agentStart(() => ipcRenderer.invoke("lobby:agent-follow-up", taskId, req) as Promise<AgentResult>, onEvent);
+
+async function agentStart(invoke: () => Promise<AgentResult>, onEvent: (e: MicroappTaskEvent) => void): Promise<AgentResult> {
   if (!agentListening) {
     agentListening = true;
     ipcRenderer.on("lobby:agent-event", (_event: IpcRendererEvent, message: AgentMessage) => {
@@ -88,7 +96,7 @@ async function agentRun(req: unknown, onEvent: (e: MicroappTaskEvent) => void): 
   }
   agentStarting += 1;
   try {
-    const result = await ipcRenderer.invoke("lobby:agent-run", req) as AgentResult;
+    const result = await invoke();
     if (result.ok) {
       agentRuns.set(result.taskId, onEvent);
       const held = agentEarly.filter((m) => m.taskId === result.taskId);
@@ -383,6 +391,8 @@ if (onBoard) {
     },
     agent: {
       run: agentRun,
+      followUp: agentFollowUp,
+      end: (taskId: unknown) => ipcRenderer.invoke("lobby:agent-end", taskId).then(() => undefined),
       cancel: (taskId: unknown) => ipcRenderer.invoke("lobby:agent-cancel", taskId).then(() => undefined),
     },
     commands: {
@@ -410,6 +420,14 @@ if (onBoard) {
     },
     tools: {
       call: toolCall,
+    },
+    // Events between microapps (ADR 0068). main sends each frame only the events its microapp may hear; this only picks
+    // the ones a callback asked for.
+    events: {
+      publish: (event: unknown, data: unknown) => isJson(data) ? ipcRenderer.invoke("lobby:events-publish", event, data) as Promise<Sent> : notJson(),
+      on: (microapp: unknown, event: unknown, cb: (data: JsonValue) => void) => listen<{ from: string; event: string; data: JsonValue }>("lobby:event", (m) => {
+        if (m.from === microapp && m.event === event) cb(m.data);
+      }),
     },
     // In every frame; the main process refuses it from a host page.
     shared: {

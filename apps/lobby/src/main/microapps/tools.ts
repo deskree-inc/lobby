@@ -26,18 +26,19 @@ const NOT_JSON = refuse("The tool's result is not JSON.");
 const TOO_LARGE = refuse("The tool's result is too large.");
 
 export function createToolRegistry(deps: { registry: MicroappRegistry; mayUse(callerId: string, id: string, tool: string): boolean;
-  runner: ToolRunner; maxResultBytes: number; timeoutMs: number }): ToolRegistry {
+  runner: ToolRunner; maxResultBytes: number; timeoutMs: number; waitMs?: number }): ToolRegistry {
   const names = new Map<string, string[]>();
   const defOf = (id: string, name: string) => deps.registry.get(id)?.tools?.find((t) => t.name === name);
 
   // Settles at the runner's answer or at the timeout, whichever is first; the timer never outlives the call.
-  function run(id: string, name: string, input: unknown): Promise<{ ok: true; value: unknown } | { ok: false; reason: string }> {
+  // A tool whose manifest says it waits for the person has the longer limit, waitMs (ADR 0068); any other, timeoutMs.
+  function run(id: string, name: string, input: unknown, timeoutMs: number): Promise<{ ok: true; value: unknown } | { ok: false; reason: string }> {
     const controller = new AbortController();
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         controller.abort();
         resolve(TIMED_OUT);
-      }, deps.timeoutMs);
+      }, timeoutMs);
       const settle = (result: { ok: true; value: unknown } | { ok: false; reason: string }) => {
         clearTimeout(timer);
         resolve(result);
@@ -59,7 +60,7 @@ export function createToolRegistry(deps: { registry: MicroappRegistry; mayUse(ca
     if (caller.kind === "microapp" && !deps.mayUse(caller.id, id, name)) return NO_USE;
     const valid = validateInput(def.inputSchema, input);
     if (!valid.ok) return refuse(valid.reason);
-    const answer = await run(id, name, input);
+    const answer = await run(id, name, input, def.waits === true ? Math.max(deps.waitMs ?? deps.timeoutMs, deps.timeoutMs) : deps.timeoutMs);
     if (!answer.ok) return answer;
     const text = json(answer.value, deps.maxResultBytes);
     return typeof text === "string" ? { ok: true, text } : text;

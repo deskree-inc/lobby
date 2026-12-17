@@ -7,7 +7,7 @@
 // session of the frame that sent it, and nothing that crosses holds the session's id, key, invitation or relay.
 import { clipboard, type WebFrameMain } from "electron";
 import {
-  LOBBY_AGENT_CANCEL, LOBBY_AGENT_EVENT, LOBBY_AGENT_RUN, LOBBY_CHOOSE_FOLDER, LOBBY_OPEN_LINK, LOBBY_LOCAL_FETCH, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_HOST_END, LOBBY_HOST_EVENT, LOBBY_HOST_PEOPLE,
+  LOBBY_AGENT_CANCEL, LOBBY_AGENT_END, LOBBY_AGENT_EVENT, LOBBY_AGENT_FOLLOW_UP, LOBBY_AGENT_RUN, LOBBY_CHOOSE_FOLDER, LOBBY_OPEN_LINK, LOBBY_LOCAL_FETCH, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_EVENTS_PUBLISH, LOBBY_HOST_END, LOBBY_HOST_EVENT, LOBBY_HOST_PEOPLE,
   LOBBY_HOST_REMOVE, LOBBY_HOST_SEND, LOBBY_OPEN_PAGE, LOBBY_OPEN_SETTINGS, LOBBY_PERMISSIONS_REQUEST, LOBBY_SERVERS_BOARD, LOBBY_SERVERS_START, LOBBY_SERVERS_STOP, LOBBY_SERVERS_STOP_ALL, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_PROJECTS, LOBBY_SESSIONS_READ, LOBBY_SHARED_CURRENT, LOBBY_SHARED_EVENT,
   LOBBY_SHARED_COPY_INVITATION, LOBBY_SHARED_JOIN, LOBBY_SHARED_LEAVE, LOBBY_SHARED_OPEN, LOBBY_SHARED_SEND, LOBBY_SHOW_FOLDER, LOBBY_STATE_GET, LOBBY_STATE_KEYS, LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL,
   LOBBY_TOOL_REGISTER, LOBBY_TOOL_REPLY, LOBBY_TOOL_UNREGISTER,
@@ -26,6 +26,7 @@ import type { Person, SessionEvent, Sessions } from "../sessions/service";
 import type { SessionSettings } from "../sessions/settings";
 import type { Kind, SessionId } from "../sessions/wire";
 import { handleFor, handleFrameFor, type CallerCheck } from "./callers";
+import type { EventBus } from "./events";
 import type { FrameIdentity } from "./frames";
 import { handleForHost, type HostPages } from "./host-page";
 import { localInit, localPath, sendLocal, type LocalResult } from "./local-port";
@@ -51,7 +52,7 @@ const JOIN_FAILED = "Lobby's join box could not be shown.";   // not Cancel's wo
 
 // JSON: null, a boolean, a finite number, a string, an array of JSON, or a plain object of JSON with no cycle.
 // The same rule is written out again in the preload, which may require nothing but electron.
-function isJson(value: unknown, path: Set<object> = new Set()): value is JsonValue {
+export function isJson(value: unknown, path: Set<object> = new Set()): value is JsonValue {
   if (value === null || typeof value === "boolean" || typeof value === "string") return true;
   if (typeof value === "number") return Number.isFinite(value);
   if (typeof value !== "object" || path.has(value)) return false;
@@ -124,6 +125,7 @@ export function startLibrary(deps: {
   chooseFolder?(): Promise<string | null>;              // the system's folder dialog; the folder picked, or null
   openLink?(url: unknown): Promise<boolean>;            // an https page in the default browser; false for any other address
   state: MicroappState;
+  events?: EventBus;
   agent?: MicroappTasks;
   commands?: DirectCommands;
   projects?: Pick<Projects, "list">;
@@ -205,6 +207,13 @@ export function startLibrary(deps: {
   handleFor("microapp", LOBBY_STATE_REMOVE, check, (caller, key) => keyed(key, (k) => deps.state.remove(caller.id, k)));
   handleFor("microapp", LOBBY_STATE_KEYS, check, (caller) => deps.state.keys(caller.id));
 
+  // An event the caller publishes (ADR 0068): the bus checks the name against the caller's own manifest, and the id is
+  // the check's, never the page's.
+  if (deps.events) {
+    const events = deps.events;
+    handleFor("microapp", LOBBY_EVENTS_PUBLISH, check, (caller, event, data) => events.publish(caller.id, event, data));
+  }
+
   if (deps.agent) {
     const agent = deps.agent;
     // A task's events go to each frame of the microapp that started it, checked again just before each send.
@@ -219,18 +228,28 @@ export function startLibrary(deps: {
     };
     // The task's id is known only once start resolves, so the events that come first wait for it. The request
     // is checked by start, and nothing in it names who the caller is.
-    handleFor("microapp", LOBBY_AGENT_RUN, check, async (caller, req) => {
+    const started = async (id: string, begin: (onEvent: (e: MicroappTaskEvent) => void) => Promise<{ ok: true; taskId: string } | { ok: false; reason: string }>) => {
       let taskId: string | undefined;
       const early: MicroappTaskEvent[] = [];
-      const result = await agent.start(caller.id, req as Parameters<MicroappTasks["start"]>[1], (event) => {
+      const result = await begin((event) => {
         if (taskId === undefined) early.push(event);
-        else sendEvent(caller.id, taskId, event);
+        else sendEvent(id, taskId, event);
       });
       if (result.ok) {
         taskId = result.taskId;
-        for (const event of early) sendEvent(caller.id, taskId, event);
+        for (const event of early) sendEvent(id, taskId, event);
       }
       return result;
+    };
+    handleFor("microapp", LOBBY_AGENT_RUN, check, (caller, req) =>
+      started(caller.id, (onEvent) => agent.start(caller.id, req as Parameters<MicroappTasks["start"]>[1], onEvent)));
+    // A kept task's next turn (ADR 0068): only the caller's own task, by the id of its last turn.
+    handleFor("microapp", LOBBY_AGENT_FOLLOW_UP, check, (caller, taskId, req) =>
+      typeof taskId === "string"
+        ? started(caller.id, (onEvent) => agent.followUp(caller.id, taskId, req as { prompt: string; data?: string }, onEvent))
+        : { ok: false, reason: "That task is not kept open, or its session has closed." });
+    handleFor("microapp", LOBBY_AGENT_END, check, async (caller, taskId) => {
+      if (typeof taskId === "string") await agent.end(caller.id, taskId);
     });
     handleFor("microapp", LOBBY_AGENT_CANCEL, check, async (caller, taskId) => {
       if (typeof taskId === "string") await agent.cancel(caller.id, taskId);

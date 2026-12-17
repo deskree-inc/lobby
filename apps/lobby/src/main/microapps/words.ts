@@ -69,7 +69,12 @@ export function wordsFor(
   }
   if (key.startsWith("uses:")) {
     const id = key.slice("uses:".length);
-    const label = `Use the tools of "${ctx.lookup(id)?.name ?? id}"`;
+    const name = ctx.lookup(id)?.name ?? id;
+    const use = ctx.microapp.uses?.find((u) => u.microapp === id);
+    const tools = (use?.tools.length ?? 1) > 0, events = (use?.events?.length ?? 0) > 0;
+    // An entry may ask for tools, events or both (ADR 0068).
+    const label = tools && events ? `Use the tools of "${name}" and hear its events`
+      : events ? `Hear the events of "${name}"` : `Use the tools of "${name}"`;
     return { key, label, text: `${label}.`, weight: "normal" };
   }
   if (key.startsWith("folder:")) {

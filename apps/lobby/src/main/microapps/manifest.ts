@@ -6,7 +6,8 @@ export type WidgetSize = "small" | "medium" | "large";
 export type PermissionName = "sessions" | "agent-read" | "agent-act" | "agent-projects" | "commands" | "servers"
   | "outside-tools" | "camera" | "microphone" | "shared-sessions";
 export type PermissionKey = PermissionName | `domain:${string}` | "local" | `uses:${string}` | `folder:${number}`;
-export interface ToolDef { name: string; description: string; inputSchema: JsonSchema }
+// waits: the tool may take until the person answers, up to Lobby's longer limit for such a tool (ADR 0068).
+export interface ToolDef { name: string; description: string; inputSchema: JsonSchema; waits?: true }
 export interface FolderAsk { purpose: string; write: boolean }
 export interface Microapp {
   id: string; name: string; version: string; description: string;
@@ -15,7 +16,8 @@ export interface Microapp {
   permissions: PermissionName[];                   // only "sessions": the one name a grant can hold today
   declared?: PermissionName[];                     // the known names beyond "sessions", in the manifest's order; shared-sessions last
   tools?: ToolDef[];
-  uses?: { microapp: string; tools: string[] }[];
+  uses?: { microapp: string; tools: string[]; events?: string[] }[];   // events: the other app's events it hears (ADR 0068)
+  events?: string[];                               // the names of the events it publishes (ADR 0068)
   network?: string[];                              // host names that pass isAllowedDomain
   local?: number[];                                // ports on this Mac that main may send requests to, all under one switch, "local"
   folders?: FolderAsk[];                           // the key of the n-th is folder:<n>
@@ -34,11 +36,14 @@ const SIZES: readonly string[] = ["small", "medium", "large"];
 const NAMES: readonly PermissionName[] = ["sessions", "agent-read", "agent-act", "agent-projects", "commands", "servers", "outside-tools", "camera", "microphone"];
 const ORDER: readonly PermissionName[] = [...NAMES, "shared-sessions"];
 export const TOOL_NAME = /^[a-z][a-z0-9_]{0,31}$/;
+// An event's name: lower-case words joined by - or _, as "note-added".
+export const EVENT_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
+const MAX_EVENTS = 16;
 const LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
 export function parseManifest(json: unknown, dir: string): Microapp {
   if (!isPlainObject(json)) throw new ManifestError("lobby.json isn't a JSON object.");
-  const { id, name, version, description, icon, page, widget, permissions, tools, uses, network, local, folders, sharedSessions, sessionControls, service } = json;
+  const { id, name, version, description, icon, page, widget, permissions, tools, uses, events, network, local, folders, sharedSessions, sessionControls, service } = json;
 
   if (typeof id !== "string" || !MICROAPP_ID.test(id)) throw new ManifestError("The \"id\" in lobby.json isn't valid.");
   if (typeof name !== "string" || name === "") throw new ManifestError("lobby.json has no \"name\".");
@@ -75,7 +80,7 @@ export function parseManifest(json: unknown, dir: string): Microapp {
     const read: ToolDef[] = [];
     for (const t of tools) {
       if (!isPlainObject(t)) throw new ManifestError("Each tool in lobby.json needs a name, a description and an inputSchema.");
-      const { name: toolName, description: toolDescription, inputSchema } = t;
+      const { name: toolName, description: toolDescription, inputSchema, waits } = t;
       if (typeof toolName !== "string" || !TOOL_NAME.test(toolName)) throw new ManifestError("A tool name in lobby.json isn't allowed. Use lowercase letters, digits and _.");
       if (read.some((r) => r.name === toolName)) throw new ManifestError("lobby.json has two tools with the same name.");
       if (id.length + toolName.length > 50) throw new ManifestError("A tool name and the app's id together are over 50 characters.");
@@ -89,27 +94,45 @@ export function parseManifest(json: unknown, dir: string): Microapp {
       } catch (error) {
         throw error instanceof ManifestError ? new ManifestError(`A tool's inputSchema in lobby.json isn't valid: ${error.message}`) : error;
       }
-      read.push({ name: toolName, description: toolDescription, inputSchema: schema });
+      if (waits !== undefined && waits !== true) throw new ManifestError("A tool's \"waits\" in lobby.json can only be true.");
+      read.push({ name: toolName, description: toolDescription, inputSchema: schema, ...(waits === true ? { waits: true as const } : {}) });
     }
     if (read.length > 0) m.tools = read;
   }
 
   if (uses !== undefined) {
     if (!Array.isArray(uses)) throw new ManifestError("The \"uses\" in lobby.json must be a list.");
-    const read: { microapp: string; tools: string[] }[] = [];
+    const read: { microapp: string; tools: string[]; events?: string[] }[] = [];
     for (const u of uses) {
       if (!isPlainObject(u)) throw new ManifestError("Each entry in \"uses\" needs a microapp and its tools.");
-      const { microapp, tools: wanted } = u;
+      const { microapp, tools: wanted, events: heard } = u;
       if (typeof microapp !== "string" || !MICROAPP_ID.test(microapp) || microapp === id) {
         throw new ManifestError("An entry in \"uses\" doesn't name another app by a valid id.");
       }
       if (read.some((r) => r.microapp === microapp)) throw new ManifestError("\"uses\" in lobby.json names an app twice.");
-      if (!Array.isArray(wanted) || wanted.length === 0 || !wanted.every((w) => typeof w === "string" && TOOL_NAME.test(w))) {
-        throw new ManifestError("An entry in \"uses\" needs at least one valid tool name.");
+      // tools may be left out, or empty, only by an entry that hears events.
+      const toolList = wanted === undefined ? [] : wanted;
+      if (!Array.isArray(toolList) || !toolList.every((w) => typeof w === "string" && TOOL_NAME.test(w))) {
+        throw new ManifestError("An entry in \"uses\" has a tool name that isn't valid.");
       }
-      read.push({ microapp, tools: [...wanted] });
+      if (heard !== undefined && (!Array.isArray(heard) || heard.length > MAX_EVENTS || !heard.every((e) => typeof e === "string" && EVENT_NAME.test(e)))) {
+        throw new ManifestError(`An entry in "uses" has events that aren't a list of at most ${MAX_EVENTS} valid event names.`);
+      }
+      if (toolList.length === 0 && (heard === undefined || heard.length === 0)) {
+        throw new ManifestError("An entry in \"uses\" needs at least one valid tool name or event.");
+      }
+      read.push({ microapp, tools: [...toolList], ...(heard !== undefined && heard.length > 0 ? { events: [...new Set(heard as string[])] } : {}) });
     }
     if (read.length > 0) m.uses = read;
+  }
+
+  if (events !== undefined) {
+    if (!Array.isArray(events) || events.length > MAX_EVENTS) throw new ManifestError(`The "events" in lobby.json must be a list of at most ${MAX_EVENTS} names.`);
+    for (const [i, e] of events.entries()) {
+      if (typeof e !== "string" || !EVENT_NAME.test(e)) throw new ManifestError("An event name in lobby.json isn't allowed. Use lowercase letters, digits, - and _.");
+      if (events.indexOf(e) !== i) throw new ManifestError("lobby.json lists an event twice.");
+    }
+    if (events.length > 0) m.events = [...events] as string[];
   }
 
   if (network !== undefined) {

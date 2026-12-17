@@ -323,6 +323,70 @@ describe("agent tasks a microapp starts", () => {
     expect(tasks.closed).toEqual(["session-1"]);
   });
 
+  it("a kept task's session stays open after its turn, and a follow-up is a new turn on it (ADR 0068)", async () => {
+    const first = heard();
+    const taskId = await started("probe", { prompt: PROMPT, keep: true }, first.onEvent);
+    tasks.emit(taskId, { type: "done", outcome: "completed" });
+    await settle();
+    expect(tasks.closed).toEqual([]);
+    expect(first.events).toEqual([{ type: "done", outcome: "completed" }]);
+    const second = heard();
+    const next = await agent.followUp("probe", taskId, { prompt: "and then?", data: DATA }, second.onEvent);
+    expect(next).toEqual({ ok: true, taskId: expect.any(String) });
+    const nextId = (next as { taskId: string }).taskId;
+    expect(tasks.opened).toHaveLength(1);
+    expect(tasks.prompted.at(-1)).toEqual({ session: "session-1", text: `and then?\n${DATA_LINE}\n${DATA}` });
+    // While the turn runs a follow-up is refused, and the old id names nothing any more.
+    expect((await agent.followUp("probe", nextId, { prompt: "x" }, heard().onEvent)).ok).toBe(false);
+    expect((await agent.followUp("probe", taskId, { prompt: "x" }, heard().onEvent)).ok).toBe(false);
+    tasks.emit(nextId, { type: "text", text: "made-up" });
+    tasks.emit(nextId, { type: "done", outcome: "completed" });
+    await settle();
+    expect(second.events).toEqual([{ type: "text", text: "made-up" }, { type: "done", outcome: "completed" }]);
+    expect(first.events).toHaveLength(1);
+    // Another microapp cannot follow it up or end it.
+    expect((await agent.followUp("other", nextId, { prompt: "x" }, heard().onEvent)).ok).toBe(false);
+    await agent.end("other", nextId);
+    expect(tasks.closed).toEqual([]);
+    await agent.end("probe", nextId);
+    expect(tasks.closed).toEqual(["session-1"]);
+    expect((await agent.followUp("probe", nextId, { prompt: "x" }, heard().onEvent)).ok).toBe(false);
+  });
+
+  it("a kept session closes when its turn fails, when it waits too long, or when the switch goes off (ADR 0068)", async () => {
+    agent = createMicroappTasks({ tasks, gate, registry, workDir, folders: noFolders, keptIdleMs: 30 });
+    const a = await started("probe", { prompt: PROMPT, keep: true });
+    tasks.emit(a, { type: "done", outcome: "failed", failure: "unknown" });
+    await settle();
+    expect(tasks.closed).toEqual(["session-1"]);
+    const b = await started("probe", { prompt: PROMPT, keep: true });
+    tasks.emit(b, { type: "done", outcome: "completed" });
+    await until(() => tasks.closed.length === 2);
+    const c = await started("probe", { prompt: PROMPT, keep: true });
+    tasks.emit(c, { type: "done", outcome: "completed" });
+    await settle();
+    expect(tasks.closed).toHaveLength(2);
+    await agent.cancelAll("probe");
+    expect(tasks.closed).toHaveLength(3);
+  });
+
+  it("a follow-up counts against the hourly cap, and a microapp keeps at most 3 (ADR 0068)", async () => {
+    expect(await gate.setCap("probe", 2)).toEqual({ ok: true });
+    const a = await started("probe", { prompt: PROMPT, keep: true });
+    tasks.emit(a, { type: "done", outcome: "completed" });
+    await settle();
+    const b = await agent.followUp("probe", a, { prompt: "more" }, heard().onEvent);
+    expect(b.ok).toBe(true);
+    tasks.emit((b as { taskId: string }).taskId, { type: "done", outcome: "completed" });
+    await settle();
+    expect(await agent.followUp("probe", (b as { taskId: string }).taskId, { prompt: "more" }, heard().onEvent)).toEqual({ ok: false, reason: gateWords("cap-reached", 2) });
+    expect(await gate.setCap("probe", 100)).toEqual({ ok: true });
+    await started("probe", { prompt: PROMPT, keep: true });
+    await started("probe", { prompt: PROMPT, keep: true });
+    expect((await agent.start("probe", { prompt: PROMPT, keep: true }, heard().onEvent)).ok).toBe(false);
+    expect((await agent.start("probe", { prompt: PROMPT }, heard().onEvent)).ok).toBe(true);
+  });
+
   it("a microapp's task always opens its session on Claude Code, never on the protocol connector", async () => {
     grants.set("probe", "agent-act", true);
     await started("probe", { prompt: PROMPT });
