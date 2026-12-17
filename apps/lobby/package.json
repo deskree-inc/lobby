@@ -28,7 +28,7 @@
     "electron": "45.5.0",
     "electron-vite": "6.0.0",
     "fast-check": "4.11.0",
-    "node-gyp": "12.4.0",
+    "node-gyp": "13.2.0",
     "typescript": "7.0.2",
     "vite": "8.3.8",
     "vitest": "5.1.2"
