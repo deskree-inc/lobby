@@ -158,6 +158,13 @@ export const SETTINGS_PRIVACY_CLEAR_OPENS = "settings:privacy-clear-opens" as co
 export const SETTINGS_PRIVACY_BACKUPS = "settings:privacy-backups" as const;
 export const SETTINGS_PRIVACY_SHOW_BACKUPS = "settings:privacy-show-backups" as const;
 export const SETTINGS_PRIVACY_SHOW_FOLDER = "settings:privacy-show-folder" as const;
+// The Updates page's calls (ADR 0071), registered for the settings caller only. Only setAutomatic takes an argument.
+export const SETTINGS_UPDATES = "settings:updates" as const;
+export const SETTINGS_UPDATES_CHECK = "settings:updates-check" as const;
+export const SETTINGS_UPDATES_INSTALL = "settings:updates-install" as const;
+export const SETTINGS_UPDATES_SET_AUTOMATIC = "settings:updates-set-automatic" as const;
+export const SETTINGS_UPDATES_RELEASES = "settings:updates-releases" as const;     // the releases page, in the browser
+export const SETTINGS_UPDATES_CHANGED = "settings:updates-changed" as const;       // main to the settings view: a push, never registered
 // Shared sessions in Lobby's own pages (stage 4 Task 93): the settings view's, registered for the settings caller only,
 // and the board's, registered for the board caller only.
 export const SETTINGS_SESSIONS_SETTINGS = "settings:sessions-settings" as const;

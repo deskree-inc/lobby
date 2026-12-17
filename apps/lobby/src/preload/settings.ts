@@ -84,6 +84,21 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     showBackups: () => ipcRenderer.invoke("settings:privacy-show-backups"),
     showFolder: () => ipcRenderer.invoke("settings:privacy-show-folder"),
   },
+  // Lobby's own updates (ADR 0071). Nothing passes anything but the automatic-checks switch.
+  updates: {
+    state: () => ipcRenderer.invoke("settings:updates"),
+    check: () => ipcRenderer.invoke("settings:updates-check"),
+    install: () => ipcRenderer.invoke("settings:updates-install"),
+    setAutomatic: (on: unknown) => ipcRenderer.invoke("settings:updates-set-automatic", on),
+    openReleases: () => ipcRenderer.invoke("settings:updates-releases"),
+  },
+  onUpdatesChange(cb: () => void): () => void {
+    const listener = () => cb();
+    ipcRenderer.on("settings:updates-changed", listener);
+    return () => {
+      ipcRenderer.removeListener("settings:updates-changed", listener);
+    };
+  },
   onMicroappsChange(cb: () => void): () => void {
     const listener = () => cb();
     ipcRenderer.on("settings:microapps-changed", listener);
