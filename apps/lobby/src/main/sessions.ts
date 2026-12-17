@@ -44,7 +44,7 @@ function isModel(model: string): boolean {
 }
 
 // Codex's and Cursor's hook files and OpenCode's settings folder are optional here: a caller that names none offers only
-// Claude Code (ADR 0072, 0073).
+// Claude Code (ADR 0074, 0075).
 export async function startSessions(opts: {
   dir: string; claudeSettingsPath: string; codexHooksPath?: string; cursorHooksPath?: string; opencodeConfigDir?: string;
   env: NodeJS.ProcessEnv; now(): number;
@@ -204,7 +204,7 @@ export async function startSessions(opts: {
 
     async harnessPlan(id) {
       const plan = await installerFor(id).plan();
-      // Codex skips a hook nobody has trusted yet (ADR 0072).
+      // Codex skips a hook nobody has trusted yet (ADR 0074).
       return id === "codex" ? `${plan}\nCodex runs a new hook only once you trust it: open Codex and type /hooks.` : plan;
     },
 

@@ -58,7 +58,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0039](0039-a-microapps-usage-shows-on-its-settings-page.md) | A microapp's memory and processor use shows on its settings page, not on Home | Accepted |
 | [0040](0040-the-project-list-reads-every-agents-past-sessions.md) | The project list reads every agent's past sessions, connected or not | Accepted, amended by 0058 |
 | [0041](0041-an-unsigned-preview-for-people-with-access.md) | An unsigned preview for people with access to the repository | Accepted, amended by 0063 |
-| [0042](0042-codex-moves-past-v1.md) | Codex moves past v1 | Accepted, amended by 0072 |
+| [0042](0042-codex-moves-past-v1.md) | Codex moves past v1 | Accepted, amended by 0074 |
 | [0043](0043-the-run-dialog-marks-the-purpose-and-folds-the-command.md) | The Run dialog marks the purpose as the microapp's, and folds the command in when Always is offered | Accepted |
 | [0044](0044-lobby-confirms-a-server-entry-it-has-not-seen.md) | Lobby confirms a server entry it has not seen before starting it | Accepted, amended by 0046 and 0047 |
 | [0045](0045-the-main-relay-is-lobbys-default.md) | The main relay runs, and it is Lobby's default | Accepted |
@@ -67,7 +67,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0048](0048-hosts-see-the-address-notice-too.md) | A host sees the address notice too, and the permission's words name everyone who sees the address | Accepted, amended by 0064 |
 | [0049](0049-a-servers-microapp-sees-its-own-runs-in-full.md) | A microapp holding `servers` sees only its own runs in full, and a server's log stays in Lobby | Accepted |
 | [0050](0050-a-private-github-repository-through-the-persons-gh-login.md) | A private GitHub repository is imported through the person's own gh login | Accepted |
-| [0051](0051-no-session-glance-and-no-task-of-the-persons-own.md) | Lobby ships no session glance, and starts no task of the person's own | Accepted, amended by 0057 and 0072 |
+| [0051](0051-no-session-glance-and-no-task-of-the-persons-own.md) | Lobby ships no session glance, and starts no task of the person's own | Accepted, amended by 0057 and 0074 |
 | [0052](0052-a-page-copies-its-sessions-invitation-without-seeing-it.md) | A microapp's page can copy its session's invitation, without ever seeing it, and show its session's controls itself | Accepted, amended by 0062 |
 | [0053](0053-the-first-open-of-a-session-asks-in-lobbys-own-dialog.md) | The first open of a session asks in Lobby's own dialog | Accepted |
 | [0054](0054-community-apps-from-lobbys-public-microapps-repository.md) | Community apps: a list read from Lobby's public microapps repository | Accepted, amended by 0056 |
@@ -88,8 +88,9 @@ Each record says whether the product owner made the decision in conversation, or
 | [0069](0069-the-first-signed-release-is-built-by-hand.md) | The first signed release is built by hand | Accepted |
 | [0070](0070-lobby-runs-and-ships-on-windows-and-linux.md) | Lobby runs and ships on Windows and Linux | Accepted |
 | [0071](0071-lobby-updates-itself-from-its-own-releases.md) | Lobby updates itself from its own releases | Accepted |
-| [0072](0072-codex-and-cursor-connect-through-their-own-hooks.md) | Codex and Cursor connect through their own hooks | Accepted, amended by 0073 |
-| [0073](0073-opencode-connects-through-a-plugin-of-lobbys-own.md) | OpenCode connects through a plugin of Lobby's own | Accepted |
+| [0072](0072-one-resizable-side-panel-width-and-a-grid-that-grows.md) | One resizable side-panel width, and a Home grid that grows on wide windows | Accepted |
+| [0074](0074-codex-and-cursor-connect-through-their-own-hooks.md) | Codex and Cursor connect through their own hooks | Accepted, amended by 0075 |
+| [0075](0075-opencode-connects-through-a-plugin-of-lobbys-own.md) | OpenCode connects through a plugin of Lobby's own | Accepted |
 
 ## Template
 

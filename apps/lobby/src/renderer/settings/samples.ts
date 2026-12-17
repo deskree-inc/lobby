@@ -6,17 +6,14 @@
 export type Effort = "Low" | "Medium" | "High";
 export type StartAs = "Read-only" | "Can change files";
 
-export interface SampleHarness {
-  id: string; logo: string; name: string; status: string; cls: "" | "on" | "wait"; detail: string;
-  action: "Connect…" | "Disconnect"; disabled?: boolean;
-}
+export interface SampleHarness { id: string; logo: string; name: string; detail: string }
 export interface SampleOperator { key: string; name: string; detail?: string; on: boolean }
 
 export const SAMPLES = {
   // Agents: the harnesses Lobby can't connect yet (each shows only while the real list lacks it), who can operate
   // Lobby, and the parts of a task's settings beyond its model.
   agents: {
-    // Codex and Cursor are real since ADR 0072, so none is left here.
+    // Codex and Cursor are real since ADR 0074, so none is left here.
     harnesses: [] as SampleHarness[],
     operators: [
       { key: "claude-code", name: "Claude Code", on: true },

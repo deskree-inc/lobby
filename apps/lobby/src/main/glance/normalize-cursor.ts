@@ -2,7 +2,7 @@ import type { GlanceEvent } from "./state";
 
 type Kind = GlanceEvent["kind"];
 
-// Cursor, now Grok Build (ADR 0072). Its Agents Window sends camelCase event names and snake_case fields, as
+// Cursor, now Grok Build (ADR 0074). Its Agents Window sends camelCase event names and snake_case fields, as
 // Experiment 6 captured: session_id (the same value as conversation_id), and workspace_roots in place of a cwd on most
 // events. Grok Build's terminal app also reads ~/.cursor/hooks.json; its own documentation gives hookEventName,
 // sessionId, cwd and workspaceRoot, so those are read too.

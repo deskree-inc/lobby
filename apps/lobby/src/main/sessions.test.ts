@@ -422,7 +422,7 @@ describe("the sessions service", () => {
   });
 });
 
-describe("Codex, Cursor and OpenCode (ADR 0072, 0073)", () => {
+describe("Codex, Cursor and OpenCode (ADR 0074, 0075)", () => {
   let codexFile: string;
   let cursorFile: string;
   let opencodeDir: string;

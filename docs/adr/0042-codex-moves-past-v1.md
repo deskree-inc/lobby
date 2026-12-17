@@ -1,6 +1,6 @@
 # 0042. Codex moves past v1
 
-- **Status:** Accepted, amended by [0072](0072-codex-and-cursor-connect-through-their-own-hooks.md) (Codex's sessions reach Lobby through its hooks)
+- **Status:** Accepted, amended by [0074](0074-codex-and-cursor-connect-through-their-own-hooks.md) (Codex's sessions reach Lobby through its hooks)
 - **Date:** 2026-12-09
 - **Decided by:** the product owner, 2026-12-09, in chat. Of three choices, they picked deferring Codex past v1, which was the writer's recommendation. The other two were speaking Codex's own app-server protocol with no package, and shipping the adapter package under a new record.
 - **Amends:** 0013 (v1 covers Claude Code, then Cursor; Codex comes after v1)

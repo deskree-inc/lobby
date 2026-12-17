@@ -1,4 +1,4 @@
-// OpenCode has no hook file: it loads every .js file in ~/.config/opencode/plugins/ as a plugin (ADR 0073). Lobby's
+// OpenCode has no hook file: it loads every .js file in ~/.config/opencode/plugins/ as a plugin (ADR 0075). Lobby's
 // connection is one file of its own there, lobby.js, which sends Lobby the few session events it needs and nothing
 // else. Nothing here logs, and no error carries a file's contents.
 import { randomBytes } from "node:crypto";
@@ -7,13 +7,13 @@ import { basename, dirname, join } from "node:path";
 import type { HookInstaller } from "./installer";
 
 // The first line of Lobby's plugin. A lobby.js without it is the person's, and Lobby never writes over or removes it.
-export const OPENCODE_MARKER = "// Lobby's OpenCode plugin (ADR 0073). Lobby writes and removes this file; edits are lost.";
+export const OPENCODE_MARKER = "// Lobby's OpenCode plugin (ADR 0075). Lobby writes and removes this file; edits are lost.";
 
 // One file for both plugin APIs, as OpenCode's V1 migration guide describes: setup() for OpenCode 2, server() for
 // OpenCode 1.18.29 and later. Each event is cut down here, inside OpenCode, to its name, its session, its folder and a
 // permission's action, so no prompt, reply, tool input or output ever leaves OpenCode. The address is read from Lobby's
 // file on each event and must be a loopback one; node:http uses no proxy. Every failure is swallowed, so a closed Lobby
-// changes nothing in OpenCode. Event names were captured from OpenCode 1.19.6 and 2.6.3 (ADR 0073).
+// changes nothing in OpenCode. Event names were captured from OpenCode 1.19.6 and 2.6.3 (ADR 0075).
 export function opencodePlugin(confPath: string): string {
   return `${OPENCODE_MARKER}
 import { readFileSync } from "node:fs";
