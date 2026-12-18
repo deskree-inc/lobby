@@ -28,7 +28,7 @@ try {
   await page.locator(".x-bar").waitFor({ timeout: 30_000 });
   const got = await app.evaluate(({ app: a }) => ({ packaged: a.isPackaged, version: a.getVersion() }));
   if (!got.packaged || got.version !== version) throw new Error(`smoke-packaged: started ${JSON.stringify(got)}, not the packaged ${version}`);
-  const end = await page.evaluate(() => getComputedStyle(document.querySelector(".x-bar")).paddingRight);
+  const end = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--lobby-board-bar-end").trim());
   if (end !== "144px") throw new Error(`smoke-packaged: the bar keeps ${end} for the window's buttons, not 144px`);
   console.log(`smoke-packaged: ${otherFolder(platform, process.arch)} ${version} opened its board`);
 } finally {
