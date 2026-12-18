@@ -1,9 +1,9 @@
 // OpenCode has no hook file: it loads every .js file in ~/.config/opencode/plugins/ as a plugin (ADR 0076). Lobby's
 // connection is one file of its own there, lobby.js, which sends Lobby the few session events it needs and nothing
 // else. Nothing here logs, and no error carries a file's contents.
-import { randomBytes } from "node:crypto";
-import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { mkdir, readFile, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { writeAtomic } from "../harness-file";
 import type { HookInstaller } from "./installer";
 
 // The first line of Lobby's plugin. A lobby.js without it is the person's, and Lobby never writes over or removes it.
@@ -116,26 +116,6 @@ export function opencodeInstaller(opts: { configDir: string; supportDir: string 
     return text.startsWith(`${OPENCODE_MARKER}\n`);
   }
 
-  async function write(content: string): Promise<void> {
-    const temp = join(dirname(file), `.${basename(file)}.${randomBytes(8).toString("hex")}.tmp`);
-    const handle = await open(temp, "wx", 0o600);
-    try {
-      await handle.writeFile(content, "utf8");
-      await handle.sync();
-    } catch (error) {
-      await handle.close();
-      await rm(temp, { force: true });
-      throw error;
-    }
-    await handle.close();
-    try {
-      await rename(temp, file);
-    } catch (error) {
-      await rm(temp, { force: true });
-      throw error;
-    }
-  }
-
   return {
     file,
 
@@ -162,7 +142,7 @@ export function opencodeInstaller(opts: { configDir: string; supportDir: string 
       const text = opencodePlugin(conf);
       if (state === true && (await readFile(file, "utf8")) === text) return;
       await mkdir(folder, { recursive: true });
-      await write(text);
+      await writeAtomic(file, text, 0o600);
     },
 
     async remove() {
