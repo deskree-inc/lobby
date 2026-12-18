@@ -220,8 +220,13 @@ export function microappPages(kit: PageKit) {
   // what it did.
   function updateAllGroup(updates: Microapp[], all: UpdateAllState): Node {
     const at = "update-all";
-    const b = button("Update all", "primary", at, () => runUpdateAll(updates));
-    b.disabled = all.on !== undefined || updates.length === 0 || checking !== undefined || updating !== undefined || review !== undefined;
+    // The apps whose update asks for new permissions, as the last Update all found, that still have it: Update all can't
+    // approve them (ADR 0023), so each gets a row of its own with Review, which opens that review.
+    const needsReview = new Set(all.done?.reviewIds ?? []);
+    const waiting = updates.filter((m) => needsReview.has(m.id));
+    const rest = updates.filter((m) => !needsReview.has(m.id));
+    const b = button("Update all", "primary", at, () => runUpdateAll(rest));
+    b.disabled = all.on !== undefined || rest.length === 0 || checking !== undefined || updating !== undefined || review !== undefined;
     let label: string;
     let detail: string | undefined;
     if (all.on !== undefined) {
@@ -229,12 +234,27 @@ export function microappPages(kit: PageKit) {
       label = `Updating ${all.on.name}`;
       detail = `${all.on.n} of ${all.on.of}`;
     } else {
+      const count = (n: number) => n === 1 ? "1 app has" : `${n} apps have`;
       label = updates.length === 0 ? "Everything from Community is up to date"
-        : updates.length === 1 ? "1 app has an update on Community" : `${updates.length} apps have an update on Community`;
-      detail = all.done === undefined ? "Apps that ask for more permissions wait for you to review them on their own page." : updateAllWords(all.done);
+        : rest.length === 0 ? `${waiting.length === 1 ? "1 update needs" : `${waiting.length} updates need`} your review`
+        : `${count(rest.length)} an update on Community`;
+      detail = all.done === undefined ? "Apps that ask for new permissions wait for your review." : updateAllWords(all.done);
     }
-    return group("Updates", withProblem(row(label, detail, b), at));
+    const rows: Node[] = [withProblem(row(label, detail, b), at)];
+    for (const m of waiting) {
+      const key = `review-update:${m.id}`;
+      const go = button("Review", "", key, () => {
+        kit.show({ kind: "microapp", id: m.id });
+        check(m, `update:${m.id}`);
+      });
+      go.disabled = all.on !== undefined || checking !== undefined || review !== undefined;
+      const r = row(nameWithUpdate(m.name, m.update ?? ""), "Asks for new permissions", go);
+      r.prepend(kit.appLogo(m.name, m.hasIcon ? `/_icons/${encodeURIComponent(m.id)}` : undefined));
+      rows.push(withProblem(r, key));
+    }
+    return group("Updates", ...rows);
   }
+
 
   // Update all runs in main (ADR 0078), so it goes on when the person leaves this page or closes settings; each step
   // reloads the list, and with it the state this row shows.

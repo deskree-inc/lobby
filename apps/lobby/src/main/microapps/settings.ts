@@ -172,7 +172,7 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
       const apps = installed.list().filter((m) => deps.updates?.updateOf(m.id) !== undefined
         && ["folder", "git"].includes(installed.sourceOf(m.id)?.kind ?? "")).map((m) => ({ id: m.id, name: m.name }));
       running = true;
-      let done: UpdateAllDone = { updated: [], review: [], failed: [], upToDate: [] };
+      let done: UpdateAllDone = { updated: [], review: [], failed: [], upToDate: [], reviewIds: [] };
       job = { on: apps.length === 0 ? undefined : { name: apps[0]!.name, n: 1, of: apps.length } };
       changed();
       void updateAll(apps, {
