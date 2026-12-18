@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -79,6 +80,8 @@ async function launch(): Promise<Page> {
       ...process.env,
       PATH: `${bin}:${process.env.PATH ?? ""}`,
       LOBBY_USER_DATA: userData,
+      // Community's download (ADR 0079): this file, once clonesFrom has written it; until then, a failed download.
+      LOBBY_TEST_COMMUNITY_ARCHIVE: path.join(bin, "community.tar.gz"),
       LOBBY_MICROAPPS_DIR: shipped,
       LOBBY_CLAUDE_SETTINGS: claudeSettings,
     },
@@ -392,16 +395,14 @@ test("Community apps among the ways to add opens the board's Community tab and c
   await expect.poll(settingsId).toBeUndefined();
 });
 
-// A stand-in `git` whose clone, of any address, is a copy of `repo` after a second, and whose HEAD is a made-up commit.
+// Lobby's public repository as `repo`: the archive GitHub would serve of it, made by `git archive` from a commit of
+// the folder, which Lobby downloads (after a second) in place of GitHub's (ADR 0079).
 function clonesFrom(repo: string): void {
-  fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh
-for a in "$@"; do last="$a"; done
-case " $* " in
-  *" rev-parse "*) echo 0123456789abcdef0123456789abcdef01234567 ;;
-  *" clone "*) sleep 1; mkdir -p "$last/.git" && cp -R "${repo}/." "$last/" ;;
-  *) exit 1 ;;
-esac
-`, { mode: 0o755 });
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Lobby", "-c", "user.email=lobby", "-C", repo, ...args]);
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "community");
+  git("archive", "--format=tar.gz", "--prefix=deskree-inc-lobby-microapps-0000000/", "-o", path.join(bin, "community.tar.gz"), "HEAD");
 }
 
 test("Install on a Community app's page opens its review straight away, fetching; Back and Add app go back to its page; settings' bar shows the Community tab and its Home shows Home", async () => {
@@ -460,7 +461,7 @@ test("Install on a Community app's page opens its review straight away, fetching
   await expect(page.locator(".x-community h1")).toHaveText("Page only");
 });
 
-test("Update all on the Microapps page updates each Community app that asks for nothing new, and leaves one that asks for more to its own review", async () => {
+test("Update all on the Microapps page updates each Community app that asks for nothing new, leaves one that asks for more to its own review, and goes on when settings closes", async () => {
   test.setTimeout(90_000);
   // Two apps installed from Lobby's public repository at 1.0.0.
   const record = (id: string) => {
@@ -494,13 +495,24 @@ test("Update all on the Microapps page updates each Community app that asks for 
   await expect.poll(() => text(id, '[data-key="update-all"]'), LOADED).toBe("Update all");
   expect(await inView(id, `document.querySelector('[data-key="update-all"]').closest('.x-set').textContent`)).toContain("2 apps have an update on Community");
 
+  // Update all, then leave settings at once, while the first clone (a second long) runs: it goes on without the page.
   await click(id, '[data-key="update-all"]');
   await expect.poll(() => inView(id, `document.querySelector('[data-key="update-all"]').closest('.x-set').textContent`), LOADED)
+    .toContain("Updating Page only");
+  await click(id, ".c-tab.home");
+  await expect.poll(settingsId).toBeUndefined();
+  await expect.poll(() => JSON.parse(fs.readFileSync(path.join(userData, "installed.json"), "utf8"))
+    .find((r: { id: string }) => r.id === "page-only").version, LOADED).toBe("1.1.0");
+
+  // Back on the page, it says what it did.
+  const again = await openFromGear(page);
+  await click(again, '[data-key="side:microapps"]');
+  await expect.poll(() => inView(again, `document.querySelector('[data-key="update-all"]')?.closest('.x-set').textContent ?? ""`), LOADED)
     .toContain("Updated Page only. Widget only asks for more, so review it on its own page.");
   const versions = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(userData, "installed.json"), "utf8")).map((r: { id: string; version: string }) => [r.id, r.version]));
   expect(versions).toEqual({ "page-only": "1.1.0", "widget-only": "1.0.0" });
   expect(JSON.parse(fs.readFileSync(path.join(userData, "grants.json"), "utf8"))["page-only"].sessions).toBe(true);
   // Only Widget only is left, and nothing was left staged.
-  expect(await inView(id, `document.querySelector('[data-key="update-all"]').closest('.x-set').textContent`)).toContain("1 app has an update on Community");
+  expect(await inView(again, `document.querySelector('[data-key="update-all"]').closest('.x-set').textContent`)).toContain("1 app has an update on Community");
   expect(fs.readdirSync(path.join(userData, "staging")).filter((n) => !n.startsWith("."))).toEqual([]);
 });

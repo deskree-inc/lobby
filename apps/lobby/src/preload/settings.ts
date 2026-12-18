@@ -51,6 +51,8 @@ contextBridge.exposeInMainWorld("lobbySettings", {
   approveImport: (token: unknown, on: unknown) => ipcRenderer.invoke("settings:approve-import", token, on),
   discardImport: (token: unknown) => ipcRenderer.invoke("settings:discard-import", token),
   checkForUpdate: (id: unknown) => ipcRenderer.invoke("settings:check-for-update", id),
+  updateAll: () => ipcRenderer.invoke("settings:update-all"),
+  updateAllState: () => ipcRenderer.invoke("settings:update-all-state"),
   removeMicroapp: (id: unknown) => ipcRenderer.invoke("settings:remove-microapp", id),
   startDraft: (description: unknown) => ipcRenderer.invoke("settings:start-draft", description),
   stageDraft: (draft: unknown) => ipcRenderer.invoke("settings:stage-draft", draft),

@@ -1,15 +1,18 @@
 // Update all, on the Microapps page of settings: each app with an update on Community, in turn, as its own Check for
-// update then Update would do it. An update that adds no permission is approved with the switches as they are now, as
+// update then Update would do it. It runs in the main process (microapps/settings.ts), so leaving the page or closing
+// settings does not stop it; the page shows where it is from updateAllState. An update that adds no permission is approved with the switches as they are now, as
 // the Update button on the app's page does. One that adds a permission, or changes what needs a review, is discarded and
 // named, so its own page's review is where it is approved (ADR 0023). One failing stops none of the others.
-import type { Staged } from "./microapp-page";
-
+// Only what Update all reads of a staged copy (the importer's Staged).
+export interface StagedUpdate { token: string; asks: { key: string }[]; refusal?: string; upToDate?: true; update?: { needsApproval: boolean } }
 export interface UpdateAllApi {
-  checkForUpdate(id: string): Promise<Staged>;
+  checkForUpdate(id: string): Promise<StagedUpdate>;
   approveImport(token: string, on: string[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
   discardImport(token: string): Promise<void>;
 }
 export interface UpdateAllDone { updated: string[]; review: string[]; failed: string[]; upToDate: string[] }
+// What the page shows: which app it is on while it runs, and what the last run did. Nothing run yet: no done.
+export interface UpdateAllState { on?: { name: string; n: number; of: number }; done?: UpdateAllDone }
 
 export async function updateAll(apps: { id: string; name: string }[], api: UpdateAllApi,
   step: (app: { id: string; name: string }, n: number, of: number) => void = () => undefined): Promise<UpdateAllDone> {
@@ -17,7 +20,7 @@ export async function updateAll(apps: { id: string; name: string }[], api: Updat
   const discard = (token: string) => void api.discardImport(token).catch(() => undefined);
   for (const [i, app] of apps.entries()) {
     step(app, i + 1, apps.length);
-    let staged: Staged;
+    let staged: StagedUpdate;
     try {
       staged = await api.checkForUpdate(app.id);
     } catch {

@@ -12,6 +12,7 @@ import type { Importer, Staged } from "./importer";
 import type { InstalledMicroapps } from "./installed";
 import type { Microapp, PermissionKey } from "./manifest";
 import { mixWords, wordsFor, type PermissionWords } from "./words";
+import { updateAll, type UpdateAllDone, type UpdateAllState } from "../../shared/update-all";
 
 export interface MicroappSettingsEntry { id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft" | "session";
   changedOnDisk: boolean; permissions: (PermissionWords & { on: boolean })[]; cap: number | null; startsInWindow: number;
@@ -31,6 +32,10 @@ export interface MicroappSettings {
   approve(token: string, on: PermissionKey[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
   discard(token: string): Promise<void>;
   checkForUpdate(id: string): Promise<Staged>;
+  // Update all (ADR 0078): started here and run here, so leaving the page or closing settings does not stop it. A
+  // second ask while one runs does nothing. Each step is told to onChange listeners.
+  updateAll(): void;
+  updateAllState(): UpdateAllState;
   remove(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
   onChange(cb: () => void): () => void;
 }
@@ -63,6 +68,9 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
   grants.onChange(() => changed());
   installed.onChange(() => changed());
   deps.updates?.onChange(() => changed());
+
+  let job: UpdateAllState = {};
+  let running = false;
 
   const isListed = (id: string) => installed.list().some((m) => m.id === id);
   const isChanged = (id: string) => installed.changedOnDisk().some((c) => c.id === id);
@@ -158,6 +166,33 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
 
     // The importer holds the open reviews, so a token is valid exactly when the importer holds it open. Install tells
     // its listeners before the switches are written, so this tells them again once the answer is in.
+    updateAll() {
+      if (running) return;
+      // The apps Community has a newer version of that can be staged again from where they came from.
+      const apps = installed.list().filter((m) => deps.updates?.updateOf(m.id) !== undefined
+        && ["folder", "git"].includes(installed.sourceOf(m.id)?.kind ?? "")).map((m) => ({ id: m.id, name: m.name }));
+      running = true;
+      let done: UpdateAllDone = { updated: [], review: [], failed: [], upToDate: [] };
+      job = { on: apps.length === 0 ? undefined : { name: apps[0]!.name, n: 1, of: apps.length } };
+      changed();
+      void updateAll(apps, {
+        checkForUpdate: (id) => importer.stageUpdate(id, { login: true }),
+        approveImport: (token, on) => importer.approve(token, on as PermissionKey[]),
+        discardImport: (token) => importer.discard(token),
+      }, (app, n, of) => {
+        job = { on: { name: app.name, n, of } };
+        changed();
+      }).then((d) => { done = d; }, () => undefined).finally(() => {
+        running = false;
+        job = { done };
+        changed();
+      });
+    },
+
+    updateAllState() {
+      return structuredClone(job);
+    },
+
     async approve(token, on) {
       const answer = await importer.approve(token, on);
       if (answer.ok) changed();

@@ -8,6 +8,7 @@ import type { RelayCheck } from "../../main/sessions/relay-check";
 import type { PendingInvitationRead } from "../../main/settings/sessions";
 import type { HarnessStatus, InvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
+import type { UpdateAllState } from "../../shared/update-all";
 import { COMMUNITY_REPO } from "../../shared/community";
 import { DOCS_LINK } from "../../shared/docs";
 import { sizeWords as sizeOf } from "../../shared/size";
@@ -135,6 +136,7 @@ let section: Section = MICROAPP_FROM_HASH !== undefined ? { kind: "microapp", id
 let harnesses: HarnessStatus[] = [];
 let model = "";
 let microapps: Microapp[] = [];
+let updateAllNow: UpdateAllState = {};   // where Update all is, read with the list
 let microappsRead = false;   // until the list is first read, a microapp's page from the address waits for it
 let opened: number | undefined;
 // The general settings as last saved, or undefined when they could not be read.
@@ -775,7 +777,7 @@ function docsLink(): HTMLElement {
 }
 
 const microappPage = microappPages({
-  api, microapps: () => microapps, reload: loadMicroapps,
+  api, microapps: () => microapps, updateAllState: () => updateAllNow, reload: loadMicroapps,
   render, show, attempt, problemFor, settleMs: SETTLE_MS, el, icon, button, toggle, row, group, heading, emptyRow, activates, logo, appLogo, spinner,
   initials, commandLine, permissionTitle, completesMix, confirmAsk, confirmTurnOn, addWays, docsLink, generalToggle,
 });
@@ -2268,7 +2270,7 @@ async function loadBackups(): Promise<void> {
 
 async function loadMicroapps(): Promise<void> {
   try {
-    microapps = await api.microapps();
+    [microapps, updateAllNow] = await Promise.all([api.microapps(), api.updateAllState().catch(() => ({}))]);
   } catch {
     microapps = [];
   }

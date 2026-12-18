@@ -65,7 +65,7 @@
 // git -c").
 import { execFile } from "node:child_process";
 import { lookup } from "node:dns/promises";
-import { lstat, mkdtemp, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { isIP } from "node:net";
 import { dirname, isAbsolute, join } from "node:path";
 import { isGlobalUnicast } from "../host/network-guard";
@@ -90,6 +90,8 @@ const NO_MANIFEST = "This repository has no lobby.json at the top. If the app is
 const NO_MANIFEST_IN = "There's no lobby.json in that subfolder.";
 // No git program: Windows ships none, and the PATH a program started from the Start menu gets may not name it.
 export const NO_GIT = "Lobby needs Git to fetch apps from a repository. Install Git from git-scm.com, then try again.";
+// A git older than 2.37, which has no http.curloptResolve (so the checked address could not be pinned).
+export const OLD_GIT = "Lobby needs Git 2.37 or newer to fetch apps from a repository. Update Git from git-scm.com, then try again.";
 // A failed clone of a github.com/<owner>/<repo> address the login could reach, by the login's state.
 const LOGIN_OFF = "Lobby couldn't find this repository. Check the address. If it's private, turn on Use my GitHub login in Settings → Microapps.";
 const NO_GH = "Lobby couldn't find this repository. Check the address. If it's private, install GitHub's gh command and sign in with gh auth login.";
@@ -103,8 +105,19 @@ const quotable = (path: string) => isAbsolute(path) && !/['\p{Cc}]/u.test(path);
 
 // From `git hash-object -t tree /dev/null`: the empty tree of a SHA-1 repository.
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-const SETTINGS = [`--attr-source=${EMPTY_TREE}`, "-c", "core.hooksPath=/dev/null", "-c", "core.symlinks=false",
+const SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.symlinks=false",
   "-c", "credential.interactive=false", "-c", "http.followRedirects=false"];
+const SETTINGS = [`--attr-source=${EMPTY_TREE}`, ...SAFE];
+// Git 2.37 to 2.40 have no --attr-source (it came in 2.41; Git for Windows 2.40 says "unknown option"). There the clone
+// is made with --no-checkout, $GIT_DIR/info/attributes, which outranks every .gitattributes in the tree (git help
+// gitattributes: it "has the highest precedence"), unsets every attribute that changes a file's bytes on the way out,
+// and only then are the files written, by `reset --hard`, which runs no hook.
+const NO_ATTRIBUTES = "* -filter -ident -text -working-tree-encoding !eol\n";
+const versionOf = (out: string): [number, number] | undefined => {
+  const m = /git version (\d+)\.(\d+)/.exec(out);
+  return m === null ? undefined : [Number(m[1]), Number(m[2])];
+};
+const before = (v: [number, number], major: number, minor: number) => v[0] < major || (v[0] === major && v[1] < minor);
 const ENV = { GIT_ALLOW_PROTOCOL: "https", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0" };
 const DROPPED = ["NETRC", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE"];
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -112,6 +125,10 @@ const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 // Thrown with one of the sentences above, so a caller can tell them from any other error.
 // Its message is one of the sentences above, so it can be shown as it is.
 export class GitError extends Error {}
+// git refused --attr-source: it is older than 2.41. Caught in clone, never shown.
+class OlderGit extends GitError {
+  constructor() { super(NOT_CLONED); }
+}
 
 export function checkGitUrl(url: string): { ok: true; url: URL } | { ok: false; reason: string } {
   if (typeof url !== "string") return { ok: false, reason: NOT_ADDRESS };
@@ -159,9 +176,11 @@ export function systemGit(opts: { program: string | (() => Promise<string | null
     return new Promise((resolve, reject) => {
       let child: ReturnType<typeof execFile>;
       try {
-        child = execFile(program, args, { env: { ...given, HOME: home, XDG_CONFIG_HOME: home }, timeout: opts.timeoutMs, killSignal: "SIGKILL" }, (error, stdout) => {
+        child = execFile(program, args, { env: { ...given, HOME: home, XDG_CONFIG_HOME: home }, timeout: opts.timeoutMs, killSignal: "SIGKILL" }, (error, stdout, stderr) => {
           if (error === null) resolve(String(stdout));
           else if ((error as NodeJS.ErrnoException).code === "ENOENT") reject(new GitError(NO_GIT));
+          // A git older than 2.41 stops at once on --attr-source; only that is told apart, never shown.
+          else if (!child.killed && /unknown option.*attr-source/.test(String(stderr))) reject(new OlderGit());
           else reject(new GitError(child.killed ? TOO_LONG : failure));
         });
       } catch {
@@ -227,9 +246,26 @@ export function systemGit(opts: { program: string | (() => Promise<string | null
         throw new GitError(NOT_CLONED);
       }
       try {
-        await run(program, [...SETTINGS, ...checked.pin, ...used.helper, "clone", "--depth", "1", "--no-tags", "--", checked.url, dir], home, used.failure,
-          used.helper.length === 0 ? env : loginEnv);
-        const out = await run(program, [...SETTINGS, `--git-dir=${join(dir, ".git")}`, "rev-parse", "--verify", "HEAD"], home, NO_COMMIT);
+        // A git that refuses --attr-source is older than 2.41: one from 2.37 clones again the older way (above); one
+        // older still has no http.curloptResolve, which it would ignore, so it is refused.
+        const clone = (settings: string[], extra: string[]) => run(program, [...settings, ...checked.pin, ...used.helper, "clone", "--depth", "1",
+          "--no-tags", ...extra, "--", checked.url, dir], home, used.failure, used.helper.length === 0 ? env : loginEnv);
+        let settings = SETTINGS;
+        try {
+          await clone(SETTINGS, []);
+        } catch (e) {
+          if (!(e instanceof OlderGit)) throw e;
+          const version = versionOf(await run(program, ["--version"], home, NOT_CLONED));
+          if (version === undefined || before(version, 2, 37)) throw new GitError(OLD_GIT);
+          if (!before(version, 2, 41)) throw new GitError(NOT_CLONED);
+          settings = SAFE;
+          await rm(dir, { recursive: true, force: true });
+          await clone(SAFE, ["--no-checkout"]);
+          await mkdir(join(dir, ".git", "info"), { recursive: true });
+          await writeFile(join(dir, ".git", "info", "attributes"), NO_ATTRIBUTES);
+          await run(program, [...SAFE, `--git-dir=${join(dir, ".git")}`, `--work-tree=${dir}`, "reset", "--hard", "--quiet", "HEAD"], home, NO_COMMIT);
+        }
+        const out = await run(program, [...settings, `--git-dir=${join(dir, ".git")}`, "rev-parse", "--verify", "HEAD"], home, NO_COMMIT);
         const commit = out.endsWith("\n") ? out.slice(0, -1) : out;
         if (!COMMIT.test(commit)) throw new GitError(NO_COMMIT);
         return { commit };
