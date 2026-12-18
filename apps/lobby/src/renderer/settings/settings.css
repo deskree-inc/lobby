@@ -31,7 +31,9 @@ button { font: inherit; letter-spacing: inherit; }
 
 /* The bar: Home's bar, with the Home tab and the gear. It is the window's title bar, so it drags the window. */
 .x-lobby { display: grid; grid-template-rows: var(--lobby-board-bar-height) minmax(0, 1fr); overflow: hidden; }
-.x-bar { height: var(--lobby-board-bar-height); padding-left: var(--lobby-board-bar-inset); padding-right: var(--lobby-board-bar-end, 0px); -webkit-app-region: drag; }
+/* At its right end, Settings' icon sits 24 px in from the window's edge (16 plus the 8 round the icon in its button), over the panel's
+   own icons; on Windows and Linux, 16 past the room kept for the window's buttons (the product owner, 2026-12-18). */
+.x-bar { height: var(--lobby-board-bar-height); padding-left: var(--lobby-board-bar-inset); padding-right: calc(var(--lobby-board-bar-end, 0px) + var(--lobby-space-16)); -webkit-app-region: drag; }
 .is-ready .x-bar { transition: padding-left .35s cubic-bezier(.2, .7, .2, 1); }
 .x-bar button, .x-bar .c-tab { -webkit-app-region: no-drag; }
 /* The open apps' tabs after Home, laid out as Home's bar lays them out (board.css), so nothing moves as settings opens

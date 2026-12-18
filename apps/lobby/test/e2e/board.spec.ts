@@ -881,6 +881,12 @@ test("the pencil beside the panel's line starts edit mode, and Done takes its pl
   const pencilBox = await pencil.locator(".ic").evaluate((e) => { const r = e.getBoundingClientRect(); return { right: Math.round(r.right), top: Math.round(r.top) }; });
   expect(line - pencilBox.right).toBe(24);
   expect(pencilBox.top).toBe(await page.locator(".x-add .ic").evaluate((e) => Math.round(e.getBoundingClientRect().top)));
+  // Settings' icon keeps 24 px from the window's right edge, over the panel's Microapps icon: on macOS. On Windows and
+  // Linux it keeps 24 px from the room left for the window's own buttons.
+  const right = (sel: string) => page.locator(sel).evaluate((e) => Math.round(window.innerWidth - e.getBoundingClientRect().right));
+  const end = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--lobby-board-bar-end")) || 0);
+  expect(await right(".x-bar-end > .settings .ic")).toBe(end + 24);
+  expect(await right(".x-microapps .ic")).toBe(24);
   await pencil.click();
   await expect(page.locator("html")).toHaveClass(/is-editing/);
   await expect(done).toBeVisible();
