@@ -158,6 +158,7 @@ describe("microapps' tools on the connector", () => {
     const agent = createAgentConnector({
       dir,
       commands: await commandsOf(registry),
+      installed: async () => true,
       installers: {
         "claude-code": claudeCodeAgentInstaller({
           program: async () => FAKE,

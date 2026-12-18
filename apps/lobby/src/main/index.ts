@@ -13,7 +13,9 @@ import { claudeCodeConnector } from "./connectors/claude-code";
 import { resolveProgram } from "./connectors/resolve-program";
 import { createAgentConnector, type AgentConnector } from "./connector/agent";
 import { BRIDGE_FILE } from "./connector/bridge";
-import { claudeCodeAgentInstaller } from "./connector/installer";
+import { claudeCodeAgentInstaller, codexAgentInstaller } from "./connector/installer";
+import { mcpFileInstaller } from "./connector/mcp-file";
+import { opencodeToolsInstaller } from "./connector/opencode-tools";
 import { findGit } from "./microapps/find-git";
 import { communityArchive, isCommunityRepo } from "./microapps/community-archive";
 import { createGeneral } from "./general";
@@ -287,6 +289,27 @@ function opencodeConfigDir(): string {
   if (process.env.LOBBY_OPENCODE_CONFIG) return process.env.LOBBY_OPENCODE_CONFIG;
   if (process.env.LOBBY_CLAUDE_SETTINGS) return join(dirname(process.env.LOBBY_CLAUDE_SETTINGS), "lobby-test-opencode");
   return join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode");
+}
+
+// The environment the connector's installer runs `codex mcp` with. When the tests name a temp hook file, Codex's folder
+// is the temp one beside it. Otherwise Codex finds its own: a CODEX_HOME that names a folder not made yet is an error to
+// Codex, so none is set.
+function codexEnv(): NodeJS.ProcessEnv {
+  if (process.env.LOBBY_CODEX_HOOKS || process.env.LOBBY_CLAUDE_SETTINGS) return { ...process.env, CODEX_HOME: dirname(codexHooksPath()) };
+  return process.env;
+}
+
+// Grok Build's MCP servers, beside its hook file (ADR 0084).
+function cursorMcpPath(): string {
+  return join(dirname(cursorHooksPath()), "mcp.json");
+}
+
+// The file of MCP servers Antigravity's agent app, its editor and agy all read (ADR 0084). Tests stand in for it as for
+// Codex's.
+function antigravityMcpPath(): string {
+  if (process.env.LOBBY_ANTIGRAVITY_MCP) return process.env.LOBBY_ANTIGRAVITY_MCP;
+  if (process.env.LOBBY_CLAUDE_SETTINGS) return join(dirname(process.env.LOBBY_CLAUDE_SETTINGS), "lobby-test-antigravity", "mcp_config.json");
+  return join(homedir(), ".gemini", "config", "mcp_config.json");
 }
 
 // Home on a new profile: the shipped calendar card (the day, the time, the date and the month), then Footprint's
@@ -1103,11 +1126,18 @@ async function start(): Promise<void> {
   // commands and the tools of every microapp whose "Share tools with your agents" switch is on. It listens only while
   // a harness's switch is on; Lobby's start runs no harness program. A session reads the tool list when it starts, so
   // the bridge is rewritten whenever that list can change: an install, an update, a removal or that switch.
+  const bridgePath = join(userData, BRIDGE_FILE);
   const agentConnector: AgentConnector = createAgentConnector({
     dir: userData, commands, drafts,
-    // The bridge is a bash script, which Claude Code on Windows cannot start: there the switch says it can't connect yet.
-    installers: process.platform === "win32" ? {} : { "claude-code": claudeCodeAgentInstaller({
-      program: () => resolveProgram("claude", agentEnv()), env: agentEnv(), bridgePath: join(userData, BRIDGE_FILE) }) },
+    // The bridge is a bash script, which no harness on Windows can start: there each switch says it can't connect yet.
+    installers: process.platform === "win32" ? {} : {
+      "claude-code": claudeCodeAgentInstaller({ program: () => resolveProgram("claude", agentEnv()), env: agentEnv(), bridgePath }),
+      codex: codexAgentInstaller({ program: () => resolveProgram("codex", codexEnv()), env: codexEnv(), bridgePath }),
+      cursor: mcpFileInstaller({ name: "Grok Build", file: cursorMcpPath(), entry: { type: "stdio", command: bridgePath } }),
+      opencode: opencodeToolsInstaller({ configDir: opencodeConfigDir(), bridgePath }),
+      antigravity: mcpFileInstaller({ name: "Antigravity", file: antigravityMcpPath(), entry: { command: bridgePath } }),
+    },
+    installed: (id) => sessions.installed(id),
     microapps: { registry, tools, outside: (id) => grants.has(id, "outside-tools") },
   });
   const refreshAgentTools = () => void agentConnector.refreshTools().catch(() => undefined);
@@ -1365,11 +1395,11 @@ async function start(): Promise<void> {
     // Answered on every path: a request left unanswered would hang, and one the guard failed on is cancelled.
     void cancels(details).then((cancel) => callback({ cancel }), () => callback({ cancel: true }));
   });
-  // The Privacy page's calls (widget board plan Task 113). The one backup is the one the installer writes beside Claude
-  // Code's settings file; Finder is reached only here.
+  // The Privacy page's calls (widget board plan Task 113). The backups are the ones the installers write beside the
+  // harnesses' hook files and MCP files; Finder is reached only here.
   const privacy = createPrivacy({
     dir: userData, sessions, today,
-    backups: () => [claudeSettingsPath(), codexHooksPath(), cursorHooksPath()].map((file) => `${file}.lobby-backup`),
+    backups: () => [claudeSettingsPath(), codexHooksPath(), cursorHooksPath(), cursorMcpPath(), antigravityMcpPath()].map((file) => `${file}.lobby-backup`),
     finder: { reveal: (p) => shell.showItemInFolder(p), open: (d) => void shell.openPath(d) },
   });
   // Lobby's own updates (ADR 0071, ADR 0079). Only a signed release in Applications, or on Windows a Lobby its installer

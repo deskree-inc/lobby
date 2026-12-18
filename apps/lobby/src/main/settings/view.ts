@@ -299,7 +299,7 @@ export function createSettingsView(deps: {
   const NO_AGENT = "Lobby cannot connect an agent for this harness yet";
   handle(AGENT_STATUS, async (id) => {
     const h = harnessId(id);
-    return deps.agent ? deps.agent.status(h) : { on: false, reachable: false, covers: "terminal" };
+    return deps.agent ? deps.agent.status(h) : { on: false, reachable: false, covers: "terminal", installed: false };
   });
   handle(AGENT_PLAN, (id) => {
     const h = harnessId(id);

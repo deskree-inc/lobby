@@ -6,12 +6,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HarnessId } from "../../shared/types";
 import { createCommands, type Commands, type Surfaces, type Where } from "../commands";
 import { ensureConnectorAddress, loadOrCreateConfig, updateConfig } from "../config";
 import { folderRegistry } from "../microapps/registry";
 import { createAgentConnector, type AgentConnector } from "./agent";
 import { BRIDGE_ADDRESS_FILE, BRIDGE_FILE, bridgeScript } from "./bridge";
-import { claudeCodeAgentInstaller, type AgentInstaller } from "./installer";
+import { claudeCodeAgentInstaller, codexAgentInstaller, type AgentInstaller } from "./installer";
 import type { ConnectorServer } from "./server";
 import { connectorTools } from "./tools";
 
@@ -30,6 +31,7 @@ vi.mock("./server", async (importOriginal) => {
 });
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fakes/claude-mcp.mjs");
+const CODEX = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fakes/codex-mcp.mjs");
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/microapps");
 const REMOVE_YOURSELF = "Lobby could not take its entry out of Claude Code. To take it out yourself, run: claude mcp remove -s user lobby";
 
@@ -106,8 +108,10 @@ function installerFor(extra: Record<string, string> = {}): AgentInstaller {
   });
 }
 
-function connector(installers: Partial<Record<"claude-code" | "codex" | "cursor", AgentInstaller>> = { "claude-code": installerFor() }): AgentConnector {
-  const made = createAgentConnector({ dir, commands, installers });
+function connector(
+  installers: Partial<Record<HarnessId, AgentInstaller>> = { "claude-code": installerFor() }, installed = async (_id: HarnessId) => true,
+): AgentConnector {
+  const made = createAgentConnector({ dir, commands, installers, installed });
   connectors.push(made);
   return made;
 }
@@ -135,7 +139,7 @@ describe("the agent connector", () => {
     expect(await runs()).toEqual([]);
     expect(existsSync(bridgeFile())).toBe(false);
     expect(existsSync(addressFile())).toBe(false);
-    expect(await agent.status("claude-code")).toEqual({ on: false, reachable: false, covers: "terminal" });
+    expect(await agent.status("claude-code")).toEqual({ on: false, reachable: false, covers: "terminal", installed: true });
   });
 
   it("connect starts the server, writes the bridge and the address, installs, and saves the switch", async () => {
@@ -150,8 +154,8 @@ describe("the agent connector", () => {
     expect(await modeOf(bridgeFile())).toBe(0o700);
     expect(await modeOf(join(dir, "config.json"))).toBe(0o600);
     expect(await lobbyEntry()).toEqual({ type: "stdio", command: bridgeFile(), args: [] });
-    expect(await agent.status("claude-code")).toEqual({ on: true, reachable: true, covers: "terminal" });
-    expect(await agent.status("codex")).toEqual({ on: false, reachable: false, covers: "terminal" });
+    expect(await agent.status("claude-code")).toEqual({ on: true, reachable: true, covers: "terminal", installed: true });
+    expect(await agent.status("codex")).toEqual({ on: false, reachable: false, covers: "terminal", installed: true });
   });
 
   it("a taken port: not reachable with the reason, and the harness's program is never run", async () => {
@@ -160,7 +164,7 @@ describe("the agent connector", () => {
     const agent = connector();
     const reason = `Lobby could not listen on its connector port ${port}: another program is using it.`;
     await expect(agent.connect("claude-code")).rejects.toThrow(new Error(reason));
-    expect(await agent.status("claude-code")).toEqual({ on: false, reachable: false, reason, covers: "terminal" });
+    expect(await agent.status("claude-code")).toEqual({ on: false, reachable: false, reason, covers: "terminal", installed: true });
     expect(await runs()).toEqual([]);
     expect(existsSync(addressFile())).toBe(false);
     expect((await loadOrCreateConfig(dir)).agentOn).toBeUndefined();
@@ -168,7 +172,7 @@ describe("the agent connector", () => {
     await updateConfig(dir, (saved) => ({ ...saved, agentOn: ["claude-code"] }));
     const later = connector();
     await expect(later.start()).resolves.toBeUndefined();
-    expect(await later.status("claude-code")).toEqual({ on: true, reachable: false, reason, covers: "terminal" });
+    expect(await later.status("claude-code")).toEqual({ on: true, reachable: false, reason, covers: "terminal", installed: true });
     expect(await runs()).toEqual([]);
     expect(existsSync(addressFile())).toBe(false);
   });
@@ -181,7 +185,7 @@ describe("the agent connector", () => {
     expect(await canBind(saved.connectorPort!)).toBe(true);
     expect(existsSync(addressFile())).toBe(false);
     expect(await lobbyEntry()).toBeUndefined();
-    expect(await agent.status("claude-code")).toEqual({ on: false, reachable: false, covers: "terminal" });
+    expect(await agent.status("claude-code")).toEqual({ on: false, reachable: false, covers: "terminal", installed: true });
   });
 
   it("disconnect removes the entry, closes the server and removes the address file", async () => {
@@ -193,7 +197,7 @@ describe("the agent connector", () => {
     expect(await canBind(connectorPort!)).toBe(true);
     expect(existsSync(addressFile())).toBe(false);
     expect((await loadOrCreateConfig(dir)).agentOn).toEqual([]);
-    expect(await agent.status("claude-code")).toEqual({ on: false, reachable: false, covers: "terminal" });
+    expect(await agent.status("claude-code")).toEqual({ on: false, reachable: false, covers: "terminal", installed: true });
     expect((await runs()).filter((args) => args[1] === "remove")).toEqual([["mcp", "remove", "-s", "user", "lobby"]]);
   });
 
@@ -228,7 +232,7 @@ describe("the agent connector", () => {
     const { connectorToken } = await loadOrCreateConfig(dir);
     expect(await readFile(addressFile(), "utf8")).toBe(`http://127.0.0.1:${connectorPort}/mcp/${connectorToken}\n`);
     expect((await stat(bridgeFile())).ino).toBe(bridgeBefore.ino);
-    expect(await agent.status("claude-code")).toEqual({ on: true, reachable: true, covers: "terminal" });
+    expect(await agent.status("claude-code")).toEqual({ on: true, reachable: true, covers: "terminal", installed: true });
     expect((await runs()).length).toBe(before);
   });
 
@@ -244,12 +248,56 @@ describe("the agent connector", () => {
     expect(await agent.plan("claude-code")).toContain(`${FAKE} mcp add-json -s user lobby '{"type":"stdio"`);
   });
 
+  it("a harness that is not installed is refused with nothing written, says so in its status, and can still be switched off", async () => {
+    const present = new Set<HarnessId>();
+    const agent = connector({ "claude-code": installerFor() }, async (id) => present.has(id));
+    expect(await agent.status("claude-code")).toEqual({ on: false, reachable: false, covers: "terminal", installed: false });
+    await expect(agent.connect("claude-code")).rejects.toThrow(new Error("It isn't installed on this computer"));
+    expect(await runs()).toEqual([]);
+    expect(existsSync(bridgeFile())).toBe(false);
+    expect(existsSync(addressFile())).toBe(false);
+    expect((await loadOrCreateConfig(dir)).agentOn).toBeUndefined();
+
+    present.add("claude-code");
+    await agent.connect("claude-code");
+    expect(await agent.status("claude-code")).toEqual({ on: true, reachable: true, covers: "terminal", installed: true });
+    // Removed from the computer after: the switch shows it, and turning it off takes Lobby's entry out.
+    present.delete("claude-code");
+    expect(await agent.status("claude-code")).toEqual({ on: true, reachable: true, covers: "terminal", installed: false });
+    await agent.disconnect("claude-code");
+    expect(await lobbyEntry()).toBeUndefined();
+    expect((await loadOrCreateConfig(dir)).agentOn).toEqual([]);
+  });
+
+  it("each harness's switch is its own: one off leaves the other's entry and the server", async () => {
+    const codexHome = join(root, "codex home");
+    await mkdir(codexHome);
+    const codex = codexAgentInstaller({
+      program: async () => CODEX,
+      env: { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, CODEX_HOME: codexHome },
+      bridgePath: bridgeFile(),
+    });
+    const agent = connector({ "claude-code": installerFor(), codex });
+    await agent.connect("claude-code");
+    await agent.connect("codex");
+    expect((await loadOrCreateConfig(dir)).agentOn).toEqual(["claude-code", "codex"]);
+    const codexEntry = async () => JSON.parse(await readFile(join(codexHome, "fake-mcp.json"), "utf8")).lobby;
+    expect(await codexEntry()).toEqual({ command: bridgeFile(), args: [] });
+    await agent.disconnect("claude-code");
+    expect(await lobbyEntry()).toBeUndefined();
+    expect(await codexEntry()).toEqual({ command: bridgeFile(), args: [] });
+    expect(await agent.status("codex")).toEqual({ on: true, reachable: true, covers: "terminal", installed: true });
+    await agent.disconnect("codex");
+    expect(await codexEntry()).toBeUndefined();
+    expect(existsSync(addressFile())).toBe(false);
+  });
+
   it("two connects started together install once", async () => {
     const agent = connector();
     await Promise.all([agent.connect("claude-code"), agent.connect("claude-code")]);
     expect((await runs()).filter((args) => args[1] === "add-json")).toHaveLength(1);
     expect((await loadOrCreateConfig(dir)).agentOn).toEqual(["claude-code"]);
-    expect(await agent.status("claude-code")).toEqual({ on: true, reachable: true, covers: "terminal" });
+    expect(await agent.status("claude-code")).toEqual({ on: true, reachable: true, covers: "terminal", installed: true });
   });
 
   it("a stale address file from an earlier run is removed at start, before anything listens", async () => {
@@ -284,11 +332,11 @@ describe("the agent connector", () => {
     // Stopped from outside the switch, as a server that fails or is closed on its own would be.
     await made[0]!.close();
     expect(existsSync(addressFile())).toBe(false);
-    expect(await agent.status("claude-code")).toEqual({ on: true, reachable: false, covers: "terminal" });
+    expect(await agent.status("claude-code")).toEqual({ on: true, reachable: false, covers: "terminal", installed: true });
     // The next start listens again and writes the address again.
     await agent.start();
     expect(existsSync(addressFile())).toBe(true);
-    expect(await agent.status("claude-code")).toEqual({ on: true, reachable: true, covers: "terminal" });
+    expect(await agent.status("claude-code")).toEqual({ on: true, reachable: true, covers: "terminal", installed: true });
   });
 
   it("a taken port at start rotates the token", async () => {
@@ -358,7 +406,7 @@ describe("the agent connector", () => {
     const path = join(root, "drafts", "1");
     let calls = 0;
     const drafts = { newFolder: async () => { calls += 1; return { draft: "1", path, guide: "the guide" }; } };
-    const agent = createAgentConnector({ dir, commands, installers: { "claude-code": installerFor() }, drafts });
+    const agent = createAgentConnector({ dir, commands, installers: { "claude-code": installerFor() }, installed: async () => true, drafts });
     connectors.push(agent);
     await agent.connect("claude-code");
     // The bridge lists it, and a call on the bridge's one-shot path reaches the stand-in.
