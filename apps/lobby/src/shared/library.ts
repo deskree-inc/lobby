@@ -138,11 +138,11 @@ export interface LobbyLibrary {
     /** Runs argv[0] with the rest as its arguments, never through a shell, after the person says yes in Lobby's dialog. purpose, one line of at most 120 characters, is shown in that dialog as this microapp's words on what the command is for. Resolves with its exit code and output, or with the reason it did not run or was ended. */
     run(argv: string[], opts?: { timeoutMs?: number; purpose?: string }): Promise<{ ok: true; code: number; stdout: string; stderr: string; truncated: boolean } | { ok: false; reason: string }>;
   };
-  /** Speech turned into text on this Mac, with the speech permission (ADR 0084). The audio is whatever this page already has: its own microphone, or the voices of a call. Nothing is sent anywhere. Needs a Mac with Apple silicon and macOS 26. */
+  /** Speech turned into text on this Mac, with the speech permission (ADR 0084). The audio is whatever this page already has: its own microphone, or the voices of a call. Nothing is sent anywhere. Needs a Mac with Apple silicon and macOS 15 or later. */
   speech: {
-    /** "off": the switch is off. "unavailable": this Lobby or this Mac cannot do it. "missing": the model (about 270 MB) is not on this Mac yet. "downloading": it is being fetched. "ready": a stream can open. */
+    /** "off": the switch is off. "unavailable": this Lobby or this Mac cannot do it. "missing": Speech to text, a download Lobby keeps in Settings › Components, is not on this Mac. "downloading": it is being fetched. "ready": a stream can open. */
     status(): Promise<SpeechStatus>;
-    /** Downloads the model when it is missing. Only right after the person clicks or presses a key in this frame. Resolves when it is on this Mac. */
+    /** Asks for Speech to text when it is missing: Lobby's own sheet says what it costs, and it downloads only when the person says Download. Only right after the person clicks or presses a key in this frame. Resolves when it is on this Mac, or with why not ("Not downloaded." when they said no). */
     prepare(): Promise<{ ok: true } | { ok: false; reason: string }>;
     /** Opens a stream for one voice. terms are names and words to spell right: at most 100, each 1 to 40 characters with no comma; they replace this microapp's earlier list. At most 8 streams at a time. A stream given no audio for 10 seconds is closed. */
     open(opts?: { terms?: string[] }): Promise<{ ok: true; stream: number } | { ok: false; reason: string }>;
@@ -156,9 +156,9 @@ export interface LobbyLibrary {
     onLine(cb: (line: SpeechLine) => void): () => void;
     /** Calls cb when Lobby closed a stream this frame opened, with why. The function it returns stops the calls. */
     onClosed(cb: (closed: { stream: number; reason: string }) => void): () => void;
-    /** Where speaking stands, with the same states as status(), for the voice's own files (about 170 MB). */
+    /** Where speaking stands, with the same states as status(), for Agent voice, its own download. */
     voiceStatus(): Promise<SpeechStatus>;
-    /** Downloads the voice when it is missing. Only right after the person clicks or presses a key in this frame. Resolves when it is on this Mac. */
+    /** Asks for Agent voice when it is missing, as prepare() does for Speech to text. Only right after the person clicks or presses a key in this frame. Resolves when it is on this Mac, or with why not. */
     prepareVoice(): Promise<{ ok: true } | { ok: false; reason: string }>;
     /** Makes speech from text, on this Mac: 1 to 2,000 characters, in the voice named (default "harper"). Resolves with the say's number once it is taken; its sound then comes to onSound for this page to play, since Lobby plays nothing itself, and its end to onSaid. Says are made one after another; at most 8 may wait. */
     say(text: string, opts?: { voice?: SpeechVoice }): Promise<{ ok: true; say: number } | { ok: false; reason: string }>;

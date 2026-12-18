@@ -1,6 +1,6 @@
 // Components (ADR 0085): what microapps need downloaded to this Mac, which Lobby knows by name. Each is fetched only
-// when the person agrees, in Lobby's own sheet or with Download in Settings › Components, from an address written here,
-// and each file is kept only when its size and SHA-256 are the ones written here. A microapp can name none of its own.
+// when the person says Download in Lobby's own sheet, from an address written here, and each file is kept only when
+// its size and SHA-256 are the ones written here. A microapp can name none of its own.
 //
 // Two today, sharing Moonshine Voice's library, which comes from Moonshine's own package on PyPI: Speech to text (the
 // library and Moonshine's English model) and Agent voice (the library and Gradium's Phonon). The library is fetched
@@ -10,10 +10,10 @@ import { SPEECH_MODEL, type SpeechModelFile, type SpeechResult } from "../host/s
 import { VOICE_MODEL } from "../host/speak";
 
 export type ComponentId = "speech" | "voice";
-export const COMPONENT_IDS: readonly ComponentId[] = ["speech", "voice"];
+const IDS: readonly ComponentId[] = ["speech", "voice"];
 
 // Moonshine Voice 0.1.6 as published on PyPI for Apple silicon and macOS 15: the two libraries Lobby keeps of it.
-export const MOONSHINE = {
+const MOONSHINE = {
   folder: "moonshine-0.1.6",
   url: "https://files.pythonhosted.org/packages/25/ad/91ef5908f592faff47dd4e03073b3eb073ce88f984f6bc86031e02057a69/moonshine_voice-0.1.6-py3-none-macosx_15_0_arm64.whl",
   bytes: 18_670_056,
@@ -24,39 +24,23 @@ export const MOONSHINE = {
   ],
 } as const;
 const LIBRARY_BYTES = MOONSHINE.files.reduce((n, f) => n + f.bytes, 0);
-export const PROGRAM = "lobby-speech";
+const PROGRAM = "lobby-speech";
 
 interface Model { folder: string; base: string; files: readonly SpeechModelFile[] }
-// What each component is, in the person's words, and what it costs.
-const ABOUT: Record<ComponentId, { name: string; detail: string; memory: string; note?: string; model: Model; modelName: string; from: string }> = {
-  speech: {
-    name: "Speech to text",
-    detail: "Turns voices into text on this Mac, for transcripts and questions asked aloud. No audio leaves it.",
-    memory: "830 MB",
-    note: "Audio never leaves this Mac.",
-    model: SPEECH_MODEL, modelName: "Moonshine Medium", from: "download.moonshine.ai",
-  },
-  voice: {
-    name: "Agent voice",
-    detail: "Lets an agent's answers be said aloud, made on this Mac.",
-    memory: "490 MB",
-    model: VOICE_MODEL, modelName: "Phonon", from: "download.moonshine.ai",
-  },
+// What each component is called, what it costs to run, and who made it, in the person's words for Lobby's sheet.
+const ABOUT: Record<ComponentId, { name: string; memory: string; by: string; note?: string; model: Model; modelName: string }> = {
+  speech: { name: "Speech to text", memory: "830 MB", by: "From Moonshine.", note: "Audio never leaves this Mac.", model: SPEECH_MODEL, modelName: "Moonshine Medium" },
+  voice: { name: "Agent voice", memory: "490 MB", by: "Phonon, by Gradium.", model: VOICE_MODEL, modelName: "Phonon" },
 };
 const modelBytes = (m: Model) => m.files.reduce((n, f) => n + f.bytes, 0);
 
-export interface ComponentPart { name: string; from: string; bytes: number; shared: boolean }
 export interface ComponentView {
   id: ComponentId;
   name: string;
-  detail: string;                                           // for Lobby's sheet
-  memory: string;
-  parts: ComponentPart[];
+  parts: { name: string; bytes: number; shared: boolean }[];
   // unavailable: this Mac or this build cannot run it.
   state: "unavailable" | "missing" | "downloading" | "ready";
   progress?: { bytes: number; of: number };
-  usedBy: string[];
-  problem?: string;
 }
 export interface ComponentsView { folder: string; bytes: number; list: ComponentView[] }
 
@@ -65,24 +49,24 @@ export interface Components {
   program(): string | undefined;                            // the copy beside the library; undefined where none can run
   ready(id: ComponentId): boolean;
   progress(id: ComponentId): { bytes: number; of: number } | undefined;
-  // From a microapp, right after its click: Lobby's sheet first. From Settings, the click on Download was the yes.
-  get(id: ComponentId, asker?: string): Promise<SpeechResult>;
+  // For a microapp, right after its click: Lobby's sheet first, then the download.
+  get(id: ComponentId, asker: string): Promise<SpeechResult>;
   remove(id: ComponentId): Promise<SpeechResult>;
   view(): ComponentsView;
   onChange(cb: () => void): () => void;
-  start(): Promise<void>;                                   // moves files kept before components, and copies the program
+  start(): Promise<void>;                                   // copies a newer Lobby's program over the one there
 }
 
 const NOT_HERE = "This Mac cannot run it: it needs Apple silicon and macOS 15 or later.";
 const SAID_NO = "Not downloaded.";
-const FAILED = "It could not be downloaded. Try again in Settings › Components.";
-const BUSY = "It is downloading.";
+const FAILED = "It could not be downloaded. Try again.";
+const DOWNLOADING = "It is downloading.";
+const DELETING = "It is being deleted.";
 
 export function createComponents(deps: {
   root: string;                                             // the components folder in Lobby's data folder
   runs: boolean;                                            // Apple silicon, macOS 15 or later, and a build with the program
   program: string | undefined;                              // Lobby's own lobby-speech
-  usedBy(): string[];                                       // the names of the microapps with the speech switch on
   has(path: string): boolean;
   download(url: string, dest: string, expect: { bytes: number; sha256: string }, onBytes: (n: number) => void): Promise<void>;
   // Takes the named entries out of a zip archive into dir, without their folders.
@@ -92,21 +76,22 @@ export function createComponents(deps: {
   copyProgram(from: string, to: string): Promise<void>;     // only when it differs, and executable
   mark(path: string): Promise<void>;
   remove(path: string): Promise<void>;
-  move(from: string, to: string): Promise<void>;
   // Lobby's sheet: Download (true) or Not now.
-  ask(asker: string, about: { name: string; download: number; memory: string; note?: string }): Promise<boolean>;
+  ask(asker: string, about: { name: string; download: number; memory: string; by: string; note?: string }): Promise<boolean>;
   unload(id: ComponentId, reason: string): void;            // stop whatever runs on it, now that it is gone
-  legacy: string;                                           // where ADR 0084 kept the model and the voice
   join(...parts: string[]): string;
 }): Components {
   const lib = deps.join(deps.root, MOONSHINE.folder);
   const libMark = deps.join(lib, "checked");
   const dirOf = (id: ComponentId) => deps.join(deps.root, ABOUT[id].model.folder);
   const markOf = (id: ComponentId) => deps.join(dirOf(id), "checked");
-  const jobs = new Map<ComponentId, { bytes: number; of: number; done: Promise<SpeechResult> }>();
-  const problems = new Map<ComponentId, string>();
+  const fileOf = (id: ComponentId, name: string) => deps.join(dirOf(id), ...name.split("/"));
+  // A download in progress: whether it waits on the library's own fetch, and how far its model is.
+  const jobs = new Map<ComponentId, { library: boolean; model: number; of: number; done: Promise<SpeechResult> }>();
+  const asking = new Map<ComponentId, Promise<SpeechResult>>();
+  const removing = new Set<ComponentId>();
   const listeners = new Set<() => void>();
-  let libraryJob: Promise<void> | undefined;
+  let library: { bytes: number; done: Promise<void> } | undefined;
   let tick: ReturnType<typeof setTimeout> | undefined;
 
   const changed = (): void => { for (const cb of listeners) cb(); };
@@ -116,12 +101,15 @@ export function createComponents(deps: {
     tick = setTimeout(() => { tick = undefined; changed(); }, 500);
   };
 
-  const hasLibrary = () => deps.has(libMark) && deps.has(deps.join(lib, PROGRAM));
-  const ready = (id: ComponentId) => deps.runs && hasLibrary() && deps.has(markOf(id));
+  // Here only while every file still is: one deleted by hand in Finder makes it missing, and its download then
+  // fetches only what is gone.
+  const libraryChecked = () => deps.has(libMark) && MOONSHINE.files.every((f) => deps.has(deps.join(lib, f.name)));
+  const hasLibrary = () => libraryChecked() && deps.has(deps.join(lib, PROGRAM));
+  const modelHere = (id: ComponentId) => deps.has(markOf(id)) && ABOUT[id].model.files.every((f) => deps.has(fileOf(id, f.name)));
+  const ready = (id: ComponentId) => deps.runs && !removing.has(id) && hasLibrary() && modelHere(id);
 
   async function fetchLibrary(onBytes: (n: number) => void): Promise<void> {
-    if (hasLibrary()) return;
-    if (!deps.has(libMark)) {
+    if (!libraryChecked()) {
       const wheel = deps.join(lib, "moonshine_voice.whl");
       await deps.download(MOONSHINE.url, wheel, { bytes: MOONSHINE.bytes, sha256: MOONSHINE.sha256 }, onBytes);
       try {
@@ -145,7 +133,7 @@ export function createComponents(deps: {
     const m = ABOUT[id].model;
     let before = 0;
     for (const file of m.files) {
-      const dest = deps.join(dirOf(id), ...file.name.split("/"));
+      const dest = fileOf(id, file.name);
       if (!deps.has(dest)) {
         const at = before;
         await deps.download(m.base + file.name, dest, { bytes: file.bytes, sha256: file.sha256 }, (n) => onBytes(at + Math.min(n, file.bytes)));
@@ -156,25 +144,28 @@ export function createComponents(deps: {
     await deps.mark(markOf(id));
   }
 
+  // What a download fetches: the library's package only when its files are not here yet.
+  const downloadBytes = (id: ComponentId) => modelBytes(ABOUT[id].model) + (libraryChecked() ? 0 : MOONSHINE.bytes);
+
   function download(id: ComponentId): Promise<SpeechResult> {
     const running = jobs.get(id);
     if (running) return running.done;
     const needLibrary = !hasLibrary();
-    const libraryBytes = deps.has(libMark) ? 0 : MOONSHINE.bytes;
-    const job = { bytes: 0, of: (needLibrary ? libraryBytes : 0) + modelBytes(ABOUT[id].model), done: Promise.resolve<SpeechResult>({ ok: true }) };
-    problems.delete(id);
+    const job = { library: !libraryChecked(), model: 0, of: downloadBytes(id), done: Promise.resolve<SpeechResult>({ ok: true }) };
     job.done = (async (): Promise<SpeechResult> => {
       try {
-        // Two components may start at once: the library is fetched once.
+        // Two components may start at once: the library is fetched once, and both show how far it is.
         if (needLibrary) {
-          libraryJob ??= fetchLibrary((n) => { job.bytes = n; soon(); }).finally(() => { libraryJob = undefined; });
-          await libraryJob;
+          if (!library) {
+            const l = { bytes: 0, done: Promise.resolve() };
+            l.done = fetchLibrary((n) => { l.bytes = n; soon(); }).finally(() => { if (library === l) library = undefined; });
+            library = l;
+          }
+          await library.done;
         }
-        const after = needLibrary ? libraryBytes : 0;
-        await fetchModel(id, (n) => { job.bytes = after + n; soon(); });
+        await fetchModel(id, (n) => { job.model = n; soon(); });
         return { ok: true };
       } catch {
-        problems.set(id, FAILED);
         return { ok: false, reason: FAILED };
       } finally {
         jobs.delete(id);
@@ -186,63 +177,69 @@ export function createComponents(deps: {
     return job.done;
   }
 
-  const cost = (id: ComponentId) => {
-    const needs = hasLibrary() ? 0 : 1;
-    const model = modelBytes(ABOUT[id].model);
-    return { download: model + needs * MOONSHINE.bytes, disk: model + needs * LIBRARY_BYTES };
+  const progress = (id: ComponentId) => {
+    const j = jobs.get(id);
+    if (!j) return undefined;
+    return { bytes: (j.library ? (library?.bytes ?? MOONSHINE.bytes) : 0) + j.model, of: j.of };
   };
 
   return {
     dir: dirOf,
     program: () => (deps.runs ? deps.join(lib, PROGRAM) : undefined),
     ready,
-    progress: (id) => { const j = jobs.get(id); return j ? { bytes: j.bytes, of: j.of } : undefined; },
+    progress,
 
-    async get(id, asker) {
-      if (!deps.runs) return { ok: false, reason: NOT_HERE };
-      if (ready(id)) return { ok: true };
+    get(id, asker) {
+      if (!deps.runs) return Promise.resolve({ ok: false, reason: NOT_HERE });
+      if (removing.has(id)) return Promise.resolve({ ok: false, reason: DELETING });
+      if (ready(id)) return Promise.resolve({ ok: true });
       const running = jobs.get(id);
       if (running) return running.done;
-      if (asker !== undefined) {
-        const about = ABOUT[id];
-        const yes = await deps.ask(asker, { name: about.name, download: cost(id).download, memory: about.memory, ...(about.note ? { note: about.note } : {}) });
-        if (!yes) return { ok: false, reason: SAID_NO };
-      }
-      return download(id);
+      // Several asks from one click show one sheet, and each gets its answer.
+      const open = asking.get(id);
+      if (open) return open;
+      const about = ABOUT[id];
+      const answer = deps.ask(asker, { name: about.name, download: downloadBytes(id), memory: about.memory, by: about.by, ...(about.note ? { note: about.note } : {}) })
+        .then((yes) => (yes ? download(id) : { ok: false as const, reason: SAID_NO }))
+        .finally(() => { asking.delete(id); });
+      asking.set(id, answer);
+      return answer;
     },
 
     async remove(id) {
-      if (jobs.has(id)) return { ok: false, reason: BUSY };
-      deps.unload(id, `${ABOUT[id].name} was deleted.`);
-      await deps.remove(dirOf(id));
-      problems.delete(id);
-      // The library goes with the last component that needs it.
-      const other = COMPONENT_IDS.find((x) => x !== id)!;
-      if (!deps.has(markOf(other)) && !jobs.has(other)) await deps.remove(lib);
-      changed();
+      if (jobs.has(id)) return { ok: false, reason: DOWNLOADING };
+      if (removing.has(id)) return { ok: false, reason: DELETING };
+      removing.add(id);
+      try {
+        // The mark goes first, so nothing starts on a folder being deleted; then whatever runs on it stops.
+        await deps.remove(markOf(id));
+        deps.unload(id, `${ABOUT[id].name} was deleted.`);
+        await deps.remove(dirOf(id));
+        // The library goes with the last component that needs it.
+        const other = IDS.find((x) => x !== id)!;
+        if (!deps.has(markOf(other)) && !jobs.has(other)) await deps.remove(lib);
+      } finally {
+        removing.delete(id);
+        changed();
+      }
       return { ok: true };
     },
 
     view() {
-      const users = deps.usedBy();
-      const list = COMPONENT_IDS.map((id): ComponentView => {
+      const list = IDS.map((id): ComponentView => {
         const about = ABOUT[id];
-        const job = jobs.get(id);
-        const state = !deps.runs ? "unavailable" : job ? "downloading" : ready(id) ? "ready" : "missing";
-        const problem = problems.get(id);
+        const p = progress(id);
         return {
-          id, name: about.name, detail: about.detail, memory: about.memory,
+          id, name: about.name,
           parts: [
-            { name: "Moonshine library", from: "files.pythonhosted.org", bytes: LIBRARY_BYTES, shared: true },
-            { name: about.modelName, from: about.from, bytes: modelBytes(about.model), shared: false },
+            { name: "Moonshine library", bytes: LIBRARY_BYTES, shared: true },
+            { name: about.modelName, bytes: modelBytes(about.model), shared: false },
           ],
-          state,
-          ...(job ? { progress: { bytes: job.bytes, of: job.of } } : {}),
-          usedBy: users,
-          ...(problem ? { problem } : {}),
+          state: !deps.runs ? "unavailable" : p ? "downloading" : ready(id) ? "ready" : "missing",
+          ...(p ? { progress: p } : {}),
         };
       });
-      const bytes = (deps.has(libMark) ? LIBRARY_BYTES : 0) + COMPONENT_IDS.reduce((n, id) => n + (deps.has(markOf(id)) ? modelBytes(ABOUT[id].model) : 0), 0);
+      const bytes = (deps.has(libMark) ? LIBRARY_BYTES : 0) + IDS.reduce((n, id) => n + (deps.has(markOf(id)) ? modelBytes(ABOUT[id].model) : 0), 0);
       return { folder: deps.root, bytes, list };
     },
 
@@ -252,13 +249,8 @@ export function createComponents(deps: {
     },
 
     async start() {
-      // ADR 0084 kept the model and the voice in speech/: they move here rather than being fetched again.
-      for (const id of COMPONENT_IDS) {
-        const old = deps.join(deps.legacy, ABOUT[id].model.folder);
-        if (deps.has(deps.join(old, "checked")) && !deps.has(markOf(id))) await deps.move(old, dirOf(id)).catch(() => undefined);
-      }
       // A newer Lobby brings a newer program: it is copied over the one beside the library.
-      if (deps.runs && deps.has(libMark) && deps.program !== undefined) await deps.copyProgram(deps.program, deps.join(lib, PROGRAM)).catch(() => undefined);
+      if (deps.runs && libraryChecked() && deps.program !== undefined) await deps.copyProgram(deps.program, deps.join(lib, PROGRAM)).catch(() => undefined);
       changed();
     },
   };

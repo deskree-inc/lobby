@@ -30,7 +30,7 @@ if (process.platform !== "darwin" || process.arch !== "arm64") {
   process.exit(0);
 }
 
-if (!existsSync(join(lib, "lib", "libmoonshine.a")) || readFileSync(join(vendor, "version"), "utf8").trim() !== SHA256) {
+if (!existsSync(join(lib, "lib", "libmoonshine.a")) || !existsSync(join(vendor, "version")) || readFileSync(join(vendor, "version"), "utf8").trim() !== SHA256) {
   rmSync(vendor, { recursive: true, force: true });
   mkdirSync(vendor, { recursive: true });
   console.log(`Fetching Moonshine Voice ${VERSION}`);

@@ -27,7 +27,7 @@ import { createVoice, VOICE_MODEL } from "./host/speak";
 import { createSpeech, SPEECH_MODEL } from "./host/speech";
 import { downloadChecked, startSpeechProcess } from "./host/speech-node";
 import { createComponents, type ComponentId } from "./components/components";
-import { copyProgram, mark as markFile, move as moveFolder, removeAll, sha256 as sha256Of, sizeOf, unpack } from "./components/components-node";
+import { copyProgram, mark as markFile, removeAll, sha256 as sha256Of, sizeOf, unpack } from "./components/components-node";
 import { createPreviews } from "./host/preview";
 import { callerCheck, handleFor } from "./host/callers";
 import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host/frames";
@@ -1307,13 +1307,11 @@ async function start(): Promise<void> {
   let voice: ReturnType<typeof createVoice> | undefined;
   const components = createComponents({
     root: join(userData, "components"),
-    legacy: join(userData, "speech"),
     runs: speechRuns,
     program: speechRuns ? speechProgram : undefined,
-    usedBy: () => registry.list().filter((m) => grants.has(m.id, "speech")).map((m) => m.name),
     has: (path) => existsSync(path),
     download: (url, dest, expect, onBytes) => downloadChecked(url, dest, expect, onBytes),
-    unpack, sha256: sha256Of, sizeOf, copyProgram, mark: markFile, remove: removeAll, move: moveFolder,
+    unpack, sha256: sha256Of, sizeOf, copyProgram, mark: markFile, remove: removeAll,
     // Lobby's sheet, over the window the click came from: in as few words as it takes, what it costs, that it stays on
     // this Mac, who made it, and that it can be undone.
     ask: async (asker, about) => {
@@ -1324,7 +1322,7 @@ async function start(): Promise<void> {
         message: `${name} needs ${about.name}`,
         detail: [
           `${mb(about.download)} download. Uses ${about.memory} of memory while running.`,
-          `${about.note ? `${about.note} ` : ""}From Moonshine. Delete anytime in Settings.`,
+          `${about.note ? `${about.note} ` : ""}${about.by} Delete anytime in Settings.`,
         ].join("\n\n"),
         buttons: ["Download", "Not now"], defaultId: 0, cancelId: 1,
       };
@@ -1346,7 +1344,6 @@ async function start(): Promise<void> {
     modelDir: components.dir("speech"),
     part: partOf("speech"),
     start: startSpeechProcess,
-    join,
     now: () => Date.now(),
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (timer) => clearTimeout(timer as NodeJS.Timeout),
@@ -1358,7 +1355,6 @@ async function start(): Promise<void> {
     voiceDir: components.dir("voice"),
     part: partOf("voice"),
     start: startSpeechProcess,
-    join,
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (timer) => clearTimeout(timer as NodeJS.Timeout),
   });
@@ -1524,7 +1520,7 @@ async function start(): Promise<void> {
   };
   const settingsFor = (window: BrowserWindow) => createSettingsView({
     window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
-    components: { ...components, showFolder: async () => { await mkdir(components.view().folder, { recursive: true }); await shell.openPath(components.view().folder); } },
+    components: { ...components, showFolder: async () => { const folder = join(userData, "components"); await mkdir(folder, { recursive: true }); await shell.openPath(folder); } },
     agent: agentConnector,
     taskChoices: agentTaskChoices,
     updates: { ...updates, openReleases: () => void shell.openExternal(RELEASES_URL) },

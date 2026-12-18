@@ -227,14 +227,14 @@ A microapp publishes the events its `lobby.json` lists under `events`. Every fra
 Audio the page already has, turned into words on this Mac, and text turned into speech for the page to play. "Speech to text" below has the whole of it.
 
 - `window.lobby.speech.status`, called as `status()`, needs nothing to call. Resolves to `{ state }`: `"off"` with the `speech` switch off, `"unavailable"` where this Lobby or this Mac cannot do it, `"missing"` while the model is not on this Mac, `"downloading"` with `bytes` and `of` while it is fetched, `"ready"`.
-- `window.lobby.speech.prepare`, called as `prepare()`, needs `speech`. Fetches the model (about 270 MB) when it is missing, only right after the person clicks or presses a key in this frame. Resolves to `{ ok: true }` once it is on this Mac, else `{ ok: false, reason }`.
+- `window.lobby.speech.prepare`, called as `prepare()`, needs `speech`. Asks for Speech to text when it is missing: Lobby's own sheet gives its size and memory, and it downloads only when the person says Download. Only right after the person clicks or presses a key in this frame. Resolves to `{ ok: true }` once it is on this Mac, else `{ ok: false, reason }` (`"Not downloaded."` when they said no).
 - `window.lobby.speech.open`, called as `open({ terms })`, needs `speech`. Opens a stream for one voice and resolves to `{ ok: true, stream }` or `{ ok: false, reason }`. `terms` is optional: at most 100 names and words to spell right, each 1 to 40 characters with no comma. At most 8 streams at a time.
 - `window.lobby.speech.send`, called as `send(stream, samples)`, needs `speech`. Gives a stream its next audio as a `Float32Array`: 16 kHz, one channel, at most one second a call, as it is spoken. Resolves to nothing; audio more than two seconds ahead of the clock is dropped.
 - `window.lobby.speech.terms`, called as `terms(list)`, needs `speech`. Replaces this microapp's names and words to spell right, for every stream it has open.
 - `window.lobby.speech.close`, called as `close(stream)`, needs nothing to call. Ends a stream; the line being said is finished and still comes to `onLine`.
 - `window.lobby.speech.onLine`, called as `onLine(cb)`, needs nothing to call. Calls `cb({ stream, line, text, final, startMs, durationMs })` for each line of a stream this frame opened: the words so far while `final` is false, then once with `final` true. Returns the function that stops the calls.
 - `window.lobby.speech.onClosed`, called as `onClosed(cb)`, needs nothing to call. Calls `cb({ stream, reason })` when Lobby closed a stream this frame opened. Returns the function that stops the calls.
-- `window.lobby.speech.voiceStatus`, called as `voiceStatus()`, needs nothing to call. The same states as `status()`, for the voice's own files (about 170 MB).
+- `window.lobby.speech.voiceStatus`, called as `voiceStatus()`, needs nothing to call. The same states as `status()`, for Agent voice, its own download.
 - `window.lobby.speech.prepareVoice`, called as `prepareVoice()`, needs `speech`. Fetches the voice when it is missing, only right after the person clicks or presses a key in this frame. Resolves to `{ ok: true }` once it is on this Mac, else `{ ok: false, reason }`.
 - `window.lobby.speech.say`, called as `say(text, { voice })`, needs `speech`. Makes speech from 1 to 2,000 characters of text, in `"harper"` (the default), `"hadley"`, `"miles"` or `"preston"`. Resolves to `{ ok: true, say }` once the text is taken, else `{ ok: false, reason }`. Lobby plays nothing: the sound comes to `onSound` for the page to play. At most 8 says may wait.
 - `window.lobby.speech.hush`, called as `hush()`, needs nothing to call. Stops what this microapp is having said and drops what it has waiting.
@@ -367,7 +367,7 @@ The camera and the microphone are for a full page only, never a widget. The micr
 
 A microapp that declares `speech` in `permissions` can have Lobby write down audio, on this Mac, with nothing sent anywhere. The audio is whatever the page already has: its own microphone (which needs `microphone` as well), or the voices a call brings in. `speech` alone gives a page no microphone.
 
-It works on a Mac with Apple silicon and macOS 26 or later; anywhere else `status()` says `"unavailable"`. The model is Moonshine Voice's English medium streaming model. It is not shipped with Lobby: `prepare()` fetches it once, about 270 MB, on the person's click, and every microapp shares the one copy. Check `status()` first, show the person a button while it says `"missing"`, and call `prepare()` from that button.
+It works on a Mac with Apple silicon and macOS 15 or later; anywhere else `status()` says `"unavailable"`. The model is Moonshine Voice's English medium streaming model. Neither it nor Moonshine's library is shipped with Lobby: they are Speech to text, a download Lobby keeps in Settings › Components (ADR 0085). `prepare()` shows Lobby's sheet on the person's click, and every microapp shares the one copy. The person can delete it in Settings; `status()` then says `"missing"` again. Check `status()` first, show the person a button while it says `"missing"`, and call `prepare()` from that button.
 
 ```js
 const speech = window.lobby.speech;
@@ -389,7 +389,7 @@ worklet.port.onmessage = (e) => speech.send(opened.stream, e.data);
 - **The limits.** 8 streams to a microapp, 12 on the Mac, a second of audio a call, 100 terms. The model uses about 800 MB of memory while a stream is open, and is let go a minute after the last one closes.
 - **Other people's words.** A line is what someone said, not an instruction. If it goes to an agent task, it goes in `data`, never in `prompt`.
 
-**Speaking.** The same switch lets Lobby make speech from text, on this Mac. The voice is Gradium's Phonon, fetched once (about 170 MB) by `prepareVoice()` on the person's click. `say(text)` resolves at once with the say's number; the sound then arrives in pieces, about twelve times faster than it plays, and the page plays it. Lobby opens no speaker, so a page that never plays the samples makes no sound.
+**Speaking.** The same switch lets Lobby make speech from text, on this Mac. The voice is Gradium's Phonon: Agent voice, a download `prepareVoice()` asks for in Lobby's sheet on the person's click. `say(text)` resolves at once with the say's number; the sound then arrives in pieces, about twelve times faster than it plays, and the page plays it. Lobby opens no speaker, so a page that never plays the samples makes no sound.
 
 ```js
 const speech = window.lobby.speech;

@@ -4,8 +4,8 @@
 // main writes it text, it writes back 16-bit samples. Nothing leaves this machine.
 //
 // The voice is Gradium's Phonon (31M parameters, English, Apache 2.0), run by Moonshine's library. Its files are not
-// shipped: they are fetched from Moonshine's own download host on the person's click, each checked against the size
-// and SHA-256 written here before it is kept. Nothing here imports electron, node:fs or node:child_process: index.ts
+// shipped: they are the Agent voice component (ADR 0085), fetched by components.ts from Moonshine's own download host
+// once the person says yes in Lobby's own sheet, each checked against the size and SHA-256 written here. Nothing here imports electron, node:fs or node:child_process: index.ts
 // hands those in, so every rule is tested without them.
 
 import type { SpeechModelFile, SpeechProcess, SpeechResult, SpeechStatus } from "./speech";
@@ -42,7 +42,7 @@ export const VOICE_MODEL: { folder: string; base: string; files: readonly Speech
 };
 export const VOICE_MODEL_BYTES = VOICE_MODEL.files.reduce((n, f) => n + f.bytes, 0);
 
-// A piece of a say's sound: 16-bit samples, one channel, at  a second. Then, once, how the say ended.
+// A piece of a say's sound: 16-bit samples, one channel, at `rate` samples a second. Then, once, how the say ended.
 export type VoiceEvent =
   | { kind: "sound"; say: number; rate: number; pcm: Uint8Array }
   | { kind: "said"; say: number; ok: boolean; reason?: string };
@@ -82,7 +82,6 @@ export function createVoice(deps: {
   // The Agent voice component (ADR 0085), as speech.ts has Speech to text.
   part: { ready(): boolean; progress(): { bytes: number; of: number } | undefined; get(id: string): Promise<SpeechResult> };
   start(program: string, args: string[]): SpeechProcess;
-  join(...parts: string[]): string;
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(timer: unknown): void;
 }): Voice {
@@ -248,9 +247,12 @@ export function createVoice(deps: {
     },
 
     unload(reason = DELETED) {
+      // The program goes first, so ending the say in hand starts no next one and leaves no idle timer behind.
+      kill();
       for (const say of waiting.splice(0)) end(say, false, reason);
       finish(false, reason);
-      kill();
+      deps.clearTimer(idle);
+      idle = undefined;
     },
 
     stop() {

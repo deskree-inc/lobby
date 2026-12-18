@@ -97,7 +97,6 @@ contextBridge.exposeInMainWorld("lobbySettings", {
   // Settings › Components (ADR 0085). The ids are checked in the main process.
   components: {
     list: () => ipcRenderer.invoke("settings:components"),
-    get: (id: unknown) => ipcRenderer.invoke("settings:components-get", id),
     remove: (id: unknown) => ipcRenderer.invoke("settings:components-remove", id),
     showFolder: () => ipcRenderer.invoke("settings:components-show-folder"),
     onChange(cb: () => void): () => void {

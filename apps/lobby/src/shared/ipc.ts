@@ -215,9 +215,8 @@ export const BOARD_SESSION_COPY_INVITATION = "board:session-copy-invitation" as 
 export const BOARD_SESSION_REMOVE = "board:session-remove" as const;
 export const BOARD_SESSION_LEAVE = "board:session-leave" as const;
 // General settings (widget board plan Task 111), registered for the settings caller only.
-// Settings › Components (ADR 0085): the list, Download, Delete and Show in Finder; and a push when any of it changes.
+// Settings › Components (ADR 0085): the list, Delete and Show in Finder; and a push when any of it changes.
 export const SETTINGS_COMPONENTS = "settings:components" as const;
-export const SETTINGS_COMPONENTS_GET = "settings:components-get" as const;
 export const SETTINGS_COMPONENTS_REMOVE = "settings:components-remove" as const;
 export const SETTINGS_COMPONENTS_SHOW_FOLDER = "settings:components-show-folder" as const;
 export const SETTINGS_COMPONENTS_CHANGED = "settings:components-changed" as const;   // main to the settings view: a push, never registered

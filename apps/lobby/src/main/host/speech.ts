@@ -7,9 +7,10 @@
 // microphone; that is the microphone switch's, in the page.
 //
 // Everything is under the speech switch, read at each call. Neither the program's library nor the model is shipped:
-// they are the Speech to text component (ADR 0085), fetched once the person says yes in Lobby's own sheet.
-// The model's files are written here; components.ts fetches and checks them. A microapp may hold at most SPEECH_STREAMS_MAX streams, give a stream audio no faster than it is spoken,
-// and name at most SPEECH_TERMS_MAX spellings to favour.
+// they are the Speech to text component (ADR 0085), fetched by components.ts once the person says yes in Lobby's own
+// sheet, each file checked against the size and SHA-256 written in SPEECH_MODEL below. A microapp may hold at most
+// SPEECH_STREAMS_MAX streams, give a stream audio no faster than it is spoken, and name at most SPEECH_TERMS_MAX
+// spellings to favour.
 
 export const SPEECH_RATE = 16_000;
 export const SPEECH_STREAMS_MAX = 8;
@@ -138,7 +139,6 @@ export function createSpeech(deps: {
   // shows Lobby's sheet before anything is fetched.
   part: { ready(): boolean; progress(): { bytes: number; of: number } | undefined; get(id: string): Promise<SpeechResult> };
   start(program: string, args: string[]): SpeechProcess;
-  join(...parts: string[]): string;
   now(): number;
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(timer: unknown): void;

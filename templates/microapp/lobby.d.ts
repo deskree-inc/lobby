@@ -342,11 +342,11 @@ interface LobbyLibrary {
             reason: string;
         }>;
     };
-    /** Speech turned into text on this Mac, with the speech permission (ADR 0084). The audio is whatever this page already has: its own microphone, or the voices of a call. Nothing is sent anywhere. Needs a Mac with Apple silicon and macOS 26. */
+    /** Speech turned into text on this Mac, with the speech permission (ADR 0084). The audio is whatever this page already has: its own microphone, or the voices of a call. Nothing is sent anywhere. Needs a Mac with Apple silicon and macOS 15 or later. */
     speech: {
-        /** "off": the switch is off. "unavailable": this Lobby or this Mac cannot do it. "missing": the model (about 270 MB) is not on this Mac yet. "downloading": it is being fetched. "ready": a stream can open. */
+        /** "off": the switch is off. "unavailable": this Lobby or this Mac cannot do it. "missing": Speech to text, a download Lobby keeps in Settings › Components, is not on this Mac. "downloading": it is being fetched. "ready": a stream can open. */
         status(): Promise<SpeechStatus>;
-        /** Downloads the model when it is missing. Only right after the person clicks or presses a key in this frame. Resolves when it is on this Mac. */
+        /** Asks for Speech to text when it is missing: Lobby's own sheet says what it costs, and it downloads only when the person says Download. Only right after the person clicks or presses a key in this frame. Resolves when it is on this Mac, or with why not ("Not downloaded." when they said no). */
         prepare(): Promise<{
             ok: true;
         } | {
@@ -381,9 +381,9 @@ interface LobbyLibrary {
             stream: number;
             reason: string;
         }) => void): () => void;
-        /** Where speaking stands, with the same states as status(), for the voice's own files (about 170 MB). */
+        /** Where speaking stands, with the same states as status(), for Agent voice, its own download. */
         voiceStatus(): Promise<SpeechStatus>;
-        /** Downloads the voice when it is missing. Only right after the person clicks or presses a key in this frame. Resolves when it is on this Mac. */
+        /** Asks for Agent voice when it is missing, as prepare() does for Speech to text. Only right after the person clicks or presses a key in this frame. Resolves when it is on this Mac, or with why not. */
         prepareVoice(): Promise<{
             ok: true;
         } | {

@@ -64,7 +64,6 @@ function setup(over: { program?: string | undefined; files?: string[]; fail?: st
       queueMicrotask(() => p.ready());
       return p.proc;
     },
-    join: (...parts) => parts.join("/"),
     setTimer: (fn, ms) => { const id = ++ids; timers.push({ fn, at: now + ms, id }); return id; },
     clearTimer: (timer) => { const i = timers.findIndex((t) => t.id === timer); if (i >= 0) timers.splice(i, 1); },
   });
@@ -79,7 +78,7 @@ function setup(over: { program?: string | undefined; files?: string[]; fail?: st
     }
     now = until;
   };
-  return { voice, started, files, downloads, pass, off };
+  return { voice, started, files, downloads, pass, off, timers };
 }
 
 const collect = (there = true) => {
@@ -208,5 +207,18 @@ describe("text to speech (ADR 0084)", () => {
     expect(s.started[2]!.killed()).toBe(false);
     s.pass(2);
     expect(s.started[2]!.killed()).toBe(true);
+  });
+
+  it("ends the say in hand and every waiting one when Agent voice is deleted, and stops the program without starting another", async () => {
+    const s = setup();
+    const a = collect();
+    await s.voice.say("a", "One.", undefined, a.deliver);
+    await s.voice.say("a", "Two.", undefined, a.deliver);
+    await turn();
+    s.voice.unload("Agent voice was deleted.");
+    expect(a.events).toEqual([{ kind: "said", say: 2, ok: false, reason: "Agent voice was deleted." }, { kind: "said", say: 1, ok: false, reason: "Agent voice was deleted." }]);
+    expect(s.started[0]!.killed()).toBe(true);
+    expect(s.started).toHaveLength(1);
+    expect(s.timers).toEqual([]);
   });
 });

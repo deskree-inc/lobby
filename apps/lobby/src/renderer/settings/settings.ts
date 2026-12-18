@@ -87,7 +87,6 @@ interface SettingsApi extends MicroappApi {
   onMicroappsChange(cb: () => void): () => void;
   components: {
     list(): Promise<ComponentsList>;
-    get(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
     remove(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
     showFolder(): Promise<void>;
     onChange(cb: () => void): () => void;
@@ -140,11 +139,10 @@ const LIST_MS = 1_000;
 type Page = "general" | "agents" | "microapps" | "components" | "relay" | "shared" | "privacy" | "updates";
 // Settings › Components, as the main process reads them (src/main/components/components.ts, ADR 0085).
 interface ComponentItem {
-  id: string; name: string; detail: string; memory: string;
-  parts: { name: string; from: string; bytes: number; shared: boolean }[];
+  id: string; name: string;
+  parts: { name: string; bytes: number; shared: boolean }[];
   state: "unavailable" | "missing" | "downloading" | "ready";
   progress?: { bytes: number; of: number };
-  usedBy: string[]; problem?: string;
 }
 interface ComponentsList { folder: string; bytes: number; list: ComponentItem[] }
 type Section = { kind: Page } | { kind: "microapp"; id: string } | { kind: "join" };
@@ -2272,11 +2270,11 @@ function componentRow(c: ComponentItem): HTMLDivElement {
   const pct = c.progress && c.progress.of > 0 ? Math.min(99, Math.floor((c.progress.bytes / c.progress.of) * 100)) : 0;
   // Only what is here or on its way is listed, so only a download in progress says where it stands.
   const state = c.state === "downloading" ? status(`Downloading, ${pct}%`, "wait") : undefined;
-  const others = components?.list.filter((x) => x.id !== c.id && x.state === "ready") ?? [];
+  // The library stays while the other component is here or on its way.
+  const others = components?.list.filter((x) => x.id !== c.id && (x.state === "ready" || x.state === "downloading")) ?? [];
   // Its name says what it does: the row gives only its size. The rest is in Lobby's sheet when a microapp asks for it.
   const detail = el("div", undefined, sizeOf(c.parts.reduce((n, p) => n + p.bytes, 0)));
-  if (c.problem) detail.append(el("div", "s-error", c.problem));
-  let act: HTMLButtonElement | undefined;
+  let act: HTMLButtonElement;
   if (c.state === "ready") {
     // The library goes with the last component that needs it.
     const frees = c.parts.reduce((n, p) => n + (p.shared && others.length > 0 ? 0 : p.bytes), 0);
@@ -2285,10 +2283,10 @@ function componentRow(c: ComponentItem): HTMLDivElement {
         if (yes) void attempt(at, async () => { const r = await api.components.remove(c.id); if (!r.ok) throw new Error(r.reason); await loadComponents(); });
       });
     });
-  } else if (c.state === "downloading") act = inert("Downloading…", "", at, true);
+  } else act = inert("Downloading…", "", at, true);
   // Named for what it does, then the model it runs, so the person can look it up.
   const model = c.parts.find((p) => !p.shared)?.name;
-  const r = row(words(model ? `${c.name} (${model})` : c.name, state), detail, ...(act ? [act] : []));
+  const r = row(words(model ? `${c.name} (${model})` : c.name, state), detail, act);
   const failed = problemFor(at);
   if (failed) r.querySelector(".grow")!.append(failed);
   return r;

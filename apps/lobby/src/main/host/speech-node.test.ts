@@ -64,7 +64,7 @@ describe.skipIf(!model || !wav || !existsSync(program))("lobby-speech on the rea
     const speech = createSpeech({
       allowed: () => true, program: () => program, modelDir: model!,
       part: { ready: () => true, progress: () => undefined, get: async () => ({ ok: true }) },
-      start: startSpeechProcess, join, now: () => Date.now(), setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (t) => clearTimeout(t as NodeJS.Timeout),
+      start: startSpeechProcess, now: () => Date.now(), setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (t) => clearTimeout(t as NodeJS.Timeout),
     });
     try {
       const opened = await speech.open("a", { terms: ["Lobby", "Priya", "Postgres"] }, (e) => { events.push(e); return true; });

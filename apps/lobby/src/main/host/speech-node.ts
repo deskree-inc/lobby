@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import type { SpeechProcess } from "./speech";
@@ -19,6 +19,11 @@ export async function downloadChecked(url: string, dest: string, expect: { bytes
   if (!res.ok || res.body === null || !res.url.startsWith("https://")) throw new Error("not fetched");
   const hash = createHash("sha256");
   const out = createWriteStream(part);
+  // A full disk or a folder it cannot write to fails the download, rather than crashing main or waiting for ever.
+  let failed: ((e: unknown) => void) | undefined;
+  const broke = new Promise<never>((_, reject) => { failed = reject; });
+  broke.catch(() => undefined);
+  out.once("error", (e) => failed?.(e));
   let bytes = 0;
   try {
     const reader = res.body.getReader();
@@ -28,10 +33,10 @@ export async function downloadChecked(url: string, dest: string, expect: { bytes
       bytes += value.byteLength;
       if (bytes > expect.bytes) { await reader.cancel().catch(() => undefined); throw new Error("too long"); }
       hash.update(value);
-      if (!out.write(value)) await new Promise<void>((resolve) => out.once("drain", () => resolve()));
+      if (!out.write(value)) await Promise.race([new Promise<void>((resolve) => out.once("drain", () => resolve())), broke]);
       onBytes(bytes);
     }
-    await new Promise<void>((resolve, reject) => { out.once("error", reject); out.end(() => resolve()); });
+    await Promise.race([new Promise<void>((resolve) => out.end(() => resolve())), broke]);
     if (bytes !== expect.bytes || hash.digest("hex") !== expect.sha256) throw new Error("not the file expected");
     await rename(part, dest);
   } catch (e) {
@@ -40,8 +45,6 @@ export async function downloadChecked(url: string, dest: string, expect: { bytes
     throw e;
   }
 }
-
-export const markReady = (file: string): Promise<void> => writeFile(file, "");
 
 // lobby-speech, with nothing of Lobby's environment but the folder it runs in: it needs none of it.
 export function startSpeechProcess(program: string, args: string[]): SpeechProcess {

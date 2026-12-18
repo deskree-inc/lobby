@@ -76,7 +76,6 @@ function setup(over: { allowed?: () => boolean; program?: string | undefined; fi
       queueMicrotask(() => p.ready());
       return p.proc;
     },
-    join: (...parts) => parts.join("/"),
     now: () => now,
     setTimer: (fn, ms) => { const id = ++ids; timers.push({ fn, at: now + ms, id }); return id; },
     clearTimer: (timer) => { const i = timers.findIndex((t) => t.id === timer); if (i >= 0) timers.splice(i, 1); },
@@ -93,7 +92,7 @@ function setup(over: { allowed?: () => boolean; program?: string | undefined; fi
     }
     now = until;
   };
-  return { speech, started, files, downloads, pass, off: () => { allowed = false; } };
+  return { speech, started, files, downloads, pass, timers, off: () => { allowed = false; } };
 }
 
 const collect = () => {
@@ -298,5 +297,17 @@ describe("speech to text (ADR 0084)", () => {
     expect(a.events).toEqual([{ kind: "closed", stream: 1, reason: "The speech program stopped." }]);
     expect(await s.speech.open("a", undefined, a.deliver)).toMatchObject({ ok: true });
     expect(s.started).toHaveLength(2);
+  });
+
+  it("closes every stream and stops the program when Speech to text is deleted, leaving no timer behind", async () => {
+    const s = setup();
+    const a = collect(), b = collect();
+    await s.speech.open("a", undefined, a.deliver);
+    await s.speech.open("b", undefined, b.deliver);
+    s.speech.unload("Speech to text was deleted.");
+    expect(a.events).toEqual([{ kind: "closed", stream: 1, reason: "Speech to text was deleted." }]);
+    expect(b.events).toEqual([{ kind: "closed", stream: 2, reason: "Speech to text was deleted." }]);
+    expect(s.started[0]!.killed()).toBe(true);
+    expect(s.timers).toEqual([]);
   });
 });

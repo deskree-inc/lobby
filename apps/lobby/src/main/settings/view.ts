@@ -11,7 +11,7 @@ import {
   SETTINGS_PRIVACY_BACKUPS, SETTINGS_PRIVACY_CLEAR_OPENS, SETTINGS_PRIVACY_CLEAR_SESSIONS, SETTINGS_PRIVACY_SHOW_BACKUPS,
   SETTINGS_PRIVACY_SHOW_FOLDER, SETTINGS_UPDATES, SETTINGS_UPDATES_CHANGED, SETTINGS_UPDATES_CHECK, SETTINGS_UPDATES_INSTALL,
   SETTINGS_UPDATES_RELEASES, SETTINGS_UPDATES_SET_AUTOMATIC,
-  SETTINGS_COMPONENTS, SETTINGS_COMPONENTS_CHANGED, SETTINGS_COMPONENTS_GET, SETTINGS_COMPONENTS_REMOVE, SETTINGS_COMPONENTS_SHOW_FOLDER,
+  SETTINGS_COMPONENTS, SETTINGS_COMPONENTS_CHANGED, SETTINGS_COMPONENTS_REMOVE, SETTINGS_COMPONENTS_SHOW_FOLDER,
 } from "../../shared/ipc";
 import type { ComponentId, Components } from "../components/components";
 import type { TaskAgentChoices } from "../../shared/task-agents";
@@ -72,7 +72,7 @@ export function createSettingsView(deps: {
   general: Pick<ReturnType<typeof createGeneral>, "get" | "set">;
   privacy: ReturnType<typeof createPrivacy>;
   // Settings › Components (ADR 0085), and the folder they are kept in shown in Finder.
-  components?: Pick<Components, "view" | "get" | "remove" | "onChange"> & { showFolder(): void | Promise<void> };
+  components?: Pick<Components, "view" | "remove" | "onChange"> & { showFolder(): void | Promise<void> };
   // Lobby's own updates (ADR 0071), and the releases page opened in the person's browser: its address is the main
   // process's, never the page's.
   updates: Pick<ReturnType<typeof createUpdates>, "state" | "check" | "install" | "setAutomatic" | "onChange"> & { openReleases(): void };
@@ -363,13 +363,12 @@ export function createSettingsView(deps: {
   handle(SETTINGS_PRIVACY_BACKUPS, () => deps.privacy.backups());
   handle(SETTINGS_PRIVACY_SHOW_BACKUPS, () => deps.privacy.showBackups());
   handle(SETTINGS_PRIVACY_SHOW_FOLDER, () => deps.privacy.showFolder());
-  // Components: only the two ids Lobby knows; the click on Download in this page is the person's yes.
+  // Components: only the two ids Lobby knows. Settings deletes them; only a microapp's ask downloads one.
   const componentId = (id: unknown): ComponentId => {
     if (id !== "speech" && id !== "voice") throw new Error("Not a component");
     return id;
   };
   handle(SETTINGS_COMPONENTS, () => deps.components?.view() ?? { folder: "", bytes: 0, list: [] });
-  handle(SETTINGS_COMPONENTS_GET, (id) => deps.components?.get(componentId(id)));
   handle(SETTINGS_COMPONENTS_REMOVE, (id) => deps.components?.remove(componentId(id)));
   handle(SETTINGS_COMPONENTS_SHOW_FOLDER, () => deps.components?.showFolder());
   // The Updates page: what is checked, installed and opened is the main process's own; only the switch takes a value.

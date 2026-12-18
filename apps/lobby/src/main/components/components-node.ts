@@ -42,7 +42,3 @@ export async function copyProgram(from: string, to: string): Promise<void> {
 
 export const mark = (path: string): Promise<void> => writeFile(path, "");
 export const removeAll = (path: string): Promise<void> => rm(path, { recursive: true, force: true });
-export async function move(from: string, to: string): Promise<void> {
-  await mkdir(dirname(to), { recursive: true });
-  await rename(from, to);
-}
