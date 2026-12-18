@@ -31,11 +31,13 @@ The release is signed with a Developer ID and notarised by Apple, so it opens wi
 
 > Windows and Linux builds are new. A release carries them once the build workflow has added them, a few minutes after the Mac files. If the release you want has none yet, [build from source](#build-from-source).
 
-1. Download **`Lobby-<version>-win32-x64.zip`** from the [latest release](https://github.com/deskree-inc/lobby/releases/latest).
-2. Unzip it wherever you keep apps, and open **`Lobby.exe`**.
-3. The Windows build is not code-signed yet, so SmartScreen warns the first time. Choose **More info › Run anyway**.
+1. Download **`Lobby-<version>-win32-x64-setup.exe`** from the [latest release](https://github.com/deskree-inc/lobby/releases/latest) and open it.
+2. The Windows build is not code-signed yet, so SmartScreen warns the first time. Choose **More info › Run anyway**.
+3. It installs Lobby for you alone, with no administrator, adds it to the Start menu and the desktop, and opens it.
 
-On Windows, Lobby does not update itself yet, and the Local servers app cannot see the servers running on your machine.
+Installed this way, Lobby checks this repository's releases and updates itself: when a new version has downloaded, **Restart to update** appears in the bar and in **Settings › Updates**. You can turn automatic checks off there. Remove Lobby from **Settings › Apps** in Windows; your Lobby settings stay.
+
+If you'd rather not install, the release also has **`Lobby-<version>-win32-x64.zip`**: unzip it wherever you keep apps and open **`Lobby.exe`**. That copy doesn't update itself; it tells you when a new release is out. If you used the zip before, install with the setup file instead: it keeps your settings and apps. On Windows the Local servers app cannot see the servers running on your machine yet.
 
 ### Linux (x64 and arm64)
 
@@ -69,7 +71,7 @@ pnpm --filter lobby dev        # run it straight from the source
 pnpm --filter lobby package    # or build an app for this machine into apps/lobby/dist/
 ```
 
-`package` builds for the machine it runs on: a `.app`, zip and disk image on an Apple Silicon Mac, a zip on Windows, and a tarball and `.deb` on Linux. A build made this way is not signed and never updates itself.
+`package` builds for the machine it runs on: a `.app`, zip and disk image on an Apple Silicon Mac, a zip and an installer on Windows, and a tarball and `.deb` on Linux. A build made this way is not signed, and only the Windows installer's copy updates itself, to the official releases.
 
 ---
 
