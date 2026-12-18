@@ -87,7 +87,8 @@ export function createVoice(deps: {
 }): Voice {
   // The program is given one say at a time, so a stop for one microapp never touches another's.
   const waiting: Say[] = [];
-  let current: (Say & { timer: unknown }) | undefined;
+  // sent: the program has been written the say. Before then, while it starts, a stop is Lobby's alone.
+  let current: (Say & { timer: unknown; sent: boolean }) | undefined;
   let next = 1;
   let running: { proc: SpeechProcess; ready: Promise<boolean> } | undefined;
   let idle: unknown;
@@ -190,12 +191,13 @@ export function createVoice(deps: {
     if (program === undefined || !deps.allowed(say.id)) { end(say, false, program === undefined ? UNAVAILABLE : OFF); return pump(); }
     deps.clearTimer(idle);
     idle = undefined;
-    current = { ...say, timer: deps.setTimer(() => { if (current?.say === say.say) { kill(); finish(false, STOPPED); } }, VOICE_SAY_MS) };
+    current = { ...say, sent: false, timer: deps.setTimer(() => { if (current?.say === say.say) { kill(); finish(false, STOPPED); } }, VOICE_SAY_MS) };
     void ensure(program).then((ok) => {
       if (current?.say !== say.say) return;
       if (!ok) return finish(false, NOT_STARTED);
       const body = Buffer.alloc(4);
       body.writeUInt32LE(say.say);
+      current.sent = true;
       write(frame("S", Buffer.concat([body, Buffer.from(`${say.voice}\n${say.text}`, "utf8")])));
     });
   }
@@ -242,8 +244,11 @@ export function createVoice(deps: {
         const [say] = waiting.splice(i, 1);
         end(say!, false, reason === HUSHED ? HUSHED : GONE);
       }
-      // The program answers a stop with the say's end, which moves on to the next one.
-      if (current?.id === id) write(frame("H", Buffer.alloc(0)));
+      if (current?.id !== id) return;
+      // The program answers a stop with the say's end, which moves on to the next one. A say it was not yet written,
+      // while it starts, ends here: a stop sent then would be forgotten by the time the say arrives.
+      if (current.sent) write(frame("H", Buffer.alloc(0)));
+      else finish(false, HUSHED);
     },
 
     unload(reason = DELETED) {

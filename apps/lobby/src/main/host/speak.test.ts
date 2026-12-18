@@ -29,7 +29,7 @@ function program() {
   };
 }
 
-function setup(over: { program?: string | undefined; files?: string[]; fail?: string } = {}) {
+function setup(over: { program?: string | undefined; files?: string[]; fail?: string; slow?: boolean } = {}) {
   const files = new Set(over.files ?? ["/v/checked"]);
   const started: (ReturnType<typeof program> & { args: string[] })[] = [];
   const timers: { fn: () => void; at: number; id: number }[] = [];
@@ -61,7 +61,7 @@ function setup(over: { program?: string | undefined; files?: string[]; fail?: st
     start: (_program, args) => {
       const p = { ...program(), args };
       started.push(p);
-      queueMicrotask(() => p.ready());
+      if (!over.slow) queueMicrotask(() => p.ready());
       return p.proc;
     },
     setTimer: (fn, ms) => { const id = ++ids; timers.push({ fn, at: now + ms, id }); return id; },
@@ -156,6 +156,23 @@ describe("text to speech (ADR 0084)", () => {
     expect(p.frames.filter((f) => f.kind === "H")).toHaveLength(1);
     p.unsaid(1);
     expect(a.events.at(-1)).toEqual({ kind: "said", say: 1, ok: false, reason: "It was stopped." });
+  });
+
+  it("stops a say while the program is still starting: it is never sent, and the next one is", async () => {
+    const s = setup({ slow: true });
+    const a = collect();
+    await s.voice.say("a", "One.", undefined, a.deliver);
+    await s.voice.say("a", "Two.", undefined, a.deliver);
+    await turn();
+    const p = s.started[0]!;
+    expect(p.frames).toEqual([]);
+    s.voice.hush("a");
+    expect(a.events).toEqual([{ kind: "said", say: 2, ok: false, reason: "It was stopped." }, { kind: "said", say: 1, ok: false, reason: "It was stopped." }]);
+    expect(await s.voice.say("a", "Three.", undefined, a.deliver)).toMatchObject({ ok: true });
+    await turn();
+    p.ready();
+    await turn();
+    expect(p.frames).toEqual([{ kind: "S", say: 3, voice: "harper", text: "Three." }]);
   });
 
   it("stops making sound nobody is there to play, or whose switch went off", async () => {
