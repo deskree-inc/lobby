@@ -1,17 +1,25 @@
+import { execFile, spawn } from "node:child_process";
 import { X509Certificate } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, Notification, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, LOBBY_EVENT, LOBBY_HOME_SHOWN, LOBBY_WAKE, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { app, autoUpdater, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, net, Notification, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
+import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, BOARD_OPEN_UPDATE, BOARD_UPDATES, BOARD_UPDATES_CHANGED, BOARD_PANEL_WIDTH, BOARD_PANEL_WIDTH_CHANGED, LOBBY_EVENT, LOBBY_HOME_SHOWN, LOBBY_WAKE, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadHeld, loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
 import { claudeCodeConnector } from "./connectors/claude-code";
 import { resolveProgram } from "./connectors/resolve-program";
+import { createAgentConnector, type AgentConnector } from "./connector/agent";
+import { BRIDGE_FILE } from "./connector/bridge";
+import { claudeCodeAgentInstaller } from "./connector/installer";
+import { findGit } from "./microapps/find-git";
+import { communityArchive, isCommunityRepo } from "./microapps/community-archive";
 import { createGeneral } from "./general";
 import { needsYou } from "./glance/state";
+import { createPanelWidth } from "./panel-width";
+import { loginItemArgs, shortcutArgs, squirrelStep, updateExeOf } from "./squirrel";
 import { createBackgroundPages } from "./host/background";
 import { createEventBus } from "./host/events";
 import { createNotifier, createWaker } from "./host/notify";
@@ -43,6 +51,7 @@ import { launcher } from "./launcher";
 import { createMenuBar, type TraySeam } from "./menu-bar";
 import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
 import { loadAgentGate } from "./microapps/agent-gate";
+import { createAppUpdates } from "./microapps/app-updates";
 import { createCommunity } from "./microapps/catalog";
 import { docsMarkdown, type Docs } from "../shared/docs";
 import { createDrafts } from "./microapps/drafts";
@@ -73,19 +82,26 @@ import { loadSessionSettings, MAIN_RELAY, testSessionSettings } from "./sessions
 import { boundedSocket } from "./sessions/socket";
 import { prepareJoin } from "./sessions/transfer";
 import { createPrivacy } from "./settings/privacy";
+import { appBundleOf, createUpdates, RELEASES_API_URL, RELEASES_URL, whyCannotUpdate } from "./updates";
+import type { UpdateNotice } from "../shared/update-notice";
 import { endSessionsOnRemove, registerBoardSessionChannels } from "./settings/sessions";
 import { createSettingsView, type SettingsHost } from "./settings/view";
 import { readShellEnv, withShellEnv } from "./shell-env";
 import { createTaskService } from "./tasks/service";
+import { taskChoices } from "./tasks/choices";
+import { acpConnector } from "./connectors/acp";
+import { acpChoices } from "./connectors/acp-choices";
+import { cursorAgent, opencodeAgent } from "./connectors/acp-agents";
 import { createTasksView, permissionFeed, type TasksHost } from "./tasks/view";
 import { testHost } from "./test-host";
 import { testInstall } from "./test-install";
-import { testNetwork } from "./test-network";
+import { testCommunityArchive, testNetwork } from "./test-network";
 import { keepInBackground, quietCrashes, testQuiet } from "./test-quiet";
 import { testSessions } from "./test-sessions";
 import { testTools } from "./test-tools";
 import { testTransport } from "./test-transport";
-import { barFrom, FALLBACK_LIGHTS, loadWindowStyle, useToolbarWindowSafely, type BarChrome } from "./window-chrome";
+import { barFrom, loadWindowStyle, OVERLAY_BAR, overlayColors, titleBarFor, useToolbarWindowSafely, type BarChrome } from "./window-chrome";
+import { commandEnvNames } from "./platform";
 
 const BOARD_URL = "lobby-app://board/";
 
@@ -161,13 +177,36 @@ if (!checking && process.env.LOBBY_USER_DATA) {
   app.setPath("userData", process.env.LOBBY_USER_DATA);
 }
 
+// Lobby put in place by its Windows installer (ADR 0079): Squirrel starts Lobby.exe with a --squirrel- switch when it
+// installs, updates or removes it. Lobby then does only its part of that step and exits, before the single-instance
+// lock, so it never stands in for a running Lobby. Update.exe goes on making the shortcuts after Lobby has exited.
+const squirrel = !checking && app.isPackaged && process.platform === "win32" ? squirrelStep(process.argv) : undefined;
+if (squirrel !== undefined) {
+  const updateExe = updateExeOf(process.execPath, existsSync);
+  // lobby: links open this version from now on; on removal they stop. Electron removes the link only when it names the
+  // running Lobby.exe, which an older version may have written, so it is written once more first.
+  if (squirrel.kind !== "quit") app.setAsDefaultProtocolClient("lobby");
+  if (squirrel.kind === "uninstall") {
+    app.removeAsDefaultProtocolClient("lobby");
+    if (updateExe !== undefined) app.setLoginItemSettings({ openAtLogin: false, path: updateExe, args: loginItemArgs() });
+  }
+  if (updateExe !== undefined && squirrel.kind !== "quit") {
+    try {
+      spawn(updateExe, shortcutArgs(squirrel.kind), { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    } catch {
+      // Lobby still installs and starts; only its shortcuts are missing.
+    }
+  }
+  app.exit(0);
+}
+
 // Invitation links (stage 4 Task 108). Lobby runs as one instance, so a lobby: link opened while it runs reaches the
 // running one. The lock is keyed on the profile, so it is asked for once LOBBY_USER_DATA is applied, and a second start
 // hands its command line to the first and exits before it does any work. Check mode never asks and never takes a link.
 // A link that comes before start has made the window is held, the command line's first, and taken in arrival order
 // once it exists. A link only fills in the join step, and its text is never written anywhere.
 // (a second start still runs the rest of this file while it exits, so what starts a program checks `first`)
-const first = checking || app.requestSingleInstanceLock();
+const first = checking || (squirrel === undefined && app.requestSingleInstanceLock());
 if (!first) app.exit(0);
 let showWindow: () => void = () => undefined;
 // Whether Keep in the menu bar is on, set once start() has read the general settings (Task 112).
@@ -197,6 +236,10 @@ if (!checking) {
   });
 }
 
+// macOS learns the lobby: scheme from the bundle and Linux from the .desktop file the .deb installs; on Windows a
+// packaged Lobby tells the registry itself, for the person only, pointing at the Lobby.exe that runs now.
+if (!checking && first && app.isPackaged && process.platform === "win32") app.setAsDefaultProtocolClient("lobby");
+
 // The scheme's privileges can only be set before the app is ready.
 registerScheme();
 
@@ -218,6 +261,37 @@ function claudeSettingsPath(): string {
   if (process.env.LOBBY_CLAUDE_SETTINGS) return process.env.LOBBY_CLAUDE_SETTINGS;
   if (process.env.CLAUDE_CONFIG_DIR) return join(process.env.CLAUDE_CONFIG_DIR, "settings.json");
   return join(homedir(), ".claude", "settings.json");
+}
+
+// The environment the connector's installer runs `claude mcp` with. When the tests name a temp Claude Code settings
+// file, Claude Code's config folder is a temp folder beside it, so no test can reach the person's MCP servers.
+function agentEnv(): NodeJS.ProcessEnv {
+  if (process.env.LOBBY_CLAUDE_SETTINGS) {
+    return { ...process.env, CLAUDE_CONFIG_DIR: join(dirname(process.env.LOBBY_CLAUDE_SETTINGS), "lobby-test-claude-mcp") };
+  }
+  return process.env;
+}
+
+// Codex's user hook file (ADR 0075). Tests name a temp one, or a temp Claude Code file, beside which a folder that does
+// not exist stands in, so a test that knows nothing of Codex never reads the real one.
+function codexHooksPath(): string {
+  if (process.env.LOBBY_CODEX_HOOKS) return process.env.LOBBY_CODEX_HOOKS;
+  if (process.env.LOBBY_CLAUDE_SETTINGS) return join(dirname(process.env.LOBBY_CLAUDE_SETTINGS), "lobby-test-codex", "hooks.json");
+  return join(process.env.CODEX_HOME || join(homedir(), ".codex"), "hooks.json");
+}
+
+// Cursor's, now Grok Build's, user hook file (ADR 0075). Tests stand in for it as for Codex's.
+function cursorHooksPath(): string {
+  if (process.env.LOBBY_CURSOR_HOOKS) return process.env.LOBBY_CURSOR_HOOKS;
+  if (process.env.LOBBY_CLAUDE_SETTINGS) return join(dirname(process.env.LOBBY_CLAUDE_SETTINGS), "lobby-test-cursor", "hooks.json");
+  return join(homedir(), ".cursor", "hooks.json");
+}
+
+// OpenCode's settings folder, where Lobby's plugin goes under plugins/ (ADR 0076). Tests stand in for it as for Codex's.
+function opencodeConfigDir(): string {
+  if (process.env.LOBBY_OPENCODE_CONFIG) return process.env.LOBBY_OPENCODE_CONFIG;
+  if (process.env.LOBBY_CLAUDE_SETTINGS) return join(dirname(process.env.LOBBY_CLAUDE_SETTINGS), "lobby-test-opencode");
+  return join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode");
 }
 
 // Home on a new profile: the shipped calendar card (the day, the time, the date and the month), then Footprint's
@@ -407,8 +481,9 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
     width: WINDOW_WIDTH,
     height: WINDOW_HEIGHT,
     minWidth: WINDOW_WIDTH,
-    titleBarStyle: "hidden",
-    trafficLightPosition: FALLBACK_LIGHTS,
+    ...titleBarFor(process.platform, nativeTheme.shouldUseDarkColors),
+    // Linux shows this in the task switcher and the dock; Windows takes the .exe's own icon, and macOS the bundle's.
+    ...(process.platform === "linux" ? { icon: join(resourcesDir(), "appIcon.png") } : {}),
     // Dark --lobby-color-bg from design/tokens.css, painted before the board's stylesheet has loaded.
     backgroundColor: "#0b0b0b",
     // As in the IDE: a click on the window while Lobby is in the background also acts (ADR 0028).
@@ -433,7 +508,13 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
     mainWindow.setWindowButtonPosition({ x: Math.round(lights.lightsLeft), y: Math.round(lights.lightsTop) });
     mainWindow.setSize(WINDOW_WIDTH, WINDOW_HEIGHT);
   }
-  bar = barFrom(lights);
+  bar = process.platform === "darwin" ? barFrom(lights) : OVERLAY_BAR;
+  // Off macOS the window's own buttons follow the theme shown.
+  if (process.platform !== "darwin") {
+    const recolor = () => { if (!mainWindow.isDestroyed()) mainWindow.setTitleBarOverlay(overlayColors(nativeTheme.shouldUseDarkColors)); };
+    nativeTheme.on("updated", recolor);
+    mainWindow.on("closed", () => nativeTheme.off("updated", recolor));
+  }
   // Full screen hides the lights; the board eases its bar's content to where they were.
   const fullScreen = () => {
     const main = mainFrame();
@@ -589,7 +670,7 @@ async function trustTestCertificate(certFile: string): Promise<void> {
 // until the disk is ejected or the copy goes, and a lobby: link or Open at login names a place that will not last: it
 // offers once a start to move itself to Applications, which starts it again from there.
 function offerMoveToApplications(): void {
-  if (!app.isPackaged || quiet || app.isInApplicationsFolder()) return;
+  if (process.platform !== "darwin" || !app.isPackaged || quiet || app.isInApplicationsFolder()) return;
   const at = process.execPath;
   if (!at.startsWith("/Volumes/") && !at.includes("/AppTranslocation/") && !at.startsWith(`${join(homedir(), "Downloads")}/`)) return;
   void dialog.showMessageBox({
@@ -611,7 +692,16 @@ async function start(): Promise<void> {
   offerMoveToApplications();
   if (testNet) await trustTestCertificate(testNet.certFile);
   const userData = app.getPath("userData");
-  const sessions = await startSessions({ dir: userData, claudeSettingsPath: claudeSettingsPath(), env: process.env, now: Date.now });
+  const sessions = await startSessions({
+    dir: userData, claudeSettingsPath: claudeSettingsPath(), codexHooksPath: codexHooksPath(), cursorHooksPath: cursorHooksPath(),
+    opencodeConfigDir: opencodeConfigDir(),
+    // A desktop app counts as installed: in /Applications on macOS, under %LOCALAPPDATA% on Windows. Tests, which name a
+    // temp Claude Code file, never look.
+    appFolders: process.env.LOBBY_CLAUDE_SETTINGS ? []
+      : process.platform === "darwin" ? ["/Applications", join(homedir(), "Applications")]
+      : process.platform === "win32" && process.env.LOCALAPPDATA ? [process.env.LOCALAPPDATA] : [],
+    env: process.env, now: Date.now,
+  });
   // The number of sessions waiting on the person, recounted from the store on each change.
   // The store answers at once; state() could wait seconds on the harness lookup and come back out of order.
   // A microapp's agent task runs in its work folder (microapp-data/<id>/work, in this Lobby's folder or another's):
@@ -644,11 +734,16 @@ async function start(): Promise<void> {
     };
   })() : {
     show: (icon, title, menu) => {
-      const image = nativeImage.createFromPath(join(resourcesDir(), icon));
-      image.setTemplateImage(true);
+      // macOS tints the black template mark for its menu bar; Windows and Linux show the app's own icon in colour, and
+      // the count, which they cannot write beside a tray icon, as its tooltip.
+      const mac = process.platform === "darwin";
+      const image = mac ? nativeImage.createFromPath(join(resourcesDir(), icon))
+        : nativeImage.createFromPath(join(resourcesDir(), "appIcon.png")).resize({ width: 32, height: 32 });
+      if (mac) image.setTemplateImage(true);
       if (tray === undefined) tray = new Tray(image);
       else tray.setImage(image);
-      tray.setTitle(title);
+      if (mac) tray.setTitle(title);
+      else tray.setToolTip(title === "" ? "Lobby" : `Lobby: ${title}`);
       tray.setContextMenu(Menu.buildFromTemplate(menu));
     },
     hide: () => {
@@ -657,15 +752,22 @@ async function start(): Promise<void> {
     },
   };
   const menuBar = createMenuBar({ tray: traySeam, waiting: () => waiting, onWaiting, openLobby: () => showWindow(), quit: () => app.quit() });
+  // The side panels' width (ADR 0072), which the board and settings read with their bar's size.
+  const panel = createPanelWidth(userData);
   // The general settings, made before the first window so the saved theme is there for its first paint. The system is
   // reached only through this seam: no login item outside a packaged app, and no beep in the end-to-end tests.
   const general = createGeneral({
     dir: userData,
     system: {
       setLoginItem: (on) => {
-        if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: on });
+        if (!app.isPackaged) return;
+        // An installed Lobby on Windows starts at login through Update.exe, which always finds the newest version
+        // (ADR 0079); any other build names itself.
+        const updateExe = process.platform === "win32" ? updateExeOf(process.execPath, existsSync) : undefined;
+        app.setLoginItemSettings(updateExe === undefined ? { openAtLogin: on } : { openAtLogin: on, path: updateExe, args: loginItemArgs() });
       },
-      setBadge: (text) => app.dock?.setBadge(text),
+      // The Dock's badge on macOS; Linux desktops that show a count on the launcher icon take it as a number.
+      setBadge: (text) => (process.platform === "darwin" ? app.dock?.setBadge(text) : app.setBadgeCount(Number(text) || 0)),
       playSound: () => {
         if (!quiet) shell.beep();
       },
@@ -686,6 +788,8 @@ async function start(): Promise<void> {
   let discardStaged: () => Promise<unknown> = async () => undefined;
   // Set once the shared session service exists: every session it holds ends at quit.
   let closeShared: () => Promise<unknown> = async () => undefined;
+  // Set once the agent connector exists: its server stops and its address file goes at quit.
+  let closeAgent: () => Promise<unknown> = async () => undefined;
   let quitting = false;
   app.on("will-quit", (event) => {
     stopCommands();
@@ -693,7 +797,8 @@ async function start(): Promise<void> {
     quitting = true;
     event.preventDefault();
     const waited = new Promise((resolve) => setTimeout(resolve, QUIT_WAIT_MS));
-    const closing = Promise.all([closeTasks().catch(() => undefined), discardStaged().catch(() => undefined), closeShared().catch(() => undefined)]);
+    const closing = Promise.all([closeTasks().catch(() => undefined), discardStaged().catch(() => undefined), closeShared().catch(() => undefined),
+      closeAgent().catch(() => undefined)]);
     void Promise.race([closing, waited])
       .then(() => sessions.close().catch(() => undefined))
       .finally(() => app.quit());
@@ -730,7 +835,17 @@ async function start(): Promise<void> {
   const broker = new PermissionBroker();
   const endpoint = await startPermissionEndpoint(broker);
   const tasks = createTaskService({
-    connectors: [claudeCodeConnector({ endpoint, model: () => sessions.taskModel() })], broker, store: sessions.store, now: Date.now,
+    connectors: [
+      claudeCodeConnector({ endpoint, model: () => sessions.taskModel(), effort: () => sessions.taskChoice("claude-code").effort }),
+      acpConnector(cursorAgent, { choice: () => sessions.taskChoice("cursor") }),
+      acpConnector(opencodeAgent, { choice: () => sessions.taskChoice("opencode") }),
+    ],
+    broker, store: sessions.store, now: Date.now,
+  });
+  // What each agent offers in Settings' model and effort menu (ADR 0083), asked in an empty folder of Lobby's own.
+  const agentTaskChoices = taskChoices({
+    saved: (id) => sessions.taskChoice(id), specs: { cursor: cursorAgent, opencode: opencodeAgent },
+    probeDir: join(userData, "agent-probe"), probe: acpChoices, now: Date.now,
   });
   // Every pending ask, with the microapp or draft that started its task, as the task view shows them (Task 13).
   const asks = permissionFeed(tasks);
@@ -742,7 +857,7 @@ async function start(): Promise<void> {
   });
   // Every caller of choose and forget goes through this, so a folder taken away also ends the tasks that hold it.
   const folders = cancelOnFolderChange(await loadFolderGrants(userData, { registry, grants }), { cancelAll: (id) => agent.cancelAll(id) });
-  const agent = createMicroappTasks({ tasks, gate, registry, workDir: (id) => join(userData, "microapp-data", id, "work"), folders, removing,
+  const agent = createMicroappTasks({ tasks, gate, registry, harness: () => sessions.taskAgent(), workDir: (id) => join(userData, "microapp-data", id, "work"), folders, removing,
     projects: { allowed: (id) => grants.has(id, "agent-projects"), list: () => projects.list(), own: (folder) => touchesOwn(userData, folder) } });
   cancelOnSwitchOff(grants, agent);
 
@@ -766,7 +881,7 @@ async function start(): Promise<void> {
   });
   const directCommands = createDirectCommands({
     dir: userData, grants, registry, workDir: (id) => join(userData, "microapp-data", id, "work"),
-    env: ["HOME", "PATH", "USER", "LANG"], ask: askToRun,
+    env: commandEnvNames(), ask: askToRun,
     maxOutputBytes: COMMAND_MAX_OUTPUT_BYTES, maxTimeoutMs: COMMAND_MAX_TIMEOUT_MS,
     installOf,
     writableFolders: (id) => [join(userData, "microapp-data", id), ...folders.forTask(id).filter((f) => f.write).map((f) => f.path)],
@@ -797,6 +912,7 @@ async function start(): Promise<void> {
   // An approval holds the microapp's version, taken only from the registry (issue #303).
   const approvals = createApprovals({ dir: serversDir, grants });
   const servers = createServers({ stateDir: serversDir, home: homedir(), projects, run: runProgram, now: Date.now, self: process.pid, env: process.env,
+    supported: process.platform !== "win32",
     approvals, confirm: (id, ask) => askToStart(registry.get(id)?.name ?? id, ask),
     allowed: serversAllowed(grants, removing), versionOf: (id) => registry.get(id)?.version });
 
@@ -812,6 +928,14 @@ async function start(): Promise<void> {
     ghFound ??= (await resolveProgram("gh", process.env)) ?? undefined;
     return ghFound ?? null;
   };
+  // Community (ADR 0080): the public microapps repository as GitHub's archive, so the list, an install from it and an
+  // update of an app from it need no git program. Node's own fetch: it is the main process's, outside the pages' guard.
+  const testArchive = testCommunityArchive(app.isPackaged, process.env);
+  const communityGit = communityArchive({
+    fetch: testArchive === undefined ? (u, init) => fetch(u, init)
+      : async () => { await new Promise((r) => setTimeout(r, 2500)); return new Response(new Uint8Array(await readFile(testArchive))); },
+    timeoutMs: GIT_CLONE_TIMEOUT_MS,
+  });
   const imports = createImporter({
     installed: registry, grants, state, gate, commands, stagingDir,
     importLimits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES },
@@ -819,8 +943,10 @@ async function start(): Promise<void> {
     // switch is read at each fetch (issue #320).
     fetchGit: (url, subfolder, { login }) => {
       const github: GitHubLogin | undefined = !login ? undefined : general.get().githubLogin ? { use: true, home: homedir(), gh } : { use: false };
-      return fetchFromGit(systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env, ...(github === undefined ? {} : { github }) }),
-        url, subfolder, stagingDir);
+      // Lobby's own public repository comes as GitHub's archive, with no git (ADR 0080); any other address through git.
+      const git = isCommunityRepo(url) ? communityGit
+        : systemGit({ program: () => findGit(process.env), timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env, ...(github === undefined ? {} : { github }) });
+      return fetchFromGit(git, url, subfolder, stagingDir);
     },
   });
   importer = imports;
@@ -831,7 +957,18 @@ async function start(): Promise<void> {
   let docsPlace: number | null = null;   // the Docs tab (ADR 0061), told and watched the same way
   const ownPlace = (place: unknown) => (Number.isInteger(place) && (place as number) >= 0 && (place as number) <= 1000 ? place as number : null);
   const communityWatchers = new Set<() => void>();
-  const community = createCommunity({ git: systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env }), tempDir: stagingDir });
+  const community = createCommunity({ git: communityGit, tempDir: stagingDir });
+  // Which installed microapps Community has a newer version of (ADR 0074): from every list the Community tab reads, and
+  // on its own every few hours while one of them came from Community.
+  let automaticChecks = (): boolean => true;   // set once updates exists, below
+  const appUpdates = createAppUpdates({
+    installed: () => registry.list().map((m) => ({ id: m.id, name: m.name, version: m.version, source: registry.sourceOf(m.id) })),
+    read: () => community.read(),
+    // The same switch as Lobby's own checks: off, only the Community tab reads the list.
+    automatic: () => automaticChecks(),
+    timers: { after: (ms, fn) => setTimeout(fn, ms), every: (ms, fn) => setInterval(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
+  });
+  registry.onChange(() => appUpdates.installedChanged());
   // A held widget goes back once its microapp is approved again, after its switches are written, and its entry goes
   // when the microapp is removed.
   imports.onApproved((id) => void commands.recheckHeld(id));
@@ -883,12 +1020,13 @@ async function start(): Promise<void> {
   // the person's account can open, whatever mode it had before. The launcher runs the repository's command-line build
   // until the app is packaged (decision 18), and is given the home folder and PATH from here only.
   const microappSettings = createMicroappSettings({ dir: userData, installed: registry, grants, gate, importer: imports,
-    commands: directCommands, folders });
+    commands: directCommands, folders, updates: appUpdates });
   const draftsDir = join(userData, "drafts");
   await mkdir(draftsDir, { recursive: true, mode: 0o700 });
   await chmod(draftsDir, 0o700);
   const drafts = createDrafts({ dir: userData, tasks, importer: imports, templateDir: templateDir(), guideFile: guideFile() });
-  const lobbyCommand = launcher({ home: homedir(), pathVar: process.env.PATH ?? "", target: join(__dirname, "../cli/lobby.mjs"), available: !app.isPackaged });
+  // The command is a POSIX shell script, so Windows has none (ADR 0070).
+  const lobbyCommand = launcher({ home: homedir(), pathVar: process.env.PATH ?? "", target: join(__dirname, "../cli/lobby.mjs"), available: !app.isPackaged && process.platform !== "win32" });
 
   const identity = createFrameIdentity(registry);
   // The pages loaded unseen for tool calls (decision 12), one set for the app, whatever window is open.
@@ -969,6 +1107,24 @@ async function start(): Promise<void> {
     timeoutMs: TOOL_CALL_TIMEOUT_MS,
     waitMs: TOOL_WAIT_TIMEOUT_MS,
   });
+  // "Let my agent operate Lobby" (Task 29, ADR 0021): the connector that gives a harness's own sessions the board's
+  // commands and the tools of every microapp whose "Share tools with your agents" switch is on. It listens only while
+  // a harness's switch is on; Lobby's start runs no harness program. A session reads the tool list when it starts, so
+  // the bridge is rewritten whenever that list can change: an install, an update, a removal or that switch.
+  const agentConnector: AgentConnector = createAgentConnector({
+    dir: userData, commands, drafts,
+    // The bridge is a bash script, which Claude Code on Windows cannot start: there the switch says it can't connect yet.
+    installers: process.platform === "win32" ? {} : { "claude-code": claudeCodeAgentInstaller({
+      program: () => resolveProgram("claude", agentEnv()), env: agentEnv(), bridgePath: join(userData, BRIDGE_FILE) }) },
+    microapps: { registry, tools, outside: (id) => grants.has(id, "outside-tools") },
+  });
+  const refreshAgentTools = () => void agentConnector.refreshTools().catch(() => undefined);
+  registry.onChange(refreshAgentTools);
+  grants.onChange((_id, p) => {
+    if (p === "outside-tools") refreshAgentTools();
+  });
+  void agentConnector.start().catch(() => undefined);
+  closeAgent = () => agentConnector.close();
   const check = callerCheck({
     isBoard,
     microappOf,
@@ -993,7 +1149,11 @@ async function start(): Promise<void> {
   });
   // Community (ADR 0056): the board reads the public list, which grants nothing, and asks Settings to open the review
   // of a microapp on it, by id: only a folder on the list main last read can be asked for. Adding stays Settings'.
-  handleFor("board", BOARD_COMMUNITY, check, () => community.read());
+  handleFor("board", BOARD_COMMUNITY, check, async () => {
+    const list = await community.read();
+    appUpdates.seen(list);
+    return list;
+  });
   handleFor("board", BOARD_COMMUNITY_ADD, check, (_caller, id) => {
     if (typeof id === "string" && community.appOf(id) !== undefined) settings?.open(`community:${id}`);
   });
@@ -1065,8 +1225,15 @@ async function start(): Promise<void> {
   handleFor("board", BOARD_MOVE_TAB, check, (_caller, id, to) => {
     if (typeof id === "string" && typeof to === "number") host?.moveTab(id, to);
   });
-  // The bar's size and whether the window is full screen: how the board lays out its title bar, nothing more.
-  handleFor("board", BOARD_CHROME, check, () => ({ ...bar, fullScreen: current?.window.isFullScreen() ?? false }));
+  // The bar's size, whether the window is full screen and the side panels' width: how the board lays out its title
+  // bar and its list, nothing more.
+  handleFor("board", BOARD_CHROME, check, () => ({ ...bar, fullScreen: current?.window.isFullScreen() ?? false, panelWidth: panel.get() }));
+  // The side panels' width, dragged on Home. Settings reads it each time it is made; one made ahead and not yet shown
+  // is told.
+  handleFor("board", BOARD_PANEL_WIDTH, check, (_caller, width) => {
+    const kept = panel.set(width);
+    if (kept !== undefined) settings?.panelWidth(kept);
+  });
   registerBoardSessionChannels({ check, ...shared });
   commands.onBoardChange((next) => {
     const main = mainFrame();
@@ -1129,8 +1296,8 @@ async function start(): Promise<void> {
   });
   imports.onRemove(async (id) => previews.closeAll(id));
 
-  // Speech turned into text and back (ADR 0069). The program is Lobby's own 74 KB lobby-speech; Moonshine's library,
-  // the model and the voice are components (ADR 0070), downloaded only on the person's yes and kept in components/.
+  // Speech turned into text and back (ADR 0084). The program is Lobby's own 74 KB lobby-speech; Moonshine's library,
+  // the model and the voice are components (ADR 0085), downloaded only on the person's yes and kept in components/.
   // The library is built for Apple silicon and macOS 15: elsewhere a microapp is told speech is unavailable.
   const speechProgram = join(app.getAppPath(), "native/speech/build/lobby-speech");
   const speechRuns = process.platform === "darwin" && process.arch === "arm64" && Number(process.getSystemVersion().split(".")[0]) >= 15
@@ -1284,8 +1451,71 @@ async function start(): Promise<void> {
   // Code's settings file; Finder is reached only here.
   const privacy = createPrivacy({
     dir: userData, sessions, today,
-    backups: () => [`${claudeSettingsPath()}.lobby-backup`],
+    backups: () => [claudeSettingsPath(), codexHooksPath(), cursorHooksPath()].map((file) => `${file}.lobby-backup`),
     finder: { reveal: (p) => shell.showItemInFolder(p), open: (d) => void shell.openPath(d) },
+  });
+  // Lobby's own updates (ADR 0071, ADR 0079). Only a signed release in Applications, or on Windows a Lobby its installer
+  // put in place, names the feed and checks; any other build says why on the Updates page.
+  const updates = createUpdates({
+    dir: userData, version: app.getVersion(), platform: process.platform, arch: process.arch, now: () => Date.now(),
+    unavailable: () => whyCannotUpdate({
+      isPackaged: app.isPackaged, platform: process.platform,
+      inApplications: () => app.isInApplicationsFolder(),
+      installed: () => updateExeOf(process.execPath, existsSync) !== undefined,
+      signature: () => new Promise((resolveSignature, reject) => {
+        const bundle = appBundleOf(process.execPath);
+        if (bundle === undefined) return reject(new Error("Not an app bundle"));
+        // codesign describes a signature on stderr; it exits non-zero for an app that is not signed at all.
+        execFile("/usr/bin/codesign", ["-dv", "--verbose=2", "--", bundle], { timeout: 10_000 }, (error, _out, err) =>
+          error ? reject(error) : resolveSignature(String(err)));
+      }),
+    }),
+    updater: {
+      setFeed: (url) => autoUpdater.setFeedURL({ url }),
+      check: () => autoUpdater.checkForUpdates(),
+      install: () => autoUpdater.quitAndInstall(),
+      listen: (events) => {
+        autoUpdater.on("checking-for-update", () => events.checking());
+        autoUpdater.on("update-available", () => events.available());
+        autoUpdater.on("update-not-available", () => events.notAvailable());
+        autoUpdater.on("update-downloaded", (_event, notes, name) => events.downloaded(String(name ?? "").replace(/^v/, ""), String(notes ?? "")));
+        autoUpdater.on("error", () => events.error());
+      },
+    },
+    // A packaged build that can't update itself reads GitHub's list of releases, with no login (ADR 0074).
+    releases: async () => {
+      const response = await net.fetch(RELEASES_API_URL, { headers: { Accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(30_000) });
+      if (!response.ok) throw new Error("No list of releases");
+      return response.json() as Promise<unknown>;
+    },
+    timers: {
+      after: (ms, fn) => setTimeout(fn, ms),
+      every: (ms, fn) => setInterval(fn, ms),
+      clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    },
+  });
+  void updates.start();
+  automaticChecks = () => updates.state().automatic;
+  appUpdates.start();
+  // The board's bar says when Lobby or an installed microapp has an update (ADR 0074). The board gets what to show and
+  // can ask for one page of settings: Updates, or the page of a microapp on that list. It can't update anything itself.
+  const updateNotice = (): UpdateNotice => {
+    const { phase } = updates.state();
+    const lobby = phase.kind === "ready" ? { version: phase.version, action: "restart" as const }
+      : phase.kind === "unavailable" && phase.newer !== undefined ? { version: phase.newer, action: "download" as const } : undefined;
+    return { ...(lobby === undefined ? {} : { lobby }), apps: appUpdates.list().map(({ id, name, to }) => ({ id, name, to })) };
+  };
+  const pushNotice = () => {
+    const main = mainFrame();
+    if (main && isBoard(main)) main.send(BOARD_UPDATES_CHANGED, updateNotice());
+  };
+  updates.onChange(pushNotice);
+  appUpdates.onChange(pushNotice);
+  handleFor("board", BOARD_UPDATES, check, () => updateNotice());
+  handleFor("board", BOARD_OPEN_UPDATE, check, (_caller, which) => {
+    if (which === "lobby") return settings?.open("updates");
+    if (typeof which === "string" && appUpdates.updateOf(which) !== undefined) return settings?.open(`microapp:${which}`);
+    settings?.open("microapps");
   });
   // The system's folder dialog, opened here: a page never names a folder it was not given by the person.
   const chooseFolderIn = (window: BrowserWindow) => async () => {
@@ -1295,6 +1525,9 @@ async function start(): Promise<void> {
   const settingsFor = (window: BrowserWindow) => createSettingsView({
     window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
     components: { ...components, showFolder: async () => { await mkdir(components.view().folder, { recursive: true }); await shell.openPath(components.view().folder); } },
+    agent: agentConnector,
+    taskChoices: agentTaskChoices,
+    updates: { ...updates, openReleases: () => void shell.openExternal(RELEASES_URL) },
     openCommunity: (view) => {
       const main = mainFrame();
       if (main && isBoard(main)) main.send(BOARD_OPEN_COMMUNITY, view);
@@ -1312,7 +1545,13 @@ async function start(): Promise<void> {
       if (main && isBoard(main)) main.send(BOARD_GO_HOME);
       else host?.showHome();
     },
-    chrome: () => bar,
+    chrome: () => ({ ...bar, panelWidth: panel.get() }),
+    // Settings' sidebar dragged: the same width for Home's list, which is under settings and follows it at once.
+    setPanelWidth: (width) => {
+      if (panel.set(width) === undefined) return;
+      const main = mainFrame();
+      if (main && isBoard(main)) main.send(BOARD_PANEL_WIDTH_CHANGED, panel.get());
+    },
     tabs: {
       current: () => host?.current() ?? { tabs: [], front: null },
       // The Community tab opening or closing changes settings' bar as an app's tab does.
@@ -1392,7 +1631,8 @@ const startCheckMode = () => runCheckMode({
 // Opened from the Finder, a packaged Lobby has launchd's bare environment: before anything starts a program, it takes
 // PATH, LANG, the proxy and certificate settings and the harnesses' folders from the person's login shell (ADR 0067).
 // A run from a terminal already has them; a test hands its own.
-const shellReady = app.isPackaged && !checking && first && process.env.SHELL
+// Windows has no login shell to ask: a program started from the Start menu already has the person's PATH.
+const shellReady = app.isPackaged && !checking && first && process.platform !== "win32" && process.env.SHELL
   ? readShellEnv(process.env.SHELL, process.env, SHELL_ENV_TIMEOUT_MS)
     .then((got) => { Object.assign(process.env, withShellEnv(process.env, got, homedir(), Intl.DateTimeFormat().resolvedOptions().locale)); })
     .catch(() => undefined)

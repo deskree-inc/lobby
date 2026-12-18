@@ -17,8 +17,16 @@ contextBridge.exposeInMainWorld("lobbySettings", {
   harnessPlan: (id: unknown) => ipcRenderer.invoke("harness:plan", id),
   harnessConnect: (id: unknown) => ipcRenderer.invoke("harness:connect", id),
   harnessDisconnect: (id: unknown) => ipcRenderer.invoke("harness:disconnect", id),
+  agentStatus: (id: unknown) => ipcRenderer.invoke("agent:status", id),
+  agentPlan: (id: unknown) => ipcRenderer.invoke("agent:plan", id),
+  agentConnect: (id: unknown) => ipcRenderer.invoke("agent:connect", id),
+  agentDisconnect: (id: unknown) => ipcRenderer.invoke("agent:disconnect", id),
   taskModel: () => ipcRenderer.invoke("config:task-model"),
   setTaskModel: (model: unknown) => ipcRenderer.invoke("config:set-task-model", model),
+  taskAgent: () => ipcRenderer.invoke("config:task-agent"),
+  setTaskAgent: (id: unknown) => ipcRenderer.invoke("config:set-task-agent", id),
+  taskChoices: (id: unknown) => ipcRenderer.invoke("config:task-choices", id),
+  setTaskChoice: (id: unknown, choice: unknown) => ipcRenderer.invoke("config:set-task-choice", id, choice),
   openedDays: () => ipcRenderer.invoke("config:opened-days"),
   general: () => ipcRenderer.invoke("settings:general"),
   setGeneral: (patch: unknown) => ipcRenderer.invoke("settings:set-general", patch),
@@ -51,6 +59,8 @@ contextBridge.exposeInMainWorld("lobbySettings", {
   approveImport: (token: unknown, on: unknown) => ipcRenderer.invoke("settings:approve-import", token, on),
   discardImport: (token: unknown) => ipcRenderer.invoke("settings:discard-import", token),
   checkForUpdate: (id: unknown) => ipcRenderer.invoke("settings:check-for-update", id),
+  updateAll: () => ipcRenderer.invoke("settings:update-all"),
+  updateAllState: () => ipcRenderer.invoke("settings:update-all-state"),
   removeMicroapp: (id: unknown) => ipcRenderer.invoke("settings:remove-microapp", id),
   startDraft: (description: unknown) => ipcRenderer.invoke("settings:start-draft", description),
   stageDraft: (draft: unknown) => ipcRenderer.invoke("settings:stage-draft", draft),
@@ -84,7 +94,7 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     showBackups: () => ipcRenderer.invoke("settings:privacy-show-backups"),
     showFolder: () => ipcRenderer.invoke("settings:privacy-show-folder"),
   },
-  // Settings › Components (ADR 0070). The ids are checked in the main process.
+  // Settings › Components (ADR 0085). The ids are checked in the main process.
   components: {
     list: () => ipcRenderer.invoke("settings:components"),
     get: (id: unknown) => ipcRenderer.invoke("settings:components-get", id),
@@ -98,6 +108,21 @@ contextBridge.exposeInMainWorld("lobbySettings", {
       };
     },
   },
+  // Lobby's own updates (ADR 0071). Nothing passes anything but the automatic-checks switch.
+  updates: {
+    state: () => ipcRenderer.invoke("settings:updates"),
+    check: () => ipcRenderer.invoke("settings:updates-check"),
+    install: () => ipcRenderer.invoke("settings:updates-install"),
+    setAutomatic: (on: unknown) => ipcRenderer.invoke("settings:updates-set-automatic", on),
+    openReleases: () => ipcRenderer.invoke("settings:updates-releases"),
+  },
+  onUpdatesChange(cb: () => void): () => void {
+    const listener = () => cb();
+    ipcRenderer.on("settings:updates-changed", listener);
+    return () => {
+      ipcRenderer.removeListener("settings:updates-changed", listener);
+    };
+  },
   onMicroappsChange(cb: () => void): () => void {
     const listener = () => cb();
     ipcRenderer.on("settings:microapps-changed", listener);
@@ -106,6 +131,15 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     };
   },
   chrome: () => ipcRenderer.invoke("settings:chrome"),
+  setPanelWidth: (width: number) => void ipcRenderer.invoke("settings:panel-width", width).catch(() => undefined),
+  // The side panels' width dragged on Home while this view was made ahead and not yet shown.
+  onPanelWidth(cb: (width: number) => void): () => void {
+    const listener = (_event: IpcRendererEvent, width: unknown) => { if (typeof width === "number") cb(width); };
+    ipcRenderer.on("settings:panel-width-changed", listener);
+    return () => {
+      ipcRenderer.removeListener("settings:panel-width-changed", listener);
+    };
+  },
   tabs: () => ipcRenderer.invoke("settings:tabs"),
   onTabs(cb: () => void): () => void {
     const listener = () => cb();

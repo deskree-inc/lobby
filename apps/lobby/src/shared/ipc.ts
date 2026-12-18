@@ -11,6 +11,10 @@ export const PERMISSION_PENDING = "permission:pending" as const;
 export const TASKS_CLOSE = "tasks:close" as const;
 export const CONFIG_TASK_MODEL = "config:task-model" as const;
 export const CONFIG_SET_TASK_MODEL = "config:set-task-model" as const;
+export const CONFIG_TASK_AGENT = "config:task-agent" as const;
+export const CONFIG_SET_TASK_AGENT = "config:set-task-agent" as const;
+export const CONFIG_TASK_CHOICES = "config:task-choices" as const;
+export const CONFIG_SET_TASK_CHOICE = "config:set-task-choice" as const;
 
 // The board's own calls (widget board plan Task 24), registered for the board caller only.
 export const BOARD_RUN = "board:run" as const;
@@ -41,6 +45,11 @@ export const BOARD_EDITING = "board:editing" as const;
 export const BOARD_EDIT_LAYOUT = "board:edit-layout" as const;
 export const BOARD_CHROME = "board:chrome" as const;
 export const BOARD_FULL_SCREEN = "board:full-screen" as const;
+export const BOARD_PANEL_WIDTH = "board:panel-width" as const;                 // the side panels' width, dragged on Home
+export const BOARD_PANEL_WIDTH_CHANGED = "board:panel-width-changed" as const; // main to the board: a push, never registered
+export const BOARD_UPDATES = "board:updates" as const;                  // what has an update (ADR 0074), read when asked
+export const BOARD_UPDATES_CHANGED = "board:updates-changed" as const;  // main to the board, with the new notice: a push, never registered
+export const BOARD_OPEN_UPDATE = "board:open-update" as const;          // Settings, on Updates ("lobby") or on that microapp's page
 
 // The library in a microapp's frame, registered for microapp callers only.
 export const LOBBY_SESSIONS_READ = "lobby:sessions-read" as const;
@@ -87,7 +96,7 @@ export const LOBBY_SURFACE = "lobby:surface" as const;
 export const LOBBY_HOST_PROJECT = "lobby:host-project" as const;
 // A notification a microapp shows, and main telling a microapp's frame it was woken (ADR 0068).
 export const LOBBY_NOTIFY = "lobby:notify" as const;
-// Speech turned into text on this Mac (ADR 0069), and main telling the frame that opened a stream what was said.
+// Speech turned into text on this Mac (ADR 0084), and main telling the frame that opened a stream what was said.
 export const LOBBY_SPEECH_STATUS = "lobby:speech-status" as const;
 export const LOBBY_SPEECH_PREPARE = "lobby:speech-prepare" as const;
 export const LOBBY_SPEECH_OPEN = "lobby:speech-open" as const;
@@ -125,6 +134,11 @@ export const LOBBY_HOST_EVENT = "lobby:host-event" as const;       // main to th
 // harness and config channels above are its too.
 export const HARNESS_PLAN = "harness:plan" as const;
 export const HARNESS_STATUS_CHANGED = "harness:status-changed" as const;
+// "Let my agent operate Lobby" (Task 29, ADR 0021): the connector's switch for one harness.
+export const AGENT_STATUS = "agent:status" as const;
+export const AGENT_PLAN = "agent:plan" as const;
+export const AGENT_CONNECT = "agent:connect" as const;
+export const AGENT_DISCONNECT = "agent:disconnect" as const;
 export const CONFIG_OPENED_DAYS = "config:opened-days" as const;
 export const SETTINGS_MICROAPPS = "settings:microapps" as const;
 export const SETTINGS_SET_PERMISSION = "settings:set-permission" as const;
@@ -157,6 +171,8 @@ export const SETTINGS_HOME = "settings:home" as const;                       // 
 export const SETTINGS_APPROVE_IMPORT = "settings:approve-import" as const;
 export const SETTINGS_DISCARD_IMPORT = "settings:discard-import" as const;
 export const SETTINGS_CHECK_FOR_UPDATE = "settings:check-for-update" as const;
+export const SETTINGS_UPDATE_ALL = "settings:update-all" as const;               // starts Update all in main (ADR 0078); takes nothing
+export const SETTINGS_UPDATE_ALL_STATE = "settings:update-all-state" as const;   // where Update all is, or what it last did
 export const SETTINGS_REMOVE_MICROAPP = "settings:remove-microapp" as const;
 export const SETTINGS_START_DRAFT = "settings:start-draft" as const;
 export const SETTINGS_STAGE_DRAFT = "settings:stage-draft" as const;
@@ -170,6 +186,15 @@ export const SETTINGS_PRIVACY_CLEAR_OPENS = "settings:privacy-clear-opens" as co
 export const SETTINGS_PRIVACY_BACKUPS = "settings:privacy-backups" as const;
 export const SETTINGS_PRIVACY_SHOW_BACKUPS = "settings:privacy-show-backups" as const;
 export const SETTINGS_PRIVACY_SHOW_FOLDER = "settings:privacy-show-folder" as const;
+export const SETTINGS_PANEL_WIDTH = "settings:panel-width" as const;          // the side panels' width, dragged in settings
+export const SETTINGS_PANEL_WIDTH_CHANGED = "settings:panel-width-changed" as const; // main to the settings view: a push, never registered
+// The Updates page's calls (ADR 0071), registered for the settings caller only. Only setAutomatic takes an argument.
+export const SETTINGS_UPDATES = "settings:updates" as const;
+export const SETTINGS_UPDATES_CHECK = "settings:updates-check" as const;
+export const SETTINGS_UPDATES_INSTALL = "settings:updates-install" as const;
+export const SETTINGS_UPDATES_SET_AUTOMATIC = "settings:updates-set-automatic" as const;
+export const SETTINGS_UPDATES_RELEASES = "settings:updates-releases" as const;     // the releases page, in the browser
+export const SETTINGS_UPDATES_CHANGED = "settings:updates-changed" as const;       // main to the settings view: a push, never registered
 // Shared sessions in Lobby's own pages (stage 4 Task 93): the settings view's, registered for the settings caller only,
 // and the board's, registered for the board caller only.
 export const SETTINGS_SESSIONS_SETTINGS = "settings:sessions-settings" as const;
@@ -190,7 +215,7 @@ export const BOARD_SESSION_COPY_INVITATION = "board:session-copy-invitation" as 
 export const BOARD_SESSION_REMOVE = "board:session-remove" as const;
 export const BOARD_SESSION_LEAVE = "board:session-leave" as const;
 // General settings (widget board plan Task 111), registered for the settings caller only.
-// Settings › Components (ADR 0070): the list, Download, Delete and Show in Finder; and a push when any of it changes.
+// Settings › Components (ADR 0085): the list, Download, Delete and Show in Finder; and a push when any of it changes.
 export const SETTINGS_COMPONENTS = "settings:components" as const;
 export const SETTINGS_COMPONENTS_GET = "settings:components-get" as const;
 export const SETTINGS_COMPONENTS_REMOVE = "settings:components-remove" as const;

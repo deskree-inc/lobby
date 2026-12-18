@@ -1,4 +1,4 @@
-// Components (ADR 0070): what microapps need downloaded to this Mac, which Lobby knows by name. Each is fetched only
+// Components (ADR 0085): what microapps need downloaded to this Mac, which Lobby knows by name. Each is fetched only
 // when the person agrees, in Lobby's own sheet or with Download in Settings › Components, from an address written here,
 // and each file is kept only when its size and SHA-256 are the ones written here. A microapp can name none of its own.
 //
@@ -96,7 +96,7 @@ export function createComponents(deps: {
   // Lobby's sheet: Download (true) or Not now.
   ask(asker: string, about: { name: string; download: number; memory: string; note?: string }): Promise<boolean>;
   unload(id: ComponentId, reason: string): void;            // stop whatever runs on it, now that it is gone
-  legacy: string;                                           // where ADR 0069 kept the model and the voice
+  legacy: string;                                           // where ADR 0084 kept the model and the voice
   join(...parts: string[]): string;
 }): Components {
   const lib = deps.join(deps.root, MOONSHINE.folder);
@@ -252,7 +252,7 @@ export function createComponents(deps: {
     },
 
     async start() {
-      // ADR 0069 kept the model and the voice in speech/: they move here rather than being fetched again.
+      // ADR 0084 kept the model and the voice in speech/: they move here rather than being fetched again.
       for (const id of COMPONENT_IDS) {
         const old = deps.join(deps.legacy, ABOUT[id].model.folder);
         if (deps.has(deps.join(old, "checked")) && !deps.has(markOf(id))) await deps.move(old, dirOf(id)).catch(() => undefined);

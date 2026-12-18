@@ -7,7 +7,7 @@ import type { HarnessId } from "../../shared/types";
 export interface IngestServer { port: number; close(): Promise<void> }
 
 const MAX_BODY = 256 * 1024;
-const HARNESSES: readonly string[] = ["claude-code", "codex", "cursor"] satisfies HarnessId[];
+const HARNESSES: readonly string[] = ["claude-code", "codex", "cursor", "opencode"] satisfies HarnessId[];
 const HOOK_PATH = /^\/hooks\/([^/?#]+)\/([^/?#]+)$/;
 
 export async function startIngestServer(opts: {

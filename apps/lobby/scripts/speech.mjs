@@ -1,9 +1,9 @@
-// Builds native/speech/build/lobby-speech, the program that turns speech into text for microapps (ADR 0069, 0070):
+// Builds native/speech/build/lobby-speech, the program that turns speech into text for microapps (ADR 0084, 0085):
 // `pnpm --filter lobby build:speech`. It links native/speech/speech.cpp and speak.cpp against Moonshine Voice's shared
 // library, as Moonshine publishes it in its Python package on PyPI, and takes the headers from Moonshine's GitHub
 // release. Both are fetched once and checked against the SHA-256 written here, and both are ignored by git. The program
 // is 74 KB and looks for the library beside itself: Lobby downloads the library on the person's yes (a component,
-// ADR 0070) and copies this program next to it. Apple silicon only: on another Mac this does nothing.
+// ADR 0085) and copies this program next to it. Apple silicon only: on another Mac this does nothing.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

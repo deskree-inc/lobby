@@ -5,7 +5,7 @@
 // git repository, with every worktree. Each folder also keeps which agents ran there (ADR 0058): the harness a hook
 // names, or the agent whose session files named it.
 import { open, readdir, readFile, stat } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, normalize, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from "node:path";
 import { writePrivate } from "../private-file";
 import type { HarnessId } from "../../shared/types";
 import { inside, type Run } from "./scan";
@@ -27,7 +27,7 @@ const HEAD_BYTES = 64 * 1024;                              // how much of a sess
 const MAX_FOLDERS = 2_000;
 const REPO_TTL_MS = 60_000;
 const PAST_TTL_MS = 60_000;
-const HARNESSES: readonly HarnessId[] = ["claude-code", "codex", "cursor"];
+const HARNESSES: readonly HarnessId[] = ["claude-code", "codex", "cursor", "opencode"];
 
 // past: the agents' own folders whose session files list() reads, ~/.claude and ~/.codex as a rule.
 export async function createProjects(opts: { dir: string; home: string; run: Run; now(): number; past?: { claude: string[]; codex: string[] } }): Promise<Projects> {
@@ -42,7 +42,8 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
 
   const accept = (cwd: unknown): string | undefined => {
     if (typeof cwd !== "string" || !isAbsolute(cwd)) return undefined;
-    const folder = normalize(cwd).replace(/\/+$/, "") || "/";
+    // A trailing separator goes (a backslash too on Windows, where normalize writes "/" as one), but never the root's own.
+    const folder = normalize(cwd).replace(sep === "\\" ? /(?<=[^:\\])\\+$/ : /\/+$/, "") || "/";
     if (folder === home || !inside(folder, home) || inside(folder, join(home, "Library"))) return undefined;
     return folder;
   };

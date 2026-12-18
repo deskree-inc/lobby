@@ -5,15 +5,18 @@
 import { join } from "node:path";
 import { ipcMain, WebContentsView, type BrowserWindow, type Event, type WebFrameMain } from "electron";
 import {
-  CONFIG_OPENED_DAYS, CONFIG_SET_TASK_MODEL, CONFIG_TASK_MODEL, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
-  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_COMMUNITY_ADD, SETTINGS_OPEN_COMMUNITY, SETTINGS_COMMUNITY_APP, SETTINGS_COMMUNITY_PLACE, SETTINGS_OPEN_DOCS, SETTINGS_DOCS_PLACE, SETTINGS_CLOSE_DOCS, SETTINGS_HOME, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED,
+  AGENT_CONNECT, AGENT_DISCONNECT, AGENT_PLAN, AGENT_STATUS, CONFIG_OPENED_DAYS, CONFIG_SET_TASK_AGENT, CONFIG_SET_TASK_CHOICE, CONFIG_SET_TASK_MODEL, CONFIG_TASK_AGENT, CONFIG_TASK_CHOICES, CONFIG_TASK_MODEL, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
+  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_COMMUNITY_ADD, SETTINGS_OPEN_COMMUNITY, SETTINGS_COMMUNITY_APP, SETTINGS_COMMUNITY_PLACE, SETTINGS_OPEN_DOCS, SETTINGS_DOCS_PLACE, SETTINGS_CLOSE_DOCS, SETTINGS_HOME, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED, SETTINGS_PANEL_WIDTH, SETTINGS_PANEL_WIDTH_CHANGED,
   SETTINGS_GENERAL, SETTINGS_SET_GENERAL,
   SETTINGS_PRIVACY_BACKUPS, SETTINGS_PRIVACY_CLEAR_OPENS, SETTINGS_PRIVACY_CLEAR_SESSIONS, SETTINGS_PRIVACY_SHOW_BACKUPS,
-  SETTINGS_PRIVACY_SHOW_FOLDER,
+  SETTINGS_PRIVACY_SHOW_FOLDER, SETTINGS_UPDATES, SETTINGS_UPDATES_CHANGED, SETTINGS_UPDATES_CHECK, SETTINGS_UPDATES_INSTALL,
+  SETTINGS_UPDATES_RELEASES, SETTINGS_UPDATES_SET_AUTOMATIC,
   SETTINGS_COMPONENTS, SETTINGS_COMPONENTS_CHANGED, SETTINGS_COMPONENTS_GET, SETTINGS_COMPONENTS_REMOVE, SETTINGS_COMPONENTS_SHOW_FOLDER,
 } from "../../shared/ipc";
 import type { ComponentId, Components } from "../components/components";
+import type { TaskAgentChoices } from "../../shared/task-agents";
 import type { HarnessId } from "../../shared/types";
+import type { AgentConnector } from "../connector/agent";
 import type { createGeneral, GeneralSettings } from "../general";
 import { callerCheck, handleFor } from "../host/callers";
 import type { Launcher } from "../launcher";
@@ -25,6 +28,7 @@ import { barFrom } from "../window-chrome";
 import { registerMicroappChannels } from "./microapps";
 import type { createPrivacy } from "./privacy";
 import { registerSessionChannels, type SessionChannelDeps } from "./sessions";
+import type { createUpdates } from "../updates";
 import type { CommunityApp } from "../microapps/catalog";
 
 const isAppId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(id);
@@ -35,12 +39,13 @@ const isAppId = (id: unknown): id is string => typeof id === "string" && /^[a-z0
 // or the join step a lobby: link fills in (Task 101). A microapp's own page in settings is microapp:<id>, opened when a
 // microapp's permission ask says Open settings. community:<id> opens the review of that app of Lobby's public microapps
 // repository, from Install in the Community tab (ADR 0056).
-export type SettingsSection = "microapps" | "add-folder" | "add-git" | "join" | `microapp:${string}` | `community:${string}`;
+export type SettingsSection = "microapps" | "updates" | "add-folder" | "add-git" | "join" | `microapp:${string}` | `community:${string}`;
 export interface SettingsView { open(section?: SettingsSection): void; prepare(on: boolean): void; close(): void; isOpen(): boolean }
-export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean }
+// `panelWidth` passes on the side panels' width dragged on Home, to a view made ahead and not yet shown (ADR 0072).
+export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean; panelWidth(width: number): void }
 
 const SETTINGS_URL = "lobby-app://settings/";
-const HARNESS_IDS: readonly unknown[] = ["claude-code", "codex", "cursor"] satisfies HarnessId[];
+const HARNESS_IDS: readonly unknown[] = ["claude-code", "codex", "cursor", "opencode"] satisfies HarnessId[];
 
 function harnessId(id: unknown): HarnessId {
   if (!HARNESS_IDS.includes(id)) throw new Error("Not a harness id");
@@ -66,10 +71,20 @@ export function createSettingsView(deps: {
   // Open at login, the menu bar, sound, the Dock badge and the theme (Task 111): read and changed from here only.
   general: Pick<ReturnType<typeof createGeneral>, "get" | "set">;
   privacy: ReturnType<typeof createPrivacy>;
-  // Settings › Components (ADR 0070), and the folder they are kept in shown in Finder.
+  // Settings › Components (ADR 0085), and the folder they are kept in shown in Finder.
   components?: Pick<Components, "view" | "get" | "remove" | "onChange"> & { showFolder(): void | Promise<void> };
-  // The window's bar, as the board gets it: the page draws its own bar the same height, past the traffic lights.
-  chrome?: () => { barHeight: number; inset: number };
+  // Lobby's own updates (ADR 0071), and the releases page opened in the person's browser: its address is the main
+  // process's, never the page's.
+  updates: Pick<ReturnType<typeof createUpdates>, "state" | "check" | "install" | "setAutomatic" | "onChange"> & { openReleases(): void };
+  // The window's bar, as the board gets it: the page draws its own bar the same height, past the traffic lights; and
+  // the side panels' width (ADR 0072).
+  chrome?: () => { barHeight: number; inset: number; end?: number; panelWidth?: number };
+  // The sidebar's edge dragged: the side panels' width, for Home's list too.
+  setPanelWidth?: (width: unknown) => void;
+  // "Let my agent operate Lobby" (Task 29): the connector's switch per harness. Absent, its channels answer that it is off.
+  agent?: Pick<AgentConnector, "status" | "plan" | "connect" | "disconnect">;
+  // What each agent offers Lobby's tasks, and its saved model and effort (ADR 0083). Absent: Claude Code's list only.
+  taskChoices?: (id: HarnessId) => Promise<TaskAgentChoices>;
   // The end-to-end tests' quiet mode: focusing a view would make Lobby the active app, so the view is never focused.
   quiet?: boolean;
   // The apps open inside, so the page's bar shows their tabs as Home's does, none of them in front while settings is.
@@ -223,6 +238,12 @@ export function createSettingsView(deps: {
       const main = contents.mainFrame;
       if (isSettings(main)) main.send(SETTINGS_COMPONENTS_CHANGED);
     }) ?? (() => {});
+    // Lobby's update state, pushed with nothing in it on each change: the page asks again.
+    const unsubscribeUpdates = deps.updates.onChange(() => {
+      if (contents.isDestroyed()) return;
+      const main = contents.mainFrame;
+      if (isSettings(main)) main.send(SETTINGS_UPDATES_CHANGED);
+    });
     // Full screen hides the traffic lights; the page eases its bar's content to the edge, as the board does.
     const fullScreen = () => {
       if (contents.isDestroyed()) return;
@@ -236,6 +257,7 @@ export function createSettingsView(deps: {
       unsubscribeTabs();
       unsubscribeMicroapps();
       unsubscribeComponents();
+      unsubscribeUpdates();
       window.off("resize", fit);
       window.off("enter-full-screen", fullScreen);
       window.off("leave-full-screen", fullScreen);
@@ -283,10 +305,53 @@ export function createSettingsView(deps: {
   handle(HARNESS_PLAN, (id) => sessions.harnessPlan(harnessId(id)));
   handle(HARNESS_CONNECT, (id) => sessions.harnessConnect(harnessId(id)));
   handle(HARNESS_DISCONNECT, (id) => sessions.harnessDisconnect(harnessId(id)));
+  // The connector's switch. Turning it on runs the harness's own program to add Lobby's entry, so it is the settings
+  // page's alone, like the hooks above, and the page shows the plan before it connects.
+  const NO_AGENT = "Lobby cannot connect an agent for this harness yet";
+  handle(AGENT_STATUS, async (id) => {
+    const h = harnessId(id);
+    return deps.agent ? deps.agent.status(h) : { on: false, reachable: false, covers: "terminal" };
+  });
+  handle(AGENT_PLAN, (id) => {
+    const h = harnessId(id);
+    if (!deps.agent) throw new Error(NO_AGENT);
+    return deps.agent.plan(h);
+  });
+  handle(AGENT_CONNECT, async (id) => {
+    const h = harnessId(id);
+    if (!deps.agent) throw new Error(NO_AGENT);
+    await deps.agent.connect(h);
+    return deps.agent.status(h);
+  });
+  handle(AGENT_DISCONNECT, async (id) => {
+    const h = harnessId(id);
+    if (!deps.agent) throw new Error(NO_AGENT);
+    await deps.agent.disconnect(h);
+    return deps.agent.status(h);
+  });
   handle(CONFIG_TASK_MODEL, () => sessions.taskModel());
   handle(CONFIG_SET_TASK_MODEL, async (model) => {
     if (typeof model !== "string") throw new Error("The model name is not valid");
     await sessions.setTaskModel(model);
+  });
+  handle(CONFIG_TASK_AGENT, () => sessions.taskAgent());
+  handle(CONFIG_SET_TASK_AGENT, (id) => sessions.setTaskAgent(harnessId(id)));
+  handle(CONFIG_TASK_CHOICES, (id) => {
+    const h = harnessId(id);
+    return deps.taskChoices ? deps.taskChoices(h) : Promise.resolve({ ...sessions.taskChoice(h), models: [], efforts: [] });
+  });
+  // Absent or null: the agent's own default. Every value is checked again where it is saved.
+  handle(CONFIG_SET_TASK_CHOICE, (id, choice) => {
+    const h = harnessId(id);
+    const { model, effort } = (typeof choice === "object" && choice !== null ? choice : {}) as Record<string, unknown>;
+    const text = (v: unknown): string | undefined => {
+      if (v === undefined || v === null) return undefined;
+      if (typeof v !== "string") throw new Error("The model or effort is not valid");
+      return v;
+    };
+    const m = text(model);
+    const e = text(effort);
+    return sessions.setTaskChoice(h, { ...(m === undefined ? {} : { model: m }), ...(e === undefined ? {} : { effort: e }) });
   });
   handle(CONFIG_OPENED_DAYS, () => openedDays(deps.dir, deps.today()));
   handle(SETTINGS_GENERAL, () => deps.general.get());
@@ -307,13 +372,21 @@ export function createSettingsView(deps: {
   handle(SETTINGS_COMPONENTS_GET, (id) => deps.components?.get(componentId(id)));
   handle(SETTINGS_COMPONENTS_REMOVE, (id) => deps.components?.remove(componentId(id)));
   handle(SETTINGS_COMPONENTS_SHOW_FOLDER, () => deps.components?.showFolder());
+  // The Updates page: what is checked, installed and opened is the main process's own; only the switch takes a value.
+  handle(SETTINGS_UPDATES, () => deps.updates.state());
+  handle(SETTINGS_UPDATES_CHECK, () => deps.updates.check());
+  handle(SETTINGS_UPDATES_INSTALL, () => deps.updates.install());
+  handle(SETTINGS_UPDATES_SET_AUTOMATIC, (on) => deps.updates.setAutomatic(on));
+  handle(SETTINGS_UPDATES_RELEASES, () => deps.updates.openReleases());
   channels.push(...registerMicroappChannels({
     check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder, usage: deps.usage,
     openTasks: deps.openTasks,
   }));
   channels.push(...registerSessionChannels({ check, ...deps.shared }));
-  // The bar's size and whether the window is full screen: how the page lays out its bar, nothing more.
+  // The bar's size, whether the window is full screen and the side panels' width: how the page lays out its bar and
+  // sidebar, nothing more.
   handle(SETTINGS_CHROME, () => ({ ...(deps.chrome?.() ?? barFrom(null)), fullScreen: window.isFullScreen() }));
+  handle(SETTINGS_PANEL_WIDTH, (width) => deps.setPanelWidth?.(width));
   // The open apps' tabs, and a tab clicked in the page's bar: settings closes and that app comes to the front; its
   // close button closes the app and settings stays.
   handle(SETTINGS_TABS, () => {
@@ -380,5 +453,11 @@ export function createSettingsView(deps: {
     for (const channel of channels) ipcMain.removeHandler(channel);
   });
 
-  return { open: show, prepare, close, isOpen: () => open?.wanted === true, isSettings };
+  function panelWidth(width: number): void {
+    const contents = open?.view.webContents;
+    if (contents === undefined || contents.isDestroyed()) return;
+    if (isSettings(contents.mainFrame)) contents.mainFrame.send(SETTINGS_PANEL_WIDTH_CHANGED, width);
+  }
+
+  return { open: show, prepare, close, isOpen: () => open?.wanted === true, isSettings, panelWidth };
 }

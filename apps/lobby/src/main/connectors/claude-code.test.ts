@@ -81,9 +81,10 @@ function launches(): string[][] {
   return readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line).args);
 }
 
-function open(mode: SessionRequest["mode"], opts: { endpoint?: PermissionEndpoint; model?: () => string; extraFolders?: SessionRequest["extraFolders"];
+function open(mode: SessionRequest["mode"], opts: { endpoint?: PermissionEndpoint; model?: () => string; effort?: () => string | undefined; extraFolders?: SessionRequest["extraFolders"];
   lobbyTools?: SessionRequest["lobbyTools"] } = {}) {
-  const connector = claudeCodeConnector({ program: FAKE, endpoint: opts.endpoint ?? endpoint, model: opts.model ?? (() => "test-model") });
+  const connector = claudeCodeConnector({ program: FAKE, endpoint: opts.endpoint ?? endpoint, model: opts.model ?? (() => "test-model"),
+    ...(opts.effort === undefined ? {} : { effort: opts.effort }) });
   const session = connector.openSession({
     cwd, mode,
     ...(opts.extraFolders === undefined ? {} : { extraFolders: opts.extraFolders }),
@@ -181,6 +182,20 @@ describe("Connector", () => {
     expect(valueAfter(first, "--model")).toBe("model-1");
     expect(valueAfter(second, "--model")).toBe("model-2");
     expect(second).toContain("--resume");
+  }, TIMEOUT);
+
+  it("--effort carries the chosen level, and none of Claude Code's own levels means no --effort at all", async () => {
+    fake("allow-flow");
+    const levels: (string | undefined)[] = ["high", undefined, "--dangerous"];
+    const session = open("acting", { effort: () => levels.shift() });
+    await run(session);
+    await run(session);
+    await run(session);
+    const [first, second, third] = launches();
+    expect(valueAfter(first, "--effort")).toBe("high");
+    expect(second).not.toContain("--effort");
+    expect(third).not.toContain("--effort");
+    expect(third).not.toContain("--dangerous");
   }, TIMEOUT);
 
   it("an acting task whose permission endpoint stops while the fake waits on it ends with outcome failed, although the stream's result is success", async () => {

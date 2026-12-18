@@ -18,6 +18,7 @@ let microapps: string;
 let claudeSettings: string;
 let app: ElectronApplication | undefined;
 let dialogs: string[] = [];
+let extraEnv: Record<string, string> = {};
 
 const temp = (prefix: string) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -32,6 +33,7 @@ test.beforeEach(() => {
   claudeSettings = path.join(temp("lobby-e2e-claude-"), "settings.json");
   fs.writeFileSync(path.join(userData, "board.json"), JSON.stringify({ widgets: [{ id: "sessions-probe", size: "medium" }] }));
   dialogs = [];
+  extraEnv = {};
 });
 
 test.afterEach(async () => {
@@ -46,7 +48,7 @@ async function launch(): Promise<Page> {
     args: ["."],
     // A temp home folder of the test's own, which launchLobby keeps: the settings page reads the lobby command's
     // status from it.
-    env: { ...process.env, HOME: temp("lobby-e2e-home-"), LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings },
+    env: { ...process.env, HOME: temp("lobby-e2e-home-"), LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings, ...extraEnv },
   });
   const page = await app.firstWindow();
   page.on("dialog", (dialog) => {
@@ -227,6 +229,144 @@ test("Connect shows the plan as text and changes nothing until the person confir
   expect(JSON.parse(fs.readFileSync(claudeSettings, "utf8"))).toEqual(original);
 });
 
+test("Codex, Grok Build (Cursor) and OpenCode are real rows: Connect writes each one's own file, and Disconnect takes Lobby's out (ADR 0075, 0076)", async () => {
+  test.setTimeout(60_000);
+  const codexHooks = path.join(temp("lobby-e2e-codex-"), "hooks.json");
+  const cursorHooks = path.join(temp("lobby-e2e-cursor-"), "hooks.json");
+  const opencodeConfig = temp("lobby-e2e-opencode-");
+  // Codex, Cursor and OpenCode count as installed only with their program: stand-ins, first on the PATH.
+  const bin = temp("lobby-e2e-bin-");
+  for (const name of ["codex", "opencode", "agent"]) fs.writeFileSync(path.join(bin, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  extraEnv = {
+    LOBBY_CODEX_HOOKS: codexHooks, LOBBY_CURSOR_HOOKS: cursorHooks, LOBBY_OPENCODE_CONFIG: opencodeConfig,
+    PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+  };
+  const page = await launch();
+  const id = await openFromGear(page);
+  await toAgents(id);
+  const CODEX_ROW = '[data-harness="codex"]';
+  const CURSOR_ROW = '[data-harness="cursor"]';
+  await expect.poll(() => text(id, CURSOR_ROW), FIRST_FEED).toContain("Grok Build (Cursor)");
+  expect(await text(id, CODEX_ROW)).not.toContain("Connected");
+  expect(await text(id, CURSOR_ROW)).not.toContain("Connected");
+  // No sample row is left beside the real ones.
+  expect(await inView(id, `document.querySelectorAll('[data-key^="sample-harness:"]').length`)).toBe(0);
+
+  await click(id, '[data-key="connect:codex"]');
+  await expect.poll(() => inView(id, "document.querySelector('.s-facts')?.textContent ?? ''")).toContain("/hooks");
+  await new Promise((r) => setTimeout(r, 500));
+  await click(id, '[data-key="confirm:yes"]');
+  await expect.poll(() => fs.existsSync(codexHooks)).toBe(true);
+  expect(JSON.stringify(JSON.parse(fs.readFileSync(codexHooks, "utf8")).hooks.Stop)).toContain('hook-forward.sh\\" codex');
+  await expect.poll(() => text(id, CODEX_ROW)).toContain("Connected");
+  expect(await text(id, CODEX_ROW)).toContain("/hooks");
+
+  await click(id, '[data-key="connect:cursor"]');
+  await expect.poll(() => inView(id, `!!document.querySelector('[data-key="confirm:yes"]')`)).toBe(true);
+  await new Promise((r) => setTimeout(r, 500));
+  await click(id, '[data-key="confirm:yes"]');
+  await expect.poll(() => fs.existsSync(cursorHooks)).toBe(true);
+  expect(JSON.parse(fs.readFileSync(cursorHooks, "utf8")).version).toBe(1);
+  await expect.poll(() => text(id, CURSOR_ROW)).toContain("Connected");
+
+  await click(id, '[data-key="disconnect:cursor"]');
+  await expect.poll(() => text(id, CURSOR_ROW)).not.toContain("Connected");
+  expect(JSON.parse(fs.readFileSync(cursorHooks, "utf8"))).toEqual({ version: 1 });
+  await click(id, '[data-key="disconnect:codex"]');
+  await expect.poll(() => text(id, CODEX_ROW)).not.toContain("Connected");
+  expect(JSON.parse(fs.readFileSync(codexHooks, "utf8"))).toEqual({});
+
+  const OPENCODE_ROW = '[data-harness="opencode"]';
+  const plugin = path.join(opencodeConfig, "plugins", "lobby.js");
+  expect(await text(id, OPENCODE_ROW)).toContain("OpenCode");
+  await click(id, '[data-key="connect:opencode"]');
+  await expect.poll(() => inView(id, "document.querySelector('.s-facts')?.textContent ?? ''")).toContain("Changes no file of yours");
+  await new Promise((r) => setTimeout(r, 500));
+  await click(id, '[data-key="confirm:yes"]');
+  await expect.poll(() => fs.existsSync(plugin)).toBe(true);
+  await expect.poll(() => text(id, OPENCODE_ROW)).toContain("Connected");
+  await click(id, '[data-key="disconnect:opencode"]');
+  await expect.poll(() => text(id, OPENCODE_ROW)).not.toContain("Connected");
+  expect(fs.existsSync(plugin)).toBe(false);
+});
+
+test("tasks can run on a connected OpenCode: the Agent menu offers it, Codex is listed off, and OpenCode's own models fill the Model menu (ADR 0083)", async () => {
+  test.setTimeout(90_000);
+  const codexHooks = path.join(temp("lobby-e2e-codex-"), "hooks.json");
+  const opencodeConfig = temp("lobby-e2e-opencode-");
+  // A stand-in codex, and an opencode whose protocol mode is the fake agent, which answers with Cursor's recorded models.
+  const bin = temp("lobby-e2e-bin-");
+  const fakeAgent = path.resolve(__dirname, "../fakes/fake-acp-agent.mjs");
+  fs.writeFileSync(path.join(bin, "codex"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "opencode"), `#!/bin/sh\nFAKE_SCENARIO=allow-flow exec "${process.execPath}" "${fakeAgent}"\n`, { mode: 0o755 });
+  extraEnv = { LOBBY_CODEX_HOOKS: codexHooks, LOBBY_OPENCODE_CONFIG: opencodeConfig, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+  const id = await openFromGear(await launch());
+  await toAgents(id);
+  await expect.poll(() => text(id, '[data-harness="opencode"]'), FIRST_FEED).toContain("OpenCode");
+
+  // Not connected yet: only Claude Code.
+  await click(id, '[data-key="pick-agent"]');
+  await expect.poll(() => inView(id, "[...document.querySelectorAll('.s-pick .mi')].map((m) => m.dataset.key)")).toEqual(["agent:claude-code"]);
+  await click(id, '[data-key="pick-agent"]');
+
+  for (const h of ["codex", "opencode"]) {
+    await click(id, `[data-key="connect:${h}"]`);
+    await expect.poll(() => inView(id, `!!document.querySelector('[data-key="confirm:yes"]')`)).toBe(true);
+    await new Promise((r) => setTimeout(r, 500));
+    await click(id, '[data-key="confirm:yes"]');
+    await expect.poll(() => text(id, `[data-harness="${h}"]`)).toContain("Connected");
+  }
+
+  await click(id, '[data-key="pick-agent"]');
+  await expect.poll(() => inView(id, "[...document.querySelectorAll('.s-pick .mi')].map((m) => [m.dataset.key, m.getAttribute('aria-disabled'), m.innerText.replace(/\\s+/g, ' ').trim()])")).toEqual([
+    ["agent:claude-code", null, "Claude Code"], ["agent:opencode", null, "OpenCode"], ["agent:codex", "true", "Codex Can't run tasks yet"]]);
+  // Codex can't be chosen.
+  await click(id, '[data-key="agent:codex"]');
+  await click(id, '[data-key="agent:opencode"]');
+  const saved = () => JSON.parse(fs.readFileSync(path.join(userData, "config.json"), "utf8"));
+  await expect.poll(() => saved().taskAgent).toBe("opencode");
+  await expect.poll(() => text(id, '[data-key="pick-agent"]')).toBe("OpenCode");
+  expect(await inView(id, "document.querySelector('.s-content').innerText")).toContain("Lobby makes it ask before every command");
+
+  // OpenCode's own list, asked through its protocol mode, with its default first.
+  await expect.poll(() => text(id, '[data-key="pick"]'), { timeout: 20_000 }).toBe("Default (Auto)");
+  await click(id, '[data-key="pick"]');
+  await expect.poll(() => inView(id, "document.querySelectorAll('.s-pick .mi[data-key^=\"model:\"]').length")).toBeGreaterThan(5);
+  await click(id, '[data-key="model:grok-4.6[effort=high,fast=true]"]');
+  await expect.poll(() => saved().taskChoices?.opencode?.model).toBe("grok-4.6[effort=high,fast=true]");
+  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("grok-4.6");
+  // Claude Code's own model was not touched.
+  expect(saved().taskModel).toBe("sonnet");
+});
+
+test("an agent removed after connecting shows Not installed, never Connected, and Disconnect still takes Lobby's hooks out (ADR 0082)", async () => {
+  test.setTimeout(60_000);
+  const codexHooks = path.join(temp("lobby-e2e-codex-"), "hooks.json");
+  const bin = temp("lobby-e2e-bin-");
+  fs.writeFileSync(path.join(bin, "codex"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  extraEnv = { LOBBY_CODEX_HOOKS: codexHooks, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+  let id = await openFromGear(await launch());
+  await toAgents(id);
+  const CODEX_ROW = '[data-harness="codex"]';
+  await expect.poll(() => text(id, CODEX_ROW), FIRST_FEED).toContain("Codex");
+  await click(id, '[data-key="connect:codex"]');
+  await expect.poll(() => inView(id, `!!document.querySelector('[data-key="confirm:yes"]')`)).toBe(true);
+  await new Promise((r) => setTimeout(r, 500));
+  await click(id, '[data-key="confirm:yes"]');
+  await expect.poll(() => text(id, CODEX_ROW)).toContain("Connected");
+
+  // Codex goes away; its hooks file keeps Lobby's hooks.
+  fs.rmSync(path.join(bin, "codex"));
+  id = await openFromGear(await restart());
+  await toAgents(id);
+  await expect.poll(() => text(id, CODEX_ROW), FIRST_FEED).toContain("Not installed");
+  expect(await text(id, CODEX_ROW)).not.toContain("Connected");
+  expect(await text(id, CODEX_ROW)).toContain("Disconnect takes them out");
+  await click(id, '[data-key="disconnect:codex"]');
+  await expect.poll(() => JSON.parse(fs.readFileSync(codexHooks, "utf8"))).toEqual({});
+  await expect.poll(() => text(id, CODEX_ROW)).not.toContain("Not installed");
+});
+
 test("the Claude Code row shows no status, then connected, then its last update after one posted event, without reopening settings", async () => {
   test.setTimeout(60_000);
   const page = await launch();
@@ -244,30 +384,40 @@ test("the Claude Code row shows no status, then connected, then its last update 
   expect(await text(id, CLAUDE_ROW)).toContain("Connected");
 });
 
-test("the Model and effort menu shows the saved task model, and choosing Opus from it is in config.json after a restart", async () => {
+test("the Model and effort menu shows the saved task model and effort, and both are in config.json after a restart", async () => {
   test.setTimeout(60_000);
   let id = await openFromGear(await launch());
   await toAgents(id);
-  expect(await text(id, '[data-key="pick"]')).toBe("Sonnet · Medium");
+  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("Sonnet · Default");
 
   await click(id, '[data-key="pick"]');
   await expect.poll(() => inView(id, "[...document.querySelectorAll('.s-pick .mi')].map((m) => m.innerText)")).toEqual(
-    ["Sonnet", "Opus", "Haiku", "Low", "Medium", "High"]);
+    ["Sonnet", "Opus", "Haiku", "Default", "Low", "Medium", "High", "Extra high", "Max"]);
   await click(id, '[data-key="model:opus"]');
-  await expect.poll(() => {
+  const saved = () => {
     const file = path.join(userData, "config.json");
-    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).taskModel : undefined;
-  }).toBe("opus");
-  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("Opus · Medium");
+    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : undefined;
+  };
+  await expect.poll(() => saved()?.taskModel).toBe("opus");
+  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("Opus · Default");
 
-  // Effort is a sample: it changes the label and closes the menu, and nothing is saved.
-  await click(id, '[data-key="effort:High"]');
+  // The menu stays open on the model's efforts. Effort is saved too (ADR 0083), and closes the menu.
+  await click(id, '[data-key="effort:high"]');
+  await expect.poll(() => saved()?.taskChoices?.["claude-code"]?.effort).toBe("high");
   await expect.poll(() => text(id, '[data-key="pick"]')).toBe("Opus · High");
   expect(await inView(id, "!!document.querySelector('.s-pick .c-menu')")).toBe(false);
 
   id = await openFromGear(await restart());
   await toAgents(id);
-  expect(await text(id, '[data-key="pick"]')).toBe("Opus · Medium");
+  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("Opus · High");
+});
+
+test("the Agent menu lists Claude Code, and another agent only once it is connected", async () => {
+  const id = await openFromGear(await launch());
+  await toAgents(id);
+  expect(await text(id, '[data-key="pick-agent"]')).toBe("Claude Code");
+  await click(id, '[data-key="pick-agent"]');
+  await expect.poll(() => inView(id, "[...document.querySelectorAll('.s-pick .mi')].map((m) => m.dataset.key)")).toEqual(["agent:claude-code"]);
 });
 
 test("a saved task model the menu doesn't list shows by its own name, with no model ticked", async () => {
@@ -275,7 +425,7 @@ test("a saved task model the menu doesn't list shows by its own name, with no mo
   await inView(id, `window.lobbySettings.setTaskModel("claude-sonnet-4-5")`);
   id = await openFromGear(await restart());
   await toAgents(id);
-  expect(await text(id, '[data-key="pick"]')).toBe("claude-sonnet-4-5 · Medium");
+  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("claude-sonnet-4-5 · Default");
   await click(id, '[data-key="pick"]');
   await expect.poll(() => inView(id, "document.querySelectorAll('.s-pick .mi[data-key^=\"model:\"].on').length")).toBe(0);
 });
@@ -335,7 +485,7 @@ test("every control is reachable and operable from the keyboard", async () => {
   await press(id, "Down");
   expect(await focusedKey(id)).toBe("model:opus");
   await press(id, "Return");
-  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("Opus · Medium");
+  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("Opus · Default");
   await press(id, "Escape");
   await expect.poll(() => inView(id, "!!document.querySelector('.s-pick .c-menu')")).toBe(false);
   expect(await focusedKey(id)).toBe("pick");
@@ -364,4 +514,16 @@ test("every control is reachable and operable from the keyboard", async () => {
   // Esc closes settings.
   await press(id, "Escape");
   await closed();
+});
+
+test("Updates, run from source, says it doesn't update itself, offers the releases and contacts no feed (ADR 0071)", async () => {
+  const id = await openFromGear(await launch());
+  await click(id, '[data-key="side:updates"]');
+  await expect.poll(() => text(id, ".s-content h1")).toBe("Updates");
+  const page = await text(id, ".s-content");
+  expect(page).toContain("runs from its source, so it doesn't update itself");
+  expect(page).toContain("update.electronjs.org");
+  expect(await inView(id, `document.querySelector('[data-key="check-update"]') === null`)).toBe(true);
+  expect(await inView(id, `document.querySelector('[data-key="auto-update"]').disabled`)).toBe(true);
+  expect(await inView(id, `document.querySelectorAll('[data-key="releases"]').length`)).toBe(2);
 });

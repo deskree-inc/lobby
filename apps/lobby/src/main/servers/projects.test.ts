@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createProjects, type Projects } from "./projects";
+import { expectMode } from "../../../test/mode";
 
 let root: string;
 let home: string;
@@ -50,7 +51,7 @@ describe("projects", () => {
     p.add(join(home, "code", "orbit"));
     await p.saved();
     expect(JSON.parse(await readFile(join(state, "projects.json"), "utf8"))).toEqual({ folders: [join(home, "code", "orbit")], agents: {} });
-    expect((await stat(join(state, "projects.json"))).mode & 0o777).toBe(0o600);
+    expectMode((await stat(join(state, "projects.json"))), 0o600);
     expect((await make()).folders()).toEqual([join(home, "code", "orbit")]);
   });
 

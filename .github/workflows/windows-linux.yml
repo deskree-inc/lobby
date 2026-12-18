@@ -1,0 +1,97 @@
+# Lobby on Windows and Linux (ADR 0070). On every pull request and push to main it type-checks and runs the unit tests
+# on both, and packages both. When a person publishes a release (the Mac one, made by hand with publish:release or
+# publish:preview), it packages Windows and Linux from that release's tag and adds the files to it. On Windows that
+# includes the installer and what an installed Lobby updates from (ADR 0079): the setup program, the full package and
+# RELEASES, which update.electronjs.org reads from the release.
+name: Windows and Linux
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-linux-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Unit tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter lobby typecheck
+      - run: pnpm --filter lobby test
+
+  package:
+    name: Package (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.sha }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter lobby package
+      - name: The packaged app starts and shows its board
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node apps/lobby/scripts/smoke-packaged.mjs
+      - name: The packaged app starts and shows its board
+        if: runner.os == 'Windows'
+        run: node apps/lobby/scripts/smoke-packaged.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lobby-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            apps/lobby/dist/*.zip
+            apps/lobby/dist/*.tar.gz
+            apps/lobby/dist/*.deb
+            apps/lobby/dist/*.exe
+            apps/lobby/dist/*.nupkg
+            apps/lobby/dist/RELEASES
+          if-no-files-found: error
+      - name: Add the files to the release
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          shopt -s nullglob
+          # RELEASES goes last: update.electronjs.org offers the update once it is there, and the package it names must be
+          # there first.
+          files=(apps/lobby/dist/*.zip apps/lobby/dist/*.tar.gz apps/lobby/dist/*.deb apps/lobby/dist/*.exe apps/lobby/dist/*.nupkg)
+          gh release upload "$TAG" "${files[@]}" --clobber
+          if [ -f apps/lobby/dist/RELEASES ]; then gh release upload "$TAG" apps/lobby/dist/RELEASES --clobber; fi
+      # Last, as it installs Lobby on the runner and leaves dist as it was; a release's files are already uploaded.
+      - name: The installer installs Lobby, which updates to a newer build and uninstalls
+        if: runner.os == 'Windows' && github.event_name != 'release'
+        run: node apps/lobby/scripts/smoke-installer.mjs

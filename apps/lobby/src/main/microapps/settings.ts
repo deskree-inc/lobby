@@ -12,12 +12,14 @@ import type { Importer, Staged } from "./importer";
 import type { InstalledMicroapps } from "./installed";
 import type { Microapp, PermissionKey } from "./manifest";
 import { mixWords, wordsFor, type PermissionWords } from "./words";
+import { updateAll, type UpdateAllDone, type UpdateAllState } from "../../shared/update-all";
 
 export interface MicroappSettingsEntry { id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft" | "session";
   changedOnDisk: boolean; permissions: (PermissionWords & { on: boolean })[]; cap: number | null; startsInWindow: number;
   folders: { index: number; purpose: string; write: boolean; path?: string; on: boolean }[];
   alwaysRun: RememberedCommand[]; removable: boolean;
   hasIcon?: true;                                    // its manifest names an icon, served at the settings view's /_icons/<id>
+  update?: string;                                   // a newer version Community lists for it (ADR 0074)
   mixed?: string }                                   // decision 7's warning, asked before the switches it names are all on
 export interface MicroappSettings {
   list(): MicroappSettingsEntry[];
@@ -30,6 +32,10 @@ export interface MicroappSettings {
   approve(token: string, on: PermissionKey[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
   discard(token: string): Promise<void>;
   checkForUpdate(id: string): Promise<Staged>;
+  // Update all (ADR 0078): started here and run here, so leaving the page or closing settings does not stop it. A
+  // second ask while one runs does nothing. Each step is told to onChange listeners.
+  updateAll(): void;
+  updateAllState(): UpdateAllState;
   remove(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
   onChange(cb: () => void): () => void;
 }
@@ -43,7 +49,9 @@ const OUT_OF_RANGE = "A cap is a whole number from 1 to 100 an hour.";
 const CAP_NOT_SAVED = "The cap could not be saved.";
 
 export function createMicroappSettings(deps: { dir: string; installed: InstalledMicroapps; grants: Grants; gate: AgentGate; importer: Importer;
-  commands: DirectCommands; folders: FolderGrants }): MicroappSettings {
+  commands: DirectCommands; folders: FolderGrants;
+  // The newer version Community lists for a microapp, and when that list changes (ADR 0074). Left out: none.
+  updates?: { updateOf(id: string): string | undefined; onChange(cb: () => void): () => void } }): MicroappSettings {
   const { installed, grants, gate, importer, commands, folders } = deps;
   const listeners = new Set<() => void>();
 
@@ -59,6 +67,10 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
   // A switch changed, a microapp installed or removed, by this service or any other path.
   grants.onChange(() => changed());
   installed.onChange(() => changed());
+  deps.updates?.onChange(() => changed());
+
+  let job: UpdateAllState = {};
+  let running = false;
 
   const isListed = (id: string) => installed.list().some((m) => m.id === id);
   const isChanged = (id: string) => installed.changedOnDisk().some((c) => c.id === id);
@@ -69,6 +81,7 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
     const cap = gate.capOf(m.id);
     const chosen = folders.chosen(m.id);
     const mixed = mixWords(m, grants.keys(m.id).map((k) => k.key));
+    const update = deps.updates?.updateOf(m.id);
     return [{
       id: m.id, name: m.name, version: m.version, source: source.kind, changedOnDisk: false,
       permissions: grants.keys(m.id).map(({ key, on }) => ({ ...wordsFor(key, { microapp: m, lookup: (x) => installed.get(x), cap }), on })),
@@ -81,6 +94,7 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
       removable: source.kind !== "shipped",
       ...(m.icon === undefined ? {} : { hasIcon: true as const }),
       ...(mixed === undefined ? {} : { mixed }),
+      ...(update === undefined ? {} : { update }),
     }];
   }
 
@@ -152,6 +166,33 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
 
     // The importer holds the open reviews, so a token is valid exactly when the importer holds it open. Install tells
     // its listeners before the switches are written, so this tells them again once the answer is in.
+    updateAll() {
+      if (running) return;
+      // The apps Community has a newer version of that can be staged again from where they came from.
+      const apps = installed.list().filter((m) => deps.updates?.updateOf(m.id) !== undefined
+        && ["folder", "git"].includes(installed.sourceOf(m.id)?.kind ?? "")).map((m) => ({ id: m.id, name: m.name }));
+      running = true;
+      let done: UpdateAllDone = { updated: [], review: [], failed: [], upToDate: [], reviewIds: [] };
+      job = { on: apps.length === 0 ? undefined : { name: apps[0]!.name, n: 1, of: apps.length } };
+      changed();
+      void updateAll(apps, {
+        checkForUpdate: (id) => importer.stageUpdate(id, { login: true }),
+        approveImport: (token, on) => importer.approve(token, on as PermissionKey[]),
+        discardImport: (token) => importer.discard(token),
+      }, (app, n, of) => {
+        job = { on: { name: app.name, n, of } };
+        changed();
+      }).then((d) => { done = d; }, () => undefined).finally(() => {
+        running = false;
+        job = { done };
+        changed();
+      });
+    },
+
+    updateAllState() {
+      return structuredClone(job);
+    },
+
     async approve(token, on) {
       const answer = await importer.approve(token, on);
       if (answer.ok) changed();

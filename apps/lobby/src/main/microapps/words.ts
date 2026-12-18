@@ -48,7 +48,7 @@ const NAMED: Record<Exclude<PermissionName, "shared-sessions">, { label: string;
   camera: { label: "Use the camera", text: "It can send the video to other machines.", weight: "strong" },
   microphone: { label: "Use the microphone", text: "It can send the audio to other machines.", weight: "strong" },
   screen: { label: "Show your screen", text: "macOS asks which screen or window each time. It can send the picture to other machines.", weight: "strong" },
-  // ADR 0069.
+  // ADR 0084.
   speech: { label: "Listen and speak", text: "Lobby writes down the audio it gives it, and makes speech from its text, on this Mac. Each downloads a model the first time: about 270 MB and 170 MB.", weight: "normal" },
   // ADR 0068.
   notifications: { label: "Show notifications", text: "It can show you notifications, even when it is not open.", weight: "normal" },

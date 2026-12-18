@@ -137,7 +137,7 @@ All **Planned**. Paths are under `apps/lobby/`.
 | Usage | What each running microapp is using, read only while the microapps view shows it | `src/main/host/usage.ts` | 30 |
 | Config | Lobby's own port and token, and one address file per harness | `src/main/config.ts` | 9 |
 | Local event endpoint | Receives hook events on a loopback address. Always answers with an empty body, so it can never carry a decision | `src/main/glance/ingest-server.ts` | 9 |
-| Normalizers | Turn one harness's hook payload into a glance event, keeping only the session, the folder, the kind of event and a tool name | `src/main/glance/normalize-claude.ts`, `normalize-cursor.ts`, `normalize-codex.ts` | 9, 15, 18 |
+| Normalizers | Turn one harness's hook payload into a glance event, keeping only the session, the folder, the kind of event and a tool name | `src/main/glance/normalize-claude.ts`, `normalize-cursor.ts`, `normalize-codex.ts`, `normalize-opencode.ts` | 9, 15, 18; ADR 0075, 0076 |
 | Glance state machine | Pure functions from events to session states: running, waiting, idle, finished, stale | `src/main/glance/state.ts` | 8 |
 | Glance store | Holds the states and marks silent sessions stale. The sessions service passes changes on | `src/main/glance/store.ts` | 9 |
 | Hook installer | Adds and removes Lobby's entries in a harness's settings file. One installer, two file shapes | `src/main/hooks/installer.ts`, `targets.ts` | 10, 15, 18 |
@@ -337,7 +337,8 @@ sequenceDiagram
 | Lobby's own folder: `general.json` | Open at login, the menu bar, sound, the Dock badge, theme, and Use my GitHub login (issue #320) | Owner only | General settings, Task 111 |
 | The file that holds a harness's MCP servers | Lobby's one entry, beside the person's own. Which file, and how the entry is added, is what experiment 8 finds | The file's own | Connector's installer, Task 29 |
 | A temp folder made for one task | The file naming that task's approval address, and its scope's address when the task has Lobby's tools | Owner only, deleted when the task ends | Claude Code connector, Task 12 |
-| `~/.claude/settings.json`, `~/.cursor/hooks.json`, `~/.codex/hooks.json` | Lobby's hook entries, beside the person's own | The file's own | Hook installer, Tasks 10, 15, 18 |
+| `~/.claude/settings.json`, `~/.cursor/hooks.json`, `~/.codex/hooks.json` | Lobby's hook entries, beside the person's own | The file's own | Hook installer, Tasks 10, 15, 18; ADR 0075 |
+| `~/.config/opencode/plugins/lobby.js` | Lobby's OpenCode plugin, a file of its own | Owner only (0600) | OpenCode installer, ADR 0076 |
 | Beside each of those: `<file name>.lobby-backup` | The file as it was before Lobby's first change | | Hook installer, the first time only |
 | Lobby's own folder: `microapps/<id>/` | Stage 3. An imported microapp's files, copied in at approval with each inside link replaced by what it points at | Owner only, folders 0700, files 0600 | Installed microapps, Task 40 |
 | Lobby's own folder: `staging/` | Stage 3. The copy of a microapp under review, deleted at quit and at the next start | Owner only, folders 0700, files 0600 | Importer, Tasks 41 and 42 |
@@ -394,7 +395,7 @@ Exact versions are in the plans' headers.
 | Where does a direct command run, how is each one approved, and how does it relate to a microapp's local program, which v1 does not run? | The stage 3 plan (0016) |
 | The exact names in the manifest and the toolkit | The stage 3 plan (design section 12) |
 | The main relay's caps, its capacity target, and who operates it | The stage 4 plan (0017) |
-| Signing, notarising and updating the app | ADR 0032 (Proposed): Electron's own updater, GitHub Releases and update.electronjs.org. Planned once there is an Apple Developer Program account and the repository is public. Meanwhile an unsigned, ad-hoc-signed preview with no updater is packaged and published by hand as a GitHub pre-release (issue #264). Open item 6 in the threat model |
+| Signing, notarising and updating the app | ADR 0032 (Proposed): Electron's own updater, GitHub Releases and update.electronjs.org. The updater is built (ADR 0071, `src/main/updates.ts`) and checks only in a Developer ID build in Applications; nothing updates until the repository is public and a signed release is out. The unsigned, ad-hoc-signed preview is published by hand as a GitHub pre-release (issue #264) and never checks. Open item 6 in the threat model |
 | Fully removing the app | Not in any plan. Open item 7 in the threat model |
 
 ## 10. Where to read more

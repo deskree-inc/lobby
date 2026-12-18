@@ -62,7 +62,7 @@ export type ServerStart =
 /** What the fingers on the trackpad did, as window.lobby.onTrackpad() reports it. */
 export type TrackpadMoment = "touch" | "lift" | "glide" | "glide-end" | "pinch-end";
 
-/** Where speech to text stands for this microapp (ADR 0069). */
+/** Where speech to text stands for this microapp (ADR 0084). */
 export type SpeechStatus = { state: "off" | "unavailable" | "missing" | "ready" } | { state: "downloading"; bytes: number; of: number };
 /** One line of one stream of speech. startMs and durationMs are in the stream's own audio, from its first sample. */
 export interface SpeechLine { stream: number; line: number; text: string; final: boolean; startMs: number; durationMs: number }
@@ -138,7 +138,7 @@ export interface LobbyLibrary {
     /** Runs argv[0] with the rest as its arguments, never through a shell, after the person says yes in Lobby's dialog. purpose, one line of at most 120 characters, is shown in that dialog as this microapp's words on what the command is for. Resolves with its exit code and output, or with the reason it did not run or was ended. */
     run(argv: string[], opts?: { timeoutMs?: number; purpose?: string }): Promise<{ ok: true; code: number; stdout: string; stderr: string; truncated: boolean } | { ok: false; reason: string }>;
   };
-  /** Speech turned into text on this Mac, with the speech permission (ADR 0069). The audio is whatever this page already has: its own microphone, or the voices of a call. Nothing is sent anywhere. Needs a Mac with Apple silicon and macOS 26. */
+  /** Speech turned into text on this Mac, with the speech permission (ADR 0084). The audio is whatever this page already has: its own microphone, or the voices of a call. Nothing is sent anywhere. Needs a Mac with Apple silicon and macOS 26. */
   speech: {
     /** "off": the switch is off. "unavailable": this Lobby or this Mac cannot do it. "missing": the model (about 270 MB) is not on this Mac yet. "downloading": it is being fetched. "ready": a stream can open. */
     status(): Promise<SpeechStatus>;

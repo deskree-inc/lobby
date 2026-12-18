@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { HarnessId, SessionRecord } from "../shared/types";
 import { startSessions, type SessionsService } from "./sessions";
 import { ensureConnectorAddress, loadOrCreateConfig, updateConfig } from "./config";
+import { expectMode } from "../../test/mode";
 
 const FIXTURES = fileURLToPath(new URL("../../test/fixtures/claude-code/hooks/", import.meta.url));
 const SUFFIX = 'hook-forward.sh" claude-code';
@@ -201,7 +202,7 @@ describe("the sessions service", () => {
     expect((await found.state()).harnesses[0].installed).toBe(true);
   });
 
-  it("harnessPlan for cursor rejects", async () => {
+  it("with no hook file named for them, Codex and Cursor reject", async () => {
     const service = await start();
     let calls = 0;
     service.onChange(() => calls++);
@@ -224,7 +225,7 @@ describe("the sessions service", () => {
     await post(fixture("PermissionRequest", { session_id: id(3) }));
     await service.close();
 
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expectMode((await stat(file)), 0o600);
     const text = await readFile(file, "utf8");
     expect(text).not.toContain((await savedConfig()).ingestToken);
     const saved = JSON.parse(text) as SessionRecord[];
@@ -257,6 +258,33 @@ describe("the sessions service", () => {
     } finally {
       await new Promise<void>((resolve) => holder.close(() => resolve()));
     }
+  });
+
+  it("the task agent and each agent's model and effort are in config.json after a restart (ADR 0083)", async () => {
+    const service = await start();
+    expect(service.taskAgent()).toBe("claude-code");
+    await service.setTaskAgent("opencode");
+    await service.setTaskChoice("opencode", { model: "fake/fake", effort: "high" });
+    await service.setTaskChoice("claude-code", { model: "opus", effort: "max" });
+    await service.close();
+
+    const restarted = await start();
+    expect(restarted.taskAgent()).toBe("opencode");
+    expect(restarted.taskChoice("opencode")).toEqual({ model: "fake/fake", effort: "high" });
+    expect(restarted.taskChoice("claude-code")).toEqual({ model: "opus", effort: "max" });
+    expect(restarted.taskModel()).toBe("opus");
+    await restarted.setTaskChoice("opencode", {});
+    expect(restarted.taskChoice("opencode")).toEqual({});
+  });
+
+  it("an agent that can't run tasks, and a model or effort that is not valid, are refused", async () => {
+    const service = await start();
+    await expect(service.setTaskAgent("codex")).rejects.toThrow("can't run Lobby's tasks");
+    await expect(service.setTaskChoice("claude-code", { effort: "huge" })).rejects.toThrow("not valid");
+    await expect(service.setTaskChoice("cursor", { model: "-x" })).rejects.toThrow("not valid");
+    await expect(service.setTaskChoice("cursor", { model: "a b" })).rejects.toThrow("not valid");
+    expect(service.taskAgent()).toBe("claude-code");
+    expect(service.taskChoice("cursor")).toEqual({});
   });
 
   it("setTaskModel is in config.json after a restart", async () => {
@@ -376,7 +404,7 @@ describe("the sessions service", () => {
     expect(calls).toBe(2);
   });
 
-  it("a payload posted for another harness changes nothing", async () => {
+  it("a payload posted for a harness with no hook file named changes nothing", async () => {
     const service = await start();
     let calls = 0;
     service.onChange(() => calls++);
@@ -401,7 +429,7 @@ describe("the sessions service", () => {
     expect(saved.connectorToken).toBe(address.connectorToken);
     expect(saved.agentOn).toEqual(["claude-code"]);
     expect(saved.taskModel).toBe("haiku");
-    expect((await stat(join(dir, "config.json"))).mode & 0o777).toBe(0o600);
+    expectMode((await stat(join(dir, "config.json"))), 0o600);
   });
 
   it("a saved ingest port that is taken is replaced without dropping the connector's fields", async () => {
@@ -418,5 +446,170 @@ describe("the sessions service", () => {
     } finally {
       await new Promise<void>((resolve) => holder.close(() => resolve()));
     }
+  });
+});
+
+describe("Codex, Cursor and OpenCode (ADR 0075, 0076)", () => {
+  let codexFile: string;
+  let cursorFile: string;
+  let opencodeDir: string;
+
+  beforeEach(async () => {
+    codexFile = join(root, "codex", "hooks.json");
+    cursorFile = join(root, "cursor", "hooks.json");
+    opencodeDir = join(root, "opencode");
+    // Stand-ins for the programs, on the test's own PATH.
+    for (const name of ["codex", "opencode", "agent"]) {
+      await writeFile(join(bin, name), "#!/bin/sh\nexit 0\n");
+      await chmod(join(bin, name), 0o755);
+    }
+  });
+
+  async function startAll(): Promise<SessionsService> {
+    const service = await startSessions({ dir, claudeSettingsPath: settings, codexHooksPath: codexFile, cursorHooksPath: cursorFile, opencodeConfigDir: opencodeDir, env, now: () => clock });
+    started.push(service);
+    return service;
+  }
+
+  it("with their programs found, each is installed even before its folder exists, and starting touches neither file", async () => {
+    const service = await startAll();
+    expect((await service.state()).harnesses).toEqual([
+      { id: "claude-code", installed: false, hooks: "not-installed" },
+      { id: "codex", installed: true, hooks: "not-installed" },
+      { id: "cursor", installed: true, hooks: "not-installed" },
+      { id: "opencode", installed: true, hooks: "not-installed" },
+    ]);
+    expect(await exists(join(root, "codex"))).toBe(false);
+    await mkdir(join(root, "codex"));
+    await mkdir(join(root, "cursor"));
+    await mkdir(opencodeDir);
+    expect((await service.state()).harnesses.map((h) => h.installed)).toEqual([false, true, true, true]);
+    expect(await readdir(opencodeDir)).toEqual([]);
+    expect(await exists(join(dir, "ingest-opencode.conf"))).toBe(true);
+    expect(await readdir(join(root, "codex"))).toEqual([]);
+    expect(await readdir(join(root, "cursor"))).toEqual([]);
+    expect(await exists(join(dir, "ingest-codex.conf"))).toBe(true);
+    expect(await exists(join(dir, "ingest-cursor.conf"))).toBe(true);
+  });
+
+  it("Codex: connect, a session that waits on a permission, then disconnect leaves the file as it was", async () => {
+    await mkdir(join(root, "codex"));
+    const before = { hooks: { Stop: [{ hooks: [{ type: "command", command: "echo done" }] }] } };
+    await writeFile(codexFile, JSON.stringify(before));
+    const service = await startAll();
+    expect(await service.harnessPlan("codex")).toContain("type /hooks");
+    expect(await service.harnessConnect("codex")).toEqual({ id: "codex", installed: true, hooks: "installed-silent" });
+
+    const base = { session_id: "s-1", transcript_path: "/t", cwd: "/w", model: "m" };
+    clock += 1_000;
+    expect(await post({ ...base, hook_event_name: "PermissionRequest", tool_name: "Bash" }, "codex")).toBe(200);
+    const state = await service.state();
+    expect(state.records).toEqual([expect.objectContaining({ key: "codex:s-1", harness: "codex", cwd: "/w", status: "waiting", waitingTool: "Bash" })]);
+    expect(state.harnesses[1]).toEqual({ id: "codex", installed: true, hooks: "receiving", lastHookEventAt: clock });
+
+    await service.harnessDisconnect("codex");
+    expect(JSON.parse(await readFile(codexFile, "utf8"))).toEqual(before);
+  });
+
+  it("Codex: hooks set in config.toml make connect refuse and write nothing", async () => {
+    await mkdir(join(root, "codex"));
+    await writeFile(join(root, "codex", "config.toml"), 'model = "m"\n\n[[hooks.Stop]]\n');
+    const service = await startAll();
+    await expect(service.harnessConnect("codex")).rejects.toThrow("config.toml");
+    expect(await exists(codexFile)).toBe(false);
+  });
+
+  it("Cursor: connect writes the flat file, a captured session shows, and disconnect takes Lobby's entries out", async () => {
+    await mkdir(join(root, "cursor"));
+    const service = await startAll();
+    await service.harnessConnect("cursor");
+    const written = JSON.parse(await readFile(cursorFile, "utf8"));
+    expect(written.version).toBe(1);
+    expect(written.hooks.stop).toEqual([{ command: `/bin/sh "${join(dir, "hook-forward.sh")}" cursor`, timeout: 2 }]);
+
+    const captured = JSON.parse(await readFile(fileURLToPath(new URL("../../test/fixtures/cursor/hooks/sessionStart.json", import.meta.url)), "utf8"));
+    expect(await post(captured, "cursor")).toBe(200);
+    expect((await service.state()).records).toEqual([expect.objectContaining({ harness: "cursor", status: "idle", cwd: "<scrubbed>" })]);
+    // Cursor's payload names the person's email address; nothing of it is kept.
+    expect(JSON.stringify((await service.state()).records)).not.toContain("user_email");
+
+    await service.harnessDisconnect("cursor");
+    expect(JSON.parse(await readFile(cursorFile, "utf8"))).toEqual({ version: 1 });
+  });
+
+  it("OpenCode: connect writes Lobby's plugin, what it sends shows a session, and disconnect deletes the plugin", async () => {
+    await mkdir(opencodeDir);
+    const service = await startAll();
+    expect(await service.harnessPlan("opencode")).toContain(join(opencodeDir, "plugins"));
+    expect(await service.harnessConnect("opencode")).toEqual({ id: "opencode", installed: true, hooks: "installed-silent" });
+    const plugin = join(opencodeDir, "plugins", "lobby.js");
+    expect(await readFile(plugin, "utf8")).toContain(JSON.stringify(join(dir, "ingest-opencode.conf")));
+
+    expect(await post({ hook_event_name: "permission.asked", session_id: "ses_1", cwd: "/w", tool_name: "bash" }, "opencode")).toBe(200);
+    expect((await service.state()).records).toEqual([expect.objectContaining({ key: "opencode:ses_1", status: "waiting", waitingTool: "bash" })]);
+
+    await service.harnessDisconnect("opencode");
+    expect(await exists(plugin)).toBe(false);
+  });
+
+  it("a folder without the program is not installed, and Connect is refused with nothing written; the program or the app makes it installed", async () => {
+    await rm(join(bin, "codex"));
+    await mkdir(join(root, "codex"));
+    await mkdir(join(root, "codex", "skills"));
+    const apps = join(root, "Applications");
+    await mkdir(apps);
+    const service = await startSessions({ dir, claudeSettingsPath: settings, codexHooksPath: codexFile, appFolders: [apps], platform: "darwin", env, now: () => clock });
+    started.push(service);
+    expect((await service.state()).harnesses[1]).toEqual({ id: "codex", installed: false, hooks: "not-installed" });
+    await expect(service.harnessConnect("codex")).rejects.toThrow("isn't installed");
+    expect(await exists(codexFile)).toBe(false);
+
+    // Not looked for again within the minute; then the desktop app counts.
+    await mkdir(join(apps, "Codex.app"));
+    expect((await service.state()).harnesses[1].installed).toBe(false);
+    clock += 60_000;
+    expect((await service.state()).harnesses[1].installed).toBe(true);
+  });
+
+  it("the program alone, found later on the PATH, makes Codex installed", async () => {
+    await rm(join(bin, "codex"));
+    await mkdir(join(root, "codex"));
+    const service = await startAll();
+    expect((await service.state()).harnesses[1].installed).toBe(false);
+    await writeFile(join(bin, "codex"), "#!/bin/sh\nexit 0\n");
+    await chmod(join(bin, "codex"), 0o755);
+    clock += 60_000;
+    expect((await service.state()).harnesses[1].installed).toBe(true);
+  });
+
+  it("Cursor too: its folder alone is not installed; Cursor.app or Grok Build.app is", async () => {
+    await rm(join(bin, "agent"));
+    await mkdir(join(root, "cursor"));
+    const apps = join(root, "Applications");
+    await mkdir(apps);
+    const service = await startSessions({ dir, claudeSettingsPath: settings, cursorHooksPath: cursorFile, appFolders: [apps], platform: "darwin", env, now: () => clock });
+    started.push(service);
+    expect((await service.state()).harnesses[1]).toEqual({ id: "cursor", installed: false, hooks: "not-installed" });
+    await expect(service.harnessConnect("cursor")).rejects.toThrow("isn't installed");
+    expect(await exists(cursorFile)).toBe(false);
+    await mkdir(join(apps, "Grok Build.app"));
+    clock += 60_000;
+    expect((await service.state()).harnesses[1].installed).toBe(true);
+  });
+
+  it("Connect makes the folder of an installed harness never run yet", async () => {
+    const service = await startAll();
+    await service.harnessConnect("codex");
+    expect(JSON.parse(await readFile(codexFile, "utf8")).hooks.Stop).toHaveLength(1);
+  });
+
+  it("a harness removed after connecting shows not installed with its hooks still there, so Disconnect can take them out", async () => {
+    const service = await startAll();
+    await service.harnessConnect("codex");
+    await rm(join(bin, "codex"));
+    clock += 60_000;
+    expect((await service.state()).harnesses[1]).toEqual({ id: "codex", installed: false, hooks: "installed-silent" });
+    await service.harnessDisconnect("codex");
+    expect((await service.state()).harnesses[1]).toEqual({ id: "codex", installed: false, hooks: "not-installed" });
   });
 });

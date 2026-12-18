@@ -43,11 +43,13 @@ function setup(over: { allowed?: () => boolean; program?: string | undefined; fi
     allowed: () => (over.allowed ? over.allowed() : allowed),
     program: () => ("program" in over ? over.program : "/app/lobby-speech"),
     modelDir: "/m",
-    // A stand-in for the Speech to text component (ADR 0070): it fetches the model's missing files one by one.
+    // A stand-in for the Speech to text component (ADR 0085): it fetches the model's missing files one by one.
     part: {
       ready: () => files.has("/m/checked"),
       progress: () => (fetching ? { bytes: 0, of: SPEECH_MODEL_BYTES } : undefined),
-      get: () => (fetching ??= (async () => {
+      get: () => {
+        if (fetching) return fetching;
+        fetching = (async () => {
         try {
           for (const f of SPEECH_MODEL.files) {
             const dest = `/m/${f.name}`;
@@ -61,10 +63,12 @@ function setup(over: { allowed?: () => boolean; program?: string | undefined; fi
           return { ok: true as const };
         } catch {
           return { ok: false as const, reason: "It could not be downloaded." };
-        } finally {
-          fetching = undefined;
         }
-      })()),
+      })();
+        const done = fetching;
+        void done.then(() => { if (fetching === done) fetching = undefined; });
+        return done;
+      },
     },
     start: () => {
       const p = program();
@@ -98,7 +102,7 @@ const collect = () => {
 };
 const second = () => new Float32Array(SPEECH_RATE / 10);
 
-describe("speech to text (ADR 0069)", () => {
+describe("speech to text (ADR 0084)", () => {
   it("says where it stands: off, unavailable, missing, ready", () => {
     expect(setup({ allowed: () => false }).speech.status("a")).toEqual({ state: "off" });
     expect(setup({ program: undefined }).speech.status("a")).toEqual({ state: "unavailable" });

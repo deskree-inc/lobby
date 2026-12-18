@@ -11,12 +11,17 @@ export interface LobbyConfig {
   taskModel: string;                       // passed as --model to every claude Lobby launches (Task 12)
   connectorPort?: number; connectorToken?: string; // token: 64 hex chars; both absent until first asked for
   agentOn?: HarnessId[];                                      // the harnesses whose "Let my agent operate Lobby" switch is on
+  taskAgent?: HarnessId;                                      // the agent Lobby's tasks run on; absent: Claude Code (ADR 0083)
+  // Each agent's model and effort for those tasks, as the agent names them. Claude Code's model is taskModel.
+  taskChoices?: Partial<Record<HarnessId, TaskChoice>>;
 }
+
+export interface TaskChoice { model?: string; effort?: string }
 
 export const DEFAULT_TASK_MODEL = "sonnet";
 
 const TOKEN = /^[0-9a-f]{64}$/;
-const HARNESS_IDS: readonly string[] = ["claude-code", "codex", "cursor"] satisfies HarnessId[];
+const HARNESS_IDS: readonly string[] = ["claude-code", "codex", "cursor", "opencode"] satisfies HarnessId[];
 
 export async function loadOrCreateConfig(dir: string): Promise<LobbyConfig> {
   const file = join(dir, "config.json");
@@ -39,7 +44,7 @@ export async function loadOrCreateConfig(dir: string): Promise<LobbyConfig> {
     throw invalid();
   }
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw invalid();
-  const { ingestPort, ingestToken, taskModel, connectorPort, connectorToken, agentOn } = raw as Record<string, unknown>;
+  const { ingestPort, ingestToken, taskModel, connectorPort, connectorToken, agentOn, taskAgent, taskChoices } = raw as Record<string, unknown>;
   if (typeof ingestToken !== "string" || !TOKEN.test(ingestToken)) throw invalid();
   if (!isPort(ingestPort)) throw invalid();
   const cfg: LobbyConfig = { ingestPort, ingestToken, taskModel: typeof taskModel === "string" ? taskModel : DEFAULT_TASK_MODEL };
@@ -47,6 +52,10 @@ export async function loadOrCreateConfig(dir: string): Promise<LobbyConfig> {
     if (!Array.isArray(agentOn) || !agentOn.every((id) => typeof id === "string" && HARNESS_IDS.includes(id))) throw invalid();
     cfg.agentOn = agentOn as HarnessId[];
   }
+  // Preferences: one that is not valid is left out, never a reason to refuse the file.
+  if (typeof taskAgent === "string" && HARNESS_IDS.includes(taskAgent)) cfg.taskAgent = taskAgent as HarnessId;
+  const choices = readChoices(taskChoices);
+  if (choices !== undefined) cfg.taskChoices = choices;
   // The connector's address is both fields or neither.
   if (connectorPort === undefined && connectorToken === undefined) return cfg;
   if (!isPort(connectorPort) || typeof connectorToken !== "string" || !TOKEN.test(connectorToken)) throw invalid();
@@ -54,11 +63,13 @@ export async function loadOrCreateConfig(dir: string): Promise<LobbyConfig> {
 }
 
 export async function saveConfig(dir: string, cfg: LobbyConfig): Promise<void> {
-  const { ingestPort, ingestToken, taskModel, connectorPort, connectorToken, agentOn } = cfg;
+  const { ingestPort, ingestToken, taskModel, connectorPort, connectorToken, agentOn, taskAgent, taskChoices } = cfg;
   const saved: Record<string, unknown> = connectorPort !== undefined && connectorToken !== undefined
     ? { ingestPort, ingestToken, taskModel, connectorPort, connectorToken }
     : { ingestPort, ingestToken, taskModel };
   if (agentOn !== undefined) saved.agentOn = agentOn;
+  if (taskAgent !== undefined) saved.taskAgent = taskAgent;
+  if (taskChoices !== undefined) saved.taskChoices = taskChoices;
   await writePrivate(dir, "config.json", `${JSON.stringify(saved, null, 2)}\n`);
 }
 
@@ -108,6 +119,23 @@ async function makeConnectorAddress(dir: string, cfg: LobbyConfig): Promise<With
 
 function hasConnector(cfg: LobbyConfig): cfg is WithConnector {
   return cfg.connectorPort !== undefined && cfg.connectorToken !== undefined;
+}
+
+// A model or effort name as an agent gives it: short, printable, and never the start of a command-line option.
+export const CHOICE_VALUE = /^[A-Za-z0-9][\x21-\x7e]{0,199}$/;
+
+function readChoices(raw: unknown): Partial<Record<HarnessId, TaskChoice>> | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const out: Partial<Record<HarnessId, TaskChoice>> = {};
+  for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!HARNESS_IDS.includes(id) || typeof value !== "object" || value === null) continue;
+    const { model, effort } = value as Record<string, unknown>;
+    const choice: TaskChoice = {};
+    if (typeof model === "string" && CHOICE_VALUE.test(model)) choice.model = model;
+    if (typeof effort === "string" && CHOICE_VALUE.test(effort)) choice.effort = effort;
+    out[id as HarnessId] = choice;
+  }
+  return out;
 }
 
 function isPort(value: unknown): value is number {

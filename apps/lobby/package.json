@@ -1,7 +1,7 @@
 {
   "name": "lobby",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.7",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite build && electron .",
@@ -14,10 +14,11 @@
     "icon": "node scripts/icon.mjs",
     "build:native": "node-gyp rebuild --directory native/window-style --target=45.5.0 --dist-url=https://electronjs.org/headers",
     "build:speech": "node scripts/speech.mjs",
-    "package": "electron-vite build && pnpm run build:native && pnpm run build:speech && node scripts/package.mjs",
+    "package": "electron-vite build && node scripts/build-native.mjs && pnpm run build:speech && node scripts/package.mjs",
     "e2e:packaged": "pnpm run package && playwright test --config test/e2e/packaged.config.ts packaged-static",
     "e2e:packaged-launch": "pnpm run package && playwright test --config test/e2e/packaged.config.ts packaged-launch",
-    "publish:preview": "node scripts/publish-preview.mjs"
+    "publish:preview": "node scripts/publish-preview.mjs",
+    "publish:release": "node scripts/publish-release.mjs"
   },
   "dependencies": {},
   "devDependencies": {
@@ -27,8 +28,9 @@
     "@playwright/test": "1.65.1",
     "electron": "45.5.0",
     "electron-vite": "6.0.0",
+    "electron-winstaller": "5.4.4",
     "fast-check": "4.11.0",
-    "node-gyp": "12.4.0",
+    "node-gyp": "13.2.0",
     "typescript": "7.0.2",
     "vite": "8.3.8",
     "vitest": "5.1.2"

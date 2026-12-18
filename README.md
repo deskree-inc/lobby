@@ -1,111 +1,180 @@
 # Lobby
 
-A desktop app that sits beside your AI coding harness. It shows which of your agent sessions need you, and it hosts **microapps**: small apps of any kind that are easy to add and that your own agent can both power and operate.
+**A desktop home for your AI coding agents.** Lobby sits beside Claude Code, Codex, Grok Build (Cursor) and OpenCode, shows which of your agent sessions are waiting on you, and runs small apps that your agent can both power and use.
 
-> **Status: early build.** The experiments are done and the stage 2 shell is being built, but there is no release to install yet. The design, the plan for the first two stages, and the decision records are in this repository. Progress is tracked in the [milestones](../../milestones) and [issues](../../issues).
+[![Latest release](https://img.shields.io/github/v/release/deskree-inc/lobby?label=release)](https://github.com/deskree-inc/lobby/releases/latest)
+[![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
+![macOS · Windows · Linux](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-lightgrey)
 
-## Why
+- **See what needs you.** The menu bar, the Dock and the tray count the agent sessions waiting on you, including the ones you started in a terminal.
+- **Run microapps.** Games, standups, dashboards, tools for your team. Install one from Community in two clicks, or ask your agent to build one.
+- **Your agent, your login.** Lobby uses the Claude Code already signed in on your machine. It has no model access of its own and never sees your login, key or token.
+- **Nothing by default.** Every app lists the permissions it wants before you add it, and each one has its own switch.
 
-Working with coding agents means waiting on them, and building anything on top of an agent harness is hard and tied to one vendor.
+---
 
-Lobby is the place to be while agents work:
+## Install
 
-- **See what needs you.** The menu bar and the Dock show how many of your agent sessions wait on you, including sessions you started in the harness's own app or terminal. A microapp you allow can list them.
-- **Add microapps.** A meeting companion, a game, a productivity tool. Ask your agent to make one, paste a git URL, or drop in a folder.
-- **Microapps work with your agent in both directions.** A microapp can ask your agent to do work, and your agent can call the tools a microapp offers.
-- **Share a session.** People on different networks can join one microapp session, with a direct connection between their machines when the network allows, so a fast multiplayer game is playable.
+Lobby needs **[Claude Code](https://code.claude.com/docs/en/setup) installed and signed in** on the same machine. Lobby does the rest.
 
-## How it works
+### macOS (Apple Silicon)
 
-**Bring your own harness.** Lobby uses the harness already installed and signed in on your machine. It ships no model access, and it never sees, reads or stores a login or token. It starts the vendor's own program and exchanges messages with it.
+1. Download **`Lobby-<version>-arm64.dmg`** from the [latest release](https://github.com/deskree-inc/lobby/releases/latest).
+2. Open it and drag **Lobby** into **Applications**.
+3. Open Lobby from Applications.
 
-| Harness | How Lobby reaches it | Order |
-|---|---|---|
-| Claude Code | Starts the installed, unmodified `claude` program | First |
-| Cursor | Agent Client Protocol | Second |
-| Codex | Agent Client Protocol | After v1 |
+The release is signed with a Developer ID and notarised by Apple, so it opens without a warning. Run from Applications, Lobby checks this repository's releases and updates itself. You can turn automatic checks off in **Settings › Updates**.
 
-**A microapp is a folder.**
+> Intel Macs are not built yet. If you installed an older `-unsigned` preview, it never updates itself: replace it with the signed release by hand.
 
-```
-my-microapp/
-  lobby.json    manifest: name, version, the permissions it asks for, the tools it offers
-  index.html    the screen: an ordinary web page, any framework
-  host.js       optional: shared-session logic, run by the session's host
-  service/      optional: a local program for heavy work (not run in v1)
-```
+### Windows 11 (x64)
 
-Lobby opens the page in a sandbox and injects a small library, which is the microapp toolkit. Through it a page can run an agent task, save its own state, open or join a shared session, and offer tools. The author installs nothing, and Lobby never runs a build.
+> Windows and Linux builds are new. A release carries them once the build workflow has added them, a few minutes after the Mac files. If the release you want has none yet, [build from source](#build-from-source).
 
-To make one, read [the microapp guide](docs/microapps/guide.md), or hand it to your agent.
+1. Download **`Lobby-<version>-win32-x64-setup.exe`** from the [latest release](https://github.com/deskree-inc/lobby/releases/latest) and open it.
+2. The Windows build is not code-signed yet, so SmartScreen warns the first time. Choose **More info › Run anyway**.
+3. It installs Lobby for you alone, with no administrator, adds it to the Start menu and the desktop, and opens it.
 
-**Nothing by default.** An imported microapp declares every permission it wants. You approve them when you add it, and each one has its own switch in settings that you can change at any time. Its agent tasks are read-only unless you allowed more, and the harness's own approval prompts still come to you. Other people's words, such as a meeting transcript or a message from another player, are treated as data and never as instructions to your agent.
+Installed this way, Lobby checks this repository's releases and updates itself: when a new version has downloaded, **Restart to update** appears in the bar and in **Settings › Updates**. You can turn automatic checks off there. Remove Lobby from **Settings › Apps** in Windows; your Lobby settings stay.
 
-**Shared sessions need no accounts.** Whoever starts a session is its host, and their machine runs the microapp's `host.js`. A small relay only connects people. The project runs a main one that Lobby uses by default, and you can deploy your own in your own cloud, on any machine that keeps one container running. An invitation link carries everything a guest needs, including the key that encrypts the session, which the relay never sees.
+If you'd rather not install, the release also has **`Lobby-<version>-win32-x64.zip`**: unzip it wherever you keep apps and open **`Lobby.exe`**. That copy doesn't update itself; it tells you when a new release is out. If you used the zip before, install with the setup file instead: it keeps your settings and apps. On Windows the Local servers app cannot see the servers running on your machine yet.
 
-## What v1 is
+### Linux (x64 and arm64)
 
-- macOS only, built with Electron and TypeScript. The relay is written in Rust. No telemetry.
-- As light as its shell allows: nothing polls, nothing runs while idle beyond the app itself, and a microapp costs nothing while closed.
-- Session status from Claude Code first, then Cursor, for microapps allowed to read it. Codex comes after v1 ([ADR 0042](docs/adr/0042-codex-moves-past-v1.md)). No session glance ships with Lobby (ADR 0051).
-- The microapp platform: the manifest, the toolkit, tools, permissions, a command-line tool with `create` and `check`, and a guide written so that an agent can follow it.
-- A relay, shared sessions and direct connections. The project runs the main relay, and anyone can host their own.
-- Two example microapps: a meeting companion for one person, and a small real-time multiplayer game that an agent generates from the guide alone.
-
-Not in v1: a store or registry, accounts, audio or video calling, Windows and Linux, and running a microapp's local program.
-
-## Install a preview
-
-There is no signed release yet. If you can read this repository, you can install an unsigned preview for Apple Silicon Macs:
-
-1. Download `Lobby-<version>-unsigned-arm64.zip` from the newest pre-release on the repository's Releases page.
-2. Open the zip, and move `Lobby.app` to Applications.
-3. Open Lobby. macOS refuses it the first time, because the preview is signed only ad hoc and is not notarised by Apple.
-4. Go to System Settings → Privacy & Security, find the line about Lobby, and choose "Open Anyway". Confirm, and Lobby opens. You do this once.
-
-The preview never updates itself. To move to a newer one, download it again. [Decision record 0041](docs/adr/0041-an-unsigned-preview-for-people-with-access.md) says why it is built this way.
-
-To build it yourself from a clone: `pnpm install`, then `pnpm --filter lobby package`. The app and the zip are written to `apps/lobby/dist/`.
-
-## Stages
-
-| Stage | What it delivers | State |
-|---|---|---|
-| 1 | Six throwaway experiments that check the facts the design rests on | Planned, not started |
-| 2 | The shell and the harness connectors; the session glance it built was taken out by ADR 0051 | Planned, not started |
-| 3 | The microapp platform | Not planned yet |
-| 4 | The relay, shared sessions, direct connections and the example game | Not planned yet |
-| 5 | The meeting microapp | Not planned yet |
-
-Stages 3 to 5 are planned once the experiments they depend on have results.
-
-## Documents
-
-| Document | What it holds |
-|---|---|
-| [Design](docs/superpowers/specs/2026-11-25-lobby-design.md) | What v1 is, what it is not, and how success is judged |
-| [Architecture](docs/architecture.md) | The parts, where they run, how they talk, who owns what, and what is not settled |
-| [Plan for stages 1 and 2](docs/superpowers/plans/2026-11-25-lobby-stage-1-2.md) | The tasks, with their files, interfaces and tests |
-| [Decision records](docs/adr/README.md) | Why each load-bearing choice was made, and what was turned down |
-| [Threat model](docs/security/threat-model.md) | What Lobby protects, against whom, and what it does not defend |
-| [Tracking](scripts/tracking/README.md) | How the milestones and issues are generated from the plan and checked |
-
-## Following progress
-
-Each plan task has one issue, in the milestone of its stage. From inside a clone, with the `gh` program signed in:
+On Debian, Ubuntu and their relatives, install the `.deb`:
 
 ```bash
-node scripts/tracking/track.mjs status
+sudo apt install ./lobby_<version>_amd64.deb   # or _arm64.deb
+lobby
 ```
 
-That prints progress per milestone and which tasks are ready to start.
+It installs into `/opt/Lobby`, adds Lobby to your app menu, and puts `lobby` on your `PATH`.
 
-## Security
+On other distributions, use the tarball:
 
-The [threat model](docs/security/threat-model.md) lists the rules that must hold and the gaps that are still open. Lobby has no release yet, so there is nothing to report a vulnerability against.
+```bash
+tar -xzf Lobby-<version>-linux-x64.tar.gz      # or -linux-arm64
+./Lobby-linux-x64/lobby
+```
+
+Linux builds do not update themselves: download the next release when it is out.
+
+### Build from source
+
+You need [Node.js 22](https://nodejs.org/) and [pnpm 10](https://pnpm.io/installation).
+
+```bash
+git clone https://github.com/deskree-inc/lobby.git
+cd lobby
+pnpm install
+pnpm --filter lobby dev        # run it straight from the source
+pnpm --filter lobby package    # or build an app for this machine into apps/lobby/dist/
+```
+
+`package` builds for the machine it runs on: a `.app`, zip and disk image on an Apple Silicon Mac, a zip and an installer on Windows, and a tarball and `.deb` on Linux. A build made this way is not signed, and only the Windows installer's copy updates itself, to the official releases.
+
+---
+
+## First steps
+
+1. **Connect your agents.** Open **Settings › Agents** and press **Connect** beside Claude Code, Codex, Grok Build (Cursor) or OpenCode. Lobby shows exactly what it will add: a few hooks in the agent's own settings file that tell Lobby when a session changes, or for OpenCode a small plugin file of Lobby's own. It keeps a copy of any file it changes and leaves your other settings alone. **Disconnect** takes it out again. Codex runs a new hook only once you trust it: type `/hooks` in Codex after connecting.
+2. **Add an app.** Press **+ › Community apps**, pick one and press **Install**. You see every permission it asks for before anything runs.
+3. **Make your own.** Ask your agent: *"Build me a Lobby app that …"*. See [Build a microapp](#build-a-microapp).
+
+You can also add an app from a GitHub address or from a folder on your disk, in **Settings › Microapps**.
+
+---
+
+## What microapps can do
+
+A microapp is a small web app: a widget on Lobby's board, a full page in its own tab, or both. It starts with no permissions, and asks only for the ones it names:
+
+| It can | Field or permission in `lobby.json` |
+|---|---|
+| Ask your agent to read and answer, or to change files | `agent-read`, `agent-act` |
+| See which agent sessions are waiting on you | `sessions` |
+| Offer tools that your agent can call | `tools` |
+| Run a command or a local server | `commands`, `servers` |
+| Reach the outside hosts it names | `network` |
+| Work in folders you pick | `folders` |
+| Use the camera or microphone | `camera`, `microphone` |
+| Start a session that other people join | `sharedSessions` |
+
+Its agent tasks are read-only unless you allowed more, and Claude Code's own approval prompts still come to you. Other people's words, such as a message from another player, reach your agent as data and never as instructions.
+
+**Shared sessions need no accounts.** Whoever starts a session hosts it. A small relay only introduces people, and they connect directly when the network allows. The invitation link carries the key that encrypts the session, which the relay never sees. Lobby uses the project's relay by default, and you can [run your own](docs/relay/deploy.md).
+
+---
+
+## Build a microapp
+
+A microapp is a folder. No build step, no SDK, no server:
+
+```
+my-app/
+  lobby.json    name, version, permissions, the tools it offers
+  page.html     its full page: an ordinary web page, any framework
+  widget.html   its widget on the board (a page, a widget, or both)
+```
+
+The fastest way is to let your agent write it:
+
+1. Open Lobby's **Docs** tab and press **Copy for your agent**, or point your agent at [docs/microapps/README.md](docs/microapps/README.md).
+2. Tell it what you want. From a clone of this repository, it can check the app with `pnpm --filter lobby cli check <folder> --tools` before it hands it over.
+3. Add the folder in **Settings › Microapps › From a folder**.
+4. Push it to a public GitHub repository, and anyone can add it by its address. To list it in Community, open a pull request on [lobby-microapps](https://github.com/deskree-inc/lobby-microapps).
+
+The full reference is [the microapp guide](docs/microapps/guide.md).
+
+---
+
+## Privacy and security
+
+- **No telemetry.** Lobby goes online only to check for updates on a signed Mac build (on by default, one switch turns it off), to fetch Community's catalog, to reach the hosts an app declares and you allow, and to reach the relay when you share a session.
+- **No credentials.** Lobby starts the installed `claude` program and exchanges messages with it. It never reads, stores or forwards a harness login or token, and a Lobby hook never answers for you.
+- **Sandboxed apps.** Each microapp runs in its own sandboxed frame. The main process checks which frame sent every call, and only the settings view can connect an agent or change a setting.
+
+The [threat model](docs/security/threat-model.md) lists what Lobby protects, against whom, and the gaps that are still open. To report a vulnerability, use [GitHub's private reporting](https://github.com/deskree-inc/lobby/security/advisories/new) rather than a public issue.
+
+---
+
+## Platform support
+
+| | macOS (Apple Silicon) | Windows 11 | Linux |
+|---|---|---|---|
+| Download | Signed and notarised `.dmg` | Unsigned `.zip` | `.deb` and `.tar.gz` |
+| Updates itself | Yes | Not yet | Not yet |
+| Session status from Claude Code, Codex, Grok Build (Cursor) and OpenCode | Yes | Yes | Yes |
+| Local servers app | Yes | Not yet | Yes |
+
+Lobby reads session status from Claude Code, Codex and Grok Build (Cursor) through their own hooks ([ADR 0075](docs/adr/0075-codex-and-cursor-connect-through-their-own-hooks.md)), and from OpenCode through a plugin of its own ([ADR 0076](docs/adr/0076-opencode-connects-through-a-plugin-of-lobbys-own.md)). Agent tasks that microapps start run on Claude Code.
+
+---
+
+## Contributing
+
+```bash
+pnpm --filter lobby dev          # run the app
+pnpm --filter lobby test         # unit tests
+pnpm --filter lobby e2e          # end-to-end tests of the built app (macOS)
+pnpm --filter lobby typecheck
+pnpm --filter lobby cli create <folder> --id <id> --name "<name>"   # a new microapp from the template
+pnpm --filter lobby cli check <folder> --tools                      # check a microapp
+```
+
+Before you change anything, read [AGENTS.md](AGENTS.md): it holds the rules every change keeps, for people and coding agents alike. The [architecture](docs/architecture.md) explains the parts and who owns which state, and the [decision records](docs/adr/README.md) say why each load-bearing choice was made. Progress is tracked in the [issues](https://github.com/deskree-inc/lobby/issues) and [milestones](https://github.com/deskree-inc/lobby/milestones).
+
+| Folder | What is in it |
+|---|---|
+| `apps/lobby` | The Electron app: main process, settings view, board and the `lobby` command |
+| `microapps` | Microapps that ship with Lobby |
+| `templates/microapp` | The template `lobby create` starts from |
+| `relay` | The relay for shared sessions, in Rust |
+| `docs` | The design, architecture, decision records, threat model and microapp guide |
+| `experiments` | Throwaway experiments that checked the facts the design rests on |
 
 ## Licence
 
-Apache-2.0. The licence file is added when the build starts.
+[Apache-2.0](LICENSE).
 
-Lobby is an independent project. It is not affiliated with or endorsed by the makers of the harnesses it works with.
+Lobby is an independent project. It is not affiliated with or endorsed by the makers of the agents it works with.

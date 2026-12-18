@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearOpens, openedDays, recordOpen } from "./opens";
+import { expectMode } from "../../test/mode";
 
 let dir: string;
 
@@ -21,7 +22,7 @@ describe("the record of opens", () => {
     await recordOpen(dir, "2026-12-01");
     await Promise.all([recordOpen(dir, "2026-12-01"), recordOpen(dir, "2026-12-01"), recordOpen(dir, "2026-12-01")]);
     expect(await readFile(file, "utf8")).toBe("2026-12-01\n");
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expectMode((await stat(file)), 0o600);
 
     await Promise.all([recordOpen(dir, "2026-12-02"), recordOpen(dir, "2026-12-02")]);
     expect(await readFile(file, "utf8")).toBe("2026-12-01\n2026-12-02\n");
@@ -95,7 +96,7 @@ describe("the record of opens", () => {
     await chmod(file, 0o644);
     await clearOpens(dir, "2026-12-01");
     expect(await readFile(file, "utf8")).toBe("cleared 2026-12-01\n");
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expectMode((await stat(file)), 0o600);
     expect(await openedDays(dir, "2026-12-01")).toEqual({ last14: 0 });
     await expect(clearOpens(dir, "2026-12-1")).rejects.toThrow("Not a date: YYYY-MM-DD expected");
   });

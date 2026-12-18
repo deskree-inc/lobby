@@ -22,7 +22,7 @@ const answering = (bytes: Buffer, over: { ok?: boolean; url?: string } = {}): ty
   }),
 })) as unknown as typeof fetch;
 
-describe("a model file is kept only when it is the one expected (ADR 0069)", () => {
+describe("a model file is kept only when it is the one expected (ADR 0084)", () => {
   let dir: string;
   beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), "lobby-speech-")); });
   afterEach(async () => { await rm(dir, { recursive: true, force: true }); });

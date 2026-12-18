@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { HarnessId } from "../../shared/types";
 import type { AcpAgentSpec } from "./acp-agents";
+import type { TaskChoice } from "../config";
 import { ACP_PROTOCOL_VERSION, WireError, wirePeer, type WirePeer } from "./acp-wire";
 import {
   dropCutStart, hideAddress, SessionBusyError, SessionClosedError, summarizeToolInput,
@@ -19,6 +20,7 @@ const NOT_SIGNED_IN: Partial<Record<HarnessId, string>> = {
 };
 const NOT_SIGNED_IN_OTHER = "The agent is not signed in.";
 const NO_SESSION = "The agent did not start a session";
+const CHOICE_NOT_OFFERED = "The agent no longer offers the model or effort chosen in Settings. Choose again in Settings > Agents.";
 const SESSION_CLOSED = "The session is closed";
 const AGENT_GONE = "The agent has stopped. Open a new session to go on.";
 const WIRE_BROKE = "The agent stopped speaking the protocol";
@@ -80,17 +82,68 @@ function refused(taskId: string, error: Error): TaskHandle {
   return { id: taskId, cancel: async () => {}, done };
 }
 
-export function acpConnector(spec: AcpAgentSpec): HarnessConnector {
+// choice: the model and effort the person chose for this agent in Settings, read as each session starts (ADR 0083).
+export function acpConnector(spec: AcpAgentSpec, opts: { choice?: () => TaskChoice } = {}): HarnessConnector {
   return {
     id: spec.id,
     async available() {
       return (await spec.command()) ? { installed: true } : { installed: false, reason: NOT_INSTALLED };
     },
-    openSession: (req) => openSession(spec, req),
+    openSession: (req) => openSession(spec, req, opts.choice?.() ?? {}),
   };
 }
 
-function openSession(spec: AcpAgentSpec, req: SessionRequest): ConnectorSession {
+type ConfigOption = { id: string; category?: string; currentValue?: unknown; options: { value: string; name: string }[] };
+
+// The agent's select options, flattened out of their groups. Only the model and effort ones are read.
+export function configOptions(raw: unknown): ConfigOption[] {
+  return (Array.isArray(raw) ? raw : []).map(fields).filter((o) => typeof o.id === "string" && o.type === "select").map((o) => {
+    const flat = (Array.isArray(o.options) ? o.options : []).flatMap((x) => {
+      const f = fields(x);
+      return Array.isArray(f.options) ? f.options.map(fields) : [f];
+    });
+    const options = flat.filter((x) => typeof x.value === "string").map((x) => ({ value: x.value as string, name: typeof x.name === "string" ? x.name : x.value as string }));
+    return { id: o.id as string, ...(typeof o.category === "string" ? { category: o.category } : {}), currentValue: o.currentValue, options };
+  });
+}
+
+const modelOption = (list: ConfigOption[]) => list.find((o) => o.category === "model") ?? list.find((o) => o.id === "model");
+const effortOption = (list: ConfigOption[]) => list.find((o) => o.category === "thought_level");
+
+// An agent that lists its models only in the older `models` field, and selects one with session/set_model.
+export function legacyModels(created: Fields): { current?: string; options: { value: string; name: string }[] } | undefined {
+  const models = created.models === undefined ? undefined : fields(created.models);
+  if (!models || !Array.isArray(models.availableModels)) return undefined;
+  const options = models.availableModels.map(fields).filter((m) => typeof m.modelId === "string")
+    .map((m) => ({ value: m.modelId as string, name: typeof m.name === "string" ? m.name : m.modelId as string }));
+  return { ...(typeof models.currentModelId === "string" ? { current: models.currentModelId } : {}), options };
+}
+
+// Selects the chosen model, then the chosen effort, on a new protocol session. A choice the agent does not offer is
+// refused here, so a task never runs on a model the person did not pick. Answers the step that failed, if one did.
+export async function applyChoice(p: WirePeer, sessionId: string, created: Fields, choice: TaskChoice): Promise<string | undefined> {
+  let options = configOptions(created.configOptions);
+  if (choice.model !== undefined) {
+    const model = modelOption(options);
+    const legacy = model ? undefined : legacyModels(created);
+    const offered = model?.options ?? legacy?.options ?? [];
+    if (!offered.some((o) => o.value === choice.model)) return CHOICE_NOT_OFFERED;
+    if (model && model.currentValue !== choice.model) {
+      const set = fields(await p.request("session/set_config_option", { sessionId, configId: model.id, value: choice.model }));
+      if (set.configOptions !== undefined) options = configOptions(set.configOptions);
+    } else if (legacy && legacy.current !== choice.model) {
+      await p.request("session/set_model", { sessionId, modelId: choice.model });
+    }
+  }
+  if (choice.effort !== undefined) {
+    const effort = effortOption(options);
+    if (!effort?.options.some((o) => o.value === choice.effort)) return CHOICE_NOT_OFFERED;
+    if (effort.currentValue !== choice.effort) await p.request("session/set_config_option", { sessionId, configId: effort.id, value: choice.effort });
+  }
+  return undefined;
+}
+
+function openSession(spec: AcpAgentSpec, req: SessionRequest, choice: TaskChoice): ConnectorSession {
   const mode = spec.modeFor(req.mode);
   let closed = false;
   let closing: Promise<void> | undefined;
@@ -131,7 +184,7 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest): ConnectorSession 
       // No shell. With no variables of its own there is no env option: the agent inherits Lobby's environment
       // unchanged, and runs on the person's existing sign-in.
       const options = Object.keys(env).length === 0 ? {} : { env: { ...process.env, ...env } };
-      c = spawn(file, args, { cwd: req.cwd, stdio: ["pipe", "pipe", "pipe"], ...options });
+      c = spawn(file, args, { cwd: req.cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], ...options });
     } catch {
       return undefined;
     }
@@ -172,7 +225,7 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest): ConnectorSession 
     const command = await spec.command();
     if (closed) return SESSION_CLOSED;
     if (!command) return NOT_INSTALLED;
-    const p = spawnAgent(command.file, command.args, { ...command.env, ...mode.env });
+    const p = spawnAgent(command.file, command.args, { ...command.env, ...mode.env, ...spec.envFor?.(req) });
     if (!p) return COULD_NOT_START;
     peer = p;
     let step = "initialize";
@@ -192,6 +245,12 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest): ConnectorSession 
         // A session that cannot select its mode fails, so a read-only session never runs in the agent's default.
         step = "session/set_mode";
         await p.request("session/set_mode", { sessionId, modeId: mode.setModeId });
+      }
+      step = "the model or effort chosen in Settings";
+      const refusedChoice = await applyChoice(p, sessionId, created, choice);
+      if (refusedChoice !== undefined) {
+        await endAgent(0);
+        return refusedChoice;
       }
       return undefined;
     } catch (e) {

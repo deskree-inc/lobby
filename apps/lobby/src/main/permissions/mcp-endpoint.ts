@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { lstat, readlink } from "node:fs/promises";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { summarizeToolInput, type PermissionAsk } from "../connectors/types";
 import { startMcpServer, type McpTool } from "../mcp/server";
 import type { PermissionBroker } from "./broker";
@@ -43,7 +43,9 @@ export interface EndpointOptions {
   resolveMs?: number;  // how long the summary waits for them
 }
 
-const inside = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
+// The separator of this platform's paths; Windows also takes "/" inside a path, so both split it there.
+const PARTS = sep === "\\" ? /[\\/]/ : "/";
+const inside = (path: string, folder: string) => path === folder || path.startsWith(folder.endsWith(sep) ? folder : `${folder}${sep}`);
 
 // The summary of an ask. An edit's path is resolved, link by link, only when it is absolute, has no . or .. part and
 // lies in the task's working folder or one of its folders, so the summary never depends on how the harness reads a
@@ -83,7 +85,7 @@ async function withinTime<T>(work: Promise<T>, ms: number): Promise<T | undefine
 // error, or more than MAX_LINKS links gives undefined.
 async function realTarget(path: string, root: string, roots: string[], fs: Fs): Promise<string | undefined> {
   let real = root;
-  let todo = path.slice(root.length).split("/");
+  let todo = path.slice(root.length).split(PARTS);
   let links = 0;
   while (todo.length > 0) {
     const name = todo.shift()!;
@@ -112,9 +114,9 @@ async function realTarget(path: string, root: string, roots: string[], fs: Fs): 
       const from = roots.find((r) => inside(target, r));
       if (from === undefined) return undefined;
       real = from;
-      todo = [...target.slice(from.length).split("/"), ...todo];
+      todo = [...target.slice(from.length).split(PARTS), ...todo];
     } else {
-      todo = [...target.split("/"), ...todo];
+      todo = [...target.split(PARTS), ...todo];
     }
   }
   return real;

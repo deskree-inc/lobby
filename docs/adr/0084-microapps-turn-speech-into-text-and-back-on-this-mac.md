@@ -1,6 +1,6 @@
-# 0069. Microapps turn speech into text, and text into speech, on this Mac
+# 0084. Microapps turn speech into text, and text into speech, on this Mac
 
-- **Status:** Proposed; amended by [ADR 0070](0070-components-are-downloads-apps-need-kept-in-settings.md): the library, the model and the voice are components the person agrees to in Lobby's own sheet and deletes in Settings, and the program links Moonshine's shared library from PyPI
+- **Status:** Proposed; amended by [ADR 0085](0085-components-are-downloads-apps-need-kept-in-settings.md): the library, the model and the voice are components the person agrees to in Lobby's own sheet and deletes in Settings, and the program links Moonshine's shared library from PyPI
 - **Date:** 2026-12-17
 - **Decided by:** not decided yet. A writer's proposal, built on the branch `microapp-speech` for the product owner to accept, change or refuse. The choice of model was made by the person who asked for the feature, after trying four models with their own voice.
 

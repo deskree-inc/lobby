@@ -35,7 +35,7 @@ An import is also refused when a microapp with the same `id` is already installe
 |---|---|---|---|
 | `id` | string | yes | Matches `^[a-z0-9][a-z0-9-]{0,39}$`: 1 to 40 lower-case letters, digits or hyphens, starting with a letter or digit. It names the microapp everywhere and never changes between versions. |
 | `name` | string | yes | Not empty. Shown to the person. At import it must be at most 60 characters, hold no control character or line break, and not be "Lobby" or start with "Lobby". |
-| `version` | string | yes | Any string, such as `"0.1.0"`. Shown when the person updates. |
+| `version` | string | yes | Any string, such as `"0.1.0"`. Shown when the person updates. For a microapp on Community, Lobby tells the people who added it that an update is out when the catalog's copy has a higher version, compared as dotted numbers (`1.10.0` comes after `1.9.0`), so raise it with each change you publish. |
 | `description` | string | yes | Any string, which may be empty. Shown in the review. |
 | `icon` | string | no | A relative path to a `.png` or `.svg` file inside the folder. The board serves an icon only with one of those two extensions. |
 | `page` | string | no | A relative path to the full page's HTML file inside the folder. |
@@ -153,13 +153,13 @@ Every call answers only for the microapp that makes it: nothing in its arguments
 
 ### Sessions
 
-The person's agent sessions, from every harness Lobby watches. A session record has `key`, `harness` (`"claude-code"`, `"codex"` or `"cursor"`), `sessionId`, `cwd` (its folder), an optional `title`, `origin` (`"outside"` or `"lobby"`), `status` (`"running"`, `"waiting"`, `"idle"`, `"finished"` or `"stale"`), an optional `waitingTool` (the name of the tool waiting for the person), and `lastEventAt` (when its last event arrived, as a number). Never what a tool was asked to do.
+The person's agent sessions, from every harness Lobby watches. A session record has `key`, `harness` (`"claude-code"`, `"codex"`, `"cursor"` (Grok Build) or `"opencode"`), `sessionId`, `cwd` (its folder), an optional `title`, `origin` (`"outside"` or `"lobby"`), `status` (`"running"`, `"waiting"`, `"idle"`, `"finished"` or `"stale"`), an optional `waitingTool` (the name of the tool waiting for the person), and `lastEventAt` (when its last event arrived, as a number). Never what a tool was asked to do.
 
 - `window.lobby.sessions.read`, called as `read()`, needs `sessions`. Resolves to a feed `{ granted, records, harnesses }`, where `harnesses` holds `{ id, state }` for each harness, `state` being `"not-installed"`, `"installed-silent"` or `"receiving"`. Without the permission, or with it switched off, it resolves to `{ granted: false, records: [], harnesses: [] }`; it does not reject.
 - `window.lobby.sessions.onChange`, called as `onChange(cb)`, needs `sessions` to see anything. Calls `cb` with a new feed, in the same shape, each time the sessions change and each time the person switches a permission of this microapp. It reaches the widget and the open full page. Returns a function that stops the calls.
 - `window.lobby.sessions.copyResumeCommand`, called as `copyResumeCommand(key)`, needs `sessions`. Copies the command that resumes the Claude Code session with this `key` to the clipboard (`claude --resume <session id>`). Resolves to `true` when it copied, and to `false` when nothing was copied: no permission, no such session, or a session of another harness.
 
-- `window.lobby.sessions.projects`, called as `projects()`, needs `sessions` or `agent-projects`. Resolves to every project a connected agent worked in, as `{ id, name, places, harnesses }`, each place being `{ folder, branch, worktree }`: a git repository's main folder and each of its worktrees, or a folder outside git. `harnesses` lists the agents that ran in it, of `"claude-code"`, `"codex"` and `"cursor"`, in that order. Without either permission it resolves to `[]`.
+- `window.lobby.sessions.projects`, called as `projects()`, needs `sessions` or `agent-projects`. Resolves to every project a connected agent worked in, as `{ id, name, places, harnesses }`, each place being `{ folder, branch, worktree }`: a git repository's main folder and each of its worktrees, or a folder outside git. `harnesses` lists the agents that ran in it, of `"claude-code"`, `"codex"`, `"cursor"` and `"opencode"`, in that order. Without either permission it resolves to `[]`.
 
 ### State
 

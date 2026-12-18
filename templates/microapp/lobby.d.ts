@@ -1,6 +1,6 @@
 // Generated from apps/lobby/src/shared/library.ts by `node apps/lobby/scripts/library-types.mjs`. Do not edit by hand.
 
-type HarnessId = "claude-code" | "codex" | "cursor";
+type HarnessId = "claude-code" | "codex" | "cursor" | "opencode";
 type SessionStatus = "running" | "waiting" | "idle" | "finished" | "stale";
 interface SessionRecord {
     key: string;
@@ -192,7 +192,7 @@ type ServerStart = {
 /** window.lobby in a microapp's frame. */
 /** What the fingers on the trackpad did, as window.lobby.onTrackpad() reports it. */
 type TrackpadMoment = "touch" | "lift" | "glide" | "glide-end" | "pinch-end";
-/** Where speech to text stands for this microapp (ADR 0069). */
+/** Where speech to text stands for this microapp (ADR 0084). */
 type SpeechStatus = {
     state: "off" | "unavailable" | "missing" | "ready";
 } | {
@@ -342,7 +342,7 @@ interface LobbyLibrary {
             reason: string;
         }>;
     };
-    /** Speech turned into text on this Mac, with the speech permission (ADR 0069). The audio is whatever this page already has: its own microphone, or the voices of a call. Nothing is sent anywhere. Needs a Mac with Apple silicon and macOS 26. */
+    /** Speech turned into text on this Mac, with the speech permission (ADR 0084). The audio is whatever this page already has: its own microphone, or the voices of a call. Nothing is sent anywhere. Needs a Mac with Apple silicon and macOS 26. */
     speech: {
         /** "off": the switch is off. "unavailable": this Lobby or this Mac cannot do it. "missing": the model (about 270 MB) is not on this Mac yet. "downloading": it is being fetched. "ready": a stream can open. */
         status(): Promise<SpeechStatus>;

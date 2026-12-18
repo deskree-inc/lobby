@@ -1,4 +1,4 @@
-// Text into speech, on this Mac, for a microapp (ADR 0069). A microapp with the speech switch on gives Lobby text and
+// Text into speech, on this Mac, for a microapp (ADR 0084). A microapp with the speech switch on gives Lobby text and
 // gets the sound back, a piece at a time, to play itself: Lobby opens no speaker. The work is done by the same
 // lobby-speech program that writes speech down, started in its speaking mode (apps/lobby/native/speech/speak.cpp):
 // main writes it text, it writes back 16-bit samples. Nothing leaves this machine.
@@ -79,7 +79,7 @@ export function createVoice(deps: {
   allowed(id: string): boolean;                             // the speech switch
   program(): string | undefined;                            // lobby-speech's path; undefined when this build or Mac has none
   voiceDir: string;                                         // the folder the voice's files are kept in
-  // The Agent voice component (ADR 0070), as speech.ts has Speech to text.
+  // The Agent voice component (ADR 0085), as speech.ts has Speech to text.
   part: { ready(): boolean; progress(): { bytes: number; of: number } | undefined; get(id: string): Promise<SpeechResult> };
   start(program: string, args: string[]): SpeechProcess;
   join(...parts: string[]): string;

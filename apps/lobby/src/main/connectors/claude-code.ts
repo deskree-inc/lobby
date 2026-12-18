@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PermissionEndpoint, PermissionRoute } from "../permissions/mcp-endpoint";
 import type { TaskFailure } from "../../shared/task-failure";
+import { CLAUDE_EFFORTS } from "../../shared/task-agents";
 import { resolveProgram } from "./resolve-program";
 import {
   dropCutStart, hideAddress, SessionBusyError, SessionClosedError,
@@ -32,7 +33,16 @@ const ADDRESS_PLACEHOLDER = "<approval address>";
 const TOOLS_PLACEHOLDER = "<tools address>";
 
 type Done = Extract<TaskEvent, { type: "done" }>;
-type Options = { program?: string; endpoint: PermissionEndpoint; model(): string };
+// effort: one of Claude Code's own levels, or undefined for its default (ADR 0083).
+type Options = { program?: string; endpoint: PermissionEndpoint; model(): string; effort?(): string | undefined };
+const EFFORTS: readonly string[] = CLAUDE_EFFORTS;
+
+// --effort and its level, only for one of Claude Code's own: a level is never a free argument.
+function effortFlag(opts: Options): string[] {
+  const effort = opts.effort?.();
+  return effort !== undefined && EFFORTS.includes(effort) ? ["--effort", effort] : [];
+}
+
 type Exit = { code: number | null; signal: NodeJS.Signals | null; spawnError?: Error; stderr: string; cut: boolean }; // cut: stderr's start was dropped
 
 // One task is one turn: one launch of `claude`, its events, and its done.
@@ -277,7 +287,7 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
       let child: ChildProcess;
       try {
         // No shell and no env option: the child inherits Lobby's environment unchanged.
-        child = spawn(path, args, { cwd: req.cwd, stdio: ["pipe", "pipe", "pipe"] });
+        child = spawn(path, args, { cwd: req.cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
       } catch (e) {
         resolve({ code: null, signal: null, spawnError: e as Error, stderr: "", cut: false });
         return;
@@ -348,6 +358,7 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     if (route) route.folders = folders;
     const args = [
       "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--strict-mcp-config", "--model", opts.model(),
+      ...effortFlag(opts),
       ...CLAUDE_ISOLATION_FLAGS,
       ...folders.flatMap((path) => ["--add-dir", path]),
       ...modeArgs,

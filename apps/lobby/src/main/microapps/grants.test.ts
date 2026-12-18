@@ -7,6 +7,7 @@ import { loadGrants } from "./grants";
 import { parseManifest, type Microapp } from "./manifest";
 import { permissionsOf } from "./manifest";
 import { folderRegistry, type MicroappRegistry } from "./registry";
+import { expectMode } from "../../../test/mode";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/microapps");
 
@@ -39,14 +40,14 @@ describe("grants", () => {
     expect(grants.has("widget-only", "sessions")).toBe(false);
     expect(grants.has("escapes", "sessions")).toBe(false);
     expect(await readJson()).toEqual({ "agent-probe": {}, "both": { sessions: true }, "builds-at-import": {}, "glance": {}, "command-probe": {}, "full-manifest": { sessions: true }, "intruder": {}, "keeps-state": {}, "media-probe": {}, "net-probe": {}, "page-only": { sessions: true }, "peer-probe": {}, "session-probe": {}, "sessions-probe": { sessions: true }, "state-probe": {}, "tool-probe": {}, "tool-user": {}, "widget-only": {} });
-    expect((await stat(file())).mode & 0o777).toBe(0o600);
+    expectMode((await stat(file())), 0o600);
   });
 
   it("a permission switched off stays off after a restart", async () => {
     const grants = await loadGrants(dir, registry);
     await grants.set("both", "sessions", false);
     expect(grants.has("both", "sessions")).toBe(false);
-    expect((await stat(file())).mode & 0o777).toBe(0o600);
+    expectMode((await stat(file())), 0o600);
     expect(await readdir(dir)).toEqual(["grants.json"]);
     const again = await loadGrants(dir, registry);
     expect(again.has("both", "sessions")).toBe(false);
@@ -261,7 +262,7 @@ describe("grants", () => {
       "full-manifest": { "sessions": true, "agent-read": true, "camera": true, "shared-sessions": false, "domain:api.example.com": true, "uses:other-app": true, "folder:0": false },
       "intruder": {}, "keeps-state": {}, "media-probe": { "camera": true, "microphone": true, "domain:granted.example.com": true }, "net-probe": { "domain:granted.example.com": true, "domain:off.example.com": true }, "page-only": { sessions: true }, "peer-probe": { "domain:granted.example.com": true }, "session-probe": { "shared-sessions": false }, "sessions-probe": { sessions: true }, "state-probe": {}, "tool-probe": {}, "tool-user": { "uses:tool-probe": true }, "widget-only": {},
     });
-    expect((await stat(file())).mode & 0o777).toBe(0o600);
+    expectMode((await stat(file())), 0o600);
   });
 
   it("a shipped microapp that declares commands, agent-act or outside-tools does not hold them at first sight", async () => {
@@ -334,7 +335,7 @@ describe("grants", () => {
       "domain:api.example.com": true, "uses:other-app": false, "folder:0": true,
     });
     expect(content.gone).toEqual({ sessions: true });
-    expect((await stat(file())).mode & 0o777).toBe(0o600);
+    expectMode((await stat(file())), 0o600);
 
     await grants.approve("both", []);
     expect(grants.has("both", "sessions")).toBe(false);

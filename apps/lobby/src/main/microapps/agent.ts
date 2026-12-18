@@ -1,3 +1,4 @@
+import type { HarnessId } from "../../shared/types";
 // The agent tasks a microapp starts (decisions 2, 8, 9, 10, 11 and 23, ADR 0022). Each is one turn on Claude Code,
 // in the microapp's own work folder, read-only unless it asks to act. The gate's admit is the one check: no dialog.
 // The microapp hears the task's text as it is written, which of the task's messages each piece is part of, and the
@@ -84,7 +85,8 @@ export interface TaskProjects {
 // grants: its uses:<id> keys say which used tools a task may call; without them a task is offered none.
 export function createMicroappTasks(deps: { tasks: TaskService; gate: AgentGate; registry: MicroappRegistry;
   workDir(id: string): string; folders: FolderGrants; removing?(id: string): boolean; grants?: Pick<Grants, "has">; projects?: TaskProjects;
-  keptIdleMs?: number }): MicroappTasks {
+  keptIdleMs?: number;
+  harness?(): HarnessId }): MicroappTasks { // the agent the person chose in Settings, read at each start (ADR 0083); absent: Claude Code
   const { tasks, gate, registry } = deps;
   const runs = new Set<Run>();
   // Events of a turn whose prompt has not resolved yet, held only while a start waits for its task's id.
@@ -185,7 +187,7 @@ export function createMicroappTasks(deps: { tasks: TaskService; gate: AgentGate;
       // Read at each start too; a microapp with no used tool to offer launches with no scope at all.
       const used = usedTools(run.id);
       const tools = used.length > 0 ? { tools: { board: false, microapps: used } } : {};
-      run.session = await tasks.openSession("claude-code", { cwd, mode, title: name, ...extra }, { startedBy: name, ...tools });
+      run.session = await tasks.openSession(deps.harness?.() ?? "claude-code", { cwd, mode, title: name, ...extra }, { startedBy: name, ...tools });
       if (stopped(run)) throw new Error(NOT_STARTED);
       const taskId = await turn(run, req);
       const held = early.get(taskId) ?? [];

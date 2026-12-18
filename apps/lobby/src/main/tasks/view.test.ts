@@ -279,7 +279,7 @@ describe("task view", () => {
     host.open();
     expect(views).toHaveLength(1);
     expect(views[0]!.options).toMatchObject({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
-    expect((views[0]!.options as { webPreferences: { preload: string } }).webPreferences.preload).toMatch(/preload\/tasks\.js$/);
+    expect((views[0]!.options as { webPreferences: { preload: string } }).webPreferences.preload).toMatch(/preload[\\/]tasks\.js$/);
     expect(views[0]!.webContents.loadURL).toHaveBeenCalledWith("lobby-app://tasks/");
     expect(views[0]!.setBounds).toHaveBeenLastCalledWith({ x: 0, y: 52, width: 900, height: 618 });
     window.getContentSize = () => [1000, 700];

@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { launcher, MARKER } from "./launcher";
+import { expectMode } from "../../test/mode";
 
 const LOBBY = fileURLToPath(new URL("../..", import.meta.url));
 const BUILDS = join(LOBBY, "test", "fixtures", "microapps", "builds-at-import");
@@ -87,7 +88,7 @@ async function snapshot(root: string): Promise<Record<string, string>> {
 it("install writes the launcher with mode 0755 and it runs check", async () => {
   const status = await launcher({ home, pathVar: "/usr/bin:/bin", target: tool }).install();
   expect(status).toMatchObject({ installed: true, path: launcherOf(home) });
-  expect((await stat(launcherOf(home))).mode & 0o777).toBe(0o755);
+  expectMode((await stat(launcherOf(home))), 0o755);
   expect(await readFile(launcherOf(home), "utf8")).toBe(`#!/bin/sh\n${MARKER}\nexec node -- '${tool.replaceAll("'", "'\\''")}' "$@"\n`);
 
   const spaced = await mkdtemp(join(tmpdir(), "lobby launcher app "));
@@ -222,7 +223,7 @@ it("a linked bin folder is followed and the script lands in the folder it points
   expect((await lstat(binOf(home))).isSymbolicLink()).toBe(true);
   expect(await readdir(real)).toEqual(["lobby"]);
   expect((await lstat(join(real, "lobby"))).isFile()).toBe(true);
-  expect((await stat(join(real, "lobby"))).mode & 0o777).toBe(0o755);
+  expectMode((await stat(join(real, "lobby"))), 0o755);
   expect((await lobby.status()).installed).toBe(true);
   expect((await lobby.remove()).installed).toBe(false);
   expect(await readdir(real)).toEqual([]);

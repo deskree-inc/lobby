@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { folderRegistry, type MicroappRegistry } from "../microapps/registry";
 import { loadHeld, loadLayout, saveLayout } from "./layout";
+import { expectMode } from "../../../test/mode";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/microapps");
 
@@ -72,7 +73,7 @@ describe("layout", () => {
   it("save then load gives the same order, sizes and places", async () => {
     const layout = { widgets: [{ id: "widget-only", size: "small" as const, column: 4, row: 3 }, { id: "both", size: "large" as const, column: 0, row: 1 }] };
     await saveLayout(dir, layout);
-    expect((await stat(file())).mode & 0o777).toBe(0o600);
+    expectMode((await stat(file())), 0o600);
     expect(await readdir(dir)).toEqual(["board.json"]);
     expect(await loadLayout(dir, registry, FIRST_START)).toEqual(layout);
     expect(await readFile(file(), "utf8")).toBe(`${JSON.stringify(layout, null, 2)}\n`);
@@ -147,6 +148,6 @@ describe("layout", () => {
     expect(await readFile(file(), "utf8")).toBe(`${JSON.stringify({ widgets: [
       { id: "first", size: "large", column: 3, row: 1 }, ...layout.widgets, { id: "last" },
     ] }, null, 2)}\n`);
-    expect((await stat(file())).mode & 0o777).toBe(0o600);
+    expectMode((await stat(file())), 0o600);
   });
 });

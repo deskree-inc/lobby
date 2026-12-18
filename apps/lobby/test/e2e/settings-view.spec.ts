@@ -13,12 +13,12 @@ import { BIN, passThrough, startRelay } from "./two-lobbys";
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const SETTINGS_URL = "lobby-app://settings/";
 const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s looking up the claude program
-const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeDocs", "closeTab",
+const NAMES = ["agentConnect", "agentDisconnect", "agentPlan", "agentStatus", "approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeDocs", "closeTab",
   "communityApp", "communityPlace", "discardImport", "docsPlace", "forgetAlwaysRun", "general", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus", "home",
   "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "microapps", "onCommunityAdd", "onFullScreen",
-  "onHarnessStatus", "onJoinStep", "onMicroappsChange", "onShown", "onTabs", "openCommunity", "openDocs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
-  "removeMicroapp", "separate", "sessions", "setCap", "setGeneral", "setPermission", "setTaskModel", "stageDraft", "startDraft",
-  "tabs", "taskModel", "usage"];
+  "onHarnessStatus", "onJoinStep", "onMicroappsChange", "onPanelWidth", "onShown", "onTabs", "onUpdatesChange", "openCommunity", "openDocs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
+  "removeMicroapp", "separate", "sessions", "setCap", "setGeneral", "setPanelWidth", "setPermission", "setTaskAgent", "setTaskChoice", "setTaskModel", "stageDraft", "startDraft",
+  "tabs", "taskAgent", "taskChoices", "taskModel", "updateAll", "updateAllState", "updates", "usage"];
 // window.lobbySettings.sessions's keys (stage 4 Task 93).
 const SESSION_NAMES = ["checkRelay", "copyInvitation", "join", "joinPending", "leave", "list", "pendingInvitation", "readInvitation", "remove",
   "setSettings", "settings"];
@@ -266,11 +266,12 @@ test("the board's globals and window.lobby hold none of the new calls", async ()
   // The calls Task 63 and Task 111 added to window.lobbySettings, which no other page may hold.
   const newCalls = ["setCap", "chooseFolderFor", "forgetAlwaysRun", "chooseFolderToImport", "importDroppedFolder", "importGit",
     "approveImport", "discardImport", "checkForUpdate", "removeMicroapp", "startDraft", "stageDraft", "launcherStatus",
-    "installLauncher", "removeLauncher", "onMicroappsChange", "general", "setGeneral", "openCommunity", "onCommunityAdd", "communityApp", "communityPlace", "openDocs", "docsPlace", "closeDocs"];
+    "installLauncher", "removeLauncher", "onMicroappsChange", "general", "setGeneral", "openCommunity", "onCommunityAdd", "communityApp", "communityPlace", "openDocs", "docsPlace", "closeDocs",
+    "agentStatus", "agentPlan", "agentConnect", "agentDisconnect"];
   // window.lobbyBoard's keys, as host.spec.ts pins them.
   const boardKeys = ["addFromCommunity", "chrome", "community", "communityTab", "copyDocs", "copyInvitation", "docs", "docsTab", "editing", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
-    "onEditLayout", "onFullScreen", "onGoHome", "onOpenCommunity", "onOpenDocs", "onSurface", "openBehind", "openSettings", "prepareSettings", "removeFromSession",
-    "run", "separate", "session", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu"];
+    "onEditLayout", "onFullScreen", "onGoHome", "onOpenCommunity", "onOpenDocs", "onPanelWidth", "onSurface", "openBehind", "openSettings", "prepareSettings", "removeFromSession",
+    "run", "separate", "session", "setPanelWidth", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu"];
   const page = await launch();
   await firstFeed(page);
   expect(await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort())).toEqual(boardKeys);

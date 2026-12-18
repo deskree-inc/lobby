@@ -18,6 +18,7 @@ import { writePrivate } from "../private-file";
 import type { Grants } from "../microapps/grants";
 import { isPlainObject } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
+import { endTree } from "../platform";
 
 export type CommandAnswer = "dont-run" | "run-once" | "always";
 export interface RememberedCommand { argv: string[]; cwd: string; since: number }
@@ -118,12 +119,8 @@ function write(dir: string, store: Store): Promise<void> {
 // Ends the command and every process still in its group. A group that is already gone is not an error.
 function endGroup(child: ChildProcess): void {
   const { pid } = child;
-  if (pid === undefined || pid <= 1) return;
-  try {
-    process.kill(-pid, "SIGKILL");
-  } catch {
-    // Nothing of the group is left.
-  }
+  if (pid === undefined) return;
+  endTree(pid);
 }
 
 // Why Always is not offered for a command, or undefined when it is. A remembered command runs in a new, empty folder,
@@ -396,7 +393,7 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
       let child: ChildProcess;
       try {
         // detached: the command leads a process group of its own, which endGroup ends as a whole.
-        child = spawn(argv[0], argv.slice(1), { cwd, env: envOf(), detached: true, stdio: ["ignore", "pipe", "pipe"] });
+        child = spawn(argv[0], argv.slice(1), { cwd, env: envOf(), detached: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
       } catch {
         resolve({ ok: false, reason: NOT_STARTED });
         return;

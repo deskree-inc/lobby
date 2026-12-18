@@ -3,45 +3,16 @@
 // and the next time settings opens they are back as written here. Replace each part with real calls when its task is
 // built, and delete it from this file then.
 
-export type Effort = "Low" | "Medium" | "High";
 export type StartAs = "Read-only" | "Can change files";
 
-export interface SampleHarness {
-  id: string; logo: string; name: string; status: string; cls: "" | "on" | "wait"; detail: string;
-  action: "Connect…" | "Disconnect"; disabled?: boolean;
-}
-export interface SampleOperator { key: string; name: string; detail?: string; on: boolean }
-export interface SampleRelease { version: string; onThisMac: boolean; detail: string }
+export interface SampleHarness { id: string; logo: string; name: string; detail: string }
 
 export const SAMPLES = {
-  // Agents: the harnesses Lobby can't connect yet (each shows only while the real list lacks it), who can operate
-  // Lobby, and the parts of a task's settings beyond its model.
+  // Agents: the harnesses Lobby can't connect yet (each shows only while the real list lacks it), and the parts of a
+  // task's settings beyond its agent, model and effort.
   agents: {
-    harnesses: [
-      { id: "codex", logo: "CX", name: "Codex", status: "Connected", cls: "on", detail: "", action: "Disconnect" },
-      { id: "cursor", logo: "CU", name: "Cursor", status: "", cls: "", detail: "", action: "Connect…" },
-    ] as SampleHarness[],
-    operators: [
-      { key: "claude-code", name: "Claude Code", on: true },
-      { key: "codex", name: "Codex", on: false },
-    ] as SampleOperator[],
-    taskAgents: ["Claude Code", "Codex"],
-    taskAgent: "Claude Code",
-    // The models each agent offers. Claude Code's are saved for real (as sonnet, opus, haiku); the others are not.
-    models: { "Claude Code": ["Sonnet", "Opus", "Haiku"], Codex: ["GPT-5 Codex", "GPT-5 Codex Mini"] } as Record<string, string[]>,
-    efforts: ["Low", "Medium", "High"] as Effort[],
-    effort: "Medium" as Effort,
+    // Codex and Cursor are real since ADR 0075, so none is left here.
+    harnesses: [] as SampleHarness[],
     startAs: "Read-only" as StartAs,
-  },
-  // Updates: Lobby has no updater yet.
-  updates: {
-    version: "0.4.0",
-    checked: "Checked today at 9:12.",
-    automatic: true,
-    releases: [
-      { version: "0.4.0", onThisMac: true, detail: "1 December. Settings, with a page for every microapp." },
-      { version: "0.3.0", onThisMac: false, detail: "24 November. Home is a board of widgets you arrange." },
-      { version: "0.2.0", onThisMac: false, detail: "17 November. Claude Code sessions that need you, on Home." },
-    ] as SampleRelease[],
   },
 };

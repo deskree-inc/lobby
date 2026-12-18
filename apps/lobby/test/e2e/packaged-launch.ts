@@ -4,7 +4,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { APP_NAME, zipName } from "../../scripts/preview-names.mjs";
+import { APP_NAME, releaseZipName, zipName } from "../../scripts/preview-names.mjs";
 import { launchLobby } from "./launch-lobby";
 
 // Starts the packaged preview (issue #264) from its own unzipped copy and finds the board: `pnpm --filter lobby
@@ -23,6 +23,8 @@ import { launchLobby } from "./launch-lobby";
 // (issue #303) is seen and screenshotted in the packaged app, then answers Don't start: nothing is ever started.
 const LOBBY = path.join(__dirname, "../..");
 const VERSION = (JSON.parse(fs.readFileSync(path.join(LOBBY, "package.json"), "utf8")) as { version: string }).version;
+// With LOBBY_SIGN_IDENTITY set, as when it was packaged, the signed release's zip is the one started.
+const ZIP = process.env.LOBBY_SIGN_IDENTITY ? releaseZipName(VERSION) : zipName(VERSION);
 const ADDON = "native/window-style/build/Release/window_style.node";
 const LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 const SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
@@ -67,7 +69,7 @@ test.afterEach(() => {
 test("the packaged app starts from its zip on the board, with the window add-on loaded", async () => {
   test.setTimeout(120_000);
   const copy = temp("lobby-packaged-");
-  execFileSync("ditto", ["-x", "-k", path.join(LOBBY, "dist", zipName(VERSION)), copy]);
+  execFileSync("ditto", ["-x", "-k", path.join(LOBBY, "dist", ZIP), copy]);
   const lobby = path.join(copy, APP_NAME);
   const realCopy = fs.realpathSync(copy);
 
@@ -160,7 +162,7 @@ test("the packaged app starts from its zip on the board, with the window add-on 
 test("the packaged app opened with launchd's environment takes PATH and LANG from the login shell, and no key", async () => {
   test.setTimeout(120_000);
   const copy = temp("lobby-packaged-env-");
-  execFileSync("ditto", ["-x", "-k", path.join(LOBBY, "dist", zipName(VERSION)), copy]);
+  execFileSync("ditto", ["-x", "-k", path.join(LOBBY, "dist", ZIP), copy]);
   const lobby = path.join(copy, APP_NAME);
   const before = handler();
 

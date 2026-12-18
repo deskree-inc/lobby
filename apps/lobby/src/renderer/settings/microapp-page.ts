@@ -2,6 +2,7 @@
 // word that came from a microapp (its name, description, version, a path, a tool's name, a finding, a refusal) is put on
 // the page as text, never as markup. Nothing here decides anything: each change is a call the main process checks. It
 // gets the page's building blocks from settings.ts, which it never imports: that file starts the page when loaded.
+import { updateAllWords, type UpdateAllState } from "../../shared/update-all";
 import { usageText, type Usage } from "./usage";
 import type { IconName } from "../../shared/icons";
 
@@ -15,6 +16,7 @@ export interface Microapp {
   removable: boolean;
   hasIcon?: true;                                       // served at /_icons/<id>
   mixed?: string;                                       // decision 7's warning, when it declares the switches it names
+  update?: string;                                      // a newer version Community lists for it (ADR 0074)
 }
 // A microapp under review, as the importer stages it (src/main/microapps/importer.ts). One with a refusal cannot be
 // added, and the dialog shows why on the step it came from instead of a review. An update says what changed.
@@ -41,6 +43,8 @@ export interface MicroappApi {
   forgetAlwaysRun(id: string, argv: string[]): Promise<void>;
   removeMicroapp(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
   checkForUpdate(id: string): Promise<Staged>;
+  updateAll(): Promise<void>;
+  updateAllState(): Promise<UpdateAllState>;
   approveImport(token: string, on: string[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
   discardImport(token: string): Promise<void>;
   usage(): Promise<Usage[]>;
@@ -49,6 +53,8 @@ export interface MicroappApi {
 export interface PageKit {
   api: MicroappApi;
   microapps(): Microapp[];
+  // Where Update all is, as main last said with the list (it runs in main, ADR 0078).
+  updateAllState(): UpdateAllState;
   reload(): Promise<void>;
   render(): void;
   show(next: { kind: "microapps" } | { kind: "microapp"; id: string }): void;
@@ -177,6 +183,12 @@ export function microappPages(kit: PageKit) {
     return nav;
   }
 
+  function nameWithUpdate(name: string, version: string): HTMLElement {
+    const label = el("span", "s-namerow");
+    label.append(name, " ", el("span", "s-badge is-update", `Update ${version}`));
+    return label;
+  }
+
   function renderMicroapps(): Node[] {
     const microapps = kit.microapps();
     // The person's GitHub login, for a private github.com repository (issue #320), after the ways to add one.
@@ -185,9 +197,14 @@ export function microappPages(kit: PageKit) {
     const out: Node[] = [title, kit.addWays(), group("GitHub", row(GITHUB_LOGIN, GITHUB_LOGIN_DETAIL,
       kit.generalToggle(GITHUB_LOGIN, "github-login", "githubLogin")))];
     if (microapps.length === 0) return [...out, el("p", "s-empty", "No microapps are installed.")];
+    const updates = microapps.filter((m) => m.update !== undefined && UPDATABLE.has(m.source));
+    const all = kit.updateAllState();
+    if (updates.length > 0 || all.on !== undefined || all.done !== undefined) out.push(updateAllGroup(updates, all));
     const rows = microapps.map((m) => {
       const from = SOURCES[m.source];
-      const r = row(m.name, from === undefined ? summary(m) : `${summary(m)} ${from}.`, icon("chevron-right", "chev"));
+      // One Community has a newer version of says so beside its name (ADR 0074).
+      const name = m.update === undefined ? m.name : nameWithUpdate(m.name, m.update);
+      const r = row(name, from === undefined ? summary(m) : `${summary(m)} ${from}.`, icon("chevron-right", "chev"));
       r.prepend(kit.appLogo(m.name, m.hasIcon ? `/_icons/${encodeURIComponent(m.id)}` : undefined));
       r.classList.add("is-link");
       r.tabIndex = 0;
@@ -197,6 +214,54 @@ export function microappPages(kit: PageKit) {
       return r;
     });
     return [...out, group(`Installed · ${microapps.length}`, ...rows)];
+  }
+
+  // One row: how many apps Community has a newer version of, and Update all; while it runs, which one it is on; after,
+  // what it did.
+  function updateAllGroup(updates: Microapp[], all: UpdateAllState): Node {
+    const at = "update-all";
+    // The apps whose update asks for new permissions, as the last Update all found, that still have it: Update all can't
+    // approve them (ADR 0023), so each gets a row of its own with Review, which opens that review.
+    const needsReview = new Set(all.done?.reviewIds ?? []);
+    const waiting = updates.filter((m) => needsReview.has(m.id));
+    const rest = updates.filter((m) => !needsReview.has(m.id));
+    const b = button("Update all", "primary", at, () => runUpdateAll(rest));
+    b.disabled = all.on !== undefined || rest.length === 0 || checking !== undefined || updating !== undefined || review !== undefined;
+    let label: string;
+    let detail: string | undefined;
+    if (all.on !== undefined) {
+      b.replaceChildren(kit.spinner(), "Updating…");
+      label = `Updating ${all.on.name}`;
+      detail = `${all.on.n} of ${all.on.of}`;
+    } else {
+      const count = (n: number) => n === 1 ? "1 app has" : `${n} apps have`;
+      label = updates.length === 0 ? "Everything from Community is up to date"
+        : rest.length === 0 ? `${waiting.length === 1 ? "1 update needs" : `${waiting.length} updates need`} your review`
+        : `${count(rest.length)} an update on Community`;
+      detail = all.done === undefined ? "Apps that ask for new permissions wait for your review." : updateAllWords(all.done);
+    }
+    const rows: Node[] = [withProblem(row(label, detail, b), at)];
+    for (const m of waiting) {
+      const key = `review-update:${m.id}`;
+      const go = button("Review", "", key, () => {
+        kit.show({ kind: "microapp", id: m.id });
+        check(m, `update:${m.id}`);
+      });
+      go.disabled = all.on !== undefined || checking !== undefined || review !== undefined;
+      const r = row(nameWithUpdate(m.name, m.update ?? ""), "Asks for new permissions", go);
+      r.prepend(kit.appLogo(m.name, m.hasIcon ? `/_icons/${encodeURIComponent(m.id)}` : undefined));
+      rows.push(withProblem(r, key));
+    }
+    return group("Updates", ...rows);
+  }
+
+
+  // Update all runs in main (ADR 0078), so it goes on when the person leaves this page or closes settings; each step
+  // reloads the list, and with it the state this row shows.
+  function runUpdateAll(updates: Microapp[]): void {
+    if (kit.updateAllState().on !== undefined || checking !== undefined || updating !== undefined || review !== undefined) return;
+    for (const m of updates) dropReady(m.id);
+    void kit.attempt("update-all", () => api.updateAll());
   }
 
   function permissionRow(m: Microapp, p: Permission): Node {
@@ -510,7 +575,8 @@ export function microappPages(kit: PageKit) {
         b = button("Check for update", "", at, () => check(m, at));
         b.disabled = checking === at;
         if (b.disabled) b.replaceChildren(kit.spinner(), "Checking…");
-        note = upToDate.has(m.id) ? "Up to date" : updated.has(m.id) ? "Updated" : undefined;
+        note = upToDate.has(m.id) ? "Up to date" : updated.has(m.id) ? "Updated"
+          : m.update !== undefined ? `Version ${m.update} is on Community. Check for update to review it.` : undefined;
         // (an Update that failed is gone, so its reason shows here)
         out.push(group("Updates", withProblem(withProblem(row(`Version ${m.version}`, note, b), `apply:${m.id}`), at)));
       }

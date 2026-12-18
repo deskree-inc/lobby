@@ -19,6 +19,7 @@ import { loadGrants } from "./grants";
 import { createImporter, type Importer } from "./importer";
 import { loadInstalled } from "./installed";
 import { stateStore } from "./state";
+import { expectMode } from "../../../test/mode";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FAKE_CLAUDE = join(here, "../../../test/fakes/fake-claude.mjs");
@@ -177,9 +178,9 @@ describe("drafts", () => {
     expect(await readFile(join(first.path, "guide.md"))).toEqual(await readFile(GUIDE));
     expect(first.guide).toBe(await readFile(GUIDE, "utf8"));
 
-    expect(await modeOf(join(dir, "drafts"))).toBe(0o700);
-    expect(await modeOf(first.path)).toBe(0o700);
-    for (const file of await filesUnder(first.path)) expect(await modeOf(file)).toBe(0o600);
+    expectMode({ mode: await modeOf(join(dir, "drafts")) }, 0o700);
+    expectMode({ mode: await modeOf(first.path) }, 0o700);
+    for (const file of await filesUnder(first.path)) expectMode({ mode: await modeOf(file) }, 0o600);
 
     const second = await drafts.newFolder();
     expect(second.draft).toMatch(DRAFT_NAME);

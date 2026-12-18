@@ -445,7 +445,7 @@ describe("surfaces", () => {
     const view = window.contentView.children[0]!;
     const prefs = view.options.webPreferences as Record<string, unknown>;
     expect(prefs).toMatchObject({ sandbox: true, contextIsolation: true, nodeIntegration: false });
-    expect(String(prefs.preload)).toMatch(/preload\/lobby\.js$/);
+    expect(String(prefs.preload)).toMatch(/preload[\\/]lobby\.js$/);
     expect(prefs).not.toHaveProperty("nodeIntegrationInSubFrames");
     expect(prefs).not.toHaveProperty("partition");
     // The load carries a full-page mark, which only the host's own load of a full page has (decision 16).

@@ -6,16 +6,24 @@
 import type { LauncherStatus } from "../../main/launcher";
 import type { RelayCheck } from "../../main/sessions/relay-check";
 import type { PendingInvitationRead } from "../../main/settings/sessions";
-import type { HarnessStatus, InvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
+import { TASK_HARNESSES, type TaskAgentChoices } from "../../shared/task-agents";
+import type { HarnessId, HarnessStatus, InvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
+import type { UpdateAllState } from "../../shared/update-all";
 import { COMMUNITY_REPO } from "../../shared/community";
 import { DOCS_LINK } from "../../shared/docs";
 import { sizeWords as sizeOf } from "../../shared/size";
 import { from, microappPages, ONE_LINE, OWN_CONTROLS, OWN_CONTROLS_DETAIL, TAGS, type Microapp, type MicroappApi, type Staged, type Weight } from "./microapp-page";
 import { SAMPLES, type SampleHarness, type StartAs } from "./samples";
+import { panelHandle, setPanelWidth } from "../panel-resize";
 
 type Theme = "system" | "light" | "dark";
 interface General { openAtLogin: boolean; menuBar: boolean; sound: boolean; dockBadge: boolean; theme: Theme; githubLogin: boolean }
+// Lobby's own updates as the main process gives them (src/main/updates.ts).
+type UpdatePhase =
+  | { kind: "unavailable"; reason: string; watching?: true; newer?: string } | { kind: "idle" } | { kind: "checking" } | { kind: "downloading" }
+  | { kind: "ready"; version: string; notes: string } | { kind: "up-to-date" } | { kind: "failed"; reason: string };
+interface UpdatesState { version: string; phase: UpdatePhase; automatic: boolean; checkedAt?: number }
 type SharedPatch = { relay?: string; accessKey?: string; relayOnly?: boolean; discovery?: string; name?: string };
 // What a join gives back: joined, the review of a microapp the person lacks, or why not (src/main/settings/sessions.ts),
 // with what the pending invitation says now when another link replaced the one shown.
@@ -26,8 +34,16 @@ interface SettingsApi extends MicroappApi {
   harnessPlan(id: string): Promise<string>;
   harnessConnect(id: string): Promise<HarnessStatus>;
   harnessDisconnect(id: string): Promise<HarnessStatus>;
+  agentStatus(id: string): Promise<AgentStatus>;
+  agentPlan(id: string): Promise<string>;
+  agentConnect(id: string): Promise<AgentStatus>;
+  agentDisconnect(id: string): Promise<AgentStatus>;
   taskModel(): Promise<string>;
   setTaskModel(model: string): Promise<void>;
+  taskAgent(): Promise<HarnessId>;
+  setTaskAgent(id: HarnessId): Promise<void>;
+  taskChoices(id: HarnessId): Promise<TaskAgentChoices>;
+  setTaskChoice(id: HarnessId, choice: { model?: string; effort?: string }): Promise<void>;
   openedDays(): Promise<{ last14: number }>;
   general(): Promise<General>;
   launcherStatus(): Promise<LauncherStatus>;
@@ -41,6 +57,14 @@ interface SettingsApi extends MicroappApi {
     showBackups(): Promise<void>;
     showFolder(): Promise<void>;
   };
+  updates: {
+    state(): Promise<UpdatesState>;
+    check(): Promise<UpdatesState>;
+    install(): Promise<boolean>;
+    setAutomatic(on: boolean): Promise<UpdatesState>;
+    openReleases(): Promise<void>;
+  };
+  onUpdatesChange(cb: () => void): () => void;
   chooseFolderToImport(): Promise<Staged | null>;
   importDroppedFolder(file: File): Promise<Staged>;
   importGit(url: string, subfolder?: string): Promise<Staged>;
@@ -68,7 +92,9 @@ interface SettingsApi extends MicroappApi {
     showFolder(): Promise<void>;
     onChange(cb: () => void): () => void;
   };
-  chrome(): Promise<{ barHeight: number; inset: number; fullScreen: boolean }>;
+  chrome(): Promise<{ barHeight: number; inset: number; end?: number; fullScreen: boolean; panelWidth?: number }>;
+  setPanelWidth(width: number): void;
+  onPanelWidth(cb: (width: number) => void): () => void;
   onFullScreen(cb: (full: boolean) => void): () => void;
   ready(): void;
   tabs(): Promise<{ id: string; name: string; split?: "left" | "right" }[]>;
@@ -85,16 +111,24 @@ interface SettingsApi extends MicroappApi {
 const api = (window as unknown as { lobbySettings: SettingsApi }).lobbySettings;
 const root = document.documentElement;
 const side = document.querySelector<HTMLElement>(".s-side")!;
+// The sidebar's edge (ADR 0072): dragged, it changes Home's list of installed apps too.
+const sidebarEdge = panelHandle(side, "left", { save: (width) => api.setPanelWidth(width) });
 const content = document.querySelector<HTMLElement>(".s-content")!;
 
-const HARNESS_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor" };
-const HARNESS_LOGOS: Record<string, string> = { "claude-code": "CC", codex: "CX", cursor: "CU" };
+// Cursor is now Grok Build, and still keeps its hooks in ~/.cursor (ADR 0075).
+const HARNESS_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Grok Build (Cursor)", opencode: "OpenCode" };
+const HARNESS_LOGOS: Record<string, string> = { "claude-code": "CC", codex: "CX", cursor: "GB", opencode: "OC" };
+// Codex runs a hook only once the person trusts it, so until its first event the row says how.
+const CODEX_TRUST = "In Codex, type /hooks and trust Lobby's hook.";
 // The theme as the Theme row names it, and the value each is saved as.
 const THEMES = { System: "system", Light: "light", Dark: "dark" } as const satisfies Record<string, Theme>;
 type ThemeName = keyof typeof THEMES;
-// Claude Code's models as the menu names them, and the id each is saved as.
-const CLAUDE_MODELS: Record<string, string> = { Sonnet: "sonnet", Opus: "opus", Haiku: "haiku" };
-const TASK_HARNESS = "Claude Code"; // the one agent tasks really run on; the others in the menu are samples
+// What a task on each agent besides Claude Code inherits and can reach, shown under the Agent row (ADR 0083).
+const TASK_INHERITS: Partial<Record<HarnessId, string>> = {
+  cursor: "Its tasks use your own Cursor rules, MCP servers and command allowlist, and can read any folder, not only the ones you gave the app.",
+  opencode: "Its tasks use your own OpenCode providers, plugins and MCP servers. Lobby makes it ask before every command, edit and folder outside the task's.",
+};
+const NO_TASKS = "Can't run tasks yet";
 // A confirm button ignores a click this soon after it appears: a click meant for something else lands on nothing.
 const SETTLE_MS = 400;
 // The line the launcher's note ends with when its folder is not on the PATH, shown in a block of its own.
@@ -104,7 +138,7 @@ const PROFILE_LINE = 'export PATH="$HOME/.local/bin:$PATH"';
 const LIST_MS = 1_000;
 
 type Page = "general" | "agents" | "microapps" | "components" | "relay" | "shared" | "privacy" | "updates";
-// Settings › Components, as the main process reads them (src/main/components/components.ts, ADR 0070).
+// Settings › Components, as the main process reads them (src/main/components/components.ts, ADR 0085).
 interface ComponentItem {
   id: string; name: string; detail: string; memory: string;
   parts: { name: string; from: string; bytes: number; shared: boolean }[];
@@ -126,14 +160,20 @@ const MICROAPP_FROM_HASH = /^#microapp:([a-z0-9][a-z0-9-]{0,39})$/.exec(location
 let section: Section = MICROAPP_FROM_HASH !== undefined ? { kind: "microapp", id: MICROAPP_FROM_HASH }
   : location.hash === "#join" ? { kind: "join" }
   : { kind: location.hash === "#microapps" || ADD_FROM_HASH !== undefined || COMMUNITY_FROM_HASH !== undefined ? "microapps"
-    : location.hash === "#shared" ? "shared" : location.hash === "#components" ? "components" : "general" };
+    : location.hash === "#shared" ? "shared" : location.hash === "#updates" ? "updates" : location.hash === "#components" ? "components" : "general" };
 let harnesses: HarnessStatus[] = [];
+// "Let my agent operate Lobby" for Claude Code (Task 29), once read.
+interface AgentStatus { on: boolean; reachable: boolean; reason?: string; covers: string }
+let operator: AgentStatus | undefined;
 let model = "";
 let microapps: Microapp[] = [];
+let updateAllNow: UpdateAllState = {};   // where Update all is, read with the list
 let microappsRead = false;   // until the list is first read, a microapp's page from the address waits for it
 let opened: number | undefined;
 // The general settings as last saved, or undefined when they could not be read.
 let general: General | undefined;
+// Lobby's own update state as last read, or undefined when it could not be read.
+let updates: UpdatesState | undefined;
 // The lobby command as the launcher last reported it, or undefined when it could not be read.
 let launcher: LauncherStatus | undefined;
 // The agent settings backups that exist, once known.
@@ -163,8 +203,6 @@ let drawingShared = false;
 let pressing = false;
 // The sample values, as this page has changed them. A copy, so samples.ts stays as written.
 const mock = structuredClone(SAMPLES);
-// The model chosen for each sample agent; Claude Code's is the saved one, in `model`.
-const sampleModels: Record<string, string> = {};
 
 // ---- building blocks ----
 
@@ -210,14 +248,6 @@ function toggle(label: string, on: boolean, key: string, onChange: (on: boolean)
   b.disabled = disabled;
   b.addEventListener("click", () => onChange(!on));
   return b;
-}
-
-// A switch over a sample value: it changes the value on this page and draws again.
-function sampleToggle(label: string, on: boolean, key: string, set: (on: boolean) => void): HTMLButtonElement {
-  return toggle(label, on, key, (next) => {
-    set(next);
-    render();
-  });
 }
 
 // Choosing with Enter or Space, as a button does, for an element that is not one.
@@ -426,7 +456,7 @@ const PAGES: { kind: Page; name: string; icon: IconName }[] = [
   { kind: "general", name: "General", icon: "sliders-horizontal" },
   { kind: "agents", name: "Agents", icon: "square-terminal" },
   { kind: "microapps", name: "Microapps", icon: "layout-grid" },
-  // What microapps need downloaded, which Lobby asks for and keeps (ADR 0070).
+  // What microapps need downloaded, which Lobby asks for and keeps (ADR 0085).
   { kind: "components", name: "Components", icon: "folder" },
   // The relay's settings, a page of their own (ADR 0055).
   { kind: "relay", name: "Relay", icon: "users" },
@@ -526,13 +556,18 @@ function renderGeneral(): Node[] {
 // ---- Agents ----
 
 function statusOf(h: HarnessStatus): { word: string; cls: string; detail: string } {
+  // Removed after connecting (ADR 0082): never green, and the row says why Disconnect is still there.
+  if (!h.installed && h.hooks !== "not-installed") {
+    const left = h.id === "opencode" ? "Lobby's plugin is still in its plugins folder" : "Lobby's hooks are still in its settings";
+    return { word: "Not installed", cls: "none", detail: `${left}. Disconnect takes them out.` };
+  }
   if (h.hooks === "receiving") {
     const when = h.lastHookEventAt === undefined ? "" : ` Last update ${ago(h.lastHookEventAt)}.`;
     return { word: "Connected", cls: "on", detail: when.trim() };
   }
   // Only "Connected" is shown, with a green dot, and once events arrive, when the last one came (the product owner,
   // 2026-12-04). An agent that isn't connected shows no status: its Connect button says it.
-  if (h.hooks === "installed-silent") return { word: "Connected", cls: "on", detail: "" };
+  if (h.hooks === "installed-silent") return { word: "Connected", cls: "on", detail: h.id === "codex" ? CODEX_TRUST : "" };
   return { word: "", cls: "", detail: "" };
 }
 
@@ -552,7 +587,7 @@ function harnessRows(h: HarnessStatus): Node[] {
     acts.push(button("Connect…", "s-agent-act", `connect:${h.id}`, () => {
       void attempt(`harness:${h.id}`, async () => {
         const plan = await api.harnessPlan(h.id);
-        if (!await confirmConnect(name, plan)) return;
+        if (!await confirmConnect(name, plan, h.id === "codex" ? CODEX_TRUST : undefined, h.id === "opencode")) return;
         await api.harnessConnect(h.id);
         harnesses = await api.harnessStatus();
       });
@@ -571,12 +606,19 @@ function harnessRows(h: HarnessStatus): Node[] {
 
 // What connecting does, in a dialog over the page so the row never moves: why, three plain facts, and the installer's
 // exact plan behind "Exact changes". The plan's first line names the settings file.
-function confirmConnect(name: string, plan: string): Promise<boolean> {
+// A plugin (OpenCode, ADR 0076) is a file of Lobby's own, so its facts say that no file of the person's changes.
+function confirmConnect(name: string, plan: string, then?: string, plugin = false): Promise<boolean> {
   const file = /\bin (\/.+):$/u.exec(plan.split("\n")[0] ?? "")?.[1]?.replace(/^\/(?:Users|home)\/[^/]+\//u, "~/");
   const facts = el("ul", "s-facts");
   const changes = el("li");
-  changes.append("Adds hooks to ", file === undefined ? "its settings file" : el("code", "s-path", file));
-  facts.append(changes, el("li", undefined, "Saves a copy of that file first"), el("li", undefined, "Keeps your other hooks and settings"));
+  if (plugin) {
+    changes.append("Adds Lobby's plugin to ", file === undefined ? "its plugins folder" : el("code", "s-path", file));
+    facts.append(changes, el("li", undefined, "Changes no file of yours"), el("li", undefined, `${name} picks it up the next time it starts`));
+  } else {
+    changes.append("Adds hooks to ", file === undefined ? "its settings file" : el("code", "s-path", file));
+    facts.append(changes, el("li", undefined, "Saves a copy of that file first"), el("li", undefined, "Keeps your other hooks and settings"));
+  }
+  if (then !== undefined) facts.append(el("li", undefined, `Then: ${then}`));
   const exact = el("pre", "c-code s-plan", plan);
   exact.hidden = true;
   const toggle = el("button", "s-more");
@@ -592,33 +634,112 @@ function confirmConnect(name: string, plan: string): Promise<boolean> {
   return confirmAsk(`Connect ${name}?`, `Apps can then see your ${name} sessions: each one's folder, title and status. Only apps you allow can see them.`, "Connect", "primary", more);
 }
 
-// A harness Lobby can't connect yet, as the mockup shows it. Its button does nothing.
+// "Let my agent operate Lobby" for Claude Code (Task 29, ADR 0021): its sessions get Lobby's tools and the tools of
+// every app whose "Share tools with your agents" switch is on. Only Claude Code has the connector so far.
+const OPERATOR = "claude-code";
+const OPERATOR_OFF = "Lets your Claude Code sessions use Lobby's tools, and the tools of apps you share with your agents, such as Ask-me desk.";
+const OPERATOR_ON = "New Claude Code sessions get Lobby's tools and your shared apps' tools. A session that was already running gets them when you start it again.";
+
+function operatorRow(): Node {
+  const name = HARNESS_NAMES[OPERATOR]!;
+  const installed = harnesses.find((h) => h.id === OPERATOR)?.installed ?? false;
+  const on = operator?.on ?? false;
+  const word = on ? (operator!.reachable ? "On" : "Not reachable") : "";
+  const detail = on && !operator!.reachable ? (operator!.reason ?? "Lobby could not start its connector.") : on ? OPERATOR_ON : OPERATOR_OFF;
+  const sw = toggle(`Let ${name} use Lobby's tools`, on, `operate:${OPERATOR}`, (next) => {
+    void attempt(`operate:${OPERATOR}`, async () => {
+      if (next) {
+        const plan = await api.agentPlan(OPERATOR);
+        if (!await confirmOperate(name, plan)) return;
+        operator = await api.agentConnect(OPERATOR);
+      } else {
+        operator = await api.agentDisconnect(OPERATOR);
+      }
+    });
+  }, !installed || operator === undefined);
+  const r = row(agentName(name, word, on && operator!.reachable ? "on" : ""), detail, sw);
+  r.dataset.operator = OPERATOR;
+  r.prepend(logo(HARNESS_LOGOS[OPERATOR]!));
+  const failed = problemFor(`operate:${OPERATOR}`);
+  if (failed) r.querySelector(".grow")!.append(failed);
+  return r;
+}
+
+// What turning it on does, before it does it: Claude Code's own `claude mcp add-json` adds one server named lobby,
+// and the exact command is behind "Exact changes".
+function confirmOperate(name: string, plan: string): Promise<boolean> {
+  const facts = el("ul", "s-facts");
+  facts.append(
+    el("li", undefined, `Adds an MCP server named lobby to ${name}, with ${name}'s own claude mcp command`),
+    el("li", undefined, "Keeps your other MCP servers as they are"),
+    el("li", undefined, `${name} still asks you before each tool call, as it does for any tool`),
+    el("li", undefined, "Then: start a new session to get the tools"));
+  const exact = el("pre", "c-code s-plan", plan);
+  exact.hidden = true;
+  const more = el("button", "s-more");
+  more.type = "button";
+  more.setAttribute("aria-expanded", "false");
+  more.append("Exact changes", icon(CHEVRON_DOWN));
+  more.addEventListener("click", () => {
+    exact.hidden = !exact.hidden;
+    more.setAttribute("aria-expanded", String(!exact.hidden));
+  });
+  const box = el("div", "s-connect");
+  box.append(facts, more, exact);
+  return confirmAsk(`Let ${name} use Lobby's tools?`,
+    `Your ${name} sessions can then use Lobby's board commands and the tools of each app whose "Share tools with your agents" switch is on.`,
+    "Turn on", "primary", box);
+}
+
+// A harness Lobby can't connect yet. Its button is off.
 function sampleHarnessRow(s: SampleHarness): Node {
-  const action = inert(s.action, s.action === "Disconnect" ? "ghost s-agent-act" : "s-agent-act", `sample-harness:${s.id}`, s.disabled === true);
-  const r = row(agentName(s.name, s.status, s.cls), s.detail || undefined, action);
+  const r = row(s.name, s.detail, inert("Connect…", "s-agent-act", `sample-harness:${s.id}`, true));
   r.prepend(logo(s.logo));
   return r;
 }
 
-// The model the menu shows for the chosen agent: Claude Code's saved one by its menu name, or a sample agent's.
-function modelName(): string {
-  const agent = mock.agents.taskAgent;
-  if (agent === TASK_HARNESS) return Object.keys(CLAUDE_MODELS).find((n) => CLAUDE_MODELS[n] === model) ?? model;
-  return sampleModels[agent] ?? mock.agents.models[agent]?.[0] ?? "";
+// The agent Lobby's tasks run on, and what each agent offers, once asked. undefined: being asked now.
+let taskAgent: HarnessId = "claude-code";
+const choices = new Map<HarnessId, TaskAgentChoices | undefined>();
+
+// Asks the main process for an agent's menus, once per open of settings or after a change; another agent's answer
+// arrives on its own, so the page draws "Asking…" until it does.
+function loadChoices(id: HarnessId, again = false): void {
+  if (choices.has(id) && !again) return;
+  // Asked again after a change, the menu keeps showing what it had until the answer comes.
+  if (!choices.get(id)) choices.set(id, undefined);
+  void api.taskChoices(id).then(
+    (c) => { choices.set(id, c); },
+    () => { choices.set(id, { models: [], efforts: [], error: "Lobby could not ask this agent. Try again." }); },
+  ).then(() => render());
 }
 
-function chooseModel(name: string): void {
-  const agent = mock.agents.taskAgent;
-  if (agent !== TASK_HARNESS) {
-    sampleModels[agent] = name;
-    render();
-    return;
-  }
-  const id = CLAUDE_MODELS[name]!;
-  if (id === model) return;
+const nameIn = (list: { value: string; name: string }[], value: string | undefined) => list.find((o) => o.value === value)?.name ?? value;
+
+function chooseAgent(id: HarnessId): void {
+  closePick();
+  if (id === taskAgent) return;
+  void attempt("task-agent", async () => {
+    await api.setTaskAgent(id);
+    taskAgent = await api.taskAgent();
+    loadChoices(taskAgent);
+  });
+}
+
+// model or effort null: the agent's own default.
+function chooseTaskOption(kind: "model" | "effort", value: string | null): void {
+  const id = taskAgent;
+  const c = choices.get(id);
+  // An effort ends the choosing; a model leaves the menu open on its new efforts, as before.
+  if (kind === "effort") closePick();
+  if (!c) return;
+  const next = { model: c.model, effort: c.effort, [kind]: value ?? undefined };
+  // A new model may offer other efforts: the effort goes back to that model's default.
+  if (kind === "model" && value !== c.model) next.effort = id === "claude-code" ? c.effort : undefined;
   void attempt("model", async () => {
-    await api.setTaskModel(id);
-    model = await api.taskModel();
+    await api.setTaskChoice(id, next);
+    if (id === "claude-code") model = await api.taskModel();
+    loadChoices(id, true);
   });
 }
 
@@ -631,14 +752,17 @@ function closePick(): void {
   if (was !== undefined) document.querySelector<HTMLElement>(`[data-key="${PICK_KEYS[was]}"]`)?.focus();
 }
 
-function menuItem(kind: "agent" | "model" | "effort", name: string, on: boolean, choose: () => void): HTMLButtonElement {
+// choose undefined: the item is shown off, with note beside its name saying why.
+function menuItem(kind: "agent" | "model" | "effort", name: string, on: boolean, choose: (() => void) | undefined, key = name, note?: string): HTMLButtonElement {
   const mi = el("button", `mi${on ? " on" : ""}`);
   mi.type = "button";
   mi.setAttribute("role", "menuitemradio");
   mi.setAttribute("aria-checked", String(on));
-  mi.dataset.key = `${kind}:${kind === "model" ? (CLAUDE_MODELS[name] ?? name) : name}`;
+  mi.dataset.key = `${kind}:${key}`;
   mi.append(on ? icon(TICK) : el("span", "s-tick-space"), el("span", undefined, name));
-  mi.addEventListener("click", choose);
+  if (note !== undefined) mi.append(el("span", "mi-note", note));
+  if (choose) mi.addEventListener("click", choose);
+  else mi.setAttribute("aria-disabled", "true");
   return mi;
 }
 
@@ -667,7 +791,7 @@ function picker(which: "agent" | "model", label: string, text: string, items: ()
     menu.append(...items());
     menu.addEventListener("click", (event) => event.stopPropagation());
     menu.addEventListener("keydown", (event) => {
-      const all = [...menu.querySelectorAll<HTMLElement>(".mi")];
+      const all = [...menu.querySelectorAll<HTMLElement>(".mi:not([aria-disabled])")];
       const at = all.indexOf(document.activeElement as HTMLElement);
       const moves: Record<string, number> = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 };
       const to = moves[event.key];
@@ -681,40 +805,65 @@ function picker(which: "agent" | "model", label: string, text: string, items: ()
 }
 
 function pickRow(): Node {
-  const current = modelName();
-  const r = row("Model and effort", undefined, picker("model", "Model and effort", `${current} · ${mock.agents.effort}`, () => [
+  const id = taskAgent;
+  const c = choices.get(id);
+  const agentName = HARNESS_NAMES[id] ?? id;
+  if (c === undefined) return row("Model and effort", `Asking ${agentName} what it offers…`);
+  const modelText = (c.model !== undefined ? nameIn(c.models, c.model) : undefined)
+    ?? (c.defaultModel !== undefined ? `Default (${nameIn(c.models, c.defaultModel)})` : "Default");
+  const effortText = c.effort !== undefined ? nameIn(c.efforts, c.effort) : "Default";
+  const text = c.efforts.length > 0 ? `${modelText} · ${effortText}` : modelText;
+  const label = c.efforts.length > 0 ? "Model and effort" : "Model";
+  const items = (): Node[] => [
     el("div", "mh", "Model"),
-    ...(mock.agents.models[mock.agents.taskAgent] ?? []).map((name) => menuItem("model", name, name === current, () => chooseModel(name))),
-    el("hr"),
-    el("div", "mh", "Effort"),
-    ...mock.agents.efforts.map((e) => menuItem("effort", e, e === mock.agents.effort, () => {
-      mock.agents.effort = e;
-      closePick();
-    })),
-  ]));
+    ...(id === "claude-code" ? [] : [menuItem("model", c.defaultModel !== undefined ? `Default (${nameIn(c.models, c.defaultModel)})` : "Default", c.model === undefined, () => chooseTaskOption("model", null), "default")]),
+    ...c.models.map((o) => menuItem("model", o.name, o.value === c.model, () => chooseTaskOption("model", o.value), o.value)),
+    ...(c.efforts.length === 0 ? [] : [
+      el("hr"),
+      el("div", "mh", "Effort"),
+      menuItem("effort", "Default", c.effort === undefined, () => chooseTaskOption("effort", null), "default"),
+      ...c.efforts.filter((o) => o.value !== "default").map((o) => menuItem("effort", o.name, o.value === c.effort, () => chooseTaskOption("effort", o.value), o.value)),
+    ]),
+  ];
+  const r = c.error !== undefined && c.models.length === 0
+    ? row(label, undefined)
+    : row(label, undefined, picker("model", label, text, items));
+  const grow = r.querySelector(".grow")!;
+  if (c.error !== undefined) grow.append(el("div", "d s-error", c.error));
   const failed = problemFor("model");
+  if (failed) grow.append(failed);
+  return r;
+}
+
+// Every agent Lobby can run a task on and that the person connected (or chose before), then the other connected
+// agents, off. Claude Code is always there: tasks ran only on it before ADR 0083.
+function agentPicker(): HTMLElement {
+  const connected = (h: HarnessStatus) => h.installed && h.hooks !== "not-installed";
+  const usable = TASK_HARNESSES.filter((id) => id === "claude-code" || id === taskAgent || harnesses.some((h) => h.id === id && connected(h)));
+  const others = harnesses.filter((h) => connected(h) && !TASK_HARNESSES.includes(h.id));
+  return picker("agent", "Agent", HARNESS_NAMES[taskAgent] ?? taskAgent, () => [
+    ...usable.map((id) => menuItem("agent", HARNESS_NAMES[id] ?? id, id === taskAgent, () => chooseAgent(id), id)),
+    ...others.map((h) => menuItem("agent", HARNESS_NAMES[h.id] ?? h.id, false, undefined, h.id, NO_TASKS)),
+  ]);
+}
+
+function agentRow(): Node {
+  const r = row("Agent", TASK_INHERITS[taskAgent], agentPicker());
+  const failed = problemFor("task-agent");
   if (failed) r.querySelector(".grow")!.append(failed);
   return r;
 }
 
-function agentPicker(): HTMLElement {
-  const a = mock.agents;
-  return picker("agent", "Agent", a.taskAgent, () => a.taskAgents.map((name) => menuItem("agent", name, name === a.taskAgent, () => {
-    a.taskAgent = name;
-    closePick();
-  })));
-}
-
 function renderAgents(): Node[] {
   const a = mock.agents;
+  loadChoices(taskAgent);
   return [
     ...heading("Agents"),
     group("Connected agents", ...harnesses.flatMap(harnessRows),
       ...a.harnesses.filter((x) => !harnesses.some((h) => h.id === x.id)).map(sampleHarnessRow)),
-    group("Agents that can control Lobby", ...a.operators.map((o) =>
-      row(o.name, undefined, sampleToggle(o.name, o.on, `operate:${o.key}`, (on) => (o.on = on))))),
+    group("Agents that can use Lobby's tools", operatorRow()),
     group("Tasks started in Lobby",
-      row("Agent", undefined, agentPicker()),
+      agentRow(),
       pickRow(),
       row("New tasks start as", undefined,
         segmented<StartAs>("New tasks start as", ["Read-only", "Can change files"], a.startAs, "start-as", (v) => (a.startAs = v)))),
@@ -765,7 +914,7 @@ function docsLink(): HTMLElement {
 }
 
 const microappPage = microappPages({
-  api, microapps: () => microapps, reload: loadMicroapps,
+  api, microapps: () => microapps, updateAllState: () => updateAllNow, reload: loadMicroapps,
   render, show, attempt, problemFor, settleMs: SETTLE_MS, el, icon, button, toggle, row, group, heading, emptyRow, activates, logo, appLogo, spinner,
   initials, commandLine, permissionTitle, completesMix, confirmAsk, confirmTurnOn, addWays, docsLink, generalToggle,
 });
@@ -2168,16 +2317,81 @@ async function loadComponents(): Promise<void> {
 
 // ---- Updates ----
 
+// When the feed last answered, in the words the other pages use.
+function checkedWords(at: number | undefined): string | undefined {
+  return at === undefined ? undefined : `Last checked ${ago(at)}.`;
+}
+
+// The version row: Lobby's version, where its updates stand, and the one button that fits.
+function updateRow(u: UpdatesState): HTMLDivElement {
+  const p = u.phase;
+  const name = `Lobby ${u.version}`;
+  const check = (disabled = false) => {
+    const b = button("Check now", "", "check-update", () => {
+      void attempt("updates", async () => {
+        updates = await api.updates.check();
+      });
+    });
+    b.disabled = disabled;
+    return b;
+  };
+  // A refusal from the last click shows in place of the row's own line, until the next change.
+  const detail = (line: string | undefined) => problemFor("updates") ?? line;
+  switch (p.kind) {
+    case "unavailable":
+      // A newer release is out, but this copy can't install it (ADR 0074): the download is the person's.
+      if (p.newer !== undefined) {
+        return row(words(name, status(`Lobby ${p.newer} is out`, "on")), detail(p.reason),
+          button("Download", "primary", "releases", () => void api.updates.openReleases().catch(() => undefined)));
+      }
+      return row(name, detail(p.watching === true ? p.reason + (u.checkedAt === undefined ? "" : ` ${checkedWords(u.checkedAt)}`) : p.reason),
+        button("Download", "ghost", "releases", () => void api.updates.openReleases().catch(() => undefined)));
+    case "checking":
+      return row(words(name, status("Checking…", "wait")), detail(checkedWords(u.checkedAt)), check(true));
+    case "downloading":
+      return row(words(name, status("Downloading an update…", "wait")), detail("Lobby will ask you to restart when it's ready."), check(true));
+    case "ready":
+      return row(words(name, status(p.version === "" ? "Update ready" : `Lobby ${p.version} is ready`, "on")),
+        detail("Restart Lobby to finish updating. A task Lobby is running stops when it restarts."),
+        button("Restart to update", "", "install-update", () => {
+          void attempt("updates", async () => {
+            if (!(await api.updates.install())) throw new Error("The update isn't ready yet.");
+          });
+        }));
+    case "up-to-date":
+      return row(words(name, status("Up to date", "on")), detail(checkedWords(u.checkedAt)), check());
+    case "failed":
+      return row(words(name, status("Couldn't check", "")), detail(p.reason), check());
+    default:
+      return row(name, detail(checkedWords(u.checkedAt)), check());
+  }
+}
+
 function renderUpdates(): Node[] {
-  const u = mock.updates;
+  const u = updates;
+  if (u === undefined) return [...heading("Updates"), group(undefined, row("Lobby couldn't read its update settings."))];
+  const automatic = toggle("Check for updates automatically", u.automatic, "auto-update", (on) => {
+    void attempt("updates", async () => {
+      updates = await api.updates.setAutomatic(on);
+    });
+  }, u.phase.kind === "unavailable" && u.phase.watching !== true);
+  const whatsNew = u.phase.kind === "ready" && u.phase.notes !== ""
+    ? [row(u.phase.version === "" ? "The update" : `Lobby ${u.phase.version}`, u.phase.notes)] : [];
   return [
     ...heading("Updates"),
     group(undefined,
-      row(words(`Lobby ${u.version}`, status("Up to date", "on")), u.checked, inert("Check now", "", "check-update")),
-      row("Check for updates automatically", undefined,
-        sampleToggle("Check for updates automatically", u.automatic, "auto-update", (on) => (u.automatic = on)))),
-    group("What's new", ...u.releases.map((r) =>
-      row(words(r.version, r.onThisMac ? el("span", "s-badge", "On this Mac") : undefined), r.detail, inert("Read", "ghost", `read:${r.version}`)))),
+      updateRow(u),
+      row("Check for updates automatically",
+        // Said plainly next to the switch, as the product owner asked (issue #229).
+        u.phase.kind === "unavailable" && u.phase.watching === true
+          // A copy that can't update itself only reads the list of releases (ADR 0074).
+          ? "Every few hours Lobby reads the list of its releases from GitHub, sending your network address, and tells you when a newer one is out. It downloads nothing. Nothing else is sent."
+          : "Every few hours Lobby asks update.electronjs.org for a newer release, sending Lobby's version, your system and chip, and your network address. Nothing else is sent.",
+        automatic)),
+    group("What's new",
+      ...whatsNew,
+      row("Every release", "What changed in each version, and the installers to download.",
+        button("Open", "ghost", "releases", () => void api.updates.openReleases().catch(() => undefined)))),
   ];
 }
 
@@ -2244,7 +2458,7 @@ async function loadBackups(): Promise<void> {
 
 async function loadMicroapps(): Promise<void> {
   try {
-    microapps = await api.microapps();
+    [microapps, updateAllNow] = await Promise.all([api.microapps(), api.updateAllState().catch(() => ({}))]);
   } catch {
     microapps = [];
   }
@@ -2257,7 +2471,9 @@ async function chrome(): Promise<void> {
     const bar = await api.chrome();
     root.style.setProperty("--lobby-board-bar-height", `${bar.barHeight}px`);
     root.style.setProperty("--lobby-board-bar-inset", `${bar.inset}px`);
+    root.style.setProperty("--lobby-board-bar-end", `${bar.end ?? 0}px`);
     root.classList.toggle("is-full-screen", bar.fullScreen);
+    if (bar.panelWidth !== undefined) sidebarEdge.sync(setPanelWidth(bar.panelWidth));
   } finally {
     requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add("is-ready")));
   }
@@ -2288,6 +2504,7 @@ async function showTabs(): Promise<void> {
     tab.classList.add(className);
     tab.title = name;
     tab.querySelector(".t")!.textContent = name;
+    if (className === "x-commtab") tab.prepend(icon("globe"));   // its blue globe, as on Home's bar
     const x = tab.querySelector<HTMLElement>(".x")!;
     if (closeIt === undefined) {
       // Its close button stays, unseen and out of reach, so the tab keeps the width it has in Home's bar.
@@ -2416,6 +2633,7 @@ document.addEventListener("pointerup", () => (pressing = false), true);
 // A hash change keeps the document, and its frame: #shared shows Shared sessions, and #join the join step.
 window.addEventListener("hashchange", () => {
   if (location.hash === "#shared") show({ kind: "shared" });
+  if (location.hash === "#updates") show({ kind: "updates" });
   const id = /^#microapp:([a-z0-9][a-z0-9-]{0,39})$/.exec(location.hash)?.[1];
   if (id !== undefined) show({ kind: "microapp", id });
   if (location.hash === "#join") void showJoin(true);
@@ -2445,11 +2663,16 @@ api.onShown(() => {
 });
 
 async function start(): Promise<void> {
-  const [h, m, g, l] = await Promise.all([
+  side.parentElement!.append(sidebarEdge.edge);
+  api.onPanelWidth((width) => sidebarEdge.sync(setPanelWidth(width)));
+  const [h, m, g, l, u] = await Promise.all([
     api.harnessStatus().catch(() => [] as HarnessStatus[]),
     api.taskModel().catch(() => ""),
     api.general().catch(() => undefined),
     api.launcherStatus().catch(() => undefined),
+    api.updates.state().catch(() => undefined),
+    api.taskAgent().then((id) => { taskAgent = id; }, () => undefined),
+    api.agentStatus(OPERATOR).then((st) => { operator = st; }, () => undefined),
     loadMicroapps(),
     loadBackups(),
     loadComponents(),
@@ -2460,6 +2683,7 @@ async function start(): Promise<void> {
   model = m;
   general = g;
   launcher = l;
+  updates = u;
   if (ADD_FROM_HASH !== undefined) openAdd(ADD_FROM_HASH, false);
   if (COMMUNITY_FROM_HASH !== undefined) await addFromCommunity(COMMUNITY_FROM_HASH);
   // Opened on the join step, it is filled in from a link before the view is shown.
@@ -2476,6 +2700,12 @@ async function start(): Promise<void> {
     harnesses = all;
     render();
     void loadBackups().then(render);
+  });
+  api.onUpdatesChange(() => {
+    void api.updates.state().then((next) => {
+      updates = next;
+      render();
+    }, () => undefined);
   });
   api.onMicroappsChange(() => {
     void Promise.all([loadMicroapps(), loadSessions(), loadComponents()]).then(() => render());

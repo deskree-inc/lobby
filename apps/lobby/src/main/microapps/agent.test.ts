@@ -29,6 +29,7 @@ import { parseManifest, type FolderAsk, type Microapp, type PermissionKey, type 
 import type { MicroappRegistry } from "./registry";
 import { createToolRegistry } from "./tools";
 import { gateWords } from "./words";
+import { expectMode } from "../../../test/mode";
 
 // Made-up text; the tests check it never reaches a file.
 const PROMPT = "prompt-marker-not-kept: summarise the notes";
@@ -226,6 +227,15 @@ async function filesUnder(folder: string): Promise<string[]> {
 }
 
 describe("agent tasks a microapp starts", () => {
+  it("a task runs on the agent chosen in Settings, read at each start (ADR 0083)", async () => {
+    let chosen: HarnessId = "opencode";
+    agent = createMicroappTasks({ tasks, gate, registry, workDir, folders: noFolders, harness: () => chosen });
+    await started("probe", { prompt: PROMPT });
+    chosen = "cursor";
+    await agent.start("probe", { prompt: PROMPT }, heard().onEvent);
+    expect(tasks.opened.map((o) => o.harness)).toEqual(["opencode", "cursor"]);
+  });
+
   it("a microapp's task runs in its own folder and in read-only mode unless agent-act is on", async () => {
     await started("probe", { prompt: PROMPT });
     expect(tasks.opened).toEqual([{
@@ -233,7 +243,7 @@ describe("agent tasks a microapp starts", () => {
       req: { cwd: workDir("probe"), mode: "read-only", title: "Made-up probe" },
       opts: { startedBy: "Made-up probe" },
     }]);
-    expect((await stat(workDir("probe"))).mode & 0o777).toBe(0o700);
+    expectMode((await stat(workDir("probe"))), 0o700);
     expect(await readdir(workDir("probe"))).toEqual([]);
 
     const acting = await agent.start("probe", { prompt: PROMPT, mode: "acting" }, heard().onEvent);
@@ -387,7 +397,7 @@ describe("agent tasks a microapp starts", () => {
     expect((await agent.start("probe", { prompt: PROMPT }, heard().onEvent)).ok).toBe(true);
   });
 
-  it("a microapp's task always opens its session on Claude Code, never on the protocol connector", async () => {
+  it("with no agent chosen in Settings, a microapp's task opens its session on Claude Code (ADR 0083)", async () => {
     grants.set("probe", "agent-act", true);
     await started("probe", { prompt: PROMPT });
     await started("probe", { prompt: PROMPT, mode: "acting" });

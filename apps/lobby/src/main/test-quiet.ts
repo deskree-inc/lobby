@@ -10,7 +10,7 @@ export function testQuiet(isPackaged: boolean, env: NodeJS.ProcessEnv): boolean 
 // its own. Any other app keeps the regular policy.
 export function keepInBackground(quiet: boolean, app: Pick<Electron.App, "setActivationPolicy">): void {
   if (!quiet) return;
-  app.setActivationPolicy("accessory");
+  app.setActivationPolicy?.("accessory");
 }
 
 // In quiet mode an uncaught error in the main process is written to stderr and ends the app with code 1, so the test

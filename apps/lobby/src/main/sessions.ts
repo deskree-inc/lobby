@@ -2,16 +2,22 @@
 // its address files, the glance store and its snapshot, and each harness's hook state. Both paths come in
 // through opts, so nothing here reads a real harness file unless the caller names it.
 import { randomBytes } from "node:crypto";
-import { open, readFile, rename, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { CLAUDE_EFFORTS, TASK_HARNESSES } from "../shared/task-agents";
 import type { HarnessId, HarnessStatus, SessionRecord, SessionStatus } from "../shared/types";
-import { DEFAULT_TASK_MODEL, loadOrCreateConfig, updateConfig, writeIngestAddresses, type LobbyConfig } from "./config";
-import { resolveProgram } from "./connectors/resolve-program";
+import { CHOICE_VALUE, DEFAULT_TASK_MODEL, loadOrCreateConfig, type TaskChoice, updateConfig, writeIngestAddresses, type LobbyConfig } from "./config";
+import { findPresence, PRESENCE, stillThere, type Presence } from "./connectors/detect";
 import { startIngestServer, type IngestServer } from "./glance/ingest-server";
 import { normalizeClaude } from "./glance/normalize-claude";
+import { normalizeCodex } from "./glance/normalize-codex";
+import { normalizeCursor } from "./glance/normalize-cursor";
+import { normalizeOpencode } from "./glance/normalize-opencode";
 import { GlanceStore } from "./glance/store";
-import { hookInstaller } from "./hooks/installer";
-import { claudeCodeTarget } from "./hooks/targets";
+import { hookInstaller, type HookInstaller } from "./hooks/installer";
+import { opencodeInstaller } from "./hooks/opencode-plugin";
+import { claudeCodeTarget, codexTarget, cursorTarget } from "./hooks/targets";
+import type { GlanceEvent } from "./glance/state";
 
 export interface SessionsState { records: SessionRecord[]; harnesses: HarnessStatus[] }
 export interface SessionsService {
@@ -22,24 +28,35 @@ export interface SessionsService {
   harnessDisconnect(id: HarnessId): Promise<HarnessStatus>;
   taskModel(): string;
   setTaskModel(model: string): Promise<void>;
+  taskAgent(): HarnessId;                          // the agent Lobby's tasks run on (ADR 0083)
+  setTaskAgent(id: HarnessId): Promise<void>;
+  taskChoice(id: HarnessId): TaskChoice;           // that agent's saved model and effort; Claude Code's model is taskModel
+  setTaskChoice(id: HarnessId, choice: TaskChoice): Promise<void>;
   store: GlanceStore;                              // Task 13 writes Lobby's own sessions through it
   clear(): Promise<void>;                          // empties the list and its snapshot; a harness's next event adds again
   close(): Promise<void>;                          // saves the snapshot, stops the endpoint
 }
 
-const HARNESS_IDS: readonly string[] = ["claude-code", "codex", "cursor"] satisfies HarnessId[];
+const HARNESS_IDS: readonly string[] = ["claude-code", "codex", "cursor", "opencode"] satisfies HarnessId[];
 const STATUSES: readonly string[] = ["running", "waiting", "idle", "finished", "stale"] satisfies SessionStatus[];
 // The model becomes the one argument after --model, so it may not start with a dash or hold a space.
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:\[\]-]*$/;
-// How soon Claude Code, not found, is looked for again.
-const NOT_FOUND_AGAIN_MS = 60_000;
+// How soon a harness is looked for again, found or not.
+const LOOK_AGAIN_MS = 60_000;
 
 function isModel(model: string): boolean {
   return model.length >= 1 && model.length <= 100 && MODEL.test(model);
 }
 
+// Codex's and Cursor's hook files and OpenCode's settings folder are optional here: a caller that names none offers only
+// Claude Code (ADR 0075, 0076).
 export async function startSessions(opts: {
-  dir: string; claudeSettingsPath: string; env: NodeJS.ProcessEnv; now(): number;
+  dir: string; claudeSettingsPath: string; codexHooksPath?: string; cursorHooksPath?: string; opencodeConfigDir?: string;
+  // Where a harness's desktop app may be (/Applications on macOS, %LOCALAPPDATA% on Windows); none by default, so a test
+  // never sees the machine's.
+  appFolders?: string[];
+  platform?: NodeJS.Platform;
+  env: NodeJS.ProcessEnv; now(): number;
 }): Promise<SessionsService> {
   const { dir } = opts;
   let cfg: LobbyConfig = await loadOrCreateConfig(dir);
@@ -62,10 +79,38 @@ export async function startSessions(opts: {
   const store = new GlanceStore({ now: opts.now, onChange: () => { if (!applying) notify(); } });
   store.load(await readSnapshot(dir));
 
-  // Only Claude Code has a normaliser yet; anything else is answered by the endpoint and dropped here.
+  // Codex, Cursor and OpenCode: each one's installer, made only when the caller named its file or folder. Every harness
+  // counts as installed when its program or desktop app is found (ADR 0077, 0082): a folder left by an old install or
+  // another tool is not enough, and a harness never run yet, with no folder, still counts.
+  type Other = { installer: HookInstaller; folder: string; presence: Presence };
+  const others = new Map<HarnessId, Other>();
+  if (opts.codexHooksPath !== undefined) {
+    others.set("codex", {
+      installer: hookInstaller({ target: codexTarget(opts.codexHooksPath), supportDir: dir }), folder: dirname(opts.codexHooksPath),
+      presence: PRESENCE.codex,
+    });
+  }
+  if (opts.cursorHooksPath !== undefined) {
+    others.set("cursor", {
+      installer: hookInstaller({ target: cursorTarget(opts.cursorHooksPath), supportDir: dir }), folder: dirname(opts.cursorHooksPath),
+      presence: PRESENCE.cursor,
+    });
+  }
+  if (opts.opencodeConfigDir !== undefined) {
+    others.set("opencode", {
+      installer: opencodeInstaller({ configDir: opts.opencodeConfigDir, supportDir: dir }), folder: opts.opencodeConfigDir,
+      presence: PRESENCE.opencode,
+    });
+  }
+
+  const NORMALIZERS: Record<HarnessId, (payload: unknown, now: number) => GlanceEvent | null> = {
+    "claude-code": normalizeClaude, codex: normalizeCodex, cursor: normalizeCursor, opencode: normalizeOpencode,
+  };
+  // A harness Lobby was not given a file for is answered by the endpoint and dropped here.
   function onEvent(harness: HarnessId, payload: unknown): void {
-    if (closed || harness !== "claude-code") return;
-    const e = normalizeClaude(payload, opts.now());
+    if (closed || !Object.hasOwn(NORMALIZERS, harness)) return;
+    if (harness !== "claude-code" && !others.has(harness)) return;
+    const e = NORMALIZERS[harness](payload, opts.now());
     if (e === null) return;
     applying = true;
     try {
@@ -76,6 +121,7 @@ export async function startSessions(opts: {
     // Even an event the store ignores moved the harness's last-hook time.
     notify();
   }
+
 
   let server: IngestServer;
   try {
@@ -88,7 +134,7 @@ export async function startSessions(opts: {
     if (server.port !== cfg.ingestPort) {
       cfg = await updateConfig(dir, (saved) => ({ ...saved, ingestPort: server.port }));
     }
-    await writeIngestAddresses(dir, cfg, ["claude-code"]);
+    await writeIngestAddresses(dir, cfg, ["claude-code", ...others.keys()]);
   } catch (error) {
     await server.close();
     throw error;
@@ -96,19 +142,25 @@ export async function startSessions(opts: {
   store.startSweeping();
 
   const installer = hookInstaller({ target: claudeCodeTarget(opts.claudeSettingsPath), supportDir: dir });
-  // Looked up on first use, and kept once found: a login shell can take seconds, and start never waits on it. Not
-  // found is looked up again a minute later at the soonest, so Claude Code installed while Lobby runs shows without a
-  // restart, and a page that reads sessions often does not start a login shell each time.
-  let program: Promise<string | null> | undefined;
-  let lookedAt = 0;
+  // Looked up on first use, then again a minute later at the soonest, found or not: a login shell can take seconds, and
+  // start never waits on it. So a harness installed or removed while Lobby runs shows without a restart, and a page that
+  // reads sessions often does not start a login shell each time.
+  // A harness found before is first checked at the path it was found at, so a slow or failing login shell never turns
+  // a connected harness into "Not installed".
+  const presence = new Map<HarnessId, { at: number; where: Promise<string | null> }>();
+  function present(id: HarnessId, which: Presence): Promise<boolean> {
+    const known = presence.get(id);
+    if (known !== undefined && opts.now() - known.at < LOOK_AGAIN_MS) return known.where.then((where) => where !== null);
+    const lookup = () => findPresence(which, { env: opts.env, platform: opts.platform, appFolders: opts.appFolders });
+    const where = known === undefined
+      ? lookup()
+      : known.where.then(async (before) => before !== null && await stillThere(before) ? before : lookup());
+    presence.set(id, { at: opts.now(), where });
+    return where.then((found) => found !== null);
+  }
 
   async function claudeStatus(): Promise<HarnessStatus> {
-    if (program !== undefined && (await program) === null && opts.now() - lookedAt >= NOT_FOUND_AGAIN_MS) program = undefined;
-    if (program === undefined) {
-      lookedAt = opts.now();
-      program = resolveProgram("claude", opts.env);
-    }
-    const status: HarnessStatus = { id: "claude-code", installed: (await program) !== null, hooks: "not-installed" };
+    const status: HarnessStatus = { id: "claude-code", installed: await present("claude-code", PRESENCE["claude-code"]), hooks: "not-installed" };
     const last = store.lastHookEventAt("claude-code");
     if (last !== undefined) status.lastHookEventAt = last;
     let connected: boolean;
@@ -122,8 +174,42 @@ export async function startSessions(opts: {
     return status;
   }
 
-  function supported(id: HarnessId): void {
-    if (id !== "claude-code") throw new Error("This harness is not supported yet");
+  async function otherStatus(id: HarnessId): Promise<HarnessStatus> {
+    const other = others.get(id)!;
+    const status: HarnessStatus = { id, installed: await present(id, other.presence), hooks: "not-installed" };
+    const { installer: other2 } = other;
+    const last = store.lastHookEventAt(id);
+    if (last !== undefined) status.lastHookEventAt = last;
+    let connected: boolean;
+    try {
+      connected = await other2.isInstalled();
+    } catch (error) {
+      status.reason = (error as Error).message;
+      return status;
+    }
+    if (connected) status.hooks = last === undefined ? "installed-silent" : "receiving";
+    return status;
+  }
+
+  function installerFor(id: HarnessId): HookInstaller {
+    if (id === "claude-code") return installer;
+    const other = others.get(id);
+    if (other === undefined) throw new Error("This harness is not supported yet");
+    return other.installer;
+  }
+
+  function statusOf(id: HarnessId): Promise<HarnessStatus> {
+    return id === "claude-code" ? claudeStatus() : otherStatus(id);
+  }
+
+  // Codex reads hooks from hooks.json or from [hooks] in config.toml, and not from both in the same folder.
+  async function checkCodexConfig(): Promise<void> {
+    const folder = others.get("codex")?.folder;
+    if (folder === undefined) return;
+    const toml = await readFile(join(folder, "config.toml"), "utf8").catch(() => "");
+    if (/^[ \t]*\[\[?[ \t]*hooks[ \t]*[.\]]/m.test(toml)) {
+      throw new Error("Codex's hooks are set in its config.toml, and Codex wants them in config.toml or hooks.json, not both. Move them to hooks.json, then connect again.");
+    }
   }
 
   let closing: Promise<void> | undefined;
@@ -132,7 +218,7 @@ export async function startSessions(opts: {
     store,
 
     async state() {
-      return { records: store.snapshot(), harnesses: [await claudeStatus()] };
+      return { records: store.snapshot(), harnesses: [await claudeStatus(), ...await Promise.all([...others.keys()].map(otherStatus))] };
     },
 
     onChange(cb) {
@@ -144,22 +230,28 @@ export async function startSessions(opts: {
     },
 
     async harnessPlan(id) {
-      supported(id);
-      return installer.plan();
+      const plan = await installerFor(id).plan();
+      // Codex skips a hook nobody has trusted yet (ADR 0075).
+      return id === "codex" ? `${plan}\nCodex runs a new hook only once you trust it: open Codex and type /hooks.` : plan;
     },
 
     async harnessConnect(id) {
-      supported(id);
-      await installer.install();
+      const chosen = installerFor(id);
+      // The page offers Connect only for an installed harness; the main process holds to that too.
+      if (id !== "claude-code" && !(await otherStatus(id)).installed) throw new Error("It isn't installed on this computer");
+      // An installed harness never run yet has no folder of its own: Lobby makes it, empty, as the harness would.
+      const folder = id === "claude-code" ? dirname(opts.claudeSettingsPath) : others.get(id)?.folder;
+      if (folder !== undefined && (id === "claude-code" ? (await claudeStatus()).installed : true)) await mkdir(folder, { recursive: true });
+      if (id === "codex") await checkCodexConfig();
+      await chosen.install();
       notify();
-      return claudeStatus();
+      return statusOf(id);
     },
 
     async harnessDisconnect(id) {
-      supported(id);
-      await installer.remove();
+      await installerFor(id).remove();
       notify();
-      return claudeStatus();
+      return statusOf(id);
     },
 
     taskModel() {
@@ -169,6 +261,42 @@ export async function startSessions(opts: {
     async setTaskModel(model) {
       if (!isModel(model)) throw new Error("The model name is not valid");
       cfg = await updateConfig(dir, (saved) => ({ ...saved, taskModel: model }));
+    },
+
+    taskAgent() {
+      return cfg.taskAgent !== undefined && TASK_HARNESSES.includes(cfg.taskAgent) ? cfg.taskAgent : "claude-code";
+    },
+
+    async setTaskAgent(id) {
+      if (!TASK_HARNESSES.includes(id)) throw new Error("That agent can't run Lobby's tasks");
+      cfg = await updateConfig(dir, (saved) => ({ ...saved, taskAgent: id }));
+    },
+
+    taskChoice(id) {
+      const choice = cfg.taskChoices?.[id] ?? {};
+      if (id !== "claude-code") return { ...choice };
+      // Claude Code's effort becomes the argument after --effort, so only its own levels are kept.
+      const effort = (CLAUDE_EFFORTS as readonly string[]).includes(choice.effort ?? "") ? choice.effort : undefined;
+      return { model: isModel(cfg.taskModel) ? cfg.taskModel : DEFAULT_TASK_MODEL, ...(effort === undefined ? {} : { effort }) };
+    },
+
+    async setTaskChoice(id, choice) {
+      if (!TASK_HARNESSES.includes(id)) throw new Error("That agent can't run Lobby's tasks");
+      const valid = (v: unknown) => v === undefined || (typeof v === "string" && CHOICE_VALUE.test(v));
+      if (!valid(choice.model) || !valid(choice.effort)) throw new Error("The model or effort is not valid");
+      if (id === "claude-code") {
+        if (choice.model !== undefined && !isModel(choice.model)) throw new Error("The model name is not valid");
+        if (choice.effort !== undefined && !(CLAUDE_EFFORTS as readonly string[]).includes(choice.effort)) throw new Error("The effort is not valid");
+      }
+      const next: TaskChoice = {
+        ...(choice.model === undefined || id === "claude-code" ? {} : { model: choice.model }),
+        ...(choice.effort === undefined ? {} : { effort: choice.effort }),
+      };
+      cfg = await updateConfig(dir, (saved) => ({
+        ...saved,
+        ...(id === "claude-code" && choice.model !== undefined ? { taskModel: choice.model } : {}),
+        taskChoices: { ...saved.taskChoices, [id]: next },
+      }));
     },
 
     // The Privacy page's Clear (widget board plan Task 113). Only the records go: the harnesses' last-hook times and the

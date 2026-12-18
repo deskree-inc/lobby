@@ -1,11 +1,11 @@
 @import "../fonts.css";
+@import "../panel.css";
 
 /* Settings. The pieces come from components.css (the bar, tabs, sidebar rows, settings rows, switches, buttons);
    these rules only place them, from --lobby-* values, in the same window Home uses. */
 :root {
   --lobby-board-bar-height: var(--lobby-window-frame-titlebar-height); /* the page sets both from where macOS */
   --lobby-board-bar-inset: calc(var(--lobby-size-40) * 2 + var(--lobby-space-6));             /* put the traffic lights, as Home does */
-  --lobby-settings-side-width: 232px;
   --lobby-settings-content-width: 640px;
 }
 
@@ -31,7 +31,9 @@ button { font: inherit; letter-spacing: inherit; }
 
 /* The bar: Home's bar, with the Home tab and the gear. It is the window's title bar, so it drags the window. */
 .x-lobby { display: grid; grid-template-rows: var(--lobby-board-bar-height) minmax(0, 1fr); overflow: hidden; }
-.x-bar { height: var(--lobby-board-bar-height); padding-left: var(--lobby-board-bar-inset); -webkit-app-region: drag; }
+/* At its right end, Settings' icon sits 24 px in from the window's edge (16 plus the 8 round the icon in its button), over the panel's
+   own icons; on Windows and Linux, 16 past the room kept for the window's buttons (the product owner, 2026-12-18). */
+.x-bar { height: var(--lobby-board-bar-height); padding-left: var(--lobby-board-bar-inset); padding-right: calc(var(--lobby-board-bar-end, 0px) + var(--lobby-space-16)); -webkit-app-region: drag; }
 .is-ready .x-bar { transition: padding-left .35s cubic-bezier(.2, .7, .2, 1); }
 .x-bar button, .x-bar .c-tab { -webkit-app-region: no-drag; }
 /* The open apps' tabs after Home, laid out as Home's bar lays them out (board.css), so nothing moves as settings opens
@@ -40,6 +42,8 @@ button { font: inherit; letter-spacing: inherit; }
 .x-bar > .c-tabs::-webkit-scrollbar { display: none; }
 .x-apptab { user-select: none; }
 .x-commtab .x { visibility: hidden; }
+/* The Community tab: a blue globe before its name (the product owner, 2026-12-16), in Home's bar and in settings'. */
+.x-commtab > .ic { color: var(--lobby-color-info); }
 .x-pair { position: relative; display: flex; flex: none; border-radius: var(--lobby-tabs-radius); box-shadow: inset 0 0 0 var(--lobby-border-1) var(--lobby-color-border-strong); }
 .x-pair > .x-apptab { border-radius: 0; background: transparent; }
 .x-pair > .x-apptab:first-child { border-radius: var(--lobby-tabs-radius) 0 0 var(--lobby-tabs-radius); }
@@ -60,7 +64,7 @@ button { font: inherit; letter-spacing: inherit; }
 .x-bar .c-tab.home:hover { background: var(--lobby-icon-button-hover-bg); }
 
 /* The sidebar on the left, the section on the right. */
-.s-main { display: grid; grid-template-columns: var(--lobby-settings-side-width) minmax(0, 1fr); min-height: 0; }
+.s-main { position: relative; display: grid; grid-template-columns: var(--lobby-panel-width) minmax(0, 1fr); min-height: 0; }
 .s-side { display: flex; flex-direction: column; gap: var(--lobby-space-2); padding: var(--lobby-space-12); }
 .s-side .c-row { width: 100%; border: 0; background: transparent; color: var(--lobby-color-text-muted); text-align: left; cursor: pointer; }
 .s-side .c-row:hover { background: var(--lobby-list-row-hover-bg); color: var(--lobby-color-text); }
@@ -92,7 +96,7 @@ button { font: inherit; letter-spacing: inherit; }
 .s-titlerow + * { margin-top: var(--lobby-space-24); }
 .s-content .s-titlerow > .s-docs { margin: 0 calc(-1 * var(--lobby-button-padding-x)) 0 0; } /* not the space under a title */
 .s-docs > .ic { width: var(--lobby-size-16); height: var(--lobby-size-16); }
-.s-group > .c-sh { padding: 0; color: var(--lobby-color-text-faint); } /* sentence case and dim, as Home's "Available apps" */
+.s-group > .c-sh { padding: 0; color: var(--lobby-color-text-faint); } /* sentence case and dim, as Home's "Installed apps" */
 .x-setlist > .x-set:first-child { border-top: 0; }
 .x-set .grow { flex: 1; min-width: 0; }
 .x-set.s-none { justify-content: center; padding-block: var(--lobby-space-24); font-size: var(--lobby-settings-row-desc-size); line-height: var(--lobby-settings-row-desc-size-leading); color: var(--lobby-color-text-muted); }
@@ -204,10 +208,13 @@ button.c-switch { padding: 0; border: 0; }
 /* Model and effort: one selector, its menu opening upward so the last group's row never clips it. */
 .s-pick { position: relative; flex: none; }
 .s-pick > .c-selector { min-width: 160px; justify-content: space-between; }
-.s-pick .c-menu { position: absolute; right: 0; bottom: calc(100% + var(--lobby-space-4)); z-index: 2; min-width: 200px; }
+.s-pick .c-menu { position: absolute; right: 0; bottom: calc(100% + var(--lobby-space-4)); z-index: 2; min-width: 200px; max-height: 360px; overflow-y: auto; }
 .s-pick .mh { padding: var(--lobby-space-6) var(--lobby-menu-item-padding-x) var(--lobby-space-2); font-size: var(--lobby-text-11); line-height: var(--lobby-leading-11); color: var(--lobby-color-text-faint); }
 .s-pick .mi { width: 100%; border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; }
 .s-pick .mi:hover { background: var(--lobby-color-hover); }
+.s-pick .mi[aria-disabled="true"] { color: var(--lobby-color-text-muted); cursor: default; }
+.s-pick .mi[aria-disabled="true"]:hover { background: transparent; }
+.s-pick .mi .mi-note { margin-left: auto; padding-left: var(--lobby-space-12); color: var(--lobby-color-text-faint); font-size: var(--lobby-font-size-12); }
 .s-pick .mi .ic { width: var(--lobby-size-14); height: var(--lobby-size-14); flex: none; }
 .s-tick-space { width: var(--lobby-size-14); flex: none; }
 
@@ -295,3 +302,4 @@ button.c-switch { padding: 0; border: 0; }
 .s-perm-title { display: inline-flex; align-items: center; gap: var(--lobby-space-6); }
 .s-perm-title .ic { flex: none; width: 14px; height: 14px; color: var(--lobby-color-text-muted); }
 .s-agent-act { min-width: 104px; justify-content: center; } /* Connect… and Disconnect the same width */
+.s-badge.is-update { color: var(--lobby-color-link); }

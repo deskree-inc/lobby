@@ -18,6 +18,7 @@
 // place only for a place on Lobby's project list or one where such a run runs (issue #317): every place, and every
 // project not on the list, is named by a keyed hash of its path, with the secret in board-key (0600).
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createHmac, randomBytes } from "node:crypto";
 import { availableParallelism } from "node:os";
 import { readFile, stat } from "node:fs/promises";
@@ -51,9 +52,18 @@ export interface Servers {
 const DAY = 86_400;
 const KEY_FILE = "board-key";
 
+// The programs the scan names by their macOS paths, where each lives on this platform. Linux keeps lsof in /usr/bin
+// on most distributions; Windows has git on the PATH and no ps or lsof, so the scan finds nothing there and answers
+// with an empty board (a failed run reads as no output).
+export function systemProgram(program: string, platform: NodeJS.Platform = process.platform, exists: (path: string) => boolean = existsSync): string {
+  if (platform === "win32") return program === "/usr/bin/git" ? "git" : program;
+  if (platform === "linux" && program === "/usr/sbin/lsof" && !exists(program)) return "/usr/bin/lsof";
+  return program;
+}
+
 export function systemRun(env: NodeJS.ProcessEnv): Run {
   return (program, args) => new Promise((ok) => {
-    execFile(program, args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 15_000, env }, (_e, out) => ok(String(out ?? "")));
+    execFile(systemProgram(program), args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 15_000, env }, (_e, out) => ok(String(out ?? "")));
   });
 }
 
@@ -68,6 +78,8 @@ export const programOf = (command: string) => basename(command.trim().split(/\s+
 export function createServers(opts: {
   stateDir: string; home: string; projects: Projects; run: Run; now(): number;
   self: number; env: NodeJS.ProcessEnv; shell?: string;
+  // false where Lobby cannot read the running processes (Windows): no server is started there, as if the switch were off.
+  supported?: boolean;
   approvals: Pick<Approvals, "has" | "add">;
   confirm(caller: string, ask: { folder: string; name: string; launch: Launch }): Promise<"start" | "dont-start">;  // Lobby's dialog
   allowed(caller: string): boolean;                       // the caller still holds servers and is not being removed
@@ -325,6 +337,7 @@ export function createServers(opts: {
   };
 
   async function startOnce(caller: string, folder: string, name: string, o: { port?: number; replace?: boolean }): Promise<ServerStart> {
+    if (opts.supported === false) return { ok: false, reason: "off" };
     if (!(await isProjectFolder(folder))) return { ok: false, reason: "not-found" };
     const { servers, error } = await launchesOf(folder);
     const server = servers.find((s) => s.name === name);

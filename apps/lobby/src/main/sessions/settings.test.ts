@@ -9,6 +9,7 @@ import type { openOnRelay } from "./relay-client";
 import { createSessions } from "./service";
 import { DEFAULT_DISCOVERY, loadSessionSettings, MAIN_RELAY, type SessionSettings, testSessionSettings } from "./settings";
 import { boundedSocket } from "./socket";
+import { expectMode } from "../../../test/mode";
 
 // No test makes a socket: the real socket is replaced by a spy.
 vi.mock("./socket", () => ({ boundedSocket: vi.fn(() => ({ send() {}, close() {}, on() {} })) }));
@@ -182,9 +183,9 @@ describe("session settings", () => {
   it("the file has mode 0600", async () => {
     const settings = await loadSessionSettings(dir, { allowLoopback: false });
     expect(await settings.set({ name: "Ada", discovery: "" })).toEqual({ ok: true });
-    expect((await stat(file())).mode & 0o777).toBe(0o600);
+    expectMode((await stat(file())), 0o600);
     expect(await settings.set({ relayOnly: true })).toEqual({ ok: true });
-    expect((await stat(file())).mode & 0o777).toBe(0o600);
+    expectMode((await stat(file())), 0o600);
   });
 
   it("a loopback relay is refused unless allowLoopback", async () => {
@@ -209,7 +210,7 @@ describe("session settings", () => {
     expect(settings.openAllowed("session-probe", "imported:1:abc")).toBe(false);
     expect(settings.openAllowed("other", "shipped:/a")).toBe(false);
     expect(settings.openAllowed("constructor", "function Object() { [native code] }")).toBe(false);
-    expect((await stat(file())).mode & 0o777).toBe(0o600);
+    expectMode((await stat(file())), 0o600);
 
     const reloaded = await loadSessionSettings(dir, { allowLoopback: false });
     expect(reloaded.openAllowed("session-probe", "shipped:/a")).toBe(true);
@@ -236,7 +237,7 @@ describe("session settings", () => {
     expect(JSON.parse(await readFile(file(), "utf8"))).toEqual({
       relay: "ws://127.0.0.1:4100", accessKey: "k1", relayOnly: true, discovery: "", name: "Ada", openAllowed: { other: "shipped:/b" },
     });
-    expect((await stat(file())).mode & 0o777).toBe(0o600);
+    expectMode((await stat(file())), 0o600);
     // Forgetting one that is not there changes nothing.
     await settings.forgetOpen("never-allowed");
     const reloaded = await loadSessionSettings(dir, { allowLoopback: true });
@@ -266,7 +267,7 @@ describe("session settings", () => {
     expect(await settings.sawHostNotice()).toEqual({ ok: true });
     expect(settings.hostNoticeSeen()).toBe(true);
     expect(JSON.parse(await readFile(file(), "utf8"))).toEqual({ hostNoticeSeen: true });
-    expect((await stat(file())).mode & 0o777).toBe(0o600);
+    expectMode((await stat(file())), 0o600);
     expect((await loadSessionSettings(dir, { allowLoopback: false })).hostNoticeSeen()).toBe(true);
 
     // Every other change keeps it, turning relay-only on included.

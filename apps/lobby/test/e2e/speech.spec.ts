@@ -6,7 +6,7 @@ import { VOICE_MODEL } from "../../src/main/host/speak";
 import { SPEECH_MODEL } from "../../src/main/host/speech";
 import { launchLobby } from "./launch-lobby";
 
-// Speech to text through the real app (ADR 0069): a microapp's page calls window.lobby.speech, and the answer is
+// Speech to text through the real app (ADR 0084): a microapp's page calls window.lobby.speech, and the answer is
 // main's. The microapp is written here, into a temp folder of its own. The last test runs the real program on the
 // real model, and only where both are at hand: LOBBY_SPEECH_MODEL names a folder holding the model's files and
 // LOBBY_SPEECH_WAV a 16 kHz, 16-bit, one-channel recording of someone speaking. The speaking test likewise needs
