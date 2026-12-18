@@ -205,7 +205,7 @@ describe("settings view", () => {
       "settings:sessions-remove", "settings:sessions-leave", "settings:sessions-check-relay", "settings:privacy-clear-sessions",
       "settings:privacy-clear-opens", "settings:privacy-backups", "settings:privacy-show-backups", "settings:privacy-show-folder",
       "settings:general", "settings:set-general", "settings:updates", "settings:updates-check", "settings:updates-install",
-      "settings:updates-set-automatic", "settings:updates-releases"]) {
+      "settings:updates-set-automatic", "settings:updates-releases", "agent:status", "agent:plan", "agent:connect", "agent:disconnect"]) {
       expect(invoked).toContain(channel);
       expect(channels).toContain(channel);
     }
@@ -227,6 +227,45 @@ describe("settings view", () => {
     expect(host.isSettings(main as unknown as WebFrameMain)).toBe(true);
     await expect(call("harness:status", main)).resolves.toEqual([{ id: "claude-code", installed: true, hooks: "not-installed" }]);
     expect(sessions.state).toHaveBeenCalled();
+  });
+
+  it("the agent connector's switch is reached from the settings view only, for a real harness id", async () => {
+    handlers.clear();
+    const window = new FakeWindow();
+    const s = standIns();
+    const status = { on: true, reachable: true, covers: "terminal" as const };
+    const agent = { status: vi.fn(async () => status), plan: vi.fn(async () => "claude mcp add-json ..."),
+      connect: vi.fn(async () => {}), disconnect: vi.fn(async () => {}) };
+    const host = createSettingsView({
+      window: window as unknown as BrowserWindow, sessions: s.sessions as unknown as SessionsService,
+      microapps: s.microapps as unknown as MicroappSettings, drafts: s.drafts as unknown as Pick<Drafts, "start" | "stage">,
+      launcher: s.launcher as unknown as Launcher, chooseFolder: s.chooseFolder, usage: () => [], openTasks: s.openTasks,
+      dir: "/nonexistent", today: () => "2026-12-01", shared: { ...s.shared, allowLoopback: false } as unknown as Omit<SessionChannelDeps, "check">,
+      general: s.general, privacy: s.privacy as unknown as ReturnType<typeof createPrivacy>,
+      updates: s.updates as unknown as Parameters<typeof createSettingsView>[0]["updates"], agent,
+    });
+    host.open();
+    const main = views[0]!.webContents.mainFrame;
+    for (const channel of ["agent:status", "agent:plan", "agent:connect", "agent:disconnect"]) {
+      await expect(call(channel, boardFrame, "claude-code"), channel).rejects.toThrow();
+      await expect(call(channel, widgetFrame, "claude-code"), channel).rejects.toThrow();
+      await expect(call(channel, main, "not-a-harness"), channel).rejects.toThrow();
+    }
+    expect(agent.connect).not.toHaveBeenCalled();
+    expect(agent.disconnect).not.toHaveBeenCalled();
+    await expect(call("agent:plan", main, "claude-code")).resolves.toBe("claude mcp add-json ...");
+    await expect(call("agent:connect", main, "claude-code")).resolves.toEqual(status);
+    expect(agent.connect).toHaveBeenCalledWith("claude-code");
+    await expect(call("agent:disconnect", main, "claude-code")).resolves.toEqual(status);
+    expect(agent.disconnect).toHaveBeenCalledWith("claude-code");
+  });
+
+  it("with no agent connector its status says off and connecting is refused", async () => {
+    const { host } = make();
+    host.open();
+    const main = views[0]!.webContents.mainFrame;
+    await expect(call("agent:status", main, "claude-code")).resolves.toEqual({ on: false, reachable: false, covers: "terminal" });
+    await expect(call("agent:connect", main, "claude-code")).rejects.toThrow();
   });
 
   it("the privacy calls from the settings view run with nothing the page sent", async () => {

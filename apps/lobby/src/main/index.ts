@@ -11,6 +11,9 @@ import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
 import { claudeCodeConnector } from "./connectors/claude-code";
 import { resolveProgram } from "./connectors/resolve-program";
+import { createAgentConnector, type AgentConnector } from "./connector/agent";
+import { BRIDGE_FILE } from "./connector/bridge";
+import { claudeCodeAgentInstaller } from "./connector/installer";
 import { findGit } from "./microapps/find-git";
 import { communityArchive, isCommunityRepo } from "./microapps/community-archive";
 import { createGeneral } from "./general";
@@ -249,6 +252,15 @@ function claudeSettingsPath(): string {
   if (process.env.LOBBY_CLAUDE_SETTINGS) return process.env.LOBBY_CLAUDE_SETTINGS;
   if (process.env.CLAUDE_CONFIG_DIR) return join(process.env.CLAUDE_CONFIG_DIR, "settings.json");
   return join(homedir(), ".claude", "settings.json");
+}
+
+// The environment the connector's installer runs `claude mcp` with. When the tests name a temp Claude Code settings
+// file, Claude Code's config folder is a temp folder beside it, so no test can reach the person's MCP servers.
+function agentEnv(): NodeJS.ProcessEnv {
+  if (process.env.LOBBY_CLAUDE_SETTINGS) {
+    return { ...process.env, CLAUDE_CONFIG_DIR: join(dirname(process.env.LOBBY_CLAUDE_SETTINGS), "lobby-test-claude-mcp") };
+  }
+  return process.env;
 }
 
 // Codex's user hook file (ADR 0075). Tests name a temp one, or a temp Claude Code file, beside which a folder that does
@@ -761,6 +773,8 @@ async function start(): Promise<void> {
   let discardStaged: () => Promise<unknown> = async () => undefined;
   // Set once the shared session service exists: every session it holds ends at quit.
   let closeShared: () => Promise<unknown> = async () => undefined;
+  // Set once the agent connector exists: its server stops and its address file goes at quit.
+  let closeAgent: () => Promise<unknown> = async () => undefined;
   let quitting = false;
   app.on("will-quit", (event) => {
     stopCommands();
@@ -768,7 +782,8 @@ async function start(): Promise<void> {
     quitting = true;
     event.preventDefault();
     const waited = new Promise((resolve) => setTimeout(resolve, QUIT_WAIT_MS));
-    const closing = Promise.all([closeTasks().catch(() => undefined), discardStaged().catch(() => undefined), closeShared().catch(() => undefined)]);
+    const closing = Promise.all([closeTasks().catch(() => undefined), discardStaged().catch(() => undefined), closeShared().catch(() => undefined),
+      closeAgent().catch(() => undefined)]);
     void Promise.race([closing, waited])
       .then(() => sessions.close().catch(() => undefined))
       .finally(() => app.quit());
@@ -1067,6 +1082,24 @@ async function start(): Promise<void> {
     timeoutMs: TOOL_CALL_TIMEOUT_MS,
     waitMs: TOOL_WAIT_TIMEOUT_MS,
   });
+  // "Let my agent operate Lobby" (Task 29, ADR 0021): the connector that gives a harness's own sessions the board's
+  // commands and the tools of every microapp whose "Share tools with your agents" switch is on. It listens only while
+  // a harness's switch is on; Lobby's start runs no harness program. A session reads the tool list when it starts, so
+  // the bridge is rewritten whenever that list can change: an install, an update, a removal or that switch.
+  const agentConnector: AgentConnector = createAgentConnector({
+    dir: userData, commands, drafts,
+    // The bridge is a bash script, which Claude Code on Windows cannot start: there the switch says it can't connect yet.
+    installers: process.platform === "win32" ? {} : { "claude-code": claudeCodeAgentInstaller({
+      program: () => resolveProgram("claude", agentEnv()), env: agentEnv(), bridgePath: join(userData, BRIDGE_FILE) }) },
+    microapps: { registry, tools, outside: (id) => grants.has(id, "outside-tools") },
+  });
+  const refreshAgentTools = () => void agentConnector.refreshTools().catch(() => undefined);
+  registry.onChange(refreshAgentTools);
+  grants.onChange((_id, p) => {
+    if (p === "outside-tools") refreshAgentTools();
+  });
+  void agentConnector.start().catch(() => undefined);
+  closeAgent = () => agentConnector.close();
   const check = callerCheck({
     isBoard,
     microappOf,
@@ -1392,6 +1425,7 @@ async function start(): Promise<void> {
   };
   const settingsFor = (window: BrowserWindow) => createSettingsView({
     window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
+    agent: agentConnector,
     updates: { ...updates, openReleases: () => void shell.openExternal(RELEASES_URL) },
     openCommunity: (view) => {
       const main = mainFrame();
