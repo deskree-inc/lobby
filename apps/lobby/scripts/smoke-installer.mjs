@@ -11,8 +11,8 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, wri
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createWindowsInstaller } from "electron-winstaller";
 import { otherFolder, setupName } from "./other-names.mjs";
+import { squirrelRelease } from "./package-other.mjs";
 
 if (process.platform !== "win32") throw new Error("smoke-installer: Windows only");
 const lobby = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -87,11 +87,7 @@ try {
   const pkgFile = join(app, "resources", "app", "package.json");
   writeFileSync(pkgFile, JSON.stringify({ ...JSON.parse(readFileSync(pkgFile, "utf8")), version: next }, null, 2));
   const feed = join(work, "feed");
-  await createWindowsInstaller({
-    appDirectory: app, outputDirectory: feed, usePackageJson: false, name: "Lobby", title: "Lobby", exe: "Lobby.exe",
-    version: next, authors: "Deskree", owners: "Deskree", description: "See which agent sessions need you",
-    setupExe: setupName(next, "x64"), noMsi: true, noDelta: true,
-  });
+  await squirrelRelease(app, feed, next, "x64");
   say(`updating to ${next}`);
   const updated = run(updateExe, [`--update=${feed}`]);
   if (updated.status !== 0) fail(`Update.exe --update exited ${updated.status}: ${updated.out}`);

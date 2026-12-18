@@ -122,28 +122,10 @@ export async function packageOther(platform = process.platform, arch = process.a
 // the person and no administrator; src/main/squirrel.ts does Lobby's part of each step. Only x64: update.electronjs.org
 // reads one RELEASES file per release, and a second Windows architecture would need its own.
 async function installer(folder, version, arch) {
-  const { createWindowsInstaller } = await import("electron-winstaller");
   const out = mkdtempSync(join(tmpdir(), "lobby-squirrel-"));
   try {
     try {
-      await createWindowsInstaller({
-        appDirectory: folder,
-        outputDirectory: out,
-        usePackageJson: false,
-        name: "Lobby",
-        title: "Lobby",
-        exe: "Lobby.exe",
-        version,
-        authors: "Deskree",
-        owners: "Deskree",
-        description: "See which agent sessions need you",
-        setupExe: setupName(version, arch),
-        setupIcon: join(lobby, "icon", "Lobby.ico"),
-        // Shown in Settings > Apps; Squirrel fetches it when it installs. The repository is public.
-        iconUrl: "https://raw.githubusercontent.com/deskree-inc/lobby/main/apps/lobby/icon/Lobby.ico",
-        noMsi: true,
-        noDelta: true,
-      });
+      await squirrelRelease(folder, out, version, arch);
     } catch (e) {
       fail(`electron-winstaller failed: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -159,6 +141,43 @@ async function installer(folder, version, arch) {
     });
   } finally {
     rmSync(out, { recursive: true, force: true });
+  }
+}
+
+// Makes the setup program, the full package and RELEASES for the app in `appDirectory`, into `outputDirectory`; also
+// used by scripts/smoke-installer.mjs for its newer build. electron-winstaller picks its 7-Zip for the machine in an
+// install script, which pnpm does not run (no dependency's script runs here), so Lobby picks it itself, in a copy of
+// the package's programs.
+export async function squirrelRelease(appDirectory, outputDirectory, version, arch) {
+  const { createWindowsInstaller } = await import("electron-winstaller");
+  const vendor = mkdtempSync(join(tmpdir(), "lobby-squirrel-vendor-"));
+  try {
+    const own = join(dirname(fileURLToPath(import.meta.resolve("electron-winstaller"))), "..", "vendor");
+    cpSync(own, vendor, { recursive: true });
+    const machine = process.arch === "arm64" ? "arm64" : "x64";
+    copyFileSync(join(vendor, `7z-${machine}.exe`), join(vendor, "7z.exe"));
+    copyFileSync(join(vendor, `7z-${machine}.dll`), join(vendor, "7z.dll"));
+    await createWindowsInstaller({
+      appDirectory,
+      outputDirectory,
+      vendorDirectory: vendor,
+      usePackageJson: false,
+      name: "Lobby",
+      title: "Lobby",
+      exe: "Lobby.exe",
+      version,
+      authors: "Deskree",
+      owners: "Deskree",
+      description: "See which agent sessions need you",
+      setupExe: setupName(version, arch),
+      setupIcon: join(lobby, "icon", "Lobby.ico"),
+      // Shown in Settings > Apps; Squirrel fetches it when it installs. The repository is public.
+      iconUrl: "https://raw.githubusercontent.com/deskree-inc/lobby/main/apps/lobby/icon/Lobby.ico",
+      noMsi: true,
+      noDelta: true,
+    });
+  } finally {
+    rmSync(vendor, { recursive: true, force: true });
   }
 }
 
