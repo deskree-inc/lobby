@@ -34,6 +34,7 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - run: node scripts/diag-git.mjs
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter lobby typecheck
       - run: pnpm --filter lobby test
