@@ -6,7 +6,7 @@ import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { HarnessId, HarnessStatus, SessionRecord, SessionStatus } from "../shared/types";
 import { DEFAULT_TASK_MODEL, loadOrCreateConfig, updateConfig, writeIngestAddresses, type LobbyConfig } from "./config";
-import { isPresent, PRESENCE, type Presence } from "./connectors/detect";
+import { findPresence, PRESENCE, stillThere, type Presence } from "./connectors/detect";
 import { startIngestServer, type IngestServer } from "./glance/ingest-server";
 import { normalizeClaude } from "./glance/normalize-claude";
 import { normalizeCodex } from "./glance/normalize-codex";
@@ -140,13 +140,18 @@ export async function startSessions(opts: {
   // Looked up on first use, then again a minute later at the soonest, found or not: a login shell can take seconds, and
   // start never waits on it. So a harness installed or removed while Lobby runs shows without a restart, and a page that
   // reads sessions often does not start a login shell each time.
-  const presence = new Map<HarnessId, { at: number; found: Promise<boolean> }>();
+  // A harness found before is first checked at the path it was found at, so a slow or failing login shell never turns
+  // a connected harness into "Not installed".
+  const presence = new Map<HarnessId, { at: number; where: Promise<string | null> }>();
   function present(id: HarnessId, which: Presence): Promise<boolean> {
     const known = presence.get(id);
-    if (known !== undefined && opts.now() - known.at < LOOK_AGAIN_MS) return known.found;
-    const found = isPresent(which, { env: opts.env, platform: opts.platform, appFolders: opts.appFolders });
-    presence.set(id, { at: opts.now(), found });
-    return found;
+    if (known !== undefined && opts.now() - known.at < LOOK_AGAIN_MS) return known.where.then((where) => where !== null);
+    const lookup = () => findPresence(which, { env: opts.env, platform: opts.platform, appFolders: opts.appFolders });
+    const where = known === undefined
+      ? lookup()
+      : known.where.then(async (before) => before !== null && await stillThere(before) ? before : lookup());
+    presence.set(id, { at: opts.now(), where });
+    return where.then((found) => found !== null);
   }
 
   async function claudeStatus(): Promise<HarnessStatus> {

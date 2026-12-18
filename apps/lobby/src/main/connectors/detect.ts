@@ -1,6 +1,6 @@
 // Whether a harness is on this computer, for Settings' Connect (ADR 0082). Finding is not starting: a Windows .cmd or
 // .ps1 shim, as npm installs, counts here, though resolve-program.ts never returns one to be run. Never rejects.
-import { stat } from "node:fs/promises";
+import { access, constants, stat } from "node:fs/promises";
 import { join, win32 } from "node:path";
 import { resolveProgram } from "./resolve-program";
 
@@ -26,6 +26,16 @@ const WINDOWS_EXTENSIONS = [".exe", ".com", ".cmd", ".bat", ".ps1"];
 
 async function exists(path: string): Promise<boolean> {
   return stat(path).then(() => true, () => false);
+}
+
+async function runnable(path: string): Promise<boolean> {
+  try {
+    if (!(await stat(path)).isFile()) return false;
+    await access(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Paths are built with this computer's own join, so that a test of Windows rules runs on any host; the parts of a
@@ -55,40 +65,66 @@ function extraFolders(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string
   ].filter((folder): folder is string => typeof folder === "string");
 }
 
-async function onWindows(name: string, env: NodeJS.ProcessEnv): Promise<boolean> {
+async function onWindows(name: string, env: NodeJS.ProcessEnv): Promise<string | null> {
   const pathVar = env.PATH ?? env.Path ?? "";
   const folders = [...pathVar.split(";"), ...extraFolders(env, "win32")]
     .map((dir) => dir.trim().replace(/^"(.*)"$/, "$1"))
     .filter((dir) => dir !== "" && win32.isAbsolute(dir));
   for (const folder of folders) {
-    for (const ext of WINDOWS_EXTENSIONS) if (await exists(under(folder, name + ext))) return true;
+    for (const ext of WINDOWS_EXTENSIONS) {
+      const path = under(folder, name + ext);
+      if (await exists(path)) return path;
+    }
   }
-  return false;
+  return null;
 }
 
 // appFolders: where desktop apps live on this platform (/Applications on macOS, %LOCALAPPDATA% on Windows). A test
-// names its own, or none.
-export async function isPresent(
+// names its own, or none. Returns the path of what was found, so a later look can check that path first and need no
+// login shell while it is still there (ADR 0082).
+export async function findPresence(
   presence: Presence, opts: { env: NodeJS.ProcessEnv; platform?: NodeJS.Platform; appFolders?: string[] },
-): Promise<boolean> {
+): Promise<string | null> {
   const platform = opts.platform ?? process.platform;
   try {
     for (const app of presence.apps?.[platform] ?? []) {
       for (const folder of opts.appFolders ?? []) {
-        if (await exists(under(folder, app))) return true;
+        const path = under(folder, app);
+        if (await exists(path)) return path;
       }
     }
-    for (const name of presence.programs) {
-      if (!/^[A-Za-z0-9._-]+$/.test(name)) continue;
-      if (platform === "win32") {
-        if (await onWindows(name, opts.env)) return true;
-        continue;
+    const names = presence.programs.filter((name) => /^[A-Za-z0-9._-]+$/.test(name));
+    if (platform === "win32") {
+      for (const name of names) {
+        const path = await onWindows(name, opts.env);
+        if (path !== null) return path;
       }
-      if ((await resolveProgram(name, opts.env, platform)) !== null) return true;
-      for (const folder of extraFolders(opts.env, platform)) if (await exists(under(folder, name))) return true;
+      return null;
+    }
+    // The installers' own folders first: they cost a stat each, and the login shell below can take seconds.
+    for (const name of names) {
+      for (const folder of extraFolders(opts.env, platform)) {
+        const path = under(folder, name);
+        if (await runnable(path)) return path;
+      }
+    }
+    for (const name of names) {
+      const path = await resolveProgram(name, opts.env, platform);
+      if (path !== null) return path;
     }
   } catch {
     // Not found.
   }
-  return false;
+  return null;
+}
+
+export async function isPresent(
+  presence: Presence, opts: { env: NodeJS.ProcessEnv; platform?: NodeJS.Platform; appFolders?: string[] },
+): Promise<boolean> {
+  return (await findPresence(presence, opts)) !== null;
+}
+
+// Whether a path found earlier is still there: a stat, never a login shell.
+export async function stillThere(path: string): Promise<boolean> {
+  return exists(path);
 }

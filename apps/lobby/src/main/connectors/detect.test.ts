@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { isPresent, PRESENCE } from "./detect";
+import { findPresence, isPresent, PRESENCE } from "./detect";
 
 // Runs on every platform: the platform is passed in, and every folder is the test's own.
 let root: string;
@@ -70,5 +70,15 @@ describe.skipIf(process.platform === "win32")("isPresent on macOS and Linux", ()
     const { chmod } = await import("node:fs/promises");
     await chmod(join(root, "home", ".local", "bin", "claude"), 0o755);
     expect(await isPresent(PRESENCE["claude-code"], { env: { PATH: "", HOME: join(root, "home") }, platform: "darwin" })).toBe(true);
+  });
+
+  it("returns the path it found, so a later look can check that path with a stat; a folder named like the program counts for nothing", async () => {
+    await mkdir(join(root, "home", ".local", "bin", "codex"), { recursive: true });
+    const env = { PATH: "", HOME: join(root, "home"), SHELL: "/nonexistent" };
+    expect(await findPresence(PRESENCE.codex, { env, platform: "linux" })).toBeNull();
+    await touch("home", ".bun", "bin", "codex");
+    const { chmod } = await import("node:fs/promises");
+    await chmod(join(root, "home", ".bun", "bin", "codex"), 0o755);
+    expect(await findPresence(PRESENCE.codex, { env, platform: "linux" })).toBe(join(root, "home", ".bun", "bin", "codex"));
   });
 });
