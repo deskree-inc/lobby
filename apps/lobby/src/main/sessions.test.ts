@@ -260,6 +260,33 @@ describe("the sessions service", () => {
     }
   });
 
+  it("the task agent and each agent's model and effort are in config.json after a restart (ADR 0083)", async () => {
+    const service = await start();
+    expect(service.taskAgent()).toBe("claude-code");
+    await service.setTaskAgent("opencode");
+    await service.setTaskChoice("opencode", { model: "fake/fake", effort: "high" });
+    await service.setTaskChoice("claude-code", { model: "opus", effort: "max" });
+    await service.close();
+
+    const restarted = await start();
+    expect(restarted.taskAgent()).toBe("opencode");
+    expect(restarted.taskChoice("opencode")).toEqual({ model: "fake/fake", effort: "high" });
+    expect(restarted.taskChoice("claude-code")).toEqual({ model: "opus", effort: "max" });
+    expect(restarted.taskModel()).toBe("opus");
+    await restarted.setTaskChoice("opencode", {});
+    expect(restarted.taskChoice("opencode")).toEqual({});
+  });
+
+  it("an agent that can't run tasks, and a model or effort that is not valid, are refused", async () => {
+    const service = await start();
+    await expect(service.setTaskAgent("codex")).rejects.toThrow("can't run Lobby's tasks");
+    await expect(service.setTaskChoice("claude-code", { effort: "huge" })).rejects.toThrow("not valid");
+    await expect(service.setTaskChoice("cursor", { model: "-x" })).rejects.toThrow("not valid");
+    await expect(service.setTaskChoice("cursor", { model: "a b" })).rejects.toThrow("not valid");
+    expect(service.taskAgent()).toBe("claude-code");
+    expect(service.taskChoice("cursor")).toEqual({});
+  });
+
   it("setTaskModel is in config.json after a restart", async () => {
     const service = await start();
     expect(service.taskModel()).toBe("sonnet");

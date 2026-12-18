@@ -41,7 +41,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0022](0022-a-microapps-acting-tasks-start-on-the-grant-given-at-import.md) | A microapp's acting tasks start on the grant given at import | Accepted, amended by 0060 |
 | [0023](0023-how-a-microapp-is-imported-and-where-it-lives.md) | How a microapp is imported, and where it lives | Accepted, amended by 0050 and 0054 |
 | [0024](0024-how-a-direct-command-is-approved.md) | How a direct command is approved | Accepted, amended by 0034 and 0038 |
-| [0025](0025-agent-tasks-a-microapp-starts.md) | Agent tasks a microapp starts | Accepted, amended by 0051 |
+| [0025](0025-agent-tasks-a-microapp-starts.md) | Agent tasks a microapp starts | Accepted, amended by 0051 and 0083 |
 | [0026](0026-how-a-shared-session-is-carried.md) | How a shared session is carried | Accepted, amended by 0035, 0048, 0052, 0062 and 0064 |
 | [0027](0027-the-relay-its-limits-and-its-tls.md) | The relay: its limits, its crates and its TLS | Accepted, amended by 0045 |
 | [0028](0028-lobbys-window-is-built-like-the-ides.md) | Lobby's window is built like the IDE's | Accepted, amended by 0029 |
@@ -67,7 +67,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0048](0048-hosts-see-the-address-notice-too.md) | A host sees the address notice too, and the permission's words name everyone who sees the address | Accepted, amended by 0064 |
 | [0049](0049-a-servers-microapp-sees-its-own-runs-in-full.md) | A microapp holding `servers` sees only its own runs in full, and a server's log stays in Lobby | Accepted |
 | [0050](0050-a-private-github-repository-through-the-persons-gh-login.md) | A private GitHub repository is imported through the person's own gh login | Accepted |
-| [0051](0051-no-session-glance-and-no-task-of-the-persons-own.md) | Lobby ships no session glance, and starts no task of the person's own | Accepted, amended by 0057 and 0075 |
+| [0051](0051-no-session-glance-and-no-task-of-the-persons-own.md) | Lobby ships no session glance, and starts no task of the person's own | Accepted, amended by 0057, 0075 and 0083 |
 | [0052](0052-a-page-copies-its-sessions-invitation-without-seeing-it.md) | A microapp's page can copy its session's invitation, without ever seeing it, and show its session's controls itself | Accepted, amended by 0062 |
 | [0053](0053-the-first-open-of-a-session-asks-in-lobbys-own-dialog.md) | The first open of a session asks in Lobby's own dialog | Accepted |
 | [0054](0054-community-apps-from-lobbys-public-microapps-repository.md) | Community apps: a list read from Lobby's public microapps repository | Accepted, amended by 0056 and 0080 |
@@ -98,6 +98,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0080](0080-community-without-git-and-older-git.md) | Community downloads without git, Update all runs in the main process, and Git 2.37 to 2.40 work | Accepted |
 | [0081](0081-the-lobby-connector-is-switched-on-from-settings.md) | The Lobby connector is switched on from Settings | Accepted |
 | [0082](0082-agents-are-found-on-windows-and-looked-for-again.md) | Agents are found on Windows, looked for again, and a removed one never shows Connected | Accepted |
+| [0083](0083-lobby-tasks-run-on-the-agent-chosen-in-settings.md) | Lobby's tasks run on the agent chosen in Settings, with that agent's own models and efforts | Accepted |
 
 ## Template
 

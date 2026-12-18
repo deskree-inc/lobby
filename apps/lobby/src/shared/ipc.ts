@@ -11,6 +11,10 @@ export const PERMISSION_PENDING = "permission:pending" as const;
 export const TASKS_CLOSE = "tasks:close" as const;
 export const CONFIG_TASK_MODEL = "config:task-model" as const;
 export const CONFIG_SET_TASK_MODEL = "config:set-task-model" as const;
+export const CONFIG_TASK_AGENT = "config:task-agent" as const;
+export const CONFIG_SET_TASK_AGENT = "config:set-task-agent" as const;
+export const CONFIG_TASK_CHOICES = "config:task-choices" as const;
+export const CONFIG_SET_TASK_CHOICE = "config:set-task-choice" as const;
 
 // The board's own calls (widget board plan Task 24), registered for the board caller only.
 export const BOARD_RUN = "board:run" as const;

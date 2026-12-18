@@ -208,10 +208,13 @@ button.c-switch { padding: 0; border: 0; }
 /* Model and effort: one selector, its menu opening upward so the last group's row never clips it. */
 .s-pick { position: relative; flex: none; }
 .s-pick > .c-selector { min-width: 160px; justify-content: space-between; }
-.s-pick .c-menu { position: absolute; right: 0; bottom: calc(100% + var(--lobby-space-4)); z-index: 2; min-width: 200px; }
+.s-pick .c-menu { position: absolute; right: 0; bottom: calc(100% + var(--lobby-space-4)); z-index: 2; min-width: 200px; max-height: 360px; overflow-y: auto; }
 .s-pick .mh { padding: var(--lobby-space-6) var(--lobby-menu-item-padding-x) var(--lobby-space-2); font-size: var(--lobby-text-11); line-height: var(--lobby-leading-11); color: var(--lobby-color-text-faint); }
 .s-pick .mi { width: 100%; border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; }
 .s-pick .mi:hover { background: var(--lobby-color-hover); }
+.s-pick .mi[aria-disabled="true"] { color: var(--lobby-color-text-muted); cursor: default; }
+.s-pick .mi[aria-disabled="true"]:hover { background: transparent; }
+.s-pick .mi .mi-note { margin-left: auto; padding-left: var(--lobby-space-12); color: var(--lobby-color-text-faint); font-size: var(--lobby-font-size-12); }
 .s-pick .mi .ic { width: var(--lobby-size-14); height: var(--lobby-size-14); flex: none; }
 .s-tick-space { width: var(--lobby-size-14); flex: none; }
 

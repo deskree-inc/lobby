@@ -3,23 +3,16 @@
 // and the next time settings opens they are back as written here. Replace each part with real calls when its task is
 // built, and delete it from this file then.
 
-export type Effort = "Low" | "Medium" | "High";
 export type StartAs = "Read-only" | "Can change files";
 
 export interface SampleHarness { id: string; logo: string; name: string; detail: string }
 
 export const SAMPLES = {
   // Agents: the harnesses Lobby can't connect yet (each shows only while the real list lacks it), and the parts of a
-  // task's settings beyond its model.
+  // task's settings beyond its agent, model and effort.
   agents: {
     // Codex and Cursor are real since ADR 0075, so none is left here.
     harnesses: [] as SampleHarness[],
-    taskAgents: ["Claude Code", "Codex"],
-    taskAgent: "Claude Code",
-    // The models each agent offers. Claude Code's are saved for real (as sonnet, opus, haiku); the others are not.
-    models: { "Claude Code": ["Sonnet", "Opus", "Haiku"], Codex: ["GPT-5 Codex", "GPT-5 Codex Mini"] } as Record<string, string[]>,
-    efforts: ["Low", "Medium", "High"] as Effort[],
-    effort: "Medium" as Effort,
     startAs: "Read-only" as StartAs,
   },
 };

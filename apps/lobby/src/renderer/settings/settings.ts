@@ -6,7 +6,8 @@
 import type { LauncherStatus } from "../../main/launcher";
 import type { RelayCheck } from "../../main/sessions/relay-check";
 import type { PendingInvitationRead } from "../../main/settings/sessions";
-import type { HarnessStatus, InvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
+import { TASK_HARNESSES, type TaskAgentChoices } from "../../shared/task-agents";
+import type { HarnessId, HarnessStatus, InvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
 import type { UpdateAllState } from "../../shared/update-all";
 import { COMMUNITY_REPO } from "../../shared/community";
@@ -39,6 +40,10 @@ interface SettingsApi extends MicroappApi {
   agentDisconnect(id: string): Promise<AgentStatus>;
   taskModel(): Promise<string>;
   setTaskModel(model: string): Promise<void>;
+  taskAgent(): Promise<HarnessId>;
+  setTaskAgent(id: HarnessId): Promise<void>;
+  taskChoices(id: HarnessId): Promise<TaskAgentChoices>;
+  setTaskChoice(id: HarnessId, choice: { model?: string; effort?: string }): Promise<void>;
   openedDays(): Promise<{ last14: number }>;
   general(): Promise<General>;
   launcherStatus(): Promise<LauncherStatus>;
@@ -111,9 +116,12 @@ const CODEX_TRUST = "In Codex, type /hooks and trust Lobby's hook.";
 // The theme as the Theme row names it, and the value each is saved as.
 const THEMES = { System: "system", Light: "light", Dark: "dark" } as const satisfies Record<string, Theme>;
 type ThemeName = keyof typeof THEMES;
-// Claude Code's models as the menu names them, and the id each is saved as.
-const CLAUDE_MODELS: Record<string, string> = { Sonnet: "sonnet", Opus: "opus", Haiku: "haiku" };
-const TASK_HARNESS = "Claude Code"; // the one agent tasks really run on; the others in the menu are samples
+// What a task on each agent besides Claude Code inherits and can reach, shown under the Agent row (ADR 0083).
+const TASK_INHERITS: Partial<Record<HarnessId, string>> = {
+  cursor: "Its tasks use your own Cursor rules, MCP servers and command allowlist, and can read any folder, not only the ones you gave the app.",
+  opencode: "Its tasks use your own OpenCode providers, plugins and MCP servers. Lobby makes it ask before every command, edit and folder outside the task's.",
+};
+const NO_TASKS = "Can't run tasks yet";
 // A confirm button ignores a click this soon after it appears: a click meant for something else lands on nothing.
 const SETTLE_MS = 400;
 // The line the launcher's note ends with when its folder is not on the PATH, shown in a block of its own.
@@ -178,8 +186,6 @@ let drawingShared = false;
 let pressing = false;
 // The sample values, as this page has changed them. A copy, so samples.ts stays as written.
 const mock = structuredClone(SAMPLES);
-// The model chosen for each sample agent; Claude Code's is the saved one, in `model`.
-const sampleModels: Record<string, string> = {};
 
 // ---- building blocks ----
 
@@ -673,25 +679,48 @@ function sampleHarnessRow(s: SampleHarness): Node {
   return r;
 }
 
-// The model the menu shows for the chosen agent: Claude Code's saved one by its menu name, or a sample agent's.
-function modelName(): string {
-  const agent = mock.agents.taskAgent;
-  if (agent === TASK_HARNESS) return Object.keys(CLAUDE_MODELS).find((n) => CLAUDE_MODELS[n] === model) ?? model;
-  return sampleModels[agent] ?? mock.agents.models[agent]?.[0] ?? "";
+// The agent Lobby's tasks run on, and what each agent offers, once asked. undefined: being asked now.
+let taskAgent: HarnessId = "claude-code";
+const choices = new Map<HarnessId, TaskAgentChoices | undefined>();
+
+// Asks the main process for an agent's menus, once per open of settings or after a change; another agent's answer
+// arrives on its own, so the page draws "Asking…" until it does.
+function loadChoices(id: HarnessId, again = false): void {
+  if (choices.has(id) && !again) return;
+  // Asked again after a change, the menu keeps showing what it had until the answer comes.
+  if (!choices.get(id)) choices.set(id, undefined);
+  void api.taskChoices(id).then(
+    (c) => { choices.set(id, c); },
+    () => { choices.set(id, { models: [], efforts: [], error: "Lobby could not ask this agent. Try again." }); },
+  ).then(() => render());
 }
 
-function chooseModel(name: string): void {
-  const agent = mock.agents.taskAgent;
-  if (agent !== TASK_HARNESS) {
-    sampleModels[agent] = name;
-    render();
-    return;
-  }
-  const id = CLAUDE_MODELS[name]!;
-  if (id === model) return;
+const nameIn = (list: { value: string; name: string }[], value: string | undefined) => list.find((o) => o.value === value)?.name ?? value;
+
+function chooseAgent(id: HarnessId): void {
+  closePick();
+  if (id === taskAgent) return;
+  void attempt("task-agent", async () => {
+    await api.setTaskAgent(id);
+    taskAgent = await api.taskAgent();
+    loadChoices(taskAgent);
+  });
+}
+
+// model or effort null: the agent's own default.
+function chooseTaskOption(kind: "model" | "effort", value: string | null): void {
+  const id = taskAgent;
+  const c = choices.get(id);
+  // An effort ends the choosing; a model leaves the menu open on its new efforts, as before.
+  if (kind === "effort") closePick();
+  if (!c) return;
+  const next = { model: c.model, effort: c.effort, [kind]: value ?? undefined };
+  // A new model may offer other efforts: the effort goes back to that model's default.
+  if (kind === "model" && value !== c.model) next.effort = id === "claude-code" ? c.effort : undefined;
   void attempt("model", async () => {
-    await api.setTaskModel(id);
-    model = await api.taskModel();
+    await api.setTaskChoice(id, next);
+    if (id === "claude-code") model = await api.taskModel();
+    loadChoices(id, true);
   });
 }
 
@@ -704,14 +733,17 @@ function closePick(): void {
   if (was !== undefined) document.querySelector<HTMLElement>(`[data-key="${PICK_KEYS[was]}"]`)?.focus();
 }
 
-function menuItem(kind: "agent" | "model" | "effort", name: string, on: boolean, choose: () => void): HTMLButtonElement {
+// choose undefined: the item is shown off, with note beside its name saying why.
+function menuItem(kind: "agent" | "model" | "effort", name: string, on: boolean, choose: (() => void) | undefined, key = name, note?: string): HTMLButtonElement {
   const mi = el("button", `mi${on ? " on" : ""}`);
   mi.type = "button";
   mi.setAttribute("role", "menuitemradio");
   mi.setAttribute("aria-checked", String(on));
-  mi.dataset.key = `${kind}:${kind === "model" ? (CLAUDE_MODELS[name] ?? name) : name}`;
+  mi.dataset.key = `${kind}:${key}`;
   mi.append(on ? icon(TICK) : el("span", "s-tick-space"), el("span", undefined, name));
-  mi.addEventListener("click", choose);
+  if (note !== undefined) mi.append(el("span", "mi-note", note));
+  if (choose) mi.addEventListener("click", choose);
+  else mi.setAttribute("aria-disabled", "true");
   return mi;
 }
 
@@ -740,7 +772,7 @@ function picker(which: "agent" | "model", label: string, text: string, items: ()
     menu.append(...items());
     menu.addEventListener("click", (event) => event.stopPropagation());
     menu.addEventListener("keydown", (event) => {
-      const all = [...menu.querySelectorAll<HTMLElement>(".mi")];
+      const all = [...menu.querySelectorAll<HTMLElement>(".mi:not([aria-disabled])")];
       const at = all.indexOf(document.activeElement as HTMLElement);
       const moves: Record<string, number> = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 };
       const to = moves[event.key];
@@ -754,39 +786,65 @@ function picker(which: "agent" | "model", label: string, text: string, items: ()
 }
 
 function pickRow(): Node {
-  const current = modelName();
-  const r = row("Model and effort", undefined, picker("model", "Model and effort", `${current} · ${mock.agents.effort}`, () => [
+  const id = taskAgent;
+  const c = choices.get(id);
+  const agentName = HARNESS_NAMES[id] ?? id;
+  if (c === undefined) return row("Model and effort", `Asking ${agentName} what it offers…`);
+  const modelText = (c.model !== undefined ? nameIn(c.models, c.model) : undefined)
+    ?? (c.defaultModel !== undefined ? `Default (${nameIn(c.models, c.defaultModel)})` : "Default");
+  const effortText = c.effort !== undefined ? nameIn(c.efforts, c.effort) : "Default";
+  const text = c.efforts.length > 0 ? `${modelText} · ${effortText}` : modelText;
+  const label = c.efforts.length > 0 ? "Model and effort" : "Model";
+  const items = (): Node[] => [
     el("div", "mh", "Model"),
-    ...(mock.agents.models[mock.agents.taskAgent] ?? []).map((name) => menuItem("model", name, name === current, () => chooseModel(name))),
-    el("hr"),
-    el("div", "mh", "Effort"),
-    ...mock.agents.efforts.map((e) => menuItem("effort", e, e === mock.agents.effort, () => {
-      mock.agents.effort = e;
-      closePick();
-    })),
-  ]));
+    ...(id === "claude-code" ? [] : [menuItem("model", c.defaultModel !== undefined ? `Default (${nameIn(c.models, c.defaultModel)})` : "Default", c.model === undefined, () => chooseTaskOption("model", null), "default")]),
+    ...c.models.map((o) => menuItem("model", o.name, o.value === c.model, () => chooseTaskOption("model", o.value), o.value)),
+    ...(c.efforts.length === 0 ? [] : [
+      el("hr"),
+      el("div", "mh", "Effort"),
+      menuItem("effort", "Default", c.effort === undefined, () => chooseTaskOption("effort", null), "default"),
+      ...c.efforts.filter((o) => o.value !== "default").map((o) => menuItem("effort", o.name, o.value === c.effort, () => chooseTaskOption("effort", o.value), o.value)),
+    ]),
+  ];
+  const r = c.error !== undefined && c.models.length === 0
+    ? row(label, undefined)
+    : row(label, undefined, picker("model", label, text, items));
+  const grow = r.querySelector(".grow")!;
+  if (c.error !== undefined) grow.append(el("div", "d s-error", c.error));
   const failed = problemFor("model");
+  if (failed) grow.append(failed);
+  return r;
+}
+
+// Every agent Lobby can run a task on and that the person connected (or chose before), then the other connected
+// agents, off. Claude Code is always there: tasks ran only on it before ADR 0083.
+function agentPicker(): HTMLElement {
+  const connected = (h: HarnessStatus) => h.installed && h.hooks !== "not-installed";
+  const usable = TASK_HARNESSES.filter((id) => id === "claude-code" || id === taskAgent || harnesses.some((h) => h.id === id && connected(h)));
+  const others = harnesses.filter((h) => connected(h) && !TASK_HARNESSES.includes(h.id));
+  return picker("agent", "Agent", HARNESS_NAMES[taskAgent] ?? taskAgent, () => [
+    ...usable.map((id) => menuItem("agent", HARNESS_NAMES[id] ?? id, id === taskAgent, () => chooseAgent(id), id)),
+    ...others.map((h) => menuItem("agent", HARNESS_NAMES[h.id] ?? h.id, false, undefined, h.id, NO_TASKS)),
+  ]);
+}
+
+function agentRow(): Node {
+  const r = row("Agent", TASK_INHERITS[taskAgent], agentPicker());
+  const failed = problemFor("task-agent");
   if (failed) r.querySelector(".grow")!.append(failed);
   return r;
 }
 
-function agentPicker(): HTMLElement {
-  const a = mock.agents;
-  return picker("agent", "Agent", a.taskAgent, () => a.taskAgents.map((name) => menuItem("agent", name, name === a.taskAgent, () => {
-    a.taskAgent = name;
-    closePick();
-  })));
-}
-
 function renderAgents(): Node[] {
   const a = mock.agents;
+  loadChoices(taskAgent);
   return [
     ...heading("Agents"),
     group("Connected agents", ...harnesses.flatMap(harnessRows),
       ...a.harnesses.filter((x) => !harnesses.some((h) => h.id === x.id)).map(sampleHarnessRow)),
     group("Agents that can use Lobby's tools", operatorRow()),
     group("Tasks started in Lobby",
-      row("Agent", undefined, agentPicker()),
+      agentRow(),
       pickRow(),
       row("New tasks start as", undefined,
         segmented<StartAs>("New tasks start as", ["Read-only", "Can change files"], a.startAs, "start-as", (v) => (a.startAs = v)))),
@@ -2543,6 +2601,7 @@ async function start(): Promise<void> {
     api.general().catch(() => undefined),
     api.launcherStatus().catch(() => undefined),
     api.updates.state().catch(() => undefined),
+    api.taskAgent().then((id) => { taskAgent = id; }, () => undefined),
     api.agentStatus(OPERATOR).then((st) => { operator = st; }, () => undefined),
     loadMicroapps(),
     loadBackups(),
