@@ -36,7 +36,6 @@ export interface AgentConnector {
 
 const NO_INSTALLER = "Lobby cannot connect an agent for this harness yet";
 const NOT_LISTENING = "Lobby could not start its connector.";
-const REMOVE_YOURSELF = "Lobby could not take its entry out of Claude Code. To take it out yourself, run: claude mcp remove -s user lobby";
 
 export function createAgentConnector(deps: { dir: string; commands: Commands; installers: Partial<Record<HarnessId, AgentInstaller>>;
   microapps?: { registry: MicroappRegistry; tools: ToolRegistry; outside(id: string): boolean };
@@ -157,7 +156,7 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
         }
         const saved = await updateConfig(dir, (current) => ({ ...current, agentOn: (current.agentOn ?? []).filter((on) => on !== id) }));
         if (saved.agentOn!.length === 0) await stop();
-        if (!removed) throw new Error(REMOVE_YOURSELF);
+        if (!removed) throw new Error(installer.byHand);
       });
     },
 
