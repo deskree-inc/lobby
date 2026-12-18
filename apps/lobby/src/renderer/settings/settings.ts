@@ -32,6 +32,10 @@ interface SettingsApi extends MicroappApi {
   harnessPlan(id: string): Promise<string>;
   harnessConnect(id: string): Promise<HarnessStatus>;
   harnessDisconnect(id: string): Promise<HarnessStatus>;
+  agentStatus(id: string): Promise<AgentStatus>;
+  agentPlan(id: string): Promise<string>;
+  agentConnect(id: string): Promise<AgentStatus>;
+  agentDisconnect(id: string): Promise<AgentStatus>;
   taskModel(): Promise<string>;
   setTaskModel(model: string): Promise<void>;
   openedDays(): Promise<{ last14: number }>;
@@ -133,6 +137,9 @@ let section: Section = MICROAPP_FROM_HASH !== undefined ? { kind: "microapp", id
   : { kind: location.hash === "#microapps" || ADD_FROM_HASH !== undefined || COMMUNITY_FROM_HASH !== undefined ? "microapps"
     : location.hash === "#shared" ? "shared" : location.hash === "#updates" ? "updates" : "general" };
 let harnesses: HarnessStatus[] = [];
+// "Let my agent operate Lobby" for Claude Code (Task 29), once read.
+interface AgentStatus { on: boolean; reachable: boolean; reason?: string; covers: string }
+let operator: AgentStatus | undefined;
 let model = "";
 let microapps: Microapp[] = [];
 let microappsRead = false;   // until the list is first read, a microapp's page from the address waits for it
@@ -216,14 +223,6 @@ function toggle(label: string, on: boolean, key: string, onChange: (on: boolean)
   b.disabled = disabled;
   b.addEventListener("click", () => onChange(!on));
   return b;
-}
-
-// A switch over a sample value: it changes the value on this page and draws again.
-function sampleToggle(label: string, on: boolean, key: string, set: (on: boolean) => void): HTMLButtonElement {
-  return toggle(label, on, key, (next) => {
-    set(next);
-    render();
-  });
 }
 
 // Choosing with Enter or Space, as a button does, for an element that is not one.
@@ -603,6 +602,63 @@ function confirmConnect(name: string, plan: string, then?: string, plugin = fals
   return confirmAsk(`Connect ${name}?`, `Apps can then see your ${name} sessions: each one's folder, title and status. Only apps you allow can see them.`, "Connect", "primary", more);
 }
 
+// "Let my agent operate Lobby" for Claude Code (Task 29, ADR 0021): its sessions get Lobby's tools and the tools of
+// every app whose "Share tools with your agents" switch is on. Only Claude Code has the connector so far.
+const OPERATOR = "claude-code";
+const OPERATOR_OFF = "Lets your Claude Code sessions use Lobby's tools, and the tools of apps you share with your agents, such as Ask-me desk.";
+const OPERATOR_ON = "New Claude Code sessions get Lobby's tools and your shared apps' tools. A session that was already running gets them when you start it again.";
+
+function operatorRow(): Node {
+  const name = HARNESS_NAMES[OPERATOR]!;
+  const installed = harnesses.find((h) => h.id === OPERATOR)?.installed ?? false;
+  const on = operator?.on ?? false;
+  const word = on ? (operator!.reachable ? "On" : "Not reachable") : "";
+  const detail = on && !operator!.reachable ? (operator!.reason ?? "Lobby could not start its connector.") : on ? OPERATOR_ON : OPERATOR_OFF;
+  const sw = toggle(`Let ${name} use Lobby's tools`, on, `operate:${OPERATOR}`, (next) => {
+    void attempt(`operate:${OPERATOR}`, async () => {
+      if (next) {
+        const plan = await api.agentPlan(OPERATOR);
+        if (!await confirmOperate(name, plan)) return;
+        operator = await api.agentConnect(OPERATOR);
+      } else {
+        operator = await api.agentDisconnect(OPERATOR);
+      }
+    });
+  }, !installed || operator === undefined);
+  const r = row(agentName(name, word, on && operator!.reachable ? "on" : ""), detail, sw);
+  r.dataset.operator = OPERATOR;
+  r.prepend(logo(HARNESS_LOGOS[OPERATOR]!));
+  const failed = problemFor(`operate:${OPERATOR}`);
+  if (failed) r.querySelector(".grow")!.append(failed);
+  return r;
+}
+
+// What turning it on does, before it does it: Claude Code's own `claude mcp add-json` adds one server named lobby,
+// and the exact command is behind "Exact changes".
+function confirmOperate(name: string, plan: string): Promise<boolean> {
+  const facts = el("ul", "s-facts");
+  facts.append(
+    el("li", undefined, `Adds an MCP server named lobby to ${name}, with ${name}'s own claude mcp command`),
+    el("li", undefined, "Keeps your other MCP servers as they are"),
+    el("li", undefined, `${name} still asks you before each tool call, as it does for any tool`),
+    el("li", undefined, "Then: start a new session to get the tools"));
+  const exact = el("pre", "c-code s-plan", plan);
+  exact.hidden = true;
+  const more = el("button", "s-more");
+  more.type = "button";
+  more.setAttribute("aria-expanded", "false");
+  more.append("Exact changes", icon(CHEVRON_DOWN));
+  more.addEventListener("click", () => {
+    exact.hidden = !exact.hidden;
+    more.setAttribute("aria-expanded", String(!exact.hidden));
+  });
+  const box = el("div", "s-connect");
+  box.append(facts, more, exact);
+  return confirmAsk(`Let ${name} use Lobby's tools?`,
+    `Your ${name} sessions can then use Lobby's board commands and the tools of each app whose "Share tools with your agents" switch is on.`,
+    "Turn on", "primary", box);
+}
+
 // A harness Lobby can't connect yet. Its button is off.
 function sampleHarnessRow(s: SampleHarness): Node {
   const r = row(s.name, s.detail, inert("Connect…", "s-agent-act", `sample-harness:${s.id}`, true));
@@ -721,8 +777,7 @@ function renderAgents(): Node[] {
     ...heading("Agents"),
     group("Connected agents", ...harnesses.flatMap(harnessRows),
       ...a.harnesses.filter((x) => !harnesses.some((h) => h.id === x.id)).map(sampleHarnessRow)),
-    group("Agents that can control Lobby", ...a.operators.map((o) =>
-      row(o.name, undefined, sampleToggle(o.name, o.on, `operate:${o.key}`, (on) => (o.on = on))))),
+    group("Agents that can use Lobby's tools", operatorRow()),
     group("Tasks started in Lobby",
       row("Agent", undefined, agentPicker()),
       pickRow(),
@@ -2481,6 +2536,7 @@ async function start(): Promise<void> {
     api.general().catch(() => undefined),
     api.launcherStatus().catch(() => undefined),
     api.updates.state().catch(() => undefined),
+    api.agentStatus(OPERATOR).then((st) => { operator = st; }, () => undefined),
     loadMicroapps(),
     loadBackups(),
     loadShared(),

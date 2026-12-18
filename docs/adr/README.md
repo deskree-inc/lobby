@@ -95,6 +95,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0077](0077-a-harness-is-installed-when-its-program-is.md) | A harness is installed when its program or app is there | Accepted |
 | [0078](0078-update-all-community-apps-and-git-on-windows.md) | Update all Community apps at once, and find git on Windows | Accepted |
 | [0079](0079-lobby-updates-itself-on-windows-through-its-installer.md) | Lobby updates itself on Windows through its installer | Accepted |
+| [0080](0080-the-lobby-connector-is-switched-on-from-settings.md) | The Lobby connector is switched on from Settings | Accepted |
 
 ## Template
 

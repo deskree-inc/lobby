@@ -118,6 +118,11 @@ export const LOBBY_HOST_EVENT = "lobby:host-event" as const;       // main to th
 // harness and config channels above are its too.
 export const HARNESS_PLAN = "harness:plan" as const;
 export const HARNESS_STATUS_CHANGED = "harness:status-changed" as const;
+// "Let my agent operate Lobby" (Task 29, ADR 0021): the connector's switch for one harness.
+export const AGENT_STATUS = "agent:status" as const;
+export const AGENT_PLAN = "agent:plan" as const;
+export const AGENT_CONNECT = "agent:connect" as const;
+export const AGENT_DISCONNECT = "agent:disconnect" as const;
 export const CONFIG_OPENED_DAYS = "config:opened-days" as const;
 export const SETTINGS_MICROAPPS = "settings:microapps" as const;
 export const SETTINGS_SET_PERMISSION = "settings:set-permission" as const;

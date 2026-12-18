@@ -13,7 +13,7 @@ import { BIN, passThrough, startRelay } from "./two-lobbys";
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const SETTINGS_URL = "lobby-app://settings/";
 const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s looking up the claude program
-const NAMES = ["approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeDocs", "closeTab",
+const NAMES = ["agentConnect", "agentDisconnect", "agentPlan", "agentStatus", "approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeDocs", "closeTab",
   "communityApp", "communityPlace", "discardImport", "docsPlace", "forgetAlwaysRun", "general", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus", "home",
   "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "microapps", "onCommunityAdd", "onFullScreen",
   "onHarnessStatus", "onJoinStep", "onMicroappsChange", "onPanelWidth", "onShown", "onTabs", "onUpdatesChange", "openCommunity", "openDocs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
@@ -266,7 +266,8 @@ test("the board's globals and window.lobby hold none of the new calls", async ()
   // The calls Task 63 and Task 111 added to window.lobbySettings, which no other page may hold.
   const newCalls = ["setCap", "chooseFolderFor", "forgetAlwaysRun", "chooseFolderToImport", "importDroppedFolder", "importGit",
     "approveImport", "discardImport", "checkForUpdate", "removeMicroapp", "startDraft", "stageDraft", "launcherStatus",
-    "installLauncher", "removeLauncher", "onMicroappsChange", "general", "setGeneral", "openCommunity", "onCommunityAdd", "communityApp", "communityPlace", "openDocs", "docsPlace", "closeDocs"];
+    "installLauncher", "removeLauncher", "onMicroappsChange", "general", "setGeneral", "openCommunity", "onCommunityAdd", "communityApp", "communityPlace", "openDocs", "docsPlace", "closeDocs",
+    "agentStatus", "agentPlan", "agentConnect", "agentDisconnect"];
   // window.lobbyBoard's keys, as host.spec.ts pins them.
   const boardKeys = ["addFromCommunity", "chrome", "community", "communityTab", "copyDocs", "copyInvitation", "docs", "docsTab", "editing", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
     "onEditLayout", "onFullScreen", "onGoHome", "onOpenCommunity", "onOpenDocs", "onPanelWidth", "onSurface", "openBehind", "openSettings", "prepareSettings", "removeFromSession",

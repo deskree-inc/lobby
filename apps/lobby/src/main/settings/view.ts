@@ -5,7 +5,7 @@
 import { join } from "node:path";
 import { ipcMain, WebContentsView, type BrowserWindow, type Event, type WebFrameMain } from "electron";
 import {
-  CONFIG_OPENED_DAYS, CONFIG_SET_TASK_MODEL, CONFIG_TASK_MODEL, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
+  AGENT_CONNECT, AGENT_DISCONNECT, AGENT_PLAN, AGENT_STATUS, CONFIG_OPENED_DAYS, CONFIG_SET_TASK_MODEL, CONFIG_TASK_MODEL, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
   HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_COMMUNITY_ADD, SETTINGS_OPEN_COMMUNITY, SETTINGS_COMMUNITY_APP, SETTINGS_COMMUNITY_PLACE, SETTINGS_OPEN_DOCS, SETTINGS_DOCS_PLACE, SETTINGS_CLOSE_DOCS, SETTINGS_HOME, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED, SETTINGS_PANEL_WIDTH, SETTINGS_PANEL_WIDTH_CHANGED,
   SETTINGS_GENERAL, SETTINGS_SET_GENERAL,
   SETTINGS_PRIVACY_BACKUPS, SETTINGS_PRIVACY_CLEAR_OPENS, SETTINGS_PRIVACY_CLEAR_SESSIONS, SETTINGS_PRIVACY_SHOW_BACKUPS,
@@ -13,6 +13,7 @@ import {
   SETTINGS_UPDATES_RELEASES, SETTINGS_UPDATES_SET_AUTOMATIC,
 } from "../../shared/ipc";
 import type { HarnessId } from "../../shared/types";
+import type { AgentConnector } from "../connector/agent";
 import type { createGeneral, GeneralSettings } from "../general";
 import { callerCheck, handleFor } from "../host/callers";
 import type { Launcher } from "../launcher";
@@ -75,6 +76,8 @@ export function createSettingsView(deps: {
   chrome?: () => { barHeight: number; inset: number; end?: number; panelWidth?: number };
   // The sidebar's edge dragged: the side panels' width, for Home's list too.
   setPanelWidth?: (width: unknown) => void;
+  // "Let my agent operate Lobby" (Task 29): the connector's switch per harness. Absent, its channels answer that it is off.
+  agent?: Pick<AgentConnector, "status" | "plan" | "connect" | "disconnect">;
   // The end-to-end tests' quiet mode: focusing a view would make Lobby the active app, so the view is never focused.
   quiet?: boolean;
   // The apps open inside, so the page's bar shows their tabs as Home's does, none of them in front while settings is.
@@ -288,6 +291,30 @@ export function createSettingsView(deps: {
   handle(HARNESS_PLAN, (id) => sessions.harnessPlan(harnessId(id)));
   handle(HARNESS_CONNECT, (id) => sessions.harnessConnect(harnessId(id)));
   handle(HARNESS_DISCONNECT, (id) => sessions.harnessDisconnect(harnessId(id)));
+  // The connector's switch. Turning it on runs the harness's own program to add Lobby's entry, so it is the settings
+  // page's alone, like the hooks above, and the page shows the plan before it connects.
+  const NO_AGENT = "Lobby cannot connect an agent for this harness yet";
+  handle(AGENT_STATUS, async (id) => {
+    const h = harnessId(id);
+    return deps.agent ? deps.agent.status(h) : { on: false, reachable: false, covers: "terminal" };
+  });
+  handle(AGENT_PLAN, (id) => {
+    const h = harnessId(id);
+    if (!deps.agent) throw new Error(NO_AGENT);
+    return deps.agent.plan(h);
+  });
+  handle(AGENT_CONNECT, async (id) => {
+    const h = harnessId(id);
+    if (!deps.agent) throw new Error(NO_AGENT);
+    await deps.agent.connect(h);
+    return deps.agent.status(h);
+  });
+  handle(AGENT_DISCONNECT, async (id) => {
+    const h = harnessId(id);
+    if (!deps.agent) throw new Error(NO_AGENT);
+    await deps.agent.disconnect(h);
+    return deps.agent.status(h);
+  });
   handle(CONFIG_TASK_MODEL, () => sessions.taskModel());
   handle(CONFIG_SET_TASK_MODEL, async (model) => {
     if (typeof model !== "string") throw new Error("The model name is not valid");
