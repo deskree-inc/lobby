@@ -1,0 +1,145 @@
+import { existsSync } from "node:fs";
+import { chmod, lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mcpFileInstaller } from "./mcp-file";
+
+let root: string;
+let file: string; // the harness's file, in a folder that does not exist yet
+const bridge = "/made-up/Lobby support/lobby-bridge.sh";
+const entry = { type: "stdio", command: bridge };
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "lobby-mcp-file-"));
+  file = join(root, "harness", "mcp.json");
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+const installer = (name = "Grok Build", e: typeof entry | { command: string } = entry) => mcpFileInstaller({ name, file, entry: e });
+const backup = () => `${file}.lobby-backup`;
+const parsed = async () => JSON.parse(await readFile(file, "utf8"));
+const pretty = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+describe("the MCP file installer", () => {
+  it("with no file and no folder, install makes both and the file holds only Lobby's server, 0600", async () => {
+    const lobby = installer();
+    expect(await lobby.isInstalled()).toBe(false);
+    await lobby.install();
+    expect(await parsed()).toEqual({ mcpServers: { lobby: entry } });
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect(existsSync(backup())).toBe(false);
+    expect(await lobby.isInstalled()).toBe(true);
+    await lobby.remove();
+    expect(await parsed()).toEqual({});
+    expect(await lobby.isInstalled()).toBe(false);
+  });
+
+  it("a file with no bytes, as Antigravity makes it, counts as an empty one", async () => {
+    await mkdir(join(root, "harness"));
+    await writeFile(file, "");
+    const lobby = installer("Antigravity", { command: bridge });
+    await lobby.install();
+    expect(await parsed()).toEqual({ mcpServers: { lobby: { command: bridge } } });
+    expect(await readFile(backup(), "utf8")).toBe("");
+    await lobby.remove();
+    expect(await parsed()).toEqual({});
+  });
+
+  it("keeps every other server and key, backs the file up once, and remove gives back the file as it was", async () => {
+    await mkdir(join(root, "harness"));
+    const before = pretty({ mcpServers: { alpha: { command: "/usr/bin/true", args: ["a"] }, beta: { url: "http://127.0.0.1:1/x" } }, other: { keep: [1, 2] } });
+    await writeFile(file, before, { mode: 0o644 });
+    const lobby = installer();
+    await lobby.install();
+    const during = await parsed();
+    expect(during.mcpServers).toEqual({ alpha: { command: "/usr/bin/true", args: ["a"] }, beta: { url: "http://127.0.0.1:1/x" }, lobby: entry });
+    expect(during.other).toEqual({ keep: [1, 2] });
+    expect((await stat(file)).mode & 0o777).toBe(0o644);
+    expect(await readFile(backup(), "utf8")).toBe(before);
+    expect((await stat(backup())).mode & 0o777).toBe(0o600);
+
+    await lobby.remove();
+    expect(await readFile(file, "utf8")).toBe(await readFile(backup(), "utf8"));
+    // A second round keeps the first backup: it is the file before Lobby ever changed it.
+    await writeFile(file, pretty({ mcpServers: { gamma: { command: "/bin/cat" } } }));
+    await lobby.install();
+    expect(await readFile(backup(), "utf8")).toBe(before);
+  });
+
+  it("an empty mcpServers that was there before stays after remove", async () => {
+    await mkdir(join(root, "harness"));
+    await writeFile(file, pretty({ mcpServers: {} }));
+    const lobby = installer();
+    await lobby.install();
+    await lobby.remove();
+    expect(await parsed()).toEqual({ mcpServers: {} });
+  });
+
+  it("a lobby server of someone else's is refused and left as it was, by install and by remove", async () => {
+    await mkdir(join(root, "harness"));
+    const text = pretty({ mcpServers: { lobby: { type: "stdio", command: "/usr/local/bin/other-lobby" } } });
+    await writeFile(file, text);
+    const lobby = installer();
+    expect(await lobby.isInstalled()).toBe(false);
+    await expect(lobby.install()).rejects.toThrow(
+      new Error("Grok Build already has an MCP server named lobby that is not Lobby's, so Lobby left it as it is."),
+    );
+    await lobby.remove();
+    expect(await readFile(file, "utf8")).toBe(text);
+    expect(existsSync(backup())).toBe(false);
+  });
+
+  it("a file with comments, or one that is not JSON, is never written, and the error says why", async () => {
+    await mkdir(join(root, "harness"));
+    for (const text of ['{\n  // mine\n  "mcpServers": {}\n}\n', "not json", "[1, 2]"]) {
+      await writeFile(file, text);
+      const lobby = installer();
+      const sentence = `Grok Build's MCP file holds comments or is not valid JSON, so Lobby left it as it is: ${file}`;
+      await expect(lobby.install()).rejects.toThrow(new Error(sentence));
+      await expect(lobby.remove()).rejects.toThrow(new Error(sentence));
+      expect(await readFile(file, "utf8")).toBe(text);
+      expect(existsSync(backup())).toBe(false);
+    }
+  });
+
+  it("mcpServers that is not an object is refused", async () => {
+    await mkdir(join(root, "harness"));
+    await writeFile(file, pretty({ mcpServers: ["x"] }));
+    await expect(installer().install()).rejects.toThrow("are not an object");
+    expect(await parsed()).toEqual({ mcpServers: ["x"] });
+  });
+
+  it("a symlinked file is changed where it points, and stays a link", async () => {
+    const real = join(root, "elsewhere", "mcp_config.json");
+    await mkdir(join(root, "elsewhere"));
+    await mkdir(join(root, "harness"));
+    await writeFile(real, pretty({ mcpServers: { alpha: { command: "/bin/cat" } } }));
+    await chmod(real, 0o640);
+    await symlink(real, file);
+    const lobby = installer();
+    await lobby.install();
+    expect((await lstat(file)).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(await readFile(real, "utf8")).mcpServers.lobby).toEqual(entry);
+    expect((await stat(real)).mode & 0o777).toBe(0o640);
+    await lobby.remove();
+    expect((await lstat(file)).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(await readFile(real, "utf8"))).toEqual({ mcpServers: { alpha: { command: "/bin/cat" } } });
+  });
+
+  it("install twice changes nothing the second time; plan names the file, the entry and the backup", async () => {
+    const lobby = installer();
+    await lobby.install();
+    const first = await stat(file);
+    await lobby.install();
+    expect((await stat(file)).ino).toBe(first.ino);
+    const plan = await lobby.plan();
+    expect(plan.split("\n")[0]).toBe(`Lobby will add one MCP server, named lobby, in ${file}:`);
+    expect(plan).toContain(`  "lobby": ${JSON.stringify(entry)}\n`);
+    expect(plan).toContain(backup());
+    expect(installer().byHand).toBe(`Lobby could not take its entry out of Grok Build. To take it out yourself, delete the server named lobby from ${file}`);
+  });
+});
