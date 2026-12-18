@@ -92,11 +92,12 @@ Each record says whether the product owner made the decision in conversation, or
 | [0074](0074-lobby-says-when-it-or-a-microapp-has-an-update.md) | Lobby says when it or a microapp has an update | Accepted, amended by 0078 |
 | [0075](0075-codex-and-cursor-connect-through-their-own-hooks.md) | Codex and Cursor connect through their own hooks | Accepted, amended by 0076 and 0077 |
 | [0076](0076-opencode-connects-through-a-plugin-of-lobbys-own.md) | OpenCode connects through a plugin of Lobby's own | Accepted, amended by 0077 |
-| [0077](0077-a-harness-is-installed-when-its-program-is.md) | A harness is installed when its program or app is there | Accepted |
+| [0077](0077-a-harness-is-installed-when-its-program-is.md) | A harness is installed when its program or app is there | Accepted, amended by 0082 |
 | [0078](0078-update-all-community-apps-and-git-on-windows.md) | Update all Community apps at once, and find git on Windows | Accepted, amended by 0080 |
 | [0079](0079-lobby-updates-itself-on-windows-through-its-installer.md) | Lobby updates itself on Windows through its installer | Accepted |
 | [0080](0080-community-without-git-and-older-git.md) | Community downloads without git, Update all runs in the main process, and Git 2.37 to 2.40 work | Accepted |
 | [0081](0081-the-lobby-connector-is-switched-on-from-settings.md) | The Lobby connector is switched on from Settings | Accepted |
+| [0082](0082-agents-are-found-on-windows-and-looked-for-again.md) | Agents are found on Windows, looked for again, and a removed one never shows Connected | Accepted |
 
 ## Template
 

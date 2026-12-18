@@ -290,6 +290,34 @@ test("Codex, Grok Build (Cursor) and OpenCode are real rows: Connect writes each
   expect(fs.existsSync(plugin)).toBe(false);
 });
 
+test("an agent removed after connecting shows Not installed, never Connected, and Disconnect still takes Lobby's hooks out (ADR 0082)", async () => {
+  test.setTimeout(60_000);
+  const codexHooks = path.join(temp("lobby-e2e-codex-"), "hooks.json");
+  const bin = temp("lobby-e2e-bin-");
+  fs.writeFileSync(path.join(bin, "codex"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  extraEnv = { LOBBY_CODEX_HOOKS: codexHooks, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+  let id = await openFromGear(await launch());
+  await toAgents(id);
+  const CODEX_ROW = '[data-harness="codex"]';
+  await expect.poll(() => text(id, CODEX_ROW), FIRST_FEED).toContain("Codex");
+  await click(id, '[data-key="connect:codex"]');
+  await expect.poll(() => inView(id, `!!document.querySelector('[data-key="confirm:yes"]')`)).toBe(true);
+  await new Promise((r) => setTimeout(r, 500));
+  await click(id, '[data-key="confirm:yes"]');
+  await expect.poll(() => text(id, CODEX_ROW)).toContain("Connected");
+
+  // Codex goes away; its hooks file keeps Lobby's hooks.
+  fs.rmSync(path.join(bin, "codex"));
+  id = await openFromGear(await restart());
+  await toAgents(id);
+  await expect.poll(() => text(id, CODEX_ROW), FIRST_FEED).toContain("Not installed");
+  expect(await text(id, CODEX_ROW)).not.toContain("Connected");
+  expect(await text(id, CODEX_ROW)).toContain("Disconnect takes them out");
+  await click(id, '[data-key="disconnect:codex"]');
+  await expect.poll(() => JSON.parse(fs.readFileSync(codexHooks, "utf8"))).toEqual({});
+  await expect.poll(() => text(id, CODEX_ROW)).not.toContain("Not installed");
+});
+
 test("the Claude Code row shows no status, then connected, then its last update after one posted event, without reopening settings", async () => {
   test.setTimeout(60_000);
   const page = await launch();
