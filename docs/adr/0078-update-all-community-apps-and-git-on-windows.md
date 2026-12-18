@@ -1,6 +1,6 @@
 # 0078. Update all Community apps at once, and find git on Windows
 
-- **Status:** Accepted, amended by 0079
+- **Status:** Accepted, amended by 0080
 - **Date:** 2026-12-18
 - **Decided by:** the product owner asked, 2026-12-18, in chat, for a way to update all microapps, after the Community tab and Add from git failed on Windows 11. How both are done is the writer's call.
 - **Amends:** 0074 (the Microapps page offers Update all), 0070 (where Lobby looks for git on Windows)

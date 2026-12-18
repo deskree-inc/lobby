@@ -30,7 +30,7 @@ try {
   if (!got.packaged || got.version !== version) throw new Error(`smoke-packaged: started ${JSON.stringify(got)}, not the packaged ${version}`);
   const end = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--lobby-board-bar-end").trim());
   if (end !== "144px") throw new Error(`smoke-packaged: the bar keeps ${end} for the window's buttons, not 144px`);
-  // Community (ADR 0079): the packaged app downloads Lobby's public microapps repository and lists its apps, with no
+  // Community (ADR 0080): the packaged app downloads Lobby's public microapps repository and lists its apps, with no
   // git involved, as on a machine that has none.
   const list = await page.evaluate(() => window.lobbyBoard.community());
   if (!list.ok || list.entries.length === 0) throw new Error(`smoke-packaged: Community did not list its apps: ${JSON.stringify(list)}`);

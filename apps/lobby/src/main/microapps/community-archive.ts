@@ -1,4 +1,4 @@
-// Community without git (ADR 0079): Lobby's public microapps repository, fetched as the archive GitHub serves of its
+// Community without git (ADR 0080): Lobby's public microapps repository, fetched as the archive GitHub serves of its
 // default branch, so the Community list, an install from it and an update of an app that came from it need no git
 // program. It stands in for git's clone of that one address only: any other address is refused here, and Add from git
 // still runs git (git.ts).

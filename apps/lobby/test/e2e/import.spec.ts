@@ -80,7 +80,7 @@ async function launch(): Promise<Page> {
       ...process.env,
       PATH: `${bin}:${process.env.PATH ?? ""}`,
       LOBBY_USER_DATA: userData,
-      // Community's download (ADR 0079): this file, once clonesFrom has written it; until then, a failed download.
+      // Community's download (ADR 0080): this file, once clonesFrom has written it; until then, a failed download.
       LOBBY_TEST_COMMUNITY_ARCHIVE: path.join(bin, "community.tar.gz"),
       LOBBY_MICROAPPS_DIR: shipped,
       LOBBY_CLAUDE_SETTINGS: claudeSettings,
@@ -396,7 +396,7 @@ test("Community apps among the ways to add opens the board's Community tab and c
 });
 
 // Lobby's public repository as `repo`: the archive GitHub would serve of it, made by `git archive` from a commit of
-// the folder, which Lobby downloads (after a second) in place of GitHub's (ADR 0079).
+// the folder, which Lobby downloads (after a second) in place of GitHub's (ADR 0080).
 function clonesFrom(repo: string): void {
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Lobby", "-c", "user.email=lobby", "-C", repo, ...args]);
   git("init", "-q");

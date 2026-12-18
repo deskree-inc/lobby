@@ -8,7 +8,7 @@ export function testNetwork(isPackaged: boolean, env: NodeJS.ProcessEnv): { host
   return { hostRules, certFile };
 }
 
-// The end-to-end tests' Community (ADR 0079): a local .tar.gz, as `git archive` makes it, served in place of GitHub's
+// The end-to-end tests' Community (ADR 0080): a local .tar.gz, as `git archive` makes it, served in place of GitHub's
 // archive a second after it is asked for, so a test sees the fetch. A packaged app never has it.
 export function testCommunityArchive(isPackaged: boolean, env: NodeJS.ProcessEnv): string | undefined {
   if (isPackaged) return undefined;

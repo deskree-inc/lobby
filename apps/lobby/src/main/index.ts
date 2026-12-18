@@ -860,7 +860,7 @@ async function start(): Promise<void> {
     ghFound ??= (await resolveProgram("gh", process.env)) ?? undefined;
     return ghFound ?? null;
   };
-  // Community (ADR 0079): the public microapps repository as GitHub's archive, so the list, an install from it and an
+  // Community (ADR 0080): the public microapps repository as GitHub's archive, so the list, an install from it and an
   // update of an app from it need no git program. Node's own fetch: it is the main process's, outside the pages' guard.
   const testArchive = testCommunityArchive(app.isPackaged, process.env);
   const communityGit = communityArchive({
@@ -875,7 +875,7 @@ async function start(): Promise<void> {
     // switch is read at each fetch (issue #320).
     fetchGit: (url, subfolder, { login }) => {
       const github: GitHubLogin | undefined = !login ? undefined : general.get().githubLogin ? { use: true, home: homedir(), gh } : { use: false };
-      // Lobby's own public repository comes as GitHub's archive, with no git (ADR 0079); any other address through git.
+      // Lobby's own public repository comes as GitHub's archive, with no git (ADR 0080); any other address through git.
       const git = isCommunityRepo(url) ? communityGit
         : systemGit({ program: () => findGit(process.env), timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env, ...(github === undefined ? {} : { github }) });
       return fetchFromGit(git, url, subfolder, stagingDir);
