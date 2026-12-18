@@ -38,7 +38,9 @@ body {
   --lobby-board-gap: calc(var(--lobby-space-12) * var(--lobby-board-scale));
   --lobby-board-cell: calc((var(--lobby-size-48) * 3 + var(--lobby-space-8)) * var(--lobby-board-scale)); /* 152, square, at 1 */
   --lobby-board-radius: calc(var(--lobby-radius-16) * var(--lobby-board-scale)); }
-.x-bar { height: var(--lobby-board-bar-height); padding-left: var(--lobby-board-bar-inset); padding-right: var(--lobby-board-bar-end, 0px); -webkit-app-region: drag; }
+/* At its right end, Settings' icon sits 24 px in from the window's edge (16 plus the 8 round the icon in its button), over the panel's
+   own icons; on Windows and Linux, 16 past the room kept for the window's buttons (the product owner, 2026-12-18). */
+.x-bar { height: var(--lobby-board-bar-height); padding-left: var(--lobby-board-bar-inset); padding-right: calc(var(--lobby-board-bar-end, 0px) + var(--lobby-space-16)); -webkit-app-region: drag; }
 /* The slide is on only once the page has its first values (is-ready), so it does not play at load. */
 .is-ready .x-bar { transition: padding-left .35s cubic-bezier(.2, .7, .2, 1); }
 .x-bar button, .x-bar .c-tab { -webkit-app-region: no-drag; }
