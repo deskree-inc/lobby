@@ -27,6 +27,7 @@
     "@playwright/test": "1.65.1",
     "electron": "45.5.0",
     "electron-vite": "6.0.0",
+    "electron-winstaller": "5.4.4",
     "fast-check": "4.11.0",
     "node-gyp": "13.2.0",
     "typescript": "7.0.2",

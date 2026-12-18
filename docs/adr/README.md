@@ -86,14 +86,15 @@ Each record says whether the product owner made the decision in conversation, or
 | [0067](0067-a-packaged-lobby-takes-its-environment-from-the-login-shell.md) | A packaged Lobby takes a few names from the person's login shell | Accepted |
 | [0068](0068-microapps-hear-each-other-wait-for-the-person-and-run-on-their-own.md) | Microapps hear each other, wait for the person, and run on their own | Accepted |
 | [0069](0069-the-first-signed-release-is-built-by-hand.md) | The first signed release is built by hand | Accepted |
-| [0070](0070-lobby-runs-and-ships-on-windows-and-linux.md) | Lobby runs and ships on Windows and Linux | Accepted, amended by 0078 |
-| [0071](0071-lobby-updates-itself-from-its-own-releases.md) | Lobby updates itself from its own releases | Accepted, amended by 0074 |
+| [0070](0070-lobby-runs-and-ships-on-windows-and-linux.md) | Lobby runs and ships on Windows and Linux | Accepted, amended by 0078 and 0079 |
+| [0071](0071-lobby-updates-itself-from-its-own-releases.md) | Lobby updates itself from its own releases | Accepted, amended by 0074 and 0079 |
 | [0072](0072-one-resizable-side-panel-width-and-a-grid-that-grows.md) | One resizable side-panel width, and a Home grid that grows on wide windows | Accepted |
 | [0074](0074-lobby-says-when-it-or-a-microapp-has-an-update.md) | Lobby says when it or a microapp has an update | Accepted, amended by 0078 |
 | [0075](0075-codex-and-cursor-connect-through-their-own-hooks.md) | Codex and Cursor connect through their own hooks | Accepted, amended by 0076 and 0077 |
 | [0076](0076-opencode-connects-through-a-plugin-of-lobbys-own.md) | OpenCode connects through a plugin of Lobby's own | Accepted, amended by 0077 |
 | [0077](0077-a-harness-is-installed-when-its-program-is.md) | A harness is installed when its program or app is there | Accepted |
 | [0078](0078-update-all-community-apps-and-git-on-windows.md) | Update all Community apps at once, and find git on Windows | Accepted, amended by 0080 |
+| [0079](0079-lobby-updates-itself-on-windows-through-its-installer.md) | Lobby updates itself on Windows through its installer | Accepted |
 | [0080](0080-community-without-git-and-older-git.md) | Community downloads without git, Update all runs in the main process, and Git 2.37 to 2.40 work | Accepted |
 
 ## Template

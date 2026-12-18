@@ -1,8 +1,8 @@
-// Lobby updates itself (ADR 0032, as built by ADR 0071): Electron's own updater, fed by update.electronjs.org from the
-// GitHub releases of UPDATE_REPO. Nothing here imports Electron: index.ts gives the updater, the build's own facts and
-// the timers through seams, and the tests give fakes. A build that cannot update (run from source, not signed with a
-// Developer ID, not in Applications, or not on a Mac yet) never names the feed and never checks: the Updates page says
-// why. The person's switch, and when Lobby last heard back from the feed, are kept in updates.json, mode 0600.
+// Lobby updates itself (ADR 0032, as built by ADR 0071, and on Windows by ADR 0079): Electron's own updater, fed by
+// update.electronjs.org from the GitHub releases of UPDATE_REPO. Nothing here imports Electron: index.ts gives the
+// updater, the build's own facts and the timers through seams, and the tests give fakes. A build that cannot update
+// (run from source; on a Mac, not signed with a Developer ID or not in Applications; on Windows, not put in place by
+// Lobby's installer; on Linux, any) never names the feed and never checks: the Updates page says why. The person's switch, and when Lobby last heard back from the feed, are kept in updates.json, mode 0600.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isNewer, parseVersion } from "../shared/version";
@@ -27,6 +27,7 @@ export const NOT_FROM_A_RELEASE = "This copy of Lobby runs from its source, so i
 export const NOT_SIGNED = "This copy of Lobby isn't signed, so it can't update itself. Download the newest release to get updates.";
 export const NOT_IN_APPLICATIONS = "Move Lobby to your Applications folder so it can update itself.";
 export const NOT_ON_THIS_SYSTEM = "Lobby can't update itself on this system yet. Download the newest release to get updates.";
+export const NOT_INSTALLED = "This copy of Lobby wasn't installed with Lobby's installer, so it can't update itself. Install Lobby with the setup file from the newest release to get updates.";
 
 export type UpdatePhase =
   // This build never updates itself. watching: it reads the list of releases (ADR 0074); newer: a newer one is out.
@@ -301,13 +302,16 @@ export function createUpdates(deps: {
   };
 }
 
-// Why this build cannot update, or undefined when it can. Only a packaged Mac app in Applications, signed with a
+// Why this build cannot update, or undefined when it can. On a Mac, only a packaged app in Applications, signed with a
 // Developer ID, can: Squirrel.Mac checks the download's signature against the running app's, and cannot replace an app
-// on a disk image or in a translocated copy. `signature` gives what `codesign -dv` writes about the running app.
+// on a disk image or in a translocated copy. `signature` gives what `codesign -dv` writes about the running app. On
+// Windows, only a Lobby that its installer put in place can (ADR 0079): Squirrel.Windows needs its Update.exe beside
+// the app's folder, and checks no signature. `installed` says whether that Update.exe is there. Linux can't.
 export async function whyCannotUpdate(build: {
-  isPackaged: boolean; platform: string; inApplications(): boolean; signature(): Promise<string>;
+  isPackaged: boolean; platform: string; inApplications(): boolean; signature(): Promise<string>; installed?(): boolean;
 }): Promise<string | undefined> {
   if (!build.isPackaged) return NOT_FROM_A_RELEASE;
+  if (build.platform === "win32") return build.installed?.() === true ? undefined : NOT_INSTALLED;
   if (build.platform !== "darwin") return NOT_ON_THIS_SYSTEM;
   let described: string;
   try {

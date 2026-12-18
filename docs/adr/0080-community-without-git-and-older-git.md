@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-18
 - **Decided by:** the product owner chose, 2026-12-18, in chat, for Community to work on a machine with no Git ("Community without Git"), asked for Add from git to keep working and to say when Git is too old, and reported that Update all stopped when he left the page. How each is done is the writer's call.
-- **Number:** 0079 is taken by an open pull request (#362).
+- **Number:** 0079 is the Windows installer record (#362).
 - **Amends:** 0078 (its "Fetching Community over HTTPS without git" alternative is now the decision; Update all moves to the main process), 0054 and 0056 (how Community's repository is fetched)
 
 ## Context

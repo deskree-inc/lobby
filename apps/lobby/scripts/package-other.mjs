@@ -5,7 +5,10 @@
 // design/, templates/microapp/, the microapp guide and apps/lobby/resources that git tracks, as the Mac's does under
 // Contents/Resources. There is no window add-on: it is macOS's alone. Nothing is signed (ADR 0070).
 //
-//   Windows: dist/Lobby-win32-<arch>/Lobby.exe, and its zip, dist/Lobby-<version>-win32-<arch>.zip
+//   Windows: dist/Lobby-win32-<arch>/Lobby.exe, and its zip, dist/Lobby-<version>-win32-<arch>.zip; on x64 also its
+//            Squirrel.Windows installer (ADR 0079), dist/Lobby-<version>-win32-x64-setup.exe, which installs it in
+//            %LOCALAPPDATA%\Lobby for the person alone, and what that installed copy updates from,
+//            dist/Lobby-<version>-full.nupkg and dist/RELEASES.
 //   Linux:   dist/Lobby-linux-<arch>/lobby, its tarball, dist/Lobby-<version>-linux-<arch>.tar.gz, and a Debian package,
 //            dist/lobby_<version>_<amd64|arm64>.deb, which installs it in /opt/Lobby with a menu entry that also opens
 //            lobby: links, and gives Chromium's sandbox helper the setuid bit it needs.
@@ -15,7 +18,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { packager } from "@electron/packager";
-import { debName, otherFolder, otherArchiveName } from "./other-names.mjs";
+import { debName, nupkgName, otherFolder, otherArchiveName, RELEASES, setupName } from "./other-names.mjs";
 
 const lobby = join(dirname(fileURLToPath(import.meta.url)), "..");
 const root = join(lobby, "..", "..");
@@ -108,8 +111,73 @@ export async function packageOther(platform = process.platform, arch = process.a
     console.log(relative(root, folder));
     console.log(relative(root, archive));
     if (platform === "linux") console.log(relative(root, deb(folder, pkg.version, arch)));
+    if (platform === "win32" && arch === "x64") for (const file of await installer(folder, pkg.version, arch)) console.log(relative(root, file));
   } finally {
     rmSync(stage, { recursive: true, force: true });
+  }
+}
+
+// The Squirrel.Windows installer, made with electron-winstaller, which carries Squirrel's own programs and runs on
+// Windows. Squirrel installs Lobby in %LOCALAPPDATA%\Lobby\app-<version>, beside its Update.exe, with no question to
+// the person and no administrator; src/main/squirrel.ts does Lobby's part of each step. Only x64: update.electronjs.org
+// reads one RELEASES file per release, and a second Windows architecture would need its own.
+async function installer(folder, version, arch) {
+  const out = mkdtempSync(join(tmpdir(), "lobby-squirrel-"));
+  try {
+    try {
+      await squirrelRelease(folder, out, version, arch);
+    } catch (e) {
+      fail(`electron-winstaller failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    const files = [setupName(version, arch), nupkgName(version), RELEASES];
+    return files.map((name) => {
+      const to = join(dist, name);
+      try {
+        copyFileSync(join(out, name), to);
+      } catch {
+        fail(`electron-winstaller made no ${name}`);
+      }
+      return to;
+    });
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+}
+
+// Makes the setup program, the full package and RELEASES for the app in `appDirectory`, into `outputDirectory`; also
+// used by scripts/smoke-installer.mjs for its newer build. electron-winstaller picks its 7-Zip for the machine in an
+// install script, which pnpm does not run (no dependency's script runs here), so Lobby picks it itself, in a copy of
+// the package's programs.
+export async function squirrelRelease(appDirectory, outputDirectory, version, arch) {
+  const { createWindowsInstaller } = await import("electron-winstaller");
+  const vendor = mkdtempSync(join(tmpdir(), "lobby-squirrel-vendor-"));
+  try {
+    const own = join(dirname(fileURLToPath(import.meta.resolve("electron-winstaller"))), "..", "vendor");
+    cpSync(own, vendor, { recursive: true });
+    const machine = process.arch === "arm64" ? "arm64" : "x64";
+    copyFileSync(join(vendor, `7z-${machine}.exe`), join(vendor, "7z.exe"));
+    copyFileSync(join(vendor, `7z-${machine}.dll`), join(vendor, "7z.dll"));
+    await createWindowsInstaller({
+      appDirectory,
+      outputDirectory,
+      vendorDirectory: vendor,
+      usePackageJson: false,
+      name: "Lobby",
+      title: "Lobby",
+      exe: "Lobby.exe",
+      version,
+      authors: "Deskree",
+      owners: "Deskree",
+      description: "See which agent sessions need you",
+      setupExe: setupName(version, arch),
+      setupIcon: join(lobby, "icon", "Lobby.ico"),
+      // Shown in Settings > Apps; Squirrel fetches it when it installs. The repository is public.
+      iconUrl: "https://raw.githubusercontent.com/deskree-inc/lobby/main/apps/lobby/icon/Lobby.ico",
+      noMsi: true,
+      noDelta: true,
+    });
+  } finally {
+    rmSync(vendor, { recursive: true, force: true });
   }
 }
 
