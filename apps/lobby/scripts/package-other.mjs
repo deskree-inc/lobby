@@ -144,7 +144,7 @@ function deb(folder, version, arch) {
       "Maintainer: Lobby",
       "Section: devel",
       "Priority: optional",
-      "Depends: libgtk-3-0 | libgtk-3-0t64, libnss3, libxss1, libasound2 | libasound2t64, libgbm1",
+      "Depends: libgtk-3-0 | libgtk-3-0t64, libnss3, libxss1, libasound2 | libasound2t64, libgbm1, git",
       "Recommends: curl, lsof",
       "Description: Lobby",
       " A desktop app that sits beside an AI coding harness and shows which agent sessions need you.",

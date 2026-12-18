@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -457,4 +458,49 @@ test("Install on a Community app's page opens its review straight away, fetching
   await expect.poll(settingsId).toBeUndefined();
   await expect(page.locator(".x-commtab")).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".x-community h1")).toHaveText("Page only");
+});
+
+test("Update all on the Microapps page updates each Community app that asks for nothing new, and leaves one that asks for more to its own review", async () => {
+  test.setTimeout(90_000);
+  // Two apps installed from Lobby's public repository at 1.0.0.
+  const record = (id: string) => {
+    const dir = path.join(userData, "microapps", id);
+    fs.cpSync(path.join(fixtures, id), dir, { recursive: true });
+    const file = path.join(dir, "lobby.json");
+    return { id, version: "1.0.0", approvedAt: 1, manifestDigest: createHash("sha256").update(fs.readFileSync(file)).digest("hex"),
+      source: { kind: "git", url: "https://github.com/deskree-inc/lobby-microapps", subfolder: id, commit: "f".repeat(40) } };
+  };
+  fs.mkdirSync(path.join(userData, "microapps"), { recursive: true });
+  fs.writeFileSync(path.join(userData, "installed.json"), JSON.stringify([record("page-only"), record("widget-only")]));
+  fs.writeFileSync(path.join(userData, "grants.json"), JSON.stringify({ "page-only": { sessions: true } }));
+  // The repository now has 1.1.0 of each: Page only asks for nothing new, Widget only asks for sessions.
+  const repo = temp("lobby-e2e-community-");
+  for (const [id, permissions] of [["page-only", ["sessions"]], ["widget-only", ["sessions"]]] as const) {
+    fs.cpSync(path.join(fixtures, id), path.join(repo, id), { recursive: true });
+    const file = path.join(repo, id, "lobby.json");
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), version: "1.1.0", permissions }));
+  }
+  fs.writeFileSync(path.join(repo, "catalog.json"), JSON.stringify({ microapps: [{ path: "page-only" }, { path: "widget-only" }] }));
+  clonesFrom(repo);
+
+  // The Community tab reads the list, which tells Lobby both have an update.
+  const page = await launch();
+  await page.getByRole("button", { name: "Add apps" }).click();
+  await page.getByRole("menu", { name: "Add apps" }).getByRole("menuitem", { name: "Community apps" }).click();
+  await expect(page.locator('.x-comm-row[data-id="page-only"]')).toBeVisible(LOADED);
+
+  const id = await openFromGear(page);
+  await click(id, '[data-key="side:microapps"]');
+  await expect.poll(() => text(id, '[data-key="update-all"]'), LOADED).toBe("Update all");
+  expect(await inView(id, `document.querySelector('[data-key="update-all"]').closest('.x-set').textContent`)).toContain("2 apps have an update on Community");
+
+  await click(id, '[data-key="update-all"]');
+  await expect.poll(() => inView(id, `document.querySelector('[data-key="update-all"]').closest('.x-set').textContent`), LOADED)
+    .toContain("Updated Page only. Widget only asks for more, so review it on its own page.");
+  const versions = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(userData, "installed.json"), "utf8")).map((r: { id: string; version: string }) => [r.id, r.version]));
+  expect(versions).toEqual({ "page-only": "1.1.0", "widget-only": "1.0.0" });
+  expect(JSON.parse(fs.readFileSync(path.join(userData, "grants.json"), "utf8"))["page-only"].sessions).toBe(true);
+  // Only Widget only is left, and nothing was left staged.
+  expect(await inView(id, `document.querySelector('[data-key="update-all"]').closest('.x-set').textContent`)).toContain("1 app has an update on Community");
+  expect(fs.readdirSync(path.join(userData, "staging")).filter((n) => !n.startsWith("."))).toEqual([]);
 });
