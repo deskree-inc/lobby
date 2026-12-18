@@ -66,6 +66,12 @@ describe("a clone with no git", () => {
     await expect(git.clone("https://github.com/someone/sketch", join(tmp, "clone"))).rejects.toThrow(NO_GIT);
   });
 
+  it("on macOS and Linux, with no git on the PATH, the Community list says Git is needed", async () => {
+    const env = { PATH: tmp };
+    const git = systemGit({ program: () => findGit(env, "linux"), timeoutMs: 5000, env, lookup });
+    expect(await createCommunity({ git, tempDir: tmp }).read()).toEqual({ ok: false, reason: NEEDS_GIT });
+  });
+
   it("the Community list says Git is needed, not to check the connection", async () => {
     const community = createCommunity({ git: systemGit({ program: async () => null, timeoutMs: 5000, env: {}, lookup }), tempDir: tmp });
     expect(await community.read()).toEqual({ ok: false, reason: NEEDS_GIT });

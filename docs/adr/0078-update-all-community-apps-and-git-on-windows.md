@@ -15,7 +15,8 @@ On Windows 11 the Community tab said "Lobby couldn't reach the community apps. C
 
 - **The Microapps page in settings shows an Updates row when Community lists a newer version of any installed app, with Update all.** It does, for each such app in turn, what Check for update then Update on its page would: the app is staged from where it came from and, when the update adds no permission, approved with the switches as they are now. An update that adds a permission, or otherwise needs a review (ADR 0023), is discarded and named, and is approved only through its own page's review. One that fails stops none of the others. The row says which app it is on, then what it did. `src/renderer/settings/update-all.ts` holds the rule.
 - **On Windows, git is `git.exe` on the PATH, else in the folders Git for Windows installs to** (`Program Files\Git\cmd`, for everyone, or `%LOCALAPPDATA%\Programs\Git\cmd`, for one person), looked for at each fetch, so a git installed while Lobby runs is found at the next Try again. On macOS and Linux it is `git` on the PATH, as before. `src/main/microapps/find-git.ts` holds the rule.
-- **With no git, Lobby says so.** The Community tab says "Lobby needs Git to show the community apps. Install Git from git-scm.com, then try again.", and Add from git and Check for update say the same for a repository. These are fixed words, like every other git failure.
+- **On Linux, the `.deb` depends on `git`,** so installing it installs git too; a fresh Ubuntu desktop has none. The `.tar.gz` installs nothing, and Lobby says Git is needed, below.
+- **With no git, Lobby says so,** on every system. The Community tab says "Lobby needs Git to show the community apps. Install Git from git-scm.com, then try again.", and Add from git and Check for update say the same for a repository. These are fixed words, like every other git failure.
 
 ## Alternatives considered
 
