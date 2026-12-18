@@ -1,4 +1,4 @@
-# 0080. The Lobby connector is switched on from Settings
+# 0081. The Lobby connector is switched on from Settings
 
 - **Status:** Accepted
 - **Date:** 2026-12-18

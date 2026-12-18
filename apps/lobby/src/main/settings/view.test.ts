@@ -198,7 +198,7 @@ describe("settings view", () => {
     for (const channel of invoked) expect(channels).toContain(channel);
     for (const channel of ["settings:microapps", "settings:set-permission", "settings:set-cap", "settings:usage", "settings:choose-folder-for",
       "settings:forget-always-run", "settings:choose-folder-to-import", "settings:import-dropped-folder", "settings:import-git",
-      "settings:approve-import", "settings:discard-import", "settings:check-for-update", "settings:remove-microapp",
+      "settings:approve-import", "settings:discard-import", "settings:check-for-update", "settings:update-all", "settings:update-all-state", "settings:remove-microapp",
       "settings:start-draft", "settings:stage-draft", "settings:launcher-status", "settings:install-launcher",
       "settings:remove-launcher", "settings:sessions-settings", "settings:sessions-set-settings", "settings:sessions-read-invitation",
       "settings:sessions-pending-invitation", "settings:sessions-join", "settings:sessions-list", "settings:sessions-copy-invitation",

@@ -8,7 +8,7 @@
 import { lstat, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { COMMUNITY_REPO } from "../../shared/community";
-import { GitError, NO_GIT, type GitRunner } from "./git";
+import { GitError, NO_GIT, OLD_GIT, type GitRunner } from "./git";
 import { parseManifest, permissionsOf } from "./manifest";
 import { wordsFor, type Weight } from "./words";
 
@@ -45,6 +45,7 @@ export interface Community {
 const NOT_READ = "Lobby couldn't reach the community apps. Check your connection and try again.";
 const NO_LIST = "The community apps list couldn't be read. Try again later.";
 export const NEEDS_GIT = "Lobby needs Git to show the community apps. Install Git from git-scm.com, then try again.";
+export const NEEDS_NEWER_GIT = "Lobby needs Git 2.37 or newer to show the community apps. Update Git from git-scm.com, then try again.";
 
 // A catalog or a manifest is a small file; anything bigger is not read.
 const MAX_FILE_BYTES = 64 * 1024;
@@ -92,7 +93,8 @@ export function createCommunity(deps: { git: GitRunner; tempDir: string; url?: s
         dir = await mkdtemp(join(deps.tempDir, "catalog-"));
         await deps.git.clone(url, dir);
       } catch (error) {
-        return { ok: false, reason: error instanceof GitError && error.message === NO_GIT ? NEEDS_GIT : NOT_READ };
+        const said = error instanceof GitError ? error.message : undefined;
+        return { ok: false, reason: said === NO_GIT ? NEEDS_GIT : said === OLD_GIT ? NEEDS_NEWER_GIT : NOT_READ };
       }
       const catalog = await readJson(join(dir, "catalog.json"));
       const items = itemsOf(catalog);

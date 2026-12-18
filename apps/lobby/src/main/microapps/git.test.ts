@@ -12,7 +12,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createCommands } from "../commands";
 import { loadAgentGate } from "./agent-gate";
 import { checkFolder } from "./check";
-import { checkGitUrl, fetchFromGit, systemGit, type GitHubLogin, type GitRunner } from "./git";
+import { checkGitUrl, fetchFromGit, OLD_GIT, systemGit, type GitHubLogin, type GitRunner } from "./git";
 import { loadGrants } from "./grants";
 import { createImporter } from "./importer";
 import { loadInstalled } from "./installed";
@@ -195,6 +195,29 @@ describe("git", () => {
     // The control: plain git with the same template folder and settings runs both.
     await plainGit(["clone", "--", appUrl, join(work, "control")], added);
     expect(await markers()).toEqual({ hook: true, filter: true });
+  });
+
+  // A git that refuses --attr-source and says it is the version given, as Git for Windows 2.40 does; else the real git.
+  const olderGit = (version: string) => [`case " $* " in *" --attr-source="*) echo "unknown option: --attr-source=x" >&2; exit 129;; esac`,
+    `if [ "$1" = --version ]; then echo "git version ${version}"; exit 0; fi`];
+
+  it("a git from 2.37 to 2.40, which has no --attr-source, still clones, and the repository's hooks and filters still do not run", async () => {
+    const template = join(repos, "template");
+    const filter = join(repos, "filter", "smudge");
+    const added = { GIT_TEMPLATE_DIR: template, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "filter.marker.smudge", GIT_CONFIG_VALUE_0: filter };
+    const git = await runner({ extra: [...olderGit("2.40.1.windows.1"), ...Object.entries(added).map(([k, v]) => `${k}='${v}'`), `export ${Object.keys(added).join(" ")}`] });
+    expect(await git.clone(appUrl, join(work, "runner"))).toEqual({ commit: head });
+    expect(await exists(join(work, "runner", SUBFOLDER, "page.html"))).toBe(true);
+    expect(await markers()).toEqual({ hook: false, filter: false });
+  });
+
+  it("a git older than 2.37 is refused in words that say to update Git, for Add from git and for the Community list", async () => {
+    const git = await runner({ extra: olderGit("2.36.0") });
+    await expect(git.clone(appUrl, join(work, "runner"))).rejects.toThrow(OLD_GIT);
+    const tempDir = join(work, "temp");
+    await mkdir(tempDir);
+    await expect(fetchFromGit(git, appUrl, SUBFOLDER, tempDir)).rejects.toThrow(OLD_GIT);
+    expect(await readdir(tempDir)).toEqual([]);
   });
 
   it("the submodule is not fetched", async () => {

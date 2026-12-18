@@ -1,6 +1,6 @@
 // Starts the Windows or Linux build that `pnpm --filter lobby package` just made, from apps/lobby/dist, on a profile of
-// its own, and checks that its window opens on the board with its bar. Run by the Windows and Linux workflow (ADR 0070);
-// on Linux it needs a display, such as xvfb-run's.
+// its own, and checks that its window opens on the board with its bar and that Community lists apps. Run by the Windows
+// and Linux workflow (ADR 0070); on Linux it needs a display, such as xvfb-run's.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -30,7 +30,11 @@ try {
   if (!got.packaged || got.version !== version) throw new Error(`smoke-packaged: started ${JSON.stringify(got)}, not the packaged ${version}`);
   const end = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--lobby-board-bar-end").trim());
   if (end !== "144px") throw new Error(`smoke-packaged: the bar keeps ${end} for the window's buttons, not 144px`);
-  console.log(`smoke-packaged: ${otherFolder(platform, process.arch)} ${version} opened its board`);
+  // Community (ADR 0080): the packaged app downloads Lobby's public microapps repository and lists its apps, with no
+  // git involved, as on a machine that has none.
+  const list = await page.evaluate(() => window.lobbyBoard.community());
+  if (!list.ok || list.entries.length === 0) throw new Error(`smoke-packaged: Community did not list its apps: ${JSON.stringify(list)}`);
+  console.log(`smoke-packaged: ${otherFolder(platform, process.arch)} ${version} opened its board and listed ${list.entries.length} Community apps`);
 } finally {
   await app.close();
   rmSync(profile, { recursive: true, force: true });
