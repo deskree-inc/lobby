@@ -126,6 +126,18 @@ function replay() {
   });
 }
 
+const chosen = {};
+function config() {
+  const created = recorded.find((r) => r.dir === "agent->client" && r.msg.result?.modes !== undefined);
+  const list = created.msg.result.configOptions.map((o) => (chosen[o.id] === undefined ? o : { ...o, currentValue: chosen[o.id] }));
+  const model = chosen.model;
+  if (process.env.FAKE_EFFORT && model !== undefined && model !== "default[]") {
+    list.push({ id: "effort", name: "Effort", category: "thought_level", type: "select", currentValue: chosen.effort ?? "default",
+      options: [{ value: "low", name: "Low" }, { value: "high", name: "High" }, { value: "default", name: "Default" }] });
+  }
+  return list;
+}
+
 function serve() {
   const initialized = recorded.find((r) => r.dir === "agent->client" && r.msg.id === 0 && r.msg.result?.protocolVersion !== undefined);
   const created = recorded.find((r) => r.dir === "agent->client" && r.msg.result?.modes !== undefined);
@@ -141,9 +153,16 @@ function serve() {
     .onRequest("session/new", ({ params }) => {
       if (scenario === "signed-out") throw new RequestError(-32000, SIGNED_OUT_MARKER);
       leakUrl = split(params.mcpServers?.[0]?.url);
-      return { sessionId: SESSION_ID, modes: created.msg.result.modes };
+      return { sessionId: SESSION_ID, modes: created.msg.result.modes, configOptions: config(), models: created.msg.result.models };
     })
     .onRequest("session/set_mode", () => ({}))
+    // The recorded model select; FAKE_EFFORT adds an effort select (as OpenCode sends one) once a model is chosen.
+    .onRequest("session/set_config_option", ({ params }) => {
+      const option = config().find((o) => o.id === params.configId);
+      if (!option?.options.some((o) => o.value === params.value)) throw new RequestError(-32602, "Invalid params");
+      chosen[params.configId] = params.value;
+      return { configOptions: config() };
+    })
     .onNotification("session/cancel", () => cancel())
     .onRequest("session/prompt", async ({ params, client }) => {
       const { sessionId } = params;

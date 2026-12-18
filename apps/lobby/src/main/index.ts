@@ -83,6 +83,10 @@ import { endSessionsOnRemove, registerBoardSessionChannels } from "./settings/se
 import { createSettingsView, type SettingsHost } from "./settings/view";
 import { readShellEnv, withShellEnv } from "./shell-env";
 import { createTaskService } from "./tasks/service";
+import { taskChoices } from "./tasks/choices";
+import { acpConnector } from "./connectors/acp";
+import { acpChoices } from "./connectors/acp-choices";
+import { cursorAgent, opencodeAgent } from "./connectors/acp-agents";
 import { createTasksView, permissionFeed, type TasksHost } from "./tasks/view";
 import { testHost } from "./test-host";
 import { testInstall } from "./test-install";
@@ -823,7 +827,17 @@ async function start(): Promise<void> {
   const broker = new PermissionBroker();
   const endpoint = await startPermissionEndpoint(broker);
   const tasks = createTaskService({
-    connectors: [claudeCodeConnector({ endpoint, model: () => sessions.taskModel() })], broker, store: sessions.store, now: Date.now,
+    connectors: [
+      claudeCodeConnector({ endpoint, model: () => sessions.taskModel(), effort: () => sessions.taskChoice("claude-code").effort }),
+      acpConnector(cursorAgent, { choice: () => sessions.taskChoice("cursor") }),
+      acpConnector(opencodeAgent, { choice: () => sessions.taskChoice("opencode") }),
+    ],
+    broker, store: sessions.store, now: Date.now,
+  });
+  // What each agent offers in Settings' model and effort menu (ADR 0083), asked in an empty folder of Lobby's own.
+  const agentTaskChoices = taskChoices({
+    saved: (id) => sessions.taskChoice(id), specs: { cursor: cursorAgent, opencode: opencodeAgent },
+    probeDir: join(userData, "agent-probe"), probe: acpChoices, now: Date.now,
   });
   // Every pending ask, with the microapp or draft that started its task, as the task view shows them (Task 13).
   const asks = permissionFeed(tasks);
@@ -835,7 +849,7 @@ async function start(): Promise<void> {
   });
   // Every caller of choose and forget goes through this, so a folder taken away also ends the tasks that hold it.
   const folders = cancelOnFolderChange(await loadFolderGrants(userData, { registry, grants }), { cancelAll: (id) => agent.cancelAll(id) });
-  const agent = createMicroappTasks({ tasks, gate, registry, workDir: (id) => join(userData, "microapp-data", id, "work"), folders, removing,
+  const agent = createMicroappTasks({ tasks, gate, registry, harness: () => sessions.taskAgent(), workDir: (id) => join(userData, "microapp-data", id, "work"), folders, removing,
     projects: { allowed: (id) => grants.has(id, "agent-projects"), list: () => projects.list(), own: (folder) => touchesOwn(userData, folder) } });
   cancelOnSwitchOff(grants, agent);
 
@@ -1429,6 +1443,7 @@ async function start(): Promise<void> {
   const settingsFor = (window: BrowserWindow) => createSettingsView({
     window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
     agent: agentConnector,
+    taskChoices: agentTaskChoices,
     updates: { ...updates, openReleases: () => void shell.openExternal(RELEASES_URL) },
     openCommunity: (view) => {
       const main = mainFrame();

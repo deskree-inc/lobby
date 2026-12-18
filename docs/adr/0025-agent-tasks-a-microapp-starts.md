@@ -4,7 +4,7 @@
 - **Date:** 2026-12-02
 - **Decided by:** the product owner, 2026-12-02, with decision 11 changed by the product owner the same day after experiment 9. One detail is the planner's call, open to correction; it is listed apart below.
 - **Amends:** 0007 (its cap on tasks per hour)
-- **Amended by:** 0051 (the person starts no task in the task view)
+- **Amended by:** 0051 (the person starts no task in the task view), 0083 (a microapp's task runs on the agent chosen in Settings: Claude Code, Grok Build or OpenCode)
 - **Design section:** 6.4 to 6.7; decisions 2, 8, 9, 11, 15 and 23 of the stage 3 plan (`docs/superpowers/plans/2026-12-02-stage-3-microapp-platform.md`)
 
 ## Context

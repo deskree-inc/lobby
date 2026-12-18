@@ -227,6 +227,15 @@ async function filesUnder(folder: string): Promise<string[]> {
 }
 
 describe("agent tasks a microapp starts", () => {
+  it("a task runs on the agent chosen in Settings, read at each start (ADR 0083)", async () => {
+    let chosen: HarnessId = "opencode";
+    agent = createMicroappTasks({ tasks, gate, registry, workDir, folders: noFolders, harness: () => chosen });
+    await started("probe", { prompt: PROMPT });
+    chosen = "cursor";
+    await agent.start("probe", { prompt: PROMPT }, heard().onEvent);
+    expect(tasks.opened.map((o) => o.harness)).toEqual(["opencode", "cursor"]);
+  });
+
   it("a microapp's task runs in its own folder and in read-only mode unless agent-act is on", async () => {
     await started("probe", { prompt: PROMPT });
     expect(tasks.opened).toEqual([{
@@ -388,7 +397,7 @@ describe("agent tasks a microapp starts", () => {
     expect((await agent.start("probe", { prompt: PROMPT }, heard().onEvent)).ok).toBe(true);
   });
 
-  it("a microapp's task always opens its session on Claude Code, never on the protocol connector", async () => {
+  it("with no agent chosen in Settings, a microapp's task opens its session on Claude Code (ADR 0083)", async () => {
     grants.set("probe", "agent-act", true);
     await started("probe", { prompt: PROMPT });
     await started("probe", { prompt: PROMPT, mode: "acting" });

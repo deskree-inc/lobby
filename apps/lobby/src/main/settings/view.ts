@@ -5,13 +5,14 @@
 import { join } from "node:path";
 import { ipcMain, WebContentsView, type BrowserWindow, type Event, type WebFrameMain } from "electron";
 import {
-  AGENT_CONNECT, AGENT_DISCONNECT, AGENT_PLAN, AGENT_STATUS, CONFIG_OPENED_DAYS, CONFIG_SET_TASK_MODEL, CONFIG_TASK_MODEL, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
+  AGENT_CONNECT, AGENT_DISCONNECT, AGENT_PLAN, AGENT_STATUS, CONFIG_OPENED_DAYS, CONFIG_SET_TASK_AGENT, CONFIG_SET_TASK_CHOICE, CONFIG_SET_TASK_MODEL, CONFIG_TASK_AGENT, CONFIG_TASK_CHOICES, CONFIG_TASK_MODEL, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
   HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_COMMUNITY_ADD, SETTINGS_OPEN_COMMUNITY, SETTINGS_COMMUNITY_APP, SETTINGS_COMMUNITY_PLACE, SETTINGS_OPEN_DOCS, SETTINGS_DOCS_PLACE, SETTINGS_CLOSE_DOCS, SETTINGS_HOME, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED, SETTINGS_PANEL_WIDTH, SETTINGS_PANEL_WIDTH_CHANGED,
   SETTINGS_GENERAL, SETTINGS_SET_GENERAL,
   SETTINGS_PRIVACY_BACKUPS, SETTINGS_PRIVACY_CLEAR_OPENS, SETTINGS_PRIVACY_CLEAR_SESSIONS, SETTINGS_PRIVACY_SHOW_BACKUPS,
   SETTINGS_PRIVACY_SHOW_FOLDER, SETTINGS_UPDATES, SETTINGS_UPDATES_CHANGED, SETTINGS_UPDATES_CHECK, SETTINGS_UPDATES_INSTALL,
   SETTINGS_UPDATES_RELEASES, SETTINGS_UPDATES_SET_AUTOMATIC,
 } from "../../shared/ipc";
+import type { TaskAgentChoices } from "../../shared/task-agents";
 import type { HarnessId } from "../../shared/types";
 import type { AgentConnector } from "../connector/agent";
 import type { createGeneral, GeneralSettings } from "../general";
@@ -78,6 +79,8 @@ export function createSettingsView(deps: {
   setPanelWidth?: (width: unknown) => void;
   // "Let my agent operate Lobby" (Task 29): the connector's switch per harness. Absent, its channels answer that it is off.
   agent?: Pick<AgentConnector, "status" | "plan" | "connect" | "disconnect">;
+  // What each agent offers Lobby's tasks, and its saved model and effort (ADR 0083). Absent: Claude Code's list only.
+  taskChoices?: (id: HarnessId) => Promise<TaskAgentChoices>;
   // The end-to-end tests' quiet mode: focusing a view would make Lobby the active app, so the view is never focused.
   quiet?: boolean;
   // The apps open inside, so the page's bar shows their tabs as Home's does, none of them in front while settings is.
@@ -319,6 +322,25 @@ export function createSettingsView(deps: {
   handle(CONFIG_SET_TASK_MODEL, async (model) => {
     if (typeof model !== "string") throw new Error("The model name is not valid");
     await sessions.setTaskModel(model);
+  });
+  handle(CONFIG_TASK_AGENT, () => sessions.taskAgent());
+  handle(CONFIG_SET_TASK_AGENT, (id) => sessions.setTaskAgent(harnessId(id)));
+  handle(CONFIG_TASK_CHOICES, (id) => {
+    const h = harnessId(id);
+    return deps.taskChoices ? deps.taskChoices(h) : Promise.resolve({ ...sessions.taskChoice(h), models: [], efforts: [] });
+  });
+  // Absent or null: the agent's own default. Every value is checked again where it is saved.
+  handle(CONFIG_SET_TASK_CHOICE, (id, choice) => {
+    const h = harnessId(id);
+    const { model, effort } = (typeof choice === "object" && choice !== null ? choice : {}) as Record<string, unknown>;
+    const text = (v: unknown): string | undefined => {
+      if (v === undefined || v === null) return undefined;
+      if (typeof v !== "string") throw new Error("The model or effort is not valid");
+      return v;
+    };
+    const m = text(model);
+    const e = text(effort);
+    return sessions.setTaskChoice(h, { ...(m === undefined ? {} : { model: m }), ...(e === undefined ? {} : { effort: e }) });
   });
   handle(CONFIG_OPENED_DAYS, () => openedDays(deps.dir, deps.today()));
   handle(SETTINGS_GENERAL, () => deps.general.get());

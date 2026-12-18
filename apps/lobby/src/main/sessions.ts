@@ -4,8 +4,9 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { CLAUDE_EFFORTS, TASK_HARNESSES } from "../shared/task-agents";
 import type { HarnessId, HarnessStatus, SessionRecord, SessionStatus } from "../shared/types";
-import { DEFAULT_TASK_MODEL, loadOrCreateConfig, updateConfig, writeIngestAddresses, type LobbyConfig } from "./config";
+import { CHOICE_VALUE, DEFAULT_TASK_MODEL, loadOrCreateConfig, type TaskChoice, updateConfig, writeIngestAddresses, type LobbyConfig } from "./config";
 import { findPresence, PRESENCE, stillThere, type Presence } from "./connectors/detect";
 import { startIngestServer, type IngestServer } from "./glance/ingest-server";
 import { normalizeClaude } from "./glance/normalize-claude";
@@ -27,6 +28,10 @@ export interface SessionsService {
   harnessDisconnect(id: HarnessId): Promise<HarnessStatus>;
   taskModel(): string;
   setTaskModel(model: string): Promise<void>;
+  taskAgent(): HarnessId;                          // the agent Lobby's tasks run on (ADR 0083)
+  setTaskAgent(id: HarnessId): Promise<void>;
+  taskChoice(id: HarnessId): TaskChoice;           // that agent's saved model and effort; Claude Code's model is taskModel
+  setTaskChoice(id: HarnessId, choice: TaskChoice): Promise<void>;
   store: GlanceStore;                              // Task 13 writes Lobby's own sessions through it
   clear(): Promise<void>;                          // empties the list and its snapshot; a harness's next event adds again
   close(): Promise<void>;                          // saves the snapshot, stops the endpoint
@@ -256,6 +261,42 @@ export async function startSessions(opts: {
     async setTaskModel(model) {
       if (!isModel(model)) throw new Error("The model name is not valid");
       cfg = await updateConfig(dir, (saved) => ({ ...saved, taskModel: model }));
+    },
+
+    taskAgent() {
+      return cfg.taskAgent !== undefined && TASK_HARNESSES.includes(cfg.taskAgent) ? cfg.taskAgent : "claude-code";
+    },
+
+    async setTaskAgent(id) {
+      if (!TASK_HARNESSES.includes(id)) throw new Error("That agent can't run Lobby's tasks");
+      cfg = await updateConfig(dir, (saved) => ({ ...saved, taskAgent: id }));
+    },
+
+    taskChoice(id) {
+      const choice = cfg.taskChoices?.[id] ?? {};
+      if (id !== "claude-code") return { ...choice };
+      // Claude Code's effort becomes the argument after --effort, so only its own levels are kept.
+      const effort = (CLAUDE_EFFORTS as readonly string[]).includes(choice.effort ?? "") ? choice.effort : undefined;
+      return { model: isModel(cfg.taskModel) ? cfg.taskModel : DEFAULT_TASK_MODEL, ...(effort === undefined ? {} : { effort }) };
+    },
+
+    async setTaskChoice(id, choice) {
+      if (!TASK_HARNESSES.includes(id)) throw new Error("That agent can't run Lobby's tasks");
+      const valid = (v: unknown) => v === undefined || (typeof v === "string" && CHOICE_VALUE.test(v));
+      if (!valid(choice.model) || !valid(choice.effort)) throw new Error("The model or effort is not valid");
+      if (id === "claude-code") {
+        if (choice.model !== undefined && !isModel(choice.model)) throw new Error("The model name is not valid");
+        if (choice.effort !== undefined && !(CLAUDE_EFFORTS as readonly string[]).includes(choice.effort)) throw new Error("The effort is not valid");
+      }
+      const next: TaskChoice = {
+        ...(choice.model === undefined || id === "claude-code" ? {} : { model: choice.model }),
+        ...(choice.effort === undefined ? {} : { effort: choice.effort }),
+      };
+      cfg = await updateConfig(dir, (saved) => ({
+        ...saved,
+        ...(id === "claude-code" && choice.model !== undefined ? { taskModel: choice.model } : {}),
+        taskChoices: { ...saved.taskChoices, [id]: next },
+      }));
     },
 
     // The Privacy page's Clear (widget board plan Task 113). Only the records go: the harnesses' last-hook times and the

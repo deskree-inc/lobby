@@ -6,7 +6,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { acpConnector } from "./acp";
-import { cursorAgent, type AcpAgentSpec } from "./acp-agents";
+import { acpChoices } from "./acp-choices";
+import { cursorAgent, opencodeAgent, opencodeRules, type AcpAgentSpec } from "./acp-agents";
 import { describeConnectorContract } from "./contract";
 import type { ConnectorSession, PermissionAsk, SessionRequest, TaskEvent, TaskHandle } from "./types";
 
@@ -15,7 +16,7 @@ const FAKE = join(HERE, "../../../test/fakes/fake-acp-agent.mjs");
 const FIXTURES = join(HERE, "../../../test/fixtures/cursor");
 const TIMEOUT = 20_000;
 const SIGNED_OUT_MARKER = "fake-acp-agent-signed-out-marker"; // the fake's own -32000 message
-const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_RECV_OUT", "FAKE_ENV_OUT", "FAKE_OPTIONS", "FAKE_LEAK", "FAKE_SPLIT", "PATH", "SHELL"] as const;
+const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_RECV_OUT", "FAKE_ENV_OUT", "FAKE_OPTIONS", "FAKE_LEAK", "FAKE_SPLIT", "FAKE_EFFORT", "PATH", "SHELL"] as const;
 
 type Msg = { id?: number | string; method?: string; params?: any; result?: any; error?: any };
 const recording: { dir: string; msg: Msg }[] = readFileSync(join(FIXTURES, "acp-updates.ndjson"), "utf8")
@@ -416,5 +417,102 @@ describe("Requests, sessions and the agent", () => {
     await run(open("acting"), allow);
     const seen = JSON.parse(readFileSync(envOut, "utf8"));
     expect(seen).toEqual({ HOME: process.env.HOME, PATH: process.env.PATH, USER: process.env.USER });
+  }, TIMEOUT);
+});
+
+// ADR 0083: the model and effort the person chose in Settings, selected on each new protocol session.
+describe("The model and effort chosen in Settings", () => {
+  const withChoice = (mode: SessionRequest["mode"], choice: { model?: string; effort?: string }) => {
+    const session = acpConnector(fakeSpec(), { choice: () => choice }).openSession({ cwd, mode });
+    sessions.push(session);
+    return session;
+  };
+  const configCalls = () => received().filter((m) => m.method === "session/set_config_option").map((m) => m.params);
+
+  it("with nothing chosen, no option is set and the agent runs on its own default", async () => {
+    fake("allow-flow");
+    const { events } = await run(withChoice("acting", {}), allow);
+    expect(events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+    expect(configCalls()).toEqual([]);
+  }, TIMEOUT);
+
+  it("a chosen model the agent offers is set before the prompt", async () => {
+    fake("allow-flow");
+    const { events } = await run(withChoice("acting", { model: "grok-4.6[effort=high,fast=true]" }), allow);
+    expect(events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+    expect(configCalls()).toEqual([{ sessionId: expect.any(String), configId: "model", value: "grok-4.6[effort=high,fast=true]" }]);
+    const methods = received().map((m) => m.method).filter(Boolean);
+    expect(methods.indexOf("session/set_config_option")).toBeLessThan(methods.indexOf("session/prompt"));
+  }, TIMEOUT);
+
+  it("a model and then an effort are set, in that order, when the agent offers an effort for that model", async () => {
+    fake("allow-flow", { FAKE_EFFORT: "1" });
+    const { events } = await run(withChoice("acting", { model: "composer-2.5[fast=true]", effort: "high" }), allow);
+    expect(events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+    expect(configCalls().map((p) => [p.configId, p.value])).toEqual([["model", "composer-2.5[fast=true]"], ["effort", "high"]]);
+  }, TIMEOUT);
+
+  it("a model the agent no longer offers fails the task in Lobby's words, and nothing is prompted", async () => {
+    fake("allow-flow");
+    const { events } = await run(withChoice("acting", { model: "gone-model" }), allow);
+    const done = events.at(-1) as Extract<TaskEvent, { type: "done" }>;
+    expect(done.outcome).toBe("failed");
+    expect(done.error).toMatch(/no longer offers the model or effort chosen in Settings/);
+    expect(received().some((m) => m.method === "session/prompt")).toBe(false);
+  }, TIMEOUT);
+
+  it("an effort with no effort option to set it fails the task", async () => {
+    fake("allow-flow");
+    const { events } = await run(withChoice("read-only", { effort: "high" }), allow);
+    expect((events.at(-1) as Extract<TaskEvent, { type: "done" }>).outcome).toBe("failed");
+  }, TIMEOUT);
+});
+
+describe("What an agent offers, asked for Settings", () => {
+  it("lists the agent's models with its own default, and no effort while it offers none", async () => {
+    fake("allow-flow");
+    const c = await acpChoices(fakeSpec(), cwd);
+    expect(c.error).toBeUndefined();
+    expect(c.defaultModel).toBe("default[]");
+    expect(c.models[0]).toEqual({ value: "default[]", name: "Auto" });
+    expect(c.models.length).toBeGreaterThan(5);
+    expect(c.efforts).toEqual([]);
+    expect(received().some((m) => m.method === "session/prompt")).toBe(false);
+  }, TIMEOUT);
+
+  it("with a model, lists that model's efforts, and the default model is still the agent's own", async () => {
+    fake("allow-flow", { FAKE_EFFORT: "1" });
+    const c = await acpChoices(fakeSpec(), cwd, "composer-2.5[fast=true]");
+    expect(c.defaultModel).toBe("default[]");
+    expect(c.efforts.map((e) => e.value)).toEqual(["low", "high", "default"]);
+    expect(c.defaultEffort).toBe("default");
+  }, TIMEOUT);
+
+  it("a missing program and a signed-out agent each answer in Lobby's own words", async () => {
+    expect((await acpChoices({ ...fakeSpec(), command: async () => null }, cwd)).error).toMatch(/not installed/);
+    fake("signed-out");
+    expect((await acpChoices(fakeSpec(), cwd)).error).toMatch(/not signed in/);
+  }, TIMEOUT);
+});
+
+describe("OpenCode", () => {
+  it("runs in plan mode read-only and build mode acting", () => {
+    expect(opencodeAgent.modeFor("read-only")).toEqual({ setModeId: "plan" });
+    expect(opencodeAgent.modeFor("acting")).toEqual({ setModeId: "build" });
+  });
+
+  it("asks before every command, edit, fetch and folder outside the task's, for both its agents, and allows a granted folder", () => {
+    const rules = JSON.parse(opencodeRules({ extraFolders: [{ path: "/data/granted", write: false }] }));
+    const ask = { edit: "ask", bash: "ask", webfetch: "ask", websearch: "ask", external_directory: { "*": "ask", "/data/granted/*": "allow" } };
+    expect(rules).toEqual({ permission: ask, agent: { build: { permission: ask }, plan: { permission: ask } } });
+  });
+
+  it("gets its rules in OPENCODE_CONFIG_CONTENT, and the connector passes them to the program", async () => {
+    const envOut = join(scratch, "env.json");
+    fake("allow-flow");
+    const spec: AcpAgentSpec = { ...fakeSpec(), envFor: () => ({ FAKE_ENV_OUT: envOut, OPENCODE_CONFIG_CONTENT: opencodeRules({}) }) };
+    await run(open("acting", spec), allow);
+    expect(existsSync(envOut)).toBe(true);
+    expect(opencodeAgent.envFor?.({ cwd, mode: "acting" })).toEqual({ OPENCODE_CONFIG_CONTENT: opencodeRules({}) });
   }, TIMEOUT);
 });

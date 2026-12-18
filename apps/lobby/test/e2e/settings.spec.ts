@@ -290,6 +290,55 @@ test("Codex, Grok Build (Cursor) and OpenCode are real rows: Connect writes each
   expect(fs.existsSync(plugin)).toBe(false);
 });
 
+test("tasks can run on a connected OpenCode: the Agent menu offers it, Codex is listed off, and OpenCode's own models fill the Model menu (ADR 0083)", async () => {
+  test.setTimeout(90_000);
+  const codexHooks = path.join(temp("lobby-e2e-codex-"), "hooks.json");
+  const opencodeConfig = temp("lobby-e2e-opencode-");
+  // A stand-in codex, and an opencode whose protocol mode is the fake agent, which answers with Cursor's recorded models.
+  const bin = temp("lobby-e2e-bin-");
+  const fakeAgent = path.resolve(__dirname, "../fakes/fake-acp-agent.mjs");
+  fs.writeFileSync(path.join(bin, "codex"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "opencode"), `#!/bin/sh\nFAKE_SCENARIO=allow-flow exec "${process.execPath}" "${fakeAgent}"\n`, { mode: 0o755 });
+  extraEnv = { LOBBY_CODEX_HOOKS: codexHooks, LOBBY_OPENCODE_CONFIG: opencodeConfig, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+  const id = await openFromGear(await launch());
+  await toAgents(id);
+  await expect.poll(() => text(id, '[data-harness="opencode"]'), FIRST_FEED).toContain("OpenCode");
+
+  // Not connected yet: only Claude Code.
+  await click(id, '[data-key="pick-agent"]');
+  await expect.poll(() => inView(id, "[...document.querySelectorAll('.s-pick .mi')].map((m) => m.dataset.key)")).toEqual(["agent:claude-code"]);
+  await click(id, '[data-key="pick-agent"]');
+
+  for (const h of ["codex", "opencode"]) {
+    await click(id, `[data-key="connect:${h}"]`);
+    await expect.poll(() => inView(id, `!!document.querySelector('[data-key="confirm:yes"]')`)).toBe(true);
+    await new Promise((r) => setTimeout(r, 500));
+    await click(id, '[data-key="confirm:yes"]');
+    await expect.poll(() => text(id, `[data-harness="${h}"]`)).toContain("Connected");
+  }
+
+  await click(id, '[data-key="pick-agent"]');
+  await expect.poll(() => inView(id, "[...document.querySelectorAll('.s-pick .mi')].map((m) => [m.dataset.key, m.getAttribute('aria-disabled'), m.innerText.replace(/\\s+/g, ' ').trim()])")).toEqual([
+    ["agent:claude-code", null, "Claude Code"], ["agent:opencode", null, "OpenCode"], ["agent:codex", "true", "Codex Can't run tasks yet"]]);
+  // Codex can't be chosen.
+  await click(id, '[data-key="agent:codex"]');
+  await click(id, '[data-key="agent:opencode"]');
+  const saved = () => JSON.parse(fs.readFileSync(path.join(userData, "config.json"), "utf8"));
+  await expect.poll(() => saved().taskAgent).toBe("opencode");
+  await expect.poll(() => text(id, '[data-key="pick-agent"]')).toBe("OpenCode");
+  expect(await inView(id, "document.querySelector('.s-content').innerText")).toContain("Lobby makes it ask before every command");
+
+  // OpenCode's own list, asked through its protocol mode, with its default first.
+  await expect.poll(() => text(id, '[data-key="pick"]'), { timeout: 20_000 }).toBe("Default (Auto)");
+  await click(id, '[data-key="pick"]');
+  await expect.poll(() => inView(id, "document.querySelectorAll('.s-pick .mi[data-key^=\"model:\"]').length")).toBeGreaterThan(5);
+  await click(id, '[data-key="model:grok-4.6[effort=high,fast=true]"]');
+  await expect.poll(() => saved().taskChoices?.opencode?.model).toBe("grok-4.6[effort=high,fast=true]");
+  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("grok-4.6");
+  // Claude Code's own model was not touched.
+  expect(saved().taskModel).toBe("sonnet");
+});
+
 test("an agent removed after connecting shows Not installed, never Connected, and Disconnect still takes Lobby's hooks out (ADR 0082)", async () => {
   test.setTimeout(60_000);
   const codexHooks = path.join(temp("lobby-e2e-codex-"), "hooks.json");
@@ -335,30 +384,40 @@ test("the Claude Code row shows no status, then connected, then its last update 
   expect(await text(id, CLAUDE_ROW)).toContain("Connected");
 });
 
-test("the Model and effort menu shows the saved task model, and choosing Opus from it is in config.json after a restart", async () => {
+test("the Model and effort menu shows the saved task model and effort, and both are in config.json after a restart", async () => {
   test.setTimeout(60_000);
   let id = await openFromGear(await launch());
   await toAgents(id);
-  expect(await text(id, '[data-key="pick"]')).toBe("Sonnet · Medium");
+  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("Sonnet · Default");
 
   await click(id, '[data-key="pick"]');
   await expect.poll(() => inView(id, "[...document.querySelectorAll('.s-pick .mi')].map((m) => m.innerText)")).toEqual(
-    ["Sonnet", "Opus", "Haiku", "Low", "Medium", "High"]);
+    ["Sonnet", "Opus", "Haiku", "Default", "Low", "Medium", "High", "Extra high", "Max"]);
   await click(id, '[data-key="model:opus"]');
-  await expect.poll(() => {
+  const saved = () => {
     const file = path.join(userData, "config.json");
-    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).taskModel : undefined;
-  }).toBe("opus");
-  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("Opus · Medium");
+    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : undefined;
+  };
+  await expect.poll(() => saved()?.taskModel).toBe("opus");
+  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("Opus · Default");
 
-  // Effort is a sample: it changes the label and closes the menu, and nothing is saved.
-  await click(id, '[data-key="effort:High"]');
+  // The menu stays open on the model's efforts. Effort is saved too (ADR 0083), and closes the menu.
+  await click(id, '[data-key="effort:high"]');
+  await expect.poll(() => saved()?.taskChoices?.["claude-code"]?.effort).toBe("high");
   await expect.poll(() => text(id, '[data-key="pick"]')).toBe("Opus · High");
   expect(await inView(id, "!!document.querySelector('.s-pick .c-menu')")).toBe(false);
 
   id = await openFromGear(await restart());
   await toAgents(id);
-  expect(await text(id, '[data-key="pick"]')).toBe("Opus · Medium");
+  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("Opus · High");
+});
+
+test("the Agent menu lists Claude Code, and another agent only once it is connected", async () => {
+  const id = await openFromGear(await launch());
+  await toAgents(id);
+  expect(await text(id, '[data-key="pick-agent"]')).toBe("Claude Code");
+  await click(id, '[data-key="pick-agent"]');
+  await expect.poll(() => inView(id, "[...document.querySelectorAll('.s-pick .mi')].map((m) => m.dataset.key)")).toEqual(["agent:claude-code"]);
 });
 
 test("a saved task model the menu doesn't list shows by its own name, with no model ticked", async () => {
@@ -366,7 +425,7 @@ test("a saved task model the menu doesn't list shows by its own name, with no mo
   await inView(id, `window.lobbySettings.setTaskModel("claude-sonnet-4-5")`);
   id = await openFromGear(await restart());
   await toAgents(id);
-  expect(await text(id, '[data-key="pick"]')).toBe("claude-sonnet-4-5 · Medium");
+  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("claude-sonnet-4-5 · Default");
   await click(id, '[data-key="pick"]');
   await expect.poll(() => inView(id, "document.querySelectorAll('.s-pick .mi[data-key^=\"model:\"].on').length")).toBe(0);
 });
@@ -426,7 +485,7 @@ test("every control is reachable and operable from the keyboard", async () => {
   await press(id, "Down");
   expect(await focusedKey(id)).toBe("model:opus");
   await press(id, "Return");
-  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("Opus · Medium");
+  await expect.poll(() => text(id, '[data-key="pick"]')).toBe("Opus · Default");
   await press(id, "Escape");
   await expect.poll(() => inView(id, "!!document.querySelector('.s-pick .c-menu')")).toBe(false);
   expect(await focusedKey(id)).toBe("pick");
