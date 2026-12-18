@@ -64,6 +64,7 @@
 // setting passed in the environment (git help config, GIT_CONFIG_COUNT: "overridden by any explicit options passed via
 // git -c").
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { lstat, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { isIP } from "node:net";
@@ -296,7 +297,8 @@ export async function fetchFromGit(git: GitRunner, url: string, subfolder: strin
     }
     if (!(await isKind(join(dir, "lobby.json"), "file"))) throw new GitError(subfolder === undefined ? NO_MANIFEST : NO_MANIFEST_IN);
     if (subfolder !== undefined) {
-      moved = await mkdtemp(join(tempDir, "git-"));
+      // A new name, not a folder made first: Windows refuses to rename a folder onto an existing one, even an empty one.
+      moved = join(tempDir, `git-${randomUUID()}`);
       await rename(dir, moved);
       await rm(clone, { recursive: true, force: true });
       dir = moved;
