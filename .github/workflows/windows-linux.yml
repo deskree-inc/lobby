@@ -1,6 +1,8 @@
 # Lobby on Windows and Linux (ADR 0070). On every pull request and push to main it type-checks and runs the unit tests
 # on both, and packages both. When a person publishes a release (the Mac one, made by hand with publish:release or
-# publish:preview), it packages Windows and Linux from that release's tag and adds the files to it.
+# publish:preview), it packages Windows and Linux from that release's tag and adds the files to it. On Windows that
+# includes the installer and what an installed Lobby updates from (ADR 0079): the setup program, the full package and
+# RELEASES, which update.electronjs.org reads from the release.
 name: Windows and Linux
 
 on:
@@ -72,6 +74,9 @@ jobs:
             apps/lobby/dist/*.zip
             apps/lobby/dist/*.tar.gz
             apps/lobby/dist/*.deb
+            apps/lobby/dist/*.exe
+            apps/lobby/dist/*.nupkg
+            apps/lobby/dist/RELEASES
           if-no-files-found: error
       - name: Add the files to the release
         if: github.event_name == 'release'
@@ -81,5 +86,12 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           shopt -s nullglob
-          files=(apps/lobby/dist/*.zip apps/lobby/dist/*.tar.gz apps/lobby/dist/*.deb)
+          # RELEASES goes last: update.electronjs.org offers the update once it is there, and the package it names must be
+          # there first.
+          files=(apps/lobby/dist/*.zip apps/lobby/dist/*.tar.gz apps/lobby/dist/*.deb apps/lobby/dist/*.exe apps/lobby/dist/*.nupkg)
           gh release upload "$TAG" "${files[@]}" --clobber
+          if [ -f apps/lobby/dist/RELEASES ]; then gh release upload "$TAG" apps/lobby/dist/RELEASES --clobber; fi
+      # Last, as it installs Lobby on the runner and leaves dist as it was; a release's files are already uploaded.
+      - name: The installer installs Lobby, which updates to a newer build and uninstalls
+        if: runner.os == 'Windows' && github.event_name != 'release'
+        run: node apps/lobby/scripts/smoke-installer.mjs

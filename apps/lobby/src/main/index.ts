@@ -1,6 +1,6 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { X509Certificate } from "node:crypto";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
@@ -15,6 +15,7 @@ import { findGit } from "./microapps/find-git";
 import { createGeneral } from "./general";
 import { needsYou } from "./glance/state";
 import { createPanelWidth } from "./panel-width";
+import { loginItemArgs, shortcutArgs, squirrelStep, updateExeOf } from "./squirrel";
 import { createBackgroundPages } from "./host/background";
 import { createEventBus } from "./host/events";
 import { createNotifier, createWaker } from "./host/notify";
@@ -163,13 +164,36 @@ if (!checking && process.env.LOBBY_USER_DATA) {
   app.setPath("userData", process.env.LOBBY_USER_DATA);
 }
 
+// Lobby put in place by its Windows installer (ADR 0079): Squirrel starts Lobby.exe with a --squirrel- switch when it
+// installs, updates or removes it. Lobby then does only its part of that step and exits, before the single-instance
+// lock, so it never stands in for a running Lobby. Update.exe goes on making the shortcuts after Lobby has exited.
+const squirrel = !checking && app.isPackaged && process.platform === "win32" ? squirrelStep(process.argv) : undefined;
+if (squirrel !== undefined) {
+  const updateExe = updateExeOf(process.execPath, existsSync);
+  // lobby: links open this version from now on; on removal they stop. Electron removes the link only when it names the
+  // running Lobby.exe, which an older version may have written, so it is written once more first.
+  if (squirrel.kind !== "quit") app.setAsDefaultProtocolClient("lobby");
+  if (squirrel.kind === "uninstall") {
+    app.removeAsDefaultProtocolClient("lobby");
+    if (updateExe !== undefined) app.setLoginItemSettings({ openAtLogin: false, path: updateExe, args: loginItemArgs() });
+  }
+  if (updateExe !== undefined && squirrel.kind !== "quit") {
+    try {
+      spawn(updateExe, shortcutArgs(squirrel.kind), { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    } catch {
+      // Lobby still installs and starts; only its shortcuts are missing.
+    }
+  }
+  app.exit(0);
+}
+
 // Invitation links (stage 4 Task 108). Lobby runs as one instance, so a lobby: link opened while it runs reaches the
 // running one. The lock is keyed on the profile, so it is asked for once LOBBY_USER_DATA is applied, and a second start
 // hands its command line to the first and exits before it does any work. Check mode never asks and never takes a link.
 // A link that comes before start has made the window is held, the command line's first, and taken in arrival order
 // once it exists. A link only fills in the join step, and its text is never written anywhere.
 // (a second start still runs the rest of this file while it exits, so what starts a program checks `first`)
-const first = checking || app.requestSingleInstanceLock();
+const first = checking || (squirrel === undefined && app.requestSingleInstanceLock());
 if (!first) app.exit(0);
 let showWindow: () => void = () => undefined;
 // Whether Keep in the menu bar is on, set once start() has read the general settings (Task 112).
@@ -708,7 +732,11 @@ async function start(): Promise<void> {
     dir: userData,
     system: {
       setLoginItem: (on) => {
-        if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: on });
+        if (!app.isPackaged) return;
+        // An installed Lobby on Windows starts at login through Update.exe, which always finds the newest version
+        // (ADR 0079); any other build names itself.
+        const updateExe = process.platform === "win32" ? updateExeOf(process.execPath, existsSync) : undefined;
+        app.setLoginItemSettings(updateExe === undefined ? { openAtLogin: on } : { openAtLogin: on, path: updateExe, args: loginItemArgs() });
       },
       // The Dock's badge on macOS; Linux desktops that show a count on the launcher icon take it as a number.
       setBadge: (text) => (process.platform === "darwin" ? app.dock?.setBadge(text) : app.setBadgeCount(Number(text) || 0)),
@@ -1283,13 +1311,14 @@ async function start(): Promise<void> {
     backups: () => [claudeSettingsPath(), codexHooksPath(), cursorHooksPath()].map((file) => `${file}.lobby-backup`),
     finder: { reveal: (p) => shell.showItemInFolder(p), open: (d) => void shell.openPath(d) },
   });
-  // Lobby's own updates (ADR 0071). Only a signed release in Applications names the feed and checks; any other build
-  // says why on the Updates page and contacts nothing.
+  // Lobby's own updates (ADR 0071, ADR 0079). Only a signed release in Applications, or on Windows a Lobby its installer
+  // put in place, names the feed and checks; any other build says why on the Updates page.
   const updates = createUpdates({
     dir: userData, version: app.getVersion(), platform: process.platform, arch: process.arch, now: () => Date.now(),
     unavailable: () => whyCannotUpdate({
       isPackaged: app.isPackaged, platform: process.platform,
       inApplications: () => app.isInApplicationsFolder(),
+      installed: () => updateExeOf(process.execPath, existsSync) !== undefined,
       signature: () => new Promise((resolveSignature, reject) => {
         const bundle = appBundleOf(process.execPath);
         if (bundle === undefined) return reject(new Error("Not an app bundle"));

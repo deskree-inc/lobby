@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   appBundleOf, CHECK_EVERY_MS, COULD_NOT_CHECK, createUpdates, feedUrl, FIRST_CHECK_MS, NOT_FROM_A_RELEASE, NOT_IN_APPLICATIONS,
-  NOT_ON_THIS_SYSTEM, NOT_SIGNED, newestRelease, plainNotes, releaseIsNewer, RELEASES_API_URL, UPDATE_REPO, whyCannotUpdate,
+  NOT_INSTALLED, NOT_ON_THIS_SYSTEM, NOT_SIGNED, newestRelease, plainNotes, releaseIsNewer, RELEASES_API_URL, UPDATE_REPO, whyCannotUpdate,
   type UpdaterEvents,
 } from "./updates";
 import { expectMode } from "../../test/mode";
@@ -341,10 +341,18 @@ describe("whyCannotUpdate", () => {
   it("a run from source, another system, an ad hoc or unsigned app, or one outside Applications cannot", async () => {
     expect(await whyCannotUpdate(build({ isPackaged: false }))).toBe(NOT_FROM_A_RELEASE);
     expect(await whyCannotUpdate(build({ platform: "linux" }))).toBe(NOT_ON_THIS_SYSTEM);
-    expect(await whyCannotUpdate(build({ platform: "win32" }))).toBe(NOT_ON_THIS_SYSTEM);
+    expect(await whyCannotUpdate(build({ platform: "win32" }))).toBe(NOT_INSTALLED);
     expect(await whyCannotUpdate(build({ signature: async () => "Executable=x\nSignature=adhoc\n" }))).toBe(NOT_SIGNED);
     expect(await whyCannotUpdate(build({ signature: async () => { throw new Error("code object is not signed at all"); } }))).toBe(NOT_SIGNED);
     expect(await whyCannotUpdate(build({ inApplications: () => false }))).toBe(NOT_IN_APPLICATIONS);
+  });
+
+  it("on Windows, a Lobby its installer put in place can, signed or not, and an unzipped copy cannot", async () => {
+    const unsigned = async () => { throw new Error("no codesign on Windows"); };
+    expect(await whyCannotUpdate(build({ platform: "win32", installed: () => true, signature: unsigned, inApplications: () => false }))).toBeUndefined();
+    expect(await whyCannotUpdate(build({ platform: "win32", installed: () => false }))).toBe(NOT_INSTALLED);
+    expect(await whyCannotUpdate(build({ platform: "win32", installed: () => true, isPackaged: false }))).toBe(NOT_FROM_A_RELEASE);
+    expect(await whyCannotUpdate(build({ platform: "linux", installed: () => true }))).toBe(NOT_ON_THIS_SYSTEM);
   });
 
   it("finds the .app folder of the running program", () => {
