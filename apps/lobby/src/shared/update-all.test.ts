@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { Staged } from "./microapp-page";
-import { updateAll, updateAllWords, type UpdateAllApi } from "./update-all";
+import { updateAll, updateAllWords, type StagedUpdate, type UpdateAllApi } from "./update-all";
 
-const staged = (id: string, extra: Partial<Staged> = {}): Staged => ({
-  token: `t-${id}`, id, name: id, version: "1.1.0", description: "", source: { kind: "git" }, heading: "",
-  asks: [{ key: "agent-read", label: "", text: "", weight: "normal", startOn: false }, { key: "folder:0", label: "", text: "", weight: "normal", startOn: false }],
-  findings: [], ...extra,
+const staged = (id: string, extra: Partial<StagedUpdate> = {}): StagedUpdate => ({
+  token: `t-${id}`, asks: [{ key: "agent-read" }, { key: "folder:0" }], ...extra,
 });
-const update = (needsApproval: boolean) => ({ fromVersion: "1.0.0", added: [], removed: [], toolsChanged: [], needsApproval });
+const update = (needsApproval: boolean) => ({ needsApproval });
 
-function fakeApi(answers: Record<string, Staged | Error>, approveFails: string[] = []) {
+function fakeApi(answers: Record<string, StagedUpdate | Error>, approveFails: string[] = []) {
   const calls: string[] = [];
   const api: UpdateAllApi = {
     async checkForUpdate(id) {

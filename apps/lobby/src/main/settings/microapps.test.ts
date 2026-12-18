@@ -40,6 +40,8 @@ const CALLS: Record<string, unknown[]> = {
   "settings:approve-import": ["token", ["sessions"]],
   "settings:discard-import": ["token"],
   "settings:check-for-update": ["notes"],
+  "settings:update-all": [],
+  "settings:update-all-state": [],
   "settings:remove-microapp": ["notes"],
   "settings:start-draft": ["A made-up tea timer"],
   "settings:stage-draft": ["1"],
@@ -69,6 +71,8 @@ function standIns() {
     approve: vi.fn(async () => ({ ok: true, id: "notes" }) as const),
     discard: vi.fn(async () => {}),
     checkForUpdate: vi.fn(async () => STAGED),
+    updateAll: vi.fn(() => {}),
+    updateAllState: vi.fn(() => ({})),
     remove: vi.fn(async () => ({ ok: true }) as const),
     onChange: vi.fn(() => () => {}),
   };

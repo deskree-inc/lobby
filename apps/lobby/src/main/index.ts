@@ -12,6 +12,7 @@ import { createCommands, type Commands, type Surfaces } from "./commands";
 import { claudeCodeConnector } from "./connectors/claude-code";
 import { resolveProgram } from "./connectors/resolve-program";
 import { findGit } from "./microapps/find-git";
+import { communityArchive, isCommunityRepo } from "./microapps/community-archive";
 import { createGeneral } from "./general";
 import { needsYou } from "./glance/state";
 import { createPanelWidth } from "./panel-width";
@@ -82,7 +83,7 @@ import { createTaskService } from "./tasks/service";
 import { createTasksView, permissionFeed, type TasksHost } from "./tasks/view";
 import { testHost } from "./test-host";
 import { testInstall } from "./test-install";
-import { testNetwork } from "./test-network";
+import { testCommunityArchive, testNetwork } from "./test-network";
 import { keepInBackground, quietCrashes, testQuiet } from "./test-quiet";
 import { testSessions } from "./test-sessions";
 import { testTools } from "./test-tools";
@@ -887,6 +888,14 @@ async function start(): Promise<void> {
     ghFound ??= (await resolveProgram("gh", process.env)) ?? undefined;
     return ghFound ?? null;
   };
+  // Community (ADR 0080): the public microapps repository as GitHub's archive, so the list, an install from it and an
+  // update of an app from it need no git program. Node's own fetch: it is the main process's, outside the pages' guard.
+  const testArchive = testCommunityArchive(app.isPackaged, process.env);
+  const communityGit = communityArchive({
+    fetch: testArchive === undefined ? (u, init) => fetch(u, init)
+      : async () => { await new Promise((r) => setTimeout(r, 2500)); return new Response(new Uint8Array(await readFile(testArchive))); },
+    timeoutMs: GIT_CLONE_TIMEOUT_MS,
+  });
   const imports = createImporter({
     installed: registry, grants, state, gate, commands, stagingDir,
     importLimits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES },
@@ -894,8 +903,10 @@ async function start(): Promise<void> {
     // switch is read at each fetch (issue #320).
     fetchGit: (url, subfolder, { login }) => {
       const github: GitHubLogin | undefined = !login ? undefined : general.get().githubLogin ? { use: true, home: homedir(), gh } : { use: false };
-      return fetchFromGit(systemGit({ program: () => findGit(process.env), timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env, ...(github === undefined ? {} : { github }) }),
-        url, subfolder, stagingDir);
+      // Lobby's own public repository comes as GitHub's archive, with no git (ADR 0080); any other address through git.
+      const git = isCommunityRepo(url) ? communityGit
+        : systemGit({ program: () => findGit(process.env), timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env, ...(github === undefined ? {} : { github }) });
+      return fetchFromGit(git, url, subfolder, stagingDir);
     },
   });
   importer = imports;
@@ -906,7 +917,7 @@ async function start(): Promise<void> {
   let docsPlace: number | null = null;   // the Docs tab (ADR 0061), told and watched the same way
   const ownPlace = (place: unknown) => (Number.isInteger(place) && (place as number) >= 0 && (place as number) <= 1000 ? place as number : null);
   const communityWatchers = new Set<() => void>();
-  const community = createCommunity({ git: systemGit({ program: () => findGit(process.env), timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env }), tempDir: stagingDir });
+  const community = createCommunity({ git: communityGit, tempDir: stagingDir });
   // Which installed microapps Community has a newer version of (ADR 0074): from every list the Community tab reads, and
   // on its own every few hours while one of them came from Community.
   let automaticChecks = (): boolean => true;   // set once updates exists, below

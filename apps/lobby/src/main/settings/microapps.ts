@@ -7,7 +7,7 @@ import {
   SETTINGS_APPROVE_IMPORT, SETTINGS_CHECK_FOR_UPDATE, SETTINGS_CHOOSE_FOLDER_FOR, SETTINGS_CHOOSE_FOLDER_TO_IMPORT,
   SETTINGS_DISCARD_IMPORT, SETTINGS_FORGET_ALWAYS_RUN, SETTINGS_IMPORT_DROPPED_FOLDER, SETTINGS_IMPORT_GIT,
   SETTINGS_INSTALL_LAUNCHER, SETTINGS_LAUNCHER_STATUS, SETTINGS_MICROAPPS, SETTINGS_REMOVE_LAUNCHER,
-  SETTINGS_REMOVE_MICROAPP, SETTINGS_SET_CAP, SETTINGS_SET_PERMISSION, SETTINGS_STAGE_DRAFT, SETTINGS_START_DRAFT, SETTINGS_USAGE,
+  SETTINGS_REMOVE_MICROAPP, SETTINGS_SET_CAP, SETTINGS_SET_PERMISSION, SETTINGS_STAGE_DRAFT, SETTINGS_START_DRAFT, SETTINGS_UPDATE_ALL, SETTINGS_UPDATE_ALL_STATE, SETTINGS_USAGE,
 } from "../../shared/ipc";
 import { handleFor, type CallerCheck } from "../host/callers";
 import type { Launcher } from "../launcher";
@@ -100,6 +100,9 @@ export function registerMicroappChannels(deps: {
     valid(isString(id));
     return ask(() => microapps.checkForUpdate(id as string));
   });
+  // Update all takes no argument: main picks the apps, from the updates Community lists (ADR 0078).
+  handle(SETTINGS_UPDATE_ALL, () => ask(() => microapps.updateAll()));
+  handle(SETTINGS_UPDATE_ALL_STATE, () => ask(() => microapps.updateAllState()));
   handle(SETTINGS_REMOVE_MICROAPP, (id) => {
     valid(isString(id));
     return ask(() => microapps.remove(id as string));
