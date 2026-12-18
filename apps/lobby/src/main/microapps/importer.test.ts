@@ -711,6 +711,7 @@ describe("importer", () => {
     }
   });
 
+  // Three importers and three folders: on GitHub's Windows runners this takes about 6 seconds, past Vitest's 5.
   it("a folder past the file limit is refused and leaves nothing in staging", async () => {
     const w = await world({ importLimits: { maxFiles: 3, maxBytes: 1024 * 1024 } });
     const from = await app(join(sources, "many"), { id: "many" });
@@ -731,7 +732,7 @@ describe("importer", () => {
     await mkdir(join(deep, "a", "b", "c", "d"), { recursive: true });
     expect((await folders.importer.stageFolder(deep)).refusal).toBe("This folder has more than 3 files.");
     expect(await entries(stagingDir)).toEqual([]);
-  });
+  }, 30_000);
 
   it("approve with a key the manifest does not declare is refused and installs nothing", async () => {
     const w = await world();
