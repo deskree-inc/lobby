@@ -2,6 +2,7 @@
 // word that came from a microapp (its name, description, version, a path, a tool's name, a finding, a refusal) is put on
 // the page as text, never as markup. Nothing here decides anything: each change is a call the main process checks. It
 // gets the page's building blocks from settings.ts, which it never imports: that file starts the page when loaded.
+import { updateAll, updateAllWords, type UpdateAllDone } from "./update-all";
 import { usageText, type Usage } from "./usage";
 import type { IconName } from "../../shared/icons";
 
@@ -138,6 +139,9 @@ export function microappPages(kit: PageKit) {
   let review: { id: string; staged: Staged; on: Set<string>; at: string; shownAt: number } | undefined;
   // True while Update's call is waiting, so a second click does nothing.
   let approving = false;
+  // Update all, on the Microapps page: which app it is on while it runs, then what it did. An update that asks for more
+  // is never approved here: it is left for its own page's review (ADR 0023).
+  let all: (UpdateAllDone & { on?: { name: string; n: number; of: number } }) | undefined;
 
   function summary(m: Microapp): string {
     if (m.changedOnDisk) return "Changed on disk. Review it before it runs again.";
@@ -192,6 +196,8 @@ export function microappPages(kit: PageKit) {
     const out: Node[] = [title, kit.addWays(), group("GitHub", row(GITHUB_LOGIN, GITHUB_LOGIN_DETAIL,
       kit.generalToggle(GITHUB_LOGIN, "github-login", "githubLogin")))];
     if (microapps.length === 0) return [...out, el("p", "s-empty", "No microapps are installed.")];
+    const updates = microapps.filter((m) => m.update !== undefined && UPDATABLE.has(m.source));
+    if (updates.length > 0 || all !== undefined) out.push(updateAllGroup(updates));
     const rows = microapps.map((m) => {
       const from = SOURCES[m.source];
       // One Community has a newer version of says so beside its name (ADR 0074).
@@ -206,6 +212,50 @@ export function microappPages(kit: PageKit) {
       return r;
     });
     return [...out, group(`Installed · ${microapps.length}`, ...rows)];
+  }
+
+  // One row: how many apps Community has a newer version of, and Update all; while it runs, which one it is on; after,
+  // what it did.
+  function updateAllGroup(updates: Microapp[]): Node {
+    const at = "update-all";
+    const b = button("Update all", "primary", at, () => runUpdateAll(updates));
+    b.disabled = all?.on !== undefined || updates.length === 0 || checking !== undefined || updating !== undefined || review !== undefined;
+    let label: string;
+    let detail: string | undefined;
+    if (all?.on !== undefined) {
+      b.replaceChildren(kit.spinner(), "Updating…");
+      label = `Updating ${all.on.name}`;
+      detail = `${all.on.n} of ${all.on.of}`;
+    } else {
+      label = updates.length === 0 ? "Everything from Community is up to date"
+        : updates.length === 1 ? "1 app has an update on Community" : `${updates.length} apps have an update on Community`;
+      detail = all === undefined ? "Apps that ask for more permissions wait for you to review them on their own page." : updateAllWords(all);
+    }
+    return group("Updates", withProblem(row(label, detail, b), at));
+  }
+
+  // Each app in turn (update-all.ts); the row says which one it is on, then what it did.
+  function runUpdateAll(updates: Microapp[]): void {
+    if (all?.on !== undefined || checking !== undefined || updating !== undefined || review !== undefined) return;
+    for (const m of updates) dropReady(m.id);
+    all = { updated: [], review: [], failed: [], upToDate: [] };
+    void kit.attempt("update-all", async () => {
+      let done: UpdateAllDone = { updated: [], review: [], failed: [], upToDate: [] };
+      try {
+        done = await updateAll(updates, api, (app, n, of) => {
+          all = { ...done, on: { name: app.name, n, of } };
+          upToDate.delete(app.id);
+          kit.render();
+        });
+        for (const m of updates) {
+          if (done.updated.includes(m.name)) updated.add(m.id);
+          if (done.upToDate.includes(m.name)) upToDate.add(m.id);
+        }
+      } finally {
+        all = done;
+        await kit.reload();
+      }
+    });
   }
 
   function permissionRow(m: Microapp, p: Permission): Node {
