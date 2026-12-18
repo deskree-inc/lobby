@@ -88,6 +88,8 @@ const NO_COMMIT = "Lobby couldn't read this repository.";
 const SUBFOLDER = "Use folder names inside the repository, like apps/sketch.";
 const NO_MANIFEST = "This repository has no lobby.json at the top. If the app is in a folder, add it as the subfolder.";
 const NO_MANIFEST_IN = "There's no lobby.json in that subfolder.";
+// No git program: Windows ships none, and the PATH a program started from the Start menu gets may not name it.
+export const NO_GIT = "Lobby needs Git to fetch apps from a repository. Install Git from git-scm.com, then try again.";
 // A failed clone of a github.com/<owner>/<repo> address the login could reach, by the login's state.
 const LOGIN_OFF = "Lobby couldn't find this repository. Check the address. If it's private, turn on Use my GitHub login in Settings → Microapps.";
 const NO_GH = "Lobby couldn't find this repository. Check the address. If it's private, install GitHub's gh command and sign in with gh auth login.";
@@ -136,7 +138,8 @@ export function checkGitUrl(url: string): { ok: true; url: URL } | { ok: false; 
 // started with. gh() gives an absolute path, or null when gh is not found.
 export type GitHubLogin = { use: false } | { use: true; home: string; gh(): Promise<string | null> };
 
-export function systemGit(opts: { program: string; timeoutMs: number; env: NodeJS.ProcessEnv;
+// program is git's name or path, or a way to find it at each clone that gives null when there is none.
+export function systemGit(opts: { program: string | (() => Promise<string | null>); timeoutMs: number; env: NodeJS.ProcessEnv;
   lookup?: (host: string) => Promise<string[]>; github?: GitHubLogin }): GitRunner {
   const addressesOf = opts.lookup ?? (async (host: string) => (await lookup(host, { all: true })).map((a) => a.address));
   const env: NodeJS.ProcessEnv = {};
@@ -152,12 +155,13 @@ export function systemGit(opts: { program: string; timeoutMs: number; env: NodeJ
 
   // Resolves with git's output when it exits 0. At the time limit execFile kills git and closes its output, so a
   // helper git started that holds the output open does not keep the run from settling.
-  function run(args: string[], home: string, failure: string, given = env): Promise<string> {
+  function run(program: string, args: string[], home: string, failure: string, given = env): Promise<string> {
     return new Promise((resolve, reject) => {
       let child: ReturnType<typeof execFile>;
       try {
-        child = execFile(opts.program, args, { env: { ...given, HOME: home, XDG_CONFIG_HOME: home }, timeout: opts.timeoutMs, killSignal: "SIGKILL" }, (error, stdout) => {
+        child = execFile(program, args, { env: { ...given, HOME: home, XDG_CONFIG_HOME: home }, timeout: opts.timeoutMs, killSignal: "SIGKILL" }, (error, stdout) => {
           if (error === null) resolve(String(stdout));
+          else if ((error as NodeJS.ErrnoException).code === "ENOENT") reject(new GitError(NO_GIT));
           else reject(new GitError(child.killed ? TOO_LONG : failure));
         });
       } catch {
@@ -211,6 +215,8 @@ export function systemGit(opts: { program: string; timeoutMs: number; env: NodeJ
 
   return {
     async clone(url, dir) {
+      const program = typeof opts.program === "string" ? opts.program : await opts.program().catch(() => null);
+      if (program === null) throw new GitError(NO_GIT);
       const checked = await prepare(url);
       const used = checked.github && opts.github !== undefined ? await login(opts.github) : { helper: [], failure: NOT_CLONED };
       // Beside the clone, so a home a crash leaves behind is swept with the clone's folder.
@@ -221,9 +227,9 @@ export function systemGit(opts: { program: string; timeoutMs: number; env: NodeJ
         throw new GitError(NOT_CLONED);
       }
       try {
-        await run([...SETTINGS, ...checked.pin, ...used.helper, "clone", "--depth", "1", "--no-tags", "--", checked.url, dir], home, used.failure,
+        await run(program, [...SETTINGS, ...checked.pin, ...used.helper, "clone", "--depth", "1", "--no-tags", "--", checked.url, dir], home, used.failure,
           used.helper.length === 0 ? env : loginEnv);
-        const out = await run([...SETTINGS, `--git-dir=${join(dir, ".git")}`, "rev-parse", "--verify", "HEAD"], home, NO_COMMIT);
+        const out = await run(program, [...SETTINGS, `--git-dir=${join(dir, ".git")}`, "rev-parse", "--verify", "HEAD"], home, NO_COMMIT);
         const commit = out.endsWith("\n") ? out.slice(0, -1) : out;
         if (!COMMIT.test(commit)) throw new GitError(NO_COMMIT);
         return { commit };

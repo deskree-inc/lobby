@@ -11,6 +11,7 @@ import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
 import { claudeCodeConnector } from "./connectors/claude-code";
 import { resolveProgram } from "./connectors/resolve-program";
+import { findGit } from "./microapps/find-git";
 import { createGeneral } from "./general";
 import { needsYou } from "./glance/state";
 import { createPanelWidth } from "./panel-width";
@@ -865,7 +866,7 @@ async function start(): Promise<void> {
     // switch is read at each fetch (issue #320).
     fetchGit: (url, subfolder, { login }) => {
       const github: GitHubLogin | undefined = !login ? undefined : general.get().githubLogin ? { use: true, home: homedir(), gh } : { use: false };
-      return fetchFromGit(systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env, ...(github === undefined ? {} : { github }) }),
+      return fetchFromGit(systemGit({ program: () => findGit(process.env), timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env, ...(github === undefined ? {} : { github }) }),
         url, subfolder, stagingDir);
     },
   });
@@ -877,7 +878,7 @@ async function start(): Promise<void> {
   let docsPlace: number | null = null;   // the Docs tab (ADR 0061), told and watched the same way
   const ownPlace = (place: unknown) => (Number.isInteger(place) && (place as number) >= 0 && (place as number) <= 1000 ? place as number : null);
   const communityWatchers = new Set<() => void>();
-  const community = createCommunity({ git: systemGit({ program: "git", timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env }), tempDir: stagingDir });
+  const community = createCommunity({ git: systemGit({ program: () => findGit(process.env), timeoutMs: GIT_CLONE_TIMEOUT_MS, env: process.env }), tempDir: stagingDir });
   // Which installed microapps Community has a newer version of (ADR 0074): from every list the Community tab reads, and
   // on its own every few hours while one of them came from Community.
   let automaticChecks = (): boolean => true;   // set once updates exists, below
