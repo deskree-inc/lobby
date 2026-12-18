@@ -432,7 +432,7 @@ describe("Codex, Cursor and OpenCode (ADR 0075, 0076)", () => {
     cursorFile = join(root, "cursor", "hooks.json");
     opencodeDir = join(root, "opencode");
     // Stand-ins for the programs, on the test's own PATH.
-    for (const name of ["codex", "opencode"]) {
+    for (const name of ["codex", "opencode", "agent"]) {
       await writeFile(join(bin, name), "#!/bin/sh\nexit 0\n");
       await chmod(join(bin, name), 0o755);
     }
@@ -550,6 +550,21 @@ describe("Codex, Cursor and OpenCode (ADR 0075, 0076)", () => {
     expect((await service.state()).harnesses[1].installed).toBe(false);
     await writeFile(join(bin, "codex"), "#!/bin/sh\nexit 0\n");
     await chmod(join(bin, "codex"), 0o755);
+    clock += 60_000;
+    expect((await service.state()).harnesses[1].installed).toBe(true);
+  });
+
+  it("Cursor too: its folder alone is not installed; Cursor.app or Grok Build.app is", async () => {
+    await rm(join(bin, "agent"));
+    await mkdir(join(root, "cursor"));
+    const apps = join(root, "Applications");
+    await mkdir(apps);
+    const service = await startSessions({ dir, claudeSettingsPath: settings, cursorHooksPath: cursorFile, appFolders: [apps], env, now: () => clock });
+    started.push(service);
+    expect((await service.state()).harnesses[1]).toEqual({ id: "cursor", installed: false, hooks: "not-installed" });
+    await expect(service.harnessConnect("cursor")).rejects.toThrow("isn't installed");
+    expect(await exists(cursorFile)).toBe(false);
+    await mkdir(join(apps, "Grok Build.app"));
     clock += 60_000;
     expect((await service.state()).harnesses[1].installed).toBe(true);
   });

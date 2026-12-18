@@ -2,8 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-17
-- **Decided by:** the product owner reported, on 2026-12-17, that Settings offered Connect for Codex on a Mac without Codex. The rule below is the writer's call.
-- **Amends:** 0075 (when Codex counts as installed), 0076 (when OpenCode counts as installed)
+- **Decided by:** the product owner reported, on 2026-12-17, that Settings offered Connect for Codex on a Mac without Codex. The product owner then asked that it not happen with the other agents either. The rule below is the writer's call.
+- **Amends:** 0075 (when Codex and Cursor count as installed), 0076 (when OpenCode counts as installed)
 
 ## Context
 
@@ -13,7 +13,8 @@
 
 - **Codex counts as installed when its folder exists and either the `codex` program is found** (on the PATH or through the login shell, as for Claude Code) **or `Codex.app` is in `/Applications` or `~/Applications`.**
 - **OpenCode counts the same way,** with the `opencode` program or `OpenCode.app`.
-- **Cursor keeps 0075's rule** (its folder), since its desktop app is the usual install, and the folder is its own.
+- **Cursor counts the same way,** with its command-line `agent`, the editor's `cursor` command, `Cursor.app` or `Grok Build.app`.
+- **Claude Code already worked this way:** it counts as installed only when the `claude` program is found.
 - **As for Claude Code,** a program that was found is remembered, and one that wasn't is looked for again a minute later at the soonest.
 - **The main process refuses Connect for a harness that isn't installed,** with nothing written, as well as the page.
 - **The apps are looked for on macOS only,** and never when a test names a temp Claude Code file.

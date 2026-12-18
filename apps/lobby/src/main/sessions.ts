@@ -74,7 +74,7 @@ export async function startSessions(opts: {
 
   // Codex, Cursor and OpenCode: each one's installer, made only when the caller named its file or folder. Each counts as
   // installed when the folder Lobby writes into, or under, exists, which is all connecting needs.
-  // Codex and OpenCode also need their program, or Codex its desktop app: a folder left by an old install, an editor
+  // Codex, Cursor and OpenCode also need their program or desktop app, as Claude Code needs claude: a folder left by an old install, an editor
   // extension or another tool is not enough (the product owner, 2026-12-17, saw Codex offered on a Mac without it).
   type Other = { installer: HookInstaller; folder: string; programs?: string[]; apps?: string[] };
   const others = new Map<HarnessId, Other>();
@@ -85,7 +85,11 @@ export async function startSessions(opts: {
     });
   }
   if (opts.cursorHooksPath !== undefined) {
-    others.set("cursor", { installer: hookInstaller({ target: cursorTarget(opts.cursorHooksPath), supportDir: dir }), folder: dirname(opts.cursorHooksPath) });
+    // Cursor's desktop app, now also named Grok Build, or its command-line agent (agent, or the editor's cursor command).
+    others.set("cursor", {
+      installer: hookInstaller({ target: cursorTarget(opts.cursorHooksPath), supportDir: dir }), folder: dirname(opts.cursorHooksPath),
+      programs: ["agent", "cursor"], apps: ["Cursor.app", "Grok Build.app"],
+    });
   }
   if (opts.opencodeConfigDir !== undefined) {
     others.set("opencode", {
