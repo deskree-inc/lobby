@@ -10,13 +10,14 @@ export interface UpdateAllApi {
   approveImport(token: string, on: string[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
   discardImport(token: string): Promise<void>;
 }
-export interface UpdateAllDone { updated: string[]; review: string[]; failed: string[]; upToDate: string[] }
+// Names, for the words; reviewIds are the ids of the apps whose update asks for more, so the page can offer each one's review.
+export interface UpdateAllDone { updated: string[]; review: string[]; failed: string[]; upToDate: string[]; reviewIds: string[] }
 // What the page shows: which app it is on while it runs, and what the last run did. Nothing run yet: no done.
 export interface UpdateAllState { on?: { name: string; n: number; of: number }; done?: UpdateAllDone }
 
 export async function updateAll(apps: { id: string; name: string }[], api: UpdateAllApi,
   step: (app: { id: string; name: string }, n: number, of: number) => void = () => undefined): Promise<UpdateAllDone> {
-  const done: UpdateAllDone = { updated: [], review: [], failed: [], upToDate: [] };
+  const done: UpdateAllDone = { updated: [], review: [], failed: [], upToDate: [], reviewIds: [] };
   const discard = (token: string) => void api.discardImport(token).catch(() => undefined);
   for (const [i, app] of apps.entries()) {
     step(app, i + 1, apps.length);
@@ -36,6 +37,7 @@ export async function updateAll(apps: { id: string; name: string }[], api: Updat
     } else if (staged.update === undefined || staged.update.needsApproval) {
       discard(staged.token);
       done.review.push(app.name);
+      done.reviewIds.push(app.id);
     } else {
       // Every key but a folder's, so the importer keeps each switch as it is now (as applyReady does).
       const keys = staged.asks.filter((a) => !a.key.startsWith("folder:")).map((a) => a.key);
@@ -54,7 +56,7 @@ export function updateAllWords(done: UpdateAllDone): string {
   const parts: string[] = [];
   if (done.updated.length > 0) parts.push(`Updated ${list(done.updated)}.`);
   if (done.review.length > 0) {
-    parts.push(`${list(done.review)} ${one(done.review, "asks", "ask")} for more, so review ${one(done.review, "it on its", "them on their")} own page.`);
+    parts.push(`${list(done.review)} ${one(done.review, "asks", "ask")} for new permissions, so ${one(done.review, "it needs", "each needs")} your review below.`);
   }
   if (done.failed.length > 0) parts.push(`${list(done.failed)} couldn't be updated. Open ${one(done.failed, "it", "each")} to see why.`);
   return parts.length > 0 ? parts.join(" ") : "Nothing needed updating.";

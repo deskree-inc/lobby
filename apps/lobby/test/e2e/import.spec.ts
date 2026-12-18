@@ -508,11 +508,19 @@ test("Update all on the Microapps page updates each Community app that asks for 
   const again = await openFromGear(page);
   await click(again, '[data-key="side:microapps"]');
   await expect.poll(() => inView(again, `document.querySelector('[data-key="update-all"]')?.closest('.x-set').textContent ?? ""`), LOADED)
-    .toContain("Updated Page only. Widget only asks for more, so review it on its own page.");
+    .toContain("Updated Page only. Widget only asks for new permissions, so it needs your review below.");
   const versions = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(userData, "installed.json"), "utf8")).map((r: { id: string; version: string }) => [r.id, r.version]));
   expect(versions).toEqual({ "page-only": "1.1.0", "widget-only": "1.0.0" });
   expect(JSON.parse(fs.readFileSync(path.join(userData, "grants.json"), "utf8"))["page-only"].sessions).toBe(true);
-  // Only Widget only is left, and nothing was left staged.
-  expect(await inView(again, `document.querySelector('[data-key="update-all"]').closest('.x-set').textContent`)).toContain("1 app has an update on Community");
+  // Only Widget only is left, in a row of its own that says why, and nothing was left staged. Update all has nothing
+  // left it can do.
+  expect(await inView(again, `document.querySelector('[data-key="update-all"]').closest('.x-set').textContent`)).toContain("1 update needs your review");
+  expect(await inView(again, `document.querySelector('[data-key="update-all"]').disabled`)).toBe(true);
+  expect(await inView(again, `document.querySelector('[data-key="review-update:widget-only"]').closest('.x-set').textContent`)).toContain("Asks for new permissions");
   expect(fs.readdirSync(path.join(userData, "staging")).filter((n) => !n.startsWith("."))).toEqual([]);
+
+  // Its Review opens that app's update review, with the new permission.
+  await click(again, '[data-key="review-update:widget-only"]');
+  await expect.poll(() => has(again, '[data-key="confirm-update:widget-only"]'), LOADED).toBe(true);
+  expect(await has(again, '[data-key="ask:widget-only:sessions"]')).toBe(true);
 });

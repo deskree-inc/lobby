@@ -33,7 +33,7 @@ describe("Update all", () => {
     const done = await updateAll([{ id: "a", name: "A" }, { id: "b", name: "B" }], api, (app, n, of) => steps.push(`${app.name} ${n}/${of}`));
     expect(calls).toEqual(["check a", "approve t-a agent-read", "check b", "approve t-b agent-read"]);
     expect(steps).toEqual(["A 1/2", "B 2/2"]);
-    expect(done).toEqual({ updated: ["A", "B"], review: [], failed: [], upToDate: [] });
+    expect(done).toEqual({ updated: ["A", "B"], review: [], failed: [], upToDate: [], reviewIds: [] });
   });
 
   it("never approves an update that asks for more: it is discarded and left for its own review", async () => {
@@ -41,6 +41,7 @@ describe("Update all", () => {
     const done = await updateAll([{ id: "a", name: "A" }, { id: "b", name: "B" }], api);
     expect(calls).toEqual(["check a", "discard t-a", "check b", "discard t-b"]);
     expect(done.review).toEqual(["A", "B"]);
+    expect(done.reviewIds).toEqual(["a", "b"]);
     expect(done.updated).toEqual([]);
   });
 
@@ -51,15 +52,15 @@ describe("Update all", () => {
     }, ["t-c"]);
     const done = await updateAll(["a", "b", "c", "d", "e"].map((id) => ({ id, name: id.toUpperCase() })), api);
     expect(calls).toEqual(["check a", "discard t-a", "check b", "check c", "approve t-c agent-read", "check d", "discard t-d", "check e", "approve t-e agent-read"]);
-    expect(done).toEqual({ updated: ["E"], review: [], failed: ["A", "B", "C"], upToDate: ["D"] });
+    expect(done).toEqual({ updated: ["E"], review: [], failed: ["A", "B", "C"], upToDate: ["D"], reviewIds: [] });
   });
 
   it("says what it did", () => {
-    expect(updateAllWords({ updated: ["Sketch", "Poker", "Bingo"], review: [], failed: [], upToDate: [] })).toBe("Updated Sketch, Poker and Bingo.");
-    expect(updateAllWords({ updated: ["Sketch"], review: ["Poker"], failed: ["Bingo"], upToDate: [] }))
-      .toBe("Updated Sketch. Poker asks for more, so review it on its own page. Bingo couldn't be updated. Open it to see why.");
-    expect(updateAllWords({ updated: [], review: ["Poker", "Bingo"], failed: [], upToDate: [] }))
-      .toBe("Poker and Bingo ask for more, so review them on their own page.");
-    expect(updateAllWords({ updated: [], review: [], failed: [], upToDate: ["Poker"] })).toBe("Nothing needed updating.");
+    expect(updateAllWords({ updated: ["Sketch", "Poker", "Bingo"], review: [], failed: [], upToDate: [], reviewIds: [] })).toBe("Updated Sketch, Poker and Bingo.");
+    expect(updateAllWords({ updated: ["Sketch"], review: ["Poker"], failed: ["Bingo"], upToDate: [], reviewIds: [] }))
+      .toBe("Updated Sketch. Poker asks for new permissions, so it needs your review below. Bingo couldn't be updated. Open it to see why.");
+    expect(updateAllWords({ updated: [], review: ["Poker", "Bingo"], failed: [], upToDate: [], reviewIds: [] }))
+      .toBe("Poker and Bingo ask for new permissions, so each needs your review below.");
+    expect(updateAllWords({ updated: [], review: [], failed: [], upToDate: ["Poker"], reviewIds: [] })).toBe("Nothing needed updating.");
   });
 });
