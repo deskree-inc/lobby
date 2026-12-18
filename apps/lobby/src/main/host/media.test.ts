@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadGrants, type Grants } from "../microapps/grants";
 import type { PermissionKey } from "../microapps/manifest";
 import { folderRegistry } from "../microapps/registry";
-import { installMediaHandlers, mediaDecision } from "./media";
+import { installMediaHandlers, mediaDecision, screenDecision } from "./media";
 import type { SurfaceHost } from "./surfaces";
 
 // A full page's main frame asking for media: each case changes only what it tests.
@@ -60,18 +60,35 @@ describe("media decision", () => {
   });
 });
 
+describe("screen decision", () => {
+  const screen = (over: Partial<{ surface: string | undefined; isMainFrame: boolean; mediaTypes: string[] }> = {}) =>
+    ({ surface: "media-probe", isMainFrame: true, mediaTypes: ["video"], ...over });
+  const on = (id: string) => id === "media-probe";
+
+  it("a full page's main frame with its screen switch on may show a screen, the picture only", () => {
+    expect(screenDecision(screen(), on)).toBe(true);
+    expect(screenDecision(screen(), () => false)).toBe(false);
+    expect(screenDecision(screen({ mediaTypes: ["video", "audio"] }), on)).toBe(false);
+    expect(screenDecision(screen({ isMainFrame: false }), on)).toBe(false);
+    expect(screenDecision(screen({ surface: undefined }), allOn)).toBe(false);
+  });
+});
+
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/microapps");
 const SITE = "lobby-app://m-media-probe/page.html";
 
 type RequestHandler = (contents: WebContents, permission: string, callback: (granted: boolean) => void, details: unknown) => void;
 type CheckHandler = (contents: WebContents | null, permission: string, origin: string, details: unknown) => boolean;
 
-// A session that keeps the two handlers it is given.
+type DisplayHandler = (request: unknown, callback: (streams: object) => void) => void;
+
+// A session that keeps the handlers it is given.
 function fakeSession() {
-  const held: { request?: RequestHandler; check?: CheckHandler } = {};
+  const held: { request?: RequestHandler; check?: CheckHandler; display?: DisplayHandler; picker?: boolean } = {};
   const session = {
     setPermissionRequestHandler: (h: RequestHandler) => { held.request = h; },
     setPermissionCheckHandler: (h: CheckHandler) => { held.check = h; },
+    setDisplayMediaRequestHandler: (h: DisplayHandler, opts?: { useSystemPicker?: boolean }) => { held.display = h; held.picker = opts?.useSystemPicker; },
   } as unknown as Session;
   return { session, held };
 }
@@ -133,6 +150,24 @@ describe("media handlers", () => {
       expect(ask(held.request!, contentsWith(frame), "media", media(["video", "audio"]))).toEqual([false]);
     }
     expect(ask(held.request!, contentsWith(PAGE), "media", media(["video", "audio"]))).toEqual([true]);
+  });
+
+  it("a screen needs the screen switch, not the camera's, and macOS's own picker chooses it", () => {
+    const { session, held } = fakeSession();
+    installMediaHandlers({ session, surfaces: fakeHost(PAGE).surfaces, grants: fakeGrants({ "media-probe": ["camera", "microphone"] }) });
+    expect(ask(held.request!, contentsWith(PAGE), "display-capture", media(["video"]))).toEqual([false]);
+    const on = fakeSession();
+    installMediaHandlers({ session: on.session, surfaces: fakeHost(PAGE).surfaces, grants: fakeGrants({ "media-probe": ["screen"] }) });
+    expect(ask(on.held.request!, contentsWith(PAGE), "display-capture", media(["video"]))).toEqual([true]);
+    expect(ask(on.held.request!, contentsWith(PAGE), "display-capture", media(["video", "audio"]))).toEqual([false]);
+    expect(ask(on.held.request!, contentsWith(frameOf(1, "board-token")), "display-capture", media(["video"]))).toEqual([false]);
+    // The screen switch gives no camera.
+    expect(ask(on.held.request!, contentsWith(PAGE), "media", media(["video"]))).toEqual([false]);
+    // Where macOS's picker is missing, the handler picks nothing.
+    expect(on.held.picker).toBe(true);
+    const got: object[] = [];
+    on.held.display!({}, (s) => got.push(s));
+    expect(got).toEqual([{}]);
   });
 
   it("a request that is not from the full page's main frame is refused", () => {

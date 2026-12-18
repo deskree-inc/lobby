@@ -92,6 +92,9 @@ vi.mock("electron", () => ({
   },
   BrowserWindow: FakeWindow,
   WebContentsView: FakeView,
+  // Which contents take keys: none here are made outside these fakes.
+  app: { on: vi.fn() },
+  webContents: { getAllWebContents: () => [] },
   protocol: {},
 }));
 
@@ -132,6 +135,18 @@ beforeEach(() => {
 });
 
 describe("surfaces", () => {
+  it("a page follows the window's resize at once, without the glide a rearranging drag gets", async () => {
+    const window = new FakeWindow();
+    const host = createSurfaces({ window: window as never, registry, headerHeight: 44, run: vi.fn(async () => ({ ok: true as const, value: null })), quiet: false, animate: true, scrollPhases: () => undefined });
+    await host.open("keeps-state", "inside");
+    const page = window.contentView.children.find((v) => v.bounds.y === 44)!;
+    expect(page.bounds).toEqual({ x: 0, y: 44, width: 900, height: 626 });
+    window.getContentSize = () => [1200, 800];
+    // Electron hands the listener an event; it must not be taken for "glide".
+    window.emit("resize", {});
+    expect(page.bounds).toEqual({ x: 0, y: 44, width: 1200, height: 756 });
+  });
+
   it("each microapp opened inside keeps its tab; only the one in front is visible, Home hides them all, and closing the one in front brings its neighbour", async () => {
     const { window, host } = setup();
     await host.open("keeps-state", "inside");

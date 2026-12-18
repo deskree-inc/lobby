@@ -4,7 +4,7 @@
 // The one difference: its load carries a full-page mark, so the page of a microapp that declares the
 // camera or the microphone gets its own site as its origin (decision 16).
 import { join } from "node:path";
-import { BrowserWindow, Menu, WebContentsView, webContents, type MenuItemConstructorOptions, type WebContents, type WebFrameMain } from "electron";
+import { app, BrowserWindow, Menu, WebContentsView, webContents, type MenuItemConstructorOptions, type WebContents, type WebFrameMain } from "electron";
 import type { CommandName, Result, Surfaces, Where } from "../commands";
 import { siteOf, type MicroappRegistry } from "../microapps/registry";
 import { LOBBY_TRACKPAD } from "../../shared/ipc";
@@ -213,7 +213,28 @@ export function createSurfaces(deps: {
     if (page) page.view.webContents.focus();
     else if (!window.isDestroyed()) window.webContents.focus();
   };
-  window.on("resize", fitInside);
+  // Not `fitInside` itself: Electron passes an event, which would count as `glide` and slide every page 280 ms behind.
+  window.on("resize", () => fitInside());
+
+  // A window coming back to the front (from another app, another Space or Mission Control) gets the keyboard in its
+  // own page, the tab bar, whatever had it before: Space in a microapp did nothing until the page was clicked. The page
+  // in this window that had the keyboard when it went to the back gets it back. One in a window of its own is left be.
+  // macOS takes the keyboard from every page before the window hears it went to the back, so it is noted as it moves.
+  let hadKeys: WebContents | undefined;
+  let away = false;                                         // from the window going to the back until it is given back
+  const ownsKeys = (wc: WebContents) => wc !== window.webContents && ![...pages.values()].some((p) => p.outside && p.view.webContents === wc);
+  const noteKeys = (wc: WebContents) => wc.on("focus", () => {
+    if (away || window.isDestroyed() || !window.isFocused()) return;
+    hadKeys = ownsKeys(wc) ? wc : undefined;
+  });
+  for (const wc of webContents.getAllWebContents()) noteKeys(wc);
+  app.on("web-contents-created", (_event, wc) => noteKeys(wc));
+  window.on("blur", () => { away = true; });
+  window.on("focus", () => {
+    away = false;
+    if (quiet || !hadKeys || hadKeys.isDestroyed() || !ownsKeys(hadKeys)) return;
+    hadKeys.focus();
+  });
 
   // A tab dragged down over the pages: what letting go would do, shown by a tinted box over the part of the window it
   // would take; the pages themselves stay put until it is let go, so nothing has to lay itself out while it moves.

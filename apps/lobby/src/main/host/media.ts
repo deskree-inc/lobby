@@ -1,4 +1,4 @@
-// Whether a page gets the camera or the microphone (decision 16). The rule is pure: only `media` can be allowed,
+// Whether a page gets the camera, the microphone or a screen (decision 16). The rule is pure: only `media` can be allowed,
 // only for a full page's main frame, and only for media types whose switches are on. The answer is for the whole
 // request.
 import type { Session } from "electron";
@@ -19,6 +19,15 @@ export function mediaDecision(req: { surface: string | undefined; isMainFrame: b
   });
 }
 
+// Whether a page may show a screen or a window (Electron's `display-capture`): only a full page's main frame, with
+// its screen switch on, and the picture only, never the sound. macOS's own picker then asks the person which one.
+export function screenDecision(req: { surface: string | undefined; isMainFrame: boolean; mediaTypes: string[] },
+  has: (id: string) => boolean): boolean {
+  const { surface } = req;
+  if (surface === undefined || !req.isMainFrame || req.mediaTypes.includes("audio")) return false;
+  return has(surface);
+}
+
 // The session's permission handlers. Electron grants every web permission by default; these refuse them all but
 // `media` to a full page's main frame. The page is named by its contents' own main frame, matched against the
 // host's record of the full pages it opened, never by an address or anything the page says. The check handler
@@ -32,7 +41,9 @@ export function installMediaHandlers(deps: { session: Session; surfaces: Surface
       if (!webContents.isDestroyed()) {
         const surface = surfaces.microappOf(webContents.mainFrame);
         const mediaTypes = ("mediaTypes" in details ? details.mediaTypes : undefined) ?? [];
-        allow = mediaDecision({ surface, isMainFrame: details.isMainFrame, permission, mediaTypes }, (id, p) => grants.has(id, p));
+        allow = permission === "display-capture"
+          ? screenDecision({ surface, isMainFrame: details.isMainFrame, mediaTypes }, (id) => grants.has(id, "screen"))
+          : mediaDecision({ surface, isMainFrame: details.isMainFrame, permission, mediaTypes }, (id, p) => grants.has(id, p));
       }
     } catch {
       allow = false;
@@ -41,8 +52,13 @@ export function installMediaHandlers(deps: { session: Session; surfaces: Surface
   });
   session.setPermissionCheckHandler(() => false);
 
+  // Allowed above, a screen is picked in macOS's own picker (macOS 15 and later), which asks the person every time
+  // and needs no answer from here. Where that picker is missing this handler is asked instead, and refuses: Lobby
+  // never picks a screen for a page.
+  session.setDisplayMediaRequestHandler((_request, callback) => callback({}), { useSystemPicker: true });
+
   grants.onChange((id, p, on) => {
-    if (on || (p !== "camera" && p !== "microphone")) return;
+    if (on || (p !== "camera" && p !== "microphone" && p !== "screen")) return;
     try {
       if (surfaces.where(id) !== "no") surfaces.close(id).catch(() => undefined);
     } catch {
