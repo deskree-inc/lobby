@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { open, readFile, rename, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { isHarnessId } from "../shared/harness-ids";
 import type { HarnessId } from "../shared/types";
 
 export interface LobbyConfig {
@@ -21,7 +22,6 @@ export interface TaskChoice { model?: string; effort?: string }
 export const DEFAULT_TASK_MODEL = "sonnet";
 
 const TOKEN = /^[0-9a-f]{64}$/;
-const HARNESS_IDS: readonly string[] = ["claude-code", "codex", "cursor", "opencode"] satisfies HarnessId[];
 
 export async function loadOrCreateConfig(dir: string): Promise<LobbyConfig> {
   const file = join(dir, "config.json");
@@ -49,11 +49,11 @@ export async function loadOrCreateConfig(dir: string): Promise<LobbyConfig> {
   if (!isPort(ingestPort)) throw invalid();
   const cfg: LobbyConfig = { ingestPort, ingestToken, taskModel: typeof taskModel === "string" ? taskModel : DEFAULT_TASK_MODEL };
   if (agentOn !== undefined) {
-    if (!Array.isArray(agentOn) || !agentOn.every((id) => typeof id === "string" && HARNESS_IDS.includes(id))) throw invalid();
-    cfg.agentOn = agentOn as HarnessId[];
+    if (!Array.isArray(agentOn) || !agentOn.every(isHarnessId)) throw invalid();
+    cfg.agentOn = agentOn;
   }
   // Preferences: one that is not valid is left out, never a reason to refuse the file.
-  if (typeof taskAgent === "string" && HARNESS_IDS.includes(taskAgent)) cfg.taskAgent = taskAgent as HarnessId;
+  if (isHarnessId(taskAgent)) cfg.taskAgent = taskAgent;
   const choices = readChoices(taskChoices);
   if (choices !== undefined) cfg.taskChoices = choices;
   // The connector's address is both fields or neither.
@@ -128,12 +128,12 @@ function readChoices(raw: unknown): Partial<Record<HarnessId, TaskChoice>> | und
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
   const out: Partial<Record<HarnessId, TaskChoice>> = {};
   for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (!HARNESS_IDS.includes(id) || typeof value !== "object" || value === null) continue;
+    if (!isHarnessId(id) || typeof value !== "object" || value === null) continue;
     const { model, effort } = value as Record<string, unknown>;
     const choice: TaskChoice = {};
     if (typeof model === "string" && CHOICE_VALUE.test(model)) choice.model = model;
     if (typeof effort === "string" && CHOICE_VALUE.test(effort)) choice.effort = effort;
-    out[id as HarnessId] = choice;
+    out[id] = choice;
   }
   return out;
 }

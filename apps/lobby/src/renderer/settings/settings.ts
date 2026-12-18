@@ -109,8 +109,10 @@ const sidebarEdge = panelHandle(side, "left", { save: (width) => api.setPanelWid
 const content = document.querySelector<HTMLElement>(".s-content")!;
 
 // Cursor is now Grok Build, and still keeps its hooks in ~/.cursor (ADR 0075).
-const HARNESS_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Grok Build (Cursor)", opencode: "OpenCode" };
-const HARNESS_LOGOS: Record<string, string> = { "claude-code": "CC", codex: "CX", cursor: "GB", opencode: "OC" };
+const HARNESS_NAMES: Record<string, string> = {
+  "claude-code": "Claude Code", codex: "Codex", cursor: "Grok Build (Cursor)", opencode: "OpenCode", antigravity: "Antigravity",
+};
+const HARNESS_LOGOS: Record<string, string> = { "claude-code": "CC", codex: "CX", cursor: "GB", opencode: "OC", antigravity: "AG" };
 // Codex runs a hook only once the person trusts it, so until its first event the row says how.
 const CODEX_TRUST = "In Codex, type /hooks and trust Lobby's hook.";
 // The theme as the Theme row names it, and the value each is saved as.
