@@ -648,6 +648,8 @@ async function start(): Promise<void> {
   const sessions = await startSessions({
     dir: userData, claudeSettingsPath: claudeSettingsPath(), codexHooksPath: codexHooksPath(), cursorHooksPath: cursorHooksPath(),
     opencodeConfigDir: opencodeConfigDir(),
+    // A desktop app counts as installed on macOS. Tests, which name a temp Claude Code file, never look.
+    appFolders: process.platform === "darwin" && !process.env.LOBBY_CLAUDE_SETTINGS ? ["/Applications", join(homedir(), "Applications")] : [],
     env: process.env, now: Date.now,
   });
   // The number of sessions waiting on the person, recounted from the store on each change.

@@ -234,7 +234,13 @@ test("Codex, Grok Build (Cursor) and OpenCode are real rows: Connect writes each
   const codexHooks = path.join(temp("lobby-e2e-codex-"), "hooks.json");
   const cursorHooks = path.join(temp("lobby-e2e-cursor-"), "hooks.json");
   const opencodeConfig = temp("lobby-e2e-opencode-");
-  extraEnv = { LOBBY_CODEX_HOOKS: codexHooks, LOBBY_CURSOR_HOOKS: cursorHooks, LOBBY_OPENCODE_CONFIG: opencodeConfig };
+  // Codex, Cursor and OpenCode count as installed only with their program: stand-ins, first on the PATH.
+  const bin = temp("lobby-e2e-bin-");
+  for (const name of ["codex", "opencode", "agent"]) fs.writeFileSync(path.join(bin, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  extraEnv = {
+    LOBBY_CODEX_HOOKS: codexHooks, LOBBY_CURSOR_HOOKS: cursorHooks, LOBBY_OPENCODE_CONFIG: opencodeConfig,
+    PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+  };
   const page = await launch();
   const id = await openFromGear(page);
   await toAgents(id);
