@@ -15,23 +15,25 @@ function errorCode(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException).code;
 }
 
-// undefined for a missing file. The bytes are kept for the backup. With emptyIsObject, a file of nothing but white
-// space reads as {}.
-export async function readJsonObject(
-  file: string, errors: { unreadable: string; invalid: string }, emptyIsObject = false,
-): Promise<{ bytes: Buffer; root: Json } | undefined> {
-  let bytes: Buffer;
+// undefined for a missing file.
+export async function readBytes(file: string, unreadable: string): Promise<Buffer | undefined> {
   try {
-    bytes = await readFile(file);
+    return await readFile(file);
   } catch (error) {
     if (errorCode(error) === "ENOENT") return undefined;
-    throw new Error(errors.unreadable);
+    throw new Error(unreadable);
   }
-  const text = bytes.toString("utf8");
-  if (emptyIsObject && text.trim() === "") return { bytes, root: {} };
+}
+
+// undefined for a missing file. The bytes are kept for the backup.
+export async function readJsonObject(
+  file: string, errors: { unreadable: string; invalid: string },
+): Promise<{ bytes: Buffer; root: Json } | undefined> {
+  const bytes = await readBytes(file, errors.unreadable);
+  if (bytes === undefined) return undefined;
   let root: unknown;
   try {
-    root = JSON.parse(text);
+    root = JSON.parse(bytes.toString("utf8"));
   } catch {
     throw new Error(errors.invalid);
   }
@@ -40,9 +42,9 @@ export async function readJsonObject(
 }
 
 // What the backup says about keys that were there before Lobby's first change; nothing if it is unreadable.
-export async function readBackup(backup: string): Promise<Json | undefined> {
+export async function readBackup(backup: string, parse: (text: string) => unknown = JSON.parse): Promise<Json | undefined> {
   try {
-    const root: unknown = JSON.parse(await readFile(backup, "utf8"));
+    const root: unknown = parse(await readFile(backup, "utf8"));
     return isObject(root) ? root : undefined;
   } catch {
     return undefined;
@@ -71,9 +73,12 @@ export async function writeAtomic(path: string, content: string, mode: number): 
   }
 }
 
-// A new file is made 0600. A symlinked file is rewritten where it points, so the link stays a link, with its mode.
 export async function writeJsonObject(file: string, root: Json, existed: boolean): Promise<void> {
-  const text = `${JSON.stringify(root, null, 2)}\n`;
+  return writeText(file, `${JSON.stringify(root, null, 2)}\n`, existed);
+}
+
+// A new file is made 0600. A symlinked file is rewritten where it points, so the link stays a link, with its mode.
+export async function writeText(file: string, text: string, existed: boolean): Promise<void> {
   if (!existed) return writeAtomic(file, text, 0o600);
   const real = await realpath(file);
   return writeAtomic(real, text, (await stat(real)).mode & 0o777);
