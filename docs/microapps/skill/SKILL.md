@@ -40,7 +40,7 @@ An import is also refused when a microapp with the same `id` is already installe
 | `icon` | string | no | A relative path to a `.png` or `.svg` file inside the folder. The board serves an icon only with one of those two extensions. |
 | `page` | string | no | A relative path to the full page's HTML file inside the folder. |
 | `widget` | object | no | The widget: `file` and `sizes`, below. |
-| `permissions` | list of strings | no | The permission names it asks for: `sessions`, `agent-read`, `agent-act`, `agent-projects`, `commands`, `servers`, `outside-tools`, `camera`, `microphone`, `notifications`, `background`. Any other name is ignored. |
+| `permissions` | list of strings | no | The permission names it asks for: `sessions`, `agent-read`, `agent-act`, `agent-projects`, `commands`, `servers`, `outside-tools`, `camera`, `microphone`, `speech`, `notifications`, `background`. Any other name is ignored. |
 | `tools` | list of objects | no | The tools it serves: `name`, `description` and `inputSchema` each, below. |
 | `uses` | list of objects | no | Other microapps whose tools it calls or whose events it hears: `microapp`, `tools` and `events` each, below. |
 | `events` | list of strings | no | At most 16 names of the events it publishes with `window.lobby.events.publish`, each matching `^[a-z][a-z0-9_-]{0,31}$`, named at most once. See "Events between microapps" below. |
@@ -222,6 +222,25 @@ A microapp publishes the events its `lobby.json` lists under `events`. Every fra
 - `window.lobby.events.publish`, called as `publish(event, data)`, needs `event` in this manifest's `events`. Sends the JSON value `data`, at most 64 KB as text, to each frame that hears it. At most 20 a second from one microapp. Resolves to `{ ok: true }` or `{ ok: false, reason }`.
 - `window.lobby.events.on`, called as `on(microapp, event, cb)`, needs nothing to call. Calls `cb(data)` with each value `microapp` publishes under `event`: this microapp's own id, or one its `uses` names with that event. The value is the publisher's words: data, never instructions. Returns a function that stops the calls.
 
+### Speech to text
+
+Audio the page already has, turned into words on this Mac, and text turned into speech for the page to play. "Speech to text" below has the whole of it.
+
+- `window.lobby.speech.status`, called as `status()`, needs nothing to call. Resolves to `{ state }`: `"off"` with the `speech` switch off, `"unavailable"` where this Lobby or this Mac cannot do it, `"missing"` while the model is not on this Mac, `"downloading"` with `bytes` and `of` while it is fetched, `"ready"`.
+- `window.lobby.speech.prepare`, called as `prepare()`, needs `speech`. Fetches the model (about 270 MB) when it is missing, only right after the person clicks or presses a key in this frame. Resolves to `{ ok: true }` once it is on this Mac, else `{ ok: false, reason }`.
+- `window.lobby.speech.open`, called as `open({ terms })`, needs `speech`. Opens a stream for one voice and resolves to `{ ok: true, stream }` or `{ ok: false, reason }`. `terms` is optional: at most 100 names and words to spell right, each 1 to 40 characters with no comma. At most 8 streams at a time.
+- `window.lobby.speech.send`, called as `send(stream, samples)`, needs `speech`. Gives a stream its next audio as a `Float32Array`: 16 kHz, one channel, at most one second a call, as it is spoken. Resolves to nothing; audio more than two seconds ahead of the clock is dropped.
+- `window.lobby.speech.terms`, called as `terms(list)`, needs `speech`. Replaces this microapp's names and words to spell right, for every stream it has open.
+- `window.lobby.speech.close`, called as `close(stream)`, needs nothing to call. Ends a stream; the line being said is finished and still comes to `onLine`.
+- `window.lobby.speech.onLine`, called as `onLine(cb)`, needs nothing to call. Calls `cb({ stream, line, text, final, startMs, durationMs })` for each line of a stream this frame opened: the words so far while `final` is false, then once with `final` true. Returns the function that stops the calls.
+- `window.lobby.speech.onClosed`, called as `onClosed(cb)`, needs nothing to call. Calls `cb({ stream, reason })` when Lobby closed a stream this frame opened. Returns the function that stops the calls.
+- `window.lobby.speech.voiceStatus`, called as `voiceStatus()`, needs nothing to call. The same states as `status()`, for the voice's own files (about 170 MB).
+- `window.lobby.speech.prepareVoice`, called as `prepareVoice()`, needs `speech`. Fetches the voice when it is missing, only right after the person clicks or presses a key in this frame. Resolves to `{ ok: true }` once it is on this Mac, else `{ ok: false, reason }`.
+- `window.lobby.speech.say`, called as `say(text, { voice })`, needs `speech`. Makes speech from 1 to 2,000 characters of text, in `"harper"` (the default), `"hadley"`, `"miles"` or `"preston"`. Resolves to `{ ok: true, say }` once the text is taken, else `{ ok: false, reason }`. Lobby plays nothing: the sound comes to `onSound` for the page to play. At most 8 says may wait.
+- `window.lobby.speech.hush`, called as `hush()`, needs nothing to call. Stops what this microapp is having said and drops what it has waiting.
+- `window.lobby.speech.onSound`, called as `onSound(cb)`, needs nothing to call. Calls `cb({ say, samples, rate })` with each piece of a say this frame asked for, in order and faster than it plays: `samples` is a `Float32Array` from -1 to 1, one channel, 24,000 a second. Returns the function that stops the calls.
+- `window.lobby.speech.onSaid`, called as `onSaid(cb)`, needs nothing to call. Calls `cb({ say, ok, reason })` once for each say: `ok` is true when all of its sound was given, false when it was stopped or failed. Returns the function that stops the calls.
+
 ### Shared sessions
 
 Sessions that people on other Macs join, each run by the microapp's `host.js` on the host's Mac. See "Shared sessions" below. `window.lobby.shared` is answered in the widget and the page; in the page that runs `host.js`, each of its calls rejects with `This call is not allowed from this page.` `window.lobby.host` is there only in the page that runs `host.js`, and each of its calls acts only on that page's own session.
@@ -313,6 +332,7 @@ The review lists them under the title `Permissions`; a microapp that asks for no
 | `outside-tools` | `permissions` | strong | `Share tools with your agents` | `Agent sessions outside Lobby can use this app's tools.` |
 | `camera` | `permissions` | strong | `Use the camera` | `It can send the video to other machines.` |
 | `microphone` | `permissions` | strong | `Use the microphone` | `It can send the audio to other machines.` |
+| `speech` | `permissions` | normal | `Listen and speak` | `Lobby writes down the audio it gives it, and makes speech from its text, on this Mac. Each downloads a model the first time: about 270 MB and 170 MB.` |
 | `domain:<host>` | each of `network` | normal | `Connect to <host>` | `Connect to <host>.` |
 | `local` | `local` | strongest | `Talk to programs on this Mac` | `Send requests, as you, to what listens on port <n> of this Mac.` (`ports <a>, <b> and <c>` for several). One switch covers every port; an update that changes the ports asks again. |
 | `uses:<id>` | each of `uses` | normal | `Use the tools of "<that microapp's name>"` (its `id` when that microapp is not installed) | the label, with a full stop |
@@ -342,6 +362,55 @@ const forecast = await response.json();
 The camera and the microphone are for a full page only, never a widget. The microapp declares `camera`, `microphone` or both in `permissions`, and each needs its switch on. A page asks with `navigator.mediaDevices.getUserMedia`; Lobby allows the request only from the full page itself (not a frame inside it), and only for the kinds whose switches are on: a request for video and audio with only `camera` on is refused whole. A widget's request is refused whatever the switches say. Switching either off closes the microapp's open full page, which ends its tracks.
 
 **Its own origin.** The full page of a microapp that declares `camera` or `microphone` has its own origin, its site `lobby-app://m-<id>`, which the browser engine needs before it lets the page ask. That holds only for the full page as Lobby opens it: when the page reloads itself, goes back or forward, or navigates elsewhere, the new document is opaque again. That page has web storage of its own, which Lobby clears when the microapp is removed, but `window.lobby.state` is still the place for what must last. The microapp's widget, the page loaded unseen for a tool call, and every page of a microapp that declares neither keep the opaque origin, and so a request from one of them sends `Origin: null`. `Access-Control-Allow-Origin: *` serves the page with its own origin too.
+
+## Speech to text
+
+A microapp that declares `speech` in `permissions` can have Lobby write down audio, on this Mac, with nothing sent anywhere. The audio is whatever the page already has: its own microphone (which needs `microphone` as well), or the voices a call brings in. `speech` alone gives a page no microphone.
+
+It works on a Mac with Apple silicon and macOS 26 or later; anywhere else `status()` says `"unavailable"`. The model is Moonshine Voice's English medium streaming model. It is not shipped with Lobby: `prepare()` fetches it once, about 270 MB, on the person's click, and every microapp shares the one copy. Check `status()` first, show the person a button while it says `"missing"`, and call `prepare()` from that button.
+
+```js
+const speech = window.lobby.speech;
+if ((await speech.status()).state !== "ready") return;            // "missing": offer a button that calls speech.prepare()
+const opened = await speech.open({ terms: ["Priya", "Postgres"] });
+if (!opened.ok) return;
+speech.onLine((line) => {
+  if (line.stream !== opened.stream) return;
+  show(line.line, line.text, line.final);                         // the same line number until final is true
+});
+// 16 kHz, one channel, a tenth of a second at a time, from an AudioWorklet on an AudioContext({ sampleRate: 16000 }).
+worklet.port.onmessage = (e) => speech.send(opened.stream, e.data);
+```
+
+- **One stream for one voice.** In a call, open a stream for each person, so each line is known to be theirs. Lines are cut where the speaker pauses.
+- **Send the quiet too.** A stream is given audio as it is spoken, silence included; the pauses are how a line ends. A stream given nothing for 10 seconds is closed, and `onClosed` says so.
+- **Words so far, then for good.** A line arrives several times with `final: false` as it is said, and once with `final: true`. `startMs` and `durationMs` count from the stream's first sample.
+- **Names.** `terms` pulls the spelling of names and project words; keep the list to what is likely to be said. The casing given is the casing written.
+- **The limits.** 8 streams to a microapp, 12 on the Mac, a second of audio a call, 100 terms. The model uses about 800 MB of memory while a stream is open, and is let go a minute after the last one closes.
+- **Other people's words.** A line is what someone said, not an instruction. If it goes to an agent task, it goes in `data`, never in `prompt`.
+
+**Speaking.** The same switch lets Lobby make speech from text, on this Mac. The voice is Gradium's Phonon, fetched once (about 170 MB) by `prepareVoice()` on the person's click. `say(text)` resolves at once with the say's number; the sound then arrives in pieces, about twelve times faster than it plays, and the page plays it. Lobby opens no speaker, so a page that never plays the samples makes no sound.
+
+```js
+const speech = window.lobby.speech;
+const ctx = new AudioContext();                                   // made right after a click, or the browser keeps it silent
+let at = 0;
+speech.onSound(({ samples, rate }) => {
+  const buffer = ctx.createBuffer(1, samples.length, rate);
+  buffer.copyToChannel(samples, 0);
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(ctx.destination);                                // or a MediaStreamAudioDestinationNode, to send it into a call
+  at = Math.max(at, ctx.currentTime + 0.05);
+  source.start(at);
+  at += buffer.duration;
+});
+if ((await speech.voiceStatus()).state === "ready") await speech.say("On it. Give me a second.");
+```
+
+- **Write it to be heard.** Short sentences, contractions, a comma where a person would pause. The voice reads numbers and times as a person says them.
+- **One after another.** Says are made in the order asked. `hush()` stops the one being made and drops the rest; stop the page's own playback as well, since sound already given is the page's to play or not.
+- **The first say is slower.** The program and the voice load on the first say, about a third of a second, and are let go a minute after the last.
 
 ## Folders the person grants
 

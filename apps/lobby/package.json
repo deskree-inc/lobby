@@ -13,7 +13,8 @@
     "cli": "pnpm run --silent build:cli && node out/cli/lobby.mjs",
     "icon": "node scripts/icon.mjs",
     "build:native": "node-gyp rebuild --directory native/window-style --target=45.5.0 --dist-url=https://electronjs.org/headers",
-    "package": "electron-vite build && pnpm run build:native && node scripts/package.mjs",
+    "build:speech": "node scripts/speech.mjs",
+    "package": "electron-vite build && pnpm run build:native && pnpm run build:speech && node scripts/package.mjs",
     "e2e:packaged": "pnpm run package && playwright test --config test/e2e/packaged.config.ts packaged-static",
     "e2e:packaged-launch": "pnpm run package && playwright test --config test/e2e/packaged.config.ts packaged-launch",
     "publish:preview": "node scripts/publish-preview.mjs"

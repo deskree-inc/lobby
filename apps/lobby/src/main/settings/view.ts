@@ -10,7 +10,9 @@ import {
   SETTINGS_GENERAL, SETTINGS_SET_GENERAL,
   SETTINGS_PRIVACY_BACKUPS, SETTINGS_PRIVACY_CLEAR_OPENS, SETTINGS_PRIVACY_CLEAR_SESSIONS, SETTINGS_PRIVACY_SHOW_BACKUPS,
   SETTINGS_PRIVACY_SHOW_FOLDER,
+  SETTINGS_COMPONENTS, SETTINGS_COMPONENTS_CHANGED, SETTINGS_COMPONENTS_GET, SETTINGS_COMPONENTS_REMOVE, SETTINGS_COMPONENTS_SHOW_FOLDER,
 } from "../../shared/ipc";
+import type { ComponentId, Components } from "../components/components";
 import type { HarnessId } from "../../shared/types";
 import type { createGeneral, GeneralSettings } from "../general";
 import { callerCheck, handleFor } from "../host/callers";
@@ -64,6 +66,8 @@ export function createSettingsView(deps: {
   // Open at login, the menu bar, sound, the Dock badge and the theme (Task 111): read and changed from here only.
   general: Pick<ReturnType<typeof createGeneral>, "get" | "set">;
   privacy: ReturnType<typeof createPrivacy>;
+  // Settings › Components (ADR 0070), and the folder they are kept in shown in Finder.
+  components?: Pick<Components, "view" | "get" | "remove" | "onChange"> & { showFolder(): void | Promise<void> };
   // The window's bar, as the board gets it: the page draws its own bar the same height, past the traffic lights.
   chrome?: () => { barHeight: number; inset: number };
   // The end-to-end tests' quiet mode: focusing a view would make Lobby the active app, so the view is never focused.
@@ -213,6 +217,12 @@ export function createSettingsView(deps: {
       const main = contents.mainFrame;
       if (isSettings(main)) main.send(SETTINGS_MICROAPPS_CHANGED);
     });
+    // A component downloading, downloaded or deleted, pushed with nothing in it: the page asks again.
+    const unsubscribeComponents = deps.components?.onChange(() => {
+      if (contents.isDestroyed()) return;
+      const main = contents.mainFrame;
+      if (isSettings(main)) main.send(SETTINGS_COMPONENTS_CHANGED);
+    }) ?? (() => {});
     // Full screen hides the traffic lights; the page eases its bar's content to the edge, as the board does.
     const fullScreen = () => {
       if (contents.isDestroyed()) return;
@@ -225,6 +235,7 @@ export function createSettingsView(deps: {
       unsubscribe();
       unsubscribeTabs();
       unsubscribeMicroapps();
+      unsubscribeComponents();
       window.off("resize", fit);
       window.off("enter-full-screen", fullScreen);
       window.off("leave-full-screen", fullScreen);
@@ -287,6 +298,15 @@ export function createSettingsView(deps: {
   handle(SETTINGS_PRIVACY_BACKUPS, () => deps.privacy.backups());
   handle(SETTINGS_PRIVACY_SHOW_BACKUPS, () => deps.privacy.showBackups());
   handle(SETTINGS_PRIVACY_SHOW_FOLDER, () => deps.privacy.showFolder());
+  // Components: only the two ids Lobby knows; the click on Download in this page is the person's yes.
+  const componentId = (id: unknown): ComponentId => {
+    if (id !== "speech" && id !== "voice") throw new Error("Not a component");
+    return id;
+  };
+  handle(SETTINGS_COMPONENTS, () => deps.components?.view() ?? { folder: "", bytes: 0, list: [] });
+  handle(SETTINGS_COMPONENTS_GET, (id) => deps.components?.get(componentId(id)));
+  handle(SETTINGS_COMPONENTS_REMOVE, (id) => deps.components?.remove(componentId(id)));
+  handle(SETTINGS_COMPONENTS_SHOW_FOLDER, () => deps.components?.showFolder());
   channels.push(...registerMicroappChannels({
     check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder, usage: deps.usage,
     openTasks: deps.openTasks,

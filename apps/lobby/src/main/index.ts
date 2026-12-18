@@ -1,5 +1,5 @@
 import { X509Certificate } from "node:crypto";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
@@ -15,6 +15,11 @@ import { needsYou } from "./glance/state";
 import { createBackgroundPages } from "./host/background";
 import { createEventBus } from "./host/events";
 import { createNotifier, createWaker } from "./host/notify";
+import { createVoice, VOICE_MODEL } from "./host/speak";
+import { createSpeech, SPEECH_MODEL } from "./host/speech";
+import { downloadChecked, startSpeechProcess } from "./host/speech-node";
+import { createComponents, type ComponentId } from "./components/components";
+import { copyProgram, mark as markFile, move as moveFolder, removeAll, sha256 as sha256Of, sizeOf, unpack } from "./components/components-node";
 import { createPreviews } from "./host/preview";
 import { callerCheck, handleFor } from "./host/callers";
 import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host/frames";
@@ -609,7 +614,10 @@ async function start(): Promise<void> {
   const sessions = await startSessions({ dir: userData, claudeSettingsPath: claudeSettingsPath(), env: process.env, now: Date.now });
   // The number of sessions waiting on the person, recounted from the store on each change.
   // The store answers at once; state() could wait seconds on the harness lookup and come back out of order.
-  const countWaiting = () => sessions.store.snapshot().filter(needsYou).length;
+  // A microapp's agent task runs in its work folder (microapp-data/<id>/work, in this Lobby's folder or another's):
+  // the microapp shows its answer, so a finished task is not waiting on the person, and rings and badges nothing.
+  const microappTask = (cwd: string) => /[\\/]microapp-data[\\/][^\\/]+[\\/]work(?:[\\/]|$)/.test(cwd);
+  const countWaiting = () => sessions.store.snapshot().filter((r) => needsYou(r) && !microappTask(r.cwd)).length;
   let waiting = countWaiting();
   const waitingListeners = new Set<(n: number) => void>();
   sessions.onChange(() => {
@@ -1121,8 +1129,82 @@ async function start(): Promise<void> {
   });
   imports.onRemove(async (id) => previews.closeAll(id));
 
+  // Speech turned into text and back (ADR 0069). The program is Lobby's own 74 KB lobby-speech; Moonshine's library,
+  // the model and the voice are components (ADR 0070), downloaded only on the person's yes and kept in components/.
+  // The library is built for Apple silicon and macOS 15: elsewhere a microapp is told speech is unavailable.
+  const speechProgram = join(app.getAppPath(), "native/speech/build/lobby-speech");
+  const speechRuns = process.platform === "darwin" && process.arch === "arm64" && Number(process.getSystemVersion().split(".")[0]) >= 15
+    && existsSync(speechProgram);
+  const mb = (bytes: number) => `${bytes < 100e6 ? (bytes / 1e6).toFixed(1) : Math.round(bytes / 1e6)} MB`;
+  let speech: ReturnType<typeof createSpeech> | undefined;
+  let voice: ReturnType<typeof createVoice> | undefined;
+  const components = createComponents({
+    root: join(userData, "components"),
+    legacy: join(userData, "speech"),
+    runs: speechRuns,
+    program: speechRuns ? speechProgram : undefined,
+    usedBy: () => registry.list().filter((m) => grants.has(m.id, "speech")).map((m) => m.name),
+    has: (path) => existsSync(path),
+    download: (url, dest, expect, onBytes) => downloadChecked(url, dest, expect, onBytes),
+    unpack, sha256: sha256Of, sizeOf, copyProgram, mark: markFile, remove: removeAll, move: moveFolder,
+    // Lobby's sheet, over the window the click came from: in as few words as it takes, what it costs, that it stays on
+    // this Mac, who made it, and that it can be undone.
+    ask: async (asker, about) => {
+      const name = registry.get(asker)?.name ?? "A microapp";
+      const window = BrowserWindow.getFocusedWindow() ?? current?.window;
+      const options = {
+        type: "none" as const,
+        message: `${name} needs ${about.name}`,
+        detail: [
+          `${mb(about.download)} download. Uses ${about.memory} of memory while running.`,
+          `${about.note ? `${about.note} ` : ""}From Moonshine. Delete anytime in Settings.`,
+        ].join("\n\n"),
+        buttons: ["Download", "Not now"], defaultId: 0, cancelId: 1,
+      };
+      const r = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
+      return r.response === 0;
+    },
+    unload: (id: ComponentId, reason) => { if (id === "speech") speech?.unload(reason); else voice?.unload(reason); },
+    join,
+  });
+  void components.start();
+  const partOf = (id: ComponentId) => ({
+    ready: () => components.ready(id),
+    progress: () => components.progress(id),
+    get: (asker: string) => components.get(id, asker),
+  });
+  speech = createSpeech({
+    allowed: (id) => grants.has(id, "speech") && !removing(id),
+    program: () => components.program(),
+    modelDir: components.dir("speech"),
+    part: partOf("speech"),
+    start: startSpeechProcess,
+    join,
+    now: () => Date.now(),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (timer) => clearTimeout(timer as NodeJS.Timeout),
+  });
+  // And text into speech, by the same program in its speaking mode, with the voice as its own component.
+  voice = createVoice({
+    allowed: (id) => grants.has(id, "speech") && !removing(id),
+    program: () => components.program(),
+    voiceDir: components.dir("voice"),
+    part: partOf("voice"),
+    start: startSpeechProcess,
+    join,
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (timer) => clearTimeout(timer as NodeJS.Timeout),
+  });
+  grants.onChange((id, p, on) => {
+    if (p !== "speech" || on) return;
+    speech.closeAll(id, "Speech to text was switched off.");
+    voice.hush(id);
+  });
+  imports.onRemove(async (id) => { speech.closeAll(id); voice.hush(id); });
+  app.on("will-quit", () => { speech.stop(); voice.stop(); });
+
   startLibrary({
-    check, grants, sessions, events, notifier, previews,
+    check, grants, sessions, events, notifier, previews, speech, voice,
     identity: { microappOf },
     widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames(), ...hostPages.frames(), ...background.frames()],
     // Where a frame runs (ADR 0068), so a page loaded unseen can tell it is not the one the person sees.
@@ -1212,6 +1294,7 @@ async function start(): Promise<void> {
   };
   const settingsFor = (window: BrowserWindow) => createSettingsView({
     window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
+    components: { ...components, showFolder: async () => { await mkdir(components.view().folder, { recursive: true }); await shell.openPath(components.view().folder); } },
     openCommunity: (view) => {
       const main = mainFrame();
       if (main && isBoard(main)) main.send(BOARD_OPEN_COMMUNITY, view);

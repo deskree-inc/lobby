@@ -21,7 +21,11 @@ const root = join(lobby, "..", "..");
 const dist = join(lobby, "dist");
 const ADDON = "native/window-style/build/Release/window_style.node";
 // What the app's own folder holds; nothing else is staged.
-const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", ADDON];
+// The program that turns speech into text for microapps (ADR 0069), built by build:speech on Apple silicon: 74 KB,
+// since Moonshine's library is not bundled. It is a component, downloaded on the person's yes, and the program is
+// copied beside it (ADR 0070). Signed apps will need com.apple.security.cs.disable-library-validation for that.
+const SPEECH = "native/speech/build/lobby-speech";
+const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", ADDON, SPEECH];
 // Each tracked file under a source goes to the same place under Contents/Resources, where a packaged start reads it.
 const RESOURCES = ["microapps", "design", "templates/microapp", "docs/microapps/guide.md", "docs/microapps/README.md"];
 
@@ -61,7 +65,7 @@ try {
     try {
       cpSync(join(lobby, file), join(stage, file), { recursive: true });
     } catch {
-      fail(`${file} is missing: run electron-vite build and build:native first`);
+      fail(`${file} is missing: run electron-vite build, build:native and build:speech first`);
     }
   }
 
@@ -101,7 +105,12 @@ try {
   const addon = join(resources, "app", ADDON);
   if (readFileSync(addon).includes(Buffer.from(homedir()))) run("strip", ["-S", "-x", addon], "Stripping the add-on");
 
+  const speech = join(resources, "app", SPEECH);
+  if (readFileSync(speech).includes(Buffer.from(homedir()))) run("strip", ["-S", "-x", speech], "Stripping the speech program");
+  chmodSync(speech, 0o755);
+
   run("codesign", ["--force", "--sign", "-", addon], "Signing the add-on");
+  run("codesign", ["--force", "--sign", "-", speech], "Signing the speech program");
   run("codesign", ["--force", "--deep", "--sign", "-", app], "Signing the app");
   run("codesign", ["--verify", "--deep", "--strict", "--verbose=2", app], "Verifying the signature");
 

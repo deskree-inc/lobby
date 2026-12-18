@@ -85,6 +85,8 @@ Each record says whether the product owner made the decision in conversation, or
 | [0066](0066-a-failed-task-says-why-in-lobbys-words.md) | A failed task tells its microapp why, in Lobby's own words | Accepted |
 | [0067](0067-a-packaged-lobby-takes-its-environment-from-the-login-shell.md) | A packaged Lobby takes a few names from the person's login shell | Accepted |
 | [0068](0068-microapps-hear-each-other-wait-for-the-person-and-run-on-their-own.md) | Microapps hear each other, wait for the person, and run on their own | Accepted |
+| [0069](0069-microapps-turn-speech-into-text-and-back-on-this-mac.md) | Microapps turn speech into text, and text into speech, on this Mac | Proposed; amended by 0070 |
+| [0070](0070-components-are-downloads-apps-need-kept-in-settings.md) | Components: what microapps need downloaded, asked for in Lobby's own words and kept in Settings | Proposed |
 
 ## Template
 

@@ -29,6 +29,7 @@ describe("permission words", () => {
       camera: ["Use the camera", "It can send the video to other machines.", "strong"],
       microphone: ["Use the microphone", "It can send the audio to other machines.", "strong"],
       screen: ["Show your screen", "macOS asks which screen or window each time. It can send the picture to other machines.", "strong"],
+      speech: ["Listen and speak", "Lobby writes down the audio it gives it, and makes speech from its text, on this Mac. Each downloads a model the first time: about 270 MB and 170 MB.", "normal"],
       notifications: ["Show notifications", "It can show you notifications, even when it is not open.", "normal"],
       background: ["Run on its own", "Lobby opens it unseen every so often, even when you have not opened it.", "strong"],
     };

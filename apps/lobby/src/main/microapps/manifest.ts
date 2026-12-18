@@ -4,7 +4,7 @@ import { parseSchema, type JsonSchema } from "./schema";
 
 export type WidgetSize = "small" | "medium" | "large";
 export type PermissionName = "sessions" | "agent-read" | "agent-act" | "agent-projects" | "commands" | "servers"
-  | "outside-tools" | "camera" | "microphone" | "screen" | "notifications" | "background" | "shared-sessions";
+  | "outside-tools" | "camera" | "microphone" | "screen" | "speech" | "notifications" | "background" | "shared-sessions";
 export type PermissionKey = PermissionName | `domain:${string}` | "local" | `uses:${string}` | `folder:${number}`;
 // waits: the tool may take until the person answers, up to Lobby's longer limit for such a tool (ADR 0068).
 export interface ToolDef { name: string; description: string; inputSchema: JsonSchema; waits?: true }
@@ -34,7 +34,7 @@ export const MICROAPP_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const SIZES: readonly string[] = ["small", "medium", "large"];
 // The names the permissions list may hold, in permissionsOf's fixed order. shared-sessions comes only from the
 // sharedSessions field, never from that list, and is shown after them.
-const NAMES: readonly PermissionName[] = ["sessions", "agent-read", "agent-act", "agent-projects", "commands", "servers", "outside-tools", "camera", "microphone", "screen", "notifications", "background"];
+const NAMES: readonly PermissionName[] = ["sessions", "agent-read", "agent-act", "agent-projects", "commands", "servers", "outside-tools", "camera", "microphone", "screen", "speech", "notifications", "background"];
 const ORDER: readonly PermissionName[] = [...NAMES, "shared-sessions"];
 export const TOOL_NAME = /^[a-z][a-z0-9_]{0,31}$/;
 // An event's name: lower-case words joined by - or _, as "note-added".
