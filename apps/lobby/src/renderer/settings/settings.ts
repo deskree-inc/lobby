@@ -531,6 +531,11 @@ function renderGeneral(): Node[] {
 // ---- Agents ----
 
 function statusOf(h: HarnessStatus): { word: string; cls: string; detail: string } {
+  // Removed after connecting (ADR 0082): never green, and the row says why Disconnect is still there.
+  if (!h.installed && h.hooks !== "not-installed") {
+    const left = h.id === "opencode" ? "Lobby's plugin is still in its plugins folder" : "Lobby's hooks are still in its settings";
+    return { word: "Not installed", cls: "none", detail: `${left}. Disconnect takes them out.` };
+  }
   if (h.hooks === "receiving") {
     const when = h.lastHookEventAt === undefined ? "" : ` Last update ${ago(h.lastHookEventAt)}.`;
     return { word: "Connected", cls: "on", detail: when.trim() };

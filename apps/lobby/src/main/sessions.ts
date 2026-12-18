@@ -2,11 +2,11 @@
 // its address files, the glance store and its snapshot, and each harness's hook state. Both paths come in
 // through opts, so nothing here reads a real harness file unless the caller names it.
 import { randomBytes } from "node:crypto";
-import { open, readFile, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { HarnessId, HarnessStatus, SessionRecord, SessionStatus } from "../shared/types";
 import { DEFAULT_TASK_MODEL, loadOrCreateConfig, updateConfig, writeIngestAddresses, type LobbyConfig } from "./config";
-import { resolveProgram } from "./connectors/resolve-program";
+import { isPresent, PRESENCE, type Presence } from "./connectors/detect";
 import { startIngestServer, type IngestServer } from "./glance/ingest-server";
 import { normalizeClaude } from "./glance/normalize-claude";
 import { normalizeCodex } from "./glance/normalize-codex";
@@ -36,8 +36,8 @@ const HARNESS_IDS: readonly string[] = ["claude-code", "codex", "cursor", "openc
 const STATUSES: readonly string[] = ["running", "waiting", "idle", "finished", "stale"] satisfies SessionStatus[];
 // The model becomes the one argument after --model, so it may not start with a dash or hold a space.
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:\[\]-]*$/;
-// How soon Claude Code, not found, is looked for again.
-const NOT_FOUND_AGAIN_MS = 60_000;
+// How soon a harness is looked for again, found or not.
+const LOOK_AGAIN_MS = 60_000;
 
 function isModel(model: string): boolean {
   return model.length >= 1 && model.length <= 100 && MODEL.test(model);
@@ -47,8 +47,10 @@ function isModel(model: string): boolean {
 // Claude Code (ADR 0075, 0076).
 export async function startSessions(opts: {
   dir: string; claudeSettingsPath: string; codexHooksPath?: string; cursorHooksPath?: string; opencodeConfigDir?: string;
-  // Where a harness's desktop app may be, as <name>.app on macOS; none by default, so a test never sees the machine's.
+  // Where a harness's desktop app may be (/Applications on macOS, %LOCALAPPDATA% on Windows); none by default, so a test
+  // never sees the machine's.
   appFolders?: string[];
+  platform?: NodeJS.Platform;
   env: NodeJS.ProcessEnv; now(): number;
 }): Promise<SessionsService> {
   const { dir } = opts;
@@ -72,29 +74,27 @@ export async function startSessions(opts: {
   const store = new GlanceStore({ now: opts.now, onChange: () => { if (!applying) notify(); } });
   store.load(await readSnapshot(dir));
 
-  // Codex, Cursor and OpenCode: each one's installer, made only when the caller named its file or folder. Each counts as
-  // installed when the folder Lobby writes into, or under, exists, which is all connecting needs.
-  // Codex, Cursor and OpenCode also need their program or desktop app, as Claude Code needs claude: a folder left by an old install, an editor
-  // extension or another tool is not enough (the product owner, 2026-12-17, saw Codex offered on a Mac without it).
-  type Other = { installer: HookInstaller; folder: string; programs?: string[]; apps?: string[] };
+  // Codex, Cursor and OpenCode: each one's installer, made only when the caller named its file or folder. Every harness
+  // counts as installed when its program or desktop app is found (ADR 0077, 0082): a folder left by an old install or
+  // another tool is not enough, and a harness never run yet, with no folder, still counts.
+  type Other = { installer: HookInstaller; folder: string; presence: Presence };
   const others = new Map<HarnessId, Other>();
   if (opts.codexHooksPath !== undefined) {
     others.set("codex", {
       installer: hookInstaller({ target: codexTarget(opts.codexHooksPath), supportDir: dir }), folder: dirname(opts.codexHooksPath),
-      programs: ["codex"], apps: ["Codex.app"],
+      presence: PRESENCE.codex,
     });
   }
   if (opts.cursorHooksPath !== undefined) {
-    // Cursor's desktop app, now also named Grok Build, or its command-line agent (agent, or the editor's cursor command).
     others.set("cursor", {
       installer: hookInstaller({ target: cursorTarget(opts.cursorHooksPath), supportDir: dir }), folder: dirname(opts.cursorHooksPath),
-      programs: ["agent", "cursor"], apps: ["Cursor.app", "Grok Build.app"],
+      presence: PRESENCE.cursor,
     });
   }
   if (opts.opencodeConfigDir !== undefined) {
     others.set("opencode", {
       installer: opencodeInstaller({ configDir: opts.opencodeConfigDir, supportDir: dir }), folder: opts.opencodeConfigDir,
-      programs: ["opencode"], apps: ["OpenCode.app"],
+      presence: PRESENCE.opencode,
     });
   }
 
@@ -137,19 +137,20 @@ export async function startSessions(opts: {
   store.startSweeping();
 
   const installer = hookInstaller({ target: claudeCodeTarget(opts.claudeSettingsPath), supportDir: dir });
-  // Looked up on first use, and kept once found: a login shell can take seconds, and start never waits on it. Not
-  // found is looked up again a minute later at the soonest, so Claude Code installed while Lobby runs shows without a
-  // restart, and a page that reads sessions often does not start a login shell each time.
-  let program: Promise<string | null> | undefined;
-  let lookedAt = 0;
+  // Looked up on first use, then again a minute later at the soonest, found or not: a login shell can take seconds, and
+  // start never waits on it. So a harness installed or removed while Lobby runs shows without a restart, and a page that
+  // reads sessions often does not start a login shell each time.
+  const presence = new Map<HarnessId, { at: number; found: Promise<boolean> }>();
+  function present(id: HarnessId, which: Presence): Promise<boolean> {
+    const known = presence.get(id);
+    if (known !== undefined && opts.now() - known.at < LOOK_AGAIN_MS) return known.found;
+    const found = isPresent(which, { env: opts.env, platform: opts.platform, appFolders: opts.appFolders });
+    presence.set(id, { at: opts.now(), found });
+    return found;
+  }
 
   async function claudeStatus(): Promise<HarnessStatus> {
-    if (program !== undefined && (await program) === null && opts.now() - lookedAt >= NOT_FOUND_AGAIN_MS) program = undefined;
-    if (program === undefined) {
-      lookedAt = opts.now();
-      program = resolveProgram("claude", opts.env);
-    }
-    const status: HarnessStatus = { id: "claude-code", installed: (await program) !== null, hooks: "not-installed" };
+    const status: HarnessStatus = { id: "claude-code", installed: await present("claude-code", PRESENCE["claude-code"]), hooks: "not-installed" };
     const last = store.lastHookEventAt("claude-code");
     if (last !== undefined) status.lastHookEventAt = last;
     let connected: boolean;
@@ -163,29 +164,9 @@ export async function startSessions(opts: {
     return status;
   }
 
-  // As for Claude Code: kept once found, looked for again a minute later at the soonest when not.
-  const presence = new Map<HarnessId, { at: number; found: Promise<boolean> }>();
-  async function present(id: HarnessId, other: Other): Promise<boolean> {
-    if (other.programs === undefined) return true;
-    const known = presence.get(id);
-    if (known !== undefined && ((await known.found) || opts.now() - known.at < NOT_FOUND_AGAIN_MS)) return known.found;
-    const found = (async () => {
-      for (const app of other.apps ?? []) {
-        for (const folder of opts.appFolders ?? []) {
-          if ((await stat(join(folder, app)).catch(() => undefined))?.isDirectory()) return true;
-        }
-      }
-      for (const name of other.programs ?? []) if ((await resolveProgram(name, opts.env)) !== null) return true;
-      return false;
-    })();
-    presence.set(id, { at: opts.now(), found });
-    return found;
-  }
-
   async function otherStatus(id: HarnessId): Promise<HarnessStatus> {
     const other = others.get(id)!;
-    const found = await stat(other.folder).catch(() => undefined);
-    const status: HarnessStatus = { id, installed: found?.isDirectory() === true && await present(id, other), hooks: "not-installed" };
+    const status: HarnessStatus = { id, installed: await present(id, other.presence), hooks: "not-installed" };
     const { installer: other2 } = other;
     const last = store.lastHookEventAt(id);
     if (last !== undefined) status.lastHookEventAt = last;
@@ -248,6 +229,9 @@ export async function startSessions(opts: {
       const chosen = installerFor(id);
       // The page offers Connect only for an installed harness; the main process holds to that too.
       if (id !== "claude-code" && !(await otherStatus(id)).installed) throw new Error("It isn't installed on this computer");
+      // An installed harness never run yet has no folder of its own: Lobby makes it, empty, as the harness would.
+      const folder = id === "claude-code" ? dirname(opts.claudeSettingsPath) : others.get(id)?.folder;
+      if (folder !== undefined && (id === "claude-code" ? (await claudeStatus()).installed : true)) await mkdir(folder, { recursive: true });
       if (id === "codex") await checkCodexConfig();
       await chosen.install();
       notify();

@@ -444,14 +444,15 @@ describe("Codex, Cursor and OpenCode (ADR 0075, 0076)", () => {
     return service;
   }
 
-  it("each is installed only once its folder exists, and starting touches neither file", async () => {
+  it("with their programs found, each is installed even before its folder exists, and starting touches neither file", async () => {
     const service = await startAll();
     expect((await service.state()).harnesses).toEqual([
       { id: "claude-code", installed: false, hooks: "not-installed" },
-      { id: "codex", installed: false, hooks: "not-installed" },
-      { id: "cursor", installed: false, hooks: "not-installed" },
-      { id: "opencode", installed: false, hooks: "not-installed" },
+      { id: "codex", installed: true, hooks: "not-installed" },
+      { id: "cursor", installed: true, hooks: "not-installed" },
+      { id: "opencode", installed: true, hooks: "not-installed" },
     ]);
+    expect(await exists(join(root, "codex"))).toBe(false);
     await mkdir(join(root, "codex"));
     await mkdir(join(root, "cursor"));
     await mkdir(opencodeDir);
@@ -530,7 +531,7 @@ describe("Codex, Cursor and OpenCode (ADR 0075, 0076)", () => {
     await mkdir(join(root, "codex", "skills"));
     const apps = join(root, "Applications");
     await mkdir(apps);
-    const service = await startSessions({ dir, claudeSettingsPath: settings, codexHooksPath: codexFile, appFolders: [apps], env, now: () => clock });
+    const service = await startSessions({ dir, claudeSettingsPath: settings, codexHooksPath: codexFile, appFolders: [apps], platform: "darwin", env, now: () => clock });
     started.push(service);
     expect((await service.state()).harnesses[1]).toEqual({ id: "codex", installed: false, hooks: "not-installed" });
     await expect(service.harnessConnect("codex")).rejects.toThrow("isn't installed");
@@ -559,7 +560,7 @@ describe("Codex, Cursor and OpenCode (ADR 0075, 0076)", () => {
     await mkdir(join(root, "cursor"));
     const apps = join(root, "Applications");
     await mkdir(apps);
-    const service = await startSessions({ dir, claudeSettingsPath: settings, cursorHooksPath: cursorFile, appFolders: [apps], env, now: () => clock });
+    const service = await startSessions({ dir, claudeSettingsPath: settings, cursorHooksPath: cursorFile, appFolders: [apps], platform: "darwin", env, now: () => clock });
     started.push(service);
     expect((await service.state()).harnesses[1]).toEqual({ id: "cursor", installed: false, hooks: "not-installed" });
     await expect(service.harnessConnect("cursor")).rejects.toThrow("isn't installed");
@@ -567,5 +568,21 @@ describe("Codex, Cursor and OpenCode (ADR 0075, 0076)", () => {
     await mkdir(join(apps, "Grok Build.app"));
     clock += 60_000;
     expect((await service.state()).harnesses[1].installed).toBe(true);
+  });
+
+  it("Connect makes the folder of an installed harness never run yet", async () => {
+    const service = await startAll();
+    await service.harnessConnect("codex");
+    expect(JSON.parse(await readFile(codexFile, "utf8")).hooks.Stop).toHaveLength(1);
+  });
+
+  it("a harness removed after connecting shows not installed with its hooks still there, so Disconnect can take them out", async () => {
+    const service = await startAll();
+    await service.harnessConnect("codex");
+    await rm(join(bin, "codex"));
+    clock += 60_000;
+    expect((await service.state()).harnesses[1]).toEqual({ id: "codex", installed: false, hooks: "installed-silent" });
+    await service.harnessDisconnect("codex");
+    expect((await service.state()).harnesses[1]).toEqual({ id: "codex", installed: false, hooks: "not-installed" });
   });
 });

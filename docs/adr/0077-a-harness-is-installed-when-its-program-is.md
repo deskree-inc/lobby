@@ -1,6 +1,6 @@
 # 0077. A harness is installed when its program or app is there
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0082](0082-agents-are-found-on-windows-and-looked-for-again.md) (Windows shims and apps, no folder needed, looked for again)
 - **Date:** 2026-12-17
 - **Decided by:** the product owner reported, on 2026-12-17, that Settings offered Connect for Codex on a Mac without Codex. The product owner then asked that it not happen with the other agents either. The rule below is the writer's call.
 - **Amends:** 0075 (when Codex and Cursor count as installed), 0076 (when OpenCode counts as installed)
