@@ -233,7 +233,7 @@ describe("settings view", () => {
     handlers.clear();
     const window = new FakeWindow();
     const s = standIns();
-    const status = { on: true, reachable: true, covers: "terminal" as const };
+    const status = { on: true, reachable: true, covers: "terminal" as const, installed: true };
     const agent = { status: vi.fn(async () => status), plan: vi.fn(async () => "claude mcp add-json ..."),
       connect: vi.fn(async () => {}), disconnect: vi.fn(async () => {}) };
     const host = createSettingsView({
@@ -264,7 +264,7 @@ describe("settings view", () => {
     const { host } = make();
     host.open();
     const main = views[0]!.webContents.mainFrame;
-    await expect(call("agent:status", main, "claude-code")).resolves.toEqual({ on: false, reachable: false, covers: "terminal" });
+    await expect(call("agent:status", main, "claude-code")).resolves.toEqual({ on: false, reachable: false, covers: "terminal", installed: false });
     await expect(call("agent:connect", main, "claude-code")).rejects.toThrow();
   });
 

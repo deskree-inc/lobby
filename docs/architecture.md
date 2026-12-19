@@ -133,7 +133,7 @@ All **Planned**. Paths are under `apps/lobby/`.
 | Task view | The permission prompt for the tasks microapps and drafts start; it starts no task of its own (ADR 0051) | `src/main/tasks/`, `src/renderer/tasks/` | 13 |
 | Glance microapp | Removed by ADR 0051. It was the "Needs you" widget and the full list of sessions | (none) | 27 |
 | Lobby's MCP server | One small hand-written server for the approval tool and the Lobby connector | `src/main/mcp/server.ts` | 20 |
-| Lobby connector | The commands as tools for the person's agent, and Lobby's entry in a harness's MCP configuration | `src/main/connector/` | 29 |
+| Lobby connector | The commands as tools for the person's agent, and Lobby's entry in a harness's MCP configuration: through `claude mcp` and `codex mcp`, in Grok Build's and Antigravity's JSON file of MCP servers, or from a plugin file of Lobby's for OpenCode (ADR 0084) | `src/main/connector/` | 29 |
 | Usage | What each running microapp is using, read only while the microapps view shows it | `src/main/host/usage.ts` | 30 |
 | Config | Lobby's own port and token, and one address file per harness | `src/main/config.ts` | 9 |
 | Local event endpoint | Receives hook events on a loopback address. Always answers with an empty body, so it can never carry a decision | `src/main/glance/ingest-server.ts` | 9 |
@@ -335,11 +335,13 @@ sequenceDiagram
 | Lobby's own folder: `grants.json` | Which permissions each microapp holds | Owner only | Grants, Task 23 |
 | Lobby's own folder: `config.json`, two more fields | The Lobby connector's port and secret, made when its switch is first turned on | Owner only | Connector, Task 29 |
 | Lobby's own folder: `general.json` | Open at login, the menu bar, sound, the Dock badge, theme, and Use my GitHub login (issue #320) | Owner only | General settings, Task 111 |
-| The file that holds a harness's MCP servers | Lobby's one entry, beside the person's own. Which file, and how the entry is added, is what experiment 8 finds | The file's own | Connector's installer, Task 29 |
+| The file that holds Claude Code's or Codex's MCP servers (Codex: `config.toml` in `CODEX_HOME`) | Lobby's one entry, beside the person's own, added and removed only through `claude mcp` and `codex mcp`. Lobby never opens the file | The file's own | Connector's installer, Task 29; ADR 0081, 0084 |
+| `~/.cursor/mcp.json`, `~/.gemini/config/mcp_config.json` | Lobby's one server under `mcpServers`, beside the person's own, for Grok Build and Antigravity | The file's own; a new file 0600 | Connector's installer, ADR 0084 |
+| `~/.config/opencode/plugins/lobby-tools.js` | Lobby's OpenCode tools plugin, a file of its own that adds Lobby's server | Owner only (0600) | Connector's installer, ADR 0084 |
 | A temp folder made for one task | The file naming that task's approval address, and its scope's address when the task has Lobby's tools | Owner only, deleted when the task ends | Claude Code connector, Task 12 |
 | `~/.claude/settings.json`, `~/.cursor/hooks.json`, `~/.codex/hooks.json` | Lobby's hook entries, beside the person's own | The file's own | Hook installer, Tasks 10, 15, 18; ADR 0075 |
 | `~/.config/opencode/plugins/lobby.js` | Lobby's OpenCode plugin, a file of its own | Owner only (0600) | OpenCode installer, ADR 0076 |
-| Beside each of those: `<file name>.lobby-backup` | The file as it was before Lobby's first change | | Hook installer, the first time only |
+| Beside each of those: `<file name>.lobby-backup` | The file as it was before Lobby's first change, for the hook settings files, `mcp.json` and `mcp_config.json` | | Hook installer and connector's installer, the first time only |
 | Lobby's own folder: `microapps/<id>/` | Stage 3. An imported microapp's files, copied in at approval with each inside link replaced by what it points at | Owner only, folders 0700, files 0600 | Installed microapps, Task 40 |
 | Lobby's own folder: `staging/` | Stage 3. The copy of a microapp under review, deleted at quit and at the next start | Owner only, folders 0700, files 0600 | Importer, Tasks 41 and 42 |
 | Lobby's own folder: `microapp-data/<id>/state.json` | Stage 3. One microapp's own keys and values | Owner only, 0600 | State, Tasks 36 and 45 |

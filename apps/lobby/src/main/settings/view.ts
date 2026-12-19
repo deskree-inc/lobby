@@ -13,6 +13,7 @@ import {
   SETTINGS_UPDATES_RELEASES, SETTINGS_UPDATES_SET_AUTOMATIC,
 } from "../../shared/ipc";
 import type { TaskAgentChoices } from "../../shared/task-agents";
+import { isHarnessId } from "../../shared/harness-ids";
 import type { HarnessId } from "../../shared/types";
 import type { AgentConnector } from "../connector/agent";
 import type { createGeneral, GeneralSettings } from "../general";
@@ -43,11 +44,10 @@ export interface SettingsView { open(section?: SettingsSection): void; prepare(o
 export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean; panelWidth(width: number): void }
 
 const SETTINGS_URL = "lobby-app://settings/";
-const HARNESS_IDS: readonly unknown[] = ["claude-code", "codex", "cursor", "opencode"] satisfies HarnessId[];
 
 function harnessId(id: unknown): HarnessId {
-  if (!HARNESS_IDS.includes(id)) throw new Error("Not a harness id");
-  return id as HarnessId;
+  if (!isHarnessId(id)) throw new Error("Not a harness id");
+  return id;
 }
 
 export function createSettingsView(deps: {
@@ -299,7 +299,7 @@ export function createSettingsView(deps: {
   const NO_AGENT = "Lobby cannot connect an agent for this harness yet";
   handle(AGENT_STATUS, async (id) => {
     const h = harnessId(id);
-    return deps.agent ? deps.agent.status(h) : { on: false, reachable: false, covers: "terminal" };
+    return deps.agent ? deps.agent.status(h) : { on: false, reachable: false, covers: "terminal", installed: false };
   });
   handle(AGENT_PLAN, (id) => {
     const h = harnessId(id);

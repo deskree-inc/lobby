@@ -612,4 +612,36 @@ describe("Codex, Cursor and OpenCode (ADR 0075, 0076)", () => {
     await service.harnessDisconnect("codex");
     expect((await service.state()).harnesses[1]).toEqual({ id: "codex", installed: false, hooks: "not-installed" });
   });
+
+  it("installed() answers as each harness's row does", async () => {
+    const service = await startAll();
+    expect(await service.installed("claude-code")).toBe(false);
+    expect(await service.installed("codex")).toBe(true);
+    await rm(join(bin, "codex"));
+    clock += 60_000;
+    expect(await service.installed("codex")).toBe(false);
+    expect((await service.state()).harnesses[1].installed).toBe(false);
+  });
+});
+
+describe("Antigravity (ADR 0084)", () => {
+  it("has no row and no sessions; its agy program or either of its apps makes it installed", async () => {
+    const apps = join(root, "Applications");
+    await mkdir(apps);
+    const service = await startSessions({ dir, claudeSettingsPath: settings, appFolders: [apps], platform: "darwin", env, now: () => clock });
+    started.push(service);
+    expect((await service.state()).harnesses.map((h) => h.id)).toEqual(["claude-code"]);
+    expect(await service.installed("antigravity")).toBe(false);
+    await mkdir(join(apps, "Antigravity IDE.app"));
+    clock += 60_000;
+    expect(await service.installed("antigravity")).toBe(true);
+    await rm(join(apps, "Antigravity IDE.app"), { recursive: true });
+    await writeFile(join(bin, "agy"), "#!/bin/sh\nexit 0\n");
+    await chmod(join(bin, "agy"), 0o755);
+    clock += 60_000;
+    expect(await service.installed("antigravity")).toBe(true);
+    // A hook event in its name is refused and adds nothing.
+    expect(await post({ hook_event_name: "Stop", session_id: "s-1", cwd: "/w" }, "antigravity")).toBe(404);
+    expect((await service.state()).records).toEqual([]);
+  });
 });

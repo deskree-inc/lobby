@@ -1,6 +1,6 @@
 // Generated from apps/lobby/src/shared/library.ts by `node apps/lobby/scripts/library-types.mjs`. Do not edit by hand.
 
-type HarnessId = "claude-code" | "codex" | "cursor" | "opencode";
+type HarnessId = "claude-code" | "codex" | "cursor" | "opencode" | "antigravity";
 type SessionStatus = "running" | "waiting" | "idle" | "finished" | "stale";
 interface SessionRecord {
     key: string;

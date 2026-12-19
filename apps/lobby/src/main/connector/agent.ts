@@ -23,7 +23,7 @@ import { microappConnectorTools } from "./microapp-tools";
 import { startConnectorServer, type ConnectorServer } from "./server";
 import { connectorTools } from "./tools";
 
-export interface AgentStatus { on: boolean; reachable: boolean; reason?: string; covers: "terminal and desktop" | "terminal" }
+export interface AgentStatus { on: boolean; reachable: boolean; reason?: string; covers: "terminal and desktop" | "terminal"; installed: boolean }
 export interface AgentConnector {
   status(id: HarnessId): Promise<AgentStatus>;
   plan(id: HarnessId): Promise<string>;
@@ -35,10 +35,12 @@ export interface AgentConnector {
 }
 
 const NO_INSTALLER = "Lobby cannot connect an agent for this harness yet";
+const NOT_INSTALLED = "It isn't installed on this computer";
 const NOT_LISTENING = "Lobby could not start its connector.";
-const REMOVE_YOURSELF = "Lobby could not take its entry out of Claude Code. To take it out yourself, run: claude mcp remove -s user lobby";
 
+// installed: whether the harness's program or desktop app is found (ADR 0077). A switch turns on only for one that is.
 export function createAgentConnector(deps: { dir: string; commands: Commands; installers: Partial<Record<HarnessId, AgentInstaller>>;
+  installed(id: HarnessId): Promise<boolean>;
   microapps?: { registry: MicroappRegistry; tools: ToolRegistry; outside(id: string): boolean };
   drafts?: Pick<Drafts, "newFolder"> }): AgentConnector {
   const { dir } = deps;
@@ -118,7 +120,7 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
     status(id) {
       return serial(async () => {
         const on = (await switchedOn()).includes(id);
-        const status: AgentStatus = { on, reachable: on && listening(), covers: "terminal" };
+        const status: AgentStatus = { on, reachable: on && listening(), covers: "terminal", installed: await deps.installed(id) };
         if (!status.reachable && reason !== undefined) status.reason = reason;
         return status;
       });
@@ -131,6 +133,7 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
     connect(id) {
       return serial(async () => {
         const installer = installerFor(id);
+        if (!(await deps.installed(id))) throw new Error(NOT_INSTALLED);
         try {
           await listen();
           await installer.install();
@@ -157,7 +160,7 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
         }
         const saved = await updateConfig(dir, (current) => ({ ...current, agentOn: (current.agentOn ?? []).filter((on) => on !== id) }));
         if (saved.agentOn!.length === 0) await stop();
-        if (!removed) throw new Error(REMOVE_YOURSELF);
+        if (!removed) throw new Error(installer.byHand);
       });
     },
 

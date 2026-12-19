@@ -7,6 +7,7 @@ import type { LauncherStatus } from "../../main/launcher";
 import type { RelayCheck } from "../../main/sessions/relay-check";
 import type { PendingInvitationRead } from "../../main/settings/sessions";
 import { TASK_HARNESSES, type TaskAgentChoices } from "../../shared/task-agents";
+import { HARNESS_IDS } from "../../shared/harness-ids";
 import type { HarnessId, HarnessStatus, InvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
 import type { UpdateAllState } from "../../shared/update-all";
@@ -109,8 +110,10 @@ const sidebarEdge = panelHandle(side, "left", { save: (width) => api.setPanelWid
 const content = document.querySelector<HTMLElement>(".s-content")!;
 
 // Cursor is now Grok Build, and still keeps its hooks in ~/.cursor (ADR 0075).
-const HARNESS_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Grok Build (Cursor)", opencode: "OpenCode" };
-const HARNESS_LOGOS: Record<string, string> = { "claude-code": "CC", codex: "CX", cursor: "GB", opencode: "OC" };
+const HARNESS_NAMES: Record<string, string> = {
+  "claude-code": "Claude Code", codex: "Codex", cursor: "Grok Build (Cursor)", opencode: "OpenCode", antigravity: "Antigravity",
+};
+const HARNESS_LOGOS: Record<string, string> = { "claude-code": "CC", codex: "CX", cursor: "GB", opencode: "OC", antigravity: "AG" };
 // Codex runs a hook only once the person trusts it, so until its first event the row says how.
 const CODEX_TRUST = "In Codex, type /hooks and trust Lobby's hook.";
 // The theme as the Theme row names it, and the value each is saved as.
@@ -146,9 +149,9 @@ let section: Section = MICROAPP_FROM_HASH !== undefined ? { kind: "microapp", id
   : { kind: location.hash === "#microapps" || ADD_FROM_HASH !== undefined || COMMUNITY_FROM_HASH !== undefined ? "microapps"
     : location.hash === "#shared" ? "shared" : location.hash === "#updates" ? "updates" : "general" };
 let harnesses: HarnessStatus[] = [];
-// "Let my agent operate Lobby" for Claude Code (Task 29), once read.
-interface AgentStatus { on: boolean; reachable: boolean; reason?: string; covers: string }
-let operator: AgentStatus | undefined;
+// "Let my agent operate Lobby" for each agent (Task 29, ADR 0084), once read.
+interface AgentStatus { on: boolean; reachable: boolean; reason?: string; covers: string; installed: boolean }
+const operators = new Map<HarnessId, AgentStatus>();
 let model = "";
 let microapps: Microapp[] = [];
 let updateAllNow: UpdateAllState = {};   // where Update all is, read with the list
@@ -585,21 +588,13 @@ function harnessRows(h: HarnessStatus): Node[] {
   return [r];
 }
 
-// What connecting does, in a dialog over the page so the row never moves: why, three plain facts, and the installer's
-// exact plan behind "Exact changes". The plan's first line names the settings file.
-// A plugin (OpenCode, ADR 0076) is a file of Lobby's own, so its facts say that no file of the person's changes.
-function confirmConnect(name: string, plan: string, then?: string, plugin = false): Promise<boolean> {
-  const file = /\bin (\/.+):$/u.exec(plan.split("\n")[0] ?? "")?.[1]?.replace(/^\/(?:Users|home)\/[^/]+\//u, "~/");
-  const facts = el("ul", "s-facts");
-  const changes = el("li");
-  if (plugin) {
-    changes.append("Adds Lobby's plugin to ", file === undefined ? "its plugins folder" : el("code", "s-path", file));
-    facts.append(changes, el("li", undefined, "Changes no file of yours"), el("li", undefined, `${name} picks it up the next time it starts`));
-  } else {
-    changes.append("Adds hooks to ", file === undefined ? "its settings file" : el("code", "s-path", file));
-    facts.append(changes, el("li", undefined, "Saves a copy of that file first"), el("li", undefined, "Keeps your other hooks and settings"));
-  }
-  if (then !== undefined) facts.append(el("li", undefined, `Then: ${then}`));
+// The file or folder an installer's plan names on its first line, with the home folder written ~.
+function planPlace(plan: string): string | undefined {
+  return /\bin (\/.+):$/u.exec(plan.split("\n")[0] ?? "")?.[1]?.replace(/^\/(?:Users|home)\/[^/]+\//u, "~/");
+}
+
+// The installer's exact plan, behind "Exact changes", after the facts.
+function factsAndPlan(facts: HTMLElement, plan: string): HTMLElement {
   const exact = el("pre", "c-code s-plan", plan);
   exact.hidden = true;
   const toggle = el("button", "s-more");
@@ -610,66 +605,97 @@ function confirmConnect(name: string, plan: string, then?: string, plugin = fals
     exact.hidden = !exact.hidden;
     toggle.setAttribute("aria-expanded", String(!exact.hidden));
   });
-  const more = el("div", "s-connect");
-  more.append(facts, toggle, exact);
-  return confirmAsk(`Connect ${name}?`, `Apps can then see your ${name} sessions: each one's folder, title and status. Only apps you allow can see them.`, "Connect", "primary", more);
+  const box = el("div", "s-connect");
+  box.append(facts, toggle, exact);
+  return box;
 }
 
-// "Let my agent operate Lobby" for Claude Code (Task 29, ADR 0021): its sessions get Lobby's tools and the tools of
-// every app whose "Share tools with your agents" switch is on. Only Claude Code has the connector so far.
-const OPERATOR = "claude-code";
-const OPERATOR_OFF = "Lets your Claude Code sessions use Lobby's tools, and the tools of apps you share with your agents, such as Ask-me desk.";
-const OPERATOR_ON = "New Claude Code sessions get Lobby's tools and your shared apps' tools. A session that was already running gets them when you start it again.";
+// What connecting does, in a dialog over the page so the row never moves: why, three plain facts, and the installer's
+// exact plan behind "Exact changes". The plan's first line names the settings file.
+// A plugin (OpenCode, ADR 0076) is a file of Lobby's own, so its facts say that no file of the person's changes.
+function confirmConnect(name: string, plan: string, then?: string, plugin = false): Promise<boolean> {
+  const file = planPlace(plan);
+  const facts = el("ul", "s-facts");
+  const changes = el("li");
+  if (plugin) {
+    changes.append("Adds Lobby's plugin to ", file === undefined ? "its plugins folder" : el("code", "s-path", file));
+    facts.append(changes, el("li", undefined, "Changes no file of yours"), el("li", undefined, `${name} picks it up the next time it starts`));
+  } else {
+    changes.append("Adds hooks to ", file === undefined ? "its settings file" : el("code", "s-path", file));
+    facts.append(changes, el("li", undefined, "Saves a copy of that file first"), el("li", undefined, "Keeps your other hooks and settings"));
+  }
+  if (then !== undefined) facts.append(el("li", undefined, `Then: ${then}`));
+  return confirmAsk(`Connect ${name}?`, `Apps can then see your ${name} sessions: each one's folder, title and status. Only apps you allow can see them.`, "Connect", "primary", factsAndPlan(facts, plan));
+}
 
-function operatorRow(): Node {
-  const name = HARNESS_NAMES[OPERATOR]!;
-  const installed = harnesses.find((h) => h.id === OPERATOR)?.installed ?? false;
-  const on = operator?.on ?? false;
-  const word = on ? (operator!.reachable ? "On" : "Not reachable") : "";
-  const detail = on && !operator!.reachable ? (operator!.reason ?? "Lobby could not start its connector.") : on ? OPERATOR_ON : OPERATOR_OFF;
-  const sw = toggle(`Let ${name} use Lobby's tools`, on, `operate:${OPERATOR}`, (next) => {
-    void attempt(`operate:${OPERATOR}`, async () => {
+// "Let my agent operate Lobby" (Task 29, ADR 0021, 0084): an agent's sessions get Lobby's tools and the tools of every
+// app whose "Share tools with your agents" switch is on. How each agent takes Lobby's server: with its own mcp command,
+// in its own file of MCP servers, or from a plugin file of Lobby's. Grok Build reads its file only when it starts.
+// asks: the agent asks before each MCP tool call unless told otherwise, as its docs say.
+type ToolsWay = { by: "command"; command: string } | { by: "file" } | { by: "plugin" };
+const TOOLS_WAYS: Record<HarnessId, { way: ToolsWay; restart?: string; asks: boolean }> = {
+  "claude-code": { way: { by: "command", command: "claude mcp" }, asks: true },
+  codex: { way: { by: "command", command: "codex mcp" }, asks: false },
+  cursor: { way: { by: "file" }, restart: "Grok Build", asks: true },
+  opencode: { way: { by: "plugin" }, asks: false },
+  antigravity: { way: { by: "file" }, asks: true },
+};
+
+function operatorRow(id: HarnessId): Node {
+  const name = HARNESS_NAMES[id]!;
+  const status = operators.get(id);
+  const on = status?.on ?? false;
+  const installed = status?.installed ?? false;
+  const { restart } = TOOLS_WAYS[id];
+  const word = on ? (!installed ? "Not installed" : status!.reachable ? "On" : "Not reachable") : "";
+  const detail = on && !installed ? "Lobby's entry is still there. Turn this off to take it out."
+    : on && !status!.reachable ? (status!.reason ?? "Lobby could not start its connector.")
+    : on ? (restart !== undefined
+      ? `${restart} gets Lobby's tools and your shared apps' tools when you restart it.`
+      : `New ${name} sessions get Lobby's tools and your shared apps' tools. A session that was already running gets them when you start it again.`)
+    : `Lets your ${name} sessions use Lobby's tools, and the tools of apps you share with your agents, such as Ask-me desk.`;
+  const sw = toggle(`Let ${name} use Lobby's tools`, on, `operate:${id}`, (next) => {
+    void attempt(`operate:${id}`, async () => {
       if (next) {
-        const plan = await api.agentPlan(OPERATOR);
-        if (!await confirmOperate(name, plan)) return;
-        operator = await api.agentConnect(OPERATOR);
+        const plan = await api.agentPlan(id);
+        if (!await confirmOperate(id, plan)) return;
+        operators.set(id, await api.agentConnect(id));
       } else {
-        operator = await api.agentDisconnect(OPERATOR);
+        operators.set(id, await api.agentDisconnect(id));
       }
     });
-  }, !installed || operator === undefined);
-  const r = row(agentName(name, word, on && operator!.reachable ? "on" : ""), detail, sw);
-  r.dataset.operator = OPERATOR;
-  r.prepend(logo(HARNESS_LOGOS[OPERATOR]!));
-  const failed = problemFor(`operate:${OPERATOR}`);
+  }, status === undefined || (!installed && !on));
+  const r = row(agentName(name, word, on && installed && status!.reachable ? "on" : ""), detail, sw);
+  r.dataset.operator = id;
+  r.prepend(logo(HARNESS_LOGOS[id]!));
+  const failed = problemFor(`operate:${id}`);
   if (failed) r.querySelector(".grow")!.append(failed);
   return r;
 }
 
-// What turning it on does, before it does it: Claude Code's own `claude mcp add-json` adds one server named lobby,
-// and the exact command is behind "Exact changes".
-function confirmOperate(name: string, plan: string): Promise<boolean> {
+// What turning it on does, before it does it, with the installer's exact command or change behind "Exact changes".
+function confirmOperate(id: HarnessId, plan: string): Promise<boolean> {
+  const name = HARNESS_NAMES[id]!;
+  const { way, restart, asks } = TOOLS_WAYS[id];
   const facts = el("ul", "s-facts");
+  if (way.by === "command") {
+    facts.append(
+      el("li", undefined, `Adds an MCP server named lobby to ${name}, with ${name}'s own ${way.command} command`),
+      el("li", undefined, "Keeps your other MCP servers as they are"));
+  } else if (way.by === "file") {
+    const file = planPlace(plan);
+    const adds = el("li");
+    adds.append("Adds an MCP server named lobby to ", file === undefined ? "its MCP file" : el("code", "s-path", file));
+    facts.append(adds, el("li", undefined, "Saves a copy of that file first"), el("li", undefined, "Keeps your other MCP servers as they are"));
+  } else {
+    facts.append(el("li", undefined, "Adds Lobby's plugin file to its plugins folder"), el("li", undefined, "Changes no file of yours"));
+  }
   facts.append(
-    el("li", undefined, `Adds an MCP server named lobby to ${name}, with ${name}'s own claude mcp command`),
-    el("li", undefined, "Keeps your other MCP servers as they are"),
-    el("li", undefined, `${name} still asks you before each tool call, as it does for any tool`),
-    el("li", undefined, "Then: start a new session to get the tools"));
-  const exact = el("pre", "c-code s-plan", plan);
-  exact.hidden = true;
-  const more = el("button", "s-more");
-  more.type = "button";
-  more.setAttribute("aria-expanded", "false");
-  more.append("Exact changes", icon(CHEVRON_DOWN));
-  more.addEventListener("click", () => {
-    exact.hidden = !exact.hidden;
-    more.setAttribute("aria-expanded", String(!exact.hidden));
-  });
-  const box = el("div", "s-connect");
-  box.append(facts, more, exact);
+    el("li", undefined, asks ? `${name} still asks you before each tool call, as it does for any tool` : `${name} asks before a tool call as its own approval settings say`),
+    el("li", undefined, `Then: ${restart !== undefined ? `restart ${restart}` : "start a new session"} to get the tools`));
   return confirmAsk(`Let ${name} use Lobby's tools?`,
     `Your ${name} sessions can then use Lobby's board commands and the tools of each app whose "Share tools with your agents" switch is on.`,
-    "Turn on", "primary", box);
+    "Turn on", "primary", factsAndPlan(facts, plan));
 }
 
 // A harness Lobby can't connect yet. Its button is off.
@@ -842,7 +868,7 @@ function renderAgents(): Node[] {
     ...heading("Agents"),
     group("Connected agents", ...harnesses.flatMap(harnessRows),
       ...a.harnesses.filter((x) => !harnesses.some((h) => h.id === x.id)).map(sampleHarnessRow)),
-    group("Agents that can use Lobby's tools", operatorRow()),
+    group("Agents that can use Lobby's tools", ...HARNESS_IDS.map(operatorRow)),
     group("Tasks started in Lobby",
       agentRow(),
       pickRow(),
@@ -2602,7 +2628,6 @@ async function start(): Promise<void> {
     api.launcherStatus().catch(() => undefined),
     api.updates.state().catch(() => undefined),
     api.taskAgent().then((id) => { taskAgent = id; }, () => undefined),
-    api.agentStatus(OPERATOR).then((st) => { operator = st; }, () => undefined),
     loadMicroapps(),
     loadBackups(),
     loadShared(),
@@ -2621,6 +2646,13 @@ async function start(): Promise<void> {
     await fillFromLink(joining);
   }
   render();
+  // Whether an agent is installed can take a login shell to find out, so the tools' switches are drawn off until read.
+  for (const id of HARNESS_IDS) {
+    void api.agentStatus(id).then((st) => {
+      operators.set(id, st);
+      render();
+    }, () => undefined);
+  }
   followSessions();
   await showTabs();
   // Laid out with the real bar and every section filled: the view may be shown now, so nothing moves as it opens.

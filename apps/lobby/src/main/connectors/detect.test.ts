@@ -81,4 +81,17 @@ describe.skipIf(process.platform === "win32")("isPresent on macOS and Linux", ()
     await chmod(join(root, "home", ".bun", "bin", "codex"), 0o755);
     expect(await findPresence(PRESENCE.codex, { env, platform: "linux" })).toBe(join(root, "home", ".bun", "bin", "codex"));
   });
+
+  it("finds Antigravity's agy in ~/.gemini/bin, where it installs it, and either of its apps on macOS", async () => {
+    const env = { PATH: "", HOME: join(root, "home"), SHELL: "/nonexistent" };
+    const apps = [join(root, "Applications")];
+    expect(await isPresent(PRESENCE.antigravity, { env, platform: "darwin", appFolders: apps })).toBe(false);
+    await mkdir(join(root, "Applications", "Antigravity.app"), { recursive: true });
+    expect(await isPresent(PRESENCE.antigravity, { env, platform: "darwin", appFolders: apps })).toBe(true);
+    expect(await isPresent(PRESENCE.antigravity, { env, platform: "linux", appFolders: apps })).toBe(false);
+    await touch("home", ".gemini", "bin", "agy");
+    const { chmod } = await import("node:fs/promises");
+    await chmod(join(root, "home", ".gemini", "bin", "agy"), 0o755);
+    expect(await findPresence(PRESENCE.antigravity, { env, platform: "linux" })).toBe(join(root, "home", ".gemini", "bin", "agy"));
+  });
 });
