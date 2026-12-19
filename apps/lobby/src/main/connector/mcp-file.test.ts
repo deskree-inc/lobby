@@ -29,26 +29,67 @@ const pretty = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 describe("the MCP file installer", () => {
   it("with no file and no folder, install makes both and the file holds only Lobby's server, 0600", async () => {
     const lobby = installer();
-    expect(await lobby.isInstalled()).toBe(false);
     await lobby.install();
     expect(await parsed()).toEqual({ mcpServers: { lobby: entry } });
     expect((await stat(file)).mode & 0o777).toBe(0o600);
     expect(existsSync(backup())).toBe(false);
-    expect(await lobby.isInstalled()).toBe(true);
     await lobby.remove();
-    expect(await parsed()).toEqual({});
-    expect(await lobby.isInstalled()).toBe(false);
+    expect(await readFile(file, "utf8")).toBe("{\n}\n");
   });
 
-  it("a file with no bytes, as Antigravity makes it, counts as an empty one", async () => {
+  for (const [title, before] of [["with no bytes, as Antigravity makes it,", ""], ["of only white space", " \n\t\r\n"]]) {
+    it(`a file ${title} counts as an empty one, and remove gives back its bytes`, async () => {
+      await mkdir(join(root, "harness"));
+      await writeFile(file, before);
+      const lobby = installer("Antigravity", { command: bridge });
+      await lobby.install();
+      expect(await parsed()).toEqual({ mcpServers: { lobby: { command: bridge } } });
+      expect(await readFile(backup(), "utf8")).toBe(before);
+      await lobby.remove();
+      expect(await readFile(file, "utf8")).toBe(before);
+    });
+  }
+
+  it("a blank file that has since gained a comment or another server is never blanked by remove", async () => {
     await mkdir(join(root, "harness"));
-    await writeFile(file, "");
-    const lobby = installer("Antigravity", { command: bridge });
-    await lobby.install();
-    expect(await parsed()).toEqual({ mcpServers: { lobby: { command: bridge } } });
-    expect(await readFile(backup(), "utf8")).toBe("");
-    await lobby.remove();
-    expect(await parsed()).toEqual({});
+    const edits: [(text: string) => string, string | Record<string, unknown>][] = [
+      [(text) => `// mine\n${text}`, "// mine\n{\n}\n"],
+      [(text) => text.replace(`"mcpServers": {`, `"mcpServers": {"alpha": {},`), { mcpServers: { alpha: {} } }],
+    ];
+    for (const [edit, after] of edits) {
+      await rm(backup(), { force: true });
+      await writeFile(file, "");
+      const lobby = installer();
+      await lobby.install();
+      await writeFile(file, edit(await readFile(file, "utf8")));
+      await lobby.remove();
+      const text = await readFile(file, "utf8");
+      if (typeof after === "string") expect(text).toBe(after);
+      else expect(parseJsonc(text).value).toEqual(after);
+    }
+  });
+
+  it("a file that is not UTF-8 text is never written, and the error says why", async () => {
+    await mkdir(join(root, "harness"));
+    const bytes = Buffer.concat([Buffer.from('{\n  // caf'), Buffer.from([0xe9]), Buffer.from('\n  "mcpServers": {}\n}\n')]);
+    await writeFile(file, bytes);
+    const sentence = `Grok Build's MCP file is not UTF-8 text, so Lobby left it as it is: ${file}`;
+    await expect(installer().install()).rejects.toThrow(new Error(sentence));
+    await expect(installer().remove()).rejects.toThrow(new Error(sentence));
+    expect((await readFile(file)).equals(bytes)).toBe(true);
+    expect(existsSync(backup())).toBe(false);
+  });
+
+  it("a file that starts with a byte order mark is never written, and the error says so", async () => {
+    await mkdir(join(root, "harness"));
+    for (const text of [`\uFEFF${pretty({ mcpServers: {} })}`, "\uFEFF"]) {
+      await writeFile(file, text);
+      const sentence = `Grok Build's MCP file starts with a byte order mark, so Lobby left it as it is: ${file}`;
+      await expect(installer().install()).rejects.toThrow(new Error(sentence));
+      await expect(installer().remove()).rejects.toThrow(new Error(sentence));
+      expect(await readFile(file, "utf8")).toBe(text);
+      expect(existsSync(backup())).toBe(false);
+    }
   });
 
   it("keeps every other server and key, backs the file up once, and remove gives back the file as it was", async () => {
@@ -86,7 +127,6 @@ describe("the MCP file installer", () => {
     const text = pretty({ mcpServers: { lobby: { type: "stdio", command: "/usr/local/bin/other-lobby" } } });
     await writeFile(file, text);
     const lobby = installer();
-    expect(await lobby.isInstalled()).toBe(false);
     await expect(lobby.install()).rejects.toThrow(
       new Error("Grok Build already has an MCP server named lobby that is not Lobby's, so Lobby left it as it is."),
     );
@@ -150,7 +190,6 @@ describe("the MCP file installer", () => {
       await lobby.install();
       const value = parseJsonc(before).value as Record<string, Record<string, unknown>>;
       expect(parseJsonc(await readFile(file, "utf8")).value).toEqual({ ...value, mcpServers: { ...value.mcpServers, lobby: entry } });
-      expect(await lobby.isInstalled()).toBe(true);
       await lobby.remove();
       expect(await readFile(file, "utf8")).toBe(before);
     });

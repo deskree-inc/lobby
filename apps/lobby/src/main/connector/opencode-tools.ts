@@ -52,10 +52,6 @@ export function opencodeToolsInstaller(opts: { configDir: string; bridgePath: st
   return {
     byHand: `Lobby could not take its plugin out of OpenCode. To take it out yourself, delete ${file}`,
 
-    async isInstalled() {
-      return (await ours()) === true;
-    },
-
     async plan() {
       return [
         `Lobby will add one file, its tools plugin, in ${folder}:`,

@@ -55,7 +55,7 @@ import { dirname } from "node:path";
 import { isObject } from "../harness-file";
 
 // byHand: what the person can do to take Lobby's entry out themselves, said when remove fails.
-export interface AgentInstaller { isInstalled(): Promise<boolean>; plan(): Promise<string>; install(): Promise<void>; remove(): Promise<void>; byHand: string }
+export interface AgentInstaller { plan(): Promise<string>; install(): Promise<void>; remove(): Promise<void>; byHand: string }
 
 const NAME = "lobby";
 const TIMEOUT_MS = 10_000;
@@ -125,10 +125,6 @@ function mcpCommandInstaller(opts: Opts, commands: McpCommands): AgentInstaller 
 
   return {
     byHand: `Lobby could not take its entry out of ${commands.agent}. To take it out yourself, run: ${[commands.program, ...commands.remove].join(" ")}`,
-
-    async isInstalled() {
-      return (await find(await program())) === "lobbys";
-    },
 
     async plan() {
       const path = await program();

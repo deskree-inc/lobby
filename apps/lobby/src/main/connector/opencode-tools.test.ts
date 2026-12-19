@@ -35,13 +35,11 @@ describe("OpenCode's tools plugin", () => {
     await writeFile(join(configDir, "plugins", "lobby.js"), "// the hooks' plugin\n");
     await writeFile(join(configDir, "plugins", "mine.js"), "export const Mine = async () => ({});\n");
     const lobby = installer();
-    expect(await lobby.isInstalled()).toBe(false);
     await lobby.install();
     const text = await readFile(plugin(), "utf8");
     expect(text.startsWith(`${OPENCODE_TOOLS_MARKER}\n`)).toBe(true);
     expect(text).toContain(JSON.stringify(bridgePath));
     expect((await stat(plugin())).mode & 0o777).toBe(0o600);
-    expect(await lobby.isInstalled()).toBe(true);
     const first = await stat(plugin());
     await lobby.install();
     expect((await stat(plugin())).ino).toBe(first.ino);
@@ -61,7 +59,6 @@ describe("OpenCode's tools plugin", () => {
     await mkdir(join(configDir, "plugins"), { recursive: true });
     await writeFile(plugin(), "export const X = 1;\n");
     const lobby = installer();
-    expect(await lobby.isInstalled()).toBe(false);
     await expect(lobby.install()).rejects.toThrow("not Lobby's");
     await lobby.remove();
     expect(await readFile(plugin(), "utf8")).toBe("export const X = 1;\n");

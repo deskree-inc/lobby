@@ -4,10 +4,11 @@
 // agy. Neither asks the person to approve a server in that file. The file may hold comments and trailing commas
 // (JSONC), so Lobby puts in and takes out only the text of its own member, and every other byte stays as it was. The
 // file is written as the hook settings are (harness-file.ts): a backup before Lobby's first change, a temp file and a
-// rename, a symlink kept a link. A file that is not valid JSONC, or that names mcpServers or lobby twice, is never
-// written. An entry is Lobby's when it is named lobby and its command is the bridge's path; any other lobby is left as
-// it is.
-import { mkdir } from "node:fs/promises";
+// rename, a symlink kept a link. A file that is not UTF-8, starts with a byte order mark, is not valid JSONC, or names
+// mcpServers or lobby twice is never written. A file of only white space, none at all included, counts as {} and gets
+// its own bytes back when remove leaves nothing but {}; a file Lobby made is left as {}. An entry is Lobby's when it
+// is named lobby and its command is the bridge's path; any other lobby is left as it is.
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { isObject, type Json, readBackup, readBytes, writeBackupOnce, writeText } from "../harness-file";
@@ -16,6 +17,8 @@ import { insertMember, type JsoncMember, type JsoncObject, parseJsonc, removeMem
 
 const NAME = "lobby";
 const SERVERS = "mcpServers";
+
+const blank = (text: string) => text.trim() === "";
 
 // name: the harness as the person knows it. entry: Lobby's server as that harness writes one.
 export function mcpFileInstaller(opts: { name: string; file: string; entry: Json & { command: string } }): AgentInstaller {
@@ -35,8 +38,11 @@ export function mcpFileInstaller(opts: { name: string; file: string; entry: Json
     const bytes = await readBytes(file, `Could not read ${name}'s MCP file: ${file}`);
     if (bytes === undefined) return undefined;
     const text = bytes.toString("utf8");
+    // Decoding replaces each byte that is not UTF-8, so writing the text back would change it.
+    if (!Buffer.from(text, "utf8").equals(bytes)) throw new Error(`${name}'s MCP file is not UTF-8 text, so Lobby left it as it is: ${file}`);
+    if (text.startsWith("\uFEFF")) throw new Error(`${name}'s MCP file starts with a byte order mark, so Lobby left it as it is: ${file}`);
     // A file of nothing but white space is an empty one: Antigravity makes its file with no bytes in it.
-    if (text.trim() === "") return { bytes, text, value: {} };
+    if (blank(text)) return { bytes, text, value: {} };
     let parsed: ReturnType<typeof parseJsonc>;
     try {
       parsed = parseJsonc(text);
@@ -80,11 +86,6 @@ export function mcpFileInstaller(opts: { name: string; file: string; entry: Json
 
   return {
     byHand: `Lobby could not take its entry out of ${name}. To take it out yourself, delete the server named lobby from ${file}`,
-
-    async isInstalled() {
-      const current = await read();
-      return current !== undefined && isLobbys(current.value);
-    },
 
     async plan() {
       return [
@@ -136,7 +137,12 @@ export function mcpFileInstaller(opts: { name: string; file: string; entry: Json
         const before = await readBackup(backup, (t) => parseJsonc(t).value);
         if (!(before !== undefined && Object.hasOwn(before, SERVERS))) {
           delete expected[SERVERS];
-          return writeText(file, checked(removeMember(text, servers.root, servers.member), expected), true);
+          const removed = checked(removeMember(text, servers.root, servers.member), expected);
+          if (removed.replace(/\s/g, "") === "{}") {
+            const original = await readFile(backup, "utf8").catch(() => undefined);
+            if (original !== undefined && blank(original)) return writeText(file, original, true);
+          }
+          return writeText(file, removed, true);
         }
       }
       await writeText(file, checked(removeMember(text, object, lobby), expected), true);

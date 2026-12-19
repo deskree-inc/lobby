@@ -48,11 +48,9 @@ export async function loadOrCreateConfig(dir: string): Promise<LobbyConfig> {
   if (typeof ingestToken !== "string" || !TOKEN.test(ingestToken)) throw invalid();
   if (!isPort(ingestPort)) throw invalid();
   const cfg: LobbyConfig = { ingestPort, ingestToken, taskModel: typeof taskModel === "string" ? taskModel : DEFAULT_TASK_MODEL };
-  if (agentOn !== undefined) {
-    if (!Array.isArray(agentOn) || !agentOn.every(isHarnessId)) throw invalid();
-    cfg.agentOn = agentOn;
-  }
-  // Preferences: one that is not valid is left out, never a reason to refuse the file.
+  // Preferences: one that is not valid is left out, never a reason to refuse the file. A newer Lobby may have saved an
+  // agent id this one does not know.
+  if (Array.isArray(agentOn)) cfg.agentOn = agentOn.filter(isHarnessId);
   if (isHarnessId(taskAgent)) cfg.taskAgent = taskAgent;
   const choices = readChoices(taskChoices);
   if (choices !== undefined) cfg.taskChoices = choices;
