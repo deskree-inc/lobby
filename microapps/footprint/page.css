@@ -103,6 +103,29 @@ ul { list-style: none; }
 .select select:hover { border-color: var(--lobby-color-border-hover); }
 .select select:focus-visible { border-color: var(--lobby-input-focus-color); box-shadow: 0 0 0 1px var(--lobby-input-focus-color); }
 .select svg { position: absolute; right: var(--lobby-input-padding-x); color: var(--lobby-color-text-faint); pointer-events: none; }
+/* The agent picker and the rescan button, together at the title row's right end. */
+.tools { flex: none; display: flex; align-items: center; gap: var(--lobby-space-8); }
+/* Rescan, a square drawn like the picker beside it. Its arrow turns while a measuring runs. */
+.rescan {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--lobby-input-height);
+  height: var(--lobby-input-height);
+  padding: 0;
+  border: var(--lobby-input-border-width) solid var(--lobby-input-border-color);
+  border-radius: var(--lobby-input-radius);
+  background: var(--lobby-input-bg);
+  color: var(--lobby-color-text-muted);
+  cursor: pointer;
+  outline: none;
+  transition: border-color 200ms ease-out, box-shadow 200ms ease-out, color 200ms ease-out;
+}
+.rescan:hover:not(:disabled) { border-color: var(--lobby-color-border-hover); color: var(--lobby-color-text); }
+.rescan:focus-visible { border-color: var(--lobby-input-focus-color); box-shadow: 0 0 0 1px var(--lobby-input-focus-color); }
+.rescan:disabled { cursor: default; }
+.rescan.is-measuring .rescan-icon { animation: spin .8s linear infinite; }
 .search input::placeholder { color: var(--lobby-color-text-faint); }
 .search input::-webkit-search-cancel-button { appearance: none; }
 .search input:hover { border-color: var(--lobby-color-border-hover); }
@@ -352,7 +375,8 @@ ul { list-style: none; }
 .detail.is-loading :is(.detail-path svg, .swatch) { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .map.is-loading .tile, .detail.is-loading * { animation: none; }
-  .tile, .tile-name, .card, .detail-path, .search input, .select select { transition: none; }
+  .tile, .tile-name, .card, .detail-path, .search input, .select select, .rescan { transition: none; }
+  .rescan.is-measuring .rescan-icon { animation-duration: 2.4s; }
 }
 
 /* The hover tooltip, as Local servers draws it. */
