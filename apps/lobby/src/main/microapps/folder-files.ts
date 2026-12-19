@@ -1,6 +1,6 @@
 // window.lobby.folders (ADR 0086): a microapp's page reads and writes files in a folder the person picked for it.
 // Only a folder its manifest declares, the person picked, and whose folder:<n> key is on, as FolderGrants.forTask
-// gives it, read again at every call so a switch turned off refuses the next one. Writing and trashing also need the
+// gives it, read again at every call so a switch turned off refuses the next one. Writing, moving and trashing also need the
 // folder declared and granted with write: true. Every path is relative to that folder, and is resolved on disk at
 // each call: a link that leads out of the folder, a hidden name (.git, .env) or a step up (..) is refused. The page
 // never learns the folder's path; its reasons name the problem, never a path.
@@ -21,6 +21,7 @@ export interface FolderFiles {
   read(id: string, index: unknown, path: unknown, opts: unknown): Promise<FolderResult<string>>;
   write(id: string, index: unknown, path: unknown, data: unknown, opts: unknown): Promise<FolderResult<null>>;
   trash(id: string, index: unknown, path: unknown): Promise<FolderResult<null>>;
+  move(id: string, index: unknown, from: unknown, to: unknown): Promise<FolderResult<null>>;
 }
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;   // read or written in one call
@@ -40,6 +41,8 @@ const NOT_READ = "The file could not be read.";
 const NOT_WRITTEN = "The file could not be written.";
 const NOT_TRASHED = "The file could not be moved to the Trash.";
 const NOT_LISTED = "The folder could not be listed.";
+const TAKEN = "A file is already at that path.";
+const NOT_MOVED = "The file could not be moved.";
 
 const no = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
 
@@ -230,6 +233,32 @@ export function folderFiles(deps: {
         return { ok: true, value: null };
       } catch {
         return no(NOT_TRASHED);
+      }
+    },
+
+    async move(id, index, from, to) {
+      const root = rootOf(id, index, true);
+      if (!root.ok) return root;
+      const src = segmentsOf(from, false), dst = segmentsOf(to, false);
+      if (!src || !dst) return no(BAD_PATH);
+      // The file itself, never where a link leads, and only a file.
+      const parent = await existing(root.value, src.slice(0, -1));
+      if (!parent.ok) return parent.reason === NOT_FOUND ? no(NOT_FOUND) : parent;
+      const source = join(parent.value, src[src.length - 1]!);
+      const s = await lstat(source).catch(() => undefined);
+      if (!s || !s.isFile()) return no(NOT_FOUND);
+      const dir = await folderFor(root.value, dst.slice(0, -1));
+      if (!dir.ok) return dir;
+      const target = join(dir.value, dst[dst.length - 1]!);
+      // Never over another file; the same file under another case of its name (on a case-blind disk) is not another.
+      const there = await lstat(target).catch(() => undefined);
+      if (there && !(there.ino === s.ino && there.dev === s.dev)) return no(TAKEN);
+      if (!rootOf(id, index, true).ok) return no(NOT_READY);
+      try {
+        await rename(source, target);
+        return { ok: true, value: null };
+      } catch {
+        return no(NOT_MOVED);
       }
     },
   };

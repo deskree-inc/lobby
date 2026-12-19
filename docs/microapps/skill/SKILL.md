@@ -179,6 +179,7 @@ Files in the folders this microapp's `lobby.json` declares under `folders` (ADR 
 - `window.lobby.folders.entries`, called as `entries(index, dir?)`, resolves to what lies directly in `dir` (`""` or left out: the folder itself), sorted by name, as `{ name, kind, size, modified }`: `kind` is `"file"` or `"folder"`, `size` is in bytes (0 for a folder) and `modified` in ms since 1970. Hidden names and links are left out; at most 2,000.
 - `window.lobby.folders.read`, called as `read(index, path, opts?)`, resolves to the file's contents as UTF-8 text, or as base64 with `{ encoding: "base64" }`. At most 10 MB.
 - `window.lobby.folders.write`, called as `write(index, path, data, opts?)`, writes the file, making any folder on the way, from UTF-8 text or, with `{ encoding: "base64" }`, base64. A file already there is replaced whole: a reader never sees half a file. Needs the folder declared with `write: true`. At most 10 MB.
+- `window.lobby.folders.move`, called as `move(index, from, to)`, moves or renames a file inside the folder, making any folder on the way. Refused when another file is already at `to`. Needs `write: true`. Only files: a folder or a link is refused.
 - `window.lobby.folders.trash`, called as `trash(index, path)`, moves a file to the system's Trash, where the person can bring it back. Needs `write: true`. Only files: a folder or a link is refused.
 
 ### Settings
@@ -360,7 +361,7 @@ A microapp that needs the person's own files declares each folder in `folders`, 
 
 A granted folder that is switched on reaches the microapp two ways:
 
-- **Its page and widget**, through `window.lobby.folders` (ADR 0086): they list, read, write and trash files inside it, never above it. A path is checked on disk at each call, so a link inside the folder that leads out of it is refused, as is a hidden name such as `.git`. Writing and trashing need the folder declared with `write: true`; a deleted file goes to the Trash. The page asks the person to pick a folder with `pick(index)`, on a click, and learns only the folder's own name, never its path.
+- **Its page and widget**, through `window.lobby.folders` (ADR 0086): they list, read, write, move and trash files inside it, never above it. A path is checked on disk at each call, so a link inside the folder that leads out of it is refused, as is a hidden name such as `.git`. Writing, moving and trashing need the folder declared with `write: true`; a deleted file goes to the Trash. The page asks the person to pick a folder with `pick(index)`, on a click, and learns only the folder's own name, never its path.
 - **Its agent tasks**: Lobby adds it to each task the microapp starts (a read-only task gets every such folder; an acting task gets only those declared with `write: true`).
 
 A folder switched off is refused at the page's next call and left out of the next task.

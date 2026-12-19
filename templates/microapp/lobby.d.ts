@@ -252,6 +252,8 @@ interface LobbyLibrary {
         }): Promise<void>;
         /** Moves a file to the system's Trash, where the person can bring it back. Needs the folder declared with write: true. */
         trash(index: number, path: string): Promise<void>;
+        /** Moves or renames a file inside the folder, making any folder on the way; refused when another file is already at to. Needs the folder declared with write: true. */
+        move(index: number, from: string, to: string): Promise<void>;
     };
     /** Shows a notification, with this microapp's name as its title, under the notifications switch (ADR 0068). title is one line of 1 to 80 characters and body at most 240, both plain text. A click on it opens this microapp's page. At most 6 in ten minutes. Resolves with the reason when it was not shown. */
     notify(req: {

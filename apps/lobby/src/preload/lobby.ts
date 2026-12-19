@@ -436,6 +436,7 @@ if (onBoard) {
       write: (index: unknown, path: unknown, data: unknown, opts?: unknown) =>
         stateCall<null>("lobby:folders-write", index, path, data, opts).then(() => undefined),
       trash: (index: unknown, path: unknown) => stateCall<null>("lobby:folders-trash", index, path).then(() => undefined),
+      move: (index: unknown, from: unknown, to: unknown) => stateCall<null>("lobby:folders-move", index, from, to).then(() => undefined),
     },
     agent: {
       run: agentRun,

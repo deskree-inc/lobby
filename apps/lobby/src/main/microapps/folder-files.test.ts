@@ -111,11 +111,25 @@ describe("folder files", () => {
     expect(await f.read("app", 0, "missing.md", undefined)).toEqual({ ok: false, reason: "There is no file at that path." });
   });
 
+  it("moves a file, never over another one, and only with write: true", async () => {
+    const f = files();
+    await f.write("app", 0, "Untitled.md", "a", undefined);
+    await f.write("app", 0, "Other.md", "b", undefined);
+    expect(await f.move("app", 0, "Untitled.md", "Plan.md")).toEqual({ ok: true, value: null });
+    expect(await readFile(join(notes, "Plan.md"), "utf8")).toBe("a");
+    expect(await f.move("app", 0, "Plan.md", "Other.md")).toEqual({ ok: false, reason: "A file is already at that path." });
+    expect(await f.move("app", 0, "Plan.md", "Old/Plan.md")).toEqual({ ok: true, value: null });
+    expect(await f.move("app", 0, "Old/Plan.md", "../Plan.md")).toEqual({ ok: false, reason: BAD_PATH });
+    expect(await f.move("app", 0, "Old", "New")).toEqual({ ok: false, reason: "There is no file at that path." });
+    granted = [{ index: 0, path: notes, write: false }];
+    expect(await f.move("app", 0, "Other.md", "x.md")).toEqual({ ok: false, reason: NOT_WRITABLE });
+  });
+
   it("refuses a file over 10 MB", async () => {
     expect(await files().write("app", 0, "big.txt", "x".repeat(MAX_FILE_BYTES + 1), undefined)).toEqual({ ok: false, reason: "The file is larger than 10 MB." });
   });
 
-  it.skipIf(POSIX_ONLY)("never follows a link out of the folder, to read, write, list or trash", async () => {
+  it.skipIf(POSIX_ONLY)("never follows a link out of the folder, to read, write, list, move or trash", async () => {
     const outside = join(root, "outside");
     await mkdir(outside);
     await writeFile(join(outside, "private.txt"), "keep out");
@@ -127,10 +141,14 @@ describe("folder files", () => {
     expect(await f.write("app", 0, "door/new.txt", "x", undefined)).toEqual({ ok: false, reason: OUTSIDE });
     expect(await f.write("app", 0, "file-link.txt", "x", undefined)).toEqual({ ok: false, reason: OUTSIDE });
     expect(await f.entries("app", 0, "door")).toEqual({ ok: false, reason: OUTSIDE });
+    expect(await f.move("app", 0, "file-link.txt", "moved.txt")).toEqual({ ok: false, reason: "There is no file at that path." });
+    await f.write("app", 0, "mine.txt", "x", undefined);
+    expect(await f.move("app", 0, "mine.txt", "door/mine.txt")).toEqual({ ok: false, reason: OUTSIDE });
     expect(await readFile(join(outside, "private.txt"), "utf8")).toBe("keep out");
     expect(await stat(join(outside, "new.txt")).catch(() => undefined)).toBeUndefined();
     // Links are listed as neither file nor folder.
-    expect(await f.entries("app", 0, "")).toEqual({ ok: true, value: [] });
+    const listed = await f.entries("app", 0, "");
+    expect(listed.ok && listed.value.map((e) => e.name)).toEqual(["mine.txt"]);
     // Trashing a link is refused rather than trashing what it leads to.
     expect(await f.trash("app", 0, "file-link.txt")).toEqual({ ok: false, reason: "There is no file at that path." });
     expect(trashed).toEqual([]);
