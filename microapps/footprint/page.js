@@ -377,15 +377,41 @@ agentPicker.addEventListener("change", () => {
 drawView();
 new ResizeObserver(drawMap).observe(map);
 
-// Measuring: every time the page opens, and so on Cmd+R, which reloads it. The last result is kept in state, so the
+// Measuring: every time the page opens, on Cmd+R, which reloads it, and on Rescan. The last result is kept in state, so the
 // page opens on it straight away; a new one replaces it quietly, and a refused run leaves it as it is. Before the
 // first one, or with either permission off, the page shows what it needs and Allow, which asks for both in Lobby's
 // dialog and, once allowed, measures without another click.
 const empty = document.querySelector(".page-empty");
 const full = document.querySelector(".layout");
 
+// Rescan, beside the agent picker: measures again now, for a project made since the last measuring. It turns while
+// any measuring runs, and its tooltip says how old the numbers on show are.
+const rescan = byId("rescan");
+let measuredAt = 0;
+
+function ago(at) {
+  const minutes = Math.floor((Date.now() - at) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "yesterday" : `${days} days ago`;
+}
+
+function markRescan(busy) {
+  rescan.disabled = busy;
+  rescan.classList.toggle("is-measuring", busy);
+  rescan.setAttribute("aria-label", busy ? "Measuring" : "Rescan");
+  rescan.dataset.tip = busy ? "Measuring your projects" : measuredAt ? `Rescan\nMeasured ${ago(measuredAt)}` : "Rescan";
+}
+// The tooltip is read when it shows, so "ago" is worked out again each time the pointer comes over.
+rescan.addEventListener("pointerenter", () => markRescan(rescan.disabled));
+rescan.addEventListener("click", () => { void measureNow(); });
+
 function show(data) {
   ({ projects, caches, totals } = data);
+  measuredAt = data.at;
   empty.hidden = true;
   full.hidden = false;
   buildViews();
@@ -407,6 +433,15 @@ let shown = false;
 const whole = (saved) => saved && Array.isArray(saved.projects) && Array.isArray(saved.caches) && saved.totals && typeof saved.at === "number";
 
 async function measureNow() {
+  markRescan(true);
+  try {
+    await measureOnce();
+  } finally {
+    markRescan(false);
+  }
+}
+
+async function measureOnce() {
   if (!shown) showEmpty(true);
   // The widget is measuring: wait for it and show what it found, rather than asking a second time.
   if (await measuring()) {
