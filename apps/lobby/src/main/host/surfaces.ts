@@ -83,6 +83,7 @@ interface Page {
 }
 
 const OUTSIDE_SIZE = { width: 900, height: 670 };
+const CLOSE_MS = 1000;      // how long a closing page has to run its unload handlers before it is closed outright
 
 export function createSurfaces(deps: {
   window: BrowserWindow;
@@ -119,6 +120,7 @@ export function createSurfaces(deps: {
     }
   });
   const pages = new Map<string, Page>();
+  const closing = new Set<Page>();   // pages closed but still running their unload handlers
   const inside: string[] = [];                             // pages open inside, in tab order
   const pairs: Pair[] = [];                                // split pairs among them
   let front: string | undefined;                           // the one in front of the board; none while Home is
@@ -454,14 +456,25 @@ export function createSurfaces(deps: {
     }
   };
 
-  // Ends a page: its view, its window, its contents and so its process, and its record.
+  // Ends a page: its view, its window, its contents and so its process, and its record. The page closes as a
+  // browser tab does, running its beforeunload, unload and pagehide, so what it sends there (a shared session's
+  // goodbye) still reaches Lobby: until its contents are gone it is still known by its frame. It is never asked to
+  // stay, and one that has not closed within CLOSE_MS is closed outright.
   const destroy = (id: string) => {
     const page = pages.get(id);
     if (!page) return;
     pages.delete(id);
     detach(page);
     const contents = page.view.webContents;
-    if (!contents.isDestroyed()) contents.close();
+    if (contents.isDestroyed()) return;
+    closing.add(page);
+    contents.once("destroyed", () => closing.delete(page));
+    contents.on("will-prevent-unload", (event) => event.preventDefault());
+    contents.close({ waitForBeforeUnload: true });
+    setTimeout(() => {
+      closing.delete(page);
+      if (!contents.isDestroyed()) contents.close();
+    }, CLOSE_MS);
   };
 
   // A new page inside gets a tab after the others and comes to the front, unless it was opened behind; the pages
@@ -627,7 +640,7 @@ export function createSurfaces(deps: {
     microappOf(frame) {
       if (frame === null) return undefined;
       try {
-        for (const page of pages.values()) {
+        for (const page of [...pages.values(), ...closing]) {
           const r = page.recorded;
           if (r !== undefined && r.node === frame.frameTreeNodeId && r.token === frame.frameToken) return page.id;
         }
