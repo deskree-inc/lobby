@@ -39,7 +39,8 @@ describe("OpenCode's tools plugin", () => {
     const text = await readFile(plugin(), "utf8");
     expect(text.startsWith(`${OPENCODE_TOOLS_MARKER}\n`)).toBe(true);
     expect(text).toContain(JSON.stringify(bridgePath));
-    expect((await stat(plugin())).mode & 0o777).toBe(0o600);
+    // Windows keeps no POSIX modes, and Lobby gives no MCP installer there (ADR 0084).
+    if (process.platform !== "win32") expect((await stat(plugin())).mode & 0o777).toBe(0o600);
     const first = await stat(plugin());
     await lobby.install();
     expect((await stat(plugin())).ino).toBe(first.ino);

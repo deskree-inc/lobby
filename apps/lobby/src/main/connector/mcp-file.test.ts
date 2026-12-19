@@ -25,13 +25,17 @@ const installer = (name = "Grok Build", e: typeof entry | { command: string } = 
 const backup = () => `${file}.lobby-backup`;
 const parsed = async () => JSON.parse(await readFile(file, "utf8"));
 const pretty = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+// Windows keeps no POSIX modes, and Lobby gives no MCP installer there (ADR 0084).
+async function expectMode(path: string, mode: number): Promise<void> {
+  if (process.platform !== "win32") expect((await stat(path)).mode & 0o777).toBe(mode);
+}
 
 describe("the MCP file installer", () => {
   it("with no file and no folder, install makes both and the file holds only Lobby's server, 0600", async () => {
     const lobby = installer();
     await lobby.install();
     expect(await parsed()).toEqual({ mcpServers: { lobby: entry } });
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    await expectMode(file, 0o600);
     expect(existsSync(backup())).toBe(false);
     await lobby.remove();
     expect(await readFile(file, "utf8")).toBe("{\n}\n");
@@ -101,9 +105,9 @@ describe("the MCP file installer", () => {
     const during = await parsed();
     expect(during.mcpServers).toEqual({ alpha: { command: "/usr/bin/true", args: ["a"] }, beta: { url: "http://127.0.0.1:1/x" }, lobby: entry });
     expect(during.other).toEqual({ keep: [1, 2] });
-    expect((await stat(file)).mode & 0o777).toBe(0o644);
+    await expectMode(file, 0o644);
     expect(await readFile(backup(), "utf8")).toBe(before);
-    expect((await stat(backup())).mode & 0o777).toBe(0o600);
+    await expectMode(backup(), 0o600);
 
     await lobby.remove();
     expect(await readFile(file, "utf8")).toBe(await readFile(backup(), "utf8"));
@@ -231,7 +235,7 @@ describe("the MCP file installer", () => {
     await lobby.install();
     expect((await lstat(file)).isSymbolicLink()).toBe(true);
     expect(JSON.parse(await readFile(real, "utf8")).mcpServers.lobby).toEqual(entry);
-    expect((await stat(real)).mode & 0o777).toBe(0o640);
+    await expectMode(real, 0o640);
     await lobby.remove();
     expect((await lstat(file)).isSymbolicLink()).toBe(true);
     expect(JSON.parse(await readFile(real, "utf8"))).toEqual({ mcpServers: { alpha: { command: "/bin/cat" } } });
