@@ -189,6 +189,21 @@ type ServerStart = {
     ok: false;
     reason: "no-program" | "not-found" | "unreadable" | "self" | "off" | "declined";
 };
+/** A folder the manifest declares, as window.lobby.folders.list() gives it (ADR 0086). name: the picked folder's own name, never its path. */
+interface FolderInfo {
+    index: number;
+    purpose: string;
+    write: boolean;
+    ready: boolean;
+    name: string | null;
+}
+/** A file or folder directly inside a granted folder. size in bytes (0 for a folder); modified in ms since 1970. */
+interface FolderEntry {
+    name: string;
+    kind: "file" | "folder";
+    size: number;
+    modified: number;
+}
 /** window.lobby in a microapp's frame. */
 /** What the fingers on the trackpad did, as window.lobby.onTrackpad() reports it. */
 type TrackpadMoment = "touch" | "lift" | "glide" | "glide-end" | "pinch-end";
@@ -213,6 +228,30 @@ interface LobbyLibrary {
         remove(key: string): Promise<void>;
         /** Lists the keys saved. */
         keys(): Promise<string[]>;
+    };
+    /** Files in the folders this microapp's lobby.json declares under "folders" (ADR 0086). The person picks each folder, and has a switch for it; a call on a folder not picked or switched off is refused. Paths are relative to the folder, with forward slashes: no leading "/", no "..", and no hidden name (one starting with "."). The page never learns the folder's path. Every call but list and pick rejects with the reason when it is refused. */
+    folders: {
+        /** The folders the manifest declares, in order: each one's index, purpose and write as declared, ready when the person picked it and its switch is on, and the picked folder's own name (never the path above it), or null. */
+        list(): Promise<FolderInfo[]>;
+        /** Opens the system's folder dialog for the folder at index, showing its purpose. A folder picked is stored and its switch turned on, in place of any folder picked before. Only right after the person clicks or presses a key in this frame. Resolves with the reason when nothing was picked. */
+        pick(index: number): Promise<{
+            ok: true;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+        /** What lies directly in dir ("" or left out: the folder itself), by name: files and folders only, hidden names and links left out, at most 2,000. size is in bytes (0 for a folder) and modified in ms since 1970. */
+        entries(index: number, dir?: string): Promise<FolderEntry[]>;
+        /** A file's contents, as UTF-8 text or, with encoding "base64", as base64. At most 10 MB. */
+        read(index: number, path: string, opts?: {
+            encoding?: "utf8" | "base64";
+        }): Promise<string>;
+        /** Writes a file, making any folder on the way; one already there is replaced whole, never left half-written. Needs the folder declared with write: true. At most 10 MB. */
+        write(index: number, path: string, data: string, opts?: {
+            encoding?: "utf8" | "base64";
+        }): Promise<void>;
+        /** Moves a file to the system's Trash, where the person can bring it back. Needs the folder declared with write: true. */
+        trash(index: number, path: string): Promise<void>;
     };
     /** Shows a notification, with this microapp's name as its title, under the notifications switch (ADR 0068). title is one line of 1 to 80 characters and body at most 240, both plain text. A click on it opens this microapp's page. At most 6 in ten minutes. Resolves with the reason when it was not shown. */
     notify(req: {

@@ -41,7 +41,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0022](0022-a-microapps-acting-tasks-start-on-the-grant-given-at-import.md) | A microapp's acting tasks start on the grant given at import | Accepted, amended by 0060 |
 | [0023](0023-how-a-microapp-is-imported-and-where-it-lives.md) | How a microapp is imported, and where it lives | Accepted, amended by 0050 and 0054 |
 | [0024](0024-how-a-direct-command-is-approved.md) | How a direct command is approved | Accepted, amended by 0034 and 0038 |
-| [0025](0025-agent-tasks-a-microapp-starts.md) | Agent tasks a microapp starts | Accepted, amended by 0051 and 0083 |
+| [0025](0025-agent-tasks-a-microapp-starts.md) | Agent tasks a microapp starts | Accepted, amended by 0051, 0083 and 0086 |
 | [0026](0026-how-a-shared-session-is-carried.md) | How a shared session is carried | Accepted, amended by 0035, 0048, 0052, 0062 and 0064 |
 | [0027](0027-the-relay-its-limits-and-its-tls.md) | The relay: its limits, its crates and its TLS | Accepted, amended by 0045 |
 | [0028](0028-lobbys-window-is-built-like-the-ides.md) | Lobby's window is built like the IDE's | Accepted, amended by 0029 |
@@ -99,6 +99,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0081](0081-the-lobby-connector-is-switched-on-from-settings.md) | The Lobby connector is switched on from Settings | Accepted |
 | [0082](0082-agents-are-found-on-windows-and-looked-for-again.md) | Agents are found on Windows, looked for again, and a removed one never shows Connected | Accepted |
 | [0083](0083-lobby-tasks-run-on-the-agent-chosen-in-settings.md) | Lobby's tasks run on the agent chosen in Settings, with that agent's own models and efforts | Accepted |
+| [0086](0086-a-microapps-page-reads-and-writes-files-in-a-folder-the-person-picked.md) | A microapp's page reads and writes files in a folder the person picked | Accepted |
 
 ## Template
 

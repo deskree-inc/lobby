@@ -7,7 +7,7 @@
 // session of the frame that sent it, and nothing that crosses holds the session's id, key, invitation or relay.
 import { clipboard, type WebFrameMain } from "electron";
 import {
-  LOBBY_AGENT_CANCEL, LOBBY_AGENT_END, LOBBY_AGENT_EVENT, LOBBY_AGENT_FOLLOW_UP, LOBBY_AGENT_RUN, LOBBY_CHOOSE_FOLDER, LOBBY_OPEN_LINK, LOBBY_LOCAL_FETCH, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_EVENTS_PUBLISH, LOBBY_HOST_PROJECT, LOBBY_NOTIFY, LOBBY_PREVIEW_OPEN, LOBBY_SURFACE, LOBBY_HOST_END, LOBBY_HOST_EVENT, LOBBY_HOST_PEOPLE,
+  LOBBY_AGENT_CANCEL, LOBBY_AGENT_END, LOBBY_AGENT_EVENT, LOBBY_AGENT_FOLLOW_UP, LOBBY_AGENT_RUN, LOBBY_CHOOSE_FOLDER, LOBBY_FOLDERS_ENTRIES, LOBBY_FOLDERS_LIST, LOBBY_FOLDERS_PICK, LOBBY_FOLDERS_READ, LOBBY_FOLDERS_TRASH, LOBBY_FOLDERS_WRITE, LOBBY_OPEN_LINK, LOBBY_LOCAL_FETCH, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_EVENTS_PUBLISH, LOBBY_HOST_PROJECT, LOBBY_NOTIFY, LOBBY_PREVIEW_OPEN, LOBBY_SURFACE, LOBBY_HOST_END, LOBBY_HOST_EVENT, LOBBY_HOST_PEOPLE,
   LOBBY_HOST_REMOVE, LOBBY_HOST_SEND, LOBBY_OPEN_PAGE, LOBBY_OPEN_SETTINGS, LOBBY_PERMISSIONS_REQUEST, LOBBY_SERVERS_BOARD, LOBBY_SERVERS_START, LOBBY_SERVERS_STOP, LOBBY_SERVERS_STOP_ALL, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_PROJECTS, LOBBY_SESSIONS_READ, LOBBY_SHARED_CURRENT, LOBBY_SHARED_EVENT,
   LOBBY_SHARED_COPY_INVITATION, LOBBY_SHARED_JOIN, LOBBY_SHARED_LEAVE, LOBBY_SHARED_OPEN, LOBBY_SHARED_SEND, LOBBY_SHOW_FOLDER, LOBBY_STATE_GET, LOBBY_STATE_KEYS, LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL,
   LOBBY_TOOL_REGISTER, LOBBY_TOOL_REPLY, LOBBY_TOOL_UNREGISTER,
@@ -15,6 +15,7 @@ import {
 import type { JsonValue, MicroappTaskEvent, SessionsFeed, SharedNow } from "../../shared/library";
 import type { SessionRecord } from "../../shared/types";
 import type { MicroappTasks } from "../microapps/agent";
+import type { FolderFiles } from "../microapps/folder-files";
 import type { Grants } from "../microapps/grants";
 import { isLocalPort, permissionsOf, type Microapp, type PermissionName } from "../microapps/manifest";
 import type { MicroappState, StateResult } from "../microapps/state";
@@ -128,6 +129,9 @@ export function startLibrary(deps: {
   chooseFolder?(): Promise<string | null>;              // the system's folder dialog; the folder picked, or null
   openLink?(url: unknown): Promise<boolean>;            // an https page in the default browser; false for any other address
   state: MicroappState;
+  // Files in the folders the person picked for the caller (ADR 0086), and Lobby's folder dialog for one of them.
+  folderFiles?: FolderFiles;
+  pickFolder?(id: string, index: number): Promise<{ ok: true } | { ok: false; reason: string }>;
   events?: EventBus;
   notifier?: Notifier;
   previews?: Previews;
@@ -218,6 +222,24 @@ export function startLibrary(deps: {
     isJson(value) ? deps.state.set(caller.id, k, value) : Promise.resolve({ ok: false, reason: NOT_JSON })));
   handleFor("microapp", LOBBY_STATE_REMOVE, check, (caller, key) => keyed(key, (k) => deps.state.remove(caller.id, k)));
   handleFor("microapp", LOBBY_STATE_KEYS, check, (caller) => deps.state.keys(caller.id));
+
+  // Files in a folder the person picked for the caller (ADR 0086). The id is the check's; the folder is read again
+  // from the grants at every call, so a switch turned off refuses the next one. Results go back as they are, so the
+  // preload rejects with exactly their reason. pick is sent by the preload only right after a click or key press.
+  if (deps.folderFiles) {
+    const files = deps.folderFiles;
+    handleFor("microapp", LOBBY_FOLDERS_LIST, check, (caller) => files.list(caller.id));
+    handleFor("microapp", LOBBY_FOLDERS_ENTRIES, check, (caller, index, dir) => files.entries(caller.id, index, dir));
+    handleFor("microapp", LOBBY_FOLDERS_READ, check, (caller, index, path, opts) => files.read(caller.id, index, path, opts));
+    handleFor("microapp", LOBBY_FOLDERS_WRITE, check, (caller, index, path, data, opts) => files.write(caller.id, index, path, data, opts));
+    handleFor("microapp", LOBBY_FOLDERS_TRASH, check, (caller, index, path) => files.trash(caller.id, index, path));
+  }
+  if (deps.pickFolder) {
+    const pick = deps.pickFolder;
+    handleFor("microapp", LOBBY_FOLDERS_PICK, check, (caller, index) => Number.isInteger(index) && (index as number) >= 0
+      ? pick(caller.id, index as number)
+      : { ok: false, reason: "That microapp does not declare that folder." });
+  }
 
   // A preview window (ADR 0068). The preload sends it only right after a click or key press in the frame.
   if (deps.previews) {
