@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { CLAUDE_EFFORTS, TASK_HARNESSES } from "../shared/task-agents";
+import { isHarnessId } from "../shared/harness-ids";
 import type { HarnessId, HarnessStatus, SessionRecord, SessionStatus } from "../shared/types";
 import { CHOICE_VALUE, DEFAULT_TASK_MODEL, loadOrCreateConfig, type TaskChoice, updateConfig, writeIngestAddresses, type LobbyConfig } from "./config";
 import { findPresence, PRESENCE, stillThere, type Presence } from "./connectors/detect";
@@ -26,6 +27,7 @@ export interface SessionsService {
   harnessPlan(id: HarnessId): Promise<string>;
   harnessConnect(id: HarnessId): Promise<HarnessStatus>;
   harnessDisconnect(id: HarnessId): Promise<HarnessStatus>;
+  installed(id: HarnessId): Promise<boolean>;      // its program or desktop app is found, looked up as the hooks' rows are
   taskModel(): string;
   setTaskModel(model: string): Promise<void>;
   taskAgent(): HarnessId;                          // the agent Lobby's tasks run on (ADR 0083)
@@ -37,7 +39,6 @@ export interface SessionsService {
   close(): Promise<void>;                          // saves the snapshot, stops the endpoint
 }
 
-const HARNESS_IDS: readonly string[] = ["claude-code", "codex", "cursor", "opencode"] satisfies HarnessId[];
 const STATUSES: readonly string[] = ["running", "waiting", "idle", "finished", "stale"] satisfies SessionStatus[];
 // The model becomes the one argument after --model, so it may not start with a dash or hold a space.
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:\[\]-]*$/;
@@ -103,14 +104,16 @@ export async function startSessions(opts: {
     });
   }
 
-  const NORMALIZERS: Record<HarnessId, (payload: unknown, now: number) => GlanceEvent | null> = {
+  // Antigravity has none: Lobby reads no hooks of its (ADR 0084).
+  const NORMALIZERS: Partial<Record<HarnessId, (payload: unknown, now: number) => GlanceEvent | null>> = {
     "claude-code": normalizeClaude, codex: normalizeCodex, cursor: normalizeCursor, opencode: normalizeOpencode,
   };
-  // A harness Lobby was not given a file for is answered by the endpoint and dropped here.
+  // A harness Lobby was not given a file for, or reads no hooks of, is answered by the endpoint and dropped here.
   function onEvent(harness: HarnessId, payload: unknown): void {
-    if (closed || !Object.hasOwn(NORMALIZERS, harness)) return;
+    const normalize = Object.hasOwn(NORMALIZERS, harness) ? NORMALIZERS[harness] : undefined;
+    if (closed || normalize === undefined) return;
     if (harness !== "claude-code" && !others.has(harness)) return;
-    const e = NORMALIZERS[harness](payload, opts.now());
+    const e = normalize(payload, opts.now());
     if (e === null) return;
     applying = true;
     try {
@@ -254,6 +257,10 @@ export async function startSessions(opts: {
       return statusOf(id);
     },
 
+    installed(id) {
+      return present(id, PRESENCE[id]);
+    },
+
     taskModel() {
       return isModel(cfg.taskModel) ? cfg.taskModel : DEFAULT_TASK_MODEL;
     },
@@ -349,7 +356,7 @@ async function readSnapshot(dir: string): Promise<SessionRecord[]> {
 function savedRecord(value: unknown): SessionRecord | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
-  if (typeof v.harness !== "string" || !HARNESS_IDS.includes(v.harness)) return null;
+  if (!isHarnessId(v.harness)) return null;
   if (typeof v.sessionId !== "string" || typeof v.cwd !== "string") return null;
   if (v.key !== `${v.harness}:${v.sessionId}`) return null;
   if (v.origin !== "outside" && v.origin !== "lobby") return null;
@@ -360,7 +367,7 @@ function savedRecord(value: unknown): SessionRecord | null {
 
   const status = v.status === "running" ? "stale" : (v.status as SessionStatus);
   const record: SessionRecord = {
-    key: v.key, harness: v.harness as HarnessId, sessionId: v.sessionId, cwd: v.cwd, origin: v.origin, status,
+    key: v.key, harness: v.harness, sessionId: v.sessionId, cwd: v.cwd, origin: v.origin, status,
     lastEventAt: v.lastEventAt,
   };
   if (typeof v.title === "string") record.title = v.title;

@@ -1,9 +1,9 @@
 // Adds Lobby's hooks to a harness's settings file and takes them out again. Each hook runs the forwarding
 // script with only the harness's id on its command line, so the harness file holds no address of Lobby's.
 // Nothing here logs, and no error carries a file's contents.
-import { randomBytes } from "node:crypto";
-import { mkdir, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, posix, win32 } from "node:path";
+import { mkdir, stat } from "node:fs/promises";
+import { dirname, isAbsolute, join, posix, win32 } from "node:path";
+import { isObject, type Json, readBackup, readJsonObject, writeAtomic, writeBackupOnce, writeJsonObject } from "../harness-file";
 import type { HookTarget } from "./targets";
 
 export interface HookInstaller {
@@ -57,16 +57,6 @@ const SCRIPT_WINDOWS = [
 
 // The folder is pasted inside double quotes in a command /bin/sh runs: these would end the quotes or expand.
 const UNSAFE_IN_QUOTES = /["`$\\\u0000-\u001f]/;
-
-type Json = Record<string, unknown>;
-
-function isObject(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function errorCode(error: unknown): string | undefined {
-  return (error as NodeJS.ErrnoException).code;
-}
 
 // The forwarder and the command a hook runs, for a platform. On Windows the folder is written with forward slashes,
 // which PowerShell takes and which Git Bash leaves as they are (it would eat backslashes), and the command names
@@ -122,86 +112,10 @@ export function hookInstaller(opts: { target: HookTarget; supportDir: string; pl
     return event.matcher === undefined ? { hooks: [handler] } : { matcher: event.matcher, hooks: [handler] };
   }
 
-  // undefined for a missing file. The bytes are kept for the backup.
-  async function read(): Promise<{ bytes: Buffer; root: Json } | undefined> {
-    let bytes: Buffer;
-    try {
-      bytes = await readFile(file);
-    } catch (error) {
-      if (errorCode(error) === "ENOENT") return undefined;
-      throw new Error(`Could not read the hook settings file: ${file}`);
-    }
-    const invalid = () => new Error(`The hook settings file is not a valid JSON object: ${file}`);
-    let root: unknown;
-    try {
-      root = JSON.parse(bytes.toString("utf8"));
-    } catch {
-      throw invalid();
-    }
-    if (!isObject(root)) throw invalid();
-    return { bytes, root };
-  }
-
-  // What the backup says about keys that were there before Lobby's first change; nothing if it is unreadable.
-  async function readBackup(): Promise<Json | undefined> {
-    try {
-      const root: unknown = JSON.parse(await readFile(backup, "utf8"));
-      return isObject(root) ? root : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
-  // Through a new temp file in the same folder and a rename, so a crash never leaves a half-written file.
-  async function write(path: string, content: string, mode: number): Promise<void> {
-    const temp = join(dirname(path), `.${basename(path)}.${randomBytes(8).toString("hex")}.tmp`);
-    const handle = await open(temp, "wx", mode);
-    try {
-      await handle.writeFile(content, "utf8");
-      await handle.chmod(mode);
-      await handle.sync();
-    } catch (error) {
-      await handle.close();
-      await rm(temp, { force: true });
-      throw error;
-    }
-    await handle.close();
-    try {
-      await rename(temp, path);
-    } catch (error) {
-      await rm(temp, { force: true });
-      throw error;
-    }
-  }
-
-  // A symlinked file is rewritten where it points, so the link stays a link.
-  async function writeSettings(root: Json, existed: boolean): Promise<void> {
-    const text = `${JSON.stringify(root, null, 2)}\n`;
-    if (!existed) return write(file, text, 0o600);
-    const real = await realpath(file);
-    return write(real, text, (await stat(real)).mode & 0o777);
-  }
-
-  // First time only: an existing backup is the file as it was before Lobby ever changed it.
-  async function writeBackup(bytes: Buffer): Promise<void> {
-    let handle;
-    try {
-      handle = await open(backup, "wx", 0o600);
-    } catch (error) {
-      if (errorCode(error) === "EEXIST") return;
-      throw error;
-    }
-    try {
-      await handle.writeFile(bytes);
-      await handle.chmod(0o600);
-      await handle.sync();
-    } catch (error) {
-      await handle.close();
-      await rm(backup, { force: true });
-      throw error;
-    }
-    await handle.close();
-  }
+  const read = () => readJsonObject(file, {
+    unreadable: `Could not read the hook settings file: ${file}`,
+    invalid: `The hook settings file is not a valid JSON object: ${file}`,
+  });
 
   return {
     async isInstalled() {
@@ -247,7 +161,7 @@ export function hookInstaller(opts: { target: HookTarget; supportDir: string; pl
       }
 
       await mkdir(supportDir, { recursive: true });
-      await write(script, forwarder.text, 0o700);
+      await writeAtomic(script, forwarder.text, 0o700);
 
       if (!hasHooks) root.hooks = {};
       const hooks = root.hooks as Json;
@@ -262,8 +176,8 @@ export function hookInstaller(opts: { target: HookTarget; supportDir: string; pl
       if (!added) return;
       // A file Cursor already reads without "version" is left without it, so remove gives it back as it was.
 
-      if (current !== undefined) await writeBackup(current.bytes);
-      await writeSettings(root, current !== undefined);
+      if (current !== undefined) await writeBackupOnce(backup, current.bytes);
+      await writeJsonObject(file, root, current !== undefined);
     },
 
     async remove() {
@@ -302,7 +216,7 @@ export function hookInstaller(opts: { target: HookTarget; supportDir: string; pl
         }
         if (!removedGroup || groups.length > 0) continue;
         // An array this call emptied goes, unless it was already there, empty or not, before Lobby's first change.
-        if (before === null) before = await readBackup();
+        if (before === null) before = await readBackup(backup);
         const keep = before !== undefined && isObject(before.hooks) && Object.hasOwn(before.hooks, name);
         if (!keep) {
           delete hooks[name];
@@ -311,10 +225,10 @@ export function hookInstaller(opts: { target: HookTarget; supportDir: string; pl
       }
       if (!changed) return;
       if (removedKey && Object.keys(hooks).length === 0) {
-        if (before === null) before = await readBackup();
+        if (before === null) before = await readBackup(backup);
         if (!(before !== undefined && Object.hasOwn(before, "hooks"))) delete root.hooks;
       }
-      await writeSettings(root, true);
+      await writeJsonObject(file, root, true);
     },
   };
 }

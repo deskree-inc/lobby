@@ -2,6 +2,7 @@
 // .ps1 shim, as npm installs, counts here, though resolve-program.ts never returns one to be run. Never rejects.
 import { access, constants, stat } from "node:fs/promises";
 import { join, win32 } from "node:path";
+import type { HarnessId } from "../../shared/types";
 import { resolveProgram } from "./resolve-program";
 
 export interface Presence {
@@ -10,7 +11,7 @@ export interface Presence {
 }
 
 // Each harness's program and desktop app. The Windows apps are under %LOCALAPPDATA%, where their installers put them.
-export const PRESENCE: Record<"claude-code" | "codex" | "cursor" | "opencode", Presence> = {
+export const PRESENCE: Record<HarnessId, Presence> = {
   // Claude's desktop app runs Claude Code sessions too, and reads the same settings file.
   "claude-code": { programs: ["claude"], apps: { darwin: ["Claude.app"], win32: ["AnthropicClaude\\claude.exe"] } },
   codex: { programs: ["codex"], apps: { darwin: ["Codex.app"] } },
@@ -20,6 +21,8 @@ export const PRESENCE: Record<"claude-code" | "codex" | "cursor" | "opencode", P
     apps: { darwin: ["Cursor.app", "Grok Build.app"], win32: ["Programs\\cursor\\Cursor.exe", "Programs\\Grok Build\\Grok Build.exe"] },
   },
   opencode: { programs: ["opencode"], apps: { darwin: ["OpenCode.app"], win32: ["Programs\\OpenCode\\OpenCode.exe", "OpenCode\\OpenCode.exe"] } },
+  // Its agent app, its editor, or its command-line agent. Where its apps go on Windows and Linux is not known yet.
+  antigravity: { programs: ["agy"], apps: { darwin: ["Antigravity.app", "Antigravity IDE.app"] } },
 };
 
 const WINDOWS_EXTENSIONS = [".exe", ".com", ".cmd", ".bat", ".ps1"];
@@ -62,6 +65,7 @@ function extraFolders(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string
     home && under(home, ".local", "bin"),
     home && under(home, ".bun", "bin"),
     home && under(home, ".opencode", "bin"),
+    home && under(home, ".gemini", "bin"),
   ].filter((folder): folder is string => typeof folder === "string");
 }
 
