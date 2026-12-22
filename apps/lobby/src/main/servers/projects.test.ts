@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { HARNESS_IDS } from "../../shared/harness-ids";
 import { createProjects, type Projects } from "./projects";
 import { expectMode } from "../../../test/mode";
 
@@ -53,6 +54,13 @@ describe("projects", () => {
     expect(JSON.parse(await readFile(join(state, "projects.json"), "utf8"))).toEqual({ folders: [join(home, "code", "orbit")], agents: {} });
     expectMode((await stat(join(state, "projects.json"))), 0o600);
     expect((await make()).folders()).toEqual([join(home, "code", "orbit")]);
+  });
+
+  it("keeps every agent Lobby knows that ran in a folder, in Settings' order, and reads them back", async () => {
+    const p = await make();
+    for (const id of [...HARNESS_IDS].reverse()) p.add(join(home, "code", "orbit"), id);
+    await p.saved();
+    expect((await (await make()).list())[0]!.harnesses).toEqual(HARNESS_IDS);
   });
 
   it("reads only the working folder from Claude Code's past session files", async () => {

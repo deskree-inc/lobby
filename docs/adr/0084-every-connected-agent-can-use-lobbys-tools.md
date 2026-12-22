@@ -1,6 +1,6 @@
 # 0084. Codex, Grok Build, OpenCode and Antigravity can use Lobby's tools
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0085](0085-antigravity-connects-through-its-own-hooks.md) (Antigravity gets a row under "Connected agents")
 - **Date:** 2026-12-18
 - **Decided by:** the product owner, 2026-12-18, in chat: asked for the installer Claude Code has under "Agents that can use Lobby's tools" for Codex, Grok Build and OpenCode, and for Antigravity too. How each agent takes Lobby's server is the writer's call, from runs of each agent's own program on that day.
 - **Amends:** [0081](0081-the-lobby-connector-is-switched-on-from-settings.md) (only Claude Code got a row)

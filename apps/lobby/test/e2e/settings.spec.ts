@@ -229,16 +229,18 @@ test("Connect shows the plan as text and changes nothing until the person confir
   expect(JSON.parse(fs.readFileSync(claudeSettings, "utf8"))).toEqual(original);
 });
 
-test("Codex, Grok Build (Cursor) and OpenCode are real rows: Connect writes each one's own file, and Disconnect takes Lobby's out (ADR 0075, 0076)", async () => {
+test("Codex, Grok Build (Cursor), OpenCode and Antigravity are real rows: Connect writes each one's own file, and Disconnect takes Lobby's out (ADR 0075, 0076, 0085)", async () => {
   test.setTimeout(60_000);
   const codexHooks = path.join(temp("lobby-e2e-codex-"), "hooks.json");
   const cursorHooks = path.join(temp("lobby-e2e-cursor-"), "hooks.json");
   const opencodeConfig = temp("lobby-e2e-opencode-");
-  // Codex, Cursor and OpenCode count as installed only with their program: stand-ins, first on the PATH.
+  const antigravityHooks = path.join(temp("lobby-e2e-antigravity-"), "hooks.json");
+  // Each counts as installed only with its program: stand-ins, first on the PATH.
   const bin = temp("lobby-e2e-bin-");
-  for (const name of ["codex", "opencode", "agent"]) fs.writeFileSync(path.join(bin, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  for (const name of ["codex", "opencode", "agent", "agy"]) fs.writeFileSync(path.join(bin, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   extraEnv = {
     LOBBY_CODEX_HOOKS: codexHooks, LOBBY_CURSOR_HOOKS: cursorHooks, LOBBY_OPENCODE_CONFIG: opencodeConfig,
+    LOBBY_ANTIGRAVITY_HOOKS: antigravityHooks,
     PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
   };
   const page = await launch();
@@ -288,6 +290,19 @@ test("Codex, Grok Build (Cursor) and OpenCode are real rows: Connect writes each
   await click(id, '[data-key="disconnect:opencode"]');
   await expect.poll(() => text(id, OPENCODE_ROW)).not.toContain("Connected");
   expect(fs.existsSync(plugin)).toBe(false);
+
+  const ANTIGRAVITY_ROW = '[data-harness="antigravity"]';
+  expect(await text(id, ANTIGRAVITY_ROW)).toContain("Antigravity");
+  await click(id, '[data-key="connect:antigravity"]');
+  await expect.poll(() => inView(id, "document.querySelector('.s-facts')?.textContent ?? ''")).toContain("Saves a copy of that file first");
+  await new Promise((r) => setTimeout(r, 500));
+  await click(id, '[data-key="confirm:yes"]');
+  await expect.poll(() => fs.existsSync(antigravityHooks)).toBe(true);
+  expect(Object.keys(JSON.parse(fs.readFileSync(antigravityHooks, "utf8")).lobby)).toEqual(["SessionStart", "PreInvocation", "Stop"]);
+  await expect.poll(() => text(id, ANTIGRAVITY_ROW)).toContain("Connected");
+  await click(id, '[data-key="disconnect:antigravity"]');
+  await expect.poll(() => text(id, ANTIGRAVITY_ROW)).not.toContain("Connected");
+  expect(JSON.parse(fs.readFileSync(antigravityHooks, "utf8"))).toEqual({});
 });
 
 test("tasks can run on a connected OpenCode: the Agent menu offers it, Codex is listed off, and OpenCode's own models fill the Model menu (ADR 0083)", async () => {

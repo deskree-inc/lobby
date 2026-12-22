@@ -4,6 +4,8 @@
 import { randomBytes } from "node:crypto";
 import { open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { type JsoncMember, type JsoncObject, parseJsonc } from "./connector/jsonc";
 
 export type Json = Record<string, unknown>;
 
@@ -39,6 +41,54 @@ export async function readJsonObject(
   }
   if (!isObject(root)) throw new Error(errors.invalid);
   return { bytes, root };
+}
+
+export const blank = (text: string) => text.trim() === "";
+
+// A harness's file that may hold comments and trailing commas (JSONC), kept as text so that one member can be put in or
+// taken out with every other byte left as it was. undefined for a missing file; root is undefined for an empty one.
+// what: the file as the person knows it, such as "Antigravity's MCP file".
+export async function readJsoncObject(
+  file: string, what: string,
+): Promise<{ bytes: Buffer; text: string; value: Json; root?: JsoncObject } | undefined> {
+  const bytes = await readBytes(file, `Could not read ${what}: ${file}`);
+  if (bytes === undefined) return undefined;
+  const text = bytes.toString("utf8");
+  // Decoding replaces each byte that is not UTF-8, so writing the text back would change it.
+  if (!Buffer.from(text, "utf8").equals(bytes)) throw new Error(`${what} is not UTF-8 text, so Lobby left it as it is: ${file}`);
+  if (text.startsWith("\uFEFF")) throw new Error(`${what} starts with a byte order mark, so Lobby left it as it is: ${file}`);
+  // A file of nothing but white space is an empty one: Antigravity makes its files with no bytes in them.
+  if (blank(text)) return { bytes, text, value: {} };
+  const invalid = `${what} is not valid JSON, so Lobby left it as it is: ${file}`;
+  let parsed: ReturnType<typeof parseJsonc>;
+  try {
+    parsed = parseJsonc(text);
+  } catch {
+    throw new Error(invalid);
+  }
+  const { value, root } = parsed;
+  if (!isObject(value) || root === undefined) throw new Error(invalid);
+  return { bytes, text, value, root };
+}
+
+export function onlyMember(object: JsoncObject, key: string, file: string, what: string): JsoncMember | undefined {
+  const found = object.members.filter((m) => m.key === key);
+  if (found.length > 1) throw new Error(`${what} names ${key} twice, so Lobby left it as it is: ${file}`);
+  return found[0];
+}
+
+// The text about to be written must read back as `expected`, or nothing is written.
+export function checkedJsonc(text: string, expected: Json, file: string, what: string): string {
+  let value: unknown;
+  try {
+    value = parseJsonc(text).value;
+  } catch {
+    value = undefined;
+  }
+  if (!isDeepStrictEqual(value, expected)) {
+    throw new Error(`Lobby could not change only its own entry in ${what}, so it left it as it is: ${file}`);
+  }
+  return text;
 }
 
 // What the backup says about keys that were there before Lobby's first change; nothing if it is unreadable.

@@ -10,11 +10,13 @@ import type { HarnessId, HarnessStatus, SessionRecord, SessionStatus } from "../
 import { CHOICE_VALUE, DEFAULT_TASK_MODEL, loadOrCreateConfig, type TaskChoice, updateConfig, writeIngestAddresses, type LobbyConfig } from "./config";
 import { findPresence, PRESENCE, stillThere, type Presence } from "./connectors/detect";
 import { startIngestServer, type IngestServer } from "./glance/ingest-server";
+import { normalizeAntigravity } from "./glance/normalize-antigravity";
 import { normalizeClaude } from "./glance/normalize-claude";
 import { normalizeCodex } from "./glance/normalize-codex";
 import { normalizeCursor } from "./glance/normalize-cursor";
 import { normalizeOpencode } from "./glance/normalize-opencode";
 import { GlanceStore } from "./glance/store";
+import { antigravityInstaller } from "./hooks/antigravity";
 import { hookInstaller, type HookInstaller } from "./hooks/installer";
 import { opencodeInstaller } from "./hooks/opencode-plugin";
 import { claudeCodeTarget, codexTarget, cursorTarget } from "./hooks/targets";
@@ -49,10 +51,11 @@ function isModel(model: string): boolean {
   return model.length >= 1 && model.length <= 100 && MODEL.test(model);
 }
 
-// Codex's and Cursor's hook files and OpenCode's settings folder are optional here: a caller that names none offers only
-// Claude Code (ADR 0075, 0076).
+// Codex's, Cursor's and Antigravity's hook files and OpenCode's settings folder are optional here: a caller that names
+// none offers only Claude Code (ADR 0075, 0076, 0085).
 export async function startSessions(opts: {
   dir: string; claudeSettingsPath: string; codexHooksPath?: string; cursorHooksPath?: string; opencodeConfigDir?: string;
+  antigravityHooksPath?: string;
   // Where a harness's desktop app may be (/Applications on macOS, %LOCALAPPDATA% on Windows); none by default, so a test
   // never sees the machine's.
   appFolders?: string[];
@@ -80,7 +83,7 @@ export async function startSessions(opts: {
   const store = new GlanceStore({ now: opts.now, onChange: () => { if (!applying) notify(); } });
   store.load(await readSnapshot(dir));
 
-  // Codex, Cursor and OpenCode: each one's installer, made only when the caller named its file or folder. Every harness
+  // Codex, Cursor, OpenCode and Antigravity: each one's installer, made only when the caller named its file or folder. Every harness
   // counts as installed when its program or desktop app is found (ADR 0077, 0082): a folder left by an old install or
   // another tool is not enough, and a harness never run yet, with no folder, still counts.
   type Other = { installer: HookInstaller; folder: string; presence: Presence };
@@ -103,17 +106,22 @@ export async function startSessions(opts: {
       presence: PRESENCE.opencode,
     });
   }
+  if (opts.antigravityHooksPath !== undefined) {
+    others.set("antigravity", {
+      installer: antigravityInstaller({ file: opts.antigravityHooksPath, supportDir: dir }), folder: dirname(opts.antigravityHooksPath),
+      presence: PRESENCE.antigravity,
+    });
+  }
 
-  // Antigravity has none: Lobby reads no hooks of its (ADR 0084).
-  const NORMALIZERS: Partial<Record<HarnessId, (payload: unknown, now: number) => GlanceEvent | null>> = {
+  const NORMALIZERS: Record<HarnessId, (payload: unknown, now: number) => GlanceEvent | null> = {
     "claude-code": normalizeClaude, codex: normalizeCodex, cursor: normalizeCursor, opencode: normalizeOpencode,
+    antigravity: normalizeAntigravity,
   };
-  // A harness Lobby was not given a file for, or reads no hooks of, is answered by the endpoint and dropped here.
+  // A harness Lobby was not given a file for is answered by the endpoint and dropped here.
   function onEvent(harness: HarnessId, payload: unknown): void {
-    const normalize = Object.hasOwn(NORMALIZERS, harness) ? NORMALIZERS[harness] : undefined;
-    if (closed || normalize === undefined) return;
+    if (closed) return;
     if (harness !== "claude-code" && !others.has(harness)) return;
-    const e = normalize(payload, opts.now());
+    const e = NORMALIZERS[harness](payload, opts.now());
     if (e === null) return;
     applying = true;
     try {
