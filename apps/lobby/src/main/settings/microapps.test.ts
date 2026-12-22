@@ -39,6 +39,7 @@ const CALLS: Record<string, unknown[]> = {
   "settings:choose-artifact": [],
   "settings:import-dropped-artifact": ["/made-up/page.html"],
   "settings:import-artifact-link": ["https://claude.ai/artifact/made-up"],
+  "settings:stop-artifact-link": [],
   "settings:import-git": ["https://example.com/made-up.git", "sub"],
   "settings:approve-import": ["token", ["sessions"]],
   "settings:discard-import": ["token"],
@@ -89,7 +90,8 @@ function standIns() {
   const chooseArtifact = vi.fn(async (): Promise<string | null> => "/made-up/page.html");
   const usage = vi.fn((): unknown => []);
   const openTasks = vi.fn();
-  return { microapps, drafts, launcher, chooseFolder, chooseArtifact, usage, openTasks };
+  const stopArtifactLink = vi.fn();
+  return { microapps, drafts, launcher, chooseFolder, chooseArtifact, stopArtifactLink, usage, openTasks };
 }
 
 function make() {
@@ -108,10 +110,11 @@ function make() {
     launcher: s.launcher as unknown as Launcher,
     chooseFolder: s.chooseFolder,
     chooseArtifact: s.chooseArtifact,
+    stopArtifactLink: s.stopArtifactLink,
     usage: s.usage,
     openTasks: s.openTasks,
   });
-  const asked = () => [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.chooseArtifact, s.usage]
+  const asked = () => [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.chooseArtifact, s.stopArtifactLink, s.usage]
     .filter((fn) => fn.mock.calls.length > 0);
   return { names, asked, ...s };
 }
@@ -251,7 +254,7 @@ describe("settings channels for microapps", () => {
   it("a service's own error reaches the page as Lobby's words", async () => {
     const s = make();
     const raw = () => { throw new Error("EACCES: permission denied, open '/tmp/x/y'"); };
-    for (const fn of [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.chooseArtifact, s.usage]) {
+    for (const fn of [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.chooseArtifact, s.stopArtifactLink, s.usage]) {
       fn.mockImplementation(raw as never);
     }
     for (const [channel, args] of Object.entries(CALLS)) {

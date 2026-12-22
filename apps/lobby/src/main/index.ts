@@ -52,8 +52,8 @@ import { loadAgentGate } from "./microapps/agent-gate";
 import { createAppUpdates } from "./microapps/app-updates";
 import { createCommunity } from "./microapps/catalog";
 import { docsMarkdown, type Docs } from "../shared/docs";
-import { ArtifactError, artifactFetch, artifactFolder, artifactHtmlFolder } from "./microapps/artifact";
-import { readArtifactLink } from "./connectors/claude-artifact";
+import { artifactFetch, artifactFolder, olderHandshake } from "./microapps/artifact";
+import { savedByClaude } from "./microapps/artifact-save";
 import { createDrafts } from "./microapps/drafts";
 import { loadFolderGrants, touchesOwn } from "./microapps/folders";
 import { fetchFromGit, systemGit, type GitHubLogin } from "./microapps/git";
@@ -406,14 +406,6 @@ async function askForPermissions(m: Microapp, names: PermissionName[], lookup: (
   const labels = words.map((w) => w.label.charAt(0).toLowerCase() + w.label.slice(1));
   const said = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}` : labels[0];
   return askInWindow.permission({ kind: "permission", title: `${shown(m.name)} wants to ${said}`, note: words.map((w) => w.text).join(" ") });
-}
-
-// Claude Code asks the person before it reads an artifact someone else made. Lobby shows that question in its own dialog
-// and passes the answer on; "Not now" is the default, and Escape or closing it is "Not now" too.
-async function askToReadArtifact(url: string): Promise<boolean> {
-  if (!askInWindow) return false;
-  return await askInWindow.session({ kind: "session", title: "Let Claude Code read this artifact?",
-    note: `Someone else may have made ${url}. Lobby makes an app from it, and you see what the app can do before you add it.`, yes: "Allow" }) === "allow";
 }
 
 // Asks the person the first time a microapp opens a session (decision 17), with the address notice under it while
@@ -973,17 +965,20 @@ async function start(): Promise<void> {
       : async () => { await new Promise((r) => setTimeout(r, 2500)); return new Response(new Uint8Array(await readFile(testArchive))); },
     timeoutMs: GIT_CLONE_TIMEOUT_MS,
   });
+  let artifactWait = new AbortController();
   const imports = createImporter({
     installed: registry, grants, state, gate, commands, stagingDir,
     importLimits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES },
     // A Claude artifact's libraries and fonts come from the hosts artifact.ts lists, once, when it is added (ADR 0087).
-    // From its link, the person's own Claude Code reads the page: Lobby never opens claude.ai itself.
+    // From its link, the person's own Claude Code saves the page: Lobby never opens claude.ai itself.
     convertArtifact: async (from) => {
-      const fetchFile = artifactFetch((u, init) => fetch(u, init));
-      if ("path" in from) return artifactFolder(from.path, stagingDir, fetchFile);
-      const read = await readArtifactLink(from.url, { program: () => resolveProgram("claude", process.env), endpoint, confirm: askToReadArtifact });
-      if (!read.ok) throw new ArtifactError(read.reason);
-      return artifactHtmlFolder(read.html, "artifact.html", new Date(), stagingDir, fetchFile);
+      const convert = (path: string) => artifactFolder(path, stagingDir, artifactFetch((u, init) => fetch(u, init), olderHandshake, olderHandshake));
+      if ("path" in from) return convert(from.path);
+      // One request at a time: a new one ends the wait for the last.
+      artifactWait.abort();
+      artifactWait = new AbortController();
+      return savedByClaude(from.url, artifactWait.signal, { dir: join(userData, "from-claude-code"),
+        canOpen: (scheme) => app.getApplicationNameForProtocol(`${scheme}//`) !== "", open: (link) => shell.openExternal(link) }, convert);
     },
     // Only the person's own Add from git and Update ask for the login, never for an address from an invitation, and the
     // switch is read at each fetch (issue #320).
@@ -1555,7 +1550,7 @@ async function start(): Promise<void> {
       close: (id) => void commands.run("close_microapp", { id }),
       separate: (id) => host?.separate(id),
     },
-    chooseFolder: chooseFolderIn(window), chooseArtifact: chooseArtifactIn(window),
+    chooseFolder: chooseFolderIn(window), chooseArtifact: chooseArtifactIn(window), stopArtifactLink: () => artifactWait.abort(),
     usage: () => usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes(), hostPages.processes())),
     openTasks: () => tasksView?.open(),
     quiet,

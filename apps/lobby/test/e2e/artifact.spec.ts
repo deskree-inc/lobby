@@ -43,8 +43,8 @@ function fakeClaude(): Record<string, string> {
   return { PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_SCENARIO: "allow-flow" };
 }
 
-async function launch(userData: string, env: Record<string, string> = {}): Promise<Page> {
-  app = await launchLobby({ args: ["."], env: { ...process.env, ...fakeClaude(), ...env, LOBBY_USER_DATA: userData,
+async function launch(userData: string): Promise<Page> {
+  app = await launchLobby({ args: ["."], env: { ...process.env, ...fakeClaude(), LOBBY_USER_DATA: userData,
     LOBBY_CLAUDE_SETTINGS: path.join(temp("lobby-e2e-claude-"), "settings.json") } });
   return app.firstWindow();
 }
@@ -150,33 +150,44 @@ test("the same artifact again is an update, and a file that is not one says why"
   await expect.poll(() => inSettings("document.querySelector('[data-key=\"add:approve\"]')?.textContent"), LOADED).toBe("Update app");
 });
 
-test("a pasted link is read by the person's Claude Code, which asks first when someone else made the artifact", async () => {
+test("a pasted link opens Claude Code to save the page, and what it saves becomes the app", async () => {
   test.setTimeout(60_000);
-  const page = await launch(temp("lobby-e2e-"), { FAKE_ARTIFACT: FIXTURE, FAKE_ARTIFACT_AS: "foreign" });
+  const userData = temp("lobby-e2e-");
+  const page = await launch(userData);
+  // No program is opened: the link Lobby would open is kept, and this test saves the page as Claude Code would.
+  await app!.evaluate(({ app: electron, shell }) => {
+    electron.getApplicationNameForProtocol = () => "Claude Code URL Handler";
+    shell.openExternal = async (link: string) => { (globalThis as { opened?: string }).opened = link; };
+  });
   await openArtifactStep(page);
   const paste = async (url: string) => {
     await inSettings(`{ const i = document.querySelector('[data-key="add:url"]'); i.value = ${JSON.stringify(url)}; i.dispatchEvent(new Event("input")); }`);
     await press("add:fetch");
   };
-  const why = () => inSettings<string>("document.querySelector('.s-add-err')?.textContent");
-  const answer = async (yes: boolean) => {
-    const inAsk = <T>(code: string) => inPage<T>("lobby-app://ask/", code);
-    await expect.poll(() => inAsk("document.getElementById('a-title')?.textContent"), LOADED).toBe("Let Claude Code read this artifact?");
-    expect(await inAsk("document.body.innerText")).toContain("https://claude.ai/artifact/made-up-release-day");
-    const button = `document.getElementById("${yes ? "a-open" : "a-not-now"}")`;
-    // Allow is off for a moment, so a click still on its way never answers.
-    await expect.poll(() => inAsk(`${button}.disabled`), LOADED).toBe(false);
-    await inAsk(`${button}.click()`);
+  const request = async () => {
+    await expect.poll(() => app!.evaluate(() => (globalThis as { opened?: string }).opened), LOADED).toBeTruthy();
+    const link = new URL(await app!.evaluate(() => { const g = globalThis as { opened?: string }; const was = g.opened!; delete g.opened; return was; }));
+    const ask = link.searchParams.get("q")!;
+    return { ask, file: path.join(link.searchParams.get("cwd")!, /artifact-[0-9a-f]{8}\.html/.exec(ask)![0]) };
   };
 
   await paste("https://example.com/artifact/made-up-release-day");
-  await expect.poll(why, LOADED).toContain("Paste an artifact's link");
+  await expect.poll(() => inSettings<string>("document.querySelector('.s-add-err')?.textContent"), LOADED).toContain("Paste an artifact's link");
+
+  // Closed while it waits: a page saved after that is nobody's.
   await paste("https://claude.ai/artifact/made-up-release-day?from=share");
-  await answer(false);
-  await expect.poll(why, LOADED).toContain("wasn't allowed");
-  await press("add:fetch");
-  await answer(true);
+  const first = await request();
+  expect(first.ask).toContain("https://claude.ai/artifact/made-up-release-day to artifact-");
+  expect(await inSettings("document.querySelector('.s-dialog .c-help').textContent")).toContain("press Enter to send");
+  await press("add:x");
+  await press("add:artifact");
+  await paste("https://claude.ai/artifact/made-up-release-day");
+  const { file } = await request();
+  expect(path.dirname(file)).toBe(path.join(userData, "from-claude-code"));
+  expect(file).not.toBe(first.file);
+  fs.copyFileSync(FIXTURE, file);
   await expect.poll(() => inSettings("document.querySelector('#s-dialog-title')?.textContent"), LOADED).toBe("Release day");
+  expect(fs.existsSync(file)).toBe(false);
   await press("add:approve");
   await expect.poll(() => inSettings("document.querySelector('dialog.s-dialog[open]') === null"), LOADED).toBe(true);
   await open(page);

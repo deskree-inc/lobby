@@ -73,6 +73,7 @@ interface SettingsApi extends MicroappApi {
   chooseArtifact(): Promise<Staged | null>;
   importDroppedArtifact(file: File): Promise<Staged>;
   importArtifactLink(url: string): Promise<Staged>;
+  stopArtifactLink(): Promise<void>;
   importGit(url: string, subfolder?: string): Promise<Staged>;
   openCommunity(view?: string | null): void;
   communityApp(id: string): Promise<{ name: string; path: string; icon: boolean } | null>;
@@ -1030,6 +1031,7 @@ async function addFromCommunity(id: string): Promise<void> {
 // it was opened only for that review.
 function closeAdd(): void {
   const app = adding?.step === "community" || adding?.step === "review" ? adding.app : undefined;
+  if (adding?.step === "artifact" && adding.busy && adding.by === "link") void api.stopArtifactLink().catch(() => undefined);
   if (adding?.step === "review") void api.discardImport(adding.staged.token).catch(() => undefined);
   adding = undefined;
   render();
@@ -1164,7 +1166,7 @@ function addFolder(a: Extract<Adding, { step: "folder" | "artifact" }>): Node[] 
   return [dialogHead(words.title, words.about), ...(a.step === "artifact" ? [artifactLinkField(a)] : []), zone];
 }
 
-// The artifact's link, with Get beside it: the person's own Claude Code reads the page.
+// The artifact's link, with Get beside it: the person's own Claude Code opens to save the page, and Lobby waits for it.
 function artifactLinkField(a: Extract<Adding, { step: "artifact" }>): HTMLElement {
   const get = () => {
     const url = a.url.trim();
@@ -1179,7 +1181,7 @@ function artifactLinkField(a: Extract<Adding, { step: "artifact" }>): HTMLElemen
   const input = addInput("add:url", a.url, "https://claude.ai/artifact/…", a, (v) => (a.url = v), get);
   const go = button("Get", "primary", "add:fetch", get);
   go.disabled = a.busy;
-  if (a.busy && a.by === "link") go.replaceChildren(spinner(), "Getting…");
+  if (a.busy && a.by === "link") go.replaceChildren(spinner(), "Waiting…");
   const field = labelledField("s-add-link", "Link", input);
   const line = el("div", "s-field-line");
   input.replaceWith(line);
@@ -1189,7 +1191,8 @@ function artifactLinkField(a: Extract<Adding, { step: "artifact" }>): HTMLElemen
     const why = el("div", "c-help err s-add-err", a.error);
     why.setAttribute("role", "alert");
     field.append(why);
-  } else field.append(el("div", "c-help", "Your Claude Code reads the page, so it has to be signed in to claude.ai."));
+  } else field.append(el("div", "c-help", a.busy && a.by === "link" ? "Claude Code is opening in your terminal. Trust Lobby's folder if it asks, then press Enter to send the request. The app shows here next."
+    : "Claude Code opens in your terminal and saves the page for Lobby."));
   return field;
 }
 

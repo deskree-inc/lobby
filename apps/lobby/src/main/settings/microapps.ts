@@ -5,7 +5,7 @@
 import { isAbsolute } from "node:path";
 import {
   SETTINGS_APPROVE_IMPORT, SETTINGS_CHECK_FOR_UPDATE, SETTINGS_CHOOSE_ARTIFACT, SETTINGS_CHOOSE_FOLDER_FOR, SETTINGS_CHOOSE_FOLDER_TO_IMPORT,
-  SETTINGS_DISCARD_IMPORT, SETTINGS_FORGET_ALWAYS_RUN, SETTINGS_IMPORT_ARTIFACT_LINK, SETTINGS_IMPORT_DROPPED_ARTIFACT, SETTINGS_IMPORT_DROPPED_FOLDER, SETTINGS_IMPORT_GIT,
+  SETTINGS_DISCARD_IMPORT, SETTINGS_FORGET_ALWAYS_RUN, SETTINGS_IMPORT_ARTIFACT_LINK, SETTINGS_STOP_ARTIFACT_LINK, SETTINGS_IMPORT_DROPPED_ARTIFACT, SETTINGS_IMPORT_DROPPED_FOLDER, SETTINGS_IMPORT_GIT,
   SETTINGS_INSTALL_LAUNCHER, SETTINGS_LAUNCHER_STATUS, SETTINGS_MICROAPPS, SETTINGS_REMOVE_LAUNCHER,
   SETTINGS_REMOVE_MICROAPP, SETTINGS_SET_CAP, SETTINGS_SET_PERMISSION, SETTINGS_STAGE_DRAFT, SETTINGS_START_DRAFT, SETTINGS_UPDATE_ALL, SETTINGS_UPDATE_ALL_STATE, SETTINGS_USAGE,
 } from "../../shared/ipc";
@@ -44,11 +44,12 @@ export function registerMicroappChannels(deps: {
   check: CallerCheck; microapps: MicroappSettings; drafts: Pick<Drafts, "start" | "stage">; launcher: Launcher;
   chooseFolder: () => Promise<string | null>;
   chooseArtifact: () => Promise<string | null>;                       // the system's dialog, for one .html file
+  stopArtifactLink: () => void;                                       // ends the wait for Claude Code to save a page
   usage: () => unknown;
   // Brings the task view up over settings, where the drafting task's writes are asked.
   openTasks: () => void;
 }): string[] {
-  const { check, microapps, drafts, launcher, chooseFolder, chooseArtifact, usage, openTasks } = deps;
+  const { check, microapps, drafts, launcher, chooseFolder, chooseArtifact, stopArtifactLink, usage, openTasks } = deps;
   const channels: string[] = [];
   const handle = (channel: string, fn: (...args: unknown[]) => unknown) => {
     handleFor("settings", channel, check, (_caller, ...args) => fn(...args));
@@ -94,7 +95,8 @@ export function registerMicroappChannels(deps: {
     valid(isString(path) && path !== "" && isAbsolute(path));
     return ask(() => microapps.stageArtifact({ path: path as string }));
   });
-  // Its claude.ai link, pasted: the person's own Claude Code reads it.
+  // Its claude.ai link, pasted: the person's own Claude Code saves its page, until the person stops waiting.
+  handle(SETTINGS_STOP_ARTIFACT_LINK, () => ask(stopArtifactLink));
   handle(SETTINGS_IMPORT_ARTIFACT_LINK, (url) => {
     valid(isString(url));
     return ask(() => microapps.stageArtifact({ url: url as string }));

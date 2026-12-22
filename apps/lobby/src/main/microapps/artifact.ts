@@ -5,7 +5,9 @@
 // its text is read, rewritten and written out, and the folder then goes through the same check and review as any other.
 import { createHash, getHashes } from "node:crypto";
 import { mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { get } from "node:https";
 import { extname, join } from "node:path";
+import { Readable } from "node:stream";
 import { Script } from "node:vm";
 import runtime from "./artifact-runtime.js?raw";
 
@@ -49,6 +51,7 @@ export interface Artifact {
   notes: string[];                             // what will not work in Lobby, in fixed words
 }
 export type FetchFile = (url: string) => Promise<Uint8Array>;
+type Fetcher = (url: URL, init: { redirect: "manual"; credentials: "omit"; headers: Record<string, string>; signal: AbortSignal }) => Promise<Response>;
 
 function allowed(address: string, base?: string): URL | undefined {
   try {
@@ -61,29 +64,51 @@ function allowed(address: string, base?: string): URL | undefined {
 }
 
 // One file from one of the hosts above. A redirect (unpkg's to an exact version) is followed only to one of them.
-export function artifactFetch(fetcher: typeof fetch): FetchFile {
+// A connection that fails is tried again with each fetcher in turn; an answer, whatever it says, is not.
+export function artifactFetch(...fetchers: Fetcher[]): FetchFile {
   return async (address) => {
-    const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
-    let url = allowed(address);
-    for (let hop = 0; url !== undefined && hop <= MAX_HOPS; hop++) {
-      const res: Response = await fetcher(url, { redirect: "manual", credentials: "omit", headers: { "user-agent": BROWSER }, signal });
-      if (res.status >= 300 && res.status < 400) {
-        await res.body?.cancel();
-        url = allowed(res.headers.get("location") ?? "", url.href);
-        continue;
+    for (const fetcher of fetchers) {
+      try {
+        return await fetchOne(fetcher, address);
+      } catch (e) {
+        if (e instanceof ArtifactError) throw e;
       }
-      if (!res.ok || res.body === null) throw new ArtifactError(NOT_FETCHED);
-      const parts: Uint8Array[] = [];
-      let size = 0;
-      for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
-        size += part.length;
-        if (size > MAX_FETCHED) throw new ArtifactError(TOO_MUCH);
-        parts.push(part);
-      }
-      return Buffer.concat(parts);
     }
     throw new ArtifactError(NOT_FETCHED);
   };
+}
+
+// Node's https with the key exchanges from before the post-quantum ones. Some networks reset a connection that opens
+// with the newer, larger hello, which fetch always sends (seen on macOS, 2026-12-22).
+export const olderHandshake: Fetcher = (url, init) => new Promise((resolve, reject) => {
+  get(url, { ecdhCurve: "X25519:P-256", headers: init.headers, signal: init.signal }, (res) => {
+    const location = res.headers.location;
+    resolve(new Response(Readable.toWeb(res) as ReadableStream<Uint8Array>,
+      { status: res.statusCode ?? 502, ...(location === undefined ? {} : { headers: { location } }) }));
+  }).on("error", reject);
+});
+
+async function fetchOne(fetcher: Fetcher, address: string): Promise<Uint8Array> {
+  const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+  let url = allowed(address);
+  for (let hop = 0; url !== undefined && hop <= MAX_HOPS; hop++) {
+    const res: Response = await fetcher(url, { redirect: "manual", credentials: "omit", headers: { "user-agent": BROWSER }, signal });
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel();
+      url = allowed(res.headers.get("location") ?? "", url.href);
+      continue;
+    }
+    if (!res.ok || res.body === null) throw new ArtifactError(NOT_FETCHED);
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
+      size += part.length;
+      if (size > MAX_FETCHED) throw new ArtifactError(TOO_MUCH);
+      parts.push(part);
+    }
+    return Buffer.concat(parts);
+  }
+  throw new ArtifactError(NOT_FETCHED);
 }
 
 // ---- Reading HTML ----
@@ -518,14 +543,7 @@ export async function artifactFolder(path: string, tempDir: string, fetchFile: F
   } catch (e) {
     throw e instanceof ArtifactError ? e : new ArtifactError(NOT_READ);
   }
-  return artifactHtmlFolder(html, path.split(/[\\/]/).at(-1)!, saved, tempDir, fetchFile);
-}
-
-// The same, from the page's text: one read from its link.
-export async function artifactHtmlFolder(html: string, fileName: string, saved: Date, tempDir: string,
-  fetchFile: FetchFile): Promise<{ dir: string; id: string; notes: string[] }> {
-  if (html.length > MAX_HTML) throw new ArtifactError(TOO_BIG);
-  const made = await convertArtifact(html, { fetchFile, fileName,
+  const made = await convertArtifact(html, { fetchFile, fileName: path.split(/[\\/]/).at(-1)!,
     version: `${saved.getFullYear()}.${saved.getMonth() + 1}.${saved.getDate()}` });
   await mkdir(tempDir, { recursive: true, mode: 0o700 });
   const dir = await mkdtemp(join(tempDir, "artifact-"));

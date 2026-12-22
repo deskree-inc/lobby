@@ -143,4 +143,16 @@ describe("artifactFetch", () => {
     await expect(get("http://unpkg.com/a")).rejects.toThrow(ArtifactError);
     expect(asked).toEqual(["https://unpkg.com/a", "https://unpkg.com/a@1/a.js", "https://unpkg.com/b"]);
   });
+
+  it("tries a dropped connection again the next way, and an answer that says no only once", async () => {
+    const reset = vi.fn(async (): Promise<Response> => { throw new TypeError("fetch failed"); });
+    const cut = vi.fn(async () => new Response(new ReadableStream({ pull(c) { c.error(new Error("ECONNRESET")); } })));
+    const works = vi.fn(async () => new Response("ok"));
+    expect(Buffer.from(await artifactFetch(reset, cut, works)("https://unpkg.com/a")).toString()).toBe("ok");
+    await expect(artifactFetch(reset, reset)("https://unpkg.com/a")).rejects.toThrow(ArtifactError);
+    const missing = vi.fn(async () => new Response("no", { status: 404 }));
+    works.mockClear();
+    await expect(artifactFetch(missing, works)("https://unpkg.com/a")).rejects.toThrow(ArtifactError);
+    expect(works).not.toHaveBeenCalled();
+  });
 });

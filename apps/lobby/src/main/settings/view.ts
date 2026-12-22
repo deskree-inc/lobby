@@ -52,7 +52,7 @@ function harnessId(id: unknown): HarnessId {
 
 export function createSettingsView(deps: {
   window: BrowserWindow; sessions: SessionsService; microapps: MicroappSettings; drafts: Pick<Drafts, "start" | "stage">;
-  launcher: Launcher; chooseFolder: () => Promise<string | null>; chooseArtifact: () => Promise<string | null>; dir: string; today(): string;
+  launcher: Launcher; chooseFolder: () => Promise<string | null>; chooseArtifact: () => Promise<string | null>; stopArtifactLink: () => void; dir: string; today(): string;
   usage: () => unknown;                                                // what each running microapp uses, read when asked
   // The task view, brought up over settings when a draft this page asked for has started.
   openTasks: () => void;
@@ -362,7 +362,7 @@ export function createSettingsView(deps: {
   handle(SETTINGS_UPDATES_SET_AUTOMATIC, (on) => deps.updates.setAutomatic(on));
   handle(SETTINGS_UPDATES_RELEASES, () => deps.updates.openReleases());
   channels.push(...registerMicroappChannels({
-    check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder, chooseArtifact: deps.chooseArtifact, usage: deps.usage,
+    check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder, chooseArtifact: deps.chooseArtifact, stopArtifactLink: deps.stopArtifactLink, usage: deps.usage,
     openTasks: deps.openTasks,
   }));
   channels.push(...registerSessionChannels({ check, ...deps.shared }));

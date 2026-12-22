@@ -12,10 +12,10 @@ A Claude artifact is one HTML page with its script and style inline. It may load
 ## Decision
 
 - **Settings › Microapps › Claude artifact**, and "From a Claude artifact…" in Home's + menu, take the artifact's claude.ai link, pasted, or its `.html` file, chosen or dropped. `lobby artifact <file.html> <folder>` does the same from a checkout.
-- **A link is read by the person's own Claude Code** (`src/main/connectors/claude-artifact.ts`). Lobby starts the installed `claude` for one read, and never opens claude.ai or sees the login.
-  - The run has the `Artifact` tool and no other, no settings file of the person's, and an empty folder. The only call let through is a read of that link.
-  - The page is taken from the tool's result, byte for byte, by the length the tool gives. The run is ended there, so no model rewrites the page or acts on what it says.
-  - Claude Code asks before it reads an artifact someone else made. Lobby shows that question in its own dialog, each time, and passes on the answer. It never answers by itself.
+- **A link is saved by the person's own Claude Code** (`src/main/microapps/artifact-save.ts`). Lobby opens it in their terminal with its own `claude-cli:` link, with the request written in. Lobby never opens claude.ai or sees the login.
+  - Nothing is sent until the person presses Enter there, and Claude Code asks what it asks in any session, such as before it reads an artifact someone else made. Lobby answers none of it.
+  - It saves the page to a name Lobby made up for that request, in one folder of Lobby's own, so the person trusts that folder once. Lobby waits up to ten minutes, takes that one plain file and removes it.
+  - From there it is the same as a file the person chose.
 - **Lobby converts the file into an ordinary microapp folder** (`src/main/microapps/artifact.ts`) in its staging folder. The folder then goes through the same check, review and install as any other. Nothing of the artifact runs during conversion.
   - Each inline script and style, and each `data:` picture or font, becomes a file.
   - Each library, stylesheet and font from the hosts an artifact may use on claude.ai is downloaded once, when the app is added, and kept in the folder. Nothing is fetched from any other host. An `integrity` value is checked. A missing script or stylesheet refuses the import; a missing font does not.
@@ -30,7 +30,7 @@ A Claude artifact is one HTML page with its script and style inline. It may load
 - **Loosening the policy for these pages** with `'unsafe-inline'` and the libraries' hosts. Far less code, but a page that holds permissions would run any script that reaches it as text, and no check treats one microapp differently from another (0019).
 - **Having an agent rewrite each artifact.** Slower, different each time, and it costs the person tokens. An agent is still the way to go further, since the result is a plain folder.
 - **Lobby opening the link itself.** Private artifacts need the person's claude.ai login, which Lobby never touches, and claude.ai has no address that gives an artifact's page to another program.
-- **Letting Claude Code write the page to a file.** The model would copy it out, which is slow, costs tokens and can change it.
+- **Running `claude -p` out of sight, and taking the page from its output.** Built first, and refused by the real program: Claude Code turns artifacts off when another program runs it. A variable that says the run is Claude's own desktop app turns them on, and Lobby does not pretend to be another app.
 - **An HTML parser or a bundler as a package.** The core ships none (0020). Splitting a page into tags and text is enough here.
 
 ## Consequences
@@ -39,8 +39,10 @@ A Claude artifact is one HTML page with its script and style inline. It may load
 - Pictures the page draws and shows through a `blob:` or `data:` address do not show, and web workers do not start: a microapp's policy allows neither.
 - Markup a page builds from other people's words without escaping can call the page's own functions through the interpreter, as it could on claude.ai. It gains nothing beyond what the app was granted.
 - The libraries stay at the version downloaded until the artifact is added again.
-- A link needs Claude Code installed and signed in to claude.ai, on a plan with artifacts, and uses a little of that plan. The documentation says artifacts are off by default when `claude` runs without its terminal; with the tool named, 2.1.337 read them. If that changes, Lobby says so and the `.html` file still works.
-- The shape of the tool's result is Claude Code's own and undocumented. A result that does not fit is refused, never guessed at.
+- A link needs Claude Code installed, used once in a terminal so that its links open, and signed in to claude.ai on a plan with artifacts. It uses a little of that plan. Without it the `.html` file still works.
+- The person leaves Lobby for their terminal and comes back. In return they see what is asked, and the rules they set for Claude Code hold.
+- The page is as exact as Claude Code saves it.
+- A download whose connection is dropped is tried again with the older key exchange: on one network, connections that opened with the post-quantum one were reset every time by two of the hosts.
 - The list of hosts is a copy of claude.ai's and has to follow it.
 - **Run for real** in Lobby on Linux: a page with Tailwind, Chart.js, React, D3 and three.js, taken from npm's copies of the same files. **Not verified:** the downloads from the hosts themselves, which the build machine could not reach, macOS and Windows, and a question answered by a real agent.
 
