@@ -88,7 +88,7 @@ import { createTaskService } from "./tasks/service";
 import { taskChoices } from "./tasks/choices";
 import { acpConnector } from "./connectors/acp";
 import { acpChoices } from "./connectors/acp-choices";
-import { cursorAgent, opencodeAgent } from "./connectors/acp-agents";
+import { antigravityAgent, codexAgent, codexProgram, cursorAgent, opencodeAgent } from "./connectors/acp-agents";
 import { createTasksView, permissionFeed, type TasksHost } from "./tasks/view";
 import { testHost } from "./test-host";
 import { testInstall } from "./test-install";
@@ -716,14 +716,15 @@ async function start(): Promise<void> {
   offerMoveToApplications();
   if (testNet) await trustTestCertificate(testNet.certFile);
   const userData = app.getPath("userData");
+  const appFolders = process.env.LOBBY_CLAUDE_SETTINGS ? []
+    : process.platform === "darwin" ? ["/Applications", join(homedir(), "Applications")]
+    : process.platform === "win32" && process.env.LOCALAPPDATA ? [process.env.LOCALAPPDATA] : [];
   const sessions = await startSessions({
     dir: userData, claudeSettingsPath: claudeSettingsPath(), codexHooksPath: codexHooksPath(), cursorHooksPath: cursorHooksPath(),
     opencodeConfigDir: opencodeConfigDir(), antigravityHooksPath: antigravityHooksPath(),
     // A desktop app counts as installed: in /Applications on macOS, under %LOCALAPPDATA% on Windows. Tests, which name a
     // temp Claude Code file, never look.
-    appFolders: process.env.LOBBY_CLAUDE_SETTINGS ? []
-      : process.platform === "darwin" ? ["/Applications", join(homedir(), "Applications")]
-      : process.platform === "win32" && process.env.LOCALAPPDATA ? [process.env.LOCALAPPDATA] : [],
+    appFolders,
     env: process.env, now: Date.now,
   });
   // The number of sessions waiting on the person, recounted from the store on each change.
@@ -850,22 +851,26 @@ async function start(): Promise<void> {
   await chmod(stateDir, 0o700);
   const state = stateStore(stateDir, { maxBytes: STATE_MAX_BYTES });
 
-  // The agent tasks a microapp starts (Task 53): on Claude Code only, each in the microapp's own work folder and
+  // The agent tasks a microapp starts (Task 53): on the agent chosen in Settings (ADR 0083), each in the microapp's own work folder and
   // under its switch, with the folders the person granted and left on (Task 73). Their asks wait in the broker;
   // nothing here answers one.
   const broker = new PermissionBroker();
   const endpoint = await startPermissionEndpoint(broker);
+  const codex = codexAgent(appFolders);
+  const antigravity = antigravityAgent();
   const tasks = createTaskService({
     connectors: [
       claudeCodeConnector({ endpoint, model: () => sessions.taskModel(), effort: () => sessions.taskChoice("claude-code").effort }),
       acpConnector(cursorAgent, { choice: () => sessions.taskChoice("cursor") }),
       acpConnector(opencodeAgent, { choice: () => sessions.taskChoice("opencode") }),
+      acpConnector(codex, { choice: () => sessions.taskChoice("codex") }),
+      acpConnector(antigravity, { choice: () => sessions.taskChoice("antigravity") }),
     ],
     broker, store: sessions.store, now: Date.now,
   });
   // What each agent offers in Settings' model and effort menu (ADR 0083), asked in an empty folder of Lobby's own.
   const agentTaskChoices = taskChoices({
-    saved: (id) => sessions.taskChoice(id), specs: { cursor: cursorAgent, opencode: opencodeAgent },
+    saved: (id) => sessions.taskChoice(id), claudeInstalled: async () => (await resolveProgram("claude", process.env)) !== null, specs: { cursor: cursorAgent, opencode: opencodeAgent, codex, antigravity },
     probeDir: join(userData, "agent-probe"), probe: acpChoices, now: Date.now,
   });
   // Every pending ask, with the microapp or draft that started its task, as the task view shows them (Task 13).
@@ -1138,7 +1143,7 @@ async function start(): Promise<void> {
     // The bridge is a bash script, which no harness on Windows can start: there each switch says it can't connect yet.
     installers: process.platform === "win32" ? {} : {
       "claude-code": claudeCodeAgentInstaller({ program: () => resolveProgram("claude", agentEnv()), env: agentEnv(), bridgePath }),
-      codex: codexAgentInstaller({ program: () => resolveProgram("codex", codexEnv()), env: codexEnv(), bridgePath }),
+      codex: codexAgentInstaller({ program: () => codexProgram(codexEnv(), appFolders), env: codexEnv(), bridgePath }),
       cursor: mcpFileInstaller({ name: "Grok Build", file: cursorMcpPath(), entry: { type: "stdio", command: bridgePath } }),
       opencode: opencodeToolsInstaller({ configDir: opencodeConfigDir(), bridgePath }),
       antigravity: mcpFileInstaller({ name: "Antigravity", file: antigravityMcpPath(), entry: { command: bridgePath } }),

@@ -2,6 +2,8 @@
 // Protocol, written by hand so the app ships no runtime package (ADR 0020). It never logs a message, and no error it
 // raises carries anything the agent sent.
 
+import type { TaskFailure } from "../../shared/task-failure";
+
 export const ACP_PROTOCOL_VERSION = 1; // the protocolVersion of the recorded initialize in acp-updates.ndjson
 
 const MAX_LINE_BYTES = 8 * 1024 * 1024;
@@ -20,6 +22,13 @@ export class WireError extends Error {
   }
 }
 
+// Thrown by a peer that knows why a prompt failed; the reason goes with the task's end (ADR 0066).
+export class AgentFailure extends WireError {
+  constructor(readonly failure: TaskFailure) {
+    super(-32603, "The agent failed");
+  }
+}
+
 export interface WirePeer {
   request(method: string, params: unknown): Promise<unknown>;   // rejects with WireError when the agent answers with an error
   notify(method: string, params: unknown): void;
@@ -33,7 +42,10 @@ type Pending = { method: string; resolve(v: unknown): void; reject(e: Error): vo
 
 const isId = (v: unknown): v is Id => typeof v === "number" || typeof v === "string";
 
-export function wirePeer(fromAgent: NodeJS.ReadableStream, toAgent: NodeJS.WritableStream): WirePeer {
+// bare: the agent leaves the "jsonrpc" member out of every message, as Codex's app server does (ADR 0086). onClose: runs
+// once, however the peer closes.
+export function wirePeer(fromAgent: NodeJS.ReadableStream, toAgent: NodeJS.WritableStream, opts: { bare?: boolean; onClose?(): void } = {}): WirePeer {
+  const version = opts.bare ? {} : { jsonrpc: "2.0" };
   const pending = new Map<Id, Pending>();
   let nextId = 0;
   let closed = false;
@@ -52,10 +64,10 @@ export function wirePeer(fromAgent: NodeJS.ReadableStream, toAgent: NodeJS.Writa
       ? new Promise<unknown>((r) => r(handler(method, params)))
       : Promise.reject(new WireError(-32601, "Method not found"));
     reply.then(
-      (result) => write({ jsonrpc: "2.0", id, result: result === undefined ? null : result }),
+      (result) => write({ ...version, id, result: result === undefined ? null : result }),
       (e: unknown) => {
         const code = e instanceof WireError ? e.code : -32603;
-        write({ jsonrpc: "2.0", id, error: { code, message: ERROR_TEXT[code] ?? "Request failed" } });
+        write({ ...version, id, error: { code, message: ERROR_TEXT[code] ?? "Request failed" } });
       },
     );
   }
@@ -69,7 +81,7 @@ export function wirePeer(fromAgent: NodeJS.ReadableStream, toAgent: NodeJS.Writa
     }
     if (typeof msg !== "object" || msg === null || Array.isArray(msg)) return;
     const m = msg as Record<string, unknown>;
-    if (m.jsonrpc !== "2.0") return;
+    if (!opts.bare && m.jsonrpc !== "2.0") return;
     if (typeof m.method === "string") {
       if (isId(m.id)) answer(m.id, m.method, m.params);
       else if (!("id" in m)) onNotification?.(m.method, m.params);
@@ -119,6 +131,7 @@ export function wirePeer(fromAgent: NodeJS.ReadableStream, toAgent: NodeJS.Writa
     fromAgent.removeListener("end", close);
     for (const waiting of pending.values()) waiting.reject(new Error(`${waiting.method}: the connection to the agent closed`));
     pending.clear();
+    opts.onClose?.();
   }
 
   fromAgent.on("data", onData);
@@ -131,11 +144,11 @@ export function wirePeer(fromAgent: NodeJS.ReadableStream, toAgent: NodeJS.Writa
       const id = nextId++;
       return new Promise((resolve, reject) => {
         pending.set(id, { method, resolve, reject });
-        write({ jsonrpc: "2.0", id, method, params });
+        write({ ...version, id, method, params });
       });
     },
     notify(method, params) {
-      write({ jsonrpc: "2.0", method, params });
+      write({ ...version, method, params });
     },
     onRequest(handler) {
       onRequest = handler;

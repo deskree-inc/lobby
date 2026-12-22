@@ -1,6 +1,6 @@
 # 0085. Antigravity connects through its own hooks
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0086](0086-lobby-tasks-run-on-every-connected-agent.md) (Antigravity runs Lobby's tasks)
 - **Date:** 2026-12-22
 - **Decided by:** the product owner, 2026-12-22, in chat, asked that Antigravity be under "Connected agents" and match the others. How it works is the writer's call.
 - **Amends:** [0084](0084-every-connected-agent-can-use-lobbys-tools.md) (Antigravity appeared only in the tools section, until a hook payload was captured)

@@ -214,7 +214,7 @@ button.c-switch { padding: 0; border: 0; }
 .s-pick .mi:hover { background: var(--lobby-color-hover); }
 .s-pick .mi[aria-disabled="true"] { color: var(--lobby-color-text-muted); cursor: default; }
 .s-pick .mi[aria-disabled="true"]:hover { background: transparent; }
-.s-pick .mi .mi-note { margin-left: auto; padding-left: var(--lobby-space-12); color: var(--lobby-color-text-faint); font-size: var(--lobby-font-size-12); }
+.s-pick .mi .mi-note { margin-left: auto; white-space: nowrap; padding-left: var(--lobby-space-12); color: var(--lobby-color-text-faint); font-size: var(--lobby-font-size-12); }
 .s-pick .mi .ic { width: var(--lobby-size-14); height: var(--lobby-size-14); flex: none; }
 .s-tick-space { width: var(--lobby-size-14); flex: none; }
 

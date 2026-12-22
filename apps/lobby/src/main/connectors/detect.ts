@@ -3,6 +3,7 @@
 import { access, constants, stat } from "node:fs/promises";
 import { join, win32 } from "node:path";
 import type { HarnessId } from "../../shared/types";
+import { CODEX_IN_APPS } from "./acp-agents";
 import { resolveProgram } from "./resolve-program";
 
 export interface Presence {
@@ -14,15 +15,18 @@ export interface Presence {
 export const PRESENCE: Record<HarnessId, Presence> = {
   // Claude's desktop app runs Claude Code sessions too, and reads the same settings file.
   "claude-code": { programs: ["claude"], apps: { darwin: ["Claude.app"], win32: ["AnthropicClaude\\claude.exe"] } },
-  codex: { programs: ["codex"], apps: { darwin: ["Codex.app"] } },
+  // Codex.app became part of ChatGPT.app in July 2026 (ADR 0086). An older ChatGPT.app has no Codex in it, so the program
+  // inside is looked for, not the app.
+  codex: { programs: ["codex"], apps: { darwin: ["Codex.app", CODEX_IN_APPS[0]!] } },
   // Cursor, now Grok Build: its command-line agent, the editor's cursor command, or the desktop app.
   cursor: {
     programs: ["agent", "cursor"],
     apps: { darwin: ["Cursor.app", "Grok Build.app"], win32: ["Programs\\cursor\\Cursor.exe", "Programs\\Grok Build\\Grok Build.exe"] },
   },
   opencode: { programs: ["opencode"], apps: { darwin: ["OpenCode.app"], win32: ["Programs\\OpenCode\\OpenCode.exe", "OpenCode\\OpenCode.exe"] } },
-  // Its agent app, its editor, or its command-line agent. Where its apps go on Windows and Linux is not known yet.
-  antigravity: { programs: ["agy"], apps: { darwin: ["Antigravity.app", "Antigravity IDE.app"] } },
+  // Its agent app, its editor, or its command-line agent. Where its apps go on Windows and Linux is not known yet;
+  // on Windows its command-line agent goes in a folder of its own.
+  antigravity: { programs: ["agy"], apps: { darwin: ["Antigravity.app", "Antigravity IDE.app"], win32: ["agy\\bin\\agy.exe"] } },
 };
 
 const WINDOWS_EXTENSIONS = [".exe", ".com", ".cmd", ".bat", ".ps1"];

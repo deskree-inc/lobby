@@ -277,9 +277,9 @@ describe("the sessions service", () => {
     expect(restarted.taskChoice("opencode")).toEqual({});
   });
 
-  it("an agent that can't run tasks, and a model or effort that is not valid, are refused", async () => {
+  it("an agent Lobby does not know, and a model or effort that is not valid, are refused", async () => {
     const service = await start();
-    await expect(service.setTaskAgent("codex")).rejects.toThrow("can't run Lobby's tasks");
+    await expect(service.setTaskAgent("some-other-agent" as HarnessId)).rejects.toThrow("can't run Lobby's tasks");
     await expect(service.setTaskChoice("claude-code", { effort: "huge" })).rejects.toThrow("not valid");
     await expect(service.setTaskChoice("cursor", { model: "-x" })).rejects.toThrow("not valid");
     await expect(service.setTaskChoice("cursor", { model: "a b" })).rejects.toThrow("not valid");

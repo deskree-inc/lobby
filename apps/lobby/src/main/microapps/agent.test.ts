@@ -483,6 +483,15 @@ describe("agent tasks a microapp starts", () => {
     expect(events).toEqual([{ type: "done", outcome: "failed", reason: TASK_FAILURE_WORDS["signed-out"] }]);
   });
 
+  it("a failed task on another agent names that agent and what it needs (ADR 0086)", async () => {
+    agent = createMicroappTasks({ tasks, gate, registry, workDir, folders: noFolders, harness: () => "antigravity" });
+    const { events, onEvent } = heard();
+    const taskId = await started("probe", { prompt: PROMPT }, onEvent);
+    tasks.emit(taskId, { type: "done", outcome: "failed", error: "made-up error", failure: "signed-out" });
+    await settle();
+    expect(events).toEqual([{ type: "done", outcome: "failed", reason: "Antigravity's command-line program is not signed in. Run agy login in a terminal." }]);
+  });
+
   it("events sent to the microapp hold no permission ask", async () => {
     grants.set("probe", "agent-act", true);
     const { events, onEvent } = heard();

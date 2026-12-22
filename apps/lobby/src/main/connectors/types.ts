@@ -6,7 +6,7 @@ export interface SessionRequest {
   cwd: string;                 // absolute; the one folder the session's tasks may work in
   mode: "read-only" | "acting";
   title?: string;              // the session record's title, from Lobby
-  extraFolders?: { path: string; write: boolean }[]; // real paths given with --add-dir; only the Claude Code connector uses it
+  extraFolders?: { path: string; write: boolean }[]; // real paths the task may also reach
   lobbyTools?: { url: string };  // the task's own scope on the Lobby connector's server; a secret, never on a command line
 }
 // done.failure: why a failed task failed, in a word Lobby has its own sentence for (ADR 0066); error is the harness's

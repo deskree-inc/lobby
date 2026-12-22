@@ -54,6 +54,14 @@ describe("isPresent on Windows", () => {
 });
 
 describe.skipIf(process.platform === "win32")("isPresent on macOS and Linux", () => {
+  it("Codex counts when it is inside ChatGPT.app, and a ChatGPT.app without it does not (ADR 0086)", async () => {
+    const mac = { env: { PATH: "" }, platform: "darwin" as const, appFolders: [join(root, "Applications")] };
+    await mkdir(join(root, "Applications", "ChatGPT.app", "Contents"), { recursive: true });
+    expect(await isPresent(PRESENCE.codex, mac)).toBe(false);
+    await touch("Applications", "ChatGPT.app", "Contents", "Resources", "codex-cli", "bin", "codex");
+    expect(await isPresent(PRESENCE.codex, mac)).toBe(true);
+  });
+
   it("an executable on the PATH counts, and an app only on macOS", async () => {
     await touch("bin", "agent");
     const { chmod } = await import("node:fs/promises");

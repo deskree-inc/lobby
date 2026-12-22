@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { CLAUDE_EFFORTS, type TaskAgentChoices } from "../../shared/task-agents";
+import { taskFailureWords } from "../../shared/task-failure";
 import type { HarnessId } from "../../shared/types";
 import type { TaskChoice } from "../config";
 import type { AcpAgentSpec } from "../connectors/acp-agents";
@@ -14,6 +15,7 @@ const KEEP_MS = 5 * 60_000;
 // not start the agent again. A failed ask is not kept.
 export function taskChoices(deps: {
   saved(id: HarnessId): TaskChoice;
+  claudeInstalled?(): Promise<boolean>;                   // absent: not looked at
   specs: Partial<Record<HarnessId, AcpAgentSpec>>;
   probeDir: string;
   probe(spec: AcpAgentSpec, cwd: string, model?: string): Promise<TaskAgentChoices>;
@@ -23,7 +25,8 @@ export function taskChoices(deps: {
   return async (id) => {
     const saved = deps.saved(id);
     if (id === "claude-code") {
-      return { ...saved, models: CLAUDE_MODELS, efforts: CLAUDE_EFFORTS.map((value) => ({ value, name: EFFORT_NAMES[value]! })) };
+      const lacks = await deps.claudeInstalled?.() === false ? { error: taskFailureWords("not-installed"), missing: "not-installed" as const } : {};
+      return { ...saved, ...lacks, models: CLAUDE_MODELS, efforts: CLAUDE_EFFORTS.map((value) => ({ value, name: EFFORT_NAMES[value]! })) };
     }
     const spec = deps.specs[id];
     if (!spec) return { models: [], efforts: [], error: CANNOT };

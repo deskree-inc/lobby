@@ -1,6 +1,6 @@
 # 0083. Lobby's tasks run on the agent chosen in Settings, with that agent's own models and efforts
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0086](0086-lobby-tasks-run-on-every-connected-agent.md) (Codex and Antigravity run tasks too)
 - **Date:** 2026-12-18
 - **Decided by:** the product owner, 2026-12-18: the Agent menu under "Tasks started in Lobby" must offer the agents they connected, Grok Build (Cursor) and OpenCode included, and the model and effort must be the chosen agent's. How it is built is the writer's call.
 - **Amends:** [0025](0025-agent-tasks-a-microapp-starts.md) (decision 11: a microapp's task runs on Claude Code only) and [0051](0051-no-session-glance-and-no-task-of-the-persons-own.md) (Lobby starts no Cursor task)

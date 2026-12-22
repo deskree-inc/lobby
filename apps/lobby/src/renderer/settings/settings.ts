@@ -7,6 +7,7 @@ import type { LauncherStatus } from "../../main/launcher";
 import type { RelayCheck } from "../../main/sessions/relay-check";
 import type { PendingInvitationRead } from "../../main/settings/sessions";
 import { TASK_HARNESSES, type TaskAgentChoices } from "../../shared/task-agents";
+import type { TaskFailure } from "../../shared/task-failure";
 import { HARNESS_IDS } from "../../shared/harness-ids";
 import type { HarnessId, HarnessStatus, InvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
@@ -123,8 +124,11 @@ type ThemeName = keyof typeof THEMES;
 const TASK_INHERITS: Partial<Record<HarnessId, string>> = {
   cursor: "Its tasks use your own Cursor rules, MCP servers and command allowlist, and can read any folder, not only the ones you gave the app.",
   opencode: "Its tasks use your own OpenCode providers, plugins and MCP servers. Lobby makes it ask before every command, edit and folder outside the task's.",
+  codex: "Its tasks use your own Codex settings and MCP servers, and can read any folder, not only the ones you gave the app. One that can change files asks before every command and edit; a read-only one runs commands without asking, in Codex's sandbox, which lets nothing be changed.",
+  antigravity: "Its tasks use your own Antigravity rules, MCP servers and allowed commands. Anything else asks: every command, edit and read outside the folders you gave the app.",
 };
-const NO_TASKS = "Can't run tasks yet";
+// Beside an agent in the Agent menu that can't run a task until something is put right; its row says what (ADR 0086).
+const LACKS: Partial<Record<TaskFailure, string>> = { "not-installed": "Program not found", "signed-out": "Not signed in", setting: "Needs a setting changed" };
 // A confirm button ignores a click this soon after it appears: a click meant for something else lands on nothing.
 const SETTLE_MS = 400;
 // The line the launcher's note ends with when its folder is not on the PATH, shown in a block of its own.
@@ -584,8 +588,29 @@ function harnessRows(h: HarnessStatus): Node[] {
   r.prepend(logo(HARNESS_LOGOS[h.id] ?? initials(name)));
   const reason = h.reason === undefined ? undefined : el("div", "d s-error", h.reason);
   const failed = problemFor(`harness:${h.id}`);
-  for (const extra of [reason, failed]) if (extra) r.querySelector(".grow")!.append(extra);
+  for (const extra of [reason, failed, connected && h.installed ? lacking(h.id) : undefined]) if (extra) r.querySelector(".grow")!.append(extra);
   return [r];
+}
+
+// What a connected agent still needs before Lobby can run a task on it, with a way to look again once it is put right
+// (ADR 0086). Each connected agent is asked once per open of settings.
+function lacking(id: HarnessId): HTMLElement | undefined {
+  loadChoices(id);
+  const c = choices.get(id);
+  if (c?.missing === undefined) return undefined;
+  const line = el("div", "d s-error", `Can't run Lobby's tasks yet. ${c.error ?? ""} `);
+  line.dataset.lacks = id;
+  const again = el("button", "s-more", checking.has(id) ? "Checking…" : "Check again");
+  again.type = "button";
+  again.dataset.key = `check:${id}`;
+  again.addEventListener("click", () => {
+    if (checking.has(id)) return;
+    checking.add(id);
+    loadChoices(id, true);
+    render();
+  });
+  line.append(again);
+  return line;
 }
 
 // The file or folder an installer's plan names on its first line, with the home folder written ~.
@@ -708,6 +733,7 @@ function sampleHarnessRow(s: SampleHarness): Node {
 // The agent Lobby's tasks run on, and what each agent offers, once asked. undefined: being asked now.
 let taskAgent: HarnessId = "claude-code";
 const choices = new Map<HarnessId, TaskAgentChoices | undefined>();
+const checking = new Set<HarnessId>(); // asked again on the person's click, not answered yet
 
 // Asks the main process for an agent's menus, once per open of settings or after a change; another agent's answer
 // arrives on its own, so the page draws "Asking…" until it does.
@@ -718,7 +744,10 @@ function loadChoices(id: HarnessId, again = false): void {
   void api.taskChoices(id).then(
     (c) => { choices.set(id, c); },
     () => { choices.set(id, { models: [], efforts: [], error: "Lobby could not ask this agent. Try again." }); },
-  ).then(() => render());
+  ).then(() => {
+    checking.delete(id);
+    render();
+  });
 }
 
 const nameIn = (list: { value: string; name: string }[], value: string | undefined) => list.find((o) => o.value === value)?.name ?? value;
@@ -842,15 +871,17 @@ function pickRow(): Node {
   return r;
 }
 
-// Every agent Lobby can run a task on and that the person connected (or chose before), then the other connected
-// agents, off. Claude Code is always there: tasks ran only on it before ADR 0083.
+// Every agent Lobby can run a task on and that the person connected (or chose before). One that lacks something is off,
+// with a word for what; its row above says how to put it right. Claude Code is always there: tasks ran only on it before ADR 0083.
 function agentPicker(): HTMLElement {
   const connected = (h: HarnessStatus) => h.installed && h.hooks !== "not-installed";
   const usable = TASK_HARNESSES.filter((id) => id === "claude-code" || id === taskAgent || harnesses.some((h) => h.id === id && connected(h)));
-  const others = harnesses.filter((h) => connected(h) && !TASK_HARNESSES.includes(h.id));
   return picker("agent", "Agent", HARNESS_NAMES[taskAgent] ?? taskAgent, () => [
-    ...usable.map((id) => menuItem("agent", HARNESS_NAMES[id] ?? id, id === taskAgent, () => chooseAgent(id), id)),
-    ...others.map((h) => menuItem("agent", HARNESS_NAMES[h.id] ?? h.id, false, undefined, h.id, NO_TASKS)),
+    ...usable.map((id) => {
+      const missing = choices.get(id)?.missing;
+      const lacks = missing === undefined ? undefined : LACKS[missing];
+      return menuItem("agent", HARNESS_NAMES[id] ?? id, id === taskAgent, lacks === undefined ? () => chooseAgent(id) : undefined, id, lacks);
+    }),
   ]);
 }
 
