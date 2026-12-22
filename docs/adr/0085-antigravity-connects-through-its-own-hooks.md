@@ -17,7 +17,7 @@ In August 2026 people reported on Google's forum that hooks ran in `agy` but not
 ## Decision
 
 - **Antigravity gets a row under "Connected agents"**, with Connect, the plan, Disconnect and the time of the last update, like the others.
-- **Lobby adds one hook of its own, named `lobby`**, on `SessionStart`, `PreInvocation` and `Stop`, each running the same forwarder with a 2 second timeout. The file may hold comments, so Lobby puts in and takes out only that member's text, with the JSONC reader of 0084; the shared parts move to `harness-file.ts`. A `lobby` hook that does not run Lobby's forwarder is refused. One that was switched off or cut down in Antigravity counts as not connected, and Connect writes it again.
+- **Lobby adds one hook of its own, named `lobby`**, on `SessionStart`, `PreInvocation` and `Stop`, each running the same forwarder with a 2 second timeout. The file may hold comments, so Lobby puts in and takes out only that member's text, with the JSONC reader of 0084; the shared parts move to `harness-file.ts`. A `lobby` hook that does not run Lobby's forwarder is refused. One that was switched off or cut down in Antigravity counts as not connected, and Connect writes it again. Handlers the person put inside the `lobby` hook stay when Lobby's are taken out, and Connect refuses to write over them.
 - **No tool event.** `PreToolUse`'s answer says whether a tool runs, and `PostToolUse` would carry each tool's output for nothing Lobby shows.
 - **`PreInvocation` shows the session as running, and `Stop` as waiting for the person**, also when a command it started, such as a dev server, still runs. A subagent's conversation, whose `rootConversationId` is another's, is dropped.
 - **The normalizer keeps only the conversation's id, its first workspace folder (or `cwd`) and the kind of event.** A conversation with no folder is not listed, as for the other agents.
@@ -33,6 +33,7 @@ In August 2026 people reported on Google's forum that hooks ran in `agy` but not
 - A session that waits on a permission prompt shows as running until the turn ends.
 - Antigravity sends nothing when a conversation is closed, so its row stays, waiting, until the person clears the list.
 - Not run against the desktop app or the editor, nor on macOS or Windows. On a version whose app runs no hooks, the row says Connected and no update ever arrives.
+- A last input so long that the payload passes the endpoint's 256 KB is refused, and that conversation's update is lost.
 - `antigravity.live.test.ts` repeats the `agy` run when it is asked to.
 
 ## Revisit when

@@ -147,7 +147,7 @@ The [threat model](docs/security/threat-model.md) lists what Lobby protects, aga
 | Session status from Claude Code, Codex, Grok Build (Cursor), OpenCode and Antigravity | Yes | Yes | Yes |
 | Local servers app | Yes | Not yet | Yes |
 
-Lobby reads session status from Claude Code, Codex and Grok Build (Cursor) through their own hooks ([ADR 0075](docs/adr/0075-codex-and-cursor-connect-through-their-own-hooks.md)), from Antigravity through its hooks too ([ADR 0085](docs/adr/0085-antigravity-connects-through-its-own-hooks.md)), and from OpenCode through a plugin of its own ([ADR 0076](docs/adr/0076-opencode-connects-through-a-plugin-of-lobbys-own.md)). Agent tasks that microapps start run on Claude Code.
+Lobby reads session status from Claude Code, Codex and Grok Build (Cursor) through their own hooks ([ADR 0075](docs/adr/0075-codex-and-cursor-connect-through-their-own-hooks.md)), from Antigravity through its hooks too ([ADR 0085](docs/adr/0085-antigravity-connects-through-its-own-hooks.md); so far run only with its `agy` program on Linux, and on Windows and Linux Lobby finds only `agy`, not the desktop app), and from OpenCode through a plugin of its own ([ADR 0076](docs/adr/0076-opencode-connects-through-a-plugin-of-lobbys-own.md)). Agent tasks that microapps start run on Claude Code.
 
 ---
 

@@ -5,7 +5,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { insertMember, removeMember } from "../connector/jsonc";
+import { insertMember, type JsoncMember, removeMember } from "../connector/jsonc";
 import {
   blank, checkedJsonc, isObject, type Json, onlyMember, readJsoncObject, writeAtomic, writeBackupOnce, writeText,
 } from "../harness-file";
@@ -35,12 +35,29 @@ export function antigravityInstaller(opts: { file: string; supportDir: string; p
     return { ...current, lobby: current.root && onlyMember(current.root, NAME, file, WHAT) };
   }
 
-  // Lobby's by a command's ending alone, whatever else the hook holds: Antigravity's own /hooks may have changed it.
+  // A handler is Lobby's by its command's ending alone, and the hook named lobby is when it holds one.
+  const runsForwarder = (handler: unknown) => isObject(handler) && typeof handler.command === "string"
+    && SUFFIXES.some((suffix) => (handler.command as string).endsWith(suffix));
+
   function isLobbys(value: Json): boolean {
     const found = value[NAME];
-    return isObject(found) && Object.values(found).some((handlers) => Array.isArray(handlers) && handlers.some((handler) =>
-      isObject(handler) && typeof handler.command === "string" && SUFFIXES.some((suffix) => (handler.command as string).endsWith(suffix))));
+    return isObject(found) && Object.values(found).some((handlers) => Array.isArray(handlers) && handlers.some(runsForwarder));
   }
+
+  const isWhole = (found: Json) => found.enabled !== false && EVENTS.every((event) => isLobbys({ [NAME]: { [event]: found[event] } }));
+
+  // What the person put inside Lobby's hook: everything but Lobby's handlers. undefined when that is nothing.
+  function theirs(found: Json): Json | undefined {
+    const kept = Object.entries(found).flatMap(([key, value]): [string, unknown][] => {
+      if (!Array.isArray(value) || !value.some(runsForwarder)) return [[key, value]];
+      const rest = value.filter((handler) => !runsForwarder(handler));
+      return rest.length > 0 ? [[key, rest]] : [];
+    });
+    return kept.some(([key]) => key !== "enabled") ? Object.fromEntries(kept) : undefined;
+  }
+
+  const replaceLobby = (text: string, at: JsoncMember, found: Json) =>
+    `${text.slice(0, at.start)}"${NAME}": ${JSON.stringify(found)}${text.slice(at.end)}`;
 
   function without(value: Json): Json {
     const kept = { ...value };
@@ -52,8 +69,7 @@ export function antigravityInstaller(opts: { file: string; supportDir: string; p
     async isInstalled() {
       const current = await read();
       if (current === undefined || !isLobbys(current.value)) return false;
-      const found = current.value[NAME] as Json;
-      return found.enabled !== false && EVENTS.every((event) => isLobbys({ [NAME]: { [event]: found[event] } }));
+      return isWhole(current.value[NAME] as Json);
     },
 
     async plan() {
@@ -75,14 +91,19 @@ export function antigravityInstaller(opts: { file: string; supportDir: string; p
       if (current?.lobby !== undefined && !isLobbys(current.value)) {
         throw new Error(`Antigravity already has a hook named lobby that is not Lobby's, so Lobby left it as it is: ${file}`);
       }
+      const found = current?.lobby === undefined ? undefined : current.value[NAME] as Json;
+      const mixed = found !== undefined && theirs(found) !== undefined;
+      if (mixed && !isWhole(found)) {
+        throw new Error(`The hook named lobby holds hooks of your own beside Lobby's, so Lobby left it as it is. Move yours to a hook with another name, then connect again: ${file}`);
+      }
       await mkdir(supportDir, { recursive: true });
       await writeAtomic(script, forwarder.text, 0o700);
-      if (current !== undefined && isDeepStrictEqual(current.value[NAME], hook)) return;
+      if (mixed || isDeepStrictEqual(found, hook)) return;
 
       const value = { ...current?.value, [NAME]: hook };
       let text: string;
       if (current?.root === undefined) text = `{\n  ${member}\n}\n`;
-      else if (current.lobby !== undefined) text = current.text.slice(0, current.lobby.start) + member + current.text.slice(current.lobby.end);
+      else if (current.lobby !== undefined) text = replaceLobby(current.text, current.lobby, hook);
       else text = insertMember(current.text, current.root, member);
       checked(text, value);
       if (current === undefined) await mkdir(dirname(file), { recursive: true });
@@ -93,6 +114,10 @@ export function antigravityInstaller(opts: { file: string; supportDir: string; p
     async remove() {
       const current = await read();
       if (current?.root === undefined || current.lobby === undefined || !isLobbys(current.value)) return;
+      const rest = theirs(current.value[NAME] as Json);
+      if (rest !== undefined) {
+        return writeText(file, checked(replaceLobby(current.text, current.lobby, rest), { ...current.value, [NAME]: rest }), true);
+      }
       const text = checked(removeMember(current.text, current.root, current.lobby), without(current.value));
       // A file that held nothing before Lobby's first change gets its own bytes back.
       if (text.replace(/\s/g, "") === "{}") {

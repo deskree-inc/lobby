@@ -7,6 +7,7 @@
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from "node:path";
 import { writePrivate } from "../private-file";
+import { HARNESS_IDS } from "../../shared/harness-ids";
 import type { HarnessId } from "../../shared/types";
 import { inside, type Run } from "./scan";
 
@@ -27,7 +28,6 @@ const HEAD_BYTES = 64 * 1024;                              // how much of a sess
 const MAX_FOLDERS = 2_000;
 const REPO_TTL_MS = 60_000;
 const PAST_TTL_MS = 60_000;
-const HARNESSES: readonly HarnessId[] = ["claude-code", "codex", "cursor", "opencode"];
 
 // past: the agents' own folders whose session files list() reads, ~/.claude and ~/.codex as a rule.
 export async function createProjects(opts: { dir: string; home: string; run: Run; now(): number; past?: { claude: string[]; codex: string[] } }): Promise<Projects> {
@@ -66,7 +66,7 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
       folders.add(folder);
       changed = true;
     }
-    if (harness !== undefined && HARNESSES.includes(harness)) {
+    if (harness !== undefined && HARNESS_IDS.includes(harness)) {
       const set = agents.get(folder) ?? new Set<HarnessId>();
       if (!set.has(harness)) {
         set.add(harness);
@@ -156,7 +156,7 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
         repos.set(r.root, { ...r, ran });
       }
       return [...repos.values()].map((r) => ({ id: r.root, name: basename(r.root), places: r.places,
-        harnesses: HARNESSES.filter((h) => r.ran.has(h)) }));
+        harnesses: HARNESS_IDS.filter((h) => r.ran.has(h)) }));
     },
     // A save queued while the last one was awaited replaces `saving`, so wait again until it stays the same.
     async saved() {
@@ -192,7 +192,7 @@ async function readList(dir: string): Promise<{ folders: string[]; agents: [stri
     const raw = json.agents !== null && typeof json.agents === "object" && !Array.isArray(json.agents) ? json.agents as Record<string, unknown> : {};
     const agents = folders.flatMap((f): [string, Set<HarnessId>][] => {
       const list = Object.hasOwn(raw, f) && Array.isArray(raw[f]) ? (raw[f] as unknown[]) : [];
-      const set = new Set(HARNESSES.filter((h) => list.includes(h)));
+      const set = new Set(HARNESS_IDS.filter((h) => list.includes(h)));
       return set.size > 0 ? [[f, set]] : [];
     });
     return { folders, agents };

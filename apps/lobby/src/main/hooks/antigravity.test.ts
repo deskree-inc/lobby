@@ -90,6 +90,28 @@ describe.skipIf(process.platform === "win32")("the Antigravity hook installer", 
     expect(await parsed()).toEqual({});
   });
 
+  it("the person's own handlers inside the lobby hook stay when Lobby's are taken out, and are never written over", async () => {
+    const lobby = make();
+    await lobby.install();
+    const whole = (await parsed()).lobby as Record<string, unknown[]>;
+    const gate = [{ matcher: "run_command", hooks: [{ command: "./check.sh" }] }];
+    const mine = { command: "say done" };
+    const mixed = { ...whole, PreToolUse: gate, Stop: [...whole.Stop, mine] };
+    await writeFile(file, JSON.stringify({ lobby: mixed, other: {} }));
+    expect(await lobby.isInstalled()).toBe(true);
+    await lobby.install();
+    expect(await parsed()).toEqual({ lobby: mixed, other: {} });
+    await lobby.remove();
+    expect(await parsed()).toEqual({ lobby: { PreToolUse: gate, Stop: [mine] }, other: {} });
+
+    const off = JSON.stringify({ lobby: { enabled: false, ...mixed } });
+    await writeFile(file, off);
+    await expect(lobby.install()).rejects.toThrow("hooks of your own");
+    expect(await readFile(file, "utf8")).toBe(off);
+    await lobby.remove();
+    expect(await parsed()).toEqual({ lobby: { enabled: false, PreToolUse: gate, Stop: [mine] } });
+  });
+
   it("a file that is not JSON, or names lobby twice, is never written, and the error holds nothing of it", async () => {
     for (const bad of ['{"secret": [', "[]", '{"lobby": {}, "lobby": {}}', "\uFEFF{}"]) {
       await given(bad);
