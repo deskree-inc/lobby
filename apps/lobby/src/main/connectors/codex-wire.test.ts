@@ -17,7 +17,8 @@ const VARS = ["FAKE_SCENARIO", "FAKE_RECV_OUT", "FAKE_ERROR"] as const;
 const TIMEOUT = 20_000;
 
 const spec = (retryMs?: number): AcpAgentSpec => ({
-  id: "codex", command: async () => ({ file: FAKE, args: ["app-server"], env: {} }), modeFor: () => ({}),
+  // Started through node, since Windows can't start a script by itself.
+  id: "codex", command: async () => ({ file: process.execPath, args: [FAKE, "app-server"], env: {} }), modeFor: () => ({}),
   peer: (from, to, req) => codexPeer(from, to, req, { retryMs }),
 });
 
