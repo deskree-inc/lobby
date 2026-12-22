@@ -41,7 +41,7 @@ A Claude artifact is one HTML page with its script and style inline. It may load
 - The libraries stay at the version downloaded until the artifact is added again.
 - A link needs Claude Code installed, used once in a terminal so that its links open, and signed in to claude.ai on a plan with artifacts. It uses a little of that plan. Without it the `.html` file still works.
 - The person leaves Lobby for their terminal and comes back. In return they see what is asked, and the rules they set for Claude Code hold.
-- The page is as exact as Claude Code saves it.
+- The page is as exact as Claude Code saves it, and Lobby has nothing to compare it with. In the first real try, on macOS, the model wrote a 17 KB page out again, byte for byte the same; the request now asks for a tool that saves it without that, where there is one. A long page takes longer and has more room for a slip.
 - A download whose connection is dropped is tried again with the older key exchange: on one network, connections that opened with the post-quantum one were reset every time by two of the hosts.
 - The list of hosts is a copy of claude.ai's and has to follow it.
 - **Run for real** in Lobby on Linux: a page with Tailwind, Chart.js, React, D3 and three.js, taken from npm's copies of the same files. **Not verified:** the downloads from the hosts themselves, which the build machine could not reach, macOS and Windows, and a question answered by a real agent.
