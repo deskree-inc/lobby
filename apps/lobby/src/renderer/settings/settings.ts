@@ -1191,7 +1191,7 @@ function artifactLinkField(a: Extract<Adding, { step: "artifact" }>): HTMLElemen
     const why = el("div", "c-help err s-add-err", a.error);
     why.setAttribute("role", "alert");
     field.append(why);
-  } else field.append(el("div", "c-help", a.busy && a.by === "link" ? "Claude Code is opening in your terminal. Trust Lobby's folder if it asks, then press Enter to send the request. The app shows here next."
+  } else field.append(el("div", "c-help", a.busy && a.by === "link" ? "Claude Code is opening in your terminal. If it asks about the folder, choose Yes, I trust this folder. Then press Enter to send the request. The app shows here next."
     : "Claude Code opens in your terminal and saves the page for Lobby."));
   return field;
 }

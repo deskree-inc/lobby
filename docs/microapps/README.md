@@ -43,7 +43,7 @@ Open **Settings › Microapps › From a folder** and choose the folder, or drop
 
 ### From a Claude artifact
 
-1. **Paste its link.** Open **Settings › Microapps › Claude artifact**, paste the artifact's claude.ai link and click **Get**. Claude Code opens in your terminal with the request typed in. Trust Lobby's folder if it asks, press Enter, and the app shows in Lobby next. Claude Code has to be signed in to claude.ai, and asks you first if someone else made the artifact.
+1. **Paste its link.** Open **Settings › Microapps › Claude artifact**, paste the artifact's claude.ai link and click **Get**. Claude Code opens in your terminal with the request typed in. If it asks about the folder, choose **Yes, I trust this folder**. Press Enter to send the request, and the app shows in Lobby next. Claude Code has to be signed in to claude.ai, and asks you first if someone else made the artifact.
 2. **Or use its file.** Choose the artifact's `.html` file, or drop it in.
 
 It keeps what you save in it, and its questions to Claude go to your own agent. Before you add it, Lobby lists what won't work, such as its connectors. If it's a React artifact, ask Claude to make it one HTML page first.
