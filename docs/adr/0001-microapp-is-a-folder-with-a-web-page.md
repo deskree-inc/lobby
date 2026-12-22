@@ -1,6 +1,6 @@
 # 0001. A microapp is a folder with a manifest and an ordinary web page
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0087](0087-a-claude-artifact-becomes-a-microapp.md) (a Claude artifact is made into such a folder)
 - **Date:** 2026-11-25
 - **Decided by:** the product owner (the three ways to add one, and "easy to add" as the priority); writer's call on `host.js`, no build step, and the type definitions in the template
 - **Design section:** 5.1, 6.3, 6.4

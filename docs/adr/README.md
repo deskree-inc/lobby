@@ -17,7 +17,7 @@ Each record says whether the product owner made the decision in conversation, or
 
 | # | Decision | Status |
 |---|---|---|
-| [0001](0001-microapp-is-a-folder-with-a-web-page.md) | A microapp is a folder with a manifest and an ordinary web page | Accepted |
+| [0001](0001-microapp-is-a-folder-with-a-web-page.md) | A microapp is a folder with a manifest and an ordinary web page | Accepted, amended by 0087 |
 | [0002](0002-one-connector-per-harness.md) | One small connector per harness behind a common interface | Accepted, amended by 0013 |
 | [0003](0003-claude-code-by-launching-the-unmodified-program.md) | Reach Claude Code by launching the unmodified program | Accepted (experiment 4 passed) |
 | [0004](0004-tools-declared-the-webmcp-way.md) | Microapp tools are declared the WebMCP way, with a Lobby-supplied shim | Accepted (experiment 2 passed), amended by 0014 |
@@ -102,6 +102,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0084](0084-every-connected-agent-can-use-lobbys-tools.md) | Codex, Grok Build, OpenCode and Antigravity can use Lobby's tools | Accepted, amended by 0085 |
 | [0085](0085-antigravity-connects-through-its-own-hooks.md) | Antigravity connects through its own hooks | Accepted, amended by 0086 |
 | [0086](0086-lobby-tasks-run-on-every-connected-agent.md) | Lobby's tasks run on every connected agent, and Settings says what one is missing | Accepted |
+| [0087](0087-a-claude-artifact-becomes-a-microapp.md) | A Claude artifact becomes a microapp, converted when it is added | Accepted |
 
 ## Template
 

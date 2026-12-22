@@ -41,6 +41,13 @@ A private GitHub repository works once **Use my GitHub login** is on in **Settin
 
 Open **Settings › Microapps › From a folder** and choose the folder, or drop it in.
 
+### From a Claude artifact
+
+1. **Save the artifact as an `.html` file.** Ask Claude Code: `Save the source of <the artifact's link> to a .html file.`
+2. **Add it.** Open **Settings › Microapps › Claude artifact** and choose the file, or drop it in.
+
+It keeps what you save in it, and its questions to Claude go to your own agent. Before you add it, Lobby lists what won't work, such as its connectors. If it's a React artifact, ask Claude to make it one HTML page first.
+
 ## Build an app
 
 You describe it, and your agent writes it from the reference at the end of this page.

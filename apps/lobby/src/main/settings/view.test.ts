@@ -141,7 +141,7 @@ function make(quiet?: boolean) {
     microapps: s.microapps as unknown as MicroappSettings,
     drafts: s.drafts as unknown as Pick<Drafts, "start" | "stage">,
     launcher: s.launcher as unknown as Launcher,
-    chooseFolder: s.chooseFolder,
+    chooseFolder: s.chooseFolder, chooseArtifact: s.chooseFolder,
     usage: () => [],
     openTasks: s.openTasks,
     openAgentPage: s.openAgentPage,
@@ -241,7 +241,7 @@ describe("settings view", () => {
     const host = createSettingsView({
       window: window as unknown as BrowserWindow, sessions: s.sessions as unknown as SessionsService,
       microapps: s.microapps as unknown as MicroappSettings, drafts: s.drafts as unknown as Pick<Drafts, "start" | "stage">,
-      launcher: s.launcher as unknown as Launcher, chooseFolder: s.chooseFolder, usage: () => [], openTasks: s.openTasks,
+      launcher: s.launcher as unknown as Launcher, chooseFolder: s.chooseFolder, chooseArtifact: s.chooseFolder, usage: () => [], openTasks: s.openTasks,
       dir: "/nonexistent", today: () => "2026-12-01", shared: { ...s.shared, allowLoopback: false } as unknown as Omit<SessionChannelDeps, "check">,
       general: s.general, privacy: s.privacy as unknown as ReturnType<typeof createPrivacy>,
       updates: s.updates as unknown as Parameters<typeof createSettingsView>[0]["updates"], agent,

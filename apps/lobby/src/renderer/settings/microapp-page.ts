@@ -11,7 +11,7 @@ interface Permission { key: string; label: string; text: string; weight: Weight;
 interface Folder { index: number; purpose: string; write: boolean; path?: string; on: boolean }
 interface Remembered { argv: string[]; cwd: string; since: number }
 export interface Microapp {
-  id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft" | "session"; changedOnDisk: boolean;
+  id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft" | "session" | "artifact"; changedOnDisk: boolean;
   permissions: Permission[]; cap: number | null; startsInWindow: number; folders: Folder[]; alwaysRun: Remembered[];
   removable: boolean;
   hasIcon?: true;                                       // served at /_icons/<id>
@@ -29,6 +29,7 @@ export interface Staged {
   bytes?: number;
   hasIcon?: true;
   upToDate?: true;
+  notes?: string[];
   refusal?: string;
   ownSessionControls?: true;
   update?: { fromVersion: string; added: string[]; removed: string[]; toolsChanged: string[]; needsApproval: boolean;
@@ -92,17 +93,18 @@ const REMOVE_WORDS: Record<Microapp["source"], string> = {
   git: `${REMOVE_GONE} You can add it again from its git address.`,
   draft: REMOVE_GONE,
   session: REMOVE_GONE,
+  artifact: `${REMOVE_GONE} The file you made it from stays as it is.`,
 };
 
 // Where a microapp came from, said only for one the person added; one that comes with Lobby shows its version alone.
 const SOURCES: Record<Microapp["source"], string | undefined> = {
-  shipped: undefined, folder: "Added from a folder", git: "Added from git", draft: "Made with your agent", session: undefined,
+  shipped: undefined, folder: "Added from a folder", git: "Added from git", draft: "Made with your agent", session: undefined, artifact: "Made from a Claude artifact",
 };
 // The switch for the person's GitHub login, a general setting saved in general.json.
 const GITHUB_LOGIN = "Use my GitHub login";
 const GITHUB_LOGIN_DETAIL = "Private github.com repositories you can read can be added and updated, through GitHub's gh command. Lobby never sees or stores your token.";
 // Only these sources can be staged again from where they came from; the importer refuses the others.
-const UPDATABLE = new Set<Microapp["source"]>(["folder", "git"]);
+const UPDATABLE = new Set<Microapp["source"]>(["folder", "git", "artifact"]);
 const AGENT_KEYS = new Set(["agent-read", "agent-act", "agent-projects"]);
 // Permissions whose words are short enough to be the row's only line.
 // A domain and another microapp's tools are said in their label alone: "Connect to api.example.com".

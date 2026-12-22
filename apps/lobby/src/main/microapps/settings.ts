@@ -14,7 +14,7 @@ import type { Microapp, PermissionKey } from "./manifest";
 import { mixWords, wordsFor, type PermissionWords } from "./words";
 import { updateAll, type UpdateAllDone, type UpdateAllState } from "../../shared/update-all";
 
-export interface MicroappSettingsEntry { id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft" | "session";
+export interface MicroappSettingsEntry { id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft" | "session" | "artifact";
   changedOnDisk: boolean; permissions: (PermissionWords & { on: boolean })[]; cap: number | null; startsInWindow: number;
   folders: { index: number; purpose: string; write: boolean; path?: string; on: boolean }[];
   alwaysRun: RememberedCommand[]; removable: boolean;
@@ -29,6 +29,7 @@ export interface MicroappSettings {
   forgetAlwaysRun(id: string, argv: string[]): Promise<void>;
   stageFolder(path: string): Promise<Staged>;
   stageGit(url: string, subfolder?: string): Promise<Staged>;
+  stageArtifact(path: string): Promise<Staged>;
   approve(token: string, on: PermissionKey[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
   discard(token: string): Promise<void>;
   checkForUpdate(id: string): Promise<Staged>;
@@ -162,6 +163,10 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
     // The person's own Add from git and Update may use their GitHub login, when they turned it on (issue #320).
     stageGit(url, subfolder) {
       return importer.stageGit(url, subfolder, { login: true });
+    },
+
+    stageArtifact(path) {
+      return importer.stageArtifact(path);
     },
 
     // The importer holds the open reviews, so a token is valid exactly when the importer holds it open. Install tells

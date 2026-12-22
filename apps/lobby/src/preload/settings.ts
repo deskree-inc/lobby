@@ -4,6 +4,7 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 
 const NOT_A_FOLDER = "Lobby could not tell where that folder is. Choose it instead.";
+const NOT_A_FILE = "Lobby could not tell where that file is. Choose it instead.";
 
 contextBridge.exposeInMainWorld("lobbySettings", {
   harnessStatus: () => ipcRenderer.invoke("harness:status"),
@@ -48,6 +49,17 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     }
     if (path === "") return Promise.reject(new Error(NOT_A_FOLDER));
     return ipcRenderer.invoke("settings:import-dropped-folder", path);
+  },
+  chooseArtifact: () => ipcRenderer.invoke("settings:choose-artifact"),
+  importDroppedArtifact(file: File): Promise<unknown> {
+    let path: string;
+    try {
+      path = webUtils.getPathForFile(file);
+    } catch {
+      path = "";
+    }
+    if (path === "") return Promise.reject(new Error(NOT_A_FILE));
+    return ipcRenderer.invoke("settings:import-dropped-artifact", path);
   },
   importGit: (url: unknown, subfolder?: unknown) => ipcRenderer.invoke("settings:import-git", url, subfolder),
   openCommunity: (view?: string | null) => void ipcRenderer.invoke("settings:open-community", view).catch(() => undefined),

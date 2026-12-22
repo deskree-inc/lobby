@@ -75,7 +75,7 @@ function make() {
   });
   const join = vi.spyOn(sessions, "join");
   const importer = {
-    stageFolder: vi.fn(), stageUpdate: vi.fn(), stageGit: vi.fn(), stagedDigest: vi.fn(), stagedIcon: vi.fn(), approve: vi.fn(), discard: vi.fn(),
+    stageFolder: vi.fn(), stageUpdate: vi.fn(), stageArtifact: vi.fn(), stageGit: vi.fn(), stagedDigest: vi.fn(), stagedIcon: vi.fn(), approve: vi.fn(), discard: vi.fn(),
     remove: vi.fn(), discardAll: vi.fn(), onRemove: vi.fn(), onApproved: vi.fn(), removing: vi.fn(),
   } satisfies Record<keyof Importer, unknown>;
   const prepare = vi.fn(async (_invitation: Invitation): Promise<JoinStep> => {

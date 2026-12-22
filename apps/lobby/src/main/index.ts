@@ -52,6 +52,7 @@ import { loadAgentGate } from "./microapps/agent-gate";
 import { createAppUpdates } from "./microapps/app-updates";
 import { createCommunity } from "./microapps/catalog";
 import { docsMarkdown, type Docs } from "../shared/docs";
+import { artifactFetch, artifactFolder } from "./microapps/artifact";
 import { createDrafts } from "./microapps/drafts";
 import { loadFolderGrants, touchesOwn } from "./microapps/folders";
 import { fetchFromGit, systemGit, type GitHubLogin } from "./microapps/git";
@@ -966,6 +967,8 @@ async function start(): Promise<void> {
   const imports = createImporter({
     installed: registry, grants, state, gate, commands, stagingDir,
     importLimits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES },
+    // A Claude artifact's libraries and fonts come from the hosts artifact.ts lists, once, when it is added (ADR 0087).
+    convertArtifact: (path) => artifactFolder(path, stagingDir, artifactFetch((u, init) => fetch(u, init))),
     // Only the person's own Add from git and Update ask for the login, never for an address from an invitation, and the
     // switch is read at each fetch (issue #320).
     fetchGit: (url, subfolder, { login }) => {
@@ -1176,10 +1179,10 @@ async function start(): Promise<void> {
     if (m.widget) entry.widgetFile = m.widget.file;
     return entry;
   }));
-  // Settings, on its first section, on Microapps, or on Microapps with the add-folder or add-git dialog open: the board
+  // Settings, on its first section, on Microapps, or on Microapps with one of its add dialogs open: the board
   // can ask for that page, never for anything on it.
   handleFor("board", BOARD_OPEN_SETTINGS, check, (_caller, section) => {
-    settings?.open(section === "microapps" || section === "add-folder" || section === "add-git" ? section : undefined);
+    settings?.open(section === "microapps" || section === "add-folder" || section === "add-git" || section === "add-artifact" ? section : undefined);
   });
   // Community (ADR 0056): the board reads the public list, which grants nothing, and asks Settings to open the review
   // of a microapp on it, by id: only a folder on the list main last read can be asked for. Adding stays Settings'.
@@ -1482,6 +1485,11 @@ async function start(): Promise<void> {
     const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });
     return canceled ? null : filePaths[0] ?? null;
   };
+  const chooseArtifactIn = (window: BrowserWindow) => async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ["openFile"],
+      filters: [{ name: "Claude artifact", extensions: ["html", "htm", "jsx", "tsx"] }] });
+    return canceled ? null : filePaths[0] ?? null;
+  };
   const settingsFor = (window: BrowserWindow) => createSettingsView({
     window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
     agent: agentConnector,
@@ -1531,7 +1539,7 @@ async function start(): Promise<void> {
       close: (id) => void commands.run("close_microapp", { id }),
       separate: (id) => host?.separate(id),
     },
-    chooseFolder: chooseFolderIn(window),
+    chooseFolder: chooseFolderIn(window), chooseArtifact: chooseArtifactIn(window),
     usage: () => usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes(), hostPages.processes())),
     openTasks: () => tasksView?.open(),
     quiet,

@@ -936,12 +936,12 @@ test("Add apps offers a folder and a Git URL, each opening Settings with that wa
   const add = page.getByRole("button", { name: "Add apps" });
   await add.click();
   const menu = page.getByRole("menu", { name: "Add apps" });
-  // How to build apps first, its help mark at its right end (docs.spec.ts opens it); a line; the two ways to add your
+  // How to build apps first, its help mark at its right end (docs.spec.ts opens it); a line; the ways to add your
   // own; a line; Community apps, its globe at its right end.
-  await expect(menu.getByRole("menuitem")).toHaveText(["How to build apps", "From a folder…", "From a Git URL…", "Community apps"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["How to build apps", "From a folder…", "From a Git URL…", "From a Claude artifact…", "Community apps"]);
   await expect(menu.locator(".ic")).toHaveCount(2);
   await expect(menu.locator(":scope > *").nth(1)).toHaveJSProperty("tagName", "HR");
-  await expect(menu.locator(":scope > *").nth(4)).toHaveJSProperty("tagName", "HR");
+  await expect(menu.locator(":scope > *").nth(5)).toHaveJSProperty("tagName", "HR");
   await expect(menu.locator("hr")).toHaveCount(2);
   await expect(menu.getByRole("menuitem").first()).toBeFocused();
   await expect(add.locator(".x-tip")).toHaveCSS("opacity", "1");

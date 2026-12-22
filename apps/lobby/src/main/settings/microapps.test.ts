@@ -36,6 +36,8 @@ const CALLS: Record<string, unknown[]> = {
   "settings:forget-always-run": ["notes", ["ls"]],
   "settings:choose-folder-to-import": [],
   "settings:import-dropped-folder": ["/made-up/folder"],
+  "settings:choose-artifact": [],
+  "settings:import-dropped-artifact": ["/made-up/page.html"],
   "settings:import-git": ["https://example.com/made-up.git", "sub"],
   "settings:approve-import": ["token", ["sessions"]],
   "settings:discard-import": ["token"],
@@ -68,6 +70,7 @@ function standIns() {
     forgetAlwaysRun: vi.fn(async () => {}),
     stageFolder: vi.fn(async () => STAGED),
     stageGit: vi.fn(async () => STAGED),
+    stageArtifact: vi.fn(async () => STAGED),
     approve: vi.fn(async () => ({ ok: true, id: "notes" }) as const),
     discard: vi.fn(async () => {}),
     checkForUpdate: vi.fn(async () => STAGED),
@@ -82,9 +85,10 @@ function standIns() {
   };
   const launcher = { status: vi.fn(async () => STATUS), install: vi.fn(async () => STATUS), remove: vi.fn(async () => STATUS) };
   const chooseFolder = vi.fn(async (): Promise<string | null> => "/made-up/chosen");
+  const chooseArtifact = vi.fn(async (): Promise<string | null> => "/made-up/page.html");
   const usage = vi.fn((): unknown => []);
   const openTasks = vi.fn();
-  return { microapps, drafts, launcher, chooseFolder, usage, openTasks };
+  return { microapps, drafts, launcher, chooseFolder, chooseArtifact, usage, openTasks };
 }
 
 function make() {
@@ -102,10 +106,11 @@ function make() {
     drafts: s.drafts as unknown as Pick<Drafts, "start" | "stage">,
     launcher: s.launcher as unknown as Launcher,
     chooseFolder: s.chooseFolder,
+    chooseArtifact: s.chooseArtifact,
     usage: s.usage,
     openTasks: s.openTasks,
   });
-  const asked = () => [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.usage]
+  const asked = () => [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.chooseArtifact, s.usage]
     .filter((fn) => fn.mock.calls.length > 0);
   return { names, asked, ...s };
 }
@@ -179,6 +184,13 @@ describe("settings channels for microapps", () => {
     await expect(call("settings:choose-folder-to-import", settingsFrame)).resolves.toBe(STAGED);
     expect(s.microapps.stageFolder).toHaveBeenCalledWith("/made-up/chosen");
 
+    // A Claude artifact's file, chosen or dropped; a dialog closed with nothing chosen stages nothing.
+    s.chooseArtifact.mockResolvedValueOnce(null);
+    await expect(call("settings:choose-artifact", settingsFrame)).resolves.toBeNull();
+    expect(s.microapps.stageArtifact).not.toHaveBeenCalled();
+    await expect(call("settings:choose-artifact", settingsFrame)).resolves.toBe(STAGED);
+    expect(s.microapps.stageArtifact).toHaveBeenLastCalledWith("/made-up/page.html");
+
     // A refusal the plan's type carries as a value is given back, not thrown.
     s.drafts.start.mockResolvedValueOnce({ ok: false, reason: "R" } as never);
     await expect(call("settings:start-draft", settingsFrame, "x")).resolves.toStrictEqual({ ok: false, reason: "R" });
@@ -197,6 +209,8 @@ describe("settings channels for microapps", () => {
       ["settings:forget-always-run", ["notes", ["ls", 1]]],
       ["settings:import-dropped-folder", [""]],
       ["settings:import-dropped-folder", ["relative/folder"]],
+      ["settings:import-dropped-artifact", [""]],
+      ["settings:import-dropped-artifact", ["relative/page.html"]],
       ["settings:import-git", ["https://example.com/made-up.git", 1]],
       ["settings:approve-import", ["token", "sessions"]],
       ["settings:start-draft", [42]],
@@ -235,7 +249,7 @@ describe("settings channels for microapps", () => {
   it("a service's own error reaches the page as Lobby's words", async () => {
     const s = make();
     const raw = () => { throw new Error("EACCES: permission denied, open '/tmp/x/y'"); };
-    for (const fn of [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.usage]) {
+    for (const fn of [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.chooseArtifact, s.usage]) {
       fn.mockImplementation(raw as never);
     }
     for (const [channel, args] of Object.entries(CALLS)) {

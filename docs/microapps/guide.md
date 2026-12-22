@@ -10,11 +10,12 @@ A microapp is a folder of plain files with a `lobby.json` at its top. It shows a
 
 A microapp's code runs in a sandboxed page. It reaches Lobby only through one small library, `window.lobby`, and serves tools to agents through `document.modelContext`. Everything else it may do (see the person's agent sessions, start an agent task, run a program, reach an outside address, use the camera) is a permission it declares in `lobby.json` and the person switches on or off.
 
-### The three ways to add one
+### The four ways to add one
 
 1. **An agent writes the folder**, following this guide, and the person adds that folder.
 2. **A public `https` git address.** Lobby clones one commit of it, with no hooks, no filters and no submodules, and a link in the repository arrives as a plain file holding the link's text. The address may name no user name, password or port, and its host must be a public name, not an IP address or a local name. A clone has 120 s. With **Use my GitHub login** on in Settings → Microapps, it may also be a private `https://github.com/<owner>/<repo>` the person can read through GitHub's `gh` command, signed in with `gh auth login`; git asks `gh` for the login, and Lobby never sees the token.
 3. **A folder dropped in**, written by anyone.
+4. **A Claude artifact**, as its `.html` file. Lobby makes the folder from it: each inline script and style becomes a file, and each library and font it loads from a public host is downloaded into the folder.
 
 Each way ends the same: Lobby copies the folder into its own folder and checks the copy, and the person reviews it there. Nothing in the folder runs, and nothing is granted, before the person approves it. The bytes the person reviewed are the bytes installed.
 
@@ -745,11 +746,12 @@ window.lobby.onWake(async () => {
 
 ## `create` and `check`
 
-Lobby's command-line tool has two commands:
+Lobby's command-line tool has three commands:
 
 ```
 lobby create <folder> --id <id> --name "<name>"
 lobby check <folder> [--json] [--tools]
+lobby artifact <file.html> <folder>
 ```
 
 From a checkout of the Lobby repository they run as `pnpm --filter lobby cli create ...` and `pnpm --filter lobby cli check ...`. pnpm runs them from the app's own folder (`apps/lobby`), so give `<folder>` as an absolute path.
@@ -758,6 +760,7 @@ As `lobby` itself, the person installs the command from Lobby's settings: `Gener
 
 - `create` copies the template (see "A worked example") into a new folder that must not exist yet, and sets `id` and `name` in its `lobby.json`. It refuses an `id` that does not match the rule above.
 - `check` runs the same check as an import and prints each finding as `<level> <code>: <message>`, then `ok` or `not ok`. With `--json` it prints one line of JSON instead: `ok`, `findings`, `files` (how many files the folder holds), `bytes` (their size) and `microapp`, the manifest as read. In `microapp`, `permissions` holds only `"sessions"`, when the manifest asks for it; `declared` holds every other permission the manifest asks for, in its order, with `shared-sessions` last, and is left out when there is none; and `dir` is the folder's absolute path. Neither list says what is granted: `check` grants nothing.
+- `artifact` makes a microapp from a Claude artifact's `.html` file, in a new folder, and prints a `note:` for each thing that will not work in Lobby. Edit the folder from there like any other.
 - `--tools` also loads the page and the widget, hidden, in the same sandbox, waits up to 5 s for them to register their tools, and adds `tool-not-registered` and `tool-not-listed`. It needs the app built first: `pnpm --filter lobby exec electron-vite build`. It also needs Electron's own program in the checkout, under `apps/lobby/node_modules/electron/dist`; when pnpm skipped Electron's install script, `node install.js` in `apps/lobby/node_modules/electron` fetches it. A folder that is not ok is never loaded.
 
 `check` exits 0 when the folder is ok, 1 when it is not, and 2 on a usage error. An error makes a folder not ok and refuses its import; a warning does not.
