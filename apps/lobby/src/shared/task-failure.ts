@@ -45,7 +45,7 @@ const AGENTS: Record<Exclude<HarnessId, "claude-code">, AgentWords> = {
     name: "Antigravity", program: "agy",
     install: `Lobby could not find Antigravity's command-line program, agy, which the desktop app doesn't include. Install it from ${AGENT_PAGES.antigravity}, then run agy login in a terminal.`,
     signIn: "Antigravity's command-line program is not signed in. Run agy login in a terminal.",
-    setting: "Antigravity is set to run some commands or edits without asking, so Lobby doesn't run tasks on it. In ~/.gemini/antigravity-cli/settings.json, set toolPermission to request-review and remove what permissions.allow lists.",
+    setting: "Antigravity is set to run some commands or edits without asking, so Lobby doesn't run tasks on it. Set toolPermission to request-review in ~/.gemini/antigravity-cli/settings.json, remove the allow lists there, in ~/.gemini/config/config.json and in ~/.gemini/config/projects, and take .agents/hooks.json out of the task's project if it has one.",
   },
 };
 

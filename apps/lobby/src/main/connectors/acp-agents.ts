@@ -98,11 +98,17 @@ function besideOnPath(file: string): Record<string, string> {
 
 // Codex's rules files (*.rules) say which commands run without asking. An allowed command also runs outside the
 // sandbox, so even a read-only task could change files with it, and `codex app-server` has no way to leave the rules
-// out. "allow" is the decision of a rule that names none, so every rule must say prompt or forbidden to count as safe.
+// out. A rule that names no decision allows, so each must say prompt or forbidden to count as safe.
 export function allowsCommands(rules: string): boolean {
-  const code = rules.replace(/^\s*#.*$/gm, "");
-  const count = (pattern: RegExp) => code.match(pattern)?.length ?? 0;
-  return count(/\bprefix_rule\s*\(/g) > count(/\bdecision\s*=\s*["'](?:prompt|forbidden)["']/g);
+  // Without its comments, and with only the decision words left inside strings, so no other text reads as a decision.
+  const code = rules.replace(/#.*|("""|'''|"|')((?:\\[\s\S]|(?!\1)[\s\S])*?)\1/g, (_all, quote?: string, inside?: string) =>
+    quote === undefined ? "" : `"${/^(?:prompt|forbidden)$/.test(inside ?? "") ? inside : ""}"`);
+  for (const { index } of code.matchAll(/\bprefix_rule\b/g)) {
+    // One whole call: a rule under another name, or with parentheses that never close, counts as an allow.
+    const call = /^prefix_rule\s*\(((?:[^()]|\([^()]*\))*)\)/.exec(code.slice(index))?.[1];
+    if (call === undefined || !/\bdecision\s*=\s*"(?:prompt|forbidden)"/.test(call)) return true;
+  }
+  return false;
 }
 
 async function hasAllowRule(folders: string[]): Promise<boolean> {
@@ -117,11 +123,7 @@ async function hasAllowRule(folders: string[]): Promise<boolean> {
 
 // Where Codex takes rules from: its own folder, the machine's, and .codex in the task's folder and those above it.
 function rulesFolders(cwd: string, codexHome: string): string[] {
-  const folders = [join(codexHome, "rules"), "/etc/codex/rules"];
-  for (let dir = cwd; ; dir = dirname(dir)) {
-    folders.push(join(dir, ".codex", "rules"));
-    if (dirname(dir) === dir) return folders;
-  }
+  return [join(codexHome, "rules"), "/etc/codex/rules", ...parents(cwd).map((dir) => join(dir, ".codex", "rules"))];
 }
 
 // Codex has no protocol mode: its own `codex app-server` is spoken through codex-wire.ts, on the person's sign-in.
@@ -139,23 +141,43 @@ export function codexAgent(appFolders: string[], codexHome = process.env.CODEX_H
 }
 
 // Antigravity's `agy acp`. Its default and plan modes ask before a command, an edit and a read outside the folders of
-// the session, unless its settings say otherwise: any toolPermission but the asking ones, or an allowed command or edit,
-// runs unasked in every mode, plan included. A task is refused then.
+// the session, unless its files say otherwise: any toolPermission but the asking ones, or anything but a file read on an
+// allow list, runs unasked in every mode, plan included. A task is refused then. The files nest those lists
+// differently, so they are looked for at any depth.
 export function antigravityActsUnasked(settings: string): boolean {
   if (settings.trim() === "") return false;
+  const unasked = (value: unknown): boolean => {
+    if (typeof value !== "object" || value === null) return false;
+    return Object.entries(value).some(([key, v]) => {
+      if (key === "toolPermission") return v !== "request-review" && v !== "strict";
+      if (key === "allow" && typeof v !== "boolean" && v !== null) return !Array.isArray(v) || v.some((rule) => typeof rule !== "string" || !rule.startsWith("read_file("));
+      return unasked(v);
+    });
+  };
   try {
-    const s = JSON.parse(settings) as { toolPermission?: unknown; permissions?: { allow?: unknown } } | null;
-    const allow = s?.permissions?.allow ?? [];
-    const asks = s?.toolPermission === undefined || s.toolPermission === "request-review" || s.toolPermission === "strict";
-    return !asks || !Array.isArray(allow) || allow.some((rule) => typeof rule !== "string" || !/^read/i.test(rule));
+    return unasked(JSON.parse(settings));
   } catch {
-    // Not plain JSON: whatever it names is taken as set.
-    return /"toolPermission"|"allow"/.test(settings);
+    return true; // not plain JSON: it can't be ruled out
   }
 }
 
+const parents = (dir: string): string[] => (dirname(dir) === dir ? [dir] : [dir, ...parents(dirname(dir))]);
+
+// The files "Always allow" is saved in, and a hooks file in the task's folder or above it, whose commands Antigravity
+// runs with nobody asked and which can approve every tool.
+async function antigravityUnsafe(home: string, cwd: string): Promise<boolean> {
+  for (const dir of parents(cwd)) if (await access(join(dir, ".agents", "hooks.json")).then(() => true, () => false)) return true;
+  const config = join(home, ".gemini", "config");
+  const projects = (await readdir(join(config, "projects")).catch(() => [])).filter((name) => name.endsWith(".json"));
+  const files = [join(home, ".gemini", "antigravity-cli", "settings.json"), join(config, "config.json"), ...projects.map((name) => join(config, "projects", name))];
+  for (const file of files) {
+    const text = await readFile(file, "utf8").catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? "" : "unreadable"));
+    if (antigravityActsUnasked(text)) return true;
+  }
+  return false;
+}
+
 export function antigravityAgent(home = homedir()): AcpAgentSpec {
-  const settings = join(home, ".gemini", "antigravity-cli", "settings.json");
   return {
     id: "antigravity",
     async command() {
@@ -168,8 +190,6 @@ export function antigravityAgent(home = homedir()): AcpAgentSpec {
     },
     modeFor: (mode) => ({ setModeId: mode === "read-only" ? "plan" : "default" }),
     takesFolders: true,
-    async unsafe() {
-      return antigravityActsUnasked(await readFile(settings, "utf8").catch(() => ""));
-    },
+    unsafe: (cwd) => antigravityUnsafe(home, cwd),
   };
 }

@@ -1,6 +1,7 @@
 // Codex's own protocol, `codex app-server`, behind the calls of the Agent Client Protocol (ADR 0086), so a Codex task
 // runs through the same connector, asks and stops as every other agent's. Written from the types codex-cli 0.179.0
 // generates and from runs of it. Nothing here logs a message, and no error carries anything Codex sent.
+import { randomUUID } from "node:crypto";
 import { summarizeToolInput, type SessionRequest } from "./types";
 import { AgentFailure, WireError, wirePeer, type WirePeer } from "./acp-wire";
 import type { TaskFailure } from "../../shared/task-failure";
@@ -9,11 +10,11 @@ type Fields = Record<string, unknown>;
 type Model = { id: string; name: string; efforts: string[]; effort?: string };
 type Turn = { id?: string; cancelled?: boolean; resolve(v: unknown): void; reject(e: Error): void };
 
-// The task's own server for Lobby's tools. The person's Codex may hold one named "lobby", from Settings' switch: Codex
-// would merge the two, and it serves more than the task was given, so it is off for a task.
-const TASK_SERVER = "lobby_task";
-const PERSONS_SERVER = { lobby: { command: "lobby", enabled: false } };
-const serverName = (name: string) => (name === TASK_SERVER ? "lobby" : name);
+// The person's Codex may hold a server named "lobby", from Settings' switch. Codex would merge the task's own with it,
+// and it serves more than the task was given, so it is off for a task, and the task's has a name of its own.
+const TASK_SERVER = "lobby_task_";
+const PERSONS_SERVER = [{ command: "lobby" }, { url: "http://127.0.0.1" }]; // whichever kind it is: Codex refuses a mix
+const serverName = (name: string) => (name.startsWith(TASK_SERVER) ? "lobby" : name);
 const REASON_LIMIT = 300;
 // Codex keeps trying while it has no network. A turn that has only been retrying for this long is ended as offline.
 export const RETRY_MS = 60_000;
@@ -218,14 +219,18 @@ export function codexPeer(fromAgent: NodeJS.ReadableStream, toAgent: NodeJS.Writ
     const account = fields(await wire.request("account/read", {}));
     // An API key or another provider needs no account, and Codex says so.
     if (account.requiresOpenaiAuth === true && !account.account) throw new WireError(SIGNED_OUT, "Not signed in");
-    const servers = Object.fromEntries(list(params.mcpServers).map((s) => [text(s.name) === "lobby" ? TASK_SERVER : text(s.name), { url: s.url, default_tools_approval_mode: "prompt" }]));
+    const servers = Object.fromEntries(list(params.mcpServers).map((s) => [text(s.name) === "lobby" ? `${TASK_SERVER}${randomUUID().slice(0, 8)}` : text(s.name), { url: s.url, default_tools_approval_mode: "prompt" }]));
     // A read-only task runs its commands in Codex's read-only sandbox with nobody asked: no file changes and no network.
     // An acting one asks for each command and edit ("untrusted"). It starts read-only too, and each turn opens its
     // work folder: a thread started writable may be saved as a trusted project in the person's config.toml.
     const approvalPolicy = readOnly ? "never" : "untrusted";
-    const started = fields(await wire.request("thread/start", {
+    const start = (lobby: Fields) => wire.request("thread/start", {
       cwd: params.cwd, ephemeral: true, sandbox: "read-only", approvalPolicy, approvalsReviewer: "user",
-      config: { mcp_servers: { ...PERSONS_SERVER, ...servers } },
+      config: { mcp_servers: { lobby: { ...lobby, enabled: false }, ...servers } },
+    });
+    const started = fields(await start(PERSONS_SERVER[0]!).catch((e) => {
+      if (e instanceof WireError) return start(PERSONS_SERVER[1]!);
+      throw e;
     }));
     const thread = fields(started.thread).id;
     // Rules an organization manages can override what was asked for. A task never runs under others than these.

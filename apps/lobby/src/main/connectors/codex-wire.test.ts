@@ -95,7 +95,9 @@ describe("Codex's app server", () => {
 
   it("Lobby's tools are given to the thread, set to ask, and a call is asked as one tool", async () => {
     const { asks, params, replies, events } = await run("tool", { req: { lobbyTools: { url: "http://127.0.0.1:1/made" } } });
-    expect(params("thread/start").config).toEqual({ mcp_servers: { lobby: { command: "lobby", enabled: false }, lobby_task: { url: "http://127.0.0.1:1/made", default_tools_approval_mode: "prompt" } } });
+    const { lobby, ...own } = params("thread/start").config.mcp_servers;
+    expect(lobby).toEqual({ command: "lobby", enabled: false });
+    expect(Object.entries(own)).toEqual([[expect.stringMatching(/^lobby_task_/), { url: "http://127.0.0.1:1/made", default_tools_approval_mode: "prompt" }]]);
     expect(asks[0]).toMatchObject({ toolName: "lobby: act", summary: '{"a":1}' });
     expect(replies).toEqual([{ action: "accept", content: {}, _meta: null }]);
     expect(events.filter((e) => e.type === "tool").map((e) => [e.id, e.status])).toEqual([["call-1", "started"], ["call-1", "completed"]]);
@@ -183,6 +185,10 @@ describe("Codex's rules", () => {
     expect(allowsCommands('# prefix_rule(pattern=["ls"])')).toBe(false);
     expect(allowsCommands('prefix_rule(pattern=["touch"], decision="allow")')).toBe(true);
     expect(allowsCommands('prefix_rule(pattern=["touch"])')).toBe(true);
+    const allow = 'prefix_rule(pattern=["touch"], decision="allow"';
+    for (const s of [`${allow}) # was decision="prompt"`, `${allow}, justification='decision="prompt"')`, `${allow})\nnetwork_rule(host="a.example", decision="prompt")`,
+      'r = prefix_rule\nr(pattern=["touch"])', 'prefix_rule(pattern=["touch"]']) expect(allowsCommands(s)).toBe(true);
+    expect(allowsCommands('prefix_rule(pattern=["a#b", ["c", "d"]], decision=\'prompt\', match=["a (b"])')).toBe(false);
     expect(allowsCommands('# decision="prompt"\nprefix_rule(pattern=["touch"])')).toBe(true);
   });
 
@@ -208,13 +214,26 @@ describe("a program that ends before it answers", () => {
 
 describe("Antigravity", () => {
   it("an allowed command or edit, or a mode that does not ask, counts as acting unasked", () => {
-    for (const s of ["", "{}", '{"toolPermission":"strict"}', '{"permissions":{"allow":["read_file(/made)"],"deny":["command(rm)"]}}']) expect(antigravityActsUnasked(s)).toBe(false);
+    for (const s of ["", "{}", '{"permissions":{"allow":null}}', '{"toolPermission":"strict"}', '{"permissions":{"allow":["read_file(/made)"],"deny":["command(rm)"]}}']) expect(antigravityActsUnasked(s)).toBe(false);
     for (const s of ['{"toolPermission":"proceed-in-sandbox"}', '{"permissions":{"allow":["command(touch)"]}}', '{"permissions":{"allow":"x"}}', '{ // note\n"toolPermission":"request-review"}']) expect(antigravityActsUnasked(s)).toBe(true);
   });
 
   it("runs in plan mode read-only and default mode acting", () => {
     expect(antigravityAgent(scratch).modeFor("read-only")).toEqual({ setModeId: "plan" });
     expect(antigravityAgent(scratch).modeFor("acting")).toEqual({ setModeId: "default" });
+  });
+
+  it("an allow list is found in each file Antigravity saves one in, and a hooks file in the task's folder or above it", async () => {
+    const agent = antigravityAgent(scratch);
+    const grants = '{"permissionGrants":{"allow":["command(touch)"]}}';
+    const files = [join(scratch, ".gemini", "config", "config.json"), join(scratch, ".gemini", "config", "projects", "p.json"), join(cwd, ".agents", "hooks.json")];
+    for (const file of files) {
+      expect(await agent.unsafe!(join(cwd, "a"))).toBe(false);
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, grants);
+      expect(await agent.unsafe!(join(cwd, "a"))).toBe(true);
+      await rm(file);
+    }
   });
 
   it("a task is refused, and Settings says why, while its settings run everything unasked", async () => {
