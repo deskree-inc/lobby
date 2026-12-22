@@ -36,6 +36,7 @@ import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme
 import { showFolder } from "./host/show-folder";
 import { chooseFolder } from "./host/choose-folder";
 import { openLink } from "./host/open-link";
+import { AGENT_PAGES } from "../shared/task-failure";
 import { createSurfaces, type SurfaceHost } from "./host/surfaces";
 import { createAskWindow, type AskWindow, type PermissionAnswer } from "./host/ask-window";
 import { directWords, wordsFor } from "./microapps/words";
@@ -1485,6 +1486,10 @@ async function start(): Promise<void> {
     window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
     agent: agentConnector,
     taskChoices: agentTaskChoices,
+    openAgentPage: (id) => {
+      const page = AGENT_PAGES[id];
+      if (page !== undefined) void openLink(`https://${page}`, (href) => shell.openExternal(href));
+    },
     updates: { ...updates, openReleases: () => void shell.openExternal(RELEASES_URL) },
     openCommunity: (view) => {
       const main = mainFrame();

@@ -5,7 +5,7 @@
 import { join } from "node:path";
 import { ipcMain, WebContentsView, type BrowserWindow, type Event, type WebFrameMain } from "electron";
 import {
-  AGENT_CONNECT, AGENT_DISCONNECT, AGENT_PLAN, AGENT_STATUS, CONFIG_OPENED_DAYS, CONFIG_SET_TASK_AGENT, CONFIG_SET_TASK_CHOICE, CONFIG_SET_TASK_MODEL, CONFIG_TASK_AGENT, CONFIG_TASK_CHOICES, CONFIG_TASK_MODEL, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
+  AGENT_CONNECT, AGENT_DISCONNECT, AGENT_PLAN, AGENT_STATUS, CONFIG_OPENED_DAYS, CONFIG_SET_TASK_AGENT, CONFIG_SET_TASK_CHOICE, CONFIG_SET_TASK_MODEL, CONFIG_TASK_AGENT, CONFIG_TASK_CHOICES, CONFIG_TASK_MODEL, SETTINGS_AGENT_PAGE, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
   HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_COMMUNITY_ADD, SETTINGS_OPEN_COMMUNITY, SETTINGS_COMMUNITY_APP, SETTINGS_COMMUNITY_PLACE, SETTINGS_OPEN_DOCS, SETTINGS_DOCS_PLACE, SETTINGS_CLOSE_DOCS, SETTINGS_HOME, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED, SETTINGS_PANEL_WIDTH, SETTINGS_PANEL_WIDTH_CHANGED,
   SETTINGS_GENERAL, SETTINGS_SET_GENERAL,
   SETTINGS_PRIVACY_BACKUPS, SETTINGS_PRIVACY_CLEAR_OPENS, SETTINGS_PRIVACY_CLEAR_SESSIONS, SETTINGS_PRIVACY_SHOW_BACKUPS,
@@ -81,6 +81,8 @@ export function createSettingsView(deps: {
   agent?: Pick<AgentConnector, "status" | "plan" | "connect" | "disconnect">;
   // What each agent offers Lobby's tasks, and its saved model and effort (ADR 0083). Absent: Claude Code's list only.
   taskChoices?: (id: HarnessId) => Promise<TaskAgentChoices>;
+  // Opens the web page an agent's words name, in the browser. The address is the main process's own.
+  openAgentPage?: (id: HarnessId) => void;
   // The end-to-end tests' quiet mode: focusing a view would make Lobby the active app, so the view is never focused.
   quiet?: boolean;
   // The apps open inside, so the page's bar shows their tabs as Home's does, none of them in front while settings is.
@@ -329,6 +331,7 @@ export function createSettingsView(deps: {
     const h = harnessId(id);
     return deps.taskChoices ? deps.taskChoices(h) : Promise.resolve({ ...sessions.taskChoice(h), models: [], efforts: [] });
   });
+  handle(SETTINGS_AGENT_PAGE, (id) => deps.openAgentPage?.(harnessId(id)));
   // Absent or null: the agent's own default. Every value is checked again where it is saved.
   handle(CONFIG_SET_TASK_CHOICE, (id, choice) => {
     const h = harnessId(id);

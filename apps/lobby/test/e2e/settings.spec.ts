@@ -366,6 +366,30 @@ test("tasks can run on a connected OpenCode: the Agent menu offers it, a signed-
   await expect.poll(() => text(id, '[data-key="pick"]'), { timeout: 20_000 }).toBe("Default (Made Large) · Default");
 });
 
+test("a connected Antigravity without its program says where to get it, with a link that opens in the browser (ADR 0086)", async () => {
+  test.skip(process.platform === "win32", "a file that can't be run has no equivalent there");
+  const bin = temp("lobby-e2e-bin-");
+  const agy = path.join(bin, "agy");
+  fs.writeFileSync(agy, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  extraEnv = { LOBBY_ANTIGRAVITY_HOOKS: path.join(temp("lobby-e2e-antigravity-"), "hooks.json"), PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+  const id = await openFromGear(await launch());
+  await toAgents(id);
+  await expect.poll(() => text(id, '[data-harness="antigravity"]'), FIRST_FEED).toContain("Antigravity");
+  fs.chmodSync(agy, 0o644); // still there, so the row stays, but it can't be started
+  await click(id, '[data-key="connect:antigravity"]');
+  await expect.poll(() => inView(id, `!!document.querySelector('[data-key="confirm:yes"]')`)).toBe(true);
+  await new Promise((r) => setTimeout(r, 500));
+  await click(id, '[data-key="confirm:yes"]');
+  await expect.poll(() => text(id, '[data-lacks="antigravity"]'), { timeout: 20_000 }).toContain("Install it from antigravity.google/docs/cli/install, then run agy login");
+  await app!.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    (globalThis as { opened?: string[] }).opened = opened;
+    shell.openExternal = async (url: string) => { opened.push(url); };
+  });
+  await click(id, '[data-key="page:antigravity"]');
+  await expect.poll(() => app!.evaluate(() => (globalThis as { opened?: string[] }).opened)).toEqual(["https://antigravity.google/docs/cli/install"]);
+});
+
 test("an agent removed after connecting shows Not installed, never Connected, and Disconnect still takes Lobby's hooks out (ADR 0082)", async () => {
   test.setTimeout(60_000);
   const codexHooks = path.join(temp("lobby-e2e-codex-"), "hooks.json");

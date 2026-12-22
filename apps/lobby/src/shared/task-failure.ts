@@ -18,6 +18,10 @@ export const TASK_FAILURE_WORDS: Record<TaskFailure, string> = {
   unknown: "Your agent stopped before it finished. Try again; if it stops again, run claude in a terminal to see why.",
 };
 
+// The web address each agent's words name, without its https://. Settings shows it as a link, which opens this address
+// and no other: the page sends the agent's id, never an address.
+export const AGENT_PAGES: Partial<Record<HarnessId, string>> = { antigravity: "antigravity.google/docs/cli/install" };
+
 // What another agent needs before Lobby can run a task on it (ADR 0086), as Settings and a failed task both say it.
 interface AgentWords { name: string; install: string; signIn: string; program: string; setting?: string }
 const AGENTS: Record<Exclude<HarnessId, "claude-code">, AgentWords> = {
@@ -38,7 +42,7 @@ const AGENTS: Record<Exclude<HarnessId, "claude-code">, AgentWords> = {
   },
   antigravity: {
     name: "Antigravity", program: "agy",
-    install: "Lobby could not find Antigravity's command-line program, agy, which the desktop app doesn't include. Install it from antigravity.google/docs/cli/install, then run agy login in a terminal.",
+    install: `Lobby could not find Antigravity's command-line program, agy, which the desktop app doesn't include. Install it from ${AGENT_PAGES.antigravity}, then run agy login in a terminal.`,
     signIn: "Antigravity's command-line program is not signed in. Run agy login in a terminal.",
     setting: "Antigravity is set to run everything without asking (toolPermission is always-proceed), so Lobby doesn't run tasks on it. Change that in ~/.gemini/antigravity-cli/settings.json.",
   },

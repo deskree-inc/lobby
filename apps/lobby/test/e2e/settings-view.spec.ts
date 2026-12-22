@@ -16,7 +16,7 @@ const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s
 const NAMES = ["agentConnect", "agentDisconnect", "agentPlan", "agentStatus", "approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeDocs", "closeTab",
   "communityApp", "communityPlace", "discardImport", "docsPlace", "forgetAlwaysRun", "general", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus", "home",
   "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "microapps", "onCommunityAdd", "onFullScreen",
-  "onHarnessStatus", "onJoinStep", "onMicroappsChange", "onPanelWidth", "onShown", "onTabs", "onUpdatesChange", "openCommunity", "openDocs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
+  "onHarnessStatus", "onJoinStep", "onMicroappsChange", "onPanelWidth", "onShown", "onTabs", "onUpdatesChange", "openAgentPage", "openCommunity", "openDocs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
   "removeMicroapp", "separate", "sessions", "setCap", "setGeneral", "setPanelWidth", "setPermission", "setTaskAgent", "setTaskChoice", "setTaskModel", "stageDraft", "startDraft",
   "tabs", "taskAgent", "taskChoices", "taskModel", "updateAll", "updateAllState", "updates", "usage"];
 // window.lobbySettings.sessions's keys (stage 4 Task 93).

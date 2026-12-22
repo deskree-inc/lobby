@@ -134,6 +134,10 @@ button.c-switch { padding: 0; border: 0; }
 .s-facts li + li { margin-top: var(--lobby-space-4); }
 .s-facts li::marker { color: var(--lobby-color-text-faint); }
 .s-path { font-family: var(--lobby-font-mono); font-size: var(--lobby-text-12); color: var(--lobby-color-text); overflow-wrap: anywhere; }
+/* A web address inside a sentence, in the sentence's own colour and size. */
+.s-link { display: inline; padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; color: inherit; text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.s-link:hover { text-decoration-thickness: 2px; }
+.s-link:focus-visible { outline: 2px solid var(--lobby-input-focus-color); outline-offset: 2px; border-radius: var(--lobby-radius-4); }
 .s-more { display: inline-flex; align-items: center; gap: var(--lobby-space-4); padding: 0; border: 0; background: none; font: inherit; font-size: var(--lobby-text-14); line-height: var(--lobby-leading-14); letter-spacing: var(--lobby-tracking-14); font-weight: var(--lobby-weight-475); color: var(--lobby-color-text-muted); cursor: pointer; transition: color .15s; }
 .s-more:hover { color: var(--lobby-color-text); }
 .s-more:focus-visible { outline: 2px solid var(--lobby-input-focus-color); outline-offset: 2px; border-radius: var(--lobby-radius-4); }

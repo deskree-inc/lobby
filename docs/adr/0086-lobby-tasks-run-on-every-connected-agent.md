@@ -21,7 +21,7 @@ Under Settings > Agents a connected Antigravity was listed off in the Agent menu
   - Codex retries for ever without a network. Lobby ends a turn that has only been retrying for a minute.
 - **Antigravity runs through `agy acp`,** in its `default` mode for a task that may change files and `plan` for a read-only one. Both ask before a command, an edit, or a read outside the session's folders, and a read-only task's asks are all denied. Granted folders are named in `session/new`.
 - **Lobby refuses Antigravity tasks while `toolPermission` is `always-proceed`** in its command-line settings, because then even `plan` runs commands with nobody asked. Lobby reads that one setting and changes nothing.
-- **Settings says what is missing.** Opening Settings > Agents asks each connected agent what it offers, the way 0083 already asked the chosen one. An agent whose program, sign-in or setting is missing shows "Can't run Lobby's tasks yet", what to do, and "Check again" on its row, and is off in the Agent menu with a short reason. A task that fails says the same, naming its own agent rather than Claude Code.
+- **Settings says what is missing.** Opening Settings > Agents asks each connected agent what it offers, the way 0083 already asked the chosen one. An agent whose program, sign-in or setting is missing shows "Can't run Lobby's tasks yet", what to do, and "Check again" on its row, and is off in the Agent menu with a short reason. A web address in those words is a link that opens in the browser; the page sends the agent's id and the main process holds the address. A task that fails says the same, naming its own agent rather than Claude Code.
 
 ## Alternatives considered
 

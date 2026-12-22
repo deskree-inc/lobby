@@ -7,7 +7,7 @@ import type { LauncherStatus } from "../../main/launcher";
 import type { RelayCheck } from "../../main/sessions/relay-check";
 import type { PendingInvitationRead } from "../../main/settings/sessions";
 import { TASK_HARNESSES, type TaskAgentChoices } from "../../shared/task-agents";
-import type { TaskFailure } from "../../shared/task-failure";
+import { AGENT_PAGES, type TaskFailure } from "../../shared/task-failure";
 import { HARNESS_IDS } from "../../shared/harness-ids";
 import type { HarnessId, HarnessStatus, InvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
@@ -45,6 +45,7 @@ interface SettingsApi extends MicroappApi {
   taskAgent(): Promise<HarnessId>;
   setTaskAgent(id: HarnessId): Promise<void>;
   taskChoices(id: HarnessId): Promise<TaskAgentChoices>;
+  openAgentPage(id: HarnessId): Promise<void>;
   setTaskChoice(id: HarnessId, choice: { model?: string; effort?: string }): Promise<void>;
   openedDays(): Promise<{ last14: number }>;
   general(): Promise<General>;
@@ -598,7 +599,8 @@ function lacking(id: HarnessId): HTMLElement | undefined {
   loadChoices(id);
   const c = choices.get(id);
   if (c?.missing === undefined) return undefined;
-  const line = el("div", "d s-error", `Can't run Lobby's tasks yet. ${c.error ?? ""} `);
+  const line = el("div", "d s-error");
+  line.append("Can't run Lobby's tasks yet. ", ...withLink(id, c.error ?? ""), " ");
   line.dataset.lacks = id;
   const again = el("button", "s-more", checking.has(id) ? "Checking…" : "Check again");
   again.type = "button";
@@ -611,6 +613,19 @@ function lacking(id: HarnessId): HTMLElement | undefined {
   });
   line.append(again);
   return line;
+}
+
+// An agent's words with the web address in them, when they name one, as a link that opens in the browser.
+function withLink(id: HarnessId, words: string): (Node | string)[] {
+  const page = AGENT_PAGES[id];
+  const at = page === undefined ? -1 : words.indexOf(page);
+  if (page === undefined || at === -1) return [words];
+  const link = el("button", "s-link", page);
+  link.type = "button";
+  link.setAttribute("role", "link");
+  link.dataset.key = `page:${id}`;
+  link.addEventListener("click", () => void api.openAgentPage(id).catch(() => undefined));
+  return [words.slice(0, at), link, words.slice(at + page.length)];
 }
 
 // The file or folder an installer's plan names on its first line, with the home folder written ~.
