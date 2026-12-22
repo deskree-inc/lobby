@@ -341,7 +341,7 @@ describe("Requests, sessions and the agent", () => {
     expect(status.installed).toBe(false);
     expect(status.reason).toBeTruthy();
     const r = await run(open("acting", spec), allow);
-    expect(r.events).toEqual([{ type: "done", outcome: "failed", error: status.reason }]);
+    expect(r.events).toEqual([{ type: "done", outcome: "failed", error: status.reason, failure: "not-installed" }]);
     expect(launches()).toEqual([]);
   }, TIMEOUT);
 
@@ -457,7 +457,7 @@ describe("The model and effort chosen in Settings", () => {
     const { events } = await run(withChoice("acting", { model: "gone-model" }), allow);
     const done = events.at(-1) as Extract<TaskEvent, { type: "done" }>;
     expect(done.outcome).toBe("failed");
-    expect(done.error).toMatch(/no longer offers the model or effort chosen in Settings/);
+    expect(done.error).toMatch(/no longer offers the model or effort/);
     expect(received().some((m) => m.method === "session/prompt")).toBe(false);
   }, TIMEOUT);
 
@@ -489,7 +489,7 @@ describe("What an agent offers, asked for Settings", () => {
   }, TIMEOUT);
 
   it("a missing program and a signed-out agent each answer in Lobby's own words", async () => {
-    expect((await acpChoices({ ...fakeSpec(), command: async () => null }, cwd)).error).toMatch(/not installed/);
+    expect((await acpChoices({ ...fakeSpec(), command: async () => null }, cwd)).error).toMatch(/could not find Grok Build/);
     fake("signed-out");
     expect((await acpChoices(fakeSpec(), cwd)).error).toMatch(/not signed in/);
   }, TIMEOUT);

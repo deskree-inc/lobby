@@ -13,6 +13,7 @@ export const CONFIG_TASK_MODEL = "config:task-model" as const;
 export const CONFIG_SET_TASK_MODEL = "config:set-task-model" as const;
 export const CONFIG_TASK_AGENT = "config:task-agent" as const;
 export const CONFIG_SET_TASK_AGENT = "config:set-task-agent" as const;
+export const SETTINGS_AGENT_PAGE = "settings:agent-page" as const; // an agent's install page, in the browser
 export const CONFIG_TASK_CHOICES = "config:task-choices" as const;
 export const CONFIG_SET_TASK_CHOICE = "config:set-task-choice" as const;
 

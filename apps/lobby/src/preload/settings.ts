@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld("lobbySettings", {
   taskAgent: () => ipcRenderer.invoke("config:task-agent"),
   setTaskAgent: (id: unknown) => ipcRenderer.invoke("config:set-task-agent", id),
   taskChoices: (id: unknown) => ipcRenderer.invoke("config:task-choices", id),
+  openAgentPage: (id: unknown) => ipcRenderer.invoke("settings:agent-page", id),
   setTaskChoice: (id: unknown, choice: unknown) => ipcRenderer.invoke("config:set-task-choice", id, choice),
   openedDays: () => ipcRenderer.invoke("config:opened-days"),
   general: () => ipcRenderer.invoke("settings:general"),
