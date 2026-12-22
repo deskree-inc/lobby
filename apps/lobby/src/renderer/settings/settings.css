@@ -93,7 +93,7 @@ button { font: inherit; letter-spacing: inherit; }
 /* A title with one quiet button at its right end (Microapps: the Docs tab). The row is as high as the title alone, so
    the page's first line sits where every other page's does. */
 .s-titlerow { display: flex; align-items: center; justify-content: space-between; gap: var(--lobby-space-16); height: var(--lobby-leading-18); }
-.s-titlerow + * { margin-top: var(--lobby-space-24); }
+.s-titlerow + :not(.s-lead) { margin-top: var(--lobby-space-24); }
 .s-content .s-titlerow > .s-docs { margin: 0 calc(-1 * var(--lobby-button-padding-x)) 0 0; } /* not the space under a title */
 .s-docs > .ic { width: var(--lobby-size-16); height: var(--lobby-size-16); }
 .s-group > .c-sh { padding: 0; color: var(--lobby-color-text-faint); } /* sentence case and dim, as Home's "Installed apps" */

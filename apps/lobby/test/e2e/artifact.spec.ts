@@ -190,6 +190,9 @@ test("a pasted link opens Claude Code to save the page, and what it saves become
   expect(fs.existsSync(file)).toBe(false);
   await press("add:approve");
   await expect.poll(() => inSettings("document.querySelector('dialog.s-dialog[open]') === null"), LOADED).toBe(true);
-  await open(page);
+  // Its page in Settings opens it, and Settings closes.
+  await press("open-app:artifact-release-day");
+  await expect.poll(() => inArtifact("document.querySelectorAll('#list li').length"), LOADED).toBeGreaterThan(0);
+  await expect.poll(() => inSettings(SHOWN).catch(() => false), LOADED).toBeFalsy();
   expect(await left()).toBe("2 of 3 steps left");
 });

@@ -14,6 +14,7 @@ export interface Microapp {
   id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft" | "session" | "artifact"; changedOnDisk: boolean;
   permissions: Permission[]; cap: number | null; startsInWindow: number; folders: Folder[]; alwaysRun: Remembered[];
   removable: boolean;
+  opens?: true;                                         // it has a page to open
   hasIcon?: true;                                       // served at /_icons/<id>
   mixed?: string;                                       // decision 7's warning, when it declares the switches it names
   update?: string;                                      // a newer version Community lists for it (ADR 0074)
@@ -44,6 +45,7 @@ export interface MicroappApi {
   forgetAlwaysRun(id: string, argv: string[]): Promise<void>;
   removeMicroapp(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
   checkForUpdate(id: string): Promise<Staged>;
+  openTab(id: string): void;
   updateAll(): Promise<void>;
   updateAllState(): Promise<UpdateAllState>;
   approveImport(token: string, on: string[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
@@ -535,6 +537,12 @@ export function microappPages(kit: PageKit) {
     const head = heading(m.name, lead);
     if (!m.changedOnDisk && head[1] instanceof Element) watchUsage(m.id, head[1], lead);
     const out: Node[] = [crumbs(["Microapps", "crumb:microapps", () => kit.show({ kind: "microapps" })], [m.name]), ...head];
+    if (m.opens === true) {
+      // Settings closes, and the app's page opens.
+      const title = el("div", "s-titlerow");
+      title.append(head[0]!, button("Open", "", `open-app:${m.id}`, () => api.openTab(m.id)));
+      out.splice(1, 1, title);
+    }
     if (m.changedOnDisk) {
       const at = `review-again:${m.id}`;
       const callout = el("div", "c-callout warning");

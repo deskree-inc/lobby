@@ -19,6 +19,7 @@ export interface MicroappSettingsEntry { id: string; name: string; version: stri
   changedOnDisk: boolean; permissions: (PermissionWords & { on: boolean })[]; cap: number | null; startsInWindow: number;
   folders: { index: number; purpose: string; write: boolean; path?: string; on: boolean }[];
   alwaysRun: RememberedCommand[]; removable: boolean;
+  opens?: true;                                      // it has a page, so it can be opened
   hasIcon?: true;                                    // its manifest names an icon, served at the settings view's /_icons/<id>
   update?: string;                                   // a newer version Community lists for it (ADR 0074)
   mixed?: string }                                   // decision 7's warning, asked before the switches it names are all on
@@ -94,6 +95,7 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
       }),
       alwaysRun: commands.remembered(m.id),
       removable: source.kind !== "shipped",
+      ...(m.page === undefined ? {} : { opens: true as const }),
       ...(m.icon === undefined ? {} : { hasIcon: true as const }),
       ...(mixed === undefined ? {} : { mixed }),
       ...(update === undefined ? {} : { update }),
