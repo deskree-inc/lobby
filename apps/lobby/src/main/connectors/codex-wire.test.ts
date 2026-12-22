@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TaskChoice } from "../config";
 import { acpConnector } from "./acp";
 import { antigravityAgent, CODEX_IN_APPS, codexProgram, type AcpAgentSpec } from "./acp-agents";
@@ -32,8 +32,10 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   for (const key of VARS) delete process.env[key];
-  await rm(cwd, { recursive: true, force: true });
-  await rm(scratch, { recursive: true, force: true });
+  // Windows holds a folder until the program that ran in it is gone.
+  const gone = { recursive: true, force: true, maxRetries: 10, retryDelay: 100 };
+  await rm(cwd, gone);
+  await rm(scratch, gone);
 });
 
 async function run(scenario: string, opts: { allow?: boolean; req?: Partial<SessionRequest>; choice?: TaskChoice; error?: unknown; retryMs?: number } = {}) {
@@ -50,6 +52,8 @@ async function run(scenario: string, opts: { allow?: boolean; req?: Partial<Sess
       return { allow: opts.allow ?? true };
     },
   }).done;
+  // Closing kills the stand-in at once on Windows, so it is given the time to note the interrupt first.
+  if (opts.retryMs !== undefined) await vi.waitFor(() => expect(readFileSync(join(scratch, "recv.ndjson"), "utf8")).toContain("turn/interrupt"), 5_000);
   await session.close();
   const sent = readFileSync(join(scratch, "recv.ndjson"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
   return { events, asks, sent, params: (method: string) => sent.find((m) => m.method === method)?.params, replies: sent.filter((m) => m.method === undefined).map((m) => m.result) };
