@@ -38,6 +38,7 @@ const CALLS: Record<string, unknown[]> = {
   "settings:import-dropped-folder": ["/made-up/folder"],
   "settings:choose-artifact": [],
   "settings:import-dropped-artifact": ["/made-up/page.html"],
+  "settings:import-artifact-link": ["https://claude.ai/artifact/made-up"],
   "settings:import-git": ["https://example.com/made-up.git", "sub"],
   "settings:approve-import": ["token", ["sessions"]],
   "settings:discard-import": ["token"],
@@ -189,7 +190,7 @@ describe("settings channels for microapps", () => {
     await expect(call("settings:choose-artifact", settingsFrame)).resolves.toBeNull();
     expect(s.microapps.stageArtifact).not.toHaveBeenCalled();
     await expect(call("settings:choose-artifact", settingsFrame)).resolves.toBe(STAGED);
-    expect(s.microapps.stageArtifact).toHaveBeenLastCalledWith("/made-up/page.html");
+    expect(s.microapps.stageArtifact).toHaveBeenLastCalledWith({ path: "/made-up/page.html" });
 
     // A refusal the plan's type carries as a value is given back, not thrown.
     s.drafts.start.mockResolvedValueOnce({ ok: false, reason: "R" } as never);
@@ -209,6 +210,7 @@ describe("settings channels for microapps", () => {
       ["settings:forget-always-run", ["notes", ["ls", 1]]],
       ["settings:import-dropped-folder", [""]],
       ["settings:import-dropped-folder", ["relative/folder"]],
+      ["settings:import-artifact-link", [7]],
       ["settings:import-dropped-artifact", [""]],
       ["settings:import-dropped-artifact", ["relative/page.html"]],
       ["settings:import-git", ["https://example.com/made-up.git", 1]],

@@ -18,7 +18,7 @@ export type Source =
   | { kind: "git"; url: string; commit?: string; subfolder?: string; invited?: true }
   | { kind: "draft"; draft: string }
   | { kind: "session"; digest?: string }
-  | { kind: "artifact"; path: string };                    // the .html file it was made from (ADR 0087)
+  | { kind: "artifact"; path?: string; url?: string };     // the .html file, or the claude.ai link, it was made from (ADR 0087)
 export interface InstalledRecord { id: string; version: string; source: Source; approvedAt: number; manifestDigest: string }
 export interface InstalledMicroapps extends MicroappRegistry {
   sourceOf(id: string): Source | undefined;

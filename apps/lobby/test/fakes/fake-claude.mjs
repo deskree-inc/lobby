@@ -18,6 +18,9 @@
 //                  token; with nl or sp, write the fake's own line first, then the url, then n line breaks or spaces
 //   FAKE_SPLIT     <offset>:<nl|sp>, with FAKE_LEAK: the url is written with a line break or a space put into its
 //                  64-character token after <offset> characters, as a program that wraps its own output might
+//   FAKE_ARTIFACT  an .html file: a launch with --tools Artifact, whatever the scenario, plays a read of an artifact
+//                  that holds it, in the shapes seen on 2026-12-22 (test/fixtures/claude-code/artifact-read.json)
+//   FAKE_ARTIFACT_AS  own (the default) | foreign, which asks first | signed-out | no-tool | other-call | slow
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -106,6 +109,37 @@ if (args.length === 1 && args[0] === "--version") {
 let prompt = "";
 for await (const chunk of process.stdin) prompt += chunk;
 if (process.env.FAKE_STDIN_OUT) appendFileSync(process.env.FAKE_STDIN_OUT, JSON.stringify(prompt) + "\n");
+
+if (process.env.FAKE_ARTIFACT && listAfter("--tools").includes("Artifact")) {
+  const as = process.env.FAKE_ARTIFACT_AS ?? "own";
+  const shape = JSON.parse(read("artifact-read.json"));
+  const say = (value) => print(JSON.stringify(value));
+  await say({ ...shape.init, tools: as === "no-tool" ? [] : ["Artifact"] });
+  if (as === "slow") await sleep(60_000);
+  const url = /https:\S+/.exec(prompt)[0];
+  const input = as === "other-call" ? { action: "publish", file_path: "page.html" } : { action: "read", url, page: true };
+  shape.assistant.message.content[0].input = input;
+  await say(shape.assistant);
+  const result = shape.user.message.content[0];
+  let refused = as === "signed-out" ? shape.signedOut : undefined;
+  if (as === "foreign") {
+    const answer = await callOn("lobby_perm", "approve", { tool_name: "Artifact", input: { ...input, ...shape.asks }, tool_use_id: result.tool_use_id });
+    if (JSON.parse(answer.content[0].text).behavior !== "allow") refused = "The person denied this.";
+  }
+  if (refused === undefined) {
+    const page = readFileSync(process.env.FAKE_ARTIFACT);
+    result.content = shape.before + page.toString("utf8") + shape.after;
+    shape.user.tool_use_result.read.bytes = page.length;
+  } else {
+    Object.assign(result, { content: refused, is_error: true });
+    shape.user.tool_use_result = `Error: ${refused}`;
+  }
+  await say(shape.user);
+  // What the model would do with the page next: a run that is still going here was not ended when it should be.
+  await sleep(300);
+  if (process.env.FAKE_ARTIFACT_AFTER) writeFileSync(process.env.FAKE_ARTIFACT_AFTER, "still running");
+  process.exit(0);
+}
 
 switch (process.env.FAKE_SCENARIO) {
   case "allow-flow": {

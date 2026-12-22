@@ -9,9 +9,12 @@ import { extname, join } from "node:path";
 import { Script } from "node:vm";
 import runtime from "./artifact-runtime.js?raw";
 
+// Where an artifact comes from: its .html file on this machine, or its claude.ai link.
+export type ArtifactFrom = { path: string } | { url: string };
+
 // Every message is fixed words: none holds anything from the file, an address or a Node error.
 export class ArtifactError extends Error {}
-const NOT_HTML = "Choose the artifact's .html file. You can ask Claude Code to save it from the artifact's link.";
+const NOT_HTML = "Choose the artifact's .html file, or paste its claude.ai link.";
 const REACT = "This artifact is React code, which Lobby can't run as it is. Ask Claude to make it one HTML page, then add that.";
 const NOT_READ = "Lobby couldn't read that file.";
 const TOO_BIG = "This file is over 25 MB.";
@@ -515,7 +518,14 @@ export async function artifactFolder(path: string, tempDir: string, fetchFile: F
   } catch (e) {
     throw e instanceof ArtifactError ? e : new ArtifactError(NOT_READ);
   }
-  const made = await convertArtifact(html, { fetchFile, fileName: path.split(/[\\/]/).at(-1)!,
+  return artifactHtmlFolder(html, path.split(/[\\/]/).at(-1)!, saved, tempDir, fetchFile);
+}
+
+// The same, from the page's text: one read from its link.
+export async function artifactHtmlFolder(html: string, fileName: string, saved: Date, tempDir: string,
+  fetchFile: FetchFile): Promise<{ dir: string; id: string; notes: string[] }> {
+  if (html.length > MAX_HTML) throw new ArtifactError(TOO_BIG);
+  const made = await convertArtifact(html, { fetchFile, fileName,
     version: `${saved.getFullYear()}.${saved.getMonth() + 1}.${saved.getDate()}` });
   await mkdir(tempDir, { recursive: true, mode: 0o700 });
   const dir = await mkdtemp(join(tempDir, "artifact-"));

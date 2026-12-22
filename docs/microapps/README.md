@@ -43,8 +43,8 @@ Open **Settings › Microapps › From a folder** and choose the folder, or drop
 
 ### From a Claude artifact
 
-1. **Save the artifact as an `.html` file.** Ask Claude Code: `Save the source of <the artifact's link> to a .html file.`
-2. **Add it.** Open **Settings › Microapps › Claude artifact** and choose the file, or drop it in.
+1. **Paste its link.** Open **Settings › Microapps › Claude artifact**, paste the artifact's claude.ai link and click **Get**. Your own Claude Code reads the page, so it has to be signed in to claude.ai. If someone else made the artifact, you're asked first.
+2. **Or use its file.** Choose the artifact's `.html` file, or drop it in.
 
 It keeps what you save in it, and its questions to Claude go to your own agent. Before you add it, Lobby lists what won't work, such as its connectors. If it's a React artifact, ask Claude to make it one HTML page first.
 

@@ -43,8 +43,8 @@ function fakeClaude(): Record<string, string> {
   return { PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_SCENARIO: "allow-flow" };
 }
 
-async function launch(userData: string): Promise<Page> {
-  app = await launchLobby({ args: ["."], env: { ...process.env, ...fakeClaude(), LOBBY_USER_DATA: userData,
+async function launch(userData: string, env: Record<string, string> = {}): Promise<Page> {
+  app = await launchLobby({ args: ["."], env: { ...process.env, ...fakeClaude(), ...env, LOBBY_USER_DATA: userData,
     LOBBY_CLAUDE_SETTINGS: path.join(temp("lobby-e2e-claude-"), "settings.json") } });
   return app.firstWindow();
 }
@@ -60,12 +60,16 @@ async function addArtifact(page: Page, file: string): Promise<void> {
   await app!.evaluate(({ dialog }, f) => {
     dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [f] })) as unknown as typeof dialog.showOpenDialog;
   }, file);
+  await openArtifactStep(page);
+  await press("add:choose");
+}
+
+async function openArtifactStep(page: Page): Promise<void> {
   await page.locator("button.settings").click();
   await expect.poll(() => inSettings(SHOWN).catch(() => false), LOADED).toBe(true);
   await press("side:microapps");
   await press("add:artifact");
   await expect.poll(() => inSettings("document.querySelector('#s-dialog-title')?.textContent")).toBe("Add a Claude artifact");
-  await press("add:choose");
 }
 
 test("an artifact's .html file becomes a microapp that looks, works and remembers as the page did", async () => {
@@ -144,4 +148,37 @@ test("the same artifact again is an update, and a file that is not one says why"
   await expect.poll(() => inSettings("document.querySelector('.s-drop-err')?.textContent"), LOADED).toBe("This app is already added.");
   await again(html.replace("steps left", "still to do"), "three.html");
   await expect.poll(() => inSettings("document.querySelector('[data-key=\"add:approve\"]')?.textContent"), LOADED).toBe("Update app");
+});
+
+test("a pasted link is read by the person's Claude Code, which asks first when someone else made the artifact", async () => {
+  test.setTimeout(60_000);
+  const page = await launch(temp("lobby-e2e-"), { FAKE_ARTIFACT: FIXTURE, FAKE_ARTIFACT_AS: "foreign" });
+  await openArtifactStep(page);
+  const paste = async (url: string) => {
+    await inSettings(`{ const i = document.querySelector('[data-key="add:url"]'); i.value = ${JSON.stringify(url)}; i.dispatchEvent(new Event("input")); }`);
+    await press("add:fetch");
+  };
+  const why = () => inSettings<string>("document.querySelector('.s-add-err')?.textContent");
+  const answer = async (yes: boolean) => {
+    const inAsk = <T>(code: string) => inPage<T>("lobby-app://ask/", code);
+    await expect.poll(() => inAsk("document.getElementById('a-title')?.textContent"), LOADED).toBe("Let Claude Code read this artifact?");
+    expect(await inAsk("document.body.innerText")).toContain("https://claude.ai/artifact/made-up-release-day");
+    const button = `document.getElementById("${yes ? "a-open" : "a-not-now"}")`;
+    // Allow is off for a moment, so a click still on its way never answers.
+    await expect.poll(() => inAsk(`${button}.disabled`), LOADED).toBe(false);
+    await inAsk(`${button}.click()`);
+  };
+
+  await paste("https://example.com/artifact/made-up-release-day");
+  await expect.poll(why, LOADED).toContain("Paste an artifact's link");
+  await paste("https://claude.ai/artifact/made-up-release-day?from=share");
+  await answer(false);
+  await expect.poll(why, LOADED).toContain("wasn't allowed");
+  await press("add:fetch");
+  await answer(true);
+  await expect.poll(() => inSettings("document.querySelector('#s-dialog-title')?.textContent"), LOADED).toBe("Release day");
+  await press("add:approve");
+  await expect.poll(() => inSettings("document.querySelector('dialog.s-dialog[open]') === null"), LOADED).toBe(true);
+  await open(page);
+  expect(await left()).toBe("2 of 3 steps left");
 });

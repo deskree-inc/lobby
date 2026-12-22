@@ -7,6 +7,7 @@ import type { Approvals } from "../servers/approvals";
 import type { MicroappTasks } from "./agent";
 import type { AgentGate } from "./agent-gate";
 import type { FolderGrants } from "./folders";
+import type { ArtifactFrom } from "./artifact";
 import type { Grants } from "./grants";
 import type { Importer, Staged } from "./importer";
 import type { InstalledMicroapps } from "./installed";
@@ -29,7 +30,7 @@ export interface MicroappSettings {
   forgetAlwaysRun(id: string, argv: string[]): Promise<void>;
   stageFolder(path: string): Promise<Staged>;
   stageGit(url: string, subfolder?: string): Promise<Staged>;
-  stageArtifact(path: string): Promise<Staged>;
+  stageArtifact(from: ArtifactFrom): Promise<Staged>;
   approve(token: string, on: PermissionKey[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
   discard(token: string): Promise<void>;
   checkForUpdate(id: string): Promise<Staged>;
@@ -165,8 +166,8 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
       return importer.stageGit(url, subfolder, { login: true });
     },
 
-    stageArtifact(path) {
-      return importer.stageArtifact(path);
+    stageArtifact(from) {
+      return importer.stageArtifact(from);
     },
 
     // The importer holds the open reviews, so a token is valid exactly when the importer holds it open. Install tells

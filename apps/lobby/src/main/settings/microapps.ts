@@ -5,7 +5,7 @@
 import { isAbsolute } from "node:path";
 import {
   SETTINGS_APPROVE_IMPORT, SETTINGS_CHECK_FOR_UPDATE, SETTINGS_CHOOSE_ARTIFACT, SETTINGS_CHOOSE_FOLDER_FOR, SETTINGS_CHOOSE_FOLDER_TO_IMPORT,
-  SETTINGS_DISCARD_IMPORT, SETTINGS_FORGET_ALWAYS_RUN, SETTINGS_IMPORT_DROPPED_ARTIFACT, SETTINGS_IMPORT_DROPPED_FOLDER, SETTINGS_IMPORT_GIT,
+  SETTINGS_DISCARD_IMPORT, SETTINGS_FORGET_ALWAYS_RUN, SETTINGS_IMPORT_ARTIFACT_LINK, SETTINGS_IMPORT_DROPPED_ARTIFACT, SETTINGS_IMPORT_DROPPED_FOLDER, SETTINGS_IMPORT_GIT,
   SETTINGS_INSTALL_LAUNCHER, SETTINGS_LAUNCHER_STATUS, SETTINGS_MICROAPPS, SETTINGS_REMOVE_LAUNCHER,
   SETTINGS_REMOVE_MICROAPP, SETTINGS_SET_CAP, SETTINGS_SET_PERMISSION, SETTINGS_STAGE_DRAFT, SETTINGS_START_DRAFT, SETTINGS_UPDATE_ALL, SETTINGS_UPDATE_ALL_STATE, SETTINGS_USAGE,
 } from "../../shared/ipc";
@@ -88,11 +88,16 @@ export function registerMicroappChannels(deps: {
   // A Claude artifact's .html file (ADR 0087): chosen in the system's dialog, or dropped.
   handle(SETTINGS_CHOOSE_ARTIFACT, async () => {
     const path = await ask(() => chooseArtifact());
-    return path === null ? null : ask(() => microapps.stageArtifact(path));
+    return path === null ? null : ask(() => microapps.stageArtifact({ path }));
   });
   handle(SETTINGS_IMPORT_DROPPED_ARTIFACT, (path) => {
     valid(isString(path) && path !== "" && isAbsolute(path));
-    return ask(() => microapps.stageArtifact(path as string));
+    return ask(() => microapps.stageArtifact({ path: path as string }));
+  });
+  // Its claude.ai link, pasted: the person's own Claude Code reads it.
+  handle(SETTINGS_IMPORT_ARTIFACT_LINK, (url) => {
+    valid(isString(url));
+    return ask(() => microapps.stageArtifact({ url: url as string }));
   });
   handle(SETTINGS_IMPORT_GIT, (url, subfolder) => {
     valid(isString(url) && (subfolder === undefined || isString(subfolder)));

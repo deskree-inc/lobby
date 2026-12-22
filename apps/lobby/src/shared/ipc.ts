@@ -151,6 +151,7 @@ export const SETTINGS_CHOOSE_FOLDER_TO_IMPORT = "settings:choose-folder-to-impor
 export const SETTINGS_IMPORT_DROPPED_FOLDER = "settings:import-dropped-folder" as const;
 export const SETTINGS_CHOOSE_ARTIFACT = "settings:choose-artifact" as const;
 export const SETTINGS_IMPORT_DROPPED_ARTIFACT = "settings:import-dropped-artifact" as const;
+export const SETTINGS_IMPORT_ARTIFACT_LINK = "settings:import-artifact-link" as const;
 export const SETTINGS_IMPORT_GIT = "settings:import-git" as const;
 export const SETTINGS_OPEN_COMMUNITY = "settings:open-community" as const;   // the Community tab, in place of settings (ADR 0057)
 export const SETTINGS_COMMUNITY_APP = "settings:community-app" as const;     // a Community app's name and folder, for its review

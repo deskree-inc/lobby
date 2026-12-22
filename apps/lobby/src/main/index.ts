@@ -52,7 +52,8 @@ import { loadAgentGate } from "./microapps/agent-gate";
 import { createAppUpdates } from "./microapps/app-updates";
 import { createCommunity } from "./microapps/catalog";
 import { docsMarkdown, type Docs } from "../shared/docs";
-import { artifactFetch, artifactFolder } from "./microapps/artifact";
+import { ArtifactError, artifactFetch, artifactFolder, artifactHtmlFolder } from "./microapps/artifact";
+import { readArtifactLink } from "./connectors/claude-artifact";
 import { createDrafts } from "./microapps/drafts";
 import { loadFolderGrants, touchesOwn } from "./microapps/folders";
 import { fetchFromGit, systemGit, type GitHubLogin } from "./microapps/git";
@@ -405,6 +406,14 @@ async function askForPermissions(m: Microapp, names: PermissionName[], lookup: (
   const labels = words.map((w) => w.label.charAt(0).toLowerCase() + w.label.slice(1));
   const said = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}` : labels[0];
   return askInWindow.permission({ kind: "permission", title: `${shown(m.name)} wants to ${said}`, note: words.map((w) => w.text).join(" ") });
+}
+
+// Claude Code asks the person before it reads an artifact someone else made. Lobby shows that question in its own dialog
+// and passes the answer on; "Not now" is the default, and Escape or closing it is "Not now" too.
+async function askToReadArtifact(url: string): Promise<boolean> {
+  if (!askInWindow) return false;
+  return await askInWindow.session({ kind: "session", title: "Let Claude Code read this artifact?",
+    note: `Someone else may have made ${url}. Lobby makes an app from it, and you see what the app can do before you add it.`, yes: "Allow" }) === "allow";
 }
 
 // Asks the person the first time a microapp opens a session (decision 17), with the address notice under it while
@@ -968,7 +977,14 @@ async function start(): Promise<void> {
     installed: registry, grants, state, gate, commands, stagingDir,
     importLimits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES },
     // A Claude artifact's libraries and fonts come from the hosts artifact.ts lists, once, when it is added (ADR 0087).
-    convertArtifact: (path) => artifactFolder(path, stagingDir, artifactFetch((u, init) => fetch(u, init))),
+    // From its link, the person's own Claude Code reads the page: Lobby never opens claude.ai itself.
+    convertArtifact: async (from) => {
+      const fetchFile = artifactFetch((u, init) => fetch(u, init));
+      if ("path" in from) return artifactFolder(from.path, stagingDir, fetchFile);
+      const read = await readArtifactLink(from.url, { program: () => resolveProgram("claude", process.env), endpoint, confirm: askToReadArtifact });
+      if (!read.ok) throw new ArtifactError(read.reason);
+      return artifactHtmlFolder(read.html, "artifact.html", new Date(), stagingDir, fetchFile);
+    },
     // Only the person's own Add from git and Update ask for the login, never for an address from an invitation, and the
     // switch is read at each fetch (issue #320).
     fetchGit: (url, subfolder, { login }) => {

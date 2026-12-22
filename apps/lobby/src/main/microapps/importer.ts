@@ -6,7 +6,8 @@ import { lstat, mkdir, mkdtemp, readdir, realpath, rm, stat } from "node:fs/prom
 import { dirname, join } from "node:path";
 import type { Commands } from "../commands";
 import { folderDigest } from "../sessions/digest";
-import { ArtifactError } from "./artifact";
+import { ArtifactError, type ArtifactFrom } from "./artifact";
+import { artifactLink, NOT_A_LINK } from "./artifact-link";
 import type { AgentGate } from "./agent-gate";
 import { checkFolder, type CheckFinding, type CheckReport } from "./check";
 import { checkGitUrl, GitError } from "./git";
@@ -43,9 +44,9 @@ export interface Importer {
   // Add from git and Update, never for an address from an invitation. invited (prepareJoin's only) records the source
   // as invited, and turns login off.
   stageGit(url: string, subfolder?: string, opts?: { updates?: string; login?: boolean; invited?: boolean }): Promise<Staged>;
-  // The microapp made from a Claude artifact's .html file (ADR 0087). One made before from an artifact of the same name
-  // is updated.
-  stageArtifact(path: string): Promise<Staged>;
+  // The microapp made from a Claude artifact, its .html file or its claude.ai link (ADR 0087). One made before from an
+  // artifact of the same name is updated.
+  stageArtifact(from: ArtifactFrom): Promise<Staged>;
   stagedDigest(token: string): Promise<string | undefined>;      // folderDigest of an open review's copy
   stagedIcon(token: string): { dir: string; icon: string } | undefined; // an open review's copy and its manifest's icon
   approve(token: string, on: PermissionKey[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
@@ -96,7 +97,7 @@ interface Review { staged: Staged; copy?: string; microapp?: Microapp; updates?:
 export function createImporter(deps: { installed: InstalledMicroapps; grants: Grants; state: MicroappState; gate: AgentGate;
   commands: Commands; stagingDir: string; importLimits: { maxFiles: number; maxBytes: number };
   fetchGit?: (url: string, subfolder: string | undefined, opts: { login: boolean }) => Promise<{ dir: string; source: Source }>;
-  convertArtifact?: (path: string) => Promise<{ dir: string; id: string; notes: string[] }> }): Importer {
+  convertArtifact?: (from: ArtifactFrom) => Promise<{ dir: string; id: string; notes: string[] }> }): Importer {
   const { installed, grants, state, gate, commands, stagingDir, importLimits } = deps;
   // stagingDir is <user data>/staging, so its parent is Lobby's own folder.
   const ownDir = dirname(stagingDir);
@@ -350,12 +351,16 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
   }
 
   // Makes the artifact's folder, stages it and removes it. Without `updates` the id it was given says whether it is new.
-  async function convertAndStage(path: string, updates?: string): Promise<Staged> {
-    const source: Source = { kind: "artifact", path };
+  async function convertAndStage(from: ArtifactFrom, updates?: string): Promise<Staged> {
+    // Checked here for an update too: installed.json is a file on disk. A refused review never holds the text it refused.
+    const url = "url" in from ? artifactLink(from.url) : undefined;
+    if ("url" in from && url === undefined) return refusedReview({ kind: "artifact" }, NOT_A_LINK);
+    const checked: ArtifactFrom = url === undefined ? from : { url };
+    const source: Source = { kind: "artifact", ...checked };
     let made: { dir: string; id: string; notes: string[] };
     try {
       if (deps.convertArtifact === undefined) throw new ArtifactError(NOT_CONVERTED);
-      made = await deps.convertArtifact(path);
+      made = await deps.convertArtifact(checked);
     } catch (e) {
       return refusedReview(source, e instanceof ArtifactError ? e.message : NOT_CONVERTED);
     }
@@ -402,7 +407,7 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       if (source.kind === "draft") return refused(DRAFT);
       if (source.kind === "session") return refused(SESSION);
       if (source.kind === "folder") return stage(source.path, source, { updates: id, inside: true });
-      if (source.kind === "artifact") return convertAndStage(source.path, id);
+      if (source.kind === "artifact") return convertAndStage(typeof source.url === "string" ? { url: source.url } : { path: source.path ?? "" }, id);
       if (deps.fetchGit === undefined) return refused(NO_GIT);
       // installed.json is a file on disk, so what it recorded is checked again before git starts.
       const checked = checkGitUrl(source.url);
@@ -423,8 +428,8 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
         { login: opts?.login === true, invited: opts?.invited === true }, opts?.updates);
     },
 
-    async stageArtifact(path) {
-      const staged = await convertAndStage(path);
+    async stageArtifact(from) {
+      const staged = await convertAndStage(from);
       if (staged.upToDate !== true) return staged;
       await this.discard(staged.token);
       return refusedReview(staged.source, ALREADY);

@@ -8,7 +8,8 @@ import type { PermissionBroker } from "./broker";
 export interface PermissionRoute {
   cwd: string;                                                  // real path of the session's working folder
   folders?: string[];                                           // real paths of the folders given with --add-dir
-  onAsk(ask: PermissionAsk, toolUseId: string): Promise<{ allow: boolean }>; // toolUseId is the request's tool_use_id
+  // toolUseId is the request's tool_use_id; input is the tool's, for a route that checks it, never to keep or show whole
+  onAsk(ask: PermissionAsk, toolUseId: string, input: unknown): Promise<{ allow: boolean }>;
 }
 export interface PermissionEndpoint {
   urlFor(taskId: string, route?: PermissionRoute): string;
@@ -152,7 +153,7 @@ export async function startPermissionEndpoint(broker: PermissionBroker, options:
       const ask: PermissionAsk = {
         id: randomUUID(), taskId: task.taskId, toolName, summary: await summaryOf(toolName, args.input, task.route, opts),
       };
-      const { allow } = await (task.route ? task.route.onAsk(ask, toolUseId) : broker.ask(ask));
+      const { allow } = await (task.route ? task.route.onAsk(ask, toolUseId, args.input) : broker.ask(ask));
       return allow ? ALLOW : DENY;
     } catch {
       return DENY;
