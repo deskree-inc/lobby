@@ -16,25 +16,30 @@ Under Settings > Agents a connected Antigravity was listed off in the Agent menu
 
 - **Codex is found inside `ChatGPT.app`** too, for its row, its tasks and the switch for Lobby's tools. A `ChatGPT.app` without the program inside does not count.
 - **Codex runs through its own `codex app-server`.** `connectors/codex-wire.ts` answers the protocol connector's calls with Codex's, so asks, stops, folders and Lobby's tools go through the same code as every other agent's. No package is added.
-  - A task that may change files starts with `approvalPolicy: "untrusted"` and a sandbox that writes only the task's folder and the granted ones. Codex then asks before every command and edit.
+  - A task that may change files starts with `approvalPolicy: "untrusted"` and a sandbox that writes only the task's folder and the granted ones. Codex then asks before each command it starts and each edit. The ask names every file and whether it is created, edited, moved or deleted, the folder when it is not the task's, and quotes the reason given.
   - A read-only task starts with a read-only sandbox and `approvalPolicy: "never"`. Codex runs commands in it without asking, but its sandbox stops them writing.
   - Codex retries for ever without a network. Lobby ends a turn that has only been retrying for a minute.
+- **No Codex task runs while a rules file allows commands.** A rule saved by Codex's "don't ask again" makes a matching command skip both the ask and the sandbox, in a read-only task too, and `codex app-server` has no switch to leave rules out. Lobby looks for an allow rule in Codex's own `rules` folder, the machine's, and `.codex/rules` of the task's folder and those above it, and changes nothing.
+  - The server Settings installs in Codex for Lobby's tools is off for a task, which gets one of its own, `lobby_task`, with only the tools it was granted.
 - **Antigravity runs through `agy acp`,** in its `default` mode for a task that may change files and `plan` for a read-only one. Both ask before a command, an edit, or a read outside the session's folders, and a read-only task's asks are all denied. Granted folders are named in `session/new`.
-- **Lobby refuses Antigravity tasks while `toolPermission` is `always-proceed`** in its command-line settings, because then even `plan` runs commands with nobody asked. Lobby reads that one setting and changes nothing.
+- **Lobby refuses Antigravity tasks while its command-line settings let anything but a read run unasked:** a `toolPermission` other than `request-review` or `strict`, or an allowed command or edit. Those apply in `plan` too. Lobby reads that file and changes nothing.
 - **Settings says what is missing.** Opening Settings > Agents asks each connected agent what it offers, the way 0083 already asked the chosen one. An agent whose program, sign-in or setting is missing shows "Can't run Lobby's tasks yet", what to do, and "Check again" on its row, and is off in the Agent menu with a short reason. A web address in those words is a link that opens in the browser; the page sends the agent's id and the main process holds the address. A task that fails says the same, naming its own agent rather than Claude Code.
 
 ## Alternatives considered
 
 - **The `codex-acp` adapter package.** A runtime package, which 0020 rules out, for a small part of the protocol.
 - **Driving Antigravity's desktop app.** Its bundle holds no program that speaks a protocol.
+- **Running a task under the person's saved allow rules,** as a Cursor task does (0083). A read-only task may be given other people's text, and could then change files anywhere. The product owner may choose this later; until then the safer answer holds.
 - **Not listing an agent that can't run a task.** The person sees it as connected and is left to guess, which is the complaint this answers.
 
 ## Consequences
 
 - A read-only Codex task can read any folder on the computer, granted or not. The Agent row says so.
-- Antigravity reads and writes under `/tmp` without asking, and follows the person's own allow rules and MCP servers. A Codex task uses the person's own Codex settings and MCP servers.
+- Antigravity reads and writes under `/tmp` without asking. Both use the person's own MCP servers, whose tools may run unasked if the person set them to.
+- A person who told Codex or Antigravity to always allow a command must take that back before Lobby runs a task on it. The row says which file.
+- An acting Codex task may also write in the temp folders. Once a command that takes input, such as a shell, is allowed, what the task types into it is not asked again; it stays in the sandbox that command got.
 - Opening Settings > Agents starts each connected agent's program once, in an empty folder, with nothing prompted.
-- **Run for real,** on Linux against stand-in models, with codex-cli 0.179.0 and agy 1.6.2 (`codex-antigravity.live.test.ts`, opt-in): commands and edits are asked, a denied one changes nothing, a read-only task changes nothing, a granted folder is read, and being signed out is recognised.
+- **Run for real,** on Linux against stand-in models, with codex-cli 0.179.0 and agy 1.6.2 (`codex-antigravity.live.test.ts`, opt-in): commands and edits are asked, a denied one changes nothing, a read-only task changes nothing, a granted folder is read, being signed out is recognised, and an allow rule is refused.
 - **Not verified:** either agent with a real account, on macOS or on Windows; the program inside `ChatGPT.app` running a task (only its place and version were checked); Antigravity's ask before it calls one of Lobby's tools; whether hooks the person trusted run when Settings asks Codex.
 
 ## Revisit when

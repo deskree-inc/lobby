@@ -1,7 +1,7 @@
 // Codex's own protocol, `codex app-server`, behind the calls of the Agent Client Protocol (ADR 0086), so a Codex task
 // runs through the same connector, asks and stops as every other agent's. Written from the types codex-cli 0.179.0
 // generates and from runs of it. Nothing here logs a message, and no error carries anything Codex sent.
-import type { SessionRequest } from "./types";
+import { summarizeToolInput, type SessionRequest } from "./types";
 import { AgentFailure, WireError, wirePeer, type WirePeer } from "./acp-wire";
 import type { TaskFailure } from "../../shared/task-failure";
 
@@ -9,6 +9,11 @@ type Fields = Record<string, unknown>;
 type Model = { id: string; name: string; efforts: string[]; effort?: string };
 type Turn = { id?: string; cancelled?: boolean; resolve(v: unknown): void; reject(e: Error): void };
 
+// The task's own server for Lobby's tools. The person's Codex may hold one named "lobby", from Settings' switch: Codex
+// would merge the two, and it serves more than the task was given, so it is off for a task.
+const TASK_SERVER = "lobby_task";
+const PERSONS_SERVER = { lobby: { command: "lobby", enabled: false } };
+const serverName = (name: string) => (name === TASK_SERVER ? "lobby" : name);
 const REASON_LIMIT = 300;
 // Codex keeps trying while it has no network. A turn that has only been retrying for this long is ended as offline.
 export const RETRY_MS = 60_000;
@@ -35,25 +40,35 @@ export function codexFailure(info: unknown): TaskFailure {
   return "unknown";
 }
 
-// Every file an edit touches, and where a moved one goes, so none is left out of what the person is asked.
-function editedFiles(changes: unknown): string[] {
-  return list(changes).flatMap((c) => {
-    const to = text(fields(c.kind).move_path);
-    return to === "" ? [text(c.path)] : [text(c.path), to];
-  }).filter((path) => path !== "");
+// What an edit does to each file it touches, so none is left out of what the person is asked.
+type Edit = { path: string; does: "Edit" | "Create" | "Delete" | "Move"; to?: string };
+function editedFiles(changes: unknown): Edit[] {
+  return list(changes).flatMap((c): Edit[] => {
+    const path = text(c.path);
+    const { type, move_path } = fields(c.kind);
+    if (path === "") return [];
+    if (text(move_path) !== "") return [{ path, does: "Move", to: text(move_path) }];
+    return [{ path, does: type === "delete" ? "Delete" : type === "add" ? "Create" : "Edit" }];
+  });
+}
+function editLine(e: Edit, cwd: string): string {
+  const shown = (path: string) => summarizeToolInput("Edit", { file_path: path }, cwd); // inside the task's folder: from there
+  return `${e.does} ${shown(e.path)}${e.to === undefined ? "" : ` to ${shown(e.to)}`}`;
 }
 
-function editCall(toolCallId: unknown, files: string[]): Fields {
-  if (files.length === 1) return { toolCallId, kind: "edit", title: "Edit", locations: [{ path: files[0] }] };
-  return { toolCallId, kind: "other", title: `Edit ${files.length} files`, rawInput: files };
+function editCall(toolCallId: unknown, files: Edit[], cwd: string, more: string[] = []): Fields {
+  const [first] = files;
+  if (files.length === 1 && more.length === 0 && first?.does === "Edit") return { toolCallId, kind: "edit", title: "Edit", locations: [{ path: first.path }] };
+  const title = files.length === 1 ? first!.does : `Change ${files.length} files`;
+  return { toolCallId, kind: "other", title, rawInput: [...more, ...files.map((e) => editLine(e, cwd))] };
 }
 
 // One of Codex's items as a tool call, or undefined for one that is no tool, such as a message.
-function toolCall(item: Fields): Fields | undefined {
+function toolCall(item: Fields, cwd: string): Fields | undefined {
   const toolCallId = item.id;
   if (item.type === "commandExecution") return { toolCallId, kind: "execute", title: text(item.command), rawInput: { command: item.command } };
-  if (item.type === "fileChange") return editCall(toolCallId, editedFiles(item.changes));
-  if (item.type === "mcpToolCall") return { toolCallId, kind: "other", title: `${text(item.server)}: ${text(item.tool)}`, rawInput: item.arguments };
+  if (item.type === "fileChange") return editCall(toolCallId, editedFiles(item.changes), cwd);
+  if (item.type === "mcpToolCall") return { toolCallId, kind: "other", title: `${serverName(text(item.server))}: ${text(item.tool)}`, rawInput: item.arguments };
   if (item.type === "webSearch") return { toolCallId, kind: "fetch", title: "Web search" };
   return undefined;
 }
@@ -72,8 +87,9 @@ export function codexPeer(fromAgent: NodeJS.ReadableStream, toAgent: NodeJS.Writ
   let effort: string | undefined;                 // what the person chose, or what the thread started with
   let turn: Turn | undefined;
   let retrying: ReturnType<typeof setTimeout> | undefined;
+  let trouble: TaskFailure = "offline";           // why Codex last said it is retrying
   const calls = new Map<string, Fields>();        // this turn's tool calls, by item id
-  const edits = new Map<string, string[]>();      // the files of this turn's edits, by item id
+  const edits = new Map<string, Edit[]>();      // the files of this turn's edits, by item id
 
   function settle(end: (t: Turn) => void): void {
     clearTimeout(retrying);
@@ -100,9 +116,11 @@ export function codexPeer(fromAgent: NodeJS.ReadableStream, toAgent: NodeJS.Writ
     if (method === "error") {
       // Codex goes on by itself while willRetry; a failure that ends the turn comes with turn/completed.
       if (params.willRetry === true) {
+        const why = codexFailure(fields(params.error).codexErrorInfo);
+        trouble = why === "unknown" ? "offline" : why;
         retrying ??= setTimeout(() => {
           if (turn) interrupt(turn);
-          settle((t) => t.reject(new AgentFailure("offline")));
+          settle((t) => t.reject(new AgentFailure(trouble)));
         }, opts.retryMs ?? RETRY_MS);
       }
       return;
@@ -127,7 +145,7 @@ export function codexPeer(fromAgent: NodeJS.ReadableStream, toAgent: NodeJS.Writ
     }
     if (method !== "item/started" && method !== "item/completed") return;
     const item = fields(params.item);
-    const call = toolCall(item);
+    const call = toolCall(item, req.cwd);
     if (!call || typeof item.id !== "string") return;
     calls.set(item.id, call);
     if (item.type === "fileChange") edits.set(item.id, editedFiles(item.changes));
@@ -147,30 +165,32 @@ export function codexPeer(fromAgent: NodeJS.ReadableStream, toAgent: NodeJS.Writ
     const params = fields(raw);
     const toolCallId = params.itemId;
     const known = calls.get(text(toolCallId));
-    // Why Codex asks, such as to run a command again outside its sandbox. The person needs it to decide.
+    // The reason is Codex's, or the model's own words for running a command outside the sandbox: nothing in the ask
+    // tells the two apart, so it is quoted, with what allowing it may mean.
     const reason = text(params.reason).slice(0, REASON_LIMIT);
-    const why = reason === "" ? "" : `\n(Codex: ${reason})`;
+    const why = reason === "" ? "" : `\n(Codex says: "${reason}". This may run outside its sandbox.)`;
+    const folder = text(params.cwd);
+    const where = folder === "" || folder === req.cwd ? "" : `\n(in ${folder})`;
     if (method === "item/commandExecution/requestApproval") {
       const host = text(fields(params.networkApprovalContext).host);
       const command = text(params.command) || (host === "" ? text(known?.title) : "");
-      const what = `${command}${host === "" ? "" : `${command === "" ? "" : "\n"}Network access to ${host}`}${why}`;
+      const what = `${command}${host === "" ? "" : `${command === "" ? "" : "\n"}Network access to ${host}`}`;
       if (what === "") return { decision: "decline" };
-      return { decision: DECISIONS[await ask({ toolCallId, kind: "execute", title: known?.title ?? what, rawInput: { command: what } })] };
+      return { decision: DECISIONS[await ask({ toolCallId, kind: "execute", title: known?.title ?? what, rawInput: { command: `${what}${where}${why}` } })] };
     }
     if (method === "item/fileChange/requestApproval") {
       const files = edits.get(text(toolCallId)) ?? [];
       // An edit whose files are not known is never put to the person as if they were.
       if (files.length === 0) return { decision: "decline" };
       const root = text(params.grantRoot);
-      const more = [...(root === "" ? [] : [`and write anywhere under ${root}`]), ...(reason === "" ? [] : [`Codex: ${reason}`])];
-      const call = more.length === 0 ? editCall(toolCallId, files) : { toolCallId, kind: "other", title: "Edit", rawInput: [...more, ...files] };
-      return { decision: DECISIONS[await ask(call)] };
+      const more = [...(root === "" ? [] : [`Write anywhere under ${root}`]), ...(reason === "" ? [] : [`Codex says: "${reason}"`])];
+      return { decision: DECISIONS[await ask(editCall(toolCallId, files, req.cwd, more))] };
     }
     if (method === "mcpServer/elicitation/request") {
       const meta = fields(params._meta);
       // Only the approval of a tool call. A server's own question or link is not one, and is declined.
       if (meta.codex_approval_kind !== "mcp_tool_call") return { action: "decline", content: null, _meta: null };
-      const title = `${text(params.serverName)}: ${text(meta.tool_name)}`;
+      const title = `${serverName(text(params.serverName))}: ${text(meta.tool_name)}`;
       // The ask names no item, so it is matched to the call of that tool that is under way.
       const under = [...calls.values()].filter((c) => c.title === title).at(-1);
       const answer = await ask({ toolCallId: under?.toolCallId ?? `${text(params.turnId)}:${title}`, kind: "other", title, rawInput: meta.tool_params });
@@ -198,14 +218,14 @@ export function codexPeer(fromAgent: NodeJS.ReadableStream, toAgent: NodeJS.Writ
     const account = fields(await wire.request("account/read", {}));
     // An API key or another provider needs no account, and Codex says so.
     if (account.requiresOpenaiAuth === true && !account.account) throw new WireError(SIGNED_OUT, "Not signed in");
-    const servers = Object.fromEntries(list(params.mcpServers).map((s) => [text(s.name), { url: s.url, default_tools_approval_mode: "prompt" }]));
+    const servers = Object.fromEntries(list(params.mcpServers).map((s) => [text(s.name) === "lobby" ? TASK_SERVER : text(s.name), { url: s.url, default_tools_approval_mode: "prompt" }]));
     // A read-only task runs its commands in Codex's read-only sandbox with nobody asked: no file changes and no network.
     // An acting one asks for each command and edit ("untrusted"). It starts read-only too, and each turn opens its
     // work folder: a thread started writable may be saved as a trusted project in the person's config.toml.
     const approvalPolicy = readOnly ? "never" : "untrusted";
     const started = fields(await wire.request("thread/start", {
       cwd: params.cwd, ephemeral: true, sandbox: "read-only", approvalPolicy, approvalsReviewer: "user",
-      ...(Object.keys(servers).length === 0 ? {} : { config: { mcp_servers: servers } }),
+      config: { mcp_servers: { ...PERSONS_SERVER, ...servers } },
     }));
     const thread = fields(started.thread).id;
     // Rules an organization manages can override what was asked for. A task never runs under others than these.

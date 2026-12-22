@@ -125,8 +125,8 @@ type ThemeName = keyof typeof THEMES;
 const TASK_INHERITS: Partial<Record<HarnessId, string>> = {
   cursor: "Its tasks use your own Cursor rules, MCP servers and command allowlist, and can read any folder, not only the ones you gave the app.",
   opencode: "Its tasks use your own OpenCode providers, plugins and MCP servers. Lobby makes it ask before every command, edit and folder outside the task's.",
-  codex: "Its tasks use your own Codex settings and MCP servers, and can read any folder, not only the ones you gave the app. One that can change files asks before every command and edit; a read-only one runs commands without asking, in Codex's sandbox, which lets nothing be changed.",
-  antigravity: "Its tasks use your own Antigravity rules, MCP servers and allowed commands. Anything else asks: every command, edit and read outside the folders you gave the app.",
+  codex: "Its tasks use your own Codex settings and MCP servers, and can read any folder, not only the ones you gave the app. One that can change files asks before each command it starts and each edit; a read-only one runs commands without asking, in Codex's sandbox, which stops them changing files.",
+  antigravity: "Its tasks use your own Antigravity rules and MCP servers. They ask before every command, edit and read outside the folders you gave the app, but can use the computer's /tmp folder without asking.",
 };
 // Beside an agent in the Agent menu that can't run a task until something is put right; its row says what (ADR 0086).
 const LACKS: Partial<Record<TaskFailure, string>> = { "not-installed": "Program not found", "signed-out": "Not signed in", setting: "Needs a setting changed" };

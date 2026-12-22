@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TaskChoice } from "../config";
 import { acpConnector } from "./acp";
-import { antigravityAgent, CODEX_IN_APPS, codexProgram, type AcpAgentSpec } from "./acp-agents";
+import { allowsCommands, antigravityActsUnasked, antigravityAgent, CODEX_IN_APPS, codexAgent, codexProgram, type AcpAgentSpec } from "./acp-agents";
 import { acpChoices } from "./acp-choices";
 import { codexFailure, codexPeer } from "./codex-wire";
 import { describeConnectorContract } from "./contract";
@@ -62,7 +62,8 @@ async function run(scenario: string, opts: { allow?: boolean; req?: Partial<Sess
 describe("Codex's app server", () => {
   it("an acting task asks for everything, starts in the read-only sandbox, and its turn may write in the work folder and granted folders only", async () => {
     const { params, sent } = await run("allow-flow", { req: { extraFolders: [{ path: "/made/w", write: true }, { path: "/made/r", write: false }] } });
-    expect(params("thread/start")).toEqual({ cwd, ephemeral: true, sandbox: "read-only", approvalPolicy: "untrusted", approvalsReviewer: "user" });
+    expect(params("thread/start")).toEqual({ cwd, ephemeral: true, sandbox: "read-only", approvalPolicy: "untrusted", approvalsReviewer: "user",
+      config: { mcp_servers: { lobby: { command: "lobby", enabled: false } } } });
     expect(params("turn/start").sandboxPolicy).toMatchObject({ type: "workspaceWrite", writableRoots: ["/made/w"], networkAccess: false });
     expect(sent.every((m) => !("jsonrpc" in m))).toBe(true);
   }, TIMEOUT);
@@ -78,24 +79,23 @@ describe("Codex's app server", () => {
 
   it("an ask shows the whole command and why Codex asks; messages are numbered, and another thread's text is dropped", async () => {
     const { asks, events } = await run("allow-flow");
-    expect(asks[0]!.summary).toBe("/bin/sh -lc 'touch hello.txt'\n(Codex: retry without sandbox?)");
+    expect(asks[0]!.summary).toBe("/bin/sh -lc 'touch hello.txt'\n(Codex says: \"retry without sandbox?\". This may run outside its sandbox.)");
     expect(events.filter((e) => e.type === "text")).toEqual([{ type: "text", text: "I will make a file.", message: 0 }, { type: "text", text: "Done.", message: 1 }]);
   }, TIMEOUT);
 
   it("an edit's ask names its file, and every file when there are several", async () => {
     const one = await run("edits");
-    expect(one.asks[0]).toMatchObject({ toolName: "Edit", summary: "a.txt" });
+    expect(one.asks[0]).toMatchObject({ toolName: "Create", summary: "Create a.txt" });
     expect(one.replies).toEqual([{ decision: "accept" }]);
     const two = await run("edits-many", { allow: false });
-    expect(two.asks[0]!.toolName).toBe("Edit 2 files");
-    expect(two.asks[0]!.summary).toContain("a.txt");
-    expect(two.asks[0]!.summary).toContain("b.txt");
-    expect(two.events).toContainEqual({ type: "tool", id: "call-1", name: "Edit 2 files", status: "failed" });
+    expect(two.asks[0]!.toolName).toBe("Change 2 files");
+    expect(two.asks[0]!.summary).toBe("Create a.txt\nCreate b.txt");
+    expect(two.events).toContainEqual({ type: "tool", id: "call-1", name: "Change 2 files", status: "failed" });
   }, TIMEOUT);
 
   it("Lobby's tools are given to the thread, set to ask, and a call is asked as one tool", async () => {
     const { asks, params, replies, events } = await run("tool", { req: { lobbyTools: { url: "http://127.0.0.1:1/made" } } });
-    expect(params("thread/start").config).toEqual({ mcp_servers: { lobby: { url: "http://127.0.0.1:1/made", default_tools_approval_mode: "prompt" } } });
+    expect(params("thread/start").config).toEqual({ mcp_servers: { lobby: { command: "lobby", enabled: false }, lobby_task: { url: "http://127.0.0.1:1/made", default_tools_approval_mode: "prompt" } } });
     expect(asks[0]).toMatchObject({ toolName: "lobby: act", summary: '{"a":1}' });
     expect(replies).toEqual([{ action: "accept", content: {}, _meta: null }]);
     expect(events.filter((e) => e.type === "tool").map((e) => [e.id, e.status])).toEqual([["call-1", "started"], ["call-1", "completed"]]);
@@ -176,7 +176,42 @@ describe("finding the programs", () => {
   });
 });
 
+describe("Codex's rules", () => {
+  it("a rule counts as an allow unless it says prompt or forbidden", () => {
+    expect(allowsCommands("")).toBe(false);
+    expect(allowsCommands('prefix_rule(pattern=["rm"], decision="forbidden")\nprefix_rule(pattern=["git"], decision = "prompt")')).toBe(false);
+    expect(allowsCommands('# prefix_rule(pattern=["ls"])')).toBe(false);
+    expect(allowsCommands('prefix_rule(pattern=["touch"], decision="allow")')).toBe(true);
+    expect(allowsCommands('prefix_rule(pattern=["touch"])')).toBe(true);
+    expect(allowsCommands('# decision="prompt"\nprefix_rule(pattern=["touch"])')).toBe(true);
+  });
+
+  it("a task is refused while an allow rule exists, in Codex's folder or the project's", async () => {
+    const agent = codexAgent([], join(scratch, "codex"));
+    expect(await agent.unsafe!(cwd)).toBe(false);
+    for (const [folder, from] of [[join(cwd, ".codex", "rules"), join(cwd, "a", "b")], [join(scratch, "codex", "rules"), cwd]] as const) {
+      await mkdir(folder, { recursive: true });
+      await writeFile(join(folder, "default.rules"), 'prefix_rule(pattern=["touch"], decision="allow")\n');
+      expect(await agent.unsafe!(from)).toBe(true);
+      await rm(folder, { recursive: true });
+    }
+    expect(await agent.unsafe!(cwd)).toBe(false);
+  });
+});
+
+describe("a program that ends before it answers", () => {
+  it("is named in Settings as not working", async () => {
+    const broken: AcpAgentSpec = { ...spec(), command: async () => ({ file: process.execPath, args: ["-e", "process.exit(1)"], env: {} }) };
+    expect(await acpChoices(broken, cwd)).toMatchObject({ missing: "unknown", error: expect.stringContaining("run codex in a terminal") });
+  }, TIMEOUT);
+});
+
 describe("Antigravity", () => {
+  it("an allowed command or edit, or a mode that does not ask, counts as acting unasked", () => {
+    for (const s of ["", "{}", '{"toolPermission":"strict"}', '{"permissions":{"allow":["read_file(/made)"],"deny":["command(rm)"]}}']) expect(antigravityActsUnasked(s)).toBe(false);
+    for (const s of ['{"toolPermission":"proceed-in-sandbox"}', '{"permissions":{"allow":["command(touch)"]}}', '{"permissions":{"allow":"x"}}', '{ // note\n"toolPermission":"request-review"}']) expect(antigravityActsUnasked(s)).toBe(true);
+  });
+
   it("runs in plan mode read-only and default mode acting", () => {
     expect(antigravityAgent(scratch).modeFor("read-only")).toEqual({ setModeId: "plan" });
     expect(antigravityAgent(scratch).modeFor("acting")).toEqual({ setModeId: "default" });
@@ -184,15 +219,15 @@ describe("Antigravity", () => {
 
   it("a task is refused, and Settings says why, while its settings run everything unasked", async () => {
     const agent = antigravityAgent(scratch);
-    expect(await agent.unsafe!()).toBe(false);
+    expect(await agent.unsafe!(cwd)).toBe(false);
     const file = join(scratch, ".gemini", "antigravity-cli", "settings.json");
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, '{ "toolPermission": "request-review" }');
-    expect(await agent.unsafe!()).toBe(false);
+    expect(await agent.unsafe!(cwd)).toBe(false);
     await writeFile(file, '{ "toolPermission": "always-proceed" }');
-    expect(await agent.unsafe!()).toBe(true);
+    expect(await agent.unsafe!(cwd)).toBe(true);
     const unsafe: AcpAgentSpec = { ...agent, command: async () => ({ file: join(scratch, "never-started"), args: [], env: {} }) };
-    expect(await acpChoices(unsafe, cwd)).toMatchObject({ missing: "setting", error: expect.stringContaining("always-proceed") });
+    expect(await acpChoices(unsafe, cwd)).toMatchObject({ missing: "setting", error: expect.stringContaining("request-review") });
     const events: TaskEvent[] = [];
     const session = acpConnector(unsafe).openSession({ cwd, mode: "read-only" });
     await session.prompt("x", { onEvent: (e) => events.push(e), onPermission: async () => ({ allow: true }) }).done;

@@ -38,6 +38,7 @@ beforeEach(async () => {
     let body = "";
     req.on("data", (d) => { body += d; }).on("end", () => {
       if (req.method === "GET") return res.end("{}");
+      if (req.url === "/made") return res.writeHead(404).end(); // Lobby's tools, which these tasks never call
       res.setHeader("content-type", "text/event-stream");
       res.end(reply(JSON.parse(body) as Json));
     });
@@ -72,7 +73,7 @@ async function run(spec: AcpAgentSpec, req: Partial<SessionRequest>, allow: bool
 const COMPLETED = { type: "done", outcome: "completed" };
 
 describe.skipIf(CODEX === "")("Codex, live", () => {
-  const spec = (): AcpAgentSpec => ({ ...codexAgent([]), command: async () => ({ file: CODEX, args: ["app-server"], env: { HOME: home, CODEX_HOME: join(home, ".codex") } }) });
+  const spec = (): AcpAgentSpec => ({ ...codexAgent([], join(home, ".codex")), command: async () => ({ file: CODEX, args: ["app-server"], env: { HOME: home, CODEX_HOME: join(home, ".codex") } }) });
   const event = (type: string, more: Json) => `event: ${type}\ndata: ${JSON.stringify({ type, ...more })}\n\n`;
 
   // Asks for one shell command, then ends the turn.
@@ -101,7 +102,7 @@ describe.skipIf(CODEX === "")("Codex, live", () => {
     expect(await readdir(cwd)).toEqual(["made.txt"]);
     command("apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: patched.txt\n+hi\n*** End Patch\nEOF");
     const edit = await run(spec(), {}, false);
-    expect(edit.asks).toEqual([expect.objectContaining({ toolName: "Edit", summary: "patched.txt" })]);
+    expect(edit.asks).toEqual([expect.objectContaining({ toolName: "Create", summary: "Create patched.txt" })]);
     expect(existsSync(join(cwd, "patched.txt"))).toBe(false);
     expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toBe(CONFIG());
   }, TIMEOUT);
@@ -113,6 +114,31 @@ describe.skipIf(CODEX === "")("Codex, live", () => {
     expect(tools).toEqual(["started", "failed"]);
     expect(end).toEqual(COMPLETED);
     expect(await readdir(cwd)).toEqual([]);
+  }, TIMEOUT);
+
+  it("deleting a file is asked as that", async () => {
+    await writeFile(join(cwd, "precious.txt"), "x\n");
+    command("apply_patch <<'EOF'\n*** Begin Patch\n*** Delete File: precious.txt\n*** End Patch\nEOF");
+    expect((await run(spec(), {}, false)).asks[0]).toMatchObject({ toolName: "Delete", summary: "Delete precious.txt" });
+    expect(existsSync(join(cwd, "precious.txt"))).toBe(true);
+  }, TIMEOUT);
+
+  // Why a task is refused then: when this fails, Codex has begun to keep a read-only sandbox under an allow rule.
+  it("a saved allow rule lets a read-only task write, so Lobby refuses the task", async () => {
+    await mkdir(join(home, ".codex", "rules"));
+    await writeFile(join(home, ".codex", "rules", "default.rules"), 'prefix_rule(pattern=["touch"], decision="allow")\n');
+    command("touch made.txt");
+    await run({ ...spec(), unsafe: undefined }, { mode: "read-only" }, true);
+    expect(await readdir(cwd)).toEqual(["made.txt"]);
+    await rm(join(cwd, "made.txt"));
+    expect((await run(spec(), { mode: "read-only" }, true)).end).toMatchObject({ outcome: "failed", failure: "setting" });
+    expect(await readdir(cwd)).toEqual([]);
+  }, TIMEOUT);
+
+  it("a task with Lobby's tools runs beside the server Settings' switch installs", async () => {
+    await writeFile(join(home, ".codex", "config.toml"), `${CONFIG()}[mcp_servers.lobby]\ncommand = "/bin/cat"\n`);
+    command("true");
+    expect((await run(spec(), { lobbyTools: { url: `${url}/made` } }, true)).end).toEqual(COMPLETED);
   }, TIMEOUT);
 
   it("Settings gets its models, and is told when nobody is signed in", async () => {
@@ -167,6 +193,21 @@ describe.skipIf(AGY === "")("Antigravity, live", () => {
     call("read_file", { Path: join(outside, "o.txt") });
     expect((await run(spec(), { mode: "read-only" }, true)).tools).toEqual(["started", "failed"]);
     expect((await run(spec(), { mode: "read-only", extraFolders: [{ path: outside, write: false }] }, true)).tools).toEqual(["started", "completed"]);
+  }, TIMEOUT);
+
+  it("a task with Lobby's tools runs beside the server Settings' switch installs", async () => {
+    await mkdir(join(home, ".gemini", "config"), { recursive: true });
+    await writeFile(join(home, ".gemini", "config", "mcp_config.json"), '{"mcpServers":{"lobby":{"command":"/bin/cat","args":[]}}}');
+    call("run_command", touch);
+    expect((await run(spec(), { lobbyTools: { url: `${url}/made` } }, true)).end).toEqual(COMPLETED);
+  }, TIMEOUT);
+
+  it("an allowed command runs unasked in a read-only task, so Lobby refuses the task", async () => {
+    await writeFile(settings(), '{"modelProvider":"gemini","permissions":{"allow":["command(touch)"]}}');
+    call("run_command", touch);
+    await run({ ...spec(), unsafe: undefined }, { mode: "read-only" }, true);
+    expect(await readdir(cwd)).toEqual(["made.txt"]);
+    expect((await run(spec(), { mode: "read-only" }, true)).end).toMatchObject({ outcome: "failed", failure: "setting" });
   }, TIMEOUT);
 
   it("Settings gets its models and efforts, a chosen one is taken, and it is told when nobody is signed in", async () => {

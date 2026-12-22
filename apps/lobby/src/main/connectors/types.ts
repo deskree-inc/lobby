@@ -48,6 +48,8 @@ export function summarizeToolInput(toolName: string, input: unknown, cwd?: strin
     return rel.startsWith("..") || isAbsolute(rel) ? fields.file_path : rel;
   }
   if (toolName === "Bash" && typeof fields.command === "string") return fields.command;
+  // A list, such as the files of one edit, is shown whole: nothing the person allows is left out.
+  if (Array.isArray(input) && input.every((line) => typeof line === "string")) return input.join("\n");
   return (JSON.stringify(input) ?? "").slice(0, SUMMARY_LIMIT);
 }
 

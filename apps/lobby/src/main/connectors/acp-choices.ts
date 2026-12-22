@@ -19,7 +19,7 @@ export async function acpChoices(spec: AcpAgentSpec, cwd: string, model?: string
   const lacks = (missing: TaskFailure): TaskAgentChoices => ({ models: [], efforts: [], error: taskFailureWords(missing, spec.id), missing });
   const command = await spec.command();
   if (!command) return lacks("not-installed");
-  if (await spec.unsafe?.()) return lacks("setting");
+  if (await spec.unsafe?.(cwd)) return lacks("setting");
   const env = { ...command.env, ...spec.envFor?.({ cwd, mode: "read-only" }) };
   let child;
   try {
@@ -33,7 +33,11 @@ export async function acpChoices(spec: AcpAgentSpec, cwd: string, model?: string
   p.onRequest(async () => {
     throw new WireError(-32601, "Method not found");
   });
-  const timer = setTimeout(() => p.close(), PROBE_MS);
+  let late = false;
+  const timer = setTimeout(() => {
+    late = true;
+    p.close();
+  }, PROBE_MS);
   try {
     await p.request("initialize", { protocolVersion: ACP_PROTOCOL_VERSION, clientCapabilities: {} });
     const created = fields(await p.request("session/new", { cwd, mcpServers: [] }));
@@ -59,7 +63,9 @@ export async function acpChoices(spec: AcpAgentSpec, cwd: string, model?: string
       ...(defaultEffort === undefined ? {} : { defaultEffort }),
     };
   } catch (e) {
-    return e instanceof WireError && e.code === -32000 ? lacks("signed-out") : { models: [], efforts: [], error: NO_ANSWER };
+    if (e instanceof WireError && e.code === -32000) return lacks("signed-out");
+    // No answer at all, though there was time for one: the program could not run, or ended.
+    return !(e instanceof WireError) && !late ? lacks("unknown") : { models: [], efforts: [], error: NO_ANSWER };
   } finally {
     clearTimeout(timer);
     p.close();

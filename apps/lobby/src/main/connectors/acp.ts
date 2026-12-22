@@ -223,7 +223,7 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest, choice: TaskChoice
     const command = await spec.command();
     if (closed) return other(SESSION_CLOSED);
     if (!command) return known("not-installed");
-    if (await spec.unsafe?.()) return known("setting");
+    if (await spec.unsafe?.(req.cwd)) return known("setting");
     if (closed) return other(SESSION_CLOSED);
     const p = spawnAgent(command.file, command.args, { ...command.env, ...mode.env, ...spec.envFor?.(req) });
     if (!p) return other(COULD_NOT_START);

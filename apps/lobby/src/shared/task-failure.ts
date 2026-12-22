@@ -29,6 +29,7 @@ const AGENTS: Record<Exclude<HarnessId, "claude-code">, AgentWords> = {
     name: "Codex", program: "codex",
     install: "Lobby could not find Codex's program. Install the ChatGPT app, which includes it, or run npm install -g @openai/codex in a terminal.",
     signIn: "Codex is not signed in. Sign in to Codex in the ChatGPT app, or run codex login in a terminal.",
+    setting: "Codex has saved rules that let some commands run without asking, even in a read-only task, so Lobby doesn't run tasks on it. Remove the allow rules from the .rules files in ~/.codex/rules, and in .codex/rules of the task's project if it has any.",
   },
   cursor: {
     name: "Grok Build", program: "agent",
@@ -44,7 +45,7 @@ const AGENTS: Record<Exclude<HarnessId, "claude-code">, AgentWords> = {
     name: "Antigravity", program: "agy",
     install: `Lobby could not find Antigravity's command-line program, agy, which the desktop app doesn't include. Install it from ${AGENT_PAGES.antigravity}, then run agy login in a terminal.`,
     signIn: "Antigravity's command-line program is not signed in. Run agy login in a terminal.",
-    setting: "Antigravity is set to run everything without asking (toolPermission is always-proceed), so Lobby doesn't run tasks on it. Change that in ~/.gemini/antigravity-cli/settings.json.",
+    setting: "Antigravity is set to run some commands or edits without asking, so Lobby doesn't run tasks on it. In ~/.gemini/antigravity-cli/settings.json, set toolPermission to request-review and remove what permissions.allow lists.",
   },
 };
 
