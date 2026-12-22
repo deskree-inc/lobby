@@ -72,6 +72,14 @@ export function forwarderFor(supportDir: string, harness: string, platform: Node
   };
 }
 
+export function checkForwarderFolder(supportDir: string, folder: string, platform: NodeJS.Platform): void {
+  const absolute = platform === "win32" ? win32.isAbsolute(supportDir) : isAbsolute(supportDir);
+  if (!absolute) throw new Error(`Lobby's support folder is not an absolute path: ${supportDir}`);
+  if (UNSAFE_IN_QUOTES.test(folder)) {
+    throw new Error("Lobby's support folder holds a quote, backquote, dollar sign, backslash or control character");
+  }
+}
+
 export function hookInstaller(opts: { target: HookTarget; supportDir: string; platform?: NodeJS.Platform }): HookInstaller {
   const { target, supportDir } = opts;
   const platform = opts.platform ?? process.platform;
@@ -85,13 +93,7 @@ export function hookInstaller(opts: { target: HookTarget; supportDir: string; pl
   // Cursor's file lists handlers straight under each event, with "version": 1 beside "hooks".
   const flat = target.format === "flat";
 
-  function checkSupportDir(): void {
-    const absolute = platform === "win32" ? win32.isAbsolute(supportDir) : isAbsolute(supportDir);
-    if (!absolute) throw new Error(`Lobby's support folder is not an absolute path: ${supportDir}`);
-    if (UNSAFE_IN_QUOTES.test(forwarder.folder)) {
-      throw new Error("Lobby's support folder holds a quote, backquote, dollar sign, backslash or control character");
-    }
-  }
+  const checkSupportDir = () => checkForwarderFolder(supportDir, forwarder.folder, platform);
 
   // An entry is Lobby's by its command's ending alone, whatever its type or folder.
   function isLobbys(handler: unknown): boolean {

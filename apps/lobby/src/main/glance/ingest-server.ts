@@ -2,12 +2,12 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { isHarnessId } from "../../shared/harness-ids";
 import type { HarnessId } from "../../shared/types";
 
 export interface IngestServer { port: number; close(): Promise<void> }
 
 const MAX_BODY = 256 * 1024;
-const HARNESSES: readonly string[] = ["claude-code", "codex", "cursor", "opencode"] satisfies HarnessId[];
 const HOOK_PATH = /^\/hooks\/([^/?#]+)\/([^/?#]+)$/;
 
 export async function startIngestServer(opts: {
@@ -25,7 +25,7 @@ export async function startIngestServer(opts: {
     if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return reply(res, 403);
 
     const match = req.method === "POST" ? HOOK_PATH.exec(req.url ?? "") : null;
-    if (match === null || !HARNESSES.includes(match[1])) return reply(res, 404);
+    if (match === null || !isHarnessId(match[1])) return reply(res, 404);
     const given = Buffer.from(match[2]);
     if (given.length !== token.length || !timingSafeEqual(given, token)) return reply(res, 403);
 

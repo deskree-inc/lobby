@@ -1,0 +1,13 @@
+{
+  "artifactDirectoryPath": "<scrubbed>",
+  "conversationId": "00000000-0000-4000-8000-000000000001",
+  "cwd": "<scrubbed>",
+  "hookEventName": "SessionStart",
+  "lastUserInput": "<scrubbed>",
+  "modelName": "gemini-4-neon-high",
+  "rootConversationId": "00000000-0000-4000-8000-000000000001",
+  "transcriptPath": "<scrubbed>",
+  "workspacePaths": [
+    "<scrubbed>"
+  ]
+}

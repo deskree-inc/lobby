@@ -340,6 +340,7 @@ sequenceDiagram
 | `~/.config/opencode/plugins/lobby-tools.js` | Lobby's OpenCode tools plugin, a file of its own that adds Lobby's server | Owner only (0600) | Connector's installer, ADR 0084 |
 | A temp folder made for one task | The file naming that task's approval address, and its scope's address when the task has Lobby's tools | Owner only, deleted when the task ends | Claude Code connector, Task 12 |
 | `~/.claude/settings.json`, `~/.cursor/hooks.json`, `~/.codex/hooks.json` | Lobby's hook entries, beside the person's own | The file's own | Hook installer, Tasks 10, 15, 18; ADR 0075 |
+| `~/.gemini/config/hooks.json` | Lobby's one hook, named `lobby`, beside the person's own | The file's own; a new file 0600 | Antigravity hook installer, ADR 0085 |
 | `~/.config/opencode/plugins/lobby.js` | Lobby's OpenCode plugin, a file of its own | Owner only (0600) | OpenCode installer, ADR 0076 |
 | Beside each of those: `<file name>.lobby-backup` | The file as it was before Lobby's first change, for the hook settings files, `mcp.json` and `mcp_config.json` | | Hook installer and connector's installer, the first time only |
 | Lobby's own folder: `microapps/<id>/` | Stage 3. An imported microapp's files, copied in at approval with each inside link replaced by what it points at | Owner only, folders 0700, files 0600 | Installed microapps, Task 40 |

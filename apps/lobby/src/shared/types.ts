@@ -1,5 +1,4 @@
-// Every agent Lobby knows. Antigravity has no hooks Lobby reads, so it only takes Lobby's tools (ADR 0084) and never
-// has sessions. This file holds only types, because the microapp library's lobby.d.ts is generated from it; the list
+// Every agent Lobby knows. This file holds only types, because the microapp library's lobby.d.ts is generated from it; the list
 // itself, in Settings' order, is HARNESS_IDS in harness-ids.ts.
 export type HarnessId = "claude-code" | "codex" | "cursor" | "opencode" | "antigravity";
 export type SessionStatus = "running" | "waiting" | "idle" | "finished" | "stale";

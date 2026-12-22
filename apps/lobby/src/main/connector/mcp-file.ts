@@ -10,22 +10,19 @@
 // is named lobby and its command is the bridge's path; any other lobby is left as it is.
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { isDeepStrictEqual } from "node:util";
-import { isObject, type Json, readBackup, readBytes, writeBackupOnce, writeText } from "../harness-file";
+import { blank, checkedJsonc, isObject, type Json, onlyMember, readBackup, readJsoncObject, writeBackupOnce, writeText } from "../harness-file";
 import type { AgentInstaller } from "./installer";
 import { insertMember, type JsoncMember, type JsoncObject, parseJsonc, removeMember } from "./jsonc";
 
 const NAME = "lobby";
 const SERVERS = "mcpServers";
 
-const blank = (text: string) => text.trim() === "";
-
 // name: the harness as the person knows it. entry: Lobby's server as that harness writes one.
 export function mcpFileInstaller(opts: { name: string; file: string; entry: Json & { command: string } }): AgentInstaller {
   const { name, file, entry } = opts;
   const backup = `${file}.lobby-backup`;
   const member = `"${NAME}": ${JSON.stringify(entry)}`;
-  const invalid = `${name}'s MCP file is not valid JSON, so Lobby left it as it is: ${file}`;
+  const what = `${name}'s MCP file`;
 
   // root: undefined when the file is empty. servers: its mcpServers member, inside root, and the lobby member in that.
   async function read(): Promise<{
@@ -35,22 +32,10 @@ export function mcpFileInstaller(opts: { name: string; file: string; entry: Json
     root?: JsoncObject;
     servers?: { root: JsoncObject; member: JsoncMember; object: JsoncObject; lobby?: JsoncMember };
   } | undefined> {
-    const bytes = await readBytes(file, `Could not read ${name}'s MCP file: ${file}`);
-    if (bytes === undefined) return undefined;
-    const text = bytes.toString("utf8");
-    // Decoding replaces each byte that is not UTF-8, so writing the text back would change it.
-    if (!Buffer.from(text, "utf8").equals(bytes)) throw new Error(`${name}'s MCP file is not UTF-8 text, so Lobby left it as it is: ${file}`);
-    if (text.startsWith("\uFEFF")) throw new Error(`${name}'s MCP file starts with a byte order mark, so Lobby left it as it is: ${file}`);
-    // A file of nothing but white space is an empty one: Antigravity makes its file with no bytes in it.
-    if (blank(text)) return { bytes, text, value: {} };
-    let parsed: ReturnType<typeof parseJsonc>;
-    try {
-      parsed = parseJsonc(text);
-    } catch {
-      throw new Error(invalid);
-    }
-    const { value, root } = parsed;
-    if (!isObject(value) || root === undefined) throw new Error(invalid);
+    const current = await readJsoncObject(file, what);
+    if (current === undefined) return undefined;
+    const { bytes, text, value, root } = current;
+    if (root === undefined) return { bytes, text, value };
     const servers = only(root, SERVERS);
     if (servers === undefined) return { bytes, text, value, root };
     if (servers.object === undefined) {
@@ -59,30 +44,14 @@ export function mcpFileInstaller(opts: { name: string; file: string; entry: Json
     return { bytes, text, value, root, servers: { root, member: servers, object: servers.object, lobby: only(servers.object, NAME) } };
   }
 
-  function only(object: JsoncObject, key: string): JsoncMember | undefined {
-    const found = object.members.filter((m) => m.key === key);
-    if (found.length > 1) throw new Error(`${name}'s MCP file names ${key} twice, so Lobby left it as it is: ${file}`);
-    return found[0];
-  }
+  const only = (object: JsoncObject, key: string) => onlyMember(object, key, file, what);
 
   const isLobbys = (value: Json) => {
     const found = value[SERVERS];
     return isObject(found) && isObject(found[NAME]) && found[NAME].command === entry.command;
   };
 
-  // The text about to be written must read back as `expected`, or nothing is written.
-  function checked(text: string, expected: Json): string {
-    let value: unknown;
-    try {
-      value = parseJsonc(text).value;
-    } catch {
-      value = undefined;
-    }
-    if (!isDeepStrictEqual(value, expected)) {
-      throw new Error(`Lobby could not change only its own entry in ${name}'s MCP file, so it left it as it is: ${file}`);
-    }
-    return text;
-  }
+  const checked = (text: string, expected: Json) => checkedJsonc(text, expected, file, what);
 
   return {
     byHand: `Lobby could not take its entry out of ${name}. To take it out yourself, delete the server named lobby from ${file}`,

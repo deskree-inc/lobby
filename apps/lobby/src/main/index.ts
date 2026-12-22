@@ -304,6 +304,12 @@ function cursorMcpPath(): string {
   return join(dirname(cursorHooksPath()), "mcp.json");
 }
 
+// The hook file Antigravity's agent app, its editor and agy share (ADR 0085). Tests stand in for it as for Codex's.
+function antigravityHooksPath(): string {
+  if (process.env.LOBBY_ANTIGRAVITY_HOOKS) return process.env.LOBBY_ANTIGRAVITY_HOOKS;
+  return join(dirname(antigravityMcpPath()), "hooks.json");
+}
+
 // The file of MCP servers Antigravity's agent app, its editor and agy all read (ADR 0084). Tests stand in for it as for
 // Codex's.
 function antigravityMcpPath(): string {
@@ -712,7 +718,7 @@ async function start(): Promise<void> {
   const userData = app.getPath("userData");
   const sessions = await startSessions({
     dir: userData, claudeSettingsPath: claudeSettingsPath(), codexHooksPath: codexHooksPath(), cursorHooksPath: cursorHooksPath(),
-    opencodeConfigDir: opencodeConfigDir(),
+    opencodeConfigDir: opencodeConfigDir(), antigravityHooksPath: antigravityHooksPath(),
     // A desktop app counts as installed: in /Applications on macOS, under %LOCALAPPDATA% on Windows. Tests, which name a
     // temp Claude Code file, never look.
     appFolders: process.env.LOBBY_CLAUDE_SETTINGS ? []
@@ -1399,7 +1405,7 @@ async function start(): Promise<void> {
   // harnesses' hook files and MCP files; Finder is reached only here.
   const privacy = createPrivacy({
     dir: userData, sessions, today,
-    backups: () => [claudeSettingsPath(), codexHooksPath(), cursorHooksPath(), cursorMcpPath(), antigravityMcpPath()].map((file) => `${file}.lobby-backup`),
+    backups: () => [claudeSettingsPath(), codexHooksPath(), cursorHooksPath(), cursorMcpPath(), antigravityHooksPath(), antigravityMcpPath()].map((file) => `${file}.lobby-backup`),
     finder: { reveal: (p) => shell.showItemInFolder(p), open: (d) => void shell.openPath(d) },
   });
   // Lobby's own updates (ADR 0071, ADR 0079). Only a signed release in Applications, or on Windows a Lobby its installer

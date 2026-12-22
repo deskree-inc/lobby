@@ -624,14 +624,23 @@ describe("Codex, Cursor and OpenCode (ADR 0075, 0076)", () => {
   });
 });
 
-describe("Antigravity (ADR 0084)", () => {
-  it("has no row and no sessions; its agy program or either of its apps makes it installed", async () => {
+describe("Antigravity (ADR 0085)", () => {
+  let hooks: string;
+  beforeEach(() => {
+    hooks = join(root, "gemini", "config", "hooks.json");
+  });
+
+  async function startAntigravity(apps: string[] = []): Promise<SessionsService> {
+    const service = await startSessions({ dir, claudeSettingsPath: settings, antigravityHooksPath: hooks, appFolders: apps, platform: "darwin", env, now: () => clock });
+    started.push(service);
+    return service;
+  }
+
+  it("its agy program or either of its apps makes it installed", async () => {
     const apps = join(root, "Applications");
     await mkdir(apps);
-    const service = await startSessions({ dir, claudeSettingsPath: settings, appFolders: [apps], platform: "darwin", env, now: () => clock });
-    started.push(service);
-    expect((await service.state()).harnesses.map((h) => h.id)).toEqual(["claude-code"]);
-    expect(await service.installed("antigravity")).toBe(false);
+    const service = await startAntigravity([apps]);
+    expect((await service.state()).harnesses[1]).toEqual({ id: "antigravity", installed: false, hooks: "not-installed" });
     await mkdir(join(apps, "Antigravity IDE.app"));
     clock += 60_000;
     expect(await service.installed("antigravity")).toBe(true);
@@ -639,9 +648,27 @@ describe("Antigravity (ADR 0084)", () => {
     await writeFile(join(bin, "agy"), "#!/bin/sh\nexit 0\n");
     await chmod(join(bin, "agy"), 0o755);
     clock += 60_000;
-    expect(await service.installed("antigravity")).toBe(true);
-    // A hook event in its name is refused and adds nothing.
-    expect(await post({ hook_event_name: "Stop", session_id: "s-1", cwd: "/w" }, "antigravity")).toBe(404);
-    expect((await service.state()).records).toEqual([]);
+    expect((await service.state()).harnesses[1].installed).toBe(true);
+  });
+
+  it.skipIf(process.platform === "win32")("connect writes Lobby's hook, a conversation shows with its status, and disconnect takes the hook out", async () => {
+    await writeFile(join(bin, "agy"), "#!/bin/sh\nexit 0\n");
+    await chmod(join(bin, "agy"), 0o755);
+    const service = await startAntigravity();
+    expect(await service.harnessPlan("antigravity")).toContain(hooks);
+    expect(await service.harnessConnect("antigravity")).toEqual({ id: "antigravity", installed: true, hooks: "installed-silent" });
+    expect(Object.keys(JSON.parse(await readFile(hooks, "utf8")))).toEqual(["lobby"]);
+
+    const base = { conversationId: "c-1", rootConversationId: "c-1", workspacePaths: ["/w"], cwd: "/w", lastUserInput: "secret" };
+    expect(await post({ ...base, hookEventName: "PreInvocation" }, "antigravity")).toBe(200);
+    expect((await service.state()).records).toEqual([expect.objectContaining({ key: "antigravity:c-1", cwd: "/w", status: "running" })]);
+    expect(await post({ ...base, hookEventName: "Stop", fullyIdle: true }, "antigravity")).toBe(200);
+    const state = await service.state();
+    expect(state.records).toEqual([expect.objectContaining({ key: "antigravity:c-1", status: "idle" })]);
+    expect(state.harnesses[1].hooks).toBe("receiving");
+    expect(JSON.stringify(state.records)).not.toContain("secret");
+
+    await service.harnessDisconnect("antigravity");
+    expect(JSON.parse(await readFile(hooks, "utf8"))).toEqual({});
   });
 });
