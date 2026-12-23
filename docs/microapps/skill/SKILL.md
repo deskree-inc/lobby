@@ -123,6 +123,8 @@ A whole manifest with every field this guide teaches. It is valid; `lobby check`
 - **The page** (`page`) is the full page. The person opens it inside Lobby or in a window of its own.
 - **With no widget,** a microapp can still be on the board: Lobby draws a `small` tile with its `icon` and `name`, and a click opens the page. There is nothing to write for it, and it runs none of the microapp's code.
 
+**A page that closes can say goodbye.** A full page is closed as a browser closes a tab: its `beforeunload`, `pagehide` and `unload` handlers run, and what they call on `window.lobby` still counts as the microapp's. Use them to end what the page started, such as a meeting in a shared session. The page has one second, then it is closed outright. It cannot keep itself open: a `beforeunload` handler that asks to stay is ignored and no dialog shows. Its tab is gone at once, so show nothing there. Don't keep the only copy of anything for this moment: a page that crashes, or one still open when Lobby quits, may run none of it (ADR 0093).
+
 A microapp is served from a site of its own, `lobby-app://m-<id>/`, so a file `page.html` at the top of the folder is `lobby-app://m-<id>/page.html`, and the page can name its other files by relative paths (`page.js`, `images/logo.svg`). Only `GET` is answered, and a path ending in `/` is not a file.
 
 **Lobby's design files.** Every site also serves Lobby's own files under `/_lobby/`:

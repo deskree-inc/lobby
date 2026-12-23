@@ -439,6 +439,58 @@ describe("surfaces", () => {
     expect(host.microappOf(frame(node, "first"))).toBeUndefined();
   });
 
+  it("a closing page runs its unload handlers and is still its microapp's until it is gone; it cannot hold the close open, and after a second it is closed outright", async () => {
+    const { window, host } = setup();
+    await host.open("keeps-state", "inside");
+    const contents = window.contentView.children[0]!.webContents;
+    contents.commit("first");
+    const frame = { frameTreeNodeId: contents.mainFrame.frameTreeNodeId, frameToken: "first" } as unknown as WebFrameMain;
+    // A page whose handlers are still running: asked to close as a tab is, it is not gone yet.
+    const asked: unknown[] = [];
+    const gone = contents.close.bind(contents);
+    contents.close = ((opts?: { waitForBeforeUnload?: boolean }) => { asked.push(opts); if (!opts?.waitForBeforeUnload) gone(); }) as never;
+
+    vi.useFakeTimers();
+    try {
+      await host.close("keeps-state");
+      expect(asked).toEqual([{ waitForBeforeUnload: true }]);
+      expect(contents.isDestroyed()).toBe(false);
+      expect(host.where("keeps-state")).toBe("no");
+      expect(window.contentView.children).toHaveLength(0);
+      // What it sends while it closes still counts as its microapp's.
+      expect(host.microappOf(frame)).toBe("keeps-state");
+
+      // A handler that asks to stay is refused.
+      const stay = { preventDefault: vi.fn() };
+      contents.emit("will-prevent-unload", stay);
+      expect(stay.preventDefault).toHaveBeenCalledOnce();
+
+      vi.advanceTimersByTime(999);
+      expect(contents.isDestroyed()).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(asked).toEqual([{ waitForBeforeUnload: true }, undefined]);
+      expect(contents.isDestroyed()).toBe(true);
+      expect(host.microappOf(frame)).toBeUndefined();
+
+      // A page that closes in time is forgotten then, and is not closed a second time.
+      await host.open("other", "inside");
+      const quick = window.contentView.children[0]!.webContents;
+      quick.commit("first");
+      const quickFrame = { frameTreeNodeId: quick.mainFrame.frameTreeNodeId, frameToken: "first" } as unknown as WebFrameMain;
+      const quickAsked: unknown[] = [];
+      const quickGone = quick.close.bind(quick);
+      quick.close = ((opts?: unknown) => { quickAsked.push(opts); }) as never;
+      await host.close("other");
+      expect(host.microappOf(quickFrame)).toBe("other");
+      quickGone();
+      expect(host.microappOf(quickFrame)).toBeUndefined();
+      vi.advanceTimersByTime(1000);
+      expect(quickAsked).toEqual([{ waitForBeforeUnload: true }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a full page's view and its outside window are sandboxed with no Node, and both deny new windows", async () => {
     const { window, host } = setup();
     await host.open("keeps-state", "inside");

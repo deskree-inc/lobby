@@ -108,6 +108,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0090](0090-microapps-turn-speech-into-text-and-back-on-this-mac.md) | Microapps turn speech into text, and text into speech, on this Mac | Proposed; amended by 0091 |
 | [0091](0091-components-are-downloads-apps-need-kept-in-settings.md) | Components: what microapps need downloaded, asked for in Lobby's own words and kept in Settings | Proposed |
 | [0092](0092-a-microapp-shows-a-screen-that-macos-picks.md) | A microapp shows a screen under a switch of its own, and macOS's picker chooses it | Proposed |
+| [0093](0093-a-closing-page-runs-its-unload-handlers.md) | A closing page runs its unload handlers, for up to a second | Proposed |
 
 ## Template
 
