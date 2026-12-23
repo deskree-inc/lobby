@@ -8,7 +8,7 @@ Lobby is a desktop app for macOS that sits beside your AI coding agent. It shows
 
 Lobby uses the agent already installed and signed in on your Mac, Claude Code first. It has no model access of its own, and it never sees your login.
 
-An app is a folder of web files. It shows a widget on Lobby's board, a full page in a tab, or both.
+An app is a folder of web files. It shows a widget on Lobby's board, a full page in a tab, or both. An app with no widget can still go on the board, as a tile with its icon and name that opens it.
 
 ## Why build for Lobby
 

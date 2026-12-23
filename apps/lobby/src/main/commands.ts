@@ -2,14 +2,15 @@
 // impossible comes back as a fixed plain sentence that never echoes the input or an underlying error.
 import { addAt, BOARD_COLUMNS, isSpot, moveTo, settle, withPlaces } from "../shared/board-places";
 import { saveLayout, type BoardLayout, type Held, type Placed } from "./board/layout";
-import type { Microapp, WidgetSize } from "./microapps/manifest";
+import { boardSizes, type Microapp, type WidgetSize } from "./microapps/manifest";
 import type { MicroappRegistry } from "./microapps/registry";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: string };
 export type Where = "inside" | "outside";
 export interface MicroappInfo {
   id: string; name: string; description: string;
-  hasWidget: boolean; hasPage: boolean; sizes: WidgetSize[];
+  hasWidget: boolean; hasPage: boolean;                        // hasWidget: one of its own, not Lobby's tile
+  sizes: WidgetSize[];                                         // what it can take on the board, the tile's one size included
   onBoard: boolean; open: "no" | Where;
   ownSessionControls?: true;                                   // its page shows its session's controls, so the bar does not
 }
@@ -36,7 +37,6 @@ const REASONS = {
   unknownCommand: "There is no command of that name.",
   notObject: "The input must be an object.",
   notInstalled: "There is no installed microapp with that id.",
-  noWidget: "That microapp has no widget.",
   noPage: "That microapp has no page.",
   onBoard: "That widget is already on the board.",
   notOnBoard: "That widget is not on the board.",
@@ -83,7 +83,7 @@ export function createCommands(deps: { registry: MicroappRegistry; dir: string; 
 
   const size = (m: Microapp, value: unknown): WidgetSize | undefined => {
     if (value === undefined) return undefined;
-    const listed = m.widget?.sizes.find((s) => s === value);
+    const listed = boardSizes(m).find((s) => s === value);
     if (!listed) throw new Refusal(REASONS.badSize);
     return listed;
   };
@@ -142,7 +142,7 @@ export function createCommands(deps: { registry: MicroappRegistry; dir: string; 
       for (const m of registry.list()) {
         infos.push({
           id: m.id, name: m.name, description: m.description,
-          hasWidget: m.widget !== undefined, hasPage: m.page !== undefined, sizes: [...(m.widget?.sizes ?? [])],
+          hasWidget: m.widget !== undefined, hasPage: m.page !== undefined, sizes: boardSizes(m),
           onBoard: board.widgets.some((w) => w.id === m.id), open: await surface(() => surfaces.where(m.id)),
           ...(m.ownSessionControls ? { ownSessionControls: true as const } : {}),
         });
@@ -153,9 +153,8 @@ export function createCommands(deps: { registry: MicroappRegistry; dir: string; 
     ["add_widget", async (raw) => {
       const { m, input } = target(raw);
       if (deps.removing?.(m.id) === true) throw new Refusal(REASONS.removing);
-      if (!m.widget) throw new Refusal(REASONS.noWidget);
       if (board.widgets.some((w) => w.id === m.id)) throw new Refusal(REASONS.onBoard);
-      const added = { id: m.id, size: size(m, input.size) ?? m.widget.sizes[0]! };
+      const added = { id: m.id, size: size(m, input.size) ?? boardSizes(m)[0]! };
       // An entry still held for the id goes in the same save, so board.json never holds it twice.
       const stale = held.find((h) => h.id === m.id);
       return change({ widgets: addAt(copy(board).widgets, added, spot(input), BOARD_COLUMNS) as Placed[] },
@@ -215,8 +214,8 @@ export function createCommands(deps: { registry: MicroappRegistry; dir: string; 
       if (h === undefined) return;
       const m = registry.get(id);
       if (m === undefined && blocked(id)) return;
-      if (m?.widget && deps.removing?.(id) !== true && !board.widgets.some((w) => w.id === id)) {
-        const sizes = m.widget.sizes;
+      if (m && deps.removing?.(id) !== true && !board.widgets.some((w) => w.id === id)) {
+        const sizes = boardSizes(m);
         const place = h.column !== undefined && h.row !== undefined ? { column: h.column, row: h.row } : {};
         const back = { id, size: sizes.find((s) => s === h.size) ?? sizes[0]!, ...place };
         const widgets: { id: string; size: WidgetSize; column?: number; row?: number }[] = copy(board).widgets;
