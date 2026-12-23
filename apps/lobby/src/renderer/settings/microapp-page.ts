@@ -284,7 +284,14 @@ export function microappPages(kit: PageKit) {
       const detail = folder.path ?? p.text;
       const choose = button(folder.path === undefined ? "Choose…" : "Change…", "ghost", `choose:${m.id}:${folder.index}`,
         () => void kit.attempt(at, () => api.chooseFolderFor(m.id, folder.index)));
-      r = row(label, detail, choose, toggle(label, p.on, `switch:${m.id}:${p.key}`, set, folder.path === undefined));
+      // With no folder yet, turning the switch on is choosing one: the same dialog as Choose…, which switches it on
+      // when a folder is picked and changes nothing when the person cancels. A switch that could not be pressed gave
+      // no hint of what to do first.
+      const flip = (on: boolean) => {
+        if (on && folder.path === undefined) void kit.attempt(at, () => api.chooseFolderFor(m.id, folder.index));
+        else set(on);
+      };
+      r = row(label, detail, choose, toggle(label, p.on, `switch:${m.id}:${p.key}`, flip));
     } else if (ONE_LINE(p.key)) {
       r = row(label, undefined, toggle(label, p.on, `switch:${m.id}:${p.key}`, set));
     } else {
