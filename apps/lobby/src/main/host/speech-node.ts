@@ -1,4 +1,4 @@
-// The parts of speech to text that touch this Mac (ADR 0084): fetching a model file and checking it, and starting
+// The parts of speech to text that touch this Mac (ADR 0090): fetching a model file and checking it, and starting
 // native/speech's program. Kept apart from speech.ts so that file's rules are tested with stand-ins.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";

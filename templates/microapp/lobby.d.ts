@@ -192,7 +192,7 @@ type ServerStart = {
 /** window.lobby in a microapp's frame. */
 /** What the fingers on the trackpad did, as window.lobby.onTrackpad() reports it. */
 type TrackpadMoment = "touch" | "lift" | "glide" | "glide-end" | "pinch-end";
-/** Where speech to text stands for this microapp (ADR 0084). */
+/** Where speech to text stands for this microapp (ADR 0090). */
 type SpeechStatus = {
     state: "off" | "unavailable" | "missing" | "ready";
 } | {
@@ -342,7 +342,7 @@ interface LobbyLibrary {
             reason: string;
         }>;
     };
-    /** Speech turned into text on this Mac, with the speech permission (ADR 0084). The audio is whatever this page already has: its own microphone, or the voices of a call. Nothing is sent anywhere. Needs a Mac with Apple silicon and macOS 15 or later. */
+    /** Speech turned into text on this Mac, with the speech permission (ADR 0090). The audio is whatever this page already has: its own microphone, or the voices of a call. Nothing is sent anywhere. Needs a Mac with Apple silicon and macOS 15 or later. */
     speech: {
         /** "off": the switch is off. "unavailable": this Lobby or this Mac cannot do it. "missing": Speech to text, a download Lobby keeps in Settings › Components, is not on this Mac. "downloading": it is being fetched. "ready": a stream can open. */
         status(): Promise<SpeechStatus>;

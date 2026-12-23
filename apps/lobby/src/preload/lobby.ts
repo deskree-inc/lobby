@@ -382,7 +382,7 @@ if (onBoard) {
       projects: () => ipcRenderer.invoke("lobby:sessions-projects"),
     },
     openSettings: () => ipcRenderer.invoke("lobby:open-settings"),
-    // Speech turned into text on this Mac (ADR 0084). The model is fetched only right after a click or key press here.
+    // Speech turned into text on this Mac (ADR 0090). The model is fetched only right after a click or key press here.
     speech: {
       status: () => ipcRenderer.invoke("lobby:speech-status") as Promise<SpeechStatus>,
       prepare: () => navigator.userActivation.isActive

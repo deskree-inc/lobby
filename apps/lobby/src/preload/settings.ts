@@ -94,7 +94,7 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     showBackups: () => ipcRenderer.invoke("settings:privacy-show-backups"),
     showFolder: () => ipcRenderer.invoke("settings:privacy-show-folder"),
   },
-  // Settings › Components (ADR 0085). The ids are checked in the main process.
+  // Settings › Components (ADR 0091). The ids are checked in the main process.
   components: {
     list: () => ipcRenderer.invoke("settings:components"),
     remove: (id: unknown) => ipcRenderer.invoke("settings:components-remove", id),

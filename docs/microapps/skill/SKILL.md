@@ -367,7 +367,7 @@ The camera and the microphone are for a full page only, never a widget. The micr
 
 A microapp that declares `speech` in `permissions` can have Lobby write down audio, on this Mac, with nothing sent anywhere. The audio is whatever the page already has: its own microphone (which needs `microphone` as well), or the voices a call brings in. `speech` alone gives a page no microphone.
 
-It works on a Mac with Apple silicon and macOS 15 or later; anywhere else `status()` says `"unavailable"`. The model is Moonshine Voice's English medium streaming model. Neither it nor Moonshine's library is shipped with Lobby: they are Speech to text, a download Lobby keeps in Settings › Components (ADR 0085). `prepare()` shows Lobby's sheet on the person's click, and every microapp shares the one copy. The person can delete it in Settings; `status()` then says `"missing"` again. Check `status()` first, show the person a button while it says `"missing"`, and call `prepare()` from that button.
+It works on a Mac with Apple silicon and macOS 15 or later; anywhere else `status()` says `"unavailable"`. The model is Moonshine Voice's English medium streaming model. Neither it nor Moonshine's library is shipped with Lobby: they are Speech to text, a download Lobby keeps in Settings › Components (ADR 0091). `prepare()` shows Lobby's sheet on the person's click, and every microapp shares the one copy. The person can delete it in Settings; `status()` then says `"missing"` again. Check `status()` first, show the person a button while it says `"missing"`, and call `prepare()` from that button.
 
 ```js
 const speech = window.lobby.speech;

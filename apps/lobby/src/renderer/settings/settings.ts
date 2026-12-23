@@ -137,7 +137,7 @@ const PROFILE_LINE = 'export PATH="$HOME/.local/bin:$PATH"';
 const LIST_MS = 1_000;
 
 type Page = "general" | "agents" | "microapps" | "components" | "relay" | "shared" | "privacy" | "updates";
-// Settings › Components, as the main process reads them (src/main/components/components.ts, ADR 0085).
+// Settings › Components, as the main process reads them (src/main/components/components.ts, ADR 0091).
 interface ComponentItem {
   id: string; name: string;
   parts: { name: string; bytes: number; shared: boolean }[];
@@ -454,7 +454,7 @@ const PAGES: { kind: Page; name: string; icon: IconName }[] = [
   { kind: "general", name: "General", icon: "sliders-horizontal" },
   { kind: "agents", name: "Agents", icon: "square-terminal" },
   { kind: "microapps", name: "Microapps", icon: "layout-grid" },
-  // What microapps need downloaded, which Lobby asks for and keeps (ADR 0085).
+  // What microapps need downloaded, which Lobby asks for and keeps (ADR 0091).
   { kind: "components", name: "Components", icon: "folder" },
   // The relay's settings, a page of their own (ADR 0055).
   { kind: "relay", name: "Relay", icon: "users" },

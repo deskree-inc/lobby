@@ -1296,8 +1296,8 @@ async function start(): Promise<void> {
   });
   imports.onRemove(async (id) => previews.closeAll(id));
 
-  // Speech turned into text and back (ADR 0084). The program is Lobby's own 74 KB lobby-speech; Moonshine's library,
-  // the model and the voice are components (ADR 0085), downloaded only on the person's yes and kept in components/.
+  // Speech turned into text and back (ADR 0090). The program is Lobby's own 74 KB lobby-speech; Moonshine's library,
+  // the model and the voice are components (ADR 0091), downloaded only on the person's yes and kept in components/.
   // The library is built for Apple silicon and macOS 15: elsewhere a microapp is told speech is unavailable.
   const speechProgram = join(app.getAppPath(), "native/speech/build/lobby-speech");
   const speechRuns = process.platform === "darwin" && process.arch === "arm64" && Number(process.getSystemVersion().split(".")[0]) >= 15

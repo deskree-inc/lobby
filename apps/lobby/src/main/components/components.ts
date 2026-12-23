@@ -1,4 +1,4 @@
-// Components (ADR 0085): what microapps need downloaded to this Mac, which Lobby knows by name. Each is fetched only
+// Components (ADR 0091): what microapps need downloaded to this Mac, which Lobby knows by name. Each is fetched only
 // when the person says Download in Lobby's own sheet, from an address written here, and each file is kept only when
 // its size and SHA-256 are the ones written here. A microapp can name none of its own.
 //

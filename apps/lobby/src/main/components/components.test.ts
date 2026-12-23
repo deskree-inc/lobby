@@ -57,7 +57,7 @@ const allOf = (id: ComponentId) => {
 };
 const libraryFiles = [...DYLIBS.map((d) => `${LIB}/${d}`), `${LIB}/checked`, `${LIB}/lobby-speech`];
 
-describe("components (ADR 0085)", () => {
+describe("components (ADR 0091)", () => {
   it("asks in Lobby's sheet first, then fetches the library and the model, and copies the program beside the library", async () => {
     const s = setup();
     expect(s.components.ready("speech")).toBe(false);

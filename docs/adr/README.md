@@ -99,8 +99,8 @@ Each record says whether the product owner made the decision in conversation, or
 | [0081](0081-the-lobby-connector-is-switched-on-from-settings.md) | The Lobby connector is switched on from Settings | Accepted |
 | [0082](0082-agents-are-found-on-windows-and-looked-for-again.md) | Agents are found on Windows, looked for again, and a removed one never shows Connected | Accepted |
 | [0083](0083-lobby-tasks-run-on-the-agent-chosen-in-settings.md) | Lobby's tasks run on the agent chosen in Settings, with that agent's own models and efforts | Accepted |
-| [0084](0084-microapps-turn-speech-into-text-and-back-on-this-mac.md) | Microapps turn speech into text, and text into speech, on this Mac | Proposed; amended by 0085 |
-| [0085](0085-components-are-downloads-apps-need-kept-in-settings.md) | Components: what microapps need downloaded, asked for in Lobby's own words and kept in Settings | Proposed |
+| [0090](0090-microapps-turn-speech-into-text-and-back-on-this-mac.md) | Microapps turn speech into text, and text into speech, on this Mac | Proposed; amended by 0091 |
+| [0091](0091-components-are-downloads-apps-need-kept-in-settings.md) | Components: what microapps need downloaded, asked for in Lobby's own words and kept in Settings | Proposed |
 
 ## Template
 

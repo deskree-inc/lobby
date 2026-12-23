@@ -96,7 +96,7 @@ export const LOBBY_SURFACE = "lobby:surface" as const;
 export const LOBBY_HOST_PROJECT = "lobby:host-project" as const;
 // A notification a microapp shows, and main telling a microapp's frame it was woken (ADR 0068).
 export const LOBBY_NOTIFY = "lobby:notify" as const;
-// Speech turned into text on this Mac (ADR 0084), and main telling the frame that opened a stream what was said.
+// Speech turned into text on this Mac (ADR 0090), and main telling the frame that opened a stream what was said.
 export const LOBBY_SPEECH_STATUS = "lobby:speech-status" as const;
 export const LOBBY_SPEECH_PREPARE = "lobby:speech-prepare" as const;
 export const LOBBY_SPEECH_OPEN = "lobby:speech-open" as const;
@@ -215,7 +215,7 @@ export const BOARD_SESSION_COPY_INVITATION = "board:session-copy-invitation" as 
 export const BOARD_SESSION_REMOVE = "board:session-remove" as const;
 export const BOARD_SESSION_LEAVE = "board:session-leave" as const;
 // General settings (widget board plan Task 111), registered for the settings caller only.
-// Settings › Components (ADR 0085): the list, Delete and Show in Finder; and a push when any of it changes.
+// Settings › Components (ADR 0091): the list, Delete and Show in Finder; and a push when any of it changes.
 export const SETTINGS_COMPONENTS = "settings:components" as const;
 export const SETTINGS_COMPONENTS_REMOVE = "settings:components-remove" as const;
 export const SETTINGS_COMPONENTS_SHOW_FOLDER = "settings:components-show-folder" as const;

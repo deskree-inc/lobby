@@ -41,7 +41,7 @@ function setup(over: { program?: string | undefined; files?: string[]; fail?: st
     allowed: (id) => !off.has(id),
     program: () => ("program" in over ? over.program : "/app/lobby-speech"),
     voiceDir: "/v",
-    // A stand-in for the Agent voice component (ADR 0085): it fetches the voice's missing files one by one.
+    // A stand-in for the Agent voice component (ADR 0091): it fetches the voice's missing files one by one.
     part: {
       ready: () => files.has("/v/checked"),
       progress: () => undefined,
@@ -87,7 +87,7 @@ const collect = (there = true) => {
 };
 const turn = () => new Promise((r) => setTimeout(r, 0));
 
-describe("text to speech (ADR 0084)", () => {
+describe("text to speech (ADR 0090)", () => {
   it("says where it stands, and fetches only the voice's missing files, each to its own place", async () => {
     expect(setup({ program: undefined }).voice.status("a")).toEqual({ state: "unavailable" });
     const s = setup({ files: ["/v/phonon/tokenizer.bin"] });

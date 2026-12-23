@@ -236,7 +236,7 @@ export function startLibrary(deps: {
     handleFor("microapp", LOBBY_NOTIFY, check, (caller, req) => notifier.notify(caller.id, req));
   }
 
-  // Speech turned into text (ADR 0084). A stream's lines go only to the frame that opened it, and a frame that has
+  // Speech turned into text (ADR 0090). A stream's lines go only to the frame that opened it, and a frame that has
   // gone closes its stream; the id is the check's, never the page's.
   if (deps.speech) {
     const speech = deps.speech;

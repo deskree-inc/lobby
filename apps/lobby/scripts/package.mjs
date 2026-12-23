@@ -27,9 +27,9 @@ const root = join(lobby, "..", "..");
 const dist = join(lobby, "dist");
 const ADDON = "native/window-style/build/Release/window_style.node";
 // What the app's own folder holds; nothing else is staged.
-// The program that turns speech into text for microapps (ADR 0084), built by build:speech on Apple silicon: 74 KB,
+// The program that turns speech into text for microapps (ADR 0090), built by build:speech on Apple silicon: 74 KB,
 // since Moonshine's library is not bundled. It is a component, downloaded on the person's yes, and the program is
-// copied beside it (ADR 0085). Signed for release, it alone may load a library Lobby did not sign.
+// copied beside it (ADR 0091). Signed for release, it alone may load a library Lobby did not sign.
 const SPEECH = "native/speech/build/lobby-speech";
 const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", ADDON, SPEECH];
 // Each tracked file under a source goes to the same place under Contents/Resources, where a packaged start reads it.
@@ -100,7 +100,7 @@ function sign(path, entitlements) {
 // app and its helpers run with entitlements; the plugin helper gets the wider set Electron's plugins need.
 function signForRelease(app) {
   const { files, bundles } = nestedCode(app);
-  // The speech program loads Moonshine's library from the components folder once it is copied there (ADR 0085), a
+  // The speech program loads Moonshine's library from the components folder once it is copied there (ADR 0091), a
   // library no one at Lobby signed: it alone may load one.
   for (const file of deepestFirst(files)) sign(file, basename(file) === "lobby-speech" ? SPEECH_ENTITLEMENTS : undefined);
   for (const bundle of deepestFirst(bundles)) {

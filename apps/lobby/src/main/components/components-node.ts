@@ -1,4 +1,4 @@
-// The parts of components (ADR 0085) that touch this Mac: taking files out of a package, checking them, copying
+// The parts of components (ADR 0091) that touch this Mac: taking files out of a package, checking them, copying
 // Lobby's program beside the library, and removing a component's folder. Kept apart from components.ts so its rules
 // can be tested with stand-ins.
 import { execFile } from "node:child_process";

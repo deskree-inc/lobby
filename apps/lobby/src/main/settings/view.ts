@@ -71,7 +71,7 @@ export function createSettingsView(deps: {
   // Open at login, the menu bar, sound, the Dock badge and the theme (Task 111): read and changed from here only.
   general: Pick<ReturnType<typeof createGeneral>, "get" | "set">;
   privacy: ReturnType<typeof createPrivacy>;
-  // Settings › Components (ADR 0085), and the folder they are kept in shown in Finder.
+  // Settings › Components (ADR 0091), and the folder they are kept in shown in Finder.
   components?: Pick<Components, "view" | "remove" | "onChange"> & { showFolder(): void | Promise<void> };
   // Lobby's own updates (ADR 0071), and the releases page opened in the person's browser: its address is the main
   // process's, never the page's.

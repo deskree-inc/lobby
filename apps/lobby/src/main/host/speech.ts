@@ -1,4 +1,4 @@
-// Speech turned into text on this Mac, for microapps (ADR 0084).
+// Speech turned into text on this Mac, for microapps (ADR 0090).
 //
 // A microapp gives Lobby audio it already has (its own microphone, or a call's incoming voices) and gets the words
 // back. The work is done by native/speech's program, lobby-speech, which runs Moonshine Voice's medium streaming model;
@@ -7,7 +7,7 @@
 // microphone; that is the microphone switch's, in the page.
 //
 // Everything is under the speech switch, read at each call. Neither the program's library nor the model is shipped:
-// they are the Speech to text component (ADR 0085), fetched by components.ts once the person says yes in Lobby's own
+// they are the Speech to text component (ADR 0091), fetched by components.ts once the person says yes in Lobby's own
 // sheet, each file checked against the size and SHA-256 written in SPEECH_MODEL below. A microapp may hold at most
 // SPEECH_STREAMS_MAX streams, give a stream audio no faster than it is spoken, and name at most SPEECH_TERMS_MAX
 // spellings to favour.
@@ -135,7 +135,7 @@ export function createSpeech(deps: {
   allowed(id: string): boolean;                             // the speech switch
   program(): string | undefined;                            // lobby-speech's path; undefined when this build or Mac has none
   modelDir: string;                                         // the folder the model's files are kept in
-  // The Speech to text component (ADR 0085): whether it is here, how far its download is, and asking for it, which
+  // The Speech to text component (ADR 0091): whether it is here, how far its download is, and asking for it, which
   // shows Lobby's sheet before anything is fetched.
   part: { ready(): boolean; progress(): { bytes: number; of: number } | undefined; get(id: string): Promise<SpeechResult> };
   start(program: string, args: string[]): SpeechProcess;
