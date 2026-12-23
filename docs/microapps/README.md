@@ -8,7 +8,7 @@ Lobby is a desktop app for macOS that sits beside your AI coding agent. It shows
 
 Lobby uses the agent already installed and signed in on your Mac, Claude Code first. It has no model access of its own, and it never sees your login.
 
-An app is a folder of web files. It shows a widget on Lobby's board, a full page in a tab, or both.
+An app is a folder of web files. It shows a widget on Lobby's board, a full page in a tab, or both. An app with no widget can still go on the board, as a tile with its icon and name that opens it.
 
 ## Why build for Lobby
 
@@ -40,6 +40,13 @@ A private GitHub repository works once **Use my GitHub login** is on in **Settin
 ### From a folder
 
 Open **Settings › Microapps › From a folder** and choose the folder, or drop it in.
+
+### From a Claude artifact
+
+1. **Paste its link.** Open **Settings › Microapps › Claude artifact**, paste the artifact's claude.ai link and click **Get**. A public artifact opens for review right away. For a private one, Claude Code opens in your terminal to save it: answer what it asks, and the app shows in Lobby next. It has to be signed in to claude.ai.
+2. **Or use its file.** Choose the artifact's `.html` file, or drop it in.
+
+It keeps what you save in it, and its questions to Claude go to your own agent. Before you add it, Lobby lists what won't work, such as its connectors. If it's a React artifact, ask Claude to make it one HTML page first.
 
 ## Build an app
 

@@ -6,6 +6,8 @@ import { lstat, mkdir, mkdtemp, readdir, realpath, rm, stat } from "node:fs/prom
 import { dirname, join } from "node:path";
 import type { Commands } from "../commands";
 import { folderDigest } from "../sessions/digest";
+import { ArtifactError, PrivateArtifact, type ArtifactFrom } from "./artifact";
+import { artifactLink, NOT_A_LINK } from "./artifact-link";
 import type { AgentGate } from "./agent-gate";
 import { checkFolder, type CheckFinding, type CheckReport } from "./check";
 import { checkGitUrl, GitError } from "./git";
@@ -26,6 +28,8 @@ export interface Staged {
   hasIcon?: true;                                      // its manifest names an icon, served by stagedIcon
   upToDate?: true;                                     // an update whose every file matches the installed copy's
   refusal?: string;                                    // set: it cannot be added, and why
+  private?: true;                                      // with a refusal: the artifact is not public, so Claude Code has to save it
+  notes?: string[];                                    // a Claude artifact's: what will not work in Lobby, in fixed words
   ownSessionControls?: true;                           // "sessionControls": "page": the bar hides its session button (ADR 0052)
   // sessionControls: "sessionControls": "page" added since the installed version (needs approval) or taken away (doesn't)
   update?: { fromVersion: string; added: PermissionKey[]; removed: PermissionKey[]; toolsChanged: string[]; needsApproval: boolean;
@@ -41,6 +45,9 @@ export interface Importer {
   // Add from git and Update, never for an address from an invitation. invited (prepareJoin's only) records the source
   // as invited, and turns login off.
   stageGit(url: string, subfolder?: string, opts?: { updates?: string; login?: boolean; invited?: boolean }): Promise<Staged>;
+  // The microapp made from a Claude artifact, its .html file or its claude.ai link (ADR 0087). One made before from an
+  // artifact of the same name is updated.
+  stageArtifact(from: ArtifactFrom): Promise<Staged>;
   stagedDigest(token: string): Promise<string | undefined>;      // folderDigest of an open review's copy
   stagedIcon(token: string): { dir: string; icon: string } | undefined; // an open review's copy and its manifest's icon
   approve(token: string, on: PermissionKey[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
@@ -63,6 +70,8 @@ const ALREADY = "This app is already added.";
 const NO_UPDATE = "There is no imported microapp with that id to update.";
 const NO_GIT = "This microapp came from a git address, which this version cannot fetch.";
 const NO_GIT_FETCH = "This version of Lobby can't fetch an app from git.";
+const NOT_CONVERTED = "Lobby couldn't make an app from this artifact.";
+const NOT_PUBLIC = "This artifact isn't public.";
 const NOT_FETCHED = "Lobby couldn't fetch that address.";
 const SUBFOLDER = "Use folder names inside the repository, like apps/sketch.";
 const DRAFT = "A draft is updated from its draft folder.";
@@ -81,7 +90,7 @@ const NOT_FORGOTTEN = "The microapp is removed, but Lobby could not forget every
 // ignored when shown (a variation selector, a Hangul filler), which could hide inside a name that reads as Lobby.
 const SHOWN_NAME = /^[^\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]+$/u;
 const MAX_NAME = 60;
-const IMPORTED_KINDS: readonly string[] = ["folder", "git", "draft", "session"];
+const IMPORTED_KINDS: readonly string[] = ["folder", "git", "draft", "session", "artifact"];
 
 // An open review: its staged copy, and for an update the id it updates; `again` marks the review of a microapp changed
 // on disk. A refused review keeps no copy.
@@ -89,7 +98,8 @@ interface Review { staged: Staged; copy?: string; microapp?: Microapp; updates?:
 
 export function createImporter(deps: { installed: InstalledMicroapps; grants: Grants; state: MicroappState; gate: AgentGate;
   commands: Commands; stagingDir: string; importLimits: { maxFiles: number; maxBytes: number };
-  fetchGit?: (url: string, subfolder: string | undefined, opts: { login: boolean }) => Promise<{ dir: string; source: Source }> }): Importer {
+  fetchGit?: (url: string, subfolder: string | undefined, opts: { login: boolean }) => Promise<{ dir: string; source: Source }>;
+  convertArtifact?: (from: ArtifactFrom) => Promise<{ dir: string; id: string; notes: string[] }> }): Importer {
   const { installed, grants, state, gate, commands, stagingDir, importLimits } = deps;
   // stagingDir is <user data>/staging, so its parent is Lobby's own folder.
   const ownDir = dirname(stagingDir);
@@ -342,6 +352,31 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
     }
   }
 
+  // Makes the artifact's folder, stages it and removes it. Without `updates` the id it was given says whether it is new.
+  async function convertAndStage(from: ArtifactFrom, updates?: string): Promise<Staged> {
+    // Checked here for an update too: installed.json is a file on disk. A refused review never holds the text it refused.
+    const url = "url" in from ? artifactLink(from.url) : undefined;
+    if ("url" in from && url === undefined) return refusedReview({ kind: "artifact" }, NOT_A_LINK);
+    const checked: ArtifactFrom = url === undefined ? from : { url, claude: "claude" in from && from.claude === true };
+    const source: Source = "path" in from ? { kind: "artifact", path: from.path } : { kind: "artifact", url: url! };
+    let made: { dir: string; id: string; notes: string[] };
+    try {
+      if (deps.convertArtifact === undefined) throw new ArtifactError(NOT_CONVERTED);
+      made = await deps.convertArtifact(checked);
+    } catch (e) {
+      if (e instanceof PrivateArtifact) return Object.assign(refusedReview(source, NOT_PUBLIC), { private: true as const });
+      return refusedReview(source, e instanceof ArtifactError ? e.message : NOT_CONVERTED);
+    }
+    try {
+      const replaces = updates ?? (installed.sourceOf(made.id)?.kind === "artifact" ? made.id : undefined);
+      const staged = await stage(made.dir, source, replaces === undefined ? { inside: false } : { updates: replaces, inside: false });
+      if (made.notes.length > 0) staged.notes = made.notes;
+      return staged;
+    } finally {
+      await rm(made.dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
   // Review again (decision 31): Lobby's own copy of a microapp changed on disk is staged as an update of its id. The
   // recorded source is never fetched or read. copyIn follows a link at the root, so the folder is first checked to be a
   // plain one, and it lies inside Lobby's own folder, so only the "holds it" half of the own-folder rule applies.
@@ -375,6 +410,7 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       if (source.kind === "draft") return refused(DRAFT);
       if (source.kind === "session") return refused(SESSION);
       if (source.kind === "folder") return stage(source.path, source, { updates: id, inside: true });
+      if (source.kind === "artifact") return convertAndStage(typeof source.url === "string" ? { url: source.url, claude: true } : { path: source.path ?? "" }, id);
       if (deps.fetchGit === undefined) return refused(NO_GIT);
       // installed.json is a file on disk, so what it recorded is checked again before git starts.
       const checked = checkGitUrl(source.url);
@@ -393,6 +429,13 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       if (deps.fetchGit === undefined) return refused(NO_GIT_FETCH);
       return fetchAndStage(deps.fetchGit, checked.url.href, subfolder, NOT_FETCHED, refused,
         { login: opts?.login === true, invited: opts?.invited === true }, opts?.updates);
+    },
+
+    async stageArtifact(from) {
+      const staged = await convertAndStage(from);
+      if (staged.upToDate !== true) return staged;
+      await this.discard(staged.token);
+      return refusedReview(staged.source, ALREADY);
     },
 
     async stagedDigest(token) {

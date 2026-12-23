@@ -13,7 +13,9 @@ import { claudeCodeConnector } from "./connectors/claude-code";
 import { resolveProgram } from "./connectors/resolve-program";
 import { createAgentConnector, type AgentConnector } from "./connector/agent";
 import { BRIDGE_FILE } from "./connector/bridge";
-import { claudeCodeAgentInstaller } from "./connector/installer";
+import { claudeCodeAgentInstaller, codexAgentInstaller } from "./connector/installer";
+import { mcpFileInstaller } from "./connector/mcp-file";
+import { opencodeToolsInstaller } from "./connector/opencode-tools";
 import { findGit } from "./microapps/find-git";
 import { communityArchive, isCommunityRepo } from "./microapps/community-archive";
 import { createGeneral } from "./general";
@@ -34,6 +36,7 @@ import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme
 import { showFolder } from "./host/show-folder";
 import { chooseFolder } from "./host/choose-folder";
 import { openLink } from "./host/open-link";
+import { AGENT_PAGES } from "../shared/task-failure";
 import { createSurfaces, type SurfaceHost } from "./host/surfaces";
 import { createAskWindow, type AskWindow, type PermissionAnswer } from "./host/ask-window";
 import { directWords, wordsFor } from "./microapps/words";
@@ -49,6 +52,8 @@ import { loadAgentGate } from "./microapps/agent-gate";
 import { createAppUpdates } from "./microapps/app-updates";
 import { createCommunity } from "./microapps/catalog";
 import { docsMarkdown, type Docs } from "../shared/docs";
+import { artifactFetch, artifactFolder, artifactSiteFolder, olderHandshake, PrivateArtifact, publicArtifact } from "./microapps/artifact";
+import { savedByClaude } from "./microapps/artifact-save";
 import { createDrafts } from "./microapps/drafts";
 import { loadFolderGrants, touchesOwn } from "./microapps/folders";
 import { folderFiles } from "./microapps/folder-files";
@@ -87,7 +92,7 @@ import { createTaskService } from "./tasks/service";
 import { taskChoices } from "./tasks/choices";
 import { acpConnector } from "./connectors/acp";
 import { acpChoices } from "./connectors/acp-choices";
-import { cursorAgent, opencodeAgent } from "./connectors/acp-agents";
+import { antigravityAgent, codexAgent, codexProgram, cursorAgent, opencodeAgent } from "./connectors/acp-agents";
 import { createTasksView, permissionFeed, type TasksHost } from "./tasks/view";
 import { testHost } from "./test-host";
 import { testInstall } from "./test-install";
@@ -288,6 +293,33 @@ function opencodeConfigDir(): string {
   if (process.env.LOBBY_OPENCODE_CONFIG) return process.env.LOBBY_OPENCODE_CONFIG;
   if (process.env.LOBBY_CLAUDE_SETTINGS) return join(dirname(process.env.LOBBY_CLAUDE_SETTINGS), "lobby-test-opencode");
   return join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode");
+}
+
+// The environment the connector's installer runs `codex mcp` with. When the tests name a temp hook file, Codex's folder
+// is the temp one beside it. Otherwise Codex finds its own: a CODEX_HOME that names a folder not made yet is an error to
+// Codex, so none is set.
+function codexEnv(): NodeJS.ProcessEnv {
+  if (process.env.LOBBY_CODEX_HOOKS || process.env.LOBBY_CLAUDE_SETTINGS) return { ...process.env, CODEX_HOME: dirname(codexHooksPath()) };
+  return process.env;
+}
+
+// Grok Build's MCP servers, beside its hook file (ADR 0084).
+function cursorMcpPath(): string {
+  return join(dirname(cursorHooksPath()), "mcp.json");
+}
+
+// The hook file Antigravity's agent app, its editor and agy share (ADR 0085). Tests stand in for it as for Codex's.
+function antigravityHooksPath(): string {
+  if (process.env.LOBBY_ANTIGRAVITY_HOOKS) return process.env.LOBBY_ANTIGRAVITY_HOOKS;
+  return join(dirname(antigravityMcpPath()), "hooks.json");
+}
+
+// The file of MCP servers Antigravity's agent app, its editor and agy all read (ADR 0084). Tests stand in for it as for
+// Codex's.
+function antigravityMcpPath(): string {
+  if (process.env.LOBBY_ANTIGRAVITY_MCP) return process.env.LOBBY_ANTIGRAVITY_MCP;
+  if (process.env.LOBBY_CLAUDE_SETTINGS) return join(dirname(process.env.LOBBY_CLAUDE_SETTINGS), "lobby-test-antigravity", "mcp_config.json");
+  return join(homedir(), ".gemini", "config", "mcp_config.json");
 }
 
 // Home on a new profile: the shipped calendar card (the day, the time, the date and the month), then Footprint's
@@ -688,14 +720,15 @@ async function start(): Promise<void> {
   offerMoveToApplications();
   if (testNet) await trustTestCertificate(testNet.certFile);
   const userData = app.getPath("userData");
+  const appFolders = process.env.LOBBY_CLAUDE_SETTINGS ? []
+    : process.platform === "darwin" ? ["/Applications", join(homedir(), "Applications")]
+    : process.platform === "win32" && process.env.LOCALAPPDATA ? [process.env.LOCALAPPDATA] : [];
   const sessions = await startSessions({
     dir: userData, claudeSettingsPath: claudeSettingsPath(), codexHooksPath: codexHooksPath(), cursorHooksPath: cursorHooksPath(),
-    opencodeConfigDir: opencodeConfigDir(),
+    opencodeConfigDir: opencodeConfigDir(), antigravityHooksPath: antigravityHooksPath(),
     // A desktop app counts as installed: in /Applications on macOS, under %LOCALAPPDATA% on Windows. Tests, which name a
     // temp Claude Code file, never look.
-    appFolders: process.env.LOBBY_CLAUDE_SETTINGS ? []
-      : process.platform === "darwin" ? ["/Applications", join(homedir(), "Applications")]
-      : process.platform === "win32" && process.env.LOCALAPPDATA ? [process.env.LOCALAPPDATA] : [],
+    appFolders,
     env: process.env, now: Date.now,
   });
   // The number of sessions waiting on the person, recounted from the store on each change.
@@ -822,22 +855,26 @@ async function start(): Promise<void> {
   await chmod(stateDir, 0o700);
   const state = stateStore(stateDir, { maxBytes: STATE_MAX_BYTES });
 
-  // The agent tasks a microapp starts (Task 53): on Claude Code only, each in the microapp's own work folder and
+  // The agent tasks a microapp starts (Task 53): on the agent chosen in Settings (ADR 0083), each in the microapp's own work folder and
   // under its switch, with the folders the person granted and left on (Task 73). Their asks wait in the broker;
   // nothing here answers one.
   const broker = new PermissionBroker();
   const endpoint = await startPermissionEndpoint(broker);
+  const codex = codexAgent(appFolders);
+  const antigravity = antigravityAgent();
   const tasks = createTaskService({
     connectors: [
       claudeCodeConnector({ endpoint, model: () => sessions.taskModel(), effort: () => sessions.taskChoice("claude-code").effort }),
       acpConnector(cursorAgent, { choice: () => sessions.taskChoice("cursor") }),
       acpConnector(opencodeAgent, { choice: () => sessions.taskChoice("opencode") }),
+      acpConnector(codex, { choice: () => sessions.taskChoice("codex") }),
+      acpConnector(antigravity, { choice: () => sessions.taskChoice("antigravity") }),
     ],
     broker, store: sessions.store, now: Date.now,
   });
   // What each agent offers in Settings' model and effort menu (ADR 0083), asked in an empty folder of Lobby's own.
   const agentTaskChoices = taskChoices({
-    saved: (id) => sessions.taskChoice(id), specs: { cursor: cursorAgent, opencode: opencodeAgent },
+    saved: (id) => sessions.taskChoice(id), claudeInstalled: async () => (await resolveProgram("claude", process.env)) !== null, specs: { cursor: cursorAgent, opencode: opencodeAgent, codex, antigravity },
     probeDir: join(userData, "agent-probe"), probe: acpChoices, now: Date.now,
   });
   // Every pending ask, with the microapp or draft that started its task, as the task view shows them (Task 13).
@@ -929,9 +966,28 @@ async function start(): Promise<void> {
       : async () => { await new Promise((r) => setTimeout(r, 2500)); return new Response(new Uint8Array(await readFile(testArchive))); },
     timeoutMs: GIT_CLONE_TIMEOUT_MS,
   });
+  let artifactWait = new AbortController();
   const imports = createImporter({
     installed: registry, grants, state, gate, commands, stagingDir,
     importLimits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES },
+    // A Claude artifact's libraries and fonts come from the hosts artifact.ts lists, once, when it is added (ADR 0087).
+    // From its link, a public artifact is downloaded as any web page is, with no login (ADR 0087). One that is not is
+    // saved by the person's own Claude Code, only once they were told so.
+    convertArtifact: async (from) => {
+      const ways = [(u: URL, init: RequestInit) => fetch(u, init), olderHandshake, olderHandshake] as const;
+      const fetchFile = artifactFetch(...ways);
+      if ("path" in from) return artifactFolder(from.path, stagingDir, fetchFile);
+      // One link at a time: a new one ends the wait for the last.
+      artifactWait.abort();
+      const wait = artifactWait = new AbortController();
+      const site = await publicArtifact(from.url, ...ways);
+      if (site !== undefined) return artifactSiteFolder(site, stagingDir, fetchFile);
+      if (from.claude !== true) throw new PrivateArtifact();
+      return savedByClaude(from.url, wait.signal, { dir: join(userData, "from-claude-code"), platform: process.platform,
+        program: () => resolveProgram("claude", process.env),
+        canOpen: (scheme) => app.getApplicationNameForProtocol(`${scheme}//`) !== "", openLink: (link) => shell.openExternal(link),
+        openFile: (path) => shell.openPath(path) }, (path) => artifactFolder(path, stagingDir, fetchFile));
+    },
     // Only the person's own Add from git and Update ask for the login, never for an address from an invitation, and the
     // switch is read at each fetch (issue #320).
     fetchGit: (url, subfolder, { login }) => {
@@ -1104,11 +1160,18 @@ async function start(): Promise<void> {
   // commands and the tools of every microapp whose "Share tools with your agents" switch is on. It listens only while
   // a harness's switch is on; Lobby's start runs no harness program. A session reads the tool list when it starts, so
   // the bridge is rewritten whenever that list can change: an install, an update, a removal or that switch.
+  const bridgePath = join(userData, BRIDGE_FILE);
   const agentConnector: AgentConnector = createAgentConnector({
     dir: userData, commands, drafts,
-    // The bridge is a bash script, which Claude Code on Windows cannot start: there the switch says it can't connect yet.
-    installers: process.platform === "win32" ? {} : { "claude-code": claudeCodeAgentInstaller({
-      program: () => resolveProgram("claude", agentEnv()), env: agentEnv(), bridgePath: join(userData, BRIDGE_FILE) }) },
+    // The bridge is a bash script, which no harness on Windows can start: there each switch says it can't connect yet.
+    installers: process.platform === "win32" ? {} : {
+      "claude-code": claudeCodeAgentInstaller({ program: () => resolveProgram("claude", agentEnv()), env: agentEnv(), bridgePath }),
+      codex: codexAgentInstaller({ program: () => codexProgram(codexEnv(), appFolders), env: codexEnv(), bridgePath }),
+      cursor: mcpFileInstaller({ name: "Grok Build", file: cursorMcpPath(), entry: { type: "stdio", command: bridgePath } }),
+      opencode: opencodeToolsInstaller({ configDir: opencodeConfigDir(), bridgePath }),
+      antigravity: mcpFileInstaller({ name: "Antigravity", file: antigravityMcpPath(), entry: { command: bridgePath } }),
+    },
+    installed: (id) => sessions.installed(id),
     microapps: { registry, tools, outside: (id) => grants.has(id, "outside-tools") },
   });
   const refreshAgentTools = () => void agentConnector.refreshTools().catch(() => undefined);
@@ -1135,10 +1198,10 @@ async function start(): Promise<void> {
     if (m.widget) entry.widgetFile = m.widget.file;
     return entry;
   }));
-  // Settings, on its first section, on Microapps, or on Microapps with the add-folder or add-git dialog open: the board
+  // Settings, on its first section, on Microapps, or on Microapps with one of its add dialogs open: the board
   // can ask for that page, never for anything on it.
   handleFor("board", BOARD_OPEN_SETTINGS, check, (_caller, section) => {
-    settings?.open(section === "microapps" || section === "add-folder" || section === "add-git" ? section : undefined);
+    settings?.open(section === "microapps" || section === "add-folder" || section === "add-git" || section === "add-artifact" ? section : undefined);
   });
   // Community (ADR 0056): the board reads the public list, which grants nothing, and asks Settings to open the review
   // of a microapp on it, by id: only a folder on the list main last read can be asked for. Adding stays Settings'.
@@ -1385,11 +1448,11 @@ async function start(): Promise<void> {
     // Answered on every path: a request left unanswered would hang, and one the guard failed on is cancelled.
     void cancels(details).then((cancel) => callback({ cancel }), () => callback({ cancel: true }));
   });
-  // The Privacy page's calls (widget board plan Task 113). The one backup is the one the installer writes beside Claude
-  // Code's settings file; Finder is reached only here.
+  // The Privacy page's calls (widget board plan Task 113). The backups are the ones the installers write beside the
+  // harnesses' hook files and MCP files; Finder is reached only here.
   const privacy = createPrivacy({
     dir: userData, sessions, today,
-    backups: () => [claudeSettingsPath(), codexHooksPath(), cursorHooksPath()].map((file) => `${file}.lobby-backup`),
+    backups: () => [claudeSettingsPath(), codexHooksPath(), cursorHooksPath(), cursorMcpPath(), antigravityHooksPath(), antigravityMcpPath()].map((file) => `${file}.lobby-backup`),
     finder: { reveal: (p) => shell.showItemInFolder(p), open: (d) => void shell.openPath(d) },
   });
   // Lobby's own updates (ADR 0071, ADR 0079). Only a signed release in Applications, or on Windows a Lobby its installer
@@ -1460,10 +1523,19 @@ async function start(): Promise<void> {
     const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ["openDirectory"] });
     return canceled ? null : filePaths[0] ?? null;
   };
+  const chooseArtifactIn = (window: BrowserWindow) => async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ["openFile"],
+      filters: [{ name: "Claude artifact", extensions: ["html", "htm", "jsx", "tsx"] }] });
+    return canceled ? null : filePaths[0] ?? null;
+  };
   const settingsFor = (window: BrowserWindow) => createSettingsView({
     window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
     agent: agentConnector,
     taskChoices: agentTaskChoices,
+    openAgentPage: (id) => {
+      const page = AGENT_PAGES[id];
+      if (page !== undefined) void openLink(`https://${page}`, (href) => shell.openExternal(href));
+    },
     updates: { ...updates, openReleases: () => void shell.openExternal(RELEASES_URL) },
     openCommunity: (view) => {
       const main = mainFrame();
@@ -1505,7 +1577,7 @@ async function start(): Promise<void> {
       close: (id) => void commands.run("close_microapp", { id }),
       separate: (id) => host?.separate(id),
     },
-    chooseFolder: chooseFolderIn(window),
+    chooseFolder: chooseFolderIn(window), chooseArtifact: chooseArtifactIn(window), stopArtifactLink: () => artifactWait.abort(),
     usage: () => usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes(), hostPages.processes())),
     openTasks: () => tasksView?.open(),
     quiet,

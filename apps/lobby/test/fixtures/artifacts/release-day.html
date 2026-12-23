@@ -1,0 +1,72 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"></head><body>
+<title>Release day</title>
+<meta name="claude:search" content="A checklist for release day: tick steps off, add your own, see how much is left.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10201c);--ink:light-dark(#10201c,#eef5f2);--deep:#00463c;--lime:#e6f5c8;--coral:#ff6f59}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header{background:var(--deep) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Ccircle cx='20' cy='20' r='2' fill='%23ffffff33'/%3E%3C/svg%3E");color:#fff;padding:36px 32px}
+h1{font-size:44px;line-height:1.05;margin:0 0 6px}
+main{padding:24px 32px;max-width:900px}
+.bar{height:14px;background:#0002;border-radius:7px;overflow:hidden;margin-top:18px}.bar i{display:block;height:100%;background:var(--lime)}
+nav{display:flex;gap:8px;margin-bottom:16px}
+button{font:inherit;padding:9px 16px;border-radius:8px;border:1px solid #8885;background:none;color:inherit;cursor:pointer}
+button.on{background:var(--deep);color:#fff}
+ul{list-style:none;padding:0;margin:0}li{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid #8883}
+li.done span{text-decoration:line-through;opacity:.55}li span{flex:1}
+form{display:flex;gap:8px;margin:18px 0}input{font:inherit;flex:1;padding:9px 12px;border-radius:8px;border:1px solid #8885;background:none;color:inherit}
+</style>
+<header><h1>Release day</h1><div id="left"></div><div class="bar"><i id="fill" style="width:0%"></i></div></header>
+<main>
+<nav><button id="tab-all" class="on" onclick="show('all')">All</button><button id="tab-open" onclick="show('open')">Still open</button></nav>
+<ul id="list"></ul>
+<form id="add"><input id="what" required placeholder="Another step"><button id="go">Add</button></form>
+<p><button id="ask" hidden>Ask Claude for a release note</button> <a id="link" href="https://example.com/guide" target="_blank">The release guide</a></p>
+<p id="note"></p>
+</main>
+<script>
+const KEY = "release-day";
+let steps = JSON.parse(localStorage.getItem(KEY) || "null") || [
+  { id: 1, text: "Tests pass on main", done: true }, { id: 2, text: "Changelog written", done: false },
+  { id: 3, text: "Build signed & notarised", done: false }];
+let view = "all";
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const toggle = (id, name) => { const s = steps.find((x) => x.id === id); s.done = !s.done; document.title = name; save(); };
+function show(which) {
+  view = which;
+  for (const v of ["all", "open"]) document.getElementById("tab-" + v).className = v === which ? "on" : "";
+  draw();
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(steps)); draw(); }
+function draw() {
+  document.getElementById("list").innerHTML = steps.filter((s) => view === "all" || !s.done).map((s) =>
+    `<li class="${s.done ? "done" : ""}"><b style="width:10px;height:10px;border-radius:5px;background:${s.done ? "#2aa876" : "#ff6f59"}"></b>
+     <span>${esc(s.text)}</span><button data-id="${s.id}" onclick="toggle(${s.id}, 'Step ${s.id}')">${s.done ? "Undo" : "Done"}</button></li>`).join("");
+  const done = steps.filter((s) => s.done).length;
+  document.getElementById("fill").style.width = 100 * done / steps.length + "%";
+  document.getElementById("left").textContent = `${steps.length - done} of ${steps.length} steps left`;
+}
+document.getElementById("add").addEventListener("submit", (e) => {
+  e.preventDefault();
+  steps.push({ id: Date.now(), text: document.getElementById("what").value, done: false });
+  e.target.reset();
+  save();
+});
+document.addEventListener("DOMContentLoaded", () => {
+  const late = document.createElement("style");
+  late.textContent = "#note{color:rgb(1, 2, 3)}";
+  document.head.append(late);
+  draw();
+});
+window.claude?.use("sample").then((sample) => {
+  const ask = document.getElementById("ask");
+  if (!sample) return;
+  ask.hidden = false;
+  ask.onclick = async () => {
+    const note = document.getElementById("note");
+    try { note.textContent = (await sample("Write one line that says what is done:\n" + JSON.stringify(steps))).text; }
+    catch (e) { note.textContent = "No answer: " + e.message; }
+  };
+});
+</script>
+</body></html>

@@ -128,7 +128,8 @@ function standIns() {
     check: vi.fn(() => ({ version: "0.2.0", phase: { kind: "checking" }, automatic: true })),
     install: vi.fn(() => false), setAutomatic: vi.fn(), openReleases: vi.fn(), onChange: vi.fn(() => unsubscribeUpdates),
   };
-  return { sessions, microapps, unsubscribeMicroapps, drafts, launcher, chooseFolder, openTasks, shared, general, privacy, updates, unsubscribeUpdates };
+  const openAgentPage = vi.fn();
+  return { openAgentPage, sessions, microapps, unsubscribeMicroapps, drafts, launcher, chooseFolder, openTasks, shared, general, privacy, updates, unsubscribeUpdates };
 }
 
 function make(quiet?: boolean) {
@@ -140,9 +141,10 @@ function make(quiet?: boolean) {
     microapps: s.microapps as unknown as MicroappSettings,
     drafts: s.drafts as unknown as Pick<Drafts, "start" | "stage">,
     launcher: s.launcher as unknown as Launcher,
-    chooseFolder: s.chooseFolder,
+    chooseFolder: s.chooseFolder, chooseArtifact: s.chooseFolder, stopArtifactLink: () => {},
     usage: () => [],
     openTasks: s.openTasks,
+    openAgentPage: s.openAgentPage,
     dir: "/nonexistent",
     today: () => "2026-12-01",
     shared: { ...s.shared, allowLoopback: false } as unknown as Omit<SessionChannelDeps, "check">,
@@ -205,7 +207,7 @@ describe("settings view", () => {
       "settings:sessions-remove", "settings:sessions-leave", "settings:sessions-check-relay", "settings:privacy-clear-sessions",
       "settings:privacy-clear-opens", "settings:privacy-backups", "settings:privacy-show-backups", "settings:privacy-show-folder",
       "settings:general", "settings:set-general", "settings:updates", "settings:updates-check", "settings:updates-install",
-      "settings:updates-set-automatic", "settings:updates-releases", "agent:status", "agent:plan", "agent:connect", "agent:disconnect"]) {
+      "settings:updates-set-automatic", "settings:updates-releases", "settings:agent-page", "agent:status", "agent:plan", "agent:connect", "agent:disconnect"]) {
       expect(invoked).toContain(channel);
       expect(channels).toContain(channel);
     }
@@ -233,13 +235,13 @@ describe("settings view", () => {
     handlers.clear();
     const window = new FakeWindow();
     const s = standIns();
-    const status = { on: true, reachable: true, covers: "terminal" as const };
+    const status = { on: true, reachable: true, covers: "terminal" as const, installed: true };
     const agent = { status: vi.fn(async () => status), plan: vi.fn(async () => "claude mcp add-json ..."),
       connect: vi.fn(async () => {}), disconnect: vi.fn(async () => {}) };
     const host = createSettingsView({
       window: window as unknown as BrowserWindow, sessions: s.sessions as unknown as SessionsService,
       microapps: s.microapps as unknown as MicroappSettings, drafts: s.drafts as unknown as Pick<Drafts, "start" | "stage">,
-      launcher: s.launcher as unknown as Launcher, chooseFolder: s.chooseFolder, usage: () => [], openTasks: s.openTasks,
+      launcher: s.launcher as unknown as Launcher, chooseFolder: s.chooseFolder, chooseArtifact: s.chooseFolder, stopArtifactLink: () => {}, usage: () => [], openTasks: s.openTasks,
       dir: "/nonexistent", today: () => "2026-12-01", shared: { ...s.shared, allowLoopback: false } as unknown as Omit<SessionChannelDeps, "check">,
       general: s.general, privacy: s.privacy as unknown as ReturnType<typeof createPrivacy>,
       updates: s.updates as unknown as Parameters<typeof createSettingsView>[0]["updates"], agent,
@@ -264,7 +266,7 @@ describe("settings view", () => {
     const { host } = make();
     host.open();
     const main = views[0]!.webContents.mainFrame;
-    await expect(call("agent:status", main, "claude-code")).resolves.toEqual({ on: false, reachable: false, covers: "terminal" });
+    await expect(call("agent:status", main, "claude-code")).resolves.toEqual({ on: false, reachable: false, covers: "terminal", installed: false });
     await expect(call("agent:connect", main, "claude-code")).rejects.toThrow();
   });
 
@@ -278,6 +280,16 @@ describe("settings view", () => {
     await call("settings:privacy-show-backups", main, "/made-up/elsewhere");
     await call("settings:privacy-show-folder", main, "/made-up/elsewhere");
     for (const fn of Object.values(privacy)) expect(fn).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it("an agent's page is opened by the agent's id, never by an address the page sends", async () => {
+    const { host, openAgentPage } = make();
+    host.open();
+    const main = views[0]!.webContents.mainFrame;
+    await call("settings:agent-page", main, "antigravity", "https://made-up.example/");
+    expect(openAgentPage).toHaveBeenCalledExactlyOnceWith("antigravity");
+    await expect((async () => call("settings:agent-page", main, "https://made-up.example/"))()).rejects.toThrow();
+    expect(openAgentPage).toHaveBeenCalledTimes(1);
   });
 
   it("the update calls from the settings view run with nothing the page sent but the switch, and a change is pushed", async () => {

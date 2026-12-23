@@ -94,6 +94,13 @@ body {
    in the same frame as the card. Its corner, scaled with it, meets the card's. */
 .x-widget > iframe { display: block; width: calc(100% / var(--lobby-board-scale)); height: calc(100% / var(--lobby-board-scale)); border: 0; border-radius: var(--lobby-radius-16);
   transform: scale(var(--lobby-board-scale)); transform-origin: 0 0; }
+/* The tile of a microapp with no widget of its own (ADR 0089): its icon over its name, at most two lines, the whole
+   card a button. Every length grows with the grid, as a widget's page does. */
+.x-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--lobby-space-12) * var(--lobby-board-scale)); width: 100%; height: 100%; padding: calc(var(--lobby-space-12) * var(--lobby-board-scale)); border: 0; border-radius: inherit; background: transparent; color: var(--lobby-color-text); font: inherit; letter-spacing: inherit; cursor: pointer; transition: background-color .2s; }
+.x-tile:hover { background: var(--lobby-color-hover); }
+.x-tile-icon { display: grid; place-items: center; flex: none; width: calc(var(--lobby-size-48) * var(--lobby-board-scale)); height: calc(var(--lobby-size-48) * var(--lobby-board-scale)); border-radius: calc(var(--lobby-radius-12) * var(--lobby-board-scale)); background: var(--lobby-color-hover); color: var(--lobby-color-text-muted); font-size: calc(var(--lobby-text-18) * var(--lobby-board-scale)); font-weight: var(--lobby-weight-550); overflow: hidden; }
+.x-tile-icon > img { width: calc(var(--lobby-size-28) * var(--lobby-board-scale)); height: calc(var(--lobby-size-28) * var(--lobby-board-scale)); }
+.x-tile-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; overflow: hidden; overflow-wrap: anywhere; text-align: center; font-size: calc(var(--lobby-text-13) * var(--lobby-board-scale)); line-height: calc(var(--lobby-leading-13) * var(--lobby-board-scale)); font-weight: var(--lobby-weight-475); }
 .is-editing .x-widget { background: var(--lobby-color-popover); border-color: var(--lobby-color-border-strong); }
 /* Arranging: the lifted widget follows the pointer above the others, which glide to their new places. */
 .x-widget.is-lifted { z-index: 3; box-shadow: var(--lobby-shadow-modal); border-color: var(--lobby-color-border-hover); }

@@ -7,6 +7,7 @@ import type { Approvals } from "../servers/approvals";
 import type { MicroappTasks } from "./agent";
 import type { AgentGate } from "./agent-gate";
 import type { FolderGrants } from "./folders";
+import type { ArtifactFrom } from "./artifact";
 import type { Grants } from "./grants";
 import type { Importer, Staged } from "./importer";
 import type { InstalledMicroapps } from "./installed";
@@ -14,10 +15,11 @@ import type { Microapp, PermissionKey } from "./manifest";
 import { mixWords, wordsFor, type PermissionWords } from "./words";
 import { updateAll, type UpdateAllDone, type UpdateAllState } from "../../shared/update-all";
 
-export interface MicroappSettingsEntry { id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft" | "session";
+export interface MicroappSettingsEntry { id: string; name: string; version: string; source: "shipped" | "folder" | "git" | "draft" | "session" | "artifact";
   changedOnDisk: boolean; permissions: (PermissionWords & { on: boolean })[]; cap: number | null; startsInWindow: number;
   folders: { index: number; purpose: string; write: boolean; path?: string; on: boolean }[];
   alwaysRun: RememberedCommand[]; removable: boolean;
+  opens?: true;                                      // it has a page, so it can be opened
   hasIcon?: true;                                    // its manifest names an icon, served at the settings view's /_icons/<id>
   update?: string;                                   // a newer version Community lists for it (ADR 0074)
   mixed?: string }                                   // decision 7's warning, asked before the switches it names are all on
@@ -29,6 +31,7 @@ export interface MicroappSettings {
   forgetAlwaysRun(id: string, argv: string[]): Promise<void>;
   stageFolder(path: string): Promise<Staged>;
   stageGit(url: string, subfolder?: string): Promise<Staged>;
+  stageArtifact(from: ArtifactFrom): Promise<Staged>;
   approve(token: string, on: PermissionKey[]): Promise<{ ok: true; id: string } | { ok: false; reason: string }>;
   discard(token: string): Promise<void>;
   checkForUpdate(id: string): Promise<Staged>;
@@ -92,6 +95,7 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
       }),
       alwaysRun: commands.remembered(m.id),
       removable: source.kind !== "shipped",
+      ...(m.page === undefined ? {} : { opens: true as const }),
       ...(m.icon === undefined ? {} : { hasIcon: true as const }),
       ...(mixed === undefined ? {} : { mixed }),
       ...(update === undefined ? {} : { update }),
@@ -162,6 +166,10 @@ export function createMicroappSettings(deps: { dir: string; installed: Installed
     // The person's own Add from git and Update may use their GitHub login, when they turned it on (issue #320).
     stageGit(url, subfolder) {
       return importer.stageGit(url, subfolder, { login: true });
+    },
+
+    stageArtifact(from) {
+      return importer.stageArtifact(from);
     },
 
     // The importer holds the open reviews, so a token is valid exactly when the importer holds it open. Install tells

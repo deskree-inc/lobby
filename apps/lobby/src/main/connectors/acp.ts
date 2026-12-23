@@ -1,9 +1,9 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import type { HarnessId } from "../../shared/types";
+import { taskFailureWords, type TaskFailure } from "../../shared/task-failure";
 import type { AcpAgentSpec } from "./acp-agents";
 import type { TaskChoice } from "../config";
-import { ACP_PROTOCOL_VERSION, WireError, wirePeer, type WirePeer } from "./acp-wire";
+import { ACP_PROTOCOL_VERSION, AgentFailure, WireError, wirePeer, type WirePeer } from "./acp-wire";
 import {
   dropCutStart, hideAddress, SessionBusyError, SessionClosedError, summarizeToolInput,
   type ConnectorSession, type HarnessConnector, type PermissionAsk, type SessionRequest, type TaskEvent,
@@ -13,14 +13,8 @@ import {
 const KILL_AFTER_MS = 2_000;
 const STDERR_LIMIT = 2_000;
 const TOOLS_PLACEHOLDER = "<tools address>";
-const NOT_INSTALLED = "The agent program is not installed";
 const COULD_NOT_START = "The agent could not be started";
-const NOT_SIGNED_IN: Partial<Record<HarnessId, string>> = {
-  cursor: "Cursor is not signed in. Run `agent login` in a terminal, then try again.",
-};
-const NOT_SIGNED_IN_OTHER = "The agent is not signed in.";
 const NO_SESSION = "The agent did not start a session";
-const CHOICE_NOT_OFFERED = "The agent no longer offers the model or effort chosen in Settings. Choose again in Settings > Agents.";
 const SESSION_CLOSED = "The session is closed";
 const AGENT_GONE = "The agent has stopped. Open a new session to go on.";
 const WIRE_BROKE = "The agent stopped speaking the protocol";
@@ -36,6 +30,7 @@ const CANCELLED = { outcome: { outcome: "cancelled" } };
 type Done = Extract<TaskEvent, { type: "done" }>;
 type Exit = { code: number | null; signal: NodeJS.Signals | null; spawnError?: Error; stderr: string; cut: boolean; endedByLobby: boolean }; // cut: stderr's start was dropped
 type Fields = Record<string, unknown>;
+type Problem = { error: string; failure: TaskFailure };
 type Option = { optionId: string; name?: unknown; kind?: unknown };
 
 const NOT_STARTED: Exit = { code: null, signal: null, stderr: "", cut: false, endedByLobby: false };
@@ -55,6 +50,7 @@ type Turn = {
   started: Map<string, string>;                                           // tool call id to the name it started with
   endedTools: Set<string>;                                                // tool call ids that had their completed or failed
   denied: Set<string>;                                                    // tool call ids Lobby denied
+  messages: Map<string, number>;                                          // message id to its number, in the order they began
 };
 
 const fields = (v: unknown): Fields => (typeof v === "object" && v !== null ? (v as Fields) : {});
@@ -87,7 +83,7 @@ export function acpConnector(spec: AcpAgentSpec, opts: { choice?: () => TaskChoi
   return {
     id: spec.id,
     async available() {
-      return (await spec.command()) ? { installed: true } : { installed: false, reason: NOT_INSTALLED };
+      return (await spec.command()) ? { installed: true } : { installed: false, reason: taskFailureWords("not-installed", spec.id) };
     },
     openSession: (req) => openSession(spec, req, opts.choice?.() ?? {}),
   };
@@ -120,14 +116,14 @@ export function legacyModels(created: Fields): { current?: string; options: { va
 }
 
 // Selects the chosen model, then the chosen effort, on a new protocol session. A choice the agent does not offer is
-// refused here, so a task never runs on a model the person did not pick. Answers the step that failed, if one did.
-export async function applyChoice(p: WirePeer, sessionId: string, created: Fields, choice: TaskChoice): Promise<string | undefined> {
+// refused here, so a task never runs on a model the person did not pick. Answers false when it refused.
+export async function applyChoice(p: WirePeer, sessionId: string, created: Fields, choice: TaskChoice): Promise<boolean> {
   let options = configOptions(created.configOptions);
   if (choice.model !== undefined) {
     const model = modelOption(options);
     const legacy = model ? undefined : legacyModels(created);
     const offered = model?.options ?? legacy?.options ?? [];
-    if (!offered.some((o) => o.value === choice.model)) return CHOICE_NOT_OFFERED;
+    if (!offered.some((o) => o.value === choice.model)) return false;
     if (model && model.currentValue !== choice.model) {
       const set = fields(await p.request("session/set_config_option", { sessionId, configId: model.id, value: choice.model }));
       if (set.configOptions !== undefined) options = configOptions(set.configOptions);
@@ -137,10 +133,10 @@ export async function applyChoice(p: WirePeer, sessionId: string, created: Field
   }
   if (choice.effort !== undefined) {
     const effort = effortOption(options);
-    if (!effort?.options.some((o) => o.value === choice.effort)) return CHOICE_NOT_OFFERED;
+    if (!effort?.options.some((o) => o.value === choice.effort)) return false;
     if (effort.currentValue !== choice.effort) await p.request("session/set_config_option", { sessionId, configId: effort.id, value: choice.effort });
   }
-  return undefined;
+  return true;
 }
 
 function openSession(spec: AcpAgentSpec, req: SessionRequest, choice: TaskChoice): ConnectorSession {
@@ -214,19 +210,23 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest, choice: TaskChoice
       c.on("exit", () => clearTimeout(killTimer));
       c.on("close", done);
     });
-    const p = wirePeer(c.stdout!, c.stdin!);
+    const p = spec.peer?.(c.stdout!, c.stdin!, req) ?? wirePeer(c.stdout!, c.stdin!);
     p.onRequest(onAgentRequest);
     p.onNotification(onAgentNotification);
     return p;
   }
 
   // Start-up: spawn, initialize, session/new, then the mode. Resolves to the error every turn ends with, if any.
-  async function start(): Promise<string | undefined> {
+  async function start(): Promise<Problem | undefined> {
+    const known = (failure: TaskFailure): Problem => ({ error: taskFailureWords(failure, spec.id), failure });
+    const other = (error: string): Problem => ({ error, failure: "unknown" });
     const command = await spec.command();
-    if (closed) return SESSION_CLOSED;
-    if (!command) return NOT_INSTALLED;
+    if (closed) return other(SESSION_CLOSED);
+    if (!command) return known("not-installed");
+    if (await spec.unsafe?.(req.cwd)) return known("setting");
+    if (closed) return other(SESSION_CLOSED);
     const p = spawnAgent(command.file, command.args, { ...command.env, ...mode.env, ...spec.envFor?.(req) });
-    if (!p) return COULD_NOT_START;
+    if (!p) return other(COULD_NOT_START);
     peer = p;
     let step = "initialize";
     try {
@@ -234,10 +234,11 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest, choice: TaskChoice
       step = "session/new";
       // The task's scope, if it has one, as the protocol's HTTP server entry; Cursor asks about each call as it asks.
       const mcpServers = req.lobbyTools ? [{ type: "http", name: "lobby", url: req.lobbyTools.url, headers: [] }] : [];
-      const created = fields(await p.request("session/new", { cwd: req.cwd, mcpServers }));
+      const folders = spec.takesFolders && req.extraFolders?.length ? { additionalDirectories: req.extraFolders.map((f) => f.path) } : {};
+      const created = fields(await p.request("session/new", { cwd: req.cwd, mcpServers, ...folders }));
       if (typeof created.sessionId !== "string") {
         await endAgent(0);
-        return NO_SESSION;
+        return other(NO_SESSION);
       }
       sessionId = created.sessionId;
       const modes = created.modes === undefined ? undefined : fields(created.modes);
@@ -247,25 +248,24 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest, choice: TaskChoice
         await p.request("session/set_mode", { sessionId, modeId: mode.setModeId });
       }
       step = "the model or effort chosen in Settings";
-      const refusedChoice = await applyChoice(p, sessionId, created, choice);
-      if (refusedChoice !== undefined) {
+      if (!await applyChoice(p, sessionId, created, choice)) {
         await endAgent(0);
-        return refusedChoice;
+        return known("model");
       }
       return undefined;
     } catch (e) {
-      if (closed) return SESSION_CLOSED;
+      if (closed) return other(SESSION_CLOSED);
       if (e instanceof WireError) {
         await endAgent(0);
         // The text is Lobby's own; the agent's message is never shown.
-        if (step === "session/new" && e.code === -32000) return NOT_SIGNED_IN[spec.id] ?? NOT_SIGNED_IN_OTHER;
-        return `The agent refused ${step}`;
+        if (step === "session/new" && e.code === -32000) return known("signed-out");
+        return other(`The agent refused ${step}`);
       }
-      return exitText(await endAgent(KILL_AFTER_MS), req);
+      return other(exitText(await endAgent(KILL_AFTER_MS), req));
     }
   }
 
-  const startup = start().catch(() => COULD_NOT_START);
+  const startup = start().catch((): Problem => ({ error: COULD_NOT_START, failure: "unknown" }));
 
   function emit(turn: Turn, e: TaskEvent): void {
     if (!turn.ended) turn.handlers.onEvent(e);
@@ -283,6 +283,12 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest, choice: TaskChoice
     toolStarted(turn, id);
     turn.endedTools.add(id);
     emit(turn, { type: "tool", id, name: turn.started.get(id)!, status });
+  }
+
+  function messageNumber(turn: Turn, id: unknown): { message?: number } {
+    if (typeof id !== "string") return {};
+    if (!turn.messages.has(id)) turn.messages.set(id, turn.messages.size);
+    return { message: turn.messages.get(id)! };
   }
 
   function remember(turn: Turn, id: string, call: Fields): void {
@@ -308,7 +314,7 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest, choice: TaskChoice
     const kind = update.sessionUpdate;
     if (kind === "agent_message_chunk") {
       const content = fields(update.content);
-      if (content.type === "text" && typeof content.text === "string") emit(turn, { type: "text", text: content.text });
+      if (content.type === "text" && typeof content.text === "string") emit(turn, { type: "text", text: content.text, ...messageNumber(turn, update.messageId) });
       return;
     }
     if (kind !== "tool_call" && kind !== "tool_call_update") return;
@@ -420,9 +426,9 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest, choice: TaskChoice
   }
 
   async function play(turn: Turn, prompt: string): Promise<Done | undefined> {
-    const error = await startup;
+    const problem = await startup;
     if (turn.ended) return undefined;
-    if (error !== undefined) return { type: "done", outcome: "failed", error };
+    if (problem !== undefined) return { type: "done", outcome: "failed", ...problem };
     while (draining) await draining;
     if (turn.ended) return undefined;
     if (exit || !peer) return { type: "done", outcome: "failed", error: AGENT_GONE };
@@ -435,7 +441,7 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest, choice: TaskChoice
       return { type: "done", outcome: "failed", error: STOP_REASONS[text(reason)] ?? OTHER_STOP_REASON };
     } catch (e) {
       if (turn.ended) return undefined;
-      if (e instanceof WireError) return { type: "done", outcome: "failed", error: PROMPT_REFUSED };
+      if (e instanceof WireError) return { type: "done", outcome: "failed", error: PROMPT_REFUSED, ...(e instanceof AgentFailure ? { failure: e.failure } : {}) };
       // The connection closed: the agent exited, or broke the protocol and is ended here.
       const ended = await endAgent(KILL_AFTER_MS);
       return { type: "done", outcome: "failed", error: exitText(ended, req) };
@@ -467,7 +473,7 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest, choice: TaskChoice
       });
       const turn: Turn = {
         taskId, handlers, ended: false, finished, resolveFinished, asks: new Map(), titles: new Map(),
-        commands: new Map(), rawInputs: new Map(), started: new Map(), endedTools: new Set(), denied: new Set(),
+        commands: new Map(), rawInputs: new Map(), started: new Map(), endedTools: new Set(), denied: new Set(), messages: new Map(),
       };
       current = turn;
       void runTurn(turn, prompt);

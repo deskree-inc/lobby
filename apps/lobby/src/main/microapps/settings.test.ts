@@ -206,12 +206,12 @@ describe("microapp settings", () => {
 
     expect(w.settings.list()).toEqual([
       {
-        id: "glance", name: "Glance", version: "1.0.0", source: "shipped", changedOnDisk: false,
+        id: "glance", name: "Glance", version: "1.0.0", source: "shipped", changedOnDisk: false, opens: true,
         permissions: [{ key: "sessions", label: "See your agent sessions", text: SESSIONS, weight: "strong", on: true }],
         cap: null, startsInWindow: 0, folders: [], alwaysRun: [], removable: false,
       },
       {
-        id: "notes", name: "Notes", version: "1.2.0", source: "folder", changedOnDisk: false,
+        id: "notes", name: "Notes", version: "1.2.0", source: "folder", changedOnDisk: false, opens: true,
         permissions: [
           { key: "sessions", label: "See your agent sessions", text: SESSIONS, weight: "strong", on: false },
           { key: "agent-read", label: "Read files with your agent", text: `${AGENT_READ} Up to 20 an hour.`, weight: "normal", on: true },

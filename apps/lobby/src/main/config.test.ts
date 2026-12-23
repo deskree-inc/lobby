@@ -230,17 +230,26 @@ describe("config", () => {
     expectMode({ mode: await modeOf(join(dir, "config.json")) }, 0o600);
   });
 
-  it("an agentOn that is not a list of harness ids rejects with the path and none of the contents", async () => {
+  it("an agentOn id this Lobby does not know, as a newer one may save, is dropped and the file still loads", async () => {
     const file = join(dir, "config.json");
     const base = { ingestPort: 41_000, ingestToken: TOKEN_A, taskModel: "sonnet" };
-    for (const agentOn of ["claude-code", ["nope"], [1], {}, null, ["claude-code", "nope"]]) {
+    const cases: [unknown, string[] | undefined][] = [
+      [["claude-code", "some-later-agent", "codex"], ["claude-code", "codex"]],
+      [["some-later-agent"], []],
+      [[1, null, {}, "codex"], ["codex"]],
+      ["claude-code", undefined],
+      [{}, undefined],
+      [null, undefined],
+    ];
+    for (const [agentOn, loaded] of cases) {
       const content = JSON.stringify({ ...base, agentOn });
       await writeFile(file, content);
-      const error = await loadOrCreateConfig(dir).then(() => undefined, (e: unknown) => e as Error);
-      expect(error).toBeInstanceOf(Error);
-      expect(error!.message).toBe(`Lobby's config file is not valid: ${file}`);
+      expect(await loadOrCreateConfig(dir)).toEqual({ ...base, ...(loaded === undefined ? {} : { agentOn: loaded }) });
       expect(await readFile(file, "utf8")).toBe(content);
     }
+    // The task agent and the task choices drop an id they do not know too.
+    await writeFile(file, JSON.stringify({ ...base, taskAgent: "some-later-agent", taskChoices: { "some-later-agent": { model: "x" }, codex: { model: "m" } } }));
+    expect(await loadOrCreateConfig(dir)).toEqual({ ...base, taskChoices: { codex: { model: "m" } } });
   });
 
   it("updateConfig changes what is on disk, one save at a time, and keeps every other field", async () => {

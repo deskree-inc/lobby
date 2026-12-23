@@ -229,16 +229,18 @@ test("Connect shows the plan as text and changes nothing until the person confir
   expect(JSON.parse(fs.readFileSync(claudeSettings, "utf8"))).toEqual(original);
 });
 
-test("Codex, Grok Build (Cursor) and OpenCode are real rows: Connect writes each one's own file, and Disconnect takes Lobby's out (ADR 0075, 0076)", async () => {
+test("Codex, Grok Build (Cursor), OpenCode and Antigravity are real rows: Connect writes each one's own file, and Disconnect takes Lobby's out (ADR 0075, 0076, 0085)", async () => {
   test.setTimeout(60_000);
   const codexHooks = path.join(temp("lobby-e2e-codex-"), "hooks.json");
   const cursorHooks = path.join(temp("lobby-e2e-cursor-"), "hooks.json");
   const opencodeConfig = temp("lobby-e2e-opencode-");
-  // Codex, Cursor and OpenCode count as installed only with their program: stand-ins, first on the PATH.
+  const antigravityHooks = path.join(temp("lobby-e2e-antigravity-"), "hooks.json");
+  // Each counts as installed only with its program: stand-ins, first on the PATH.
   const bin = temp("lobby-e2e-bin-");
-  for (const name of ["codex", "opencode", "agent"]) fs.writeFileSync(path.join(bin, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  for (const name of ["codex", "opencode", "agent", "agy"]) fs.writeFileSync(path.join(bin, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   extraEnv = {
     LOBBY_CODEX_HOOKS: codexHooks, LOBBY_CURSOR_HOOKS: cursorHooks, LOBBY_OPENCODE_CONFIG: opencodeConfig,
+    LOBBY_ANTIGRAVITY_HOOKS: antigravityHooks,
     PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
   };
   const page = await launch();
@@ -288,16 +290,31 @@ test("Codex, Grok Build (Cursor) and OpenCode are real rows: Connect writes each
   await click(id, '[data-key="disconnect:opencode"]');
   await expect.poll(() => text(id, OPENCODE_ROW)).not.toContain("Connected");
   expect(fs.existsSync(plugin)).toBe(false);
+
+  const ANTIGRAVITY_ROW = '[data-harness="antigravity"]';
+  expect(await text(id, ANTIGRAVITY_ROW)).toContain("Antigravity");
+  await click(id, '[data-key="connect:antigravity"]');
+  await expect.poll(() => inView(id, "document.querySelector('.s-facts')?.textContent ?? ''")).toContain("Saves a copy of that file first");
+  await new Promise((r) => setTimeout(r, 500));
+  await click(id, '[data-key="confirm:yes"]');
+  await expect.poll(() => fs.existsSync(antigravityHooks)).toBe(true);
+  expect(Object.keys(JSON.parse(fs.readFileSync(antigravityHooks, "utf8")).lobby)).toEqual(["SessionStart", "PreInvocation", "Stop"]);
+  await expect.poll(() => text(id, ANTIGRAVITY_ROW)).toContain("Connected");
+  await click(id, '[data-key="disconnect:antigravity"]');
+  await expect.poll(() => text(id, ANTIGRAVITY_ROW)).not.toContain("Connected");
+  expect(JSON.parse(fs.readFileSync(antigravityHooks, "utf8"))).toEqual({});
 });
 
-test("tasks can run on a connected OpenCode: the Agent menu offers it, Codex is listed off, and OpenCode's own models fill the Model menu (ADR 0083)", async () => {
+test("tasks can run on a connected OpenCode: the Agent menu offers it, a signed-out Codex is off and its row says what to do, and OpenCode's own models fill the Model menu (ADR 0083, 0086)", async () => {
   test.setTimeout(90_000);
   const codexHooks = path.join(temp("lobby-e2e-codex-"), "hooks.json");
   const opencodeConfig = temp("lobby-e2e-opencode-");
-  // A stand-in codex, and an opencode whose protocol mode is the fake agent, which answers with Cursor's recorded models.
+  // A stand-in codex that nobody is signed in to until signedIn exists, and an opencode whose protocol mode is the fake agent, which answers with Cursor's recorded models.
   const bin = temp("lobby-e2e-bin-");
   const fakeAgent = path.resolve(__dirname, "../fakes/fake-acp-agent.mjs");
-  fs.writeFileSync(path.join(bin, "codex"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const fakeCodex = path.resolve(__dirname, "../fakes/fake-codex.mjs");
+  const signedIn = path.join(bin, "signed-in");
+  fs.writeFileSync(path.join(bin, "codex"), `#!/bin/sh\n[ -e "${signedIn}" ] || export FAKE_SCENARIO=signed-out\nexec "${process.execPath}" "${fakeCodex}"\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, "opencode"), `#!/bin/sh\nFAKE_SCENARIO=allow-flow exec "${process.execPath}" "${fakeAgent}"\n`, { mode: 0o755 });
   extraEnv = { LOBBY_CODEX_HOOKS: codexHooks, LOBBY_OPENCODE_CONFIG: opencodeConfig, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
   const id = await openFromGear(await launch());
@@ -317,9 +334,10 @@ test("tasks can run on a connected OpenCode: the Agent menu offers it, Codex is 
     await expect.poll(() => text(id, `[data-harness="${h}"]`)).toContain("Connected");
   }
 
+  await expect.poll(() => text(id, '[data-lacks="codex"]'), { timeout: 20_000 }).toContain("Codex is not signed in");
   await click(id, '[data-key="pick-agent"]');
   await expect.poll(() => inView(id, "[...document.querySelectorAll('.s-pick .mi')].map((m) => [m.dataset.key, m.getAttribute('aria-disabled'), m.innerText.replace(/\\s+/g, ' ').trim()])")).toEqual([
-    ["agent:claude-code", null, "Claude Code"], ["agent:opencode", null, "OpenCode"], ["agent:codex", "true", "Codex Can't run tasks yet"]]);
+    ["agent:claude-code", null, "Claude Code"], ["agent:codex", "true", "Codex Not signed in"], ["agent:opencode", null, "OpenCode"]]);
   // Codex can't be chosen.
   await click(id, '[data-key="agent:codex"]');
   await click(id, '[data-key="agent:opencode"]');
@@ -337,6 +355,39 @@ test("tasks can run on a connected OpenCode: the Agent menu offers it, Codex is 
   await expect.poll(() => text(id, '[data-key="pick"]')).toBe("grok-4.6");
   // Claude Code's own model was not touched.
   expect(saved().taskModel).toBe("sonnet");
+
+  // Signed in since, Codex is asked again on the person's click, and can then be chosen with its own models.
+  fs.writeFileSync(signedIn, "");
+  await click(id, '[data-key="check:codex"]');
+  await expect.poll(() => inView(id, `!!document.querySelector('[data-lacks="codex"]')`), { timeout: 20_000 }).toBe(false);
+  await click(id, '[data-key="pick-agent"]');
+  await click(id, '[data-key="agent:codex"]');
+  await expect.poll(() => saved().taskAgent).toBe("codex");
+  await expect.poll(() => text(id, '[data-key="pick"]'), { timeout: 20_000 }).toBe("Default (Made Large) · Default");
+});
+
+test("a connected Antigravity without its program says where to get it, with a link that opens in the browser (ADR 0086)", async () => {
+  test.skip(process.platform === "win32", "a file that can't be run has no equivalent there");
+  const bin = temp("lobby-e2e-bin-");
+  const agy = path.join(bin, "agy");
+  fs.writeFileSync(agy, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  extraEnv = { LOBBY_ANTIGRAVITY_HOOKS: path.join(temp("lobby-e2e-antigravity-"), "hooks.json"), PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+  const id = await openFromGear(await launch());
+  await toAgents(id);
+  await expect.poll(() => text(id, '[data-harness="antigravity"]'), FIRST_FEED).toContain("Antigravity");
+  fs.chmodSync(agy, 0o644); // still there, so the row stays, but it can't be started
+  await click(id, '[data-key="connect:antigravity"]');
+  await expect.poll(() => inView(id, `!!document.querySelector('[data-key="confirm:yes"]')`)).toBe(true);
+  await new Promise((r) => setTimeout(r, 500));
+  await click(id, '[data-key="confirm:yes"]');
+  await expect.poll(() => text(id, '[data-lacks="antigravity"]'), { timeout: 20_000 }).toContain("Install it from antigravity.google/docs/cli/install, then run agy login");
+  await app!.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    (globalThis as { opened?: string[] }).opened = opened;
+    shell.openExternal = async (url: string) => { opened.push(url); };
+  });
+  await click(id, '[data-key="page:antigravity"]');
+  await expect.poll(() => app!.evaluate(() => (globalThis as { opened?: string[] }).opened)).toEqual(["https://antigravity.google/docs/cli/install"]);
 });
 
 test("an agent removed after connecting shows Not installed, never Connected, and Disconnect still takes Lobby's hooks out (ADR 0082)", async () => {

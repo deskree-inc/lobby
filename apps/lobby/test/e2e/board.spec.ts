@@ -251,8 +251,9 @@ test("Add lists the widgets that are not on Home, and choosing one from an empty
   await target.click();
   const list = target.locator(".x-addlist");
   await expect(list).toBeVisible();
-  // Every microapp with a widget, by name only: those on Home have a checkmark and cannot be chosen.
-  await expect(list.locator(".c-item:not(.is-added)")).toHaveText(["Extra", "Later"]);
+  // Every microapp, by name only, the one with no widget of its own too: those on Home have a checkmark and cannot be
+  // chosen.
+  await expect(list.locator(".c-item:not(.is-added)")).toHaveText(["Extra", "Later", "Page only"]);
   await expect(list.locator(".c-item.is-added")).toHaveCount(5);
   await expect(list.locator(".c-item.is-added").first()).toHaveAttribute("aria-disabled", "true");
   await expect(list.locator(".d")).toHaveCount(0);
@@ -269,18 +270,58 @@ test("Add lists the widgets that are not on Home, and choosing one from an empty
   // The list now holds only what is left; a widget is added at its manifest's first size.
   const next = page.locator(".x-cell").first();
   await next.click();
-  await expect(next.locator(".x-addlist .c-item:not(.is-added)")).toHaveText(["Later"]);
+  await expect(next.locator(".x-addlist .c-item:not(.is-added)")).toHaveText(["Later", "Page only"]);
   // The search narrows the list by name, and Enter adds the first one not on Home.
   await next.locator(".x-addlist-search input").fill("lat");
   await expect(next.locator(".x-addlist .c-item:not([hidden])")).toHaveText(["Later"]);
   await next.locator(".x-addlist-search input").press("Enter");
   await expect.poll(() => savedBoard().find((w) => w.id === "later")?.size).toBe("large");
+  await page.locator(".x-cell").first().click();
+  await page.locator(".x-addlist").getByRole("menuitem", { name: "Page only" }).click();
+  await expect.poll(() => savedBoard().find((w) => w.id === "pageonly")?.size).toBe("small");
 
   // With every widget on Home, each has its checkmark and none can be chosen; a search with no match says so.
   await page.locator(".x-cell").first().click();
   await expect(page.locator(".x-addlist .c-item:not(.is-added)")).toHaveCount(0);
   await page.locator(".x-addlist-search input").fill("nothing like it");
   await expect(page.locator(".x-addlist-none")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("a microapp with no widget of its own is a tile on Home with its icon and name, which opens it and takes no frame, and one with a widget keeps its own", async () => {
+  fs.copyFileSync(path.join(fixtures, "both/icon.svg"), path.join(tile("drawn", { name: "Drawn icon", widget: false, page: true, icon: "icon.svg" }), "icon.svg"));
+  tile("plain", { name: MARKUP, widget: false, page: true });
+  tile("own", { name: "Own widget", page: true });
+  saveBoard([{ id: "drawn", size: "small" }, { id: "plain", size: "small" }, { id: "own", size: "small" }]);
+  const { page, errors } = await launch();
+  const card = (id: string) => page.locator(`.x-widget[data-id="${id}"]`);
+  const drawn = card("drawn").getByRole("button", { name: "Open Drawn icon" });
+  await expect(drawn).toHaveText("Drawn icon");
+  await expect.poll(() => drawn.locator("img").evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
+  // With no icon, the name's first letter; the name is text, never markup.
+  await expect(card("plain").locator(".x-tile-icon")).toHaveText("<");
+  await expect(card("plain").locator(".x-tile-name")).toHaveText(MARKUP);
+  await expect(card("plain").locator("img")).toHaveCount(0);
+  await expect(page.locator(".x-widget > iframe")).toHaveCount(1);
+  await expect(card("own").locator("iframe")).toHaveCount(1);
+  await expect(card("own").locator(".x-tile")).toHaveCount(0);
+
+  // In edit mode the tile is handled like any widget, has one size, and neither opens nor takes the keyboard.
+  await edit(page);
+  await expect(card("drawn").locator(".x-resize")).toHaveCount(0);
+  await expect(card("drawn").locator(".x-tile")).toHaveAttribute("inert", "");
+  const box = (await card("drawn").boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.locator(".x-apptab")).toHaveCount(0);
+  await page.locator(".edit").click();
+
+  // Cmd-click opens its tab behind Home, as in the apps list; a click opens it in front.
+  await drawn.click({ modifiers: ["Meta"] });
+  const tab = page.locator(".x-apptab");
+  await expect(tab.locator(".t")).toHaveText("Drawn icon");
+  await expect(tab).toHaveAttribute("aria-selected", "false");
+  await drawn.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
   expect(errors).toEqual([]);
 });
 
@@ -936,12 +977,12 @@ test("Add apps offers a folder and a Git URL, each opening Settings with that wa
   const add = page.getByRole("button", { name: "Add apps" });
   await add.click();
   const menu = page.getByRole("menu", { name: "Add apps" });
-  // How to build apps first, its help mark at its right end (docs.spec.ts opens it); a line; the two ways to add your
+  // How to build apps first, its help mark at its right end (docs.spec.ts opens it); a line; the ways to add your
   // own; a line; Community apps, its globe at its right end.
-  await expect(menu.getByRole("menuitem")).toHaveText(["How to build apps", "From a folder…", "From a Git URL…", "Community apps"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["How to build apps", "From a folder…", "From a Git URL…", "From a Claude artifact…", "Community apps"]);
   await expect(menu.locator(".ic")).toHaveCount(2);
   await expect(menu.locator(":scope > *").nth(1)).toHaveJSProperty("tagName", "HR");
-  await expect(menu.locator(":scope > *").nth(4)).toHaveJSProperty("tagName", "HR");
+  await expect(menu.locator(":scope > *").nth(5)).toHaveJSProperty("tagName", "HR");
   await expect(menu.locator("hr")).toHaveCount(2);
   await expect(menu.getByRole("menuitem").first()).toBeFocused();
   await expect(add.locator(".x-tip")).toHaveCSS("opacity", "1");
@@ -1265,7 +1306,7 @@ test("every control is reachable and operable from the keyboard", async () => {
   await page.keyboard.press("Enter");
   await expect(page.locator(".x-addlist")).toBeVisible();
   await expect(page.locator(".x-addlist .c-item:not(.is-added)").first()).toBeFocused();
-  await expect(page.locator(".x-addlist .c-item:not(.is-added) .t")).toHaveText(["Gamma"]);
+  await expect(page.locator(".x-addlist .c-item:not(.is-added) .t")).toHaveText(["Gamma", "Keeps state"]);
   await page.keyboard.press("Enter");
   await expect.poll(savedOrder).toEqual(["a", "b", "c"]);
 

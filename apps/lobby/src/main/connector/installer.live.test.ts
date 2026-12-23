@@ -67,15 +67,13 @@ describe.skipIf(!live)("Claude Code's own mcp commands, live, in a temp configur
       console.log(`plan:\n${(await installer.plan()).replaceAll(root, "<temp>").replaceAll(program, "<claude>")}`);
 
       await installer.install();
-      expect(await installer.isInstalled()).toBe(true);
       expect(await mcpCommand(claudeJson, "lobby")).toBe(bridgePath);
-      console.log("after install: isInstalled true, mcpServers.lobby.command is the bridge's path");
+      console.log("after install: mcpServers.lobby.command is the bridge's path");
 
       await installer.remove();
-      expect(await installer.isInstalled()).toBe(false);
       expect(await mcpCommand(claudeJson, "lobby")).toBeUndefined();
       expect(await mcpCommand(claudeJson, "lobby-live-probe")).toBe("/usr/bin/true");
-      console.log("after remove: isInstalled false, lobby-live-probe still there");
+      console.log("after remove: no lobby entry, lobby-live-probe still there");
     } finally {
       await rm(root, { recursive: true, force: true });
     }

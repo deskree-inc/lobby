@@ -17,7 +17,7 @@ Each record says whether the product owner made the decision in conversation, or
 
 | # | Decision | Status |
 |---|---|---|
-| [0001](0001-microapp-is-a-folder-with-a-web-page.md) | A microapp is a folder with a manifest and an ordinary web page | Accepted |
+| [0001](0001-microapp-is-a-folder-with-a-web-page.md) | A microapp is a folder with a manifest and an ordinary web page | Accepted, amended by 0087 |
 | [0002](0002-one-connector-per-harness.md) | One small connector per harness behind a common interface | Accepted, amended by 0013 |
 | [0003](0003-claude-code-by-launching-the-unmodified-program.md) | Reach Claude Code by launching the unmodified program | Accepted (experiment 4 passed) |
 | [0004](0004-tools-declared-the-webmcp-way.md) | Microapp tools are declared the WebMCP way, with a Lobby-supplied shim | Accepted (experiment 2 passed), amended by 0014 |
@@ -35,7 +35,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0016](0016-capabilities-are-toolkit-permissions-switchable-per-microapp.md) | Every capability is a toolkit permission, switchable per microapp at any time | Accepted, amended by 0024 |
 | [0017](0017-rust-relay-and-a-main-relay-run-by-the-project.md) | The relay is written in Rust, and the project runs a main relay | Accepted, amended by 0027 and 0031 |
 | [0018](0018-lobby-stays-as-light-as-its-shell-allows.md) | Lobby stays as light as its shell allows | Accepted, amended by 0020 |
-| [0019](0019-the-home-screen-is-a-board-and-the-glance-is-a-microapp.md) | The home screen is a board of widgets, and the session glance is a microapp | Accepted, amended by 0023, 0037 and 0051 |
+| [0019](0019-the-home-screen-is-a-board-and-the-glance-is-a-microapp.md) | The home screen is a board of widgets, and the session glance is a microapp | Accepted, amended by 0023, 0037, 0051 and 0089 |
 | [0020](0020-the-limits-bind-the-core-and-the-core-ships-no-package.md) | The limits bind the core, and the core ships no runtime package | Accepted, amended by 0028, 0030, 0032 and 0039 |
 | [0021](0021-board-actions-are-commands-and-the-lobby-connector-ships-in-stage-2.md) | Every board action is a command, and the Lobby connector ships in stage 2 | Accepted (experiment 8 decides how far it reaches) |
 | [0022](0022-a-microapps-acting-tasks-start-on-the-grant-given-at-import.md) | A microapp's acting tasks start on the grant given at import | Accepted, amended by 0060 |
@@ -58,7 +58,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0039](0039-a-microapps-usage-shows-on-its-settings-page.md) | A microapp's memory and processor use shows on its settings page, not on Home | Accepted |
 | [0040](0040-the-project-list-reads-every-agents-past-sessions.md) | The project list reads every agent's past sessions, connected or not | Accepted, amended by 0058 |
 | [0041](0041-an-unsigned-preview-for-people-with-access.md) | An unsigned preview for people with access to the repository | Accepted, amended by 0063 |
-| [0042](0042-codex-moves-past-v1.md) | Codex moves past v1 | Accepted, amended by 0075 |
+| [0042](0042-codex-moves-past-v1.md) | Codex moves past v1 | Accepted, amended by 0075 and 0086 |
 | [0043](0043-the-run-dialog-marks-the-purpose-and-folds-the-command.md) | The Run dialog marks the purpose as the microapp's, and folds the command in when Always is offered | Accepted |
 | [0044](0044-lobby-confirms-a-server-entry-it-has-not-seen.md) | Lobby confirms a server entry it has not seen before starting it | Accepted, amended by 0046 and 0047 |
 | [0045](0045-the-main-relay-is-lobbys-default.md) | The main relay runs, and it is Lobby's default | Accepted |
@@ -92,13 +92,19 @@ Each record says whether the product owner made the decision in conversation, or
 | [0074](0074-lobby-says-when-it-or-a-microapp-has-an-update.md) | Lobby says when it or a microapp has an update | Accepted, amended by 0078 |
 | [0075](0075-codex-and-cursor-connect-through-their-own-hooks.md) | Codex and Cursor connect through their own hooks | Accepted, amended by 0076 and 0077 |
 | [0076](0076-opencode-connects-through-a-plugin-of-lobbys-own.md) | OpenCode connects through a plugin of Lobby's own | Accepted, amended by 0077 |
-| [0077](0077-a-harness-is-installed-when-its-program-is.md) | A harness is installed when its program or app is there | Accepted, amended by 0082 |
+| [0077](0077-a-harness-is-installed-when-its-program-is.md) | A harness is installed when its program or app is there | Accepted, amended by 0082 and 0086 |
 | [0078](0078-update-all-community-apps-and-git-on-windows.md) | Update all Community apps at once, and find git on Windows | Accepted, amended by 0080 |
 | [0079](0079-lobby-updates-itself-on-windows-through-its-installer.md) | Lobby updates itself on Windows through its installer | Accepted |
 | [0080](0080-community-without-git-and-older-git.md) | Community downloads without git, Update all runs in the main process, and Git 2.37 to 2.40 work | Accepted |
-| [0081](0081-the-lobby-connector-is-switched-on-from-settings.md) | The Lobby connector is switched on from Settings | Accepted |
+| [0081](0081-the-lobby-connector-is-switched-on-from-settings.md) | The Lobby connector is switched on from Settings | Accepted, amended by 0084 |
 | [0082](0082-agents-are-found-on-windows-and-looked-for-again.md) | Agents are found on Windows, looked for again, and a removed one never shows Connected | Accepted |
-| [0083](0083-lobby-tasks-run-on-the-agent-chosen-in-settings.md) | Lobby's tasks run on the agent chosen in Settings, with that agent's own models and efforts | Accepted |
+| [0083](0083-lobby-tasks-run-on-the-agent-chosen-in-settings.md) | Lobby's tasks run on the agent chosen in Settings, with that agent's own models and efforts | Accepted, amended by 0086 |
+| [0084](0084-every-connected-agent-can-use-lobbys-tools.md) | Codex, Grok Build, OpenCode and Antigravity can use Lobby's tools | Accepted, amended by 0085 |
+| [0085](0085-antigravity-connects-through-its-own-hooks.md) | Antigravity connects through its own hooks | Accepted, amended by 0086 |
+| [0086](0086-lobby-tasks-run-on-every-connected-agent.md) | Lobby's tasks run on every connected agent, and Settings says what one is missing | Accepted |
+| [0087](0087-a-claude-artifact-becomes-a-microapp.md) | A Claude artifact becomes a microapp, converted when it is added | Accepted, amended by 0088 |
+| [0088](0088-a-microapp-may-show-a-picture-it-made.md) | A microapp may show a picture it made | Accepted |
+| [0089](0089-a-microapp-with-no-widget-has-a-tile.md) | A microapp with no widget of its own has a tile on Home | Accepted |
 | [0094](0094-a-microapps-page-reads-and-writes-files-in-a-folder-the-person-picked.md) | A microapp's page reads and writes files in a folder the person picked | Accepted |
 
 ## Template

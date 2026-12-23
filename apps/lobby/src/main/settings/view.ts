@@ -5,7 +5,7 @@
 import { join } from "node:path";
 import { ipcMain, WebContentsView, type BrowserWindow, type Event, type WebFrameMain } from "electron";
 import {
-  AGENT_CONNECT, AGENT_DISCONNECT, AGENT_PLAN, AGENT_STATUS, CONFIG_OPENED_DAYS, CONFIG_SET_TASK_AGENT, CONFIG_SET_TASK_CHOICE, CONFIG_SET_TASK_MODEL, CONFIG_TASK_AGENT, CONFIG_TASK_CHOICES, CONFIG_TASK_MODEL, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
+  AGENT_CONNECT, AGENT_DISCONNECT, AGENT_PLAN, AGENT_STATUS, CONFIG_OPENED_DAYS, CONFIG_SET_TASK_AGENT, CONFIG_SET_TASK_CHOICE, CONFIG_SET_TASK_MODEL, CONFIG_TASK_AGENT, CONFIG_TASK_CHOICES, CONFIG_TASK_MODEL, SETTINGS_AGENT_PAGE, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
   HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_COMMUNITY_ADD, SETTINGS_OPEN_COMMUNITY, SETTINGS_COMMUNITY_APP, SETTINGS_COMMUNITY_PLACE, SETTINGS_OPEN_DOCS, SETTINGS_DOCS_PLACE, SETTINGS_CLOSE_DOCS, SETTINGS_HOME, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED, SETTINGS_PANEL_WIDTH, SETTINGS_PANEL_WIDTH_CHANGED,
   SETTINGS_GENERAL, SETTINGS_SET_GENERAL,
   SETTINGS_PRIVACY_BACKUPS, SETTINGS_PRIVACY_CLEAR_OPENS, SETTINGS_PRIVACY_CLEAR_SESSIONS, SETTINGS_PRIVACY_SHOW_BACKUPS,
@@ -13,6 +13,7 @@ import {
   SETTINGS_UPDATES_RELEASES, SETTINGS_UPDATES_SET_AUTOMATIC,
 } from "../../shared/ipc";
 import type { TaskAgentChoices } from "../../shared/task-agents";
+import { isHarnessId } from "../../shared/harness-ids";
 import type { HarnessId } from "../../shared/types";
 import type { AgentConnector } from "../connector/agent";
 import type { createGeneral, GeneralSettings } from "../general";
@@ -33,26 +34,25 @@ const isAppId = (id: unknown): id is string => typeof id === "string" && /^[a-z0
 
 // `prepare` makes the view ahead of a likely open (the pointer or the keyboard on the gear), hidden; `open` then shows
 // it at once. Prepared and never opened, it goes again soon after the gear is left.
-// Where settings opens: Microapps, or Microapps with "Add from a folder" or "Add from git" open (from Home's add menu),
+// Where settings opens: Microapps, or Microapps with "Add from a folder", "Add from git" or "Add a Claude artifact" open (from Home's add menu),
 // or the join step a lobby: link fills in (Task 101). A microapp's own page in settings is microapp:<id>, opened when a
 // microapp's permission ask says Open settings. community:<id> opens the review of that app of Lobby's public microapps
 // repository, from Install in the Community tab (ADR 0056).
-export type SettingsSection = "microapps" | "updates" | "add-folder" | "add-git" | "join" | `microapp:${string}` | `community:${string}`;
+export type SettingsSection = "microapps" | "updates" | "add-folder" | "add-git" | "add-artifact" | "join" | `microapp:${string}` | `community:${string}`;
 export interface SettingsView { open(section?: SettingsSection): void; prepare(on: boolean): void; close(): void; isOpen(): boolean }
 // `panelWidth` passes on the side panels' width dragged on Home, to a view made ahead and not yet shown (ADR 0072).
 export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean; panelWidth(width: number): void }
 
 const SETTINGS_URL = "lobby-app://settings/";
-const HARNESS_IDS: readonly unknown[] = ["claude-code", "codex", "cursor", "opencode"] satisfies HarnessId[];
 
 function harnessId(id: unknown): HarnessId {
-  if (!HARNESS_IDS.includes(id)) throw new Error("Not a harness id");
-  return id as HarnessId;
+  if (!isHarnessId(id)) throw new Error("Not a harness id");
+  return id;
 }
 
 export function createSettingsView(deps: {
   window: BrowserWindow; sessions: SessionsService; microapps: MicroappSettings; drafts: Pick<Drafts, "start" | "stage">;
-  launcher: Launcher; chooseFolder: () => Promise<string | null>; dir: string; today(): string;
+  launcher: Launcher; chooseFolder: () => Promise<string | null>; chooseArtifact: () => Promise<string | null>; stopArtifactLink: () => void; dir: string; today(): string;
   usage: () => unknown;                                                // what each running microapp uses, read when asked
   // The task view, brought up over settings when a draft this page asked for has started.
   openTasks: () => void;
@@ -81,6 +81,8 @@ export function createSettingsView(deps: {
   agent?: Pick<AgentConnector, "status" | "plan" | "connect" | "disconnect">;
   // What each agent offers Lobby's tasks, and its saved model and effort (ADR 0083). Absent: Claude Code's list only.
   taskChoices?: (id: HarnessId) => Promise<TaskAgentChoices>;
+  // Opens the web page an agent's words name, in the browser. The address is the main process's own.
+  openAgentPage?: (id: HarnessId) => void;
   // The end-to-end tests' quiet mode: focusing a view would make Lobby the active app, so the view is never focused.
   quiet?: boolean;
   // The apps open inside, so the page's bar shows their tabs as Home's does, none of them in front while settings is.
@@ -299,7 +301,7 @@ export function createSettingsView(deps: {
   const NO_AGENT = "Lobby cannot connect an agent for this harness yet";
   handle(AGENT_STATUS, async (id) => {
     const h = harnessId(id);
-    return deps.agent ? deps.agent.status(h) : { on: false, reachable: false, covers: "terminal" };
+    return deps.agent ? deps.agent.status(h) : { on: false, reachable: false, covers: "terminal", installed: false };
   });
   handle(AGENT_PLAN, (id) => {
     const h = harnessId(id);
@@ -329,6 +331,7 @@ export function createSettingsView(deps: {
     const h = harnessId(id);
     return deps.taskChoices ? deps.taskChoices(h) : Promise.resolve({ ...sessions.taskChoice(h), models: [], efforts: [] });
   });
+  handle(SETTINGS_AGENT_PAGE, (id) => deps.openAgentPage?.(harnessId(id)));
   // Absent or null: the agent's own default. Every value is checked again where it is saved.
   handle(CONFIG_SET_TASK_CHOICE, (id, choice) => {
     const h = harnessId(id);
@@ -359,7 +362,7 @@ export function createSettingsView(deps: {
   handle(SETTINGS_UPDATES_SET_AUTOMATIC, (on) => deps.updates.setAutomatic(on));
   handle(SETTINGS_UPDATES_RELEASES, () => deps.updates.openReleases());
   channels.push(...registerMicroappChannels({
-    check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder, usage: deps.usage,
+    check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder, chooseArtifact: deps.chooseArtifact, stopArtifactLink: deps.stopArtifactLink, usage: deps.usage,
     openTasks: deps.openTasks,
   }));
   channels.push(...registerSessionChannels({ check, ...deps.shared }));

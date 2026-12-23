@@ -5,15 +5,18 @@ import { randomBytes } from "node:crypto";
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { CLAUDE_EFFORTS, TASK_HARNESSES } from "../shared/task-agents";
+import { isHarnessId } from "../shared/harness-ids";
 import type { HarnessId, HarnessStatus, SessionRecord, SessionStatus } from "../shared/types";
 import { CHOICE_VALUE, DEFAULT_TASK_MODEL, loadOrCreateConfig, type TaskChoice, updateConfig, writeIngestAddresses, type LobbyConfig } from "./config";
 import { findPresence, PRESENCE, stillThere, type Presence } from "./connectors/detect";
 import { startIngestServer, type IngestServer } from "./glance/ingest-server";
+import { normalizeAntigravity } from "./glance/normalize-antigravity";
 import { normalizeClaude } from "./glance/normalize-claude";
 import { normalizeCodex } from "./glance/normalize-codex";
 import { normalizeCursor } from "./glance/normalize-cursor";
 import { normalizeOpencode } from "./glance/normalize-opencode";
 import { GlanceStore } from "./glance/store";
+import { antigravityInstaller } from "./hooks/antigravity";
 import { hookInstaller, type HookInstaller } from "./hooks/installer";
 import { opencodeInstaller } from "./hooks/opencode-plugin";
 import { claudeCodeTarget, codexTarget, cursorTarget } from "./hooks/targets";
@@ -26,6 +29,7 @@ export interface SessionsService {
   harnessPlan(id: HarnessId): Promise<string>;
   harnessConnect(id: HarnessId): Promise<HarnessStatus>;
   harnessDisconnect(id: HarnessId): Promise<HarnessStatus>;
+  installed(id: HarnessId): Promise<boolean>;      // its program or desktop app is found, looked up as the hooks' rows are
   taskModel(): string;
   setTaskModel(model: string): Promise<void>;
   taskAgent(): HarnessId;                          // the agent Lobby's tasks run on (ADR 0083)
@@ -37,7 +41,6 @@ export interface SessionsService {
   close(): Promise<void>;                          // saves the snapshot, stops the endpoint
 }
 
-const HARNESS_IDS: readonly string[] = ["claude-code", "codex", "cursor", "opencode"] satisfies HarnessId[];
 const STATUSES: readonly string[] = ["running", "waiting", "idle", "finished", "stale"] satisfies SessionStatus[];
 // The model becomes the one argument after --model, so it may not start with a dash or hold a space.
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:\[\]-]*$/;
@@ -48,10 +51,11 @@ function isModel(model: string): boolean {
   return model.length >= 1 && model.length <= 100 && MODEL.test(model);
 }
 
-// Codex's and Cursor's hook files and OpenCode's settings folder are optional here: a caller that names none offers only
-// Claude Code (ADR 0075, 0076).
+// Codex's, Cursor's and Antigravity's hook files and OpenCode's settings folder are optional here: a caller that names
+// none offers only Claude Code (ADR 0075, 0076, 0085).
 export async function startSessions(opts: {
   dir: string; claudeSettingsPath: string; codexHooksPath?: string; cursorHooksPath?: string; opencodeConfigDir?: string;
+  antigravityHooksPath?: string;
   // Where a harness's desktop app may be (/Applications on macOS, %LOCALAPPDATA% on Windows); none by default, so a test
   // never sees the machine's.
   appFolders?: string[];
@@ -79,7 +83,7 @@ export async function startSessions(opts: {
   const store = new GlanceStore({ now: opts.now, onChange: () => { if (!applying) notify(); } });
   store.load(await readSnapshot(dir));
 
-  // Codex, Cursor and OpenCode: each one's installer, made only when the caller named its file or folder. Every harness
+  // Codex, Cursor, OpenCode and Antigravity: each one's installer, made only when the caller named its file or folder. Every harness
   // counts as installed when its program or desktop app is found (ADR 0077, 0082): a folder left by an old install or
   // another tool is not enough, and a harness never run yet, with no folder, still counts.
   type Other = { installer: HookInstaller; folder: string; presence: Presence };
@@ -102,13 +106,20 @@ export async function startSessions(opts: {
       presence: PRESENCE.opencode,
     });
   }
+  if (opts.antigravityHooksPath !== undefined) {
+    others.set("antigravity", {
+      installer: antigravityInstaller({ file: opts.antigravityHooksPath, supportDir: dir }), folder: dirname(opts.antigravityHooksPath),
+      presence: PRESENCE.antigravity,
+    });
+  }
 
   const NORMALIZERS: Record<HarnessId, (payload: unknown, now: number) => GlanceEvent | null> = {
     "claude-code": normalizeClaude, codex: normalizeCodex, cursor: normalizeCursor, opencode: normalizeOpencode,
+    antigravity: normalizeAntigravity,
   };
   // A harness Lobby was not given a file for is answered by the endpoint and dropped here.
   function onEvent(harness: HarnessId, payload: unknown): void {
-    if (closed || !Object.hasOwn(NORMALIZERS, harness)) return;
+    if (closed) return;
     if (harness !== "claude-code" && !others.has(harness)) return;
     const e = NORMALIZERS[harness](payload, opts.now());
     if (e === null) return;
@@ -254,6 +265,10 @@ export async function startSessions(opts: {
       return statusOf(id);
     },
 
+    installed(id) {
+      return present(id, PRESENCE[id]);
+    },
+
     taskModel() {
       return isModel(cfg.taskModel) ? cfg.taskModel : DEFAULT_TASK_MODEL;
     },
@@ -349,7 +364,7 @@ async function readSnapshot(dir: string): Promise<SessionRecord[]> {
 function savedRecord(value: unknown): SessionRecord | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
-  if (typeof v.harness !== "string" || !HARNESS_IDS.includes(v.harness)) return null;
+  if (!isHarnessId(v.harness)) return null;
   if (typeof v.sessionId !== "string" || typeof v.cwd !== "string") return null;
   if (v.key !== `${v.harness}:${v.sessionId}`) return null;
   if (v.origin !== "outside" && v.origin !== "lobby") return null;
@@ -360,7 +375,7 @@ function savedRecord(value: unknown): SessionRecord | null {
 
   const status = v.status === "running" ? "stale" : (v.status as SessionStatus);
   const record: SessionRecord = {
-    key: v.key, harness: v.harness as HarnessId, sessionId: v.sessionId, cwd: v.cwd, origin: v.origin, status,
+    key: v.key, harness: v.harness, sessionId: v.sessionId, cwd: v.cwd, origin: v.origin, status,
     lastEventAt: v.lastEventAt,
   };
   if (typeof v.title === "string") record.title = v.title;

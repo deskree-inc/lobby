@@ -32,7 +32,7 @@ describe("layout", () => {
   });
 
   it("a first-start id that is not installed is left out", async () => {
-    const layout = await loadLayout(dir, registry, ["nope", "widget-only", "page-only", "both", "widget-only", "escapes"]);
+    const layout = await loadLayout(dir, registry, ["nope", "widget-only", "both", "widget-only", "escapes"]);
     expect(layout).toEqual({ widgets: [{ id: "widget-only", size: "small", column: 0, row: 0 }, { id: "both", size: "medium", column: 1, row: 0 }] });
   });
 
@@ -47,9 +47,14 @@ describe("layout", () => {
     expect(await loadLayout(dir, registry, FIRST_START)).toEqual({ widgets: [] });
   });
 
-  it("a saved widget whose microapp is gone, or whose microapp has no widget, is dropped", async () => {
+  it("a saved entry whose microapp has no widget is its tile, one cell whatever size was saved", async () => {
+    await writeFile(file(), JSON.stringify({ widgets: [{ id: "page-only", size: "large", column: 3, row: 1 }] }));
+    expect(await loadLayout(dir, registry, FIRST_START)).toEqual({ widgets: [{ id: "page-only", size: "small", column: 3, row: 1 }] });
+  });
+
+  it("a saved widget whose microapp is gone is dropped", async () => {
     await writeFile(file(), JSON.stringify({ widgets: [
-      { id: "gone", size: "small" }, { id: "page-only", size: "small" }, { id: "widget-only", size: "small" },
+      { id: "gone", size: "small" }, { id: "widget-only", size: "small" },
       { id: "both", size: "large" }, { id: "widget-only", size: "small" }, "both", null, { id: 3, size: "small" }, { size: "small" },
     ] }));
     expect(await loadLayout(dir, registry, FIRST_START)).toEqual({ widgets: [{ id: "widget-only", size: "small", column: 0, row: 0 }, { id: "both", size: "large", column: 1, row: 0 }] });
@@ -129,15 +134,15 @@ describe("layout", () => {
     const held = await loadHeld(dir, registry, blocked);
     expect(held).toEqual([
       { id: "held-a", size: "large", column: 3, row: 1, at: 0 },
-      { id: "held-b", at: 2 },
-      { id: "held-c", at: 4 },
+      { id: "held-b", at: 3 },
+      { id: "held-c", at: 5 },
     ]);
     expect(await readFile(file(), "utf8")).toBe(JSON.stringify(saved));
     expect(await readdir(dir)).toEqual(["board.json"]);
     // Each held entry at its `at` gives back the file's order of the entries kept and held.
     await saveLayout(dir, await loadLayout(dir, registry, []), held);
     expect((JSON.parse(await readFile(file(), "utf8")) as { widgets: { id: string }[] }).widgets.map((w) => w.id))
-      .toEqual(["held-a", "widget-only", "held-b", "both", "held-c"]);
+      .toEqual(["held-a", "widget-only", "page-only", "held-b", "both", "held-c"]);
   });
 
   it("saveLayout writes held entries in their place in the order, and nothing held writes board.json as before", async () => {
