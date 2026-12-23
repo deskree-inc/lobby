@@ -221,7 +221,9 @@ test("a public artifact's link is all it takes: its page and its own files are d
     Object.assign(shell, { openExternal: opened, openPath: opened });
   });
   await openArtifactStep(page);
-  await paste("https://claude.ai/code/artifact/00000000-0000-4000-8000-000000000001");
+  // The link pasted, with no click after it.
+  await inSettings(`{ const d = new DataTransfer(); d.setData("text", "https://claude.ai/code/artifact/00000000-0000-4000-8000-000000000001\\n");
+    document.querySelector('[data-key="add:url"]').dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); }`);
   await expect.poll(() => inSettings("document.querySelector('#s-dialog-title')?.textContent"), LOADED).toBe("Gift list");
   await press("add:approve");
   await expect.poll(() => inSettings("document.querySelector('dialog.s-dialog[open]') === null"), LOADED).toBe(true);

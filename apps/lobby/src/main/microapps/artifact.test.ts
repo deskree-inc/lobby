@@ -198,6 +198,19 @@ describe("a public artifact", () => {
     expect(init).toMatchObject({ credentials: "omit", headers: { "user-agent": "Lobby" } });
   });
 
+  it("finds the pictures a script picks by number, and says when it can't", async () => {
+    const files = Object.fromEntries(["1", "2", "3"].flatMap((n) => [[`img/lid${n}.webp`, n], [`img/lid${n}-s.webp`, n]]));
+    const script = (more: string) => `<title>x</title><script>i.srcset = "img/lid"+lid+"-s.webp 780w, img/lid"+lid+".webp 1200w"; i.src = \`img/lid\${lid}.webp\`; ${more}</script>`;
+    const add = async (page: string) => {
+      const get = serving(page, files);
+      return artifactSiteFolder((await publicArtifact(LINK, get))!, await temp(), artifactFetch(get));
+    };
+    const made = await add(script(""));
+    expect((await readdir(join(made.dir, "img"))).sort()).toEqual(["lid1-s.webp", "lid1.webp", "lid2-s.webp", "lid2.webp", "lid3-s.webp", "lid3.webp"]);
+    expect(made.notes).toEqual([]);
+    expect((await add(script(`j.src = "img/" + who.name + ".png";`))).notes).toEqual(["Some of its pictures or files may be missing."]);
+  });
+
   it("goes nowhere else for the page or its files, and writes nowhere else", async () => {
     const away = vi.fn(async () => new Response(null, { status: 302, headers: { location: "https://claude.ai/login" } }));
     expect(await publicArtifact(LINK, away)).toBeUndefined();

@@ -47,7 +47,7 @@ A Claude artifact is one HTML page with its script and style inline. It may load
 - For a private artifact the person may have to answer in their terminal. In return they see what is asked, and the rules they set for Claude Code hold.
 - A private page is as exact as Claude Code saves it, and Lobby has nothing to compare it with. In the first real try, on macOS, the model wrote a 17 KB page out again, byte for byte the same; the request now asks for a tool that saves it without that, where there is one. A long page takes longer and has more room for a slip.
 - A download whose connection is dropped is tried again with the older key exchange: on one network, connections that opened with the post-quantum one were reset every time by two of the hosts.
-- A file whose path the page puts together while it runs can't be found ahead of time, so the review says some may be missing. A private artifact of several files comes without them, and is refused.
+- A file whose path the page puts together while it runs can't be found ahead of time. One picked by number is tried from 0 or 1 up until one isn't there; for any other, the review says some may be missing. A private artifact of several files comes without them, and is refused.
 - The list of hosts is a copy of claude.ai's and has to follow it.
 - **Run for real** in Lobby on Linux: a page with Tailwind, Chart.js, React, D3 and three.js, taken from npm's copies of the same files. **Not verified:** the downloads from the hosts themselves, which the build machine could not reach, macOS and Windows, and a question answered by a real agent.
 

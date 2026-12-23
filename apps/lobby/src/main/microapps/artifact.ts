@@ -32,7 +32,7 @@ const MAX_HTML = 25 * 1024 * 1024;
 const MAX_FETCHED = 40 * 1024 * 1024;
 const MAX_FILES = 600;
 const MAX_HOPS = 5;
-const PARALLEL = 8;
+const PARALLEL = 24;
 const FETCH_TIMEOUT_MS = 30_000;
 
 // What an artifact may load on claude.ai (code.claude.com/docs/en/artifacts, "Page constraints"), and so all Lobby
@@ -266,7 +266,14 @@ const MISSING: [RegExp, string][] = [
   [/\.use\(\s*["'`](?:camera|microphone|dictation|speech|tts|motion|desktop)["'`]|getUserMedia|SpeechRecognition/, "It can't use the camera, the microphone or speech."],
   [/createObjectURL|\.src\s*=\s*[^;\n]*toDataURL/, "Pictures it draws itself may not show."],
 ];
-const PICKS_FILES = /`[^`\n]*\$\{[^`\n]*\.(?:png|jpe?g|gif|webp|avif|svg|mp3|wav|ogg|m4a|mp4|webm|json|csv)\b[^`\n]*`|\+\s*["'`]\.(?:png|jpe?g|gif|webp|avif|svg|mp3|wav|ogg|m4a|mp4|webm|json|csv)["'`]/;
+const MEDIA = "(?:png|jpe?g|gif|webp|avif|svg|mp3|wav|ogg|m4a|mp4|webm|json|csv)";
+const PICKS_FILES = new RegExp(`\`[^\`\\n]*\\$\\{[^\`\\n]*\\.${MEDIA}\\b[^\`\\n]*\`|\\+\\s*["'\`][\\w./-]*\\.${MEDIA}\\b`);
+// A path with one value put in its middle: "img/lid" + n + ".webp", or `img/lid${n}.webp`.
+const NUMBERED = [new RegExp(`([\\w./-]+)["'\`]\\s*\\+\\s*[\\w.$[\\]]{1,40}\\s*\\+\\s*["'\`]([\\w./-]*\\.${MEDIA})\\b`, "g"),
+  new RegExp(`([\\w./-]+)\\$\\{[^}\`]{1,60}\\}([\\w./-]*\\.${MEDIA})\\b`, "g")];
+const MAX_NUMBER = 60;
+// The paths of a srcset a script holds.
+const SIZED = new RegExp(`([\\w./-]+\\.${MEDIA})\\s+\\d+(?:\\.\\d+)?[wx]\\b`, "g");
 const FILES_MISSING = "Some of its pictures or files may be missing.";
 const PAGES_MISSING = "Its links to its other pages don't work.";
 // A file of the artifact's own that a script names, by its path.
@@ -361,6 +368,28 @@ export async function convertArtifact(html: string, opts: { fetchFile: FetchFile
     });
     return path;
   }
+  // Files a script picks by number are tried from 0 or 1 up, until one isn't there.
+  const counted = new Map<string, boolean>();          // by the pattern, whether any was found
+  function numbered(before: string, after: string): void {
+    const pattern = `${before}*${after}`;
+    if (counted.has(pattern)) return;
+    counted.set(pattern, false);
+    jobs.push(async () => {
+      for (let n = 0; n <= MAX_NUMBER; n++) {
+        const mine = own(`${before}${n}${after}`);
+        if (mine === undefined) return;
+        if (!files.has(mine.path)) {
+          const bytes = await site!.fetchFile(mine.url);
+          if (bytes === undefined && n > 0) return;
+          if (bytes === undefined) continue;
+          fetched += bytes.length;
+          if (fetched > MAX_FETCHED || files.size > MAX_FILES) throw new ArtifactError(TOO_MUCH);
+          files.set(mine.path, bytes);
+        }
+        counted.set(pattern, true);
+      }
+    });
+  }
   const relative = (address: string) => address !== "" && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(address.trim());
 
   // ---- data: addresses ----
@@ -453,6 +482,11 @@ export async function convertArtifact(html: string, opts: { fetchFile: FetchFile
       const mine = own(m[2]!);
       if (mine !== undefined) local(mine, "asset", "guessed");
     }
+    if (site !== undefined) for (const m of text.matchAll(SIZED)) {
+      const mine = own(m[1]!);
+      if (mine !== undefined) local(mine, "asset", "guessed");
+    }
+    if (site !== undefined) for (const pattern of NUMBERED) for (const m of text.matchAll(pattern)) numbered(m[1]!, m[2]!);
     for (const m of text.matchAll(/\bon[a-z]+\s*=\s*(\\?["'])([^]*?)\1/g)) {
       if (m[2]!.length <= 2000 && !m[2]!.includes("${")) handlers.add(m[2]!.replace(/\\(["'])/g, "$1"));
     }
@@ -609,7 +643,10 @@ export async function convertArtifact(html: string, opts: { fetchFile: FetchFile
     ...(ASKS_CLAUDE.test(code) ? { permissions: ["agent-read"] } : {}),
   }, null, 2)}\n`);
   const notes = MISSING.filter(([asks]) => asks.test(code)).map(([, words]) => words);
-  if (missing || (site !== undefined && PICKS_FILES.test(all))) notes.push(FILES_MISSING);
+  // What a script picks that was found by number is there.
+  const unfound = NUMBERED.reduce((text, pattern) => text.replace(pattern, (m, before: string, after: string) =>
+    (counted.get(`${before}*${after}`) === true ? "" : m)), all);
+  if (missing || (site !== undefined && PICKS_FILES.test(unfound))) notes.push(FILES_MISSING);
   if (pages) notes.push(PAGES_MISSING);
   return { id, name, files, notes };
 }
