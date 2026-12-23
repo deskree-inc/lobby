@@ -70,6 +70,10 @@ interface SettingsApi extends MicroappApi {
   onUpdatesChange(cb: () => void): () => void;
   chooseFolderToImport(): Promise<Staged | null>;
   importDroppedFolder(file: File): Promise<Staged>;
+  chooseArtifact(): Promise<Staged | null>;
+  importDroppedArtifact(file: File): Promise<Staged>;
+  importArtifactLink(url: string, claude: boolean): Promise<Staged>;
+  stopArtifactLink(): Promise<void>;
   importGit(url: string, subfolder?: string): Promise<Staged>;
   openCommunity(view?: string | null): void;
   communityApp(id: string): Promise<{ name: string; path: string; icon: boolean } | null>;
@@ -140,10 +144,11 @@ const LIST_MS = 1_000;
 
 type Page = "general" | "agents" | "microapps" | "relay" | "shared" | "privacy" | "updates";
 type Section = { kind: Page } | { kind: "microapp"; id: string } | { kind: "join" };
-// Settings opens on General, or on Microapps when Home's add menu asked for it: #microapps, or #add-folder and #add-git
+// Settings opens on General, or on Microapps when Home's add menu asked for it: #microapps, or #add-folder, #add-git and #add-artifact
 // with that way's dialog open. It opens on Shared sessions at #shared, which nothing in Lobby sets while that section is
 // out of the sidebar, and on the join step at #join, which a lobby: link opens (Task 101).
-const ADD_FROM_HASH = location.hash === "#add-folder" ? "folder" : location.hash === "#add-git" ? "git" : undefined;
+const ADD_FROM_HASH = location.hash === "#add-folder" ? "folder" : location.hash === "#add-git" ? "git"
+  : location.hash === "#add-artifact" ? "artifact" : undefined;
 // #community:<id> opens the review of that app of Lobby's public microapps repository, from Install in the Community
 // tab (ADR 0056).
 const COMMUNITY_FROM_HASH = /^#community:([a-z0-9][a-z0-9-]{0,39})$/.exec(location.hash)?.[1];
@@ -954,6 +959,7 @@ function addWays(): HTMLElement {
   ways.append(
     way("folder", "folder", "From a folder", () => openAdd("folder")),
     way("git", "git-branch", "From git", () => openAdd("git")),
+    way("artifact", "file", "Claude artifact", () => openAdd("artifact")),
     way("community", "users", "Community apps", () => api.openCommunity()),
   );
   return ways;
@@ -979,9 +985,11 @@ const microappPage = microappPages({
 // Drawn again on each render.
 type Adding =
   | { step: "folder"; busy: boolean; over: boolean; error?: string }
+  // `by`: which of its two ways was used last, so its spinner and its error show there.
+  | { step: "artifact"; url: string; by: "link" | "file"; claude?: true; busy: boolean; over: boolean; error?: string }
   | { step: "git"; url: string; subfolder: string; busy: boolean; error?: string }
   | { step: "community"; app: string; name: string; icon: boolean; busy: boolean; error?: string }
-  | { step: "review"; from: "folder" | "git" | "community"; app?: string; staged: Staged; on: Set<string>; busy: boolean; error?: string };
+  | { step: "review"; from: "folder" | "artifact" | "git" | "community"; app?: string; staged: Staged; on: Set<string>; busy: boolean; error?: string };
 let adding: Adding | undefined;
 const dialog = el("dialog", "c-modal s-dialog");
 dialog.setAttribute("aria-labelledby", "s-dialog-title");
@@ -996,8 +1004,9 @@ function spinner(): SVGSVGElement {
   return template.content.firstElementChild as SVGSVGElement;
 }
 
-function openAdd(way: "folder" | "git", draw = true): void {
-  adding = way === "folder" ? { step: "folder", busy: false, over: false } : { step: "git", url: "", subfolder: "", busy: false };
+function openAdd(way: "folder" | "artifact" | "git", draw = true): void {
+  adding = way === "git" ? { step: "git", url: "", subfolder: "", busy: false }
+    : way === "artifact" ? { step: "artifact", url: "", by: "link", busy: false, over: false } : { step: "folder", busy: false, over: false };
   if (draw) render();
 }
 
@@ -1022,6 +1031,7 @@ async function addFromCommunity(id: string): Promise<void> {
 // it was opened only for that review.
 function closeAdd(): void {
   const app = adding?.step === "community" || adding?.step === "review" ? adding.app : undefined;
+  if (adding?.step === "artifact" && adding.busy && adding.by === "link") void api.stopArtifactLink().catch(() => undefined);
   if (adding?.step === "review") void api.discardImport(adding.staged.token).catch(() => undefined);
   adding = undefined;
   render();
@@ -1032,7 +1042,7 @@ function closeAdd(): void {
 // can try another folder or address without leaving the dialog.
 // `a` is the step that started it: a dialog closed and opened again meanwhile is a new step, and the old result is not
 // its own.
-function staged(a: Extract<Adding, { step: "folder" | "git" | "community" }>, result: Staged | null): void {
+function staged(a: Extract<Adding, { step: "folder" | "artifact" | "git" | "community" }>, result: Staged | null): void {
   // Closed while it was staging, or refused: nobody will review it, so its copy goes.
   if (result !== null && (adding !== a || result.refusal !== undefined)) {
     void api.discardImport(result.token).catch(() => undefined);
@@ -1050,7 +1060,7 @@ function staged(a: Extract<Adding, { step: "folder" | "git" | "community" }>, re
   render();
 }
 
-async function stageWith(from: "folder" | "git" | "community", fn: () => Promise<Staged | null>): Promise<void> {
+async function stageWith(from: "folder" | "artifact" | "git" | "community", fn: () => Promise<Staged | null>): Promise<void> {
   if (adding === undefined || adding.step !== from || adding.busy) return;
   const a = adding;
   a.busy = true;
@@ -1069,9 +1079,13 @@ async function stageWith(from: "folder" | "git" | "community", fn: () => Promise
 
 const dropFolder = (file: File) => {
   if (adding === undefined) adding = { step: "folder", busy: false, over: false };
-  if (adding.step !== "folder") return;
+  if (adding.step !== "folder" && adding.step !== "artifact") return;
   adding.over = false;
-  void stageWith("folder", () => api.importDroppedFolder(file));
+  // A page dropped where a folder is asked for is a Claude artifact: no microapp is one file.
+  if (adding.step === "folder" && /\.html?$/i.test(file.name)) adding = { step: "artifact", url: "", by: "file", busy: false, over: false };
+  if (adding.step === "artifact" && !adding.busy) adding.by = "file";
+  const step = adding.step;
+  void stageWith(step, () => step === "artifact" ? api.importDroppedArtifact(file) : api.importDroppedFolder(file));
 };
 
 function dialogTitle(title: string): HTMLElement {
@@ -1107,22 +1121,35 @@ function actions(...buttons: Node[]): HTMLElement {
   return a;
 }
 
-function addFolder(a: Extract<Adding, { step: "folder" }>): Node[] {
-  const failed = a.error !== undefined && !a.busy;
+// The two ways that take something from the person's disk: a microapp's folder, or a Claude artifact's file.
+const DROPS = {
+  folder: { title: "Add from a folder", about: "Pick a folder that has a lobby.json. You see what the app can do before you add it.",
+    choose: "Choose folder…", busy: "Reading the folder…", drop: "Drop a microapp folder here, or", again: "Drop another folder here, or" },
+  artifact: { title: "Add a Claude artifact", about: "Lobby makes an app from it. You see what the app can do before you add it.",
+    choose: "Choose file…", busy: "Making the app…", drop: "Or drop its .html file here, or", again: "Drop another file here, or" },
+};
+
+function addFolder(a: Extract<Adding, { step: "folder" | "artifact" }>): Node[] {
+  const words = DROPS[a.step];
+  const byLink = a.step === "artifact" && a.by === "link";
+  const failed = a.error !== undefined && !a.busy && !byLink;
   const zone = el("div", `s-drop${a.over ? " is-over" : ""}`);
   zone.dataset.key = "add:drop";
-  const choose = button("Choose folder…", "", "add:choose", () => void stageWith("folder", () => api.chooseFolderToImport()));
-  if (a.busy) {
-    choose.disabled = true;
-    choose.replaceChildren(spinner(), "Reading the folder…");
+  const choose = button(words.choose, "", "add:choose", () => {
+    if (a.step === "artifact") a.by = "file";
+    void stageWith(a.step, () => a.step === "artifact" ? api.chooseArtifact() : api.chooseFolderToImport());
+  });
+  choose.disabled = a.busy;
+  if (a.busy && !byLink) {
+    choose.replaceChildren(spinner(), words.busy);
   }
   // A folder that could not be read says why inside the zone, in red, above the way to try another.
   const line = el("div", "s-drop-t");
   if (failed) {
     const why = el("span", "s-drop-err", a.error);
     why.setAttribute("role", "alert");
-    line.append(why, el("br"), "Drop another folder here, or");
-  } else line.append("Drop a microapp folder here, or");
+    line.append(why, el("br"), words.again);
+  } else line.append(words.drop);
   zone.append(line, choose);
   zone.addEventListener("dragover", (event) => {
     event.preventDefault();
@@ -1136,7 +1163,47 @@ function addFolder(a: Extract<Adding, { step: "folder" }>): Node[] {
     a.over = false;
     zone.classList.remove("is-over");
   });
-  return [dialogHead("Add from a folder", "Pick a folder that has a lobby.json. You see what the app can do before you add it."), zone];
+  return [dialogHead(words.title, words.about), ...(a.step === "artifact" ? [artifactLinkField(a)] : []), zone];
+}
+
+// The artifact's link, with Get beside it: a public artifact is downloaded, and for a private one the person's
+// own Claude Code opens to save the page while Lobby waits.
+function artifactLinkField(a: Extract<Adding, { step: "artifact" }>): HTMLElement {
+  const get = () => {
+    const url = a.url.trim();
+    a.by = "link";
+    if (url === "") {
+      a.error = "Paste the artifact's link.";
+      render();
+      return;
+    }
+    a.claude = undefined;
+    void stageWith("artifact", async () => {
+      const first = await api.importArtifactLink(url, false);
+      // One that is not public: the person is told Claude Code opens to save it, as it does. Closed meanwhile, it doesn't.
+      if (first.private !== true || adding !== a) return first;
+      void api.discardImport(first.token).catch(() => undefined);
+      a.claude = true;
+      render();
+      return api.importArtifactLink(url, true);
+    });
+  };
+  const input = addInput("add:url", a.url, "https://claude.ai/artifact/…", a, (v) => (a.url = v), get);
+  const go = button("Get", "primary", "add:fetch", get);
+  go.disabled = a.busy;
+  if (a.busy && a.by === "link") go.replaceChildren(spinner(), a.claude ? "Waiting…" : "Getting…");
+  const field = labelledField("s-add-link", "Link", input);
+  const line = el("div", "s-field-line");
+  input.replaceWith(line);
+  line.append(input, go);
+  if (a.error !== undefined && a.by === "link") {
+    input.classList.add("is-error");
+    const why = el("div", "c-help err s-add-err", a.error);
+    why.setAttribute("role", "alert");
+    field.append(why);
+  } else field.append(el("div", "c-help", a.busy && a.claude ? "This one isn't public, so Claude Code is opening in your terminal to save it. If it asks about the folder, choose Yes, I trust this folder. The app shows here next."
+    : "A public artifact is added right away. For a private one, your Claude Code opens to save it."));
+  return field;
 }
 
 const subHelp = () => el("div", "c-help", "Only if the microapp isn't at the top of the repository.");
@@ -1156,30 +1223,33 @@ function labelledField(id: string, label: string | Node, input: HTMLInputElement
   return f;
 }
 
+// A text field of the dialog. Enter does what its button does.
+function addInput(key: string, value: string, placeholder: string, a: { busy: boolean; error?: string }, set: (v: string) => void, enter: () => void): HTMLInputElement {
+  const i = el("input", "c-input");
+  i.type = "text";
+  i.value = value;
+  i.placeholder = placeholder;
+  i.spellcheck = false;
+  i.autocomplete = "off";
+  i.disabled = a.busy;
+  i.dataset.key = key;
+  i.addEventListener("input", () => {
+    set(i.value);
+    // Typing again clears the last error in place; a render would take the focus away.
+    if (a.error === undefined) return;
+    a.error = undefined;
+    dialog.querySelectorAll(".is-error").forEach((e) => e.classList.remove("is-error"));
+    // The subfolder's help comes back where its error was.
+    dialog.querySelectorAll(".s-add-err").forEach((e) => e.parentElement?.querySelector("#s-add-sub") ? e.replaceWith(subHelp()) : e.remove());
+  });
+  i.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") enter();
+  });
+  return i;
+}
+
 function addGit(a: Extract<Adding, { step: "git" }>): Node[] {
-  const input = (key: string, value: string, placeholder: string, set: (v: string) => void) => {
-    const i = el("input", "c-input");
-    i.type = "text";
-    i.value = value;
-    i.placeholder = placeholder;
-    i.spellcheck = false;
-    i.autocomplete = "off";
-    i.disabled = a.busy;
-    i.dataset.key = key;
-    i.addEventListener("input", () => {
-      set(i.value);
-      // Typing again clears the last error in place; a render would take the focus away.
-      if (a.error === undefined) return;
-      a.error = undefined;
-      dialog.querySelectorAll(".is-error").forEach((e) => e.classList.remove("is-error"));
-      // The subfolder's help comes back where its error was.
-      dialog.querySelectorAll(".s-add-err").forEach((e) => e.parentElement?.querySelector("#s-add-sub") ? e.replaceWith(subHelp()) : e.remove());
-    });
-    i.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") fetch();
-    });
-    return i;
-  };
+  const input = (key: string, value: string, placeholder: string, set: (v: string) => void) => addInput(key, value, placeholder, a, set, () => fetch());
   const fetch = () => {
     const url = a.url.trim();
     if (url === "") {
@@ -1255,12 +1325,13 @@ function addReview(a: Extract<Adding, { step: "review" }>): Node[] {
   });
   if (s.ownSessionControls) rows.push(row(OWN_CONTROLS, OWN_CONTROLS_DETAIL));
   out.push(group("Permissions", ...rows));
+  if (s.notes !== undefined && s.notes.length > 0) out.push(group("What won't work in Lobby", ...s.notes.map((n) => row(n))));
   // The check's other notes (build files, unknown fields) are for the app's author: `lobby check` shows them, the review doesn't.
   if (a.error !== undefined) out.push(el("p", "s-error", a.error));
-  const add = button("Add app", "primary s-wide", "add:approve", () => void approve(a));
+  const add = button(s.update === undefined ? "Add app" : "Update app", "primary s-wide", "add:approve", () => void approve(a));
   if (a.busy) {
     add.disabled = true;
-    add.replaceChildren(spinner(), "Adding…");
+    add.replaceChildren(spinner(), s.update === undefined ? "Adding…" : "Updating…");
   }
   const back = button("Back", "ghost", "add:back", () => {
     if (a.from === "community") {
@@ -1270,6 +1341,7 @@ function addReview(a: Extract<Adding, { step: "review" }>): Node[] {
     void api.discardImport(s.token).catch(() => undefined);
     // Back to the address and subfolder as typed, so a wrong subfolder is one edit away.
     adding = a.from === "folder" ? { step: "folder", busy: false, over: false }
+      : a.from === "artifact" ? { step: "artifact", url: s.source.url ?? "", by: "link", busy: false, over: false }
       : { step: "git", url: s.source.url ?? "", subfolder: s.source.subfolder ?? "", busy: false };
     render();
   });
@@ -1340,14 +1412,14 @@ function drawAdd(): void {
   const newStep = dialog.dataset.step !== adding.step;
   dialog.dataset.step = adding.step;
   dialog.classList.toggle("is-review", adding.step === "review" || adding.step === "community");
-  dialog.replaceChildren(...(adding.step === "folder" ? addFolder(adding) : adding.step === "git" ? addGit(adding)
+  dialog.replaceChildren(...(adding.step === "folder" || adding.step === "artifact" ? addFolder(adding) : adding.step === "git" ? addGit(adding)
     : adding.step === "community" ? addCommunity(adding) : addReview(adding)));
   // A new step starts at its top; a redraw of the same step (a switch flipped) keeps where the person had scrolled.
   if (newStep) dialog.scrollTop = 0;
   if (opening) {
     dialog.showModal();
     // Without preventScroll, focusing the review's pinned Add would scroll the dialog to its end.
-    const first = adding.step === "git" ? "input" : ".primary, .c-btn";
+    const first = adding.step === "git" || adding.step === "artifact" ? "input" : ".primary, .c-btn";
     // With focusVisible off, it shows no ring till a key is pressed.
     dialog.querySelector<HTMLElement>(first)?.focus({ preventScroll: true, focusVisible: false });
   }
@@ -1373,7 +1445,7 @@ dialog.addEventListener("click", (event) => {
   const was = pressedOutside;
   pressedOutside = false;
   if (!was || event.target !== dialog || !outside(event)) return;
-  if (adding?.step === "folder" || adding?.step === "git") closeAdd();
+  if (adding?.step === "folder" || adding?.step === "artifact" || adding?.step === "git") closeAdd();
 });
 dialog.addEventListener("scroll", markScroll, { passive: true });
 window.addEventListener("resize", markScroll);
@@ -1385,7 +1457,7 @@ document.addEventListener("drop", (event) => {
   event.preventDefault();
   const file = event.dataTransfer?.files[0];
   if (file === undefined) return;
-  if (adding?.step === "folder" || (adding === undefined && section.kind === "microapps")) dropFolder(file);
+  if (adding?.step === "folder" || adding?.step === "artifact" || (adding === undefined && section.kind === "microapps")) dropFolder(file);
 });
 
 // ---- Shared sessions ----

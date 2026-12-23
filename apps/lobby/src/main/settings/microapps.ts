@@ -4,8 +4,8 @@
 // Node error, its code or a path. The folder dialog is opened by the main process, through chooseFolder.
 import { isAbsolute } from "node:path";
 import {
-  SETTINGS_APPROVE_IMPORT, SETTINGS_CHECK_FOR_UPDATE, SETTINGS_CHOOSE_FOLDER_FOR, SETTINGS_CHOOSE_FOLDER_TO_IMPORT,
-  SETTINGS_DISCARD_IMPORT, SETTINGS_FORGET_ALWAYS_RUN, SETTINGS_IMPORT_DROPPED_FOLDER, SETTINGS_IMPORT_GIT,
+  SETTINGS_APPROVE_IMPORT, SETTINGS_CHECK_FOR_UPDATE, SETTINGS_CHOOSE_ARTIFACT, SETTINGS_CHOOSE_FOLDER_FOR, SETTINGS_CHOOSE_FOLDER_TO_IMPORT,
+  SETTINGS_DISCARD_IMPORT, SETTINGS_FORGET_ALWAYS_RUN, SETTINGS_IMPORT_ARTIFACT_LINK, SETTINGS_STOP_ARTIFACT_LINK, SETTINGS_IMPORT_DROPPED_ARTIFACT, SETTINGS_IMPORT_DROPPED_FOLDER, SETTINGS_IMPORT_GIT,
   SETTINGS_INSTALL_LAUNCHER, SETTINGS_LAUNCHER_STATUS, SETTINGS_MICROAPPS, SETTINGS_REMOVE_LAUNCHER,
   SETTINGS_REMOVE_MICROAPP, SETTINGS_SET_CAP, SETTINGS_SET_PERMISSION, SETTINGS_STAGE_DRAFT, SETTINGS_START_DRAFT, SETTINGS_UPDATE_ALL, SETTINGS_UPDATE_ALL_STATE, SETTINGS_USAGE,
 } from "../../shared/ipc";
@@ -43,11 +43,13 @@ function done(answer: { ok: true } | { ok: false; reason: string }): void {
 export function registerMicroappChannels(deps: {
   check: CallerCheck; microapps: MicroappSettings; drafts: Pick<Drafts, "start" | "stage">; launcher: Launcher;
   chooseFolder: () => Promise<string | null>;
+  chooseArtifact: () => Promise<string | null>;                       // the system's dialog, for one .html file
+  stopArtifactLink: () => void;                                       // ends the wait for Claude Code to save a page
   usage: () => unknown;
   // Brings the task view up over settings, where the drafting task's writes are asked.
   openTasks: () => void;
 }): string[] {
-  const { check, microapps, drafts, launcher, chooseFolder, usage, openTasks } = deps;
+  const { check, microapps, drafts, launcher, chooseFolder, chooseArtifact, stopArtifactLink, usage, openTasks } = deps;
   const channels: string[] = [];
   const handle = (channel: string, fn: (...args: unknown[]) => unknown) => {
     handleFor("settings", channel, check, (_caller, ...args) => fn(...args));
@@ -83,6 +85,22 @@ export function registerMicroappChannels(deps: {
   handle(SETTINGS_IMPORT_DROPPED_FOLDER, (path) => {
     valid(isString(path) && path !== "" && isAbsolute(path));
     return ask(() => microapps.stageFolder(path as string));
+  });
+  // A Claude artifact's .html file (ADR 0087): chosen in the system's dialog, or dropped.
+  handle(SETTINGS_CHOOSE_ARTIFACT, async () => {
+    const path = await ask(() => chooseArtifact());
+    return path === null ? null : ask(() => microapps.stageArtifact({ path }));
+  });
+  handle(SETTINGS_IMPORT_DROPPED_ARTIFACT, (path) => {
+    valid(isString(path) && path !== "" && isAbsolute(path));
+    return ask(() => microapps.stageArtifact({ path: path as string }));
+  });
+  // Its claude.ai link, pasted: a public one is downloaded. With claude, the person's own Claude Code saves
+  // the page of one that is not, until the person stops waiting.
+  handle(SETTINGS_STOP_ARTIFACT_LINK, () => ask(stopArtifactLink));
+  handle(SETTINGS_IMPORT_ARTIFACT_LINK, (url, claude) => {
+    valid(isString(url) && typeof claude === "boolean");
+    return ask(() => microapps.stageArtifact({ url: url as string, claude: claude as boolean }));
   });
   handle(SETTINGS_IMPORT_GIT, (url, subfolder) => {
     valid(isString(url) && (subfolder === undefined || isString(subfolder)));

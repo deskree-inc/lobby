@@ -93,7 +93,7 @@ button { font: inherit; letter-spacing: inherit; }
 /* A title with one quiet button at its right end (Microapps: the Docs tab). The row is as high as the title alone, so
    the page's first line sits where every other page's does. */
 .s-titlerow { display: flex; align-items: center; justify-content: space-between; gap: var(--lobby-space-16); height: var(--lobby-leading-18); }
-.s-titlerow + * { margin-top: var(--lobby-space-24); }
+.s-titlerow + :not(.s-lead) { margin-top: var(--lobby-space-24); }
 .s-content .s-titlerow > .s-docs { margin: 0 calc(-1 * var(--lobby-button-padding-x)) 0 0; } /* not the space under a title */
 .s-docs > .ic { width: var(--lobby-size-16); height: var(--lobby-size-16); }
 .s-group > .c-sh { padding: 0; color: var(--lobby-color-text-faint); } /* sentence case and dim, as Home's "Installed apps" */
@@ -231,8 +231,8 @@ button.c-switch { padding: 0; border: 0; }
 .x-setlist > .x-set:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
 .x-setlist > .x-set:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
 
-/* Adding a microapp: the three ways as cards above the installed list, and a dialog over settings for each. */
-.s-ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--lobby-space-12); margin-bottom: var(--lobby-space-32); }
+/* Adding a microapp: the four ways as cards above the installed list, and a dialog over settings for each. */
+.s-ways { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--lobby-space-12); margin-bottom: var(--lobby-space-32); }
 /* Hover as Footprint's cards do it: the border to --lobby-color-border-hover and the fill, eased over 200ms. */
 .s-way { width: auto; text-align: left; font: inherit; color: inherit; background: transparent; transition: border-color 200ms ease-out, background-color 200ms ease-out; }
 .s-way .top .ic { transition: color 200ms ease-out; }
@@ -267,6 +267,11 @@ button.c-switch { padding: 0; border: 0; }
 .s-dialog .x-setlist { background: transparent; }
 .s-field { width: 100%; }
 .s-field .c-input { width: 100%; }
+/* A field with its button beside it. */
+.s-field-line { display: flex; gap: var(--lobby-space-8); }
+.s-field-line .c-input { flex: 1; width: auto; min-width: 0; }
+.s-field-line .c-btn { height: auto; }
+.s-field ~ .s-drop { min-height: 160px; }
 .s-field .c-label { display: flex; align-items: baseline; }
 .s-field .c-label .s-optional { margin-left: auto; font-weight: var(--lobby-weight-400); color: var(--lobby-color-text-faint); }
 

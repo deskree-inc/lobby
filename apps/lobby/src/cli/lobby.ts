@@ -1,13 +1,15 @@
-// The `lobby` command-line tool, on Node alone: `create` copies the template microapp, `check` runs the same check as an import.
+// The `lobby` command-line tool, on Node alone: `create` copies the template microapp, `check` runs the same check as an import,
+// `artifact` makes a microapp's folder from a Claude artifact's .html file as Settings does.
 // It imports only Node built-ins and src/main/microapps, never Electron, so it is built on its own to out/cli/lobby.mjs.
 // `check --tools` starts the built app as a separate program, in check mode, to see which tools the page registers.
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { ArtifactError, artifactFetch, artifactFolder } from "../main/microapps/artifact";
 import { checkFolder, toolFindings, type CheckModeResult, type PageTools } from "../main/microapps/check";
 import { MICROAPP_ID, ManifestError, parseManifest } from "../main/microapps/manifest";
 
@@ -26,6 +28,7 @@ const BUILD = "pnpm --filter lobby exec electron-vite build";
 const USAGE = `Usage:
   lobby create <folder> --id <id> --name "<name>"     copies templates/microapp into a new folder, sets id and name
   lobby check <folder> [--json] [--tools]             prints each finding; exits 0 when ok, 1 when not, 2 on a usage error
+  lobby artifact <file.html> <folder>                 makes a microapp from a Claude artifact, in a new folder
 `;
 
 class UsageError extends Error {}
@@ -81,6 +84,25 @@ async function create(args: string[]): Promise<number> {
     return 1;
   }
   process.stdout.write(`Made ${folder}. Check it with: lobby check ${folder}\n`);
+  return 0;
+}
+
+async function artifact(args: string[]): Promise<number> {
+  const [file, folder, ...extra] = args;
+  if (!file || !folder || extra.length > 0 || file.startsWith("-") || folder.startsWith("-")) throw new UsageError();
+  const dir = resolve(folder);
+  if (await exists(dir)) throw new Refusal("Something already exists at that folder. Nothing was written.");
+  if (!(await isFolder(dirname(dir)))) throw new Refusal("The folder to hold it does not exist. Nothing was written.");
+  let made: Awaited<ReturnType<typeof artifactFolder>>;
+  try {
+    // Made beside where it goes, so it is renamed into place whole.
+    made = await artifactFolder(resolve(file), dirname(dir), artifactFetch((url, init) => fetch(url, init)));
+  } catch (e) {
+    if (e instanceof ArtifactError) throw new Refusal(e.message);
+    throw e;
+  }
+  await rename(made.dir, dir);
+  process.stdout.write([`Made ${folder}. Check it with: lobby check ${folder}`, ...made.notes.map((n) => `note: ${n}`)].join("\n") + "\n");
   return 0;
 }
 
@@ -212,6 +234,7 @@ async function main(argv: string[]): Promise<number> {
   try {
     if (command === "create") return await create(rest);
     if (command === "check") return await check(rest);
+    if (command === "artifact") return await artifact(rest);
     throw new UsageError();
   } catch (e) {
     if (e instanceof UsageError) {

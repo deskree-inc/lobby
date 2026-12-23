@@ -34,11 +34,11 @@ const isAppId = (id: unknown): id is string => typeof id === "string" && /^[a-z0
 
 // `prepare` makes the view ahead of a likely open (the pointer or the keyboard on the gear), hidden; `open` then shows
 // it at once. Prepared and never opened, it goes again soon after the gear is left.
-// Where settings opens: Microapps, or Microapps with "Add from a folder" or "Add from git" open (from Home's add menu),
+// Where settings opens: Microapps, or Microapps with "Add from a folder", "Add from git" or "Add a Claude artifact" open (from Home's add menu),
 // or the join step a lobby: link fills in (Task 101). A microapp's own page in settings is microapp:<id>, opened when a
 // microapp's permission ask says Open settings. community:<id> opens the review of that app of Lobby's public microapps
 // repository, from Install in the Community tab (ADR 0056).
-export type SettingsSection = "microapps" | "updates" | "add-folder" | "add-git" | "join" | `microapp:${string}` | `community:${string}`;
+export type SettingsSection = "microapps" | "updates" | "add-folder" | "add-git" | "add-artifact" | "join" | `microapp:${string}` | `community:${string}`;
 export interface SettingsView { open(section?: SettingsSection): void; prepare(on: boolean): void; close(): void; isOpen(): boolean }
 // `panelWidth` passes on the side panels' width dragged on Home, to a view made ahead and not yet shown (ADR 0072).
 export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean; panelWidth(width: number): void }
@@ -52,7 +52,7 @@ function harnessId(id: unknown): HarnessId {
 
 export function createSettingsView(deps: {
   window: BrowserWindow; sessions: SessionsService; microapps: MicroappSettings; drafts: Pick<Drafts, "start" | "stage">;
-  launcher: Launcher; chooseFolder: () => Promise<string | null>; dir: string; today(): string;
+  launcher: Launcher; chooseFolder: () => Promise<string | null>; chooseArtifact: () => Promise<string | null>; stopArtifactLink: () => void; dir: string; today(): string;
   usage: () => unknown;                                                // what each running microapp uses, read when asked
   // The task view, brought up over settings when a draft this page asked for has started.
   openTasks: () => void;
@@ -362,7 +362,7 @@ export function createSettingsView(deps: {
   handle(SETTINGS_UPDATES_SET_AUTOMATIC, (on) => deps.updates.setAutomatic(on));
   handle(SETTINGS_UPDATES_RELEASES, () => deps.updates.openReleases());
   channels.push(...registerMicroappChannels({
-    check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder, usage: deps.usage,
+    check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder, chooseArtifact: deps.chooseArtifact, stopArtifactLink: deps.stopArtifactLink, usage: deps.usage,
     openTasks: deps.openTasks,
   }));
   channels.push(...registerSessionChannels({ check, ...deps.shared }));

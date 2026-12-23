@@ -27,7 +27,7 @@ interface BoardApi {
   run(name: string, input?: unknown): Promise<Result<unknown>>;
   onBoard(cb: (layout: BoardLayout) => void): () => void;
   microapps(): Promise<MicroappEntry[]>;
-  openSettings(section?: "microapps" | "add-folder" | "add-git"): void;
+  openSettings(section?: "microapps" | "add-folder" | "add-git" | "add-artifact"): void;
   community(): Promise<Exclude<CommunityList, "loading">>;
   onOpenCommunity(cb: (view: string | null | undefined) => void): () => void;
   communityTab(place: number | null): void;
@@ -1677,14 +1677,14 @@ function makeCommunityTab(): HTMLElement {
 }
 
 // Add: the ways a microapp comes to this Mac (the product owner, 2026-12-04). Adding one is the settings view's to do
-// (the board can install nothing), so the first two open Settings on Microapps with that way's dialog open. Community
+// (the board can install nothing), so the first three open Settings on Microapps with that way's dialog open. Community
 // apps opens the Community tab (ADR 0056), whose Install hands over to Settings' review; it opens no dialog, so unlike
-// the first two its label has no ellipsis. No icons; a line keeps Community apps apart from the two that add your own.
+// those its label has no ellipsis. No icons; a line keeps Community apps apart from those that add your own.
 function addMenu(): HTMLElement {
   const menu = el("div", "c-menu x-addmenu");
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", "Add apps");
-  const toSettings = (section: "add-folder" | "add-git") => () => {
+  const toSettings = (section: "add-folder" | "add-git" | "add-artifact") => () => {
     cancelEdit();
     api.openSettings(section);
   };
@@ -1693,7 +1693,7 @@ function addMenu(): HTMLElement {
     node.append(label);
     return chooser(node, "menuitem", onChoose);
   };
-  // How to build (the Docs tab, ADR 0061) first, with its help mark; then the two ways to add your own; then Community,
+  // How to build (the Docs tab, ADR 0061) first, with its help mark; then the ways to add your own; then Community,
   // set apart with a blue globe, as its tab has (the product owner, 2026-12-16).
   const how = item(DOCS_LINK, openDocs);
   how.append(icon("circle-help"));
@@ -1701,6 +1701,7 @@ function addMenu(): HTMLElement {
   community.classList.add("is-community");
   community.append(icon("globe"));
   menu.append(how, el("hr"), item("From a folder…", toSettings("add-folder")), item("From a Git URL…", toSettings("add-git")),
+    item("From a Claude artifact…", toSettings("add-artifact")),
     el("hr"), community);
   return menu;
 }

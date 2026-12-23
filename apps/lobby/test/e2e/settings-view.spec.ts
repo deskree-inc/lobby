@@ -13,11 +13,11 @@ import { BIN, passThrough, startRelay } from "./two-lobbys";
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const SETTINGS_URL = "lobby-app://settings/";
 const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s looking up the claude program
-const NAMES = ["agentConnect", "agentDisconnect", "agentPlan", "agentStatus", "approveImport", "checkForUpdate", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeDocs", "closeTab",
+const NAMES = ["agentConnect", "agentDisconnect", "agentPlan", "agentStatus", "approveImport", "checkForUpdate", "chooseArtifact", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeDocs", "closeTab",
   "communityApp", "communityPlace", "discardImport", "docsPlace", "forgetAlwaysRun", "general", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus", "home",
-  "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "microapps", "onCommunityAdd", "onFullScreen",
+  "importArtifactLink", "importDroppedArtifact", "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "microapps", "onCommunityAdd", "onFullScreen",
   "onHarnessStatus", "onJoinStep", "onMicroappsChange", "onPanelWidth", "onShown", "onTabs", "onUpdatesChange", "openAgentPage", "openCommunity", "openDocs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
-  "removeMicroapp", "separate", "sessions", "setCap", "setGeneral", "setPanelWidth", "setPermission", "setTaskAgent", "setTaskChoice", "setTaskModel", "stageDraft", "startDraft",
+  "removeMicroapp", "separate", "sessions", "setCap", "setGeneral", "setPanelWidth", "setPermission", "setTaskAgent", "setTaskChoice", "setTaskModel", "stageDraft", "startDraft", "stopArtifactLink",
   "tabs", "taskAgent", "taskChoices", "taskModel", "updateAll", "updateAllState", "updates", "usage"];
 // window.lobbySettings.sessions's keys (stage 4 Task 93).
 const SESSION_NAMES = ["checkRelay", "copyInvitation", "join", "joinPending", "leave", "list", "pendingInvitation", "readInvitation", "remove",
@@ -264,7 +264,7 @@ test("window.lobbySettings is undefined in the board's frame and in a widget's f
 
 test("the board's globals and window.lobby hold none of the new calls", async () => {
   // The calls Task 63 and Task 111 added to window.lobbySettings, which no other page may hold.
-  const newCalls = ["setCap", "chooseFolderFor", "forgetAlwaysRun", "chooseFolderToImport", "importDroppedFolder", "importGit",
+  const newCalls = ["setCap", "chooseArtifact", "chooseFolderFor", "forgetAlwaysRun", "chooseFolderToImport", "importArtifactLink", "importDroppedArtifact", "importDroppedFolder", "importGit",
     "approveImport", "discardImport", "checkForUpdate", "removeMicroapp", "startDraft", "stageDraft", "launcherStatus",
     "installLauncher", "removeLauncher", "onMicroappsChange", "general", "setGeneral", "openCommunity", "onCommunityAdd", "communityApp", "communityPlace", "openDocs", "docsPlace", "closeDocs",
     "agentStatus", "agentPlan", "agentConnect", "agentDisconnect"];

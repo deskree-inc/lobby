@@ -41,6 +41,13 @@ A private GitHub repository works once **Use my GitHub login** is on in **Settin
 
 Open **Settings › Microapps › From a folder** and choose the folder, or drop it in.
 
+### From a Claude artifact
+
+1. **Paste its link.** Open **Settings › Microapps › Claude artifact**, paste the artifact's claude.ai link and click **Get**. A public artifact opens for review right away. For a private one, Claude Code opens in your terminal to save it: answer what it asks, and the app shows in Lobby next. It has to be signed in to claude.ai.
+2. **Or use its file.** Choose the artifact's `.html` file, or drop it in.
+
+It keeps what you save in it, and its questions to Claude go to your own agent. Before you add it, Lobby lists what won't work, such as its connectors. If it's a React artifact, ask Claude to make it one HTML page first.
+
 ## Build an app
 
 You describe it, and your agent writes it from the reference at the end of this page.
