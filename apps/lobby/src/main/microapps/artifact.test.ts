@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ArtifactError, artifactFetch, artifactFolder, convertArtifact, readHtml } from "./artifact";
+import { ArtifactError, artifactFetch, artifactFolder, artifactSiteFolder, convertArtifact, publicArtifact, readHtml, uuidOf } from "./artifact";
 import { checkFolder } from "./check";
 
 const fixture = join(__dirname, "../../../test/fixtures/artifacts/release-day.html");
@@ -154,5 +154,75 @@ describe("artifactFetch", () => {
     works.mockClear();
     await expect(artifactFetch(missing, works)("https://unpkg.com/a")).rejects.toThrow(ArtifactError);
     expect(works).not.toHaveBeenCalled();
+  });
+});
+
+describe("a public artifact", () => {
+  const ID = "00000000-0000-4000-8000-000000000001";
+  const HOST = `https://${ID}.frame.claudeusercontent.com`;
+  const PAGE = `<!doctype html><html><head><title>Gifts</title><!-- frame-runtime --><script>theirs()</script><!-- /frame-runtime -->
+<link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/x.css"></head>
+<body style="background:url(img/back.png)"><img src="img/a b.png"><img src="img/gone.png"><a href="more.html">more</a>
+<script src="js/app.js"></script><script type="module">import { a } from "./js/mod.js"; a();</script></body></html>`;
+  const FILES: Record<string, string> = {
+    "css/style.css": `@import "more.css"; body { background: url("../img/back.png") } @font-face { src: url(https://fonts.gstatic.com/f.woff2) }`,
+    "css/more.css": "p { color: red }", "img/back.png": "back", "img/a b.png": "a", "img/named.png": "named",
+    "js/app.js": `document.querySelector("img").src = "img/named.png"; const other = "img/none.png"; el.innerHTML = '<b onclick="go()">';`,
+    "js/mod.js": `import "./deep/two.js"; import "https://unpkg.com/lib.js"; export const a = () => {};`, "js/deep/two.js": "two()",
+  };
+  const serving = (page = PAGE, files = FILES, status = 200) => vi.fn(async (url: URL): Promise<Response> => {
+    if (url.href === `${HOST}/_f/current/`) return status === 200 ? new Response(null, { status: 302, headers: { location: "/_f/v1/" } }) : new Response("no", { status });
+    if (url.href === `${HOST}/_f/v1/`) return new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } });
+    const body = url.origin === HOST ? files[decodeURIComponent(url.pathname.slice("/_f/v1/".length))] : "";
+    return body === undefined ? new Response("no", { status: 404 }) : new Response(body);
+  });
+  const LINK = `https://claude.ai/artifact/${ID}`;
+
+  it("is read from its own address, and every file it names keeps its place", async () => {
+    const get = serving();
+    const site = await publicArtifact(LINK, get);
+    expect(site!.html).not.toContain("theirs");
+    const made = await artifactSiteFolder(site!, await temp(), artifactFetch(get));
+    expect((await checkFolder(made.dir, LIMITS)).findings).toEqual([]);
+    const has = async (name: string) => (await readFile(join(made.dir, name), "utf8"));
+    for (const name of ["img/back.png", "img/a b.png", "img/named.png", "js/deep/two.js"]) expect(await has(name)).toBe(FILES[name]);
+    expect(await has("css/style.css")).toMatch(/@import "\.\.\/css\/more\.css";.*url\("\.\.\/img\/back\.png"\).*url\("\.\.\/artifact\/\d+\.woff2"\)/);
+    expect(await has("js/mod.js")).toMatch(/import "\.\/\.\.\/js\/deep\/two\.js"; import "\.\/\.\.\/artifact\/\d+\.js"/);
+    const page = await has("index.html");
+    expect(page).toContain('href="css/style.css"');
+    expect(page).toContain('data-lobby-src="js/app.js"');
+    expect(await has("artifact/handlers.js")).toContain("go()");
+    expect(made.notes).toEqual(["Some of its pictures or files may be missing.", "Its links to its other pages don't work."]);
+    // Asked as Lobby, with nothing of the person's.
+    const init = (get.mock.calls as unknown as [URL, RequestInit][])[0]![1];
+    expect(init).toMatchObject({ credentials: "omit", headers: { "user-agent": "Lobby" } });
+  });
+
+  it("goes nowhere else for the page or its files, and writes nowhere else", async () => {
+    const away = vi.fn(async () => new Response(null, { status: 302, headers: { location: "https://claude.ai/login" } }));
+    expect(await publicArtifact(LINK, away)).toBeUndefined();
+    expect(away).toHaveBeenCalledTimes(1);
+    const page = `<title>x</title><img src="../../secret.png"><img src="/etc/x.png"><img src="https://evil.example/a.png"><img src="%2e%2e%2fup.png"><img src="lobby.json"><img src="artifact/runtime.js"><img src=".git/config">`;
+    const get = serving(page);
+    const made = await artifactSiteFolder((await publicArtifact(LINK, get))!, await temp(), artifactFetch(get));
+    expect(get).toHaveBeenCalledTimes(2);
+    expect((await readdir(made.dir)).sort()).toEqual(["artifact", "index.html", "lobby.json"]);
+  });
+
+  it("gives nothing for one that is not public, and refuses one whose script or stylesheet is missing", async () => {
+    for (const status of [401, 403, 404]) expect(await publicArtifact(LINK, serving(PAGE, FILES, status))).toBeUndefined();
+    const get = serving(PAGE, { ...FILES, "js/app.js": undefined as unknown as string });
+    await expect(artifactSiteFolder((await publicArtifact(LINK, get))!, await temp(), artifactFetch(get))).rejects.toThrow("all of this artifact's files");
+  });
+
+  it("says a file of several can't be added alone", async () => {
+    await expect(convert('<title>x</title><script src="app.js"></script>')).rejects.toThrow("Paste its claude.ai link");
+    await expect(convert('<title>x</title><link rel="stylesheet" href="./style.css">')).rejects.toThrow("Paste its claude.ai link");
+  });
+
+  it("reads the id in a link both ways it is written", () => {
+    expect(uuidOf("EGhxs6b1Yxi887rxBkLmMR")).toBe("6b78341d-bfc8-4c4f-939f-2481987dabf8");
+    expect(uuidOf(ID)).toBe(ID);
+    for (const id of ["made-up", "0OIl0OIl0OIl0OIl0OIl", "", "z".repeat(40)]) expect(uuidOf(id)).toBeUndefined();
   });
 });

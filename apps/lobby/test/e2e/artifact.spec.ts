@@ -64,6 +64,11 @@ async function addArtifact(page: Page, file: string): Promise<void> {
   await press("add:choose");
 }
 
+async function paste(url: string): Promise<void> {
+  await inSettings(`{ const i = document.querySelector('[data-key="add:url"]'); i.value = ${JSON.stringify(url)}; i.dispatchEvent(new Event("input")); }`);
+  await press("add:fetch");
+}
+
 async function openArtifactStep(page: Page): Promise<void> {
   await page.locator("button.settings").click();
   await expect.poll(() => inSettings(SHOWN).catch(() => false), LOADED).toBe(true);
@@ -150,20 +155,17 @@ test("the same artifact again is an update, and a file that is not one says why"
   await expect.poll(() => inSettings("document.querySelector('[data-key=\"add:approve\"]')?.textContent"), LOADED).toBe("Update app");
 });
 
-test("a pasted link opens Claude Code to save the page, and what it saves becomes the app", async () => {
+test("a private artifact's link opens Claude Code to save the page, and what it saves becomes the app", async () => {
   test.setTimeout(60_000);
   const userData = temp("lobby-e2e-");
   const page = await launch(userData);
   // No program is opened: the link Lobby would open is kept, and this test saves the page as Claude Code would.
   await app!.evaluate(({ app: electron, shell }) => {
     electron.getApplicationNameForProtocol = () => "Claude Code URL Handler";
+    shell.openPath = async () => "not opened";
     shell.openExternal = async (link: string) => { (globalThis as { opened?: string }).opened = link; };
   });
   await openArtifactStep(page);
-  const paste = async (url: string) => {
-    await inSettings(`{ const i = document.querySelector('[data-key="add:url"]'); i.value = ${JSON.stringify(url)}; i.dispatchEvent(new Event("input")); }`);
-    await press("add:fetch");
-  };
   const request = async () => {
     await expect.poll(() => app!.evaluate(() => (globalThis as { opened?: string }).opened), LOADED).toBeTruthy();
     const link = new URL(await app!.evaluate(() => { const g = globalThis as { opened?: string }; const was = g.opened!; delete g.opened; return was; }));
@@ -178,7 +180,7 @@ test("a pasted link opens Claude Code to save the page, and what it saves become
   await paste("https://claude.ai/artifact/made-up-release-day?from=share");
   const first = await request();
   expect(first.ask).toContain("https://claude.ai/artifact/made-up-release-day to artifact-");
-  expect(await inSettings("document.querySelector('.s-dialog .c-help').textContent")).toContain("press Enter to send");
+  expect(await inSettings("document.querySelector('.s-dialog .c-help').textContent")).toContain("isn't public");
   await press("add:x");
   await press("add:artifact");
   await paste("https://claude.ai/artifact/made-up-release-day");
@@ -195,4 +197,39 @@ test("a pasted link opens Claude Code to save the page, and what it saves become
   await expect.poll(() => inArtifact("document.querySelectorAll('#list li').length"), LOADED).toBeGreaterThan(0);
   await expect.poll(() => inSettings(SHOWN).catch(() => false), LOADED).toBeFalsy();
   expect(await left()).toBe("2 of 3 steps left");
+});
+
+test("a public artifact's link is all it takes: its page and its own files are downloaded, and the review opens", async () => {
+  const userData = temp("lobby-e2e-");
+  const page = await launch(userData);
+  // Nothing leaves the machine: main's fetch answers as claude.ai's host for one artifact does.
+  await app!.evaluate(({ shell }) => {
+    const host = "https://00000000-0000-4000-8000-000000000001.frame.claudeusercontent.com/_f/";
+    const files: Record<string, string> = {
+      "v1/": '<!doctype html><title>Gift list</title><link rel="stylesheet" href="css/style.css"><h1>Gifts</h1><img src="img/one.svg"><button id="b">0</button><script src="js/app.js"></script>',
+      "v1/css/style.css": "h1 { color: rgb(1, 2, 3) }",
+      "v1/js/app.js": 'let n = 0; document.getElementById("b").onclick = (e) => { e.target.textContent = ++n; document.querySelector("img").src = "img/two.svg"; };',
+      "v1/img/one.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>',
+      "v1/img/two.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>',
+    };
+    globalThis.fetch = (async (u: URL) => {
+      const name = u.href.startsWith(host) ? u.href.slice(host.length) : "";
+      if (name === "current/") return new Response(null, { status: 302, headers: { location: "/_f/v1/" } });
+      return files[name] === undefined ? new Response("", { status: 404 }) : new Response(files[name], { headers: { "content-type": "text/html" } });
+    }) as unknown as typeof fetch;
+    const opened = async () => { throw new Error("nothing is opened"); };
+    Object.assign(shell, { openExternal: opened, openPath: opened });
+  });
+  await openArtifactStep(page);
+  await paste("https://claude.ai/code/artifact/00000000-0000-4000-8000-000000000001");
+  await expect.poll(() => inSettings("document.querySelector('#s-dialog-title')?.textContent"), LOADED).toBe("Gift list");
+  await press("add:approve");
+  await expect.poll(() => inSettings("document.querySelector('dialog.s-dialog[open]') === null"), LOADED).toBe(true);
+  await press("open-app:artifact-gift-list");
+  const inGifts = <T>(code: string) => inPage<T>("lobby-app://m-artifact-gift-list/", code);
+  await expect.poll(() => inGifts("getComputedStyle(document.querySelector('h1')).color"), LOADED).toBe("rgb(1, 2, 3)");
+  await expect.poll(() => inGifts("document.querySelector('img').naturalWidth"), LOADED).toBe(10);
+  await inGifts("document.getElementById('b').click()");
+  expect(await inGifts("document.getElementById('b').textContent")).toBe("1");
+  await expect.poll(() => inGifts("document.querySelector('img').naturalWidth"), LOADED).toBe(20);
 });

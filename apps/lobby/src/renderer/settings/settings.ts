@@ -72,7 +72,7 @@ interface SettingsApi extends MicroappApi {
   importDroppedFolder(file: File): Promise<Staged>;
   chooseArtifact(): Promise<Staged | null>;
   importDroppedArtifact(file: File): Promise<Staged>;
-  importArtifactLink(url: string): Promise<Staged>;
+  importArtifactLink(url: string, claude: boolean): Promise<Staged>;
   stopArtifactLink(): Promise<void>;
   importGit(url: string, subfolder?: string): Promise<Staged>;
   openCommunity(view?: string | null): void;
@@ -986,7 +986,7 @@ const microappPage = microappPages({
 type Adding =
   | { step: "folder"; busy: boolean; over: boolean; error?: string }
   // `by`: which of its two ways was used last, so its spinner and its error show there.
-  | { step: "artifact"; url: string; by: "link" | "file"; busy: boolean; over: boolean; error?: string }
+  | { step: "artifact"; url: string; by: "link" | "file"; claude?: true; busy: boolean; over: boolean; error?: string }
   | { step: "git"; url: string; subfolder: string; busy: boolean; error?: string }
   | { step: "community"; app: string; name: string; icon: boolean; busy: boolean; error?: string }
   | { step: "review"; from: "folder" | "artifact" | "git" | "community"; app?: string; staged: Staged; on: Set<string>; busy: boolean; error?: string };
@@ -1166,7 +1166,8 @@ function addFolder(a: Extract<Adding, { step: "folder" | "artifact" }>): Node[] 
   return [dialogHead(words.title, words.about), ...(a.step === "artifact" ? [artifactLinkField(a)] : []), zone];
 }
 
-// The artifact's link, with Get beside it: the person's own Claude Code opens to save the page, and Lobby waits for it.
+// The artifact's link, with Get beside it: a public artifact is downloaded, and for a private one the person's
+// own Claude Code opens to save the page while Lobby waits.
 function artifactLinkField(a: Extract<Adding, { step: "artifact" }>): HTMLElement {
   const get = () => {
     const url = a.url.trim();
@@ -1176,12 +1177,21 @@ function artifactLinkField(a: Extract<Adding, { step: "artifact" }>): HTMLElemen
       render();
       return;
     }
-    void stageWith("artifact", () => api.importArtifactLink(url));
+    a.claude = undefined;
+    void stageWith("artifact", async () => {
+      const first = await api.importArtifactLink(url, false);
+      // One that is not public: the person is told Claude Code opens to save it, as it does. Closed meanwhile, it doesn't.
+      if (first.private !== true || adding !== a) return first;
+      void api.discardImport(first.token).catch(() => undefined);
+      a.claude = true;
+      render();
+      return api.importArtifactLink(url, true);
+    });
   };
   const input = addInput("add:url", a.url, "https://claude.ai/artifact/…", a, (v) => (a.url = v), get);
   const go = button("Get", "primary", "add:fetch", get);
   go.disabled = a.busy;
-  if (a.busy && a.by === "link") go.replaceChildren(spinner(), "Waiting…");
+  if (a.busy && a.by === "link") go.replaceChildren(spinner(), a.claude ? "Waiting…" : "Getting…");
   const field = labelledField("s-add-link", "Link", input);
   const line = el("div", "s-field-line");
   input.replaceWith(line);
@@ -1191,8 +1201,8 @@ function artifactLinkField(a: Extract<Adding, { step: "artifact" }>): HTMLElemen
     const why = el("div", "c-help err s-add-err", a.error);
     why.setAttribute("role", "alert");
     field.append(why);
-  } else field.append(el("div", "c-help", a.busy && a.by === "link" ? "Claude Code is opening in your terminal. If it asks about the folder, choose Yes, I trust this folder. Then press Enter to send the request. The app shows here next."
-    : "Claude Code opens in your terminal and saves the page for Lobby."));
+  } else field.append(el("div", "c-help", a.busy && a.claude ? "This one isn't public, so Claude Code is opening in your terminal to save it. If it asks about the folder, choose Yes, I trust this folder. The app shows here next."
+    : "A public artifact is added right away. For a private one, your Claude Code opens to save it."));
   return field;
 }
 

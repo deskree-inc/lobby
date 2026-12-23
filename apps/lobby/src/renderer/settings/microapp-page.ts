@@ -31,7 +31,7 @@ export interface Staged {
   hasIcon?: true;
   upToDate?: true;
   notes?: string[];
-  refusal?: string;
+  refusal?: string; private?: true;
   ownSessionControls?: true;
   update?: { fromVersion: string; added: string[]; removed: string[]; toolsChanged: string[]; needsApproval: boolean;
     sessionControls?: "added" | "removed" };

@@ -52,7 +52,7 @@ import { loadAgentGate } from "./microapps/agent-gate";
 import { createAppUpdates } from "./microapps/app-updates";
 import { createCommunity } from "./microapps/catalog";
 import { docsMarkdown, type Docs } from "../shared/docs";
-import { artifactFetch, artifactFolder, olderHandshake } from "./microapps/artifact";
+import { artifactFetch, artifactFolder, artifactSiteFolder, olderHandshake, PrivateArtifact, publicArtifact } from "./microapps/artifact";
 import { savedByClaude } from "./microapps/artifact-save";
 import { createDrafts } from "./microapps/drafts";
 import { loadFolderGrants, touchesOwn } from "./microapps/folders";
@@ -970,15 +970,22 @@ async function start(): Promise<void> {
     installed: registry, grants, state, gate, commands, stagingDir,
     importLimits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES },
     // A Claude artifact's libraries and fonts come from the hosts artifact.ts lists, once, when it is added (ADR 0087).
-    // From its link, the person's own Claude Code saves the page: Lobby never opens claude.ai itself.
+    // From its link, a public artifact is downloaded as any web page is, with no login (ADR 0087). One that is not is
+    // saved by the person's own Claude Code, only once they were told so.
     convertArtifact: async (from) => {
-      const convert = (path: string) => artifactFolder(path, stagingDir, artifactFetch((u, init) => fetch(u, init), olderHandshake, olderHandshake));
-      if ("path" in from) return convert(from.path);
-      // One request at a time: a new one ends the wait for the last.
+      const ways = [(u: URL, init: RequestInit) => fetch(u, init), olderHandshake, olderHandshake] as const;
+      const fetchFile = artifactFetch(...ways);
+      if ("path" in from) return artifactFolder(from.path, stagingDir, fetchFile);
+      // One link at a time: a new one ends the wait for the last.
       artifactWait.abort();
-      artifactWait = new AbortController();
-      return savedByClaude(from.url, artifactWait.signal, { dir: join(userData, "from-claude-code"),
-        canOpen: (scheme) => app.getApplicationNameForProtocol(`${scheme}//`) !== "", open: (link) => shell.openExternal(link) }, convert);
+      const wait = artifactWait = new AbortController();
+      const site = await publicArtifact(from.url, ...ways);
+      if (site !== undefined) return artifactSiteFolder(site, stagingDir, fetchFile);
+      if (from.claude !== true) throw new PrivateArtifact();
+      return savedByClaude(from.url, wait.signal, { dir: join(userData, "from-claude-code"), platform: process.platform,
+        program: () => resolveProgram("claude", process.env),
+        canOpen: (scheme) => app.getApplicationNameForProtocol(`${scheme}//`) !== "", openLink: (link) => shell.openExternal(link),
+        openFile: (path) => shell.openPath(path) }, (path) => artifactFolder(path, stagingDir, fetchFile));
     },
     // Only the person's own Add from git and Update ask for the login, never for an address from an invitation, and the
     // switch is read at each fetch (issue #320).

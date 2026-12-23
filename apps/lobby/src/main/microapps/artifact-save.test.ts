@@ -1,9 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { appendFile, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { savedByClaude } from "./artifact-save";
+import { claudeScript, savedByClaude } from "./artifact-save";
 
 const URL_ = "https://claude.ai/artifact/made-up-release-day";
 let root: string;
@@ -16,7 +17,8 @@ const parts = (link: string) => {
   const q = u.searchParams.get("q")!;
   return { cwd: u.searchParams.get("cwd")!, q, file: join(u.searchParams.get("cwd")!, /artifact-[0-9a-f]{8}\.html/.exec(q)![0]) };
 };
-const deps = (open: (link: string) => Promise<void>, waitMs = 5_000) => ({ dir: join(root, "from claude"), canOpen: () => true, open, pollMs: 40, waitMs });
+const deps = (open: (link: string) => Promise<void>, waitMs = 5_000) => ({ dir: join(root, "from claude"), platform: "linux" as NodeJS.Platform, program: async (): Promise<string | null> => null, canOpen: () => true, openLink: open,
+  openFile: async () => "", pollMs: 40, waitMs });
 const read = (path: string) => readFile(path, "utf8");
 const on = new AbortController().signal;
 
@@ -56,4 +58,22 @@ it("says so when Claude Code can't be opened, and stops waiting when told", asyn
   const stop = new AbortController();
   setTimeout(() => stop.abort(), 60);
   await expect(savedByClaude(URL_, stop.signal, deps(open), read)).rejects.toThrow("Stopped");
+});
+
+it.skipIf(process.platform === "win32")("on macOS runs claude in Terminal with the request as one argument, whatever the paths hold", async () => {
+  const program = join(root, "it's claude");
+  // Writes what it was given to where it was started, as proof of both.
+  await writeFile(program, `#!/bin/sh\nprintf '%s' "$#:$1" > "$(printf '%s' "$1" | grep -oE 'artifact-[0-9a-f]{8}\\.html' | head -1)"\n`, { mode: 0o755 });
+  const openLink = vi.fn(async () => {});
+  const openFile = async (path: string) => { execFileSync("/bin/sh", [path], { cwd: tmpdir() }); return ""; };
+  const got = await savedByClaude(URL_, on, { ...deps(openLink), platform: "darwin", program: async () => program, openFile }, read);
+  expect(got).toMatch(/^1:Save the source of https:\/\/claude\.ai\/artifact\/made-up-release-day to artifact-/);
+  expect(openLink).not.toHaveBeenCalled();
+  expect(claudeScript("/a'b", "/c", URL_, "x.html")).toContain(`cd '/a'\\''b' && exec '/c' 'Save`);
+});
+
+it("stops as soon as Claude Code says it couldn't read the page", async () => {
+  const open = async (l: string) => { await writeFile(`${parts(l).file}.failed`, "not found"); };
+  await expect(savedByClaude(URL_, on, deps(open), read)).rejects.toThrow("couldn't read this artifact");
+  expect(await readdir(join(root, "from claude"))).toEqual([]);
 });

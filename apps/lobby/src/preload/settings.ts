@@ -51,7 +51,7 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     return ipcRenderer.invoke("settings:import-dropped-folder", path);
   },
   chooseArtifact: () => ipcRenderer.invoke("settings:choose-artifact"),
-  importArtifactLink: (url: unknown) => ipcRenderer.invoke("settings:import-artifact-link", url),
+  importArtifactLink: (url: unknown, claude: unknown) => ipcRenderer.invoke("settings:import-artifact-link", url, claude),
   stopArtifactLink: () => ipcRenderer.invoke("settings:stop-artifact-link"),
   importDroppedArtifact(file: File): Promise<unknown> {
     let path: string;

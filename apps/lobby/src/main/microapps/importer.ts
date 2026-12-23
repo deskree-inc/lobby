@@ -6,7 +6,7 @@ import { lstat, mkdir, mkdtemp, readdir, realpath, rm, stat } from "node:fs/prom
 import { dirname, join } from "node:path";
 import type { Commands } from "../commands";
 import { folderDigest } from "../sessions/digest";
-import { ArtifactError, type ArtifactFrom } from "./artifact";
+import { ArtifactError, PrivateArtifact, type ArtifactFrom } from "./artifact";
 import { artifactLink, NOT_A_LINK } from "./artifact-link";
 import type { AgentGate } from "./agent-gate";
 import { checkFolder, type CheckFinding, type CheckReport } from "./check";
@@ -28,6 +28,7 @@ export interface Staged {
   hasIcon?: true;                                      // its manifest names an icon, served by stagedIcon
   upToDate?: true;                                     // an update whose every file matches the installed copy's
   refusal?: string;                                    // set: it cannot be added, and why
+  private?: true;                                      // with a refusal: the artifact is not public, so Claude Code has to save it
   notes?: string[];                                    // a Claude artifact's: what will not work in Lobby, in fixed words
   ownSessionControls?: true;                           // "sessionControls": "page": the bar hides its session button (ADR 0052)
   // sessionControls: "sessionControls": "page" added since the installed version (needs approval) or taken away (doesn't)
@@ -70,6 +71,7 @@ const NO_UPDATE = "There is no imported microapp with that id to update.";
 const NO_GIT = "This microapp came from a git address, which this version cannot fetch.";
 const NO_GIT_FETCH = "This version of Lobby can't fetch an app from git.";
 const NOT_CONVERTED = "Lobby couldn't make an app from this artifact.";
+const NOT_PUBLIC = "This artifact isn't public.";
 const NOT_FETCHED = "Lobby couldn't fetch that address.";
 const SUBFOLDER = "Use folder names inside the repository, like apps/sketch.";
 const DRAFT = "A draft is updated from its draft folder.";
@@ -355,13 +357,14 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
     // Checked here for an update too: installed.json is a file on disk. A refused review never holds the text it refused.
     const url = "url" in from ? artifactLink(from.url) : undefined;
     if ("url" in from && url === undefined) return refusedReview({ kind: "artifact" }, NOT_A_LINK);
-    const checked: ArtifactFrom = url === undefined ? from : { url };
-    const source: Source = { kind: "artifact", ...checked };
+    const checked: ArtifactFrom = url === undefined ? from : { url, claude: "claude" in from && from.claude === true };
+    const source: Source = "path" in from ? { kind: "artifact", path: from.path } : { kind: "artifact", url: url! };
     let made: { dir: string; id: string; notes: string[] };
     try {
       if (deps.convertArtifact === undefined) throw new ArtifactError(NOT_CONVERTED);
       made = await deps.convertArtifact(checked);
     } catch (e) {
+      if (e instanceof PrivateArtifact) return Object.assign(refusedReview(source, NOT_PUBLIC), { private: true as const });
       return refusedReview(source, e instanceof ArtifactError ? e.message : NOT_CONVERTED);
     }
     try {
@@ -407,7 +410,7 @@ export function createImporter(deps: { installed: InstalledMicroapps; grants: Gr
       if (source.kind === "draft") return refused(DRAFT);
       if (source.kind === "session") return refused(SESSION);
       if (source.kind === "folder") return stage(source.path, source, { updates: id, inside: true });
-      if (source.kind === "artifact") return convertAndStage(typeof source.url === "string" ? { url: source.url } : { path: source.path ?? "" }, id);
+      if (source.kind === "artifact") return convertAndStage(typeof source.url === "string" ? { url: source.url, claude: true } : { path: source.path ?? "" }, id);
       if (deps.fetchGit === undefined) return refused(NO_GIT);
       // installed.json is a file on disk, so what it recorded is checked again before git starts.
       const checked = checkGitUrl(source.url);

@@ -6,13 +6,16 @@
 import { createHash, getHashes } from "node:crypto";
 import { mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { get } from "node:https";
-import { extname, join } from "node:path";
+import { dirname, extname, join } from "node:path";
 import { Readable } from "node:stream";
 import { Script } from "node:vm";
 import runtime from "./artifact-runtime.js?raw";
 
 // Where an artifact comes from: its .html file on this machine, or its claude.ai link.
-export type ArtifactFrom = { path: string } | { url: string };
+// `claude`: when it is not public, the person's Claude Code may be opened to save it.
+export type ArtifactFrom = { path: string } | { url: string; claude?: boolean };
+// The link's artifact is not public, and `claude` was not given.
+export class PrivateArtifact extends Error {}
 
 // Every message is fixed words: none holds anything from the file, an address or a Node error.
 export class ArtifactError extends Error {}
@@ -21,6 +24,8 @@ const REACT = "This artifact is React code, which Lobby can't run as it is. Ask 
 const NOT_READ = "Lobby couldn't read that file.";
 const TOO_BIG = "This file is over 25 MB.";
 const NOT_FETCHED = "Lobby couldn't download a library this artifact uses. Check your connection, then try again.";
+const NOT_WHOLE = "Lobby couldn't download all of this artifact's files. Check your connection, then try again.";
+const HAS_FILES = "This artifact has more files than this one, so it can't be added from it. Paste its claude.ai link instead.";
 const TOO_MUCH = "The libraries this artifact uses are too large.";
 
 const MAX_HTML = 25 * 1024 * 1024;
@@ -63,42 +68,45 @@ function allowed(address: string, base?: string): URL | undefined {
   }
 }
 
+type Permit = (address: string, base?: string) => URL | undefined;
+type Fetched = { bytes: Uint8Array; url: URL; type: string };
+
 // One file from one of the hosts above. A redirect (unpkg's to an exact version) is followed only to one of them.
-// A connection that fails is tried again with each fetcher in turn; an answer, whatever it says, is not.
 export function artifactFetch(...fetchers: Fetcher[]): FetchFile {
   return async (address) => {
-    for (const fetcher of fetchers) {
-      try {
-        return await fetchOne(fetcher, address);
-      } catch (e) {
-        if (e instanceof ArtifactError) throw e;
-      }
-    }
-    throw new ArtifactError(NOT_FETCHED);
+    const got = await fetchFrom(address, allowed, BROWSER, fetchers);
+    if (got === undefined) throw new ArtifactError(NOT_FETCHED);
+    return got.bytes;
   };
 }
 
-// Node's https with the key exchanges from before the post-quantum ones. Some networks reset a connection that opens
-// with the newer, larger hello, which fetch always sends (seen on macOS, 2026-12-22).
-export const olderHandshake: Fetcher = (url, init) => new Promise((resolve, reject) => {
-  get(url, { ecdhCurve: "X25519:P-256", headers: init.headers, signal: init.signal }, (res) => {
-    const location = res.headers.location;
-    resolve(new Response(Readable.toWeb(res) as ReadableStream<Uint8Array>,
-      { status: res.statusCode ?? 502, ...(location === undefined ? {} : { headers: { location } }) }));
-  }).on("error", reject);
-});
+// Undefined when the host answers that it won't give it. A connection that fails is tried again with each fetcher in
+// turn; an answer, whatever it says, is not.
+async function fetchFrom(address: string, permit: Permit, agent: string, fetchers: Fetcher[]): Promise<Fetched | undefined> {
+  for (const fetcher of fetchers) {
+    try {
+      return await fetchOne(address, permit, agent, fetcher);
+    } catch (e) {
+      if (e instanceof ArtifactError) throw e;
+    }
+  }
+  throw new ArtifactError(NOT_FETCHED);
+}
 
-async function fetchOne(fetcher: Fetcher, address: string): Promise<Uint8Array> {
+async function fetchOne(address: string, permit: Permit, agent: string, fetcher: Fetcher): Promise<Fetched | undefined> {
   const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
-  let url = allowed(address);
+  let url = permit(address);
   for (let hop = 0; url !== undefined && hop <= MAX_HOPS; hop++) {
-    const res: Response = await fetcher(url, { redirect: "manual", credentials: "omit", headers: { "user-agent": BROWSER }, signal });
+    const res = await fetcher(url, { redirect: "manual", credentials: "omit", headers: { "user-agent": agent }, signal });
     if (res.status >= 300 && res.status < 400) {
       await res.body?.cancel();
-      url = allowed(res.headers.get("location") ?? "", url.href);
+      url = permit(res.headers.get("location") ?? "", url.href);
       continue;
     }
-    if (!res.ok || res.body === null) throw new ArtifactError(NOT_FETCHED);
+    if (!res.ok || res.body === null) {
+      await res.body?.cancel();
+      return undefined;
+    }
     const parts: Uint8Array[] = [];
     let size = 0;
     for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
@@ -106,9 +114,58 @@ async function fetchOne(fetcher: Fetcher, address: string): Promise<Uint8Array> 
       if (size > MAX_FETCHED) throw new ArtifactError(TOO_MUCH);
       parts.push(part);
     }
-    return Buffer.concat(parts);
+    return { bytes: Buffer.concat(parts), url, type: res.headers.get("content-type") ?? "" };
   }
-  throw new ArtifactError(NOT_FETCHED);
+  return undefined;
+}
+
+// Node's https with the key exchanges from before the post-quantum ones. Some networks reset a connection that opens
+// with the newer, larger hello, which fetch always sends (seen on macOS, 2026-12-22).
+export const olderHandshake: Fetcher = (url, init) => new Promise((resolve, reject) => {
+  get(url, { ecdhCurve: "X25519:P-256", headers: init.headers, signal: init.signal }, (res) => {
+    const headers = Object.fromEntries((["location", "content-type"] as const).flatMap((h) => (res.headers[h] === undefined ? [] : [[h, res.headers[h]]])));
+    resolve(new Response(Readable.toWeb(res) as ReadableStream<Uint8Array>, { status: res.statusCode ?? 502, headers }));
+  }).on("error", reject);
+});
+
+// ---- A public artifact's page ----
+
+// The page of an artifact that anyone with the link can open, and the way to the other files it has.
+export interface Site { html: string; base: URL; fetchFile(url: URL): Promise<Uint8Array | undefined> }
+
+// Where claude.ai serves an artifact's own files, which Claude Code names for a public one: a host of the artifact's
+// own, from the id in its link. Asked with no login or cookie, so an artifact that is not public gives undefined.
+export async function publicArtifact(link: string, ...fetchers: Fetcher[]): Promise<Site | undefined> {
+  const id = uuidOf(link.slice(link.lastIndexOf("/") + 1));
+  if (id === undefined) return undefined;
+  const origin = `https://${id}.frame.claudeusercontent.com`;
+  const under = (path: RegExp): Permit => (address, base) => {
+    try {
+      const url = new URL(address, base);
+      return url.origin === origin && url.username === "" && url.password === "" && path.test(url.pathname) ? url : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const page = await fetchFrom(`${origin}/_f/current/`, under(/^\/_f\/[\w.-]+\/$/), "Lobby", fetchers);
+  if (page === undefined || !/^text\/html\b/i.test(page.type)) return undefined;
+  // claude.ai's own script, which talks to the page around it there.
+  const html = Buffer.from(page.bytes).toString("utf8").replace(/<!-- frame-runtime -->[^]*?<!-- \/frame-runtime -->/, "");
+  return { html, base: page.url, fetchFile: async (url) => (await fetchFrom(url.href, under(/^\/_f\//), "Lobby", fetchers))?.bytes };
+}
+
+const BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+// A link carries the artifact's id as a UUID, or as the same number in base 58.
+export function uuidOf(id: string): string | undefined {
+  if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return id.toLowerCase();
+  let n = 0n;
+  for (const c of id) {
+    const digit = BASE58.indexOf(c);
+    if (digit === -1) return undefined;
+    n = n * 58n + BigInt(digit);
+  }
+  const hex = n.toString(16).padStart(32, "0");
+  return id.length >= 16 && hex.length === 32 ? hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5") : undefined;
 }
 
 // ---- Reading HTML ----
@@ -196,7 +253,7 @@ const EXTENSIONS: Record<string, string> = {
 };
 const DATA_BASE64 = /data:((?:image|font|application)\/[a-z0-9.+-]+)(?:;charset=[\w-]+)?;base64,([A-Za-z0-9+/]{16,}={0,2})/gi;
 const CSS_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]*))\s*\)/gi;
-const CSS_IMPORT = /(@import\s+)(?:url\(\s*)?["']?(https:[^"')\s]+)["']?\s*\)?([^;]*);/gi;
+const CSS_IMPORT = /(@import\s+)(?:url\(\s*)?["']?([^"')\s;]+)["']?\s*\)?([^;]*);/gi;
 const IMPORT = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s*)(["'])([^"'\n]+)\2/g;
 const LIBRARY_STRING = /(["'`])(https:\/\/[^"'`\s$\\]+\.(?:js|mjs|css)(?:\?[^"'`\s$\\]*)?)\1/g;
 const CLASSIC = ["", "text/javascript", "application/javascript", "text/ecmascript", "application/ecmascript", "application/x-javascript"];
@@ -209,9 +266,14 @@ const MISSING: [RegExp, string][] = [
   [/\.use\(\s*["'`](?:camera|microphone|dictation|speech|tts|motion|desktop)["'`]|getUserMedia|SpeechRecognition/, "It can't use the camera, the microphone or speech."],
   [/createObjectURL|\.src\s*=\s*[^;\n]*toDataURL/, "Pictures it draws itself may not show."],
 ];
+const PICKS_FILES = /`[^`\n]*\$\{[^`\n]*\.(?:png|jpe?g|gif|webp|avif|svg|mp3|wav|ogg|m4a|mp4|webm|json|csv)\b[^`\n]*`|\+\s*["'`]\.(?:png|jpe?g|gif|webp|avif|svg|mp3|wav|ogg|m4a|mp4|webm|json|csv)["'`]/;
+const FILES_MISSING = "Some of its pictures or files may be missing.";
+const PAGES_MISSING = "Its links to its other pages don't work.";
+// A file of the artifact's own that a script names, by its path.
+const OWN_STRING = /(["'`])((?:\.{0,2}\/)?[\w\-. %()\/]*[\w\-)]\.(?:png|jpe?g|gif|webp|avif|svg|ico|css|m?js|json|csv|tsv|txt|md|mp3|wav|ogg|m4a|mp4|webm|woff2?|ttf|otf|wasm|glb|gltf|bin))\1/g;
 const ASKS_CLAUDE = /\.use\(\s*["'`]sample["'`]|\bclaude\.complete\b|api\.anthropic\.com\/v1\/messages/;
 
-export async function convertArtifact(html: string, opts: { fetchFile: FetchFile; fileName: string; version: string }): Promise<Artifact> {
+export async function convertArtifact(html: string, opts: { fetchFile: FetchFile; fileName: string; version: string; site?: Site }): Promise<Artifact> {
   const tokens = readHtml(html.replace(/^\ufeff/, ""));
   if (!tokens.some((t) => t.kind === "start")) throw new ArtifactError(NOT_HTML);
 
@@ -255,6 +317,52 @@ export async function convertArtifact(html: string, opts: { fetchFile: FetchFile
     return name;
   }
 
+  // ---- The artifact's own other files ----
+
+  // Each keeps its path, so what the page asks for by name while it runs is where it was.
+  const site = opts.site;
+  let missing = false;
+  function own(address: string, base?: URL): { url: URL; path: string } | undefined {
+    if (site === undefined) return undefined;
+    try {
+      const url = new URL(address, base ?? site.base);
+      if (url.origin !== site.base.origin || !url.pathname.startsWith(site.base.pathname)) return undefined;
+      const path = decodeURIComponent(url.pathname.slice(site.base.pathname.length));
+      const plain = path.length <= 200 && path.split("/").every((p) => /^[\p{L}\p{N}_(-][\p{L}\p{N}_ .()@+-]*$/u.test(p) && !/[ .]$/.test(p));
+      return plain && !/^(lobby\.json|index\.html|artifact(\/.*)?)$/i.test(path) ? { url, path } : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  // The way from a file at `path` up to the folder.
+  const up = (path: string) => "../".repeat(path.split("/").length - 1);
+  // needed: the page can't do without it. A file only guessed from a script's text may not exist.
+  const wanted = new Map<string, "needed" | "named" | "guessed">();
+  function local({ url, path }: { url: URL; path: string }, as: "script" | "module" | "css" | "asset", from: "needed" | "named" | "guessed"): string {
+    if (from === "needed" || wanted.get(path) !== "needed" && from === "named" || !wanted.has(path)) wanted.set(path, from);
+    const key = `own ${path}`;
+    if (names.has(key)) return path;
+    if (names.size >= MAX_FILES) throw new ArtifactError(TOO_MUCH);
+    names.set(key, path);
+    jobs.push(async () => {
+      const bytes = await site!.fetchFile(new URL(url.pathname, url));
+      if (bytes === undefined) {
+        if (wanted.get(path) === "needed") throw new ArtifactError(NOT_WHOLE);
+        if (wanted.get(path) === "named") missing = true;
+        return;
+      }
+      fetched += bytes.length;
+      if (fetched > MAX_FETCHED) throw new ArtifactError(TOO_MUCH);
+      const text = () => Buffer.from(bytes).toString("utf8");
+      const root = up(path);
+      if (as === "css" || /\.css$/i.test(path)) files.set(path, css(text(), url, `${root}artifact/`, root));
+      else if (as !== "asset" || /\.m?js$/i.test(path)) files.set(path, ownScript(text(), url, `./${root}artifact/`, `./${root}`));
+      else files.set(path, bytes);
+    });
+    return path;
+  }
+  const relative = (address: string) => address !== "" && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(address.trim());
+
   // ---- data: addresses ----
 
   function dataFile(address: string): string | undefined {
@@ -279,11 +387,14 @@ export async function convertArtifact(html: string, opts: { fetchFile: FetchFile
   // ---- Stylesheets ----
 
   // `prefix` is the way from where the text will sit to artifact/. `base` is the address the stylesheet came from.
-  function css(text: string, base?: URL, prefix = ""): string {
+  // `root` is the way from there to the folder itself.
+  function css(text: string, base?: URL, prefix = "", root = "../"): string {
     let from = text;
     if (base?.hostname === "fonts.googleapis.com") from = from.replace(/@font-face\s*{[^}]*}/g, (face) => usesFace(face) ? face : "");
     const hasWoff2 = /\.woff2/.test(from);
     from = from.replace(CSS_IMPORT, (all, at: string, address: string, rest: string) => {
+      const mine = own(address, base);
+      if (mine !== undefined) return `${at}"${root}${local(mine, "css", "needed")}"${rest};`;
       const url = allowed(address);
       return url === undefined ? all : `${at}"${prefix}${vendor(url, "css", false)}"${rest};`;
     });
@@ -293,6 +404,8 @@ export async function convertArtifact(html: string, opts: { fetchFile: FetchFile
         const name = address.includes("${") ? undefined : dataFile(address);
         return name === undefined ? all : `url("${prefix}${name}")`;
       }
+      const mine = address === "" || address.startsWith("#") ? undefined : own(address, base);
+      if (mine !== undefined) return `url("${root}${local(mine, "asset", "named")}${mine.url.hash}")`;
       if (address === "" || address.startsWith("#") || (base === undefined && !/^https:/i.test(address))) return all;
       const url = allowed(address, base?.href);
       // The older formats a stylesheet lists beside woff2 are for browsers that cannot read it.
@@ -324,19 +437,26 @@ export async function convertArtifact(html: string, opts: { fetchFile: FetchFile
     return folder === undefined ? name : map[folder]! + name.slice(folder.length);
   }
   // Every import that leads to one of the hosts, straight or through the page's import map, leads to its copy instead.
-  function imports(text: string, base?: URL): string {
+  function imports(text: string, base?: URL, prefix = "./", root = "./../"): string {
     return text.replace(IMPORT, (all, before: string, quote: string, name: string) => {
       const to = mapped(name);
+      const mine = to === name && !/^\.{0,2}\//.test(name) ? undefined : own(to, to === name ? base : undefined);
+      if (mine !== undefined) return `${before}${quote}${root}${local(mine, "module", "needed")}${quote}`;
       const url = to === name && !/^(https:|\.{0,2}\/)/.test(name) ? undefined : allowed(to, base?.href);
-      return url === undefined ? all : `${before}${quote}./${vendor(url, "module", true)}${quote}`;
+      return url === undefined ? all : `${before}${quote}${prefix}${vendor(url, "module", true)}${quote}`;
     });
   }
-  function ownScript(text: string): string {
+  function ownScript(text: string, base?: URL, prefix?: string, root?: string): string {
     scripts.push(text);
+    // A page's script names a file from the page, wherever the script itself is.
+    if (site !== undefined) for (const m of text.matchAll(OWN_STRING)) {
+      const mine = own(m[2]!);
+      if (mine !== undefined) local(mine, "asset", "guessed");
+    }
     for (const m of text.matchAll(/\bon[a-z]+\s*=\s*(\\?["'])([^]*?)\1/g)) {
       if (m[2]!.length <= 2000 && !m[2]!.includes("${")) handlers.add(m[2]!.replace(/\\(["'])/g, "$1"));
     }
-    return imports(text)
+    return imports(text, base, prefix, root)
       .replace(DATA_BASE64, (all) => { const name = dataFile(all); return name === undefined ? all : `artifact/${name}`; })
       .replace(LIBRARY_STRING, (all, quote: string, address: string) => {
         const url = allowed(address);
@@ -366,6 +486,7 @@ export async function convertArtifact(html: string, opts: { fetchFile: FetchFile
   let leading = true;
   let svg = 0;
   let svgAt = 0;
+  let pages = false;
   for (const t of tokens) {
     if (leading) {
       const head = t.kind === "text" ? /^(\s|<!--[^]*?-->|<!doctype[^>]*>)*$/i.test(t.raw) : t.kind === "start" && (t.name === "html" || t.name === "head");
@@ -403,7 +524,15 @@ export async function convertArtifact(html: string, opts: { fetchFile: FetchFile
     }
     if (t.name === "link") {
       const rel = (get("rel") ?? "").toLowerCase().split(/\s+/);
-      const url = rel.includes("stylesheet") || get("as") === "style" ? allowed(get("href") ?? "") : undefined;
+      const sheet = rel.includes("stylesheet") || get("as") === "style" ? get("href") ?? "" : "";
+      const mine = sheet === "" ? undefined : own(sheet);
+      if (mine !== undefined) {
+        out.push(tagOf("link", [{ name: "rel", value: "stylesheet" }, { name: "href", value: local(mine, "css", "needed") },
+          ...t.attrs.filter((a) => a.name === "media" || a.name === "id")]));
+        continue;
+      }
+      if (site === undefined && rel.includes("stylesheet") && relative(sheet)) throw new ArtifactError(HAS_FILES);
+      const url = allowed(sheet);
       if (url !== undefined) {
         out.push(tagOf("link", [{ name: "rel", value: "stylesheet" },
           { name: "href", value: `artifact/${vendor(url, "css", url.hostname !== "fonts.googleapis.com", get("integrity"))}` }]));
@@ -421,14 +550,18 @@ export async function convertArtifact(html: string, opts: { fetchFile: FetchFile
       const src = get("src");
       let file: string;
       if (src !== undefined) {
+        const mine = own(src);
+        if (mine === undefined && site === undefined && relative(src)) throw new ArtifactError(HAS_FILES);
         const url = allowed(src);
-        if (url === undefined) continue;
-        file = vendor(url, module ? "module" : "script", true, get("integrity"));
+        if (mine === undefined && url === undefined) continue;
+        file = mine !== undefined ? local(mine, module ? "module" : "script", "needed")
+          : `artifact/${vendor(url!, module ? "module" : "script", true, get("integrity"))}`;
       } else {
-        file = next(".js");
-        put(file, ownScript(t.body ?? ""));
+        const name = next(".js");
+        put(name, ownScript(t.body ?? ""));
+        file = `artifact/${name}`;
       }
-      out.push(tagOf("script", [{ name: "type", value: "text/lobby-held" }, { name: "data-lobby-src", value: `artifact/${file}` },
+      out.push(tagOf("script", [{ name: "type", value: "text/lobby-held" }, { name: "data-lobby-src", value: file },
         ...(module ? [{ name: "data-lobby-type", value: "module" }] : []),
         ...t.attrs.filter((a) => a.name === "id" || (a.name === "defer" && src !== undefined) || (a.name.startsWith("data-") && !a.name.startsWith("data-lobby-")))]), "</script>");
       continue;
@@ -442,7 +575,17 @@ export async function convertArtifact(html: string, opts: { fetchFile: FetchFile
       if (["src", "href", "xlink:href", "poster"].includes(a.name) && a.value.startsWith("data:")) {
         const name = dataFile(a.value);
         if (name !== undefined) a.value = `artifact/${name}`;
-      } else if (a.name === "style") a.value = css(a.value, undefined, "artifact/");
+      } else if (a.name === "style") a.value = css(a.value, undefined, "artifact/", "");
+      else if (t.name === "a" || t.name === "area") pages ||= a.name === "href" && /\.html?$/i.test(own(a.value)?.path ?? "");
+      else if (["src", "href", "xlink:href", "poster"].includes(a.name) && relative(a.value)) {
+        const mine = own(a.value);
+        if (mine !== undefined) a.value = local(mine, "asset", "named") + mine.url.hash;
+      } else if (a.name === "srcset") {
+        for (const part of a.value.split(",")) {
+          const mine = own(part.trim().split(/\s+/)[0]!);
+          if (mine !== undefined) local(mine, "asset", "named");
+        }
+      }
       changed ||= a.value !== was;
     }
     out.push(changed ? tagOf(t.name, t.attrs) : t.raw);
@@ -465,7 +608,10 @@ export async function convertArtifact(html: string, opts: { fetchFile: FetchFile
     id, name, version: opts.version, description: about.slice(0, 300) || "Made from a Claude artifact.", page: "index.html",
     ...(ASKS_CLAUDE.test(code) ? { permissions: ["agent-read"] } : {}),
   }, null, 2)}\n`);
-  return { id, name, files, notes: MISSING.filter(([asks]) => asks.test(code)).map(([, words]) => words) };
+  const notes = MISSING.filter(([asks]) => asks.test(code)).map(([, words]) => words);
+  if (missing || (site !== undefined && PICKS_FILES.test(all))) notes.push(FILES_MISSING);
+  if (pages) notes.push(PAGES_MISSING);
+  return { id, name, files, notes };
 }
 
 // Subresource integrity: the page said which bytes it wants.
@@ -543,8 +689,17 @@ export async function artifactFolder(path: string, tempDir: string, fetchFile: F
   } catch (e) {
     throw e instanceof ArtifactError ? e : new ArtifactError(NOT_READ);
   }
-  const made = await convertArtifact(html, { fetchFile, fileName: path.split(/[\\/]/).at(-1)!,
-    version: `${saved.getFullYear()}.${saved.getMonth() + 1}.${saved.getDate()}` });
+  return folderOf(await convertArtifact(html, { fetchFile, fileName: path.split(/[\\/]/).at(-1)!, version: dayOf(saved) }), tempDir);
+}
+
+// The same, from a public artifact's page and files.
+export async function artifactSiteFolder(site: Site, tempDir: string, fetchFile: FetchFile): Promise<{ dir: string; id: string; notes: string[] }> {
+  return folderOf(await convertArtifact(site.html, { fetchFile, fileName: "artifact.html", version: dayOf(new Date()), site }), tempDir);
+}
+
+const dayOf = (day: Date) => `${day.getFullYear()}.${day.getMonth() + 1}.${day.getDate()}`;
+
+async function folderOf(made: Artifact, tempDir: string): Promise<{ dir: string; id: string; notes: string[] }> {
   await mkdir(tempDir, { recursive: true, mode: 0o700 });
   const dir = await mkdtemp(join(tempDir, "artifact-"));
   try {
@@ -557,6 +712,6 @@ export async function artifactFolder(path: string, tempDir: string, fetchFile: F
 }
 
 export async function writeArtifact(made: Artifact, dir: string): Promise<void> {
-  await mkdir(join(dir, "artifact"));
+  for (const name of made.files.keys()) await mkdir(dirname(join(dir, name)), { recursive: true });
   for (const [name, body] of made.files) await writeFile(join(dir, name), body, { flag: "wx" });
 }

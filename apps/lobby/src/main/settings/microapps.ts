@@ -95,11 +95,12 @@ export function registerMicroappChannels(deps: {
     valid(isString(path) && path !== "" && isAbsolute(path));
     return ask(() => microapps.stageArtifact({ path: path as string }));
   });
-  // Its claude.ai link, pasted: the person's own Claude Code saves its page, until the person stops waiting.
+  // Its claude.ai link, pasted: a public one is downloaded. With claude, the person's own Claude Code saves
+  // the page of one that is not, until the person stops waiting.
   handle(SETTINGS_STOP_ARTIFACT_LINK, () => ask(stopArtifactLink));
-  handle(SETTINGS_IMPORT_ARTIFACT_LINK, (url) => {
-    valid(isString(url));
-    return ask(() => microapps.stageArtifact({ url: url as string }));
+  handle(SETTINGS_IMPORT_ARTIFACT_LINK, (url, claude) => {
+    valid(isString(url) && typeof claude === "boolean");
+    return ask(() => microapps.stageArtifact({ url: url as string, claude: claude as boolean }));
   });
   handle(SETTINGS_IMPORT_GIT, (url, subfolder) => {
     valid(isString(url) && (subfolder === undefined || isString(subfolder)));
