@@ -609,6 +609,33 @@ describe("commands", () => {
     expect(changes).toEqual([{ widgets: [tile] }, back]);
   });
 
+  it("a tile whose microapp's update brings a widget takes the widget's first size in its place, and pushes what is in the way", async () => {
+    await writeFile(boardFile(), JSON.stringify({ widgets: [] }));
+    let updated = false;
+    const tileFirst: MicroappRegistry = {
+      list: () => registry.list(),
+      get: (id) => {
+        const m = registry.get(id);
+        if (id !== "both" || m === undefined || updated) return m;
+        const { widget: _widget, ...rest } = m;
+        return rest;
+      },
+    };
+    const start = { widgets: [{ id: "both", size: "small" as const, column: 0, row: 0 }, { id: "widget-only", size: "small" as const, column: 1, row: 0 }] };
+    const commands = createCommands({ registry: tileFirst, dir, layout: start, surfaces: fakeSurfaces() });
+    const changes: BoardLayout[] = [];
+    commands.onBoardChange((l) => changes.push(l));
+    await commands.recheckHeld("both");
+    expect(changes).toEqual([]);
+    updated = true;
+    await commands.recheckHeld("both");
+    const after = await board(commands);
+    expect(after.widgets[0]).toEqual({ id: "both", size: "medium", column: 0, row: 0 });
+    expect(after.widgets[1]).not.toMatchObject({ column: 1, row: 0 });
+    expect(await savedBoard()).toEqual(after);
+    expect(changes).toEqual([after]);
+  });
+
   it("a held entry is dropped once its microapp is neither listed nor blocked, and a later listing of the id does not place it", async () => {
     const start = { widgets: [{ id: "widget-only", size: "small", column: 0, row: 0 }] };
     const { commands, changes, gate } = await heldSetup([...start.widgets, { id: "tool-probe", size: "small", column: 4, row: 2 }], ["tool-probe"]);

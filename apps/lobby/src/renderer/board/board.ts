@@ -568,7 +568,7 @@ function moveMenu(card: HTMLElement, m: MicroappEntry, opener: HTMLButtonElement
 }
 
 // An app's icon, or its name's first letter when it has none or the file is no image. The name is text, never markup.
-function appIcon(m: MicroappEntry, className: string): HTMLElement {
+function appIcon(m: { id: string; name: string; hasIcon: boolean }, className: string): HTMLElement {
   const box = el("span", className);
   const letter = letterOf(m.name);
   if (!m.hasIcon) {
@@ -643,8 +643,8 @@ function makeCard(m: MicroappEntry): HTMLElement {
   return card;
 }
 
-// Every microapp by name, its widget or its tile, with a search over them at the top. One already on Home has a checkmark and cannot be
-// chosen again; the others are added in this cell.
+// Every microapp by name, its widget or its tile, with a search over them at the top. One already on Home has a
+// checkmark and cannot be chosen again; the others are added in this cell.
 function addList(column: number, row: number): HTMLElement {
   const list = el("div", "c-menu x-addlist");
   list.setAttribute("role", "menu");
@@ -828,7 +828,7 @@ function drawApps(): void {
     const row = el("div", "c-item");
     row.setAttribute("role", "listitem");
     row.dataset.id = m.id;
-    const lead = appIcon(entries.get(m.id)!, "lead x-appicon");
+    const lead = appIcon({ id: m.id, name: m.name, hasIcon: entries.get(m.id)?.hasIcon === true }, "lead x-appicon");
     const text = el("div", "body");
     text.append(el("span", "t", m.name));
     if (m.description.trim() !== "") text.append(el("span", "d", m.description));

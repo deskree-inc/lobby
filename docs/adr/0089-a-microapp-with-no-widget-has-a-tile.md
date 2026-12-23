@@ -29,4 +29,4 @@ The board page draws the tile from the name and icon it already shows in the lis
 ## Consequences
 
 - A tile costs no process and next to no memory.
-- A microapp whose update drops its widget keeps its place on Home, as a tile, where before it left the board. One whose update adds a widget shows it in the tile's place.
+- A microapp whose update drops its widget keeps its place on Home, as a tile, where before it left the board. One whose update adds a widget shows it in the tile's place, at the widget's first size when it has no small one.

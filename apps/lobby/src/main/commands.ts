@@ -211,8 +211,14 @@ export function createCommands(deps: { registry: MicroappRegistry; dir: string; 
   async function recheck(id: string): Promise<void> {
     try {
       const h = held.find((x) => x.id === id);
-      if (h === undefined) return;
       const m = registry.get(id);
+      if (h === undefined) {
+        // Already on the board: an update can change the sizes it takes, as one that brings a tile a widget does.
+        const on = board.widgets.find((w) => w.id === id);
+        if (m === undefined || on === undefined || boardSizes(m).includes(on.size)) return;
+        await change({ widgets: moveTo(copy(board).widgets, id, { size: boardSizes(m)[0]! }, BOARD_COLUMNS) as Placed[] });
+        return;
+      }
       if (m === undefined && blocked(id)) return;
       if (m && deps.removing?.(id) !== true && !board.widgets.some((w) => w.id === id)) {
         const sizes = boardSizes(m);
