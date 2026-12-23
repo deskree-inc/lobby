@@ -129,7 +129,7 @@ export function startLibrary(deps: {
   chooseFolder?(): Promise<string | null>;              // the system's folder dialog; the folder picked, or null
   openLink?(url: unknown): Promise<boolean>;            // an https page in the default browser; false for any other address
   state: MicroappState;
-  // Files in the folders the person picked for the caller (ADR 0086), and Lobby's folder dialog for one of them.
+  // Files in the folders the person picked for the caller (ADR 0094), and Lobby's folder dialog for one of them.
   folderFiles?: FolderFiles;
   pickFolder?(id: string, index: number): Promise<{ ok: true } | { ok: false; reason: string }>;
   events?: EventBus;
@@ -223,7 +223,7 @@ export function startLibrary(deps: {
   handleFor("microapp", LOBBY_STATE_REMOVE, check, (caller, key) => keyed(key, (k) => deps.state.remove(caller.id, k)));
   handleFor("microapp", LOBBY_STATE_KEYS, check, (caller) => deps.state.keys(caller.id));
 
-  // Files in a folder the person picked for the caller (ADR 0086). The id is the check's; the folder is read again
+  // Files in a folder the person picked for the caller (ADR 0094). The id is the check's; the folder is read again
   // from the grants at every call, so a switch turned off refuses the next one. Results go back as they are, so the
   // preload rejects with exactly their reason. pick is sent by the preload only right after a click or key press.
   if (deps.folderFiles) {

@@ -423,7 +423,7 @@ if (onBoard) {
       remove: (key: unknown) => stateCall<null>("lobby:state-remove", key).then(() => undefined),
       keys: () => stateCall<string[]>("lobby:state-keys"),
     },
-    // Files in the folders the person picked for this microapp (ADR 0086). Each call resolves to main's value or rejects
+    // Files in the folders the person picked for this microapp (ADR 0094). Each call resolves to main's value or rejects
     // with exactly its reason, as state does. pick only right after a click or key press here, so a microapp cannot
     // put the folder dialog up on its own.
     folders: {

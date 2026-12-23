@@ -172,7 +172,7 @@ This microapp's own saved values, key to JSON value. No permission is needed: ea
 
 ### Folders
 
-Files in the folders this microapp's `lobby.json` declares under `folders` (ADR 0086). Each needs its `folder:<n>` switch, which turns on when the person picks the folder. Paths are relative to the folder, with forward slashes: no leading `/`, no `..`, and no hidden name (one starting with `.`). Every call but `list` and `pick` rejects with the reason when it is refused. See "Folders the person grants" below.
+Files in the folders this microapp's `lobby.json` declares under `folders` (ADR 0094). Each needs its `folder:<n>` switch, which turns on when the person picks the folder. Paths are relative to the folder, with forward slashes: no leading `/`, no `..`, and no hidden name (one starting with `.`). Every call but `list` and `pick` rejects with the reason when it is refused. See "Folders the person grants" below.
 
 - `window.lobby.folders.list`, called as `list()`, needs nothing. Resolves to each declared folder, in order, as `{ index, purpose, write, ready, name }`: `ready` is `true` once the person picked it and its switch is on, and `name` is the picked folder's own name (such as `"Notes"`), never the path above it, or `null`.
 - `window.lobby.folders.pick`, called as `pick(index)`, opens the system's folder dialog over Lobby, titled with this microapp's name and showing the folder's `purpose`. The folder picked is stored, in place of any picked before, and its switch is turned on. Only right after the person clicks or presses a key in this frame. Resolves to `{ ok: true }`, or `{ ok: false, reason }` when nothing was picked (`No folder was picked.` for Cancel).
@@ -361,7 +361,7 @@ A microapp that needs the person's own files declares each folder in `folders`, 
 
 A granted folder that is switched on reaches the microapp two ways:
 
-- **Its page and widget**, through `window.lobby.folders` (ADR 0086): they list, read, write, move and trash files inside it, never above it. A path is checked on disk at each call, so a link inside the folder that leads out of it is refused, as is a hidden name such as `.git`. Writing, moving and trashing need the folder declared with `write: true`; a deleted file goes to the Trash. The page asks the person to pick a folder with `pick(index)`, on a click, and learns only the folder's own name, never its path.
+- **Its page and widget**, through `window.lobby.folders` (ADR 0094): they list, read, write, move and trash files inside it, never above it. A path is checked on disk at each call, so a link inside the folder that leads out of it is refused, as is a hidden name such as `.git`. Writing, moving and trashing need the folder declared with `write: true`; a deleted file goes to the Trash. The page asks the person to pick a folder with `pick(index)`, on a click, and learns only the folder's own name, never its path.
 - **Its agent tasks**: Lobby adds it to each task the microapp starts (a read-only task gets every such folder; an acting task gets only those declared with `write: true`).
 
 A folder switched off is refused at the page's next call and left out of the next task.

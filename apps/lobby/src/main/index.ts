@@ -1309,7 +1309,7 @@ async function start(): Promise<void> {
     },
     openLink: (url) => openLink(url, (href) => shell.openExternal(href)),
     state,
-    // Files in a folder the person picked (ADR 0086). A deleted file goes to the system's Trash, never away for good.
+    // Files in a folder the person picked (ADR 0094). A deleted file goes to the system's Trash, never away for good.
     folderFiles: folderFiles({ folders, manifestOf: (id) => registry.get(id), trashItem: (path) => shell.trashItem(path) }),
     // Lobby's folder dialog for a declared folder, over the window the click came from, naming the microapp and the
     // folder's purpose (the author's words, shown as theirs). A folder picked replaces any picked before.

@@ -1,4 +1,4 @@
-# 0086. A microapp's page reads and writes files in a folder the person picked
+# 0094. A microapp's page reads and writes files in a folder the person picked
 
 - **Status:** Accepted
 - **Date:** 2026-12-18
@@ -29,7 +29,7 @@ A microapp declares folders in `folders`, each with a `purpose` and `write`. The
 
 - A microapp with a granted folder can now change files in it with no agent task and no ask per write. The person granted that by picking the folder for a purpose that says so; the switch in Settings takes it back.
 - A file a microapp overwrites is gone unless the person keeps the folder under version control or backups. Trash covers deletions only.
-- Threat model row 95 records the protection.
+- Threat model row 100 records the protection.
 
 ## Revisit when
 

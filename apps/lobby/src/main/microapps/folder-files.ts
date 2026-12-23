@@ -1,4 +1,4 @@
-// window.lobby.folders (ADR 0086): a microapp's page reads and writes files in a folder the person picked for it.
+// window.lobby.folders (ADR 0094): a microapp's page reads and writes files in a folder the person picked for it.
 // Only a folder its manifest declares, the person picked, and whose folder:<n> key is on, as FolderGrants.forTask
 // gives it, read again at every call so a switch turned off refuses the next one. Writing, moving and trashing also need the
 // folder declared and granted with write: true. Every path is relative to that folder, and is resolved on disk at

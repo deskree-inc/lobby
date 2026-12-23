@@ -61,7 +61,7 @@ export const LOBBY_OPEN_SETTINGS = "lobby:open-settings" as const;
 export const LOBBY_OPEN_PAGE = "lobby:open-page" as const;
 export const LOBBY_SHOW_FOLDER = "lobby:show-folder" as const;
 export const LOBBY_CHOOSE_FOLDER = "lobby:choose-folder" as const;
-// window.lobby.folders (ADR 0086): files in a folder the person picked for the microapp.
+// window.lobby.folders (ADR 0094): files in a folder the person picked for the microapp.
 export const LOBBY_FOLDERS_LIST = "lobby:folders-list" as const;
 export const LOBBY_FOLDERS_PICK = "lobby:folders-pick" as const;
 export const LOBBY_FOLDERS_ENTRIES = "lobby:folders-entries" as const;

@@ -189,7 +189,7 @@ type ServerStart = {
     ok: false;
     reason: "no-program" | "not-found" | "unreadable" | "self" | "off" | "declined";
 };
-/** A folder the manifest declares, as window.lobby.folders.list() gives it (ADR 0086). name: the picked folder's own name, never its path. */
+/** A folder the manifest declares, as window.lobby.folders.list() gives it (ADR 0094). name: the picked folder's own name, never its path. */
 interface FolderInfo {
     index: number;
     purpose: string;
@@ -229,7 +229,7 @@ interface LobbyLibrary {
         /** Lists the keys saved. */
         keys(): Promise<string[]>;
     };
-    /** Files in the folders this microapp's lobby.json declares under "folders" (ADR 0086). The person picks each folder, and has a switch for it; a call on a folder not picked or switched off is refused. Paths are relative to the folder, with forward slashes: no leading "/", no "..", and no hidden name (one starting with "."). The page never learns the folder's path. Every call but list and pick rejects with the reason when it is refused. */
+    /** Files in the folders this microapp's lobby.json declares under "folders" (ADR 0094). The person picks each folder, and has a switch for it; a call on a folder not picked or switched off is refused. Paths are relative to the folder, with forward slashes: no leading "/", no "..", and no hidden name (one starting with "."). The page never learns the folder's path. Every call but list and pick rejects with the reason when it is refused. */
     folders: {
         /** The folders the manifest declares, in order: each one's index, purpose and write as declared, ready when the person picked it and its switch is on, and the picked folder's own name (never the path above it), or null. */
         list(): Promise<FolderInfo[]>;
