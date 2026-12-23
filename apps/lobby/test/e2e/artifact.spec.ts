@@ -206,7 +206,7 @@ test("a public artifact's link is all it takes: its page and its own files are d
   await app!.evaluate(({ shell }) => {
     const host = "https://00000000-0000-4000-8000-000000000001.frame.claudeusercontent.com/_f/";
     const files: Record<string, string> = {
-      "v1/": '<!doctype html><title>Gift list</title><link rel="stylesheet" href="css/style.css"><h1>Gifts</h1><img src="img/one.svg"><button id="b">0</button><dialog><button id="c">Copy</button></dialog><script src="js/app.js"></script>',
+      "v1/": '<!doctype html><title>Gift list</title><link rel="stylesheet" href="css/style.css"><h1>Gifts</h1><img src="img/one.svg"><img id="still" src="img/one.svg"><button id="b">0</button><dialog><button id="c">Copy</button></dialog><script src="js/app.js"></script>',
       "v1/css/style.css": "h1 { color: rgb(1, 2, 3) }",
       "v1/js/app.js": 'let n = 0; document.getElementById("b").onclick = (e) => { e.target.textContent = ++n; document.querySelector("img").src = "img/two.svg"; };',
       "v1/img/one.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>',
@@ -232,6 +232,18 @@ test("a public artifact's link is all it takes: its page and its own files are d
   await inGifts("document.getElementById('b').click()");
   expect(await inGifts("document.getElementById('b').textContent")).toBe("1");
   await expect.poll(() => inGifts("document.querySelector('img').naturalWidth"), LOADED).toBe(20);
+  // Pictures it makes from its own, shown through a data: and a blob: address.
+  expect(await inGifts(`(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 30; canvas.height = 40;
+    const load = (img, src) => new Promise((done, failed) => { img.onload = () => done(img); img.onerror = failed; img.src = src; });
+    canvas.getContext("2d").drawImage(await load(new Image(), "img/two.svg"), 0, 0);
+    canvas.getContext("2d").drawImage(document.getElementById("still"), 0, 0);
+    const kept = await load(new Image(), canvas.toDataURL());
+    const blob = await new Promise((done) => canvas.toBlob(done));
+    const made = await load(new Image(), URL.createObjectURL(blob));
+    return [kept.naturalWidth, made.naturalHeight];
+  })()`)).toEqual([30, 40]);
   // Copying from inside a dialog: the text is what is selected when the page copies. Nothing reaches the clipboard.
   expect(await inGifts(`(async () => {
     let copied;

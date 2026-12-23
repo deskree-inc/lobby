@@ -134,6 +134,19 @@
     return root;
   };
 
+  // ---- Pictures ----
+
+  // The page has no origin of its own, so its own pictures count as another site's, and a canvas that draws one can't
+  // be read back unless the picture was asked for this way.
+  const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+  Object.defineProperty(HTMLImageElement.prototype, "src", {
+    ...src,
+    set(value) {
+      if (this.crossOrigin === null && URL.parse(value, document.baseURI)?.host === location.host) this.crossOrigin = "anonymous";
+      src.set.call(this, value);
+    },
+  });
+
   // ---- A handler built while the page runs, such as onclick="pick(3)" ----
 
   // Reads the small part of JavaScript such handlers are written in: calls, members, assignments, literals, the usual

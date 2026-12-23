@@ -264,7 +264,6 @@ const MISSING: [RegExp, string][] = [
   [/\.use\(\s*["'`](?:db|artifact|self|room|assets|comments|files|user)["'`]/, "Data it keeps or shares on claude.ai isn't here."],
   [/\.use\(\s*["'`]downloads["'`]|\.download\s*=/, "It can't save files."],
   [/\.use\(\s*["'`](?:camera|microphone|dictation|speech|tts|motion|desktop)["'`]|getUserMedia|SpeechRecognition/, "It can't use the camera, the microphone or speech."],
-  [/createObjectURL|\.src\s*=\s*[^;\n]*toDataURL/, "Pictures it draws itself may not show."],
 ];
 const MEDIA = "(?:png|jpe?g|gif|webp|avif|svg|mp3|wav|ogg|m4a|mp4|webm|json|csv)";
 const PICKS_FILES = new RegExp(`\`[^\`\\n]*\\$\\{[^\`\\n]*\\.${MEDIA}\\b[^\`\\n]*\`|\\+\\s*["'\`][\\w./-]*\\.${MEDIA}\\b`);
@@ -621,6 +620,11 @@ export async function convertArtifact(html: string, opts: { fetchFile: FetchFile
         }
       }
       changed ||= a.value !== was;
+    }
+    // Without this a canvas that draws the picture can't be read back.
+    if (t.name === "img" && relative(get("src") ?? "") && get("crossorigin") === undefined) {
+      t.attrs.push({ name: "crossorigin", value: "anonymous" });
+      changed = true;
     }
     out.push(changed ? tagOf(t.name, t.attrs) : t.raw);
     if (t.body !== undefined) out.push(t.body, t.close ?? "");

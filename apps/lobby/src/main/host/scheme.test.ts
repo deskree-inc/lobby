@@ -12,9 +12,9 @@ const { clearPageStorage, FULL_PAGE_HEADER, fullPageMark, handler, policyFor } =
 const fixtures = join(__dirname, "../../../test/fixtures/microapps");
 
 // Task 24's policy, written out, for a microapp's site and for the settings view.
-const TASK_24 = "default-src 'none'; script-src lobby-app://m-net-probe; style-src lobby-app://m-net-probe; img-src lobby-app://m-net-probe; font-src lobby-app://m-net-probe; connect-src lobby-app://m-net-probe; frame-src 'none'; form-action 'none'; base-uri 'none'";
+const TASK_24 = "default-src 'none'; script-src lobby-app://m-net-probe; style-src lobby-app://m-net-probe; img-src lobby-app://m-net-probe data: blob:; font-src lobby-app://m-net-probe; connect-src lobby-app://m-net-probe; frame-src 'none'; form-action 'none'; base-uri 'none'";
 const SETTINGS = "default-src 'none'; script-src lobby-app://settings; style-src lobby-app://settings; img-src lobby-app://settings; font-src lobby-app://settings; connect-src lobby-app://settings; frame-src 'none'; form-action 'none'; base-uri 'none'";
-const ONE_DOMAIN = "default-src 'none'; script-src lobby-app://m-net-probe; style-src lobby-app://m-net-probe; img-src lobby-app://m-net-probe https://granted.example.com; font-src lobby-app://m-net-probe https://granted.example.com; connect-src lobby-app://m-net-probe https://granted.example.com wss://granted.example.com; media-src https://granted.example.com; frame-src 'none'; form-action 'none'; base-uri 'none'";
+const ONE_DOMAIN = "default-src 'none'; script-src lobby-app://m-net-probe; style-src lobby-app://m-net-probe; img-src lobby-app://m-net-probe data: blob: https://granted.example.com; font-src lobby-app://m-net-probe https://granted.example.com; connect-src lobby-app://m-net-probe https://granted.example.com wss://granted.example.com; media-src https://granted.example.com; frame-src 'none'; form-action 'none'; base-uri 'none'";
 
 const REFUSED = ["localhost", "127.0.0.1", "printer.local", "a.example.com; script-src *", "*.example.com", "b.example.com:443", "c example.com"];
 

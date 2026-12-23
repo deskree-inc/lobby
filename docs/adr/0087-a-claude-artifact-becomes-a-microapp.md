@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-22
 - **Decided by:** the product owner chose, 2026-12-22, for Claude artifacts to be turned into microapps, over a shelf of links and over showing the live artifact inside Lobby, and for a pasted link to be taken too. How it is done is the writer's call.
+- **Amended by:** [0088](0088-a-microapp-may-show-a-picture-it-made.md) (pictures the page draws now show)
 - **Amends:** [0001](0001-microapp-is-a-folder-with-a-web-page.md) (a microapp can also start as one .html file)
 
 ## Context
@@ -39,7 +40,7 @@ A Claude artifact is one HTML page with its script and style inline. It may load
 ## Consequences
 
 - Artifacts written as React source (`.jsx`, or JSX compiled in the page) are refused, with the advice to ask Claude for one HTML page. React loaded as a library works.
-- Pictures the page draws and shows through a `blob:` or `data:` address do not show, and web workers do not start: a microapp's policy allows neither.
+- Web workers do not start: a microapp's policy does not allow them. Pictures the page draws and shows through a `blob:` or `data:` address did not show either, until 0088.
 - Markup a page builds from other people's words without escaping can call the page's own functions through the interpreter, as it could on claude.ai. It gains nothing beyond what the app was granted.
 - The libraries stay at the version downloaded until the artifact is added again.
 - The address of a public artifact's files is the one Claude Code itself names, and not a documented interface. If it changes, the link is treated as a private one's.
