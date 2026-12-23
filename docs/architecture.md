@@ -123,7 +123,7 @@ All **Planned**. Paths are under `apps/lobby/`.
 | Board page | The board, the microapps view with search, and the header of an open microapp. Plain TypeScript, no framework | `src/renderer/board/` | 24, 25, 26 |
 | Preload | One file for the window: the board's calls in the board's frame, the library everywhere else | `src/preload/lobby.ts` | 24 |
 | Microapps | Reads each `lobby.json`, lists what is installed, and holds which permissions each microapp has | `src/main/microapps/` | 23 |
-| Saved board | Which widgets are on the board, in what order and at what size. It also keeps the place and size of the widget of a microapp blocked as changed on disk | `src/main/board/layout.ts` | 23 |
+| Saved board | Which widgets are on the board, in what order and at what size. A microapp with no widget of its own is there as one cell, a tile the board page draws itself (0089). It also keeps the place and size of the widget of a microapp blocked as changed on disk | `src/main/board/layout.ts` | 23 |
 | Commands | The eight named actions of the board. The board's buttons and the agent's tools both call them | `src/main/commands.ts` | 23 |
 | Microapp host | Serves each microapp from its own site with its policy, knows which frame is which microapp, stops a frame leaving its site, and answers the library | `src/main/host/` | 24, 26 |
 | Sessions service | Config, the hook endpoint, the store, the snapshot and each harness's status, in one place | `src/main/sessions.ts` | 22 |

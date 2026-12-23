@@ -116,6 +116,7 @@ A whole manifest with every field this guide teaches. It is valid; `lobby check`
 
 - **The widget** (`widget.file`) is drawn on the board, as a frame, at one of the `widget.sizes`. The person picks the size on the board, so a widget should look right at every size it lists. The board is a grid of square cells of 152 px with 12 px between them: `small` is one cell, 152 by 152 px, `medium` two side by side, 316 by 152 px, and `large` two by two, 316 by 316 px. The widget's frame fills that place inside a 1 px edge, so a `small` widget's page is 150 by 150 px. A widget is small and always on show: put one glance's worth on it. To stay current, read again on `visibilitychange` when `document.visibilityState` is `"visible"`: Lobby fires it in each widget when Home comes back in front of a page open over it, as well as when the window comes back into view.
 - **The page** (`page`) is the full page. The person opens it inside Lobby or in a window of its own.
+- **With no widget,** a microapp can still be on the board: Lobby draws a `small` tile with its `icon` and `name`, and a click opens the page. There is nothing to write for it, and it runs none of the microapp's code.
 
 A microapp is served from a site of its own, `lobby-app://m-<id>/`, so a file `page.html` at the top of the folder is `lobby-app://m-<id>/page.html`, and the page can name its other files by relative paths (`page.js`, `images/logo.svg`). Only `GET` is answered, and a path ending in `/` is not a file.
 

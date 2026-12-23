@@ -3,7 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BOARD_COLUMNS, isSpot, settle, withPlaces } from "../../shared/board-places";
-import type { WidgetSize } from "../microapps/manifest";
+import { boardSizes, type WidgetSize } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
 import { writePrivate } from "../private-file";
 
@@ -24,8 +24,9 @@ export async function loadLayout(dir: string, registry: MicroappRegistry,
   const widgets: { id: string; size: WidgetSize; column?: number; row?: number }[] = [];
   for (const entry of entries) {
     if (!isPlainObject(entry) || typeof entry.id !== "string") continue;
-    const sizes = registry.get(entry.id)?.widget?.sizes;
-    if (!sizes || widgets.some((w) => w.id === entry.id)) continue;
+    const m = registry.get(entry.id);
+    if (!m || widgets.some((w) => w.id === entry.id)) continue;
+    const sizes = boardSizes(m);
     const size = sizes.find((s) => s === entry.size) ?? sizes[0]!;
     widgets.push(isSpot(entry.column, entry.row) ? { id: entry.id, size, column: entry.column as number, row: entry.row as number } : { id: entry.id, size });
   }
@@ -43,11 +44,11 @@ export async function loadHeld(dir: string, registry: MicroappRegistry, blocked:
   for (const entry of saved) {
     if (!isPlainObject(entry) || typeof entry.id !== "string" || seen.has(entry.id)) continue;
     const m = registry.get(entry.id);
-    if (m?.widget) {
+    if (m) {
       // An entry loadLayout keeps.
       seen.add(entry.id);
       at++;
-    } else if (m === undefined && blocked(entry.id)) {
+    } else if (blocked(entry.id)) {
       seen.add(entry.id);
       held.push({
         id: entry.id,

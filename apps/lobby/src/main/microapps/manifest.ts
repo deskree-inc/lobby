@@ -3,6 +3,9 @@ import { posix } from "node:path";
 import { parseSchema, type JsonSchema } from "./schema";
 
 export type WidgetSize = "small" | "medium" | "large";
+// The sizes a microapp can take on the board: its widget's, or one cell for the tile Lobby draws for one with no
+// widget of its own (ADR 0089).
+export const boardSizes = (m: { widget?: { sizes: WidgetSize[] } }): WidgetSize[] => [...(m.widget?.sizes ?? ["small" as const])];
 export type PermissionName = "sessions" | "agent-read" | "agent-act" | "agent-projects" | "commands" | "servers"
   | "outside-tools" | "camera" | "microphone" | "notifications" | "background" | "shared-sessions";
 export type PermissionKey = PermissionName | `domain:${string}` | "local" | `uses:${string}` | `folder:${number}`;
