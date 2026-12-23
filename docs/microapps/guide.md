@@ -36,7 +36,7 @@ An import is also refused when a microapp with the same `id` is already installe
 | `icon` | string | no | A relative path to a `.png` or `.svg` file inside the folder. The board serves an icon only with one of those two extensions. |
 | `page` | string | no | A relative path to the full page's HTML file inside the folder. |
 | `widget` | object | no | The widget: `file` and `sizes`, below. |
-| `permissions` | list of strings | no | The permission names it asks for: `sessions`, `agent-read`, `agent-act`, `agent-projects`, `commands`, `servers`, `outside-tools`, `camera`, `microphone`, `speech`, `notifications`, `background`. Any other name is ignored. |
+| `permissions` | list of strings | no | The permission names it asks for: `sessions`, `agent-read`, `agent-act`, `agent-projects`, `commands`, `servers`, `outside-tools`, `camera`, `microphone`, `screen`, `speech`, `notifications`, `background`. Any other name is ignored. |
 | `tools` | list of objects | no | The tools it serves: `name`, `description` and `inputSchema` each, below. |
 | `uses` | list of objects | no | Other microapps whose tools it calls or whose events it hears: `microapp`, `tools` and `events` each, below. |
 | `events` | list of strings | no | At most 16 names of the events it publishes with `window.lobby.events.publish`, each matching `^[a-z][a-z0-9_-]{0,31}$`, named at most once. See "Events between microapps" below. |
@@ -138,7 +138,7 @@ Every response of a microapp's site carries one content security policy, and Lob
 - **There are no frames and no form submission, and `<base>` is not allowed.** Handle a button's click in script instead of submitting a form.
 - **`fetch` reaches the microapp's own files** (the template reads its own `lobby.json` this way) and, with the person's grant, the hosts in `network` (see "Outside addresses").
 - **Audio and video files cannot load from the folder.** Media loads only from a granted host.
-- **Every response is `sandbox allow-scripts`.** Scripts run, but the document's origin is opaque: it has no cookies, no `localStorage` and no IndexedDB, and it cannot start a worker. Keep what must last in `window.lobby.state` (see "State"). The one exception is the full page of a microapp that declares `camera` or `microphone` (see "Camera and microphone").
+- **Every response is `sandbox allow-scripts`.** Scripts run, but the document's origin is opaque: it has no cookies, no `localStorage` and no IndexedDB, and it cannot start a worker. Keep what must last in `window.lobby.state` (see "State"). The one exception is the full page of a microapp that declares `camera`, `microphone` or `screen` (see "Camera and microphone").
 - **Keys go to the frame that has focus**, as in a browser: the widget or the page hears `keydown` once the person has clicked in it. An element can take focus with `tabindex="0"` (a canvas, say) and `focus()` on that click. Lobby's menus keep their ⌘ shortcuts, such as ⌘R to reload; arrow keys, letters and the other keys reach the page.
 - **Files are served by extension:** `.html`, `.js`, `.mjs`, `.css`, `.json`, `.svg`, `.png` and `.woff2` get their types, and anything else is served as `application/octet-stream`. So use `.js` or `.mjs` for scripts, `.svg` or `.png` for images and `.woff2` for fonts.
 
@@ -329,6 +329,7 @@ The review lists them under the title `Permissions`; a microapp that asks for no
 | `outside-tools` | `permissions` | strong | `Share tools with your agents` | `Agent sessions outside Lobby can use this app's tools.` |
 | `camera` | `permissions` | strong | `Use the camera` | `It can send the video to other machines.` |
 | `microphone` | `permissions` | strong | `Use the microphone` | `It can send the audio to other machines.` |
+| `screen` | `permissions` | strong | `Show your screen` | `macOS asks which screen or window each time. It can send the picture to other machines.` |
 | `speech` | `permissions` | normal | `Listen and speak` | `Lobby writes down the audio it gives it, and makes speech from its text, on this Mac. Each downloads a model the first time: about 270 MB and 170 MB.` |
 | `domain:<host>` | each of `network` | normal | `Connect to <host>` | `Connect to <host>.` |
 | `local` | `local` | strongest | `Talk to programs on this Mac` | `Send requests, as you, to what listens on port <n> of this Mac.` (`ports <a>, <b> and <c>` for several). One switch covers every port; an update that changes the ports asks again. |
@@ -358,7 +359,28 @@ const forecast = await response.json();
 
 The camera and the microphone are for a full page only, never a widget. The microapp declares `camera`, `microphone` or both in `permissions`, and each needs its switch on. A page asks with `navigator.mediaDevices.getUserMedia`; Lobby allows the request only from the full page itself (not a frame inside it), and only for the kinds whose switches are on: a request for video and audio with only `camera` on is refused whole. A widget's request is refused whatever the switches say. Switching either off closes the microapp's open full page, which ends its tracks.
 
-**Its own origin.** The full page of a microapp that declares `camera` or `microphone` has its own origin, its site `lobby-app://m-<id>`, which the browser engine needs before it lets the page ask. That holds only for the full page as Lobby opens it: when the page reloads itself, goes back or forward, or navigates elsewhere, the new document is opaque again. That page has web storage of its own, which Lobby clears when the microapp is removed, but `window.lobby.state` is still the place for what must last. The microapp's widget, the page loaded unseen for a tool call, and every page of a microapp that declares neither keep the opaque origin, and so a request from one of them sends `Origin: null`. `Access-Control-Allow-Origin: *` serves the page with its own origin too.
+**Its own origin.** The full page of a microapp that declares `camera`, `microphone` or `screen` has its own origin, its site `lobby-app://m-<id>`, which the browser engine needs before it lets the page ask. That holds only for the full page as Lobby opens it: when the page reloads itself, goes back or forward, or navigates elsewhere, the new document is opaque again. That page has web storage of its own, which Lobby clears when the microapp is removed, but `window.lobby.state` is still the place for what must last. The microapp's widget, the page loaded unseen for a tool call, and every page of a microapp that declares none of the three keep the opaque origin, and so a request from one of them sends `Origin: null`. `Access-Control-Allow-Origin: *` serves the page with its own origin too.
+
+## Showing a screen
+
+A full page can show the person's screen or one of their windows, to send into a call. The microapp declares `screen` in `permissions`, and its switch must be on; like the others it can be asked for in place with `window.lobby.permissions.request(["screen"])`. The page asks with `navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })`. Lobby allows the request only from the full page itself (not a frame inside it, and never a widget), and only for the picture: a request that asks for sound too is refused whole.
+
+Lobby never picks the screen. macOS's own picker opens each time the page asks, and the person chooses a screen or a window there, or cancels. The browser engine wants a click just before `getDisplayMedia`: when Lobby's dialog was answered in between, that click may have gone stale and the request fails, so the person presses your button again. The picker needs macOS 15 or later; on an older macOS, on Windows and on Linux the request is refused and `getDisplayMedia` rejects, so say in your page that showing a screen is not available there.
+
+`screen` gives no camera and no microphone, and those switches give no screen. Switching it off closes the microapp's open full page, which ends what it was showing. A microapp that declares `screen` gets its full page's own origin, as under "Camera and microphone" (ADR 0092).
+
+```js
+button.addEventListener("click", async () => {
+  if (!(await window.lobby.permissions.request(["screen"]))) return;
+  try {
+    const shown = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+    shown.getVideoTracks()[0].addEventListener("ended", stopShowing);   // the person stopped it from macOS
+    video.srcObject = shown;
+  } catch {
+    status.textContent = "Couldn't show a screen.";                    // cancelled, switched off, or not on this system
+  }
+});
+```
 
 ## Speech to text
 
