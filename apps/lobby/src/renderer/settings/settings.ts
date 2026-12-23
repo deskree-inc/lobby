@@ -1189,14 +1189,6 @@ function artifactLinkField(a: Extract<Adding, { step: "artifact" }>): HTMLElemen
     });
   };
   const input = addInput("add:url", a.url, "https://claude.ai/artifact/…", a, (v) => (a.url = v), get);
-  // Pasting a whole link is all it takes. One that is typed waits for Get.
-  input.addEventListener("paste", (event) => {
-    const text = event.clipboardData?.getData("text").trim() ?? "";
-    if (!/^https:\/\/(?:www\.)?claude\.ai\/(?:code\/)?artifact\/[\w-]+[^\s]*$/.test(text)) return;
-    event.preventDefault();
-    a.url = text;
-    get();
-  });
   const go = button("Get", "primary", "add:fetch", get);
   go.disabled = a.busy;
   if (a.busy && a.by === "link") go.replaceChildren(spinner(), a.claude ? "Waiting…" : "Getting…");
