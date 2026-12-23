@@ -332,7 +332,7 @@ The review lists them under the title `Permissions`; a microapp that asks for no
 | `camera` | `permissions` | strong | `Use the camera` | `It can send the video to other machines.` |
 | `microphone` | `permissions` | strong | `Use the microphone` | `It can send the audio to other machines.` |
 | `screen` | `permissions` | strong | `Show your screen` | `macOS asks which screen or window each time. It can send the picture to other machines.` |
-| `speech` | `permissions` | normal | `Listen and speak` | `Lobby writes down the audio it gives it, and makes speech from its text, on this Mac. Each downloads a model the first time: about 270 MB and 170 MB.` |
+| `speech` | `permissions` | normal | `Transcribe and speak` | `Turns audio into text and text into a voice, on this Mac. One-time downloads: 270 MB and 170 MB.` |
 | `domain:<host>` | each of `network` | normal | `Connect to <host>` | `Connect to <host>.` |
 | `local` | `local` | strongest | `Talk to programs on this Mac` | `Send requests, as you, to what listens on port <n> of this Mac.` (`ports <a>, <b> and <c>` for several). One switch covers every port; an update that changes the ports asks again. |
 | `uses:<id>` | each of `uses` | normal | `Use the tools of "<that microapp's name>"` (its `id` when that microapp is not installed) | the label, with a full stop |

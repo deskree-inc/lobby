@@ -42,7 +42,7 @@ Models were measured on an Apple M2 Pro with twelve standup sentences in seven a
 - The packaged app grows by about 40 MB. A Mac that uses speech holds 269 MB more on disk and about 800 MB more memory while a stream is open; one that speaks holds 166 MB more on disk and about 500 MB more memory while it speaks and for a minute after.
 - Lobby's main process makes a request to `download.moonshine.ai` when a person asks for the model. It is the first address main fetches a large file from.
 - Every microapp with a stream open shares one model, so the names favoured are all of theirs together.
-- The permission's words cover both: "Listen and speak".
+- The permission's words cover both: "Transcribe and speak".
 - Tests: `apps/lobby/src/main/host/speech.test.ts` and `speak.test.ts` (the rules, with a stand-in program), `test/e2e/speech.spec.ts` (the real app; the real program where the model and the voice are at hand) and `speech-node.test.ts` (the checked download; and the real program on the real model where `LOBBY_SPEECH_MODEL` and `LOBBY_SPEECH_WAV` are set). Not run inside a packaged Lobby yet.
 
 ## Revisit when
