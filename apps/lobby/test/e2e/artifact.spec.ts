@@ -206,7 +206,7 @@ test("a public artifact's link is all it takes: its page and its own files are d
   await app!.evaluate(({ shell }) => {
     const host = "https://00000000-0000-4000-8000-000000000001.frame.claudeusercontent.com/_f/";
     const files: Record<string, string> = {
-      "v1/": '<!doctype html><title>Gift list</title><link rel="stylesheet" href="css/style.css"><h1>Gifts</h1><img src="img/one.svg"><button id="b">0</button><script src="js/app.js"></script>',
+      "v1/": '<!doctype html><title>Gift list</title><link rel="stylesheet" href="css/style.css"><h1>Gifts</h1><img src="img/one.svg"><button id="b">0</button><dialog><button id="c">Copy</button></dialog><script src="js/app.js"></script>',
       "v1/css/style.css": "h1 { color: rgb(1, 2, 3) }",
       "v1/js/app.js": 'let n = 0; document.getElementById("b").onclick = (e) => { e.target.textContent = ++n; document.querySelector("img").src = "img/two.svg"; };',
       "v1/img/one.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>',
@@ -234,4 +234,14 @@ test("a public artifact's link is all it takes: its page and its own files are d
   await inGifts("document.getElementById('b').click()");
   expect(await inGifts("document.getElementById('b').textContent")).toBe("1");
   await expect.poll(() => inGifts("document.querySelector('img').naturalWidth"), LOADED).toBe(20);
+  // Copying from inside a dialog: the text is what is selected when the page copies. Nothing reaches the clipboard.
+  expect(await inGifts(`(async () => {
+    let copied;
+    document.execCommand = () => { const e = document.activeElement; copied = e.value?.slice(e.selectionStart, e.selectionEnd); return true; };
+    document.querySelector("dialog").showModal();
+    document.getElementById("c").focus();
+    await navigator.clipboard.writeText("two gifts");
+    document.querySelector("dialog").focus();
+    return copied;
+  })()`)).toBe("two gifts");
 });

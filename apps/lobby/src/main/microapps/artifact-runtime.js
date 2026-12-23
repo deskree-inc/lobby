@@ -388,7 +388,8 @@
     area.value = String(text);
     area.style.cssText = "position:fixed;top:0;left:0;opacity:0";
     const before = document.activeElement;
-    document.body.append(area);
+    // While a dialog is open nothing outside it can be selected.
+    (before?.closest?.("dialog[open]") ?? [...document.querySelectorAll("dialog:modal")].at(-1) ?? document.body).append(area);
     area.select();
     const ok = document.execCommand("copy");
     area.remove();

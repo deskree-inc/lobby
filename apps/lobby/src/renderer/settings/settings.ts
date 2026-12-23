@@ -1192,7 +1192,7 @@ function artifactLinkField(a: Extract<Adding, { step: "artifact" }>): HTMLElemen
   // Pasting a whole link is all it takes. One that is typed waits for Get.
   input.addEventListener("paste", (event) => {
     const text = event.clipboardData?.getData("text").trim() ?? "";
-    if (a.url.trim() !== "" || !/^https:\/\/(?:www\.)?claude\.ai\/(?:code\/)?artifact\/[\w-]+[^\s]*$/.test(text)) return;
+    if (!/^https:\/\/(?:www\.)?claude\.ai\/(?:code\/)?artifact\/[\w-]+[^\s]*$/.test(text)) return;
     event.preventDefault();
     a.url = text;
     get();
