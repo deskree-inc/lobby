@@ -4,6 +4,7 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 
 const NOT_A_FOLDER = "Lobby could not tell where that folder is. Choose it instead.";
+const NOT_A_FILE = "Lobby could not tell where that file is. Choose it instead.";
 
 contextBridge.exposeInMainWorld("lobbySettings", {
   harnessStatus: () => ipcRenderer.invoke("harness:status"),
@@ -26,6 +27,7 @@ contextBridge.exposeInMainWorld("lobbySettings", {
   taskAgent: () => ipcRenderer.invoke("config:task-agent"),
   setTaskAgent: (id: unknown) => ipcRenderer.invoke("config:set-task-agent", id),
   taskChoices: (id: unknown) => ipcRenderer.invoke("config:task-choices", id),
+  openAgentPage: (id: unknown) => ipcRenderer.invoke("settings:agent-page", id),
   setTaskChoice: (id: unknown, choice: unknown) => ipcRenderer.invoke("config:set-task-choice", id, choice),
   openedDays: () => ipcRenderer.invoke("config:opened-days"),
   general: () => ipcRenderer.invoke("settings:general"),
@@ -47,6 +49,19 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     }
     if (path === "") return Promise.reject(new Error(NOT_A_FOLDER));
     return ipcRenderer.invoke("settings:import-dropped-folder", path);
+  },
+  chooseArtifact: () => ipcRenderer.invoke("settings:choose-artifact"),
+  importArtifactLink: (url: unknown, claude: unknown) => ipcRenderer.invoke("settings:import-artifact-link", url, claude),
+  stopArtifactLink: () => ipcRenderer.invoke("settings:stop-artifact-link"),
+  importDroppedArtifact(file: File): Promise<unknown> {
+    let path: string;
+    try {
+      path = webUtils.getPathForFile(file);
+    } catch {
+      path = "";
+    }
+    if (path === "") return Promise.reject(new Error(NOT_A_FILE));
+    return ipcRenderer.invoke("settings:import-dropped-artifact", path);
   },
   importGit: (url: unknown, subfolder?: unknown) => ipcRenderer.invoke("settings:import-git", url, subfolder),
   openCommunity: (view?: string | null) => void ipcRenderer.invoke("settings:open-community", view).catch(() => undefined),

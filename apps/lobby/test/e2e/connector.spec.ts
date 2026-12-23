@@ -1,9 +1,10 @@
-// "Let my agent operate Lobby" in the running app (Task 29): the switch on the Agents page adds Lobby's entry with the
-// harness's own `claude mcp` command, and an agent session reaches a shared microapp's tools through the bridge.
+// "Let my agent operate Lobby" in the running app (Task 29, ADR 0084): the switch on the Agents page adds Lobby's entry
+// with the harness's own `claude mcp` or `codex mcp` command, in Grok Build's or Antigravity's MCP file, or as OpenCode's
+// plugin file, and an agent session reaches a shared microapp's tools through the bridge.
 // Every launch gets temp folders of its own: the profile, a copy of the fixture microapps, a Claude Code settings path
 // that does not exist, and a folder first on PATH whose `claude` runs the stand-in for `claude mcp`, which keeps its
-// entries in a temp CLAUDE_CONFIG_DIR that Lobby picks beside the temp settings path. Nothing here reads or writes a
-// real file.
+// entries in a temp CLAUDE_CONFIG_DIR that Lobby picks beside the temp settings path. The other harnesses' files are
+// temp ones Lobby picks beside it too. Nothing here reads or writes a real file.
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -14,6 +15,7 @@ import { launchLobby } from "./launch-lobby";
 
 const fixtures = path.join(__dirname, "../fixtures/microapps");
 const FAKE_MCP = path.join(__dirname, "../fakes/claude-mcp.mjs");
+const FAKE_CODEX = path.join(__dirname, "../fakes/codex-mcp.mjs");
 const SETTINGS_URL = "lobby-app://settings/";
 const LOADED = { timeout: 15_000 };
 
@@ -81,7 +83,7 @@ async function openAgents(page: Page): Promise<number> {
     if (id === undefined) return "none";
     return inView<string>(id, "typeof window.lobbySettings").catch(() => "loading");
   }, LOADED).toBe("object");
-  await expect.poll(() => inView<boolean>(id!, "!!document.querySelector('.s-side')"), LOADED).toBe(true);
+  await expect.poll(() => inView<boolean>(id!, "!!document.querySelector('[data-key=\"side:agents\"]')"), LOADED).toBe(true);
   await inView(id!, "document.querySelector('[data-key=\"side:agents\"]').click()");
   return id!;
 }
@@ -143,6 +145,84 @@ test("the switch adds Lobby's entry, and a session lists and calls a shared micr
   await expect.poll(() => entries().lobby, LOADED).toBeUndefined();
   const [down] = await bridge([{ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "tool-probe__echo", arguments: { text: "x" } } }]);
   expect((down!.result as { isError: boolean }).isError).toBe(true);
+});
+
+// Each stand-in program makes its agent installed; `codex` is the stand-in for `codex mcp`, which keeps its entries in
+// fake-mcp.json in the temp CODEX_HOME Lobby picks beside the temp settings path.
+function standIns(): void {
+  fs.writeFileSync(path.join(bin, "codex"), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_CODEX}" "$@"\n`, { mode: 0o755 });
+  for (const name of ["agent", "opencode", "agy"]) fs.writeFileSync(path.join(bin, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+}
+
+const json = (file: string) => {
+  const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  return text === "" ? {} : JSON.parse(text);
+};
+
+test("Codex's, Grok Build's, OpenCode's and Antigravity's switches each add Lobby's entry and take it out again", async () => {
+  standIns();
+  const beside = path.dirname(claudeSettings);
+  const bridgePath = path.join(userData, "lobby-bridge.sh");
+  const cursorFile = path.join(beside, "lobby-test-cursor", "mcp.json");
+  const antigravityFile = path.join(beside, "lobby-test-antigravity", "mcp_config.json");
+  const opencodePlugin = path.join(beside, "lobby-test-opencode", "plugins", "lobby-tools.js");
+  // Antigravity's file is there already, with no bytes, as Antigravity makes it.
+  fs.mkdirSync(path.dirname(antigravityFile));
+  fs.writeFileSync(antigravityFile, "");
+  const agents = [
+    { id: "codex", says: "mcp add lobby -- ", entry: () => json(path.join(beside, "lobby-test-codex", "fake-mcp.json")).lobby?.command },
+    { id: "cursor", says: "restart Grok Build to get the tools", entry: () => json(cursorFile).mcpServers?.lobby?.command },
+    { id: "opencode", says: "Adds Lobby's plugin file to its plugins folder",
+      entry: () => (fs.existsSync(opencodePlugin) && fs.readFileSync(opencodePlugin, "utf8").includes(JSON.stringify(bridgePath)) ? bridgePath : undefined) },
+    { id: "antigravity", says: "Saves a copy of that file first", entry: () => json(antigravityFile).mcpServers?.lobby?.command },
+  ];
+
+  const page = await launch();
+  const id = await openAgents(page);
+  await expect.poll(() => inView<string[]>(id, "[...document.querySelectorAll('[data-operator]')].map((r) => r.dataset.operator)"), LOADED)
+    .toEqual(["claude-code", "codex", "cursor", "opencode", "antigravity"]);
+
+  for (const agent of agents) {
+    const sw = `[data-key='operate:${agent.id}']`;
+    await expect.poll(() => inView<boolean>(id, `!!document.querySelector("${sw}") && !document.querySelector("${sw}").disabled`), LOADED).toBe(true);
+    expect(agent.entry()).toBeUndefined();
+    await inView(id, `document.querySelector("${sw}").click()`);
+    await expect.poll(() => inView<boolean>(id, "document.querySelector('dialog.s-confirm')?.open === true"), LOADED).toBe(true);
+    expect(await inView<string>(id, "document.querySelector('dialog.s-confirm').textContent")).toContain(agent.says);
+    await page.waitForTimeout(600); // the dialog takes no yes in its first moment
+    await inView(id, "document.querySelector('[data-key=\"confirm:yes\"]').click()");
+    await expect.poll(() => agent.entry(), LOADED).toBe(bridgePath);
+    await expect.poll(() => inView(id, `document.querySelector("${sw}").getAttribute("aria-checked")`), LOADED).toBe("true");
+    expect(await inView<string>(id, `document.querySelector('[data-operator="${agent.id}"]').innerText`)).toContain("On");
+  }
+  expect(fs.readFileSync(`${antigravityFile}.lobby-backup`, "utf8")).toBe("");
+
+  for (const agent of agents) {
+    await inView(id, `document.querySelector("[data-key='operate:${agent.id}']").click()`);
+    await expect.poll(() => agent.entry(), LOADED).toBeUndefined();
+  }
+  expect(json(cursorFile)).toEqual({});
+  expect(json(antigravityFile)).toEqual({});
+  expect(fs.existsSync(opencodePlugin)).toBe(false);
+  expect(fs.existsSync(path.join(userData, "connector-address"))).toBe(false);
+});
+
+test("an agent that isn't installed has its switch off and disabled", async () => {
+  app = await launchLobby({
+    args: ["."],
+    // Only the stand-ins' folder and the system's, and no login shell, so nothing on this computer counts.
+    env: { ...process.env, PATH: `${bin}:/usr/bin:/bin`, SHELL: "", LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps,
+      LOBBY_CLAUDE_SETTINGS: claudeSettings },
+  });
+  const page = await app.firstWindow();
+  const id = await openAgents(page);
+  await expect.poll(() => inView<boolean>(id, "!!document.querySelector(\"[data-key='operate:claude-code']\")"), LOADED).toBe(true);
+  // The stand-in claude is there; agy is not.
+  await expect.poll(() => inView<boolean>(id, "document.querySelector(\"[data-key='operate:claude-code']\").disabled"), LOADED).toBe(false);
+  // Asked after the page asked, so the page has drawn its answer by the time this one comes.
+  expect(await inView<boolean>(id, "window.lobbySettings.agentStatus('antigravity').then((s) => s.installed)")).toBe(false);
+  expect(await inView<boolean>(id, "document.querySelector(\"[data-key='operate:antigravity']\").disabled")).toBe(true);
+  expect(await inView<string>(id, "document.querySelector(\"[data-key='operate:antigravity']\").getAttribute('aria-checked')")).toBe("false");
 });
 
 test("after a restart with the switch on, the connector listens again without running claude", async () => {

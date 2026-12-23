@@ -1,7 +1,8 @@
-// Adds Lobby's entry to Claude Code's MCP servers and takes it out again, with the harness's own `claude mcp`
-// commands. Lobby never opens the file that holds them: the program keeps it, rewrites it and locks it itself.
+// Adds Lobby's entry to a harness's MCP servers and takes it out again, with the harness's own `mcp` commands:
+// Claude Code's `claude mcp` (ADR 0081) and Codex's `codex mcp` (ADR 0084). Lobby never opens the file that holds
+// them: the program keeps it, rewrites it and locks it itself.
 //
-// The command lines, from the installed program's help and from runs in a temp CLAUDE_CONFIG_DIR and HOME
+// Claude Code's command lines, from the installed program's help and from runs in a temp CLAUDE_CONFIG_DIR and HOME
 // (claude 2.1.333, 2026-12-01):
 //   add:    claude mcp add-json -s user lobby '{"type":"stdio","command":"<bridge path>"}'
 //           The entry's JSON is the argument after the name. The help also offers `-` to read it from standard
@@ -32,28 +33,36 @@
 //             No MCP server named "lobby". Run `claude mcp add` to add one.
 //           or, when other servers are configured, `No MCP server named "lobby". Configured servers: <names>`.
 //
+// Codex's, from runs in a temp CODEX_HOME (codex-cli 0.179.0, 2026-12-18). It keeps its servers in
+// $CODEX_HOME/config.toml, ~/.codex/config.toml by default, for every project; none needs approving or signing in.
+//   add:    codex mcp add lobby -- <bridge path>
+//           Prints `Added global MCP server 'lobby'.`, exits 0, and writes [mcp_servers.lobby] with only
+//           `command = "<bridge path>"`. A name already there is overwritten without a word, so Lobby looks first.
+//   remove: codex mcp remove lobby
+//           Prints `Removed global MCP server 'lobby'.` and exits 0; a name not there prints
+//           `No MCP server named 'lobby' found.` and exits 0 too.
+//   get:    codex mcp get lobby --json
+//           Starts nothing. Present: exits 0 and prints one JSON object,
+//             {"name":"lobby","enabled":true,"transport":{"type":"stdio","command":"<path>","args":[],"env":null,...},...}
+//           Absent: exits 1, prints nothing on standard output, and on standard error
+//             Error: No MCP server named 'lobby' found.
+//
 // Each run is the resolved program, with no shell, the environment given, a 10 second limit, and the bridge's
 // folder as its working folder, so no project or local entry of another folder is in view. No run is given the
 // connector's token, its port or the address file. No error carries the program's output or a file's contents.
 import { execFile } from "node:child_process";
 import { dirname } from "node:path";
+import { isObject } from "../harness-file";
 
-export interface AgentInstaller { isInstalled(): Promise<boolean>; plan(): Promise<string>; install(): Promise<void>; remove(): Promise<void> }
+// byHand: what the person can do to take Lobby's entry out themselves, said when remove fails.
+export interface AgentInstaller { plan(): Promise<string>; install(): Promise<void>; remove(): Promise<void>; byHand: string }
 
 const NAME = "lobby";
-const REMOVE = ["mcp", "remove", "-s", "user", NAME];
-const GET = ["mcp", "get", NAME];
 const TIMEOUT_MS = 10_000;
 
-const NOT_FOUND = "Lobby could not find Claude Code's claude program.";
-const NO_ANSWER = "Claude Code's claude program did not answer within 10 seconds.";
-const COULD_NOT_ADD = "Claude Code's claude program could not add Lobby's entry.";
-const COULD_NOT_REMOVE = "Claude Code's claude program could not remove Lobby's entry.";
-const COULD_NOT_LOOK = "Claude Code's claude program could not look up Lobby's entry.";
-const NOT_LOBBYS = "Claude Code already has an MCP server named lobby that is not Lobby's, so Lobby left it as it is.";
-
-const ABSENT = `No MCP server named "${NAME}".`;
-const USER_SCOPE = "Scope: User config";
+const CLAUDE_ABSENT = `No MCP server named "${NAME}".`;
+const CLAUDE_USER_SCOPE = "Scope: User config";
+const CODEX_ABSENT = `Error: No MCP server named '${NAME}' found.`;
 
 type Found = "absent" | "lobbys" | "other";
 
@@ -66,25 +75,36 @@ function shellQuote(arg: string): string {
 
 type Ran = { code: number; stdout: string; stderr: string };
 
-export function claudeCodeAgentInstaller(opts: { program(): Promise<string | null>; env: NodeJS.ProcessEnv; bridgePath: string }): AgentInstaller {
-  const entry = JSON.stringify({ type: "stdio", command: opts.bridgePath });
-  const add = ["mcp", "add-json", "-s", "user", NAME, entry];
+// One harness's three `mcp` command lines, how to read what its lookup printed (null: not output Lobby knows), and
+// what the plan says the add does.
+interface McpCommands { agent: string; program: string; add: string[]; get: string[]; remove: string[]; find(ran: Ran): Found | null; adds: string[] }
+
+type Opts = { program(): Promise<string | null>; env: NodeJS.ProcessEnv; bridgePath: string };
+
+function mcpCommandInstaller(opts: Opts, commands: McpCommands): AgentInstaller {
+  const own = `${commands.agent}'s ${commands.program} program`;
+  const notFound = `Lobby could not find ${own}.`;
+  const noAnswer = `${own} did not answer within 10 seconds.`;
+  const couldNotAdd = `${own} could not add Lobby's entry.`;
+  const couldNotRemove = `${own} could not remove Lobby's entry.`;
+  const couldNotLook = `${own} could not look up Lobby's entry.`;
+  const notLobbys = `${commands.agent} already has an MCP server named lobby that is not Lobby's, so Lobby left it as it is.`;
 
   async function program(): Promise<string> {
     const path = await opts.program();
-    if (path === null) throw new Error(NOT_FOUND);
+    if (path === null) throw new Error(notFound);
     return path;
   }
 
   // Resolves with the exit code and output of a run that ended by itself; rejects only when it could not be
   // started or was stopped at the limit.
-  function run(path: string, args: string[], input: string, failure: string): Promise<Ran> {
+  function run(path: string, args: string[], failure: string): Promise<Ran> {
     return new Promise((resolve, reject) => {
       const child = execFile(path, args, { env: opts.env, cwd: dirname(opts.bridgePath), timeout: TIMEOUT_MS }, (error, stdout, stderr) => {
         if (error === null) {
           resolve({ code: 0, stdout: String(stdout), stderr: String(stderr) });
         } else if (error.killed) {
-          reject(new Error(NO_ANSWER));
+          reject(new Error(noAnswer));
         } else if (typeof error.code === "number") {
           resolve({ code: error.code, stdout: String(stdout), stderr: String(stderr) });
         } else {
@@ -93,38 +113,27 @@ export function claudeCodeAgentInstaller(opts: { program(): Promise<string | nul
       });
       // A program that exits before reading its input must not fail the run with a broken pipe.
       child.stdin?.on("error", () => {});
-      child.stdin?.end(input);
+      child.stdin?.end("");
     });
   }
 
-  // What `get` shows for the name: nothing, Lobby's own entry at user scope, or any other entry.
   async function find(path: string): Promise<Found> {
-    const ran = await run(path, GET, "", COULD_NOT_LOOK);
-    if (ran.code === 1 && ran.stdout === "" && ran.stderr.startsWith(ABSENT)) return "absent";
-    if (ran.code !== 0) throw new Error(COULD_NOT_LOOK);
-    const lines = ran.stdout.split("\n");
-    if (lines[0] !== `${NAME}:`) throw new Error(COULD_NOT_LOOK);
-    const field = (label: string) => lines.find((line) => line.trimStart().startsWith(label))?.trimStart();
-    const userScope = field("Scope: ")?.startsWith(USER_SCOPE) ?? false;
-    const ours = field("Command: ") === `Command: ${opts.bridgePath}`;
-    return userScope && ours ? "lobbys" : "other";
+    const found = commands.find(await run(path, commands.get, couldNotLook));
+    if (found === null) throw new Error(couldNotLook);
+    return found;
   }
 
   return {
-    async isInstalled() {
-      return (await find(await program())) === "lobbys";
-    },
+    byHand: `Lobby could not take its entry out of ${commands.agent}. To take it out yourself, run: ${[commands.program, ...commands.remove].join(" ")}`,
 
     async plan() {
       const path = await program();
       return [
-        "Lobby will run Claude Code's own command:",
+        `Lobby will run ${commands.agent}'s own command:`,
         "",
-        `  ${[path, ...add].map(shellQuote).join(" ")}`,
+        `  ${[path, ...commands.add].map(shellQuote).join(" ")}`,
         "",
-        "which adds a server named lobby, for every project, with this entry:",
-        "",
-        `  ${entry}`,
+        ...commands.adds,
         "",
         "The entry holds only the path of Lobby's bridge script. No address, port or secret is in it.",
       ].join("\n");
@@ -134,14 +143,62 @@ export function claudeCodeAgentInstaller(opts: { program(): Promise<string | nul
       const path = await program();
       const found = await find(path);
       if (found === "lobbys") return;
-      if (found === "other") throw new Error(NOT_LOBBYS);
-      if ((await run(path, add, "", COULD_NOT_ADD)).code !== 0) throw new Error(COULD_NOT_ADD);
+      if (found === "other") throw new Error(notLobbys);
+      if ((await run(path, commands.add, couldNotAdd)).code !== 0) throw new Error(couldNotAdd);
     },
 
     async remove() {
       const path = await program();
       if ((await find(path)) !== "lobbys") return;
-      if ((await run(path, REMOVE, "", COULD_NOT_REMOVE)).code !== 0) throw new Error(COULD_NOT_REMOVE);
+      if ((await run(path, commands.remove, couldNotRemove)).code !== 0) throw new Error(couldNotRemove);
     },
   };
+}
+
+export function claudeCodeAgentInstaller(opts: Opts): AgentInstaller {
+  const entry = JSON.stringify({ type: "stdio", command: opts.bridgePath });
+  return mcpCommandInstaller(opts, {
+    agent: "Claude Code", program: "claude",
+    add: ["mcp", "add-json", "-s", "user", NAME, entry],
+    get: ["mcp", "get", NAME],
+    remove: ["mcp", "remove", "-s", "user", NAME],
+    // Nothing, Lobby's own entry at user scope, or any other entry.
+    find(ran) {
+      if (ran.code === 1 && ran.stdout === "" && ran.stderr.startsWith(CLAUDE_ABSENT)) return "absent";
+      if (ran.code !== 0) return null;
+      const lines = ran.stdout.split("\n");
+      if (lines[0] !== `${NAME}:`) return null;
+      const field = (label: string) => lines.find((line) => line.trimStart().startsWith(label))?.trimStart();
+      const userScope = field("Scope: ")?.startsWith(CLAUDE_USER_SCOPE) ?? false;
+      const ours = field("Command: ") === `Command: ${opts.bridgePath}`;
+      return userScope && ours ? "lobbys" : "other";
+    },
+    adds: ["which adds a server named lobby, for every project, with this entry:", "", `  ${entry}`],
+  });
+}
+
+// env names CODEX_HOME when Lobby must keep Codex away from the person's own folder, as the tests do.
+export function codexAgentInstaller(opts: Opts): AgentInstaller {
+  return mcpCommandInstaller(opts, {
+    agent: "Codex", program: "codex",
+    add: ["mcp", "add", NAME, "--", opts.bridgePath],
+    get: ["mcp", "get", NAME, "--json"],
+    remove: ["mcp", "remove", NAME],
+    // Lobby's own entry runs the bridge with no arguments.
+    find(ran) {
+      if (ran.code === 1 && ran.stdout === "" && ran.stderr.split("\n").includes(CODEX_ABSENT)) return "absent";
+      if (ran.code !== 0) return null;
+      let found: unknown;
+      try {
+        found = JSON.parse(ran.stdout);
+      } catch {
+        return null;
+      }
+      if (!isObject(found) || found.name !== NAME || !isObject(found.transport)) return null;
+      const { type, command, args } = found.transport;
+      const noArgs = args === undefined || args === null || (Array.isArray(args) && args.length === 0);
+      return type === "stdio" && command === opts.bridgePath && noArgs ? "lobbys" : "other";
+    },
+    adds: ["which adds a server named lobby to Codex's config.toml, for every project, that runs only this script:", "", `  ${opts.bridgePath}`],
+  });
 }

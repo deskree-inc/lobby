@@ -51,6 +51,11 @@ describe("the model and effort menus of each agent", () => {
     expect(asked).toEqual(["a/b", "a/b"]);
   });
 
+  it("Claude Code's say when its program is not there", async () => {
+    const get = taskChoices({ saved: () => ({}), claudeInstalled: async () => false, specs: {}, probeDir: dir, now: () => 0, probe: async () => ({ models: [], efforts: [] }) });
+    expect(await get("claude-code")).toMatchObject({ missing: "not-installed", error: expect.stringContaining("not installed") });
+  });
+
   it("a failed ask is not kept, and an agent with no protocol mode says it can't run tasks", async () => {
     const { get, asked } = setup(() => ({ models: [], efforts: [], error: "nope" }));
     expect((await get("opencode")).error).toBe("nope");

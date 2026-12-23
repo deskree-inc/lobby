@@ -63,17 +63,20 @@ export function registerScheme(): void {
   ]);
 }
 
+// A microapp's page may also show a picture it made itself, which has a data: or blob: address: neither is fetched from
+// anywhere, and a picture runs nothing (ADR 0088). Lobby's own pages have none.
 // A granted domain opens images, fonts, media and fetch over https and wss, never scripts (decision 26). Only a
 // name isAllowedDomain accepts is joined into the header, whoever passed it, each once, in the order given.
 export function policyFor(site: string, domains?: string[]): string {
   const own = `lobby-app://${site}`;
+  const images = idOfSite(site) === undefined ? own : `${own} data: blob:`;
   const hosts = [...new Set((domains ?? []).filter((host) => isAllowedDomain(host)))];
   if (hosts.length === 0) {
-    return `default-src 'none'; script-src ${own}; style-src ${own}; img-src ${own}; font-src ${own}; connect-src ${own}; frame-src 'none'; form-action 'none'; base-uri 'none'`;
+    return `default-src 'none'; script-src ${own}; style-src ${own}; img-src ${images}; font-src ${own}; connect-src ${own}; frame-src 'none'; form-action 'none'; base-uri 'none'`;
   }
   const secure = hosts.map((host) => `https://${host}`).join(" ");
   const sockets = hosts.map((host) => `wss://${host}`).join(" ");
-  return `default-src 'none'; script-src ${own}; style-src ${own}; img-src ${own} ${secure}; font-src ${own} ${secure}; connect-src ${own} ${secure} ${sockets}; media-src ${secure}; frame-src 'none'; form-action 'none'; base-uri 'none'`;
+  return `default-src 'none'; script-src ${own}; style-src ${own}; img-src ${images} ${secure}; font-src ${own} ${secure}; connect-src ${own} ${secure} ${sockets}; media-src ${secure}; frame-src 'none'; form-action 'none'; base-uri 'none'`;
 }
 
 export function handler(deps: { registry: MicroappRegistry; pagesDir: string; designDir: string;

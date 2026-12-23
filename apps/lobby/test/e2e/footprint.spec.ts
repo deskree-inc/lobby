@@ -53,6 +53,9 @@ async function launch(): Promise<Page> {
     args: ["."],
     env: {
       ...process.env,
+      // Only PATH's absolute folders. pnpm puts ./node_modules/.bin first, and Lobby does not offer Always while PATH
+      // holds a folder named from wherever the command runs (run-command.ts), so the Run dialog below would not.
+      PATH: (process.env.PATH ?? "").split(":").filter((dir) => path.isAbsolute(dir)).join(":"),
       HOME: home,
       LOBBY_USER_DATA: userData,
       LOBBY_MICROAPPS_DIR: shipped,

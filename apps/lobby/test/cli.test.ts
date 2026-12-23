@@ -161,7 +161,7 @@ it("the tool imports only node built-ins and files in src/cli, src/main/microapp
         expect(s, relative(LOBBY, file)).toMatch(/^node:/);
         continue;
       }
-      const target = resolve(dirname(file), s);
+      const target = resolve(dirname(file), s.replace(/\?raw$/, ""));   // ?raw: the file taken in as text
       const candidates = [target, `${target}.ts`, join(target, "index.ts")];
       const found = await firstFile(candidates);
       expect(found, `${relative(LOBBY, file)} imports ${s}`).toBeDefined();

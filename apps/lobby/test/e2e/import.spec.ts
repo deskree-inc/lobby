@@ -386,9 +386,9 @@ test("Community apps among the ways to add opens the board's Community tab and c
   const id = await openFromGear(page);
   await click(id, '[data-key="side:microapps"]');
   await expect.poll(() => text(id, ".s-content h1")).toBe("Microapps");
-  // Three ways, and no With your agent.
+  // Four ways, and no With your agent.
   expect(await inView<string[]>(id, `[...document.querySelectorAll(".s-way .t")].map((t) => t.textContent)`))
-    .toEqual(["From a folder", "From git", "Community apps"]);
+    .toEqual(["From a folder", "From git", "Claude artifact", "Community apps"]);
   await click(id, '[data-key="add:community"]');
   await expect(page.locator(".x-commtab")).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".x-community h1")).toHaveText("Community");

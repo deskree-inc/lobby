@@ -1,12 +1,11 @@
 import { spawn } from "node:child_process";
 import type { TaskAgentChoices } from "../../shared/task-agents";
+import { taskFailureWords, type TaskFailure } from "../../shared/task-failure";
 import { configOptions, legacyModels } from "./acp";
 import type { AcpAgentSpec } from "./acp-agents";
 import { ACP_PROTOCOL_VERSION, WireError, wirePeer } from "./acp-wire";
 
 const PROBE_MS = 30_000;
-const NOT_INSTALLED = "The agent program is not installed.";
-const NOT_SIGNED_IN = "The agent is not signed in, so it could not list its models.";
 const NO_ANSWER = "The agent did not list its models.";
 const MAX_OPTIONS = 500;
 
@@ -17,8 +16,10 @@ const fields = (v: unknown): Fields => (typeof v === "object" && v !== null ? (v
 // Lobby's own, asked for a session, and ended. With model, that model is selected first, so the efforts are its own.
 // Nothing is prompted, and nothing the agent says beyond the names of its models and efforts is kept.
 export async function acpChoices(spec: AcpAgentSpec, cwd: string, model?: string): Promise<TaskAgentChoices> {
+  const lacks = (missing: TaskFailure): TaskAgentChoices => ({ models: [], efforts: [], error: taskFailureWords(missing, spec.id), missing });
   const command = await spec.command();
-  if (!command) return { models: [], efforts: [], error: NOT_INSTALLED };
+  if (!command) return lacks("not-installed");
+  if (await spec.unsafe?.(cwd)) return lacks("setting");
   const env = { ...command.env, ...spec.envFor?.({ cwd, mode: "read-only" }) };
   let child;
   try {
@@ -28,11 +29,15 @@ export async function acpChoices(spec: AcpAgentSpec, cwd: string, model?: string
   }
   child.on("error", () => {});
   child.stdin.on("error", () => {});
-  const p = wirePeer(child.stdout, child.stdin);
+  const p = spec.peer?.(child.stdout, child.stdin, { cwd, mode: "read-only" }) ?? wirePeer(child.stdout, child.stdin);
   p.onRequest(async () => {
     throw new WireError(-32601, "Method not found");
   });
-  const timer = setTimeout(() => p.close(), PROBE_MS);
+  let late = false;
+  const timer = setTimeout(() => {
+    late = true;
+    p.close();
+  }, PROBE_MS);
   try {
     await p.request("initialize", { protocolVersion: ACP_PROTOCOL_VERSION, clientCapabilities: {} });
     const created = fields(await p.request("session/new", { cwd, mcpServers: [] }));
@@ -58,7 +63,9 @@ export async function acpChoices(spec: AcpAgentSpec, cwd: string, model?: string
       ...(defaultEffort === undefined ? {} : { defaultEffort }),
     };
   } catch (e) {
-    return { models: [], efforts: [], error: e instanceof WireError && e.code === -32000 ? NOT_SIGNED_IN : NO_ANSWER };
+    if (e instanceof WireError && e.code === -32000) return lacks("signed-out");
+    // No answer at all, though there was time for one: the program could not run, or ended.
+    return !(e instanceof WireError) && !late ? lacks("unknown") : { models: [], efforts: [], error: NO_ANSWER };
   } finally {
     clearTimeout(timer);
     p.close();

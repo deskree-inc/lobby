@@ -2,7 +2,8 @@
 // page in a sandboxed frame on its own site, taking 1, 2 or 4 cells, at the cell it was put on. In edit mode the empty
 // cells show, and widgets can be moved anywhere, resized, added and removed; saved, the widgets sit on the page with
 // nothing around them. The page owns nothing: every change is a command, and it redraws from the layout the main
-// process sends back.
+// process sends back. A microapp with no widget of its own can be on Home too, as a tile Lobby draws: its icon and
+// name, which open it (ADR 0089).
 import { addAt, cellsFor, emptyCells, moveTo, rowsUsed, samePlaces, settle, type Placed } from "../../shared/board-places";
 import { iconSvg, type IconName } from "../../shared/icons";
 import type { SharedSession } from "../../shared/types";
@@ -27,7 +28,7 @@ interface BoardApi {
   run(name: string, input?: unknown): Promise<Result<unknown>>;
   onBoard(cb: (layout: BoardLayout) => void): () => void;
   microapps(): Promise<MicroappEntry[]>;
-  openSettings(section?: "microapps" | "add-folder" | "add-git"): void;
+  openSettings(section?: "microapps" | "add-folder" | "add-git" | "add-artifact"): void;
   community(): Promise<Exclude<CommunityList, "loading">>;
   onOpenCommunity(cb: (view: string | null | undefined) => void): () => void;
   communityTab(place: number | null): void;
@@ -137,10 +138,10 @@ interface OpenInside { tabs: { id: string; name: string; split?: "left" | "right
 let open: OpenInside = { tabs: [], front: null, outside: [] };
 let heardOpen = false;                          // whether Lobby has said what is open since this page loaded
 
-const shown = (): Saved[] => layout.widgets.filter((w) => entries.get(w.id)?.widgetFile !== undefined);
+const shown = (): Saved[] => layout.widgets.filter((w) => entries.has(w.id));
 // The order Home draws: the one being arranged, then the one being saved, then the saved one.
 const order = (): Saved[] => arranging?.preview ?? resizing?.preview ?? held ?? shown();
-const addable = (): MicroappInfo[] => [...infos.values()].filter((m) => m.hasWidget && !layout.widgets.some((w) => w.id === m.id));
+const addable = (): MicroappInfo[] => [...infos.values()].filter((m) => !layout.widgets.some((w) => w.id === m.id));
 
 function closeMenu(): void {
   openMenu?.();
@@ -566,14 +567,51 @@ function moveMenu(card: HTMLElement, m: MicroappEntry, opener: HTMLButtonElement
   return menu;
 }
 
-function makeCard(m: MicroappEntry): HTMLElement {
-  const card = el("section", "x-widget");
-  card.dataset.id = m.id;
+// An app's icon, or its name's first letter when it has none or the file is no image. The name is text, never markup.
+function appIcon(m: { id: string; name: string; hasIcon: boolean }, className: string): HTMLElement {
+  const box = el("span", className);
+  const letter = letterOf(m.name);
+  if (!m.hasIcon) {
+    box.append(letter);
+    return box;
+  }
+  const img = el("img");
+  img.alt = "";
+  img.src = `/_icons/${encodeURIComponent(m.id)}`;
+  img.addEventListener("error", () => img.replaceWith(letter));
+  box.append(img);
+  return box;
+}
+
+// Opens an app in front. Cmd-click (or Cmd-Enter) opens its tab behind and stays on Home, as a browser's Cmd-click does.
+function openApp(id: string, event: Event): void {
+  if ((event as MouseEvent | KeyboardEvent).metaKey) api.openBehind(id);
+  else void api.run("open_microapp", { id });
+}
+
+function widgetFrame(m: MicroappEntry): HTMLElement {
   const frame = el("iframe");
   frame.setAttribute("sandbox", "allow-scripts");
   frame.dataset.microapp = m.id;
   frame.title = m.name;
   frame.src = `lobby-app://${m.site}/${m.widgetFile}`;
+  return frame;
+}
+
+// What stands for a microapp with no widget of its own: Lobby's own button, so none of the microapp's code runs.
+function appTile(m: MicroappEntry): HTMLElement {
+  const tile = el("button", "x-tile");
+  tile.type = "button";
+  tile.title = m.name;
+  tile.setAttribute("aria-label", `Open ${m.name}`);
+  tile.append(appIcon(m, "x-tile-icon"), el("span", "x-tile-name", m.name));
+  tile.addEventListener("click", (event) => openApp(m.id, event));
+  return tile;
+}
+
+function makeCard(m: MicroappEntry): HTMLElement {
+  const card = el("section", "x-widget");
+  card.dataset.id = m.id;
 
   // Edit mode lays this over the page: it takes the drag, and holds Remove, the menu button that moves the widget from
   // the keyboard (seen only once Tab reaches it) and, for a widget with more than one size, the resize handle at its
@@ -585,7 +623,7 @@ function makeCard(m: MicroappEntry): HTMLElement {
   move.setAttribute("aria-expanded", "false");
   cover.append(remove, move);
   if (sizesOf(m.id).length > 1) cover.append(resizeHandle(card, m));
-  card.append(frame, cover);
+  card.append(m.widgetFile === undefined ? appTile(m) : widgetFrame(m), cover);
 
   remove.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -605,8 +643,8 @@ function makeCard(m: MicroappEntry): HTMLElement {
   return card;
 }
 
-// Every widget by name, with a search over them at the top. One already on Home has a checkmark and cannot be
-// chosen again; the others are added in this cell.
+// Every microapp by name, its widget or its tile, with a search over them at the top. One already on Home has a
+// checkmark and cannot be chosen again; the others are added in this cell.
 function addList(column: number, row: number): HTMLElement {
   const list = el("div", "c-menu x-addlist");
   list.setAttribute("role", "menu");
@@ -638,7 +676,7 @@ function addList(column: number, row: number): HTMLElement {
   });
 
   const onHome = new Set(layout.widgets.map((w) => w.id));
-  const widgets = [...infos.values()].filter((m) => m.hasWidget).sort((a, b) => a.name.localeCompare(b.name));
+  const widgets = [...infos.values()].sort((a, b) => a.name.localeCompare(b.name));
   const items = widgets.map((m) => {
     const item = el("div", "c-item");
     item.dataset.name = m.name.toLowerCase();
@@ -657,7 +695,7 @@ function addList(column: number, row: number): HTMLElement {
       void save(drawn, () => api.run("add_widget", { id: m.id, column, row }));
     });
   });
-  const none = el("div", "x-addlist-none", widgets.length === 0 ? "No microapp has a widget yet." : "No widget has that name.");
+  const none = el("div", "x-addlist-none", widgets.length === 0 ? "No microapp is installed yet." : "No widget has that name.");
   const shown = el("div", "x-addlist-items");
   shown.append(...items, none);
   const filter = () => {
@@ -731,7 +769,7 @@ function drawEmpty(): void {
     empty.append(el("div", "h", "Home is empty"), el("p", "", "Choose Edit Home, then an empty cell, to add a widget."), edit);
   } else {
     empty.append(el("div", "h", "Home is empty"),
-      el("p", "", "No microapp with a widget is installed yet. When one is, you can add its widget here."));
+      el("p", "", "No microapp is installed yet. When one is, you can add it here."));
   }
 }
 
@@ -751,6 +789,8 @@ function draw(): void {
       board.append(card);
     }
   }
+  // Being arranged, a tile opens nothing and takes no Tab stop.
+  for (const tile of board.querySelectorAll<HTMLElement>(".x-tile")) tile.inert = editing;
   const isEmpty = widgets.length === 0 && !editing;
   board.hidden = isEmpty;
   empty.hidden = !isEmpty;
@@ -788,28 +828,14 @@ function drawApps(): void {
     const row = el("div", "c-item");
     row.setAttribute("role", "listitem");
     row.dataset.id = m.id;
-    const lead = el("span", "lead x-appicon");
-    const letter = (Array.from(m.name)[0] ?? "").toUpperCase();
-    if (entries.get(m.id)?.hasIcon) {
-      const img = el("img");
-      img.alt = "";
-      img.src = `/_icons/${encodeURIComponent(m.id)}`;
-      img.addEventListener("error", () => img.replaceWith(letter));
-      lead.append(img);
-    } else {
-      lead.append(letter);
-    }
+    const lead = appIcon({ id: m.id, name: m.name, hasIcon: entries.get(m.id)?.hasIcon === true }, "lead x-appicon");
     const text = el("div", "body");
     text.append(el("span", "t", m.name));
     if (m.description.trim() !== "") text.append(el("span", "d", m.description));
     row.append(lead, text);
     row.tabIndex = 0;
     row.title = `Open ${m.name}`;
-    // Cmd-click (or Cmd-Enter) opens its tab behind and stays on Home, as a browser's Cmd-click does.
-    const open = (event: Event) => {
-      if ((event as MouseEvent | KeyboardEvent).metaKey) api.openBehind(m.id);
-      else void api.run("open_microapp", { id: m.id });
-    };
+    const open = (event: Event) => openApp(m.id, event);
     row.addEventListener("click", open);
     onActivate(row, open);
     showBringBack(row);
@@ -1677,14 +1703,14 @@ function makeCommunityTab(): HTMLElement {
 }
 
 // Add: the ways a microapp comes to this Mac (the product owner, 2026-12-04). Adding one is the settings view's to do
-// (the board can install nothing), so the first two open Settings on Microapps with that way's dialog open. Community
+// (the board can install nothing), so the first three open Settings on Microapps with that way's dialog open. Community
 // apps opens the Community tab (ADR 0056), whose Install hands over to Settings' review; it opens no dialog, so unlike
-// the first two its label has no ellipsis. No icons; a line keeps Community apps apart from the two that add your own.
+// those its label has no ellipsis. No icons; a line keeps Community apps apart from those that add your own.
 function addMenu(): HTMLElement {
   const menu = el("div", "c-menu x-addmenu");
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", "Add apps");
-  const toSettings = (section: "add-folder" | "add-git") => () => {
+  const toSettings = (section: "add-folder" | "add-git" | "add-artifact") => () => {
     cancelEdit();
     api.openSettings(section);
   };
@@ -1693,7 +1719,7 @@ function addMenu(): HTMLElement {
     node.append(label);
     return chooser(node, "menuitem", onChoose);
   };
-  // How to build (the Docs tab, ADR 0061) first, with its help mark; then the two ways to add your own; then Community,
+  // How to build (the Docs tab, ADR 0061) first, with its help mark; then the ways to add your own; then Community,
   // set apart with a blue globe, as its tab has (the product owner, 2026-12-16).
   const how = item(DOCS_LINK, openDocs);
   how.append(icon("circle-help"));
@@ -1701,6 +1727,7 @@ function addMenu(): HTMLElement {
   community.classList.add("is-community");
   community.append(icon("globe"));
   menu.append(how, el("hr"), item("From a folder…", toSettings("add-folder")), item("From a Git URL…", toSettings("add-git")),
+    item("From a Claude artifact…", toSettings("add-artifact")),
     el("hr"), community);
   return menu;
 }

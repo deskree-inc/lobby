@@ -113,17 +113,17 @@ describe("commands", () => {
     expect(value(await commands.run("list_microapps", undefined))).toEqual([
       { id: "agent-probe", name: "Agent probe", description: "A fixture that starts a read-only agent task and shows what comes back.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: false, open: "no" },
       { id: "both", name: "Both", description: "A fixture with a page and a widget.", hasWidget: true, hasPage: true, sizes: ["medium", "large"], onBoard: false, open: "no" },
-      { id: "builds-at-import", name: "Builds at import", description: "A fixture whose package.json has an install script that would write a marker file.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "no" },
-      { id: "glance", name: "Collides with glance", description: "A fixture whose id is glance, the id the session glance shipped with.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "no" },
+      { id: "builds-at-import", name: "Builds at import", description: "A fixture whose package.json has an install script that would write a marker file.", hasWidget: false, hasPage: true, sizes: ["small"], onBoard: false, open: "no" },
+      { id: "glance", name: "Collides with glance", description: "A fixture whose id is glance, the id the session glance shipped with.", hasWidget: false, hasPage: true, sizes: ["small"], onBoard: false, open: "no" },
       { id: "command-probe", name: "Command probe", description: "A fixture that runs one command and shows what comes back.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: false, open: "no" },
-      { id: "full-manifest", name: "Full manifest", description: "A fixture that uses every field of the manifest.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "no", ownSessionControls: true },
+      { id: "full-manifest", name: "Full manifest", description: "A fixture that uses every field of the manifest.", hasWidget: false, hasPage: true, sizes: ["small"], onBoard: false, open: "no", ownSessionControls: true },
       { id: "intruder", name: "Intruder", description: "A fixture that asks for nothing and tries what a microapp may not do.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: false, open: "no" },
-      { id: "keeps-state", name: "Keeps state", description: "A fixture whose page keeps typed text and a counter.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "no" },
+      { id: "keeps-state", name: "Keeps state", description: "A fixture whose page keeps typed text and a counter.", hasWidget: false, hasPage: true, sizes: ["small"], onBoard: false, open: "no" },
       { id: "media-probe", name: "Media probe", description: "A fixture whose page and widget ask for the camera and the microphone when the test calls ask.", hasWidget: true, hasPage: true, sizes: ["small"], onBoard: false, open: "no" },
       { id: "net-probe", name: "Net probe", description: "A fixture that declares two outside domains; the test makes its fetches.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: false, open: "no" },
-      { id: "page-only", name: "Page only", description: "A fixture with a page and no widget.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "outside" },
+      { id: "page-only", name: "Page only", description: "A fixture with a page and no widget.", hasWidget: false, hasPage: true, sizes: ["small"], onBoard: false, open: "outside" },
       { id: "peer-probe", name: "Peer probe", description: "A fixture whose pages try a peer connection and WebTransport when the test calls them.", hasWidget: true, hasPage: true, sizes: ["small"], onBoard: false, open: "no" },
-      { id: "session-probe", name: "Session probe", description: "A fixture that declares shared sessions and holds a host.js.", hasWidget: false, hasPage: true, sizes: [], onBoard: false, open: "no" },
+      { id: "session-probe", name: "Session probe", description: "A fixture that declares shared sessions and holds a host.js.", hasWidget: false, hasPage: true, sizes: ["small"], onBoard: false, open: "no" },
       { id: "sessions-probe", name: "Sessions probe", description: "A fixture that prints the sessions feed as text.", hasWidget: true, hasPage: false, sizes: ["medium"], onBoard: false, open: "no" },
       { id: "state-probe", name: "State probe", description: "A fixture that shows the note it keeps in its state.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: false, open: "no" },
       { id: "tool-probe", name: "Tool probe", description: "A fixture that serves one tool, echo, and tries to serve one it does not list.", hasWidget: true, hasPage: false, sizes: ["small"], onBoard: false, open: "no" },
@@ -170,9 +170,20 @@ describe("commands", () => {
     expect(value(await commands.run("read_board", undefined))).toEqual({ widgets: [{ id: "both", size: "large", column: 0, row: 0 }] });
   });
 
-  it("add_widget for a microapp with no widget is refused", async () => {
+  it("add_widget for a microapp with no widget of its own puts its tile on the board, one cell and no other size", async () => {
     const { commands } = setup();
+    refused(await commands.run("add_widget", { id: "page-only", size: "large" }));
+    const tile = { widgets: [{ id: "page-only", size: "small", column: 2, row: 1 }] };
+    expect(value(await commands.run("add_widget", { id: "page-only", column: 2, row: 1 }))).toEqual(tile);
+    expect(await savedBoard()).toEqual(tile);
     refused(await commands.run("add_widget", { id: "page-only" }));
+    refused(await commands.run("move_widget", { id: "page-only", size: "medium" }));
+    expect(value(await commands.run("move_widget", { id: "page-only", column: 0, row: 0 }))).toEqual({ widgets: [{ id: "page-only", size: "small", column: 0, row: 0 }] });
+    expect(value(await commands.run("remove_widget", { id: "page-only" }))).toEqual(EMPTY);
+  });
+
+  it("add_widget for a microapp that is not installed is refused", async () => {
+    const { commands } = setup();
     refused(await commands.run("add_widget", { id: "escapes" }));
     refused(await commands.run("add_widget", { id: "nope" }));
     expect(existsSync(boardFile())).toBe(false);
@@ -424,7 +435,7 @@ describe("commands", () => {
     expect(seen).toHaveLength(1);
   });
 
-  it("after any sequence of commands with any inputs, the board holds no id twice, every id is installed and has a widget, and every size is one its manifest lists, and no two overlap", async () => {
+  it("after any sequence of commands with any inputs, the board holds no id twice, every id is installed, and every size is one it can take, and no two overlap", async () => {
     const ids = fc.constantFrom("both", "widget-only", "page-only", "neither", "escapes", "nope", "constructor", "__proto__");
     const sizes = fc.oneof(fc.constantFrom("small", "medium", "large", "huge", ""), fc.anything());
     const index = fc.oneof(fc.integer({ min: -5, max: 5 }), fc.double(), fc.constant(Number.MAX_SAFE_INTEGER), fc.constant(1e300), fc.anything());
@@ -454,7 +465,8 @@ describe("commands", () => {
         expect(seen.has(w.id)).toBe(false);
         seen.add(w.id);
         const m = registry.get(w.id);
-        expect(m?.widget?.sizes).toContain(w.size);
+        expect(m).toBeDefined();
+        expect(m!.widget?.sizes ?? ["small"]).toContain(w.size);
         // Every widget has a place inside the 5 columns, and no two share a cell.
         const span = cellsFor(w.size, BOARD_COLUMNS);
         expect(w.column + span.columns).toBeLessThanOrEqual(BOARD_COLUMNS);
@@ -581,20 +593,47 @@ describe("commands", () => {
     }
   });
 
-  it("a held widget whose size is no longer listed comes back at the first listed size, and one whose microapp has no widget is dropped", async () => {
+  it("a held widget whose size is no longer listed comes back at the first listed size, and one whose microapp has no widget now comes back as its tile", async () => {
     const { commands, changes, gate } = await heldSetup([
-      { id: "both", size: "small", column: 0, row: 0 }, { id: "page-only", size: "small", column: 2, row: 0 },
+      { id: "both", size: "small", column: 0, row: 0 }, { id: "page-only", size: "large", column: 2, row: 0 },
     ], ["both", "page-only"]);
+    const tile = { id: "page-only", size: "small", column: 2, row: 0 };
     gate.list("page-only");
     await commands.recheckHeld("page-only");
-    expect(await savedEntries()).toEqual([{ id: "both", size: "small", column: 0, row: 0 }]);
-    expect(changes).toEqual([]);
+    expect(await board(commands)).toEqual({ widgets: [tile] });
     gate.list("both");
     await commands.recheckHeld("both");
-    const back = { widgets: [{ id: "both", size: "medium", column: 0, row: 0 }] };
+    const back = { widgets: [{ id: "both", size: "medium", column: 0, row: 0 }, tile] };
     expect(await board(commands)).toEqual(back);
     expect(await savedBoard()).toEqual(back);
-    expect(changes).toEqual([back]);
+    expect(changes).toEqual([{ widgets: [tile] }, back]);
+  });
+
+  it("a tile whose microapp's update brings a widget takes the widget's first size in its place, and pushes what is in the way", async () => {
+    await writeFile(boardFile(), JSON.stringify({ widgets: [] }));
+    let updated = false;
+    const tileFirst: MicroappRegistry = {
+      list: () => registry.list(),
+      get: (id) => {
+        const m = registry.get(id);
+        if (id !== "both" || m === undefined || updated) return m;
+        const { widget: _widget, ...rest } = m;
+        return rest;
+      },
+    };
+    const start = { widgets: [{ id: "both", size: "small" as const, column: 0, row: 0 }, { id: "widget-only", size: "small" as const, column: 1, row: 0 }] };
+    const commands = createCommands({ registry: tileFirst, dir, layout: start, surfaces: fakeSurfaces() });
+    const changes: BoardLayout[] = [];
+    commands.onBoardChange((l) => changes.push(l));
+    await commands.recheckHeld("both");
+    expect(changes).toEqual([]);
+    updated = true;
+    await commands.recheckHeld("both");
+    const after = await board(commands);
+    expect(after.widgets[0]).toEqual({ id: "both", size: "medium", column: 0, row: 0 });
+    expect(after.widgets[1]).not.toMatchObject({ column: 1, row: 0 });
+    expect(await savedBoard()).toEqual(after);
+    expect(changes).toEqual([after]);
   });
 
   it("a held entry is dropped once its microapp is neither listed nor blocked, and a later listing of the id does not place it", async () => {
@@ -648,7 +687,7 @@ describe("commands", () => {
     gate.list("page-only");
     await chmod(dir, 0o500);
     try {
-      // A put-back and a drop, each refused by the save.
+      // Two put-backs, each refused by the save.
       expect(await commands.recheckHeld("both")).toBeUndefined();
       expect(await commands.recheckHeld("page-only")).toBeUndefined();
     } finally {
@@ -657,13 +696,13 @@ describe("commands", () => {
     expect(await readFile(boardFile(), "utf8")).toBe(text);
     expect(await board(commands)).toEqual({ widgets: [saved[0]] });
     expect(changes).toEqual([]);
-    // Both are still held: the next save writes them, and a recheck now puts one back and drops the other.
+    // Both are still held: the next save writes them, and a recheck now puts each back.
     await commands.recheckHeld("both");
     expect(await savedEntries()).toEqual(saved);
     expect(changes).toHaveLength(1);
     await commands.recheckHeld("page-only");
-    expect(await savedEntries()).toEqual(saved.slice(0, 2));
-    expect(value(await commands.run("read_board", undefined))).toEqual({ widgets: saved.slice(0, 2) });
+    expect(await savedEntries()).toEqual(saved);
+    expect(value(await commands.run("read_board", undefined))).toEqual({ widgets: saved });
   });
 
   it("recheckHeld is not a command", async () => {

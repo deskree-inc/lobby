@@ -7,6 +7,8 @@ import type { LauncherStatus } from "../../main/launcher";
 import type { RelayCheck } from "../../main/sessions/relay-check";
 import type { PendingInvitationRead } from "../../main/settings/sessions";
 import { TASK_HARNESSES, type TaskAgentChoices } from "../../shared/task-agents";
+import { AGENT_PAGES, type TaskFailure } from "../../shared/task-failure";
+import { HARNESS_IDS } from "../../shared/harness-ids";
 import type { HarnessId, HarnessStatus, InvitationRead, SharedSessionEntry, SharedSessionSettings } from "../../shared/types";
 import { iconSvg, type IconName } from "../../shared/icons";
 import type { UpdateAllState } from "../../shared/update-all";
@@ -43,6 +45,7 @@ interface SettingsApi extends MicroappApi {
   taskAgent(): Promise<HarnessId>;
   setTaskAgent(id: HarnessId): Promise<void>;
   taskChoices(id: HarnessId): Promise<TaskAgentChoices>;
+  openAgentPage(id: HarnessId): Promise<void>;
   setTaskChoice(id: HarnessId, choice: { model?: string; effort?: string }): Promise<void>;
   openedDays(): Promise<{ last14: number }>;
   general(): Promise<General>;
@@ -67,6 +70,10 @@ interface SettingsApi extends MicroappApi {
   onUpdatesChange(cb: () => void): () => void;
   chooseFolderToImport(): Promise<Staged | null>;
   importDroppedFolder(file: File): Promise<Staged>;
+  chooseArtifact(): Promise<Staged | null>;
+  importDroppedArtifact(file: File): Promise<Staged>;
+  importArtifactLink(url: string, claude: boolean): Promise<Staged>;
+  stopArtifactLink(): Promise<void>;
   importGit(url: string, subfolder?: string): Promise<Staged>;
   openCommunity(view?: string | null): void;
   communityApp(id: string): Promise<{ name: string; path: string; icon: boolean } | null>;
@@ -115,8 +122,10 @@ const sidebarEdge = panelHandle(side, "left", { save: (width) => api.setPanelWid
 const content = document.querySelector<HTMLElement>(".s-content")!;
 
 // Cursor is now Grok Build, and still keeps its hooks in ~/.cursor (ADR 0075).
-const HARNESS_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Grok Build (Cursor)", opencode: "OpenCode" };
-const HARNESS_LOGOS: Record<string, string> = { "claude-code": "CC", codex: "CX", cursor: "GB", opencode: "OC" };
+const HARNESS_NAMES: Record<string, string> = {
+  "claude-code": "Claude Code", codex: "Codex", cursor: "Grok Build (Cursor)", opencode: "OpenCode", antigravity: "Antigravity",
+};
+const HARNESS_LOGOS: Record<string, string> = { "claude-code": "CC", codex: "CX", cursor: "GB", opencode: "OC", antigravity: "AG" };
 // Codex runs a hook only once the person trusts it, so until its first event the row says how.
 const CODEX_TRUST = "In Codex, type /hooks and trust Lobby's hook.";
 // The theme as the Theme row names it, and the value each is saved as.
@@ -126,8 +135,11 @@ type ThemeName = keyof typeof THEMES;
 const TASK_INHERITS: Partial<Record<HarnessId, string>> = {
   cursor: "Its tasks use your own Cursor rules, MCP servers and command allowlist, and can read any folder, not only the ones you gave the app.",
   opencode: "Its tasks use your own OpenCode providers, plugins and MCP servers. Lobby makes it ask before every command, edit and folder outside the task's.",
+  codex: "Its tasks use your own Codex settings and MCP servers, and can read any folder, not only the ones you gave the app. One that can change files asks before each command it starts and each edit; a read-only one runs commands without asking, in Codex's sandbox, which stops them changing files.",
+  antigravity: "Its tasks use your own Antigravity rules, hooks and MCP servers. They ask before every command, edit and read outside the folders you gave the app, unless one of your hooks or a read you always allow says otherwise, and can use the computer's /tmp folder without asking.",
 };
-const NO_TASKS = "Can't run tasks yet";
+// Beside an agent in the Agent menu that can't run a task until something is put right; its row says what (ADR 0086).
+const LACKS: Partial<Record<TaskFailure, string>> = { "not-installed": "Program not found", "signed-out": "Not signed in", setting: "Needs a setting changed" };
 // A confirm button ignores a click this soon after it appears: a click meant for something else lands on nothing.
 const SETTLE_MS = 400;
 // The line the launcher's note ends with when its folder is not on the PATH, shown in a block of its own.
@@ -146,10 +158,11 @@ interface ComponentItem {
 }
 interface ComponentsList { folder: string; bytes: number; list: ComponentItem[] }
 type Section = { kind: Page } | { kind: "microapp"; id: string } | { kind: "join" };
-// Settings opens on General, or on Microapps when Home's add menu asked for it: #microapps, or #add-folder and #add-git
+// Settings opens on General, or on Microapps when Home's add menu asked for it: #microapps, or #add-folder, #add-git and #add-artifact
 // with that way's dialog open. It opens on Shared sessions at #shared, which nothing in Lobby sets while that section is
 // out of the sidebar, and on the join step at #join, which a lobby: link opens (Task 101).
-const ADD_FROM_HASH = location.hash === "#add-folder" ? "folder" : location.hash === "#add-git" ? "git" : undefined;
+const ADD_FROM_HASH = location.hash === "#add-folder" ? "folder" : location.hash === "#add-git" ? "git"
+  : location.hash === "#add-artifact" ? "artifact" : undefined;
 // #community:<id> opens the review of that app of Lobby's public microapps repository, from Install in the Community
 // tab (ADR 0056).
 const COMMUNITY_FROM_HASH = /^#community:([a-z0-9][a-z0-9-]{0,39})$/.exec(location.hash)?.[1];
@@ -160,9 +173,9 @@ let section: Section = MICROAPP_FROM_HASH !== undefined ? { kind: "microapp", id
   : { kind: location.hash === "#microapps" || ADD_FROM_HASH !== undefined || COMMUNITY_FROM_HASH !== undefined ? "microapps"
     : location.hash === "#shared" ? "shared" : location.hash === "#updates" ? "updates" : location.hash === "#components" ? "components" : "general" };
 let harnesses: HarnessStatus[] = [];
-// "Let my agent operate Lobby" for Claude Code (Task 29), once read.
-interface AgentStatus { on: boolean; reachable: boolean; reason?: string; covers: string }
-let operator: AgentStatus | undefined;
+// "Let my agent operate Lobby" for each agent (Task 29, ADR 0084), once read.
+interface AgentStatus { on: boolean; reachable: boolean; reason?: string; covers: string; installed: boolean }
+const operators = new Map<HarnessId, AgentStatus>();
 let model = "";
 let microapps: Microapp[] = [];
 let updateAllNow: UpdateAllState = {};   // where Update all is, read with the list
@@ -598,25 +611,52 @@ function harnessRows(h: HarnessStatus): Node[] {
   r.prepend(logo(HARNESS_LOGOS[h.id] ?? initials(name)));
   const reason = h.reason === undefined ? undefined : el("div", "d s-error", h.reason);
   const failed = problemFor(`harness:${h.id}`);
-  for (const extra of [reason, failed]) if (extra) r.querySelector(".grow")!.append(extra);
+  for (const extra of [reason, failed, connected && h.installed ? lacking(h.id) : undefined]) if (extra) r.querySelector(".grow")!.append(extra);
   return [r];
 }
 
-// What connecting does, in a dialog over the page so the row never moves: why, three plain facts, and the installer's
-// exact plan behind "Exact changes". The plan's first line names the settings file.
-// A plugin (OpenCode, ADR 0076) is a file of Lobby's own, so its facts say that no file of the person's changes.
-function confirmConnect(name: string, plan: string, then?: string, plugin = false): Promise<boolean> {
-  const file = /\bin (\/.+):$/u.exec(plan.split("\n")[0] ?? "")?.[1]?.replace(/^\/(?:Users|home)\/[^/]+\//u, "~/");
-  const facts = el("ul", "s-facts");
-  const changes = el("li");
-  if (plugin) {
-    changes.append("Adds Lobby's plugin to ", file === undefined ? "its plugins folder" : el("code", "s-path", file));
-    facts.append(changes, el("li", undefined, "Changes no file of yours"), el("li", undefined, `${name} picks it up the next time it starts`));
-  } else {
-    changes.append("Adds hooks to ", file === undefined ? "its settings file" : el("code", "s-path", file));
-    facts.append(changes, el("li", undefined, "Saves a copy of that file first"), el("li", undefined, "Keeps your other hooks and settings"));
-  }
-  if (then !== undefined) facts.append(el("li", undefined, `Then: ${then}`));
+// What a connected agent still needs before Lobby can run a task on it, with a way to look again once it is put right
+// (ADR 0086). Each connected agent is asked once per open of settings.
+function lacking(id: HarnessId): HTMLElement | undefined {
+  loadChoices(id);
+  const c = choices.get(id);
+  if (c?.missing === undefined) return undefined;
+  const line = el("div", "d s-error");
+  line.append("Can't run Lobby's tasks yet. ", ...withLink(id, c.error ?? ""), " ");
+  line.dataset.lacks = id;
+  const again = el("button", "s-more", checking.has(id) ? "Checking…" : "Check again");
+  again.type = "button";
+  again.dataset.key = `check:${id}`;
+  again.addEventListener("click", () => {
+    if (checking.has(id)) return;
+    checking.add(id);
+    loadChoices(id, true);
+    render();
+  });
+  line.append(again);
+  return line;
+}
+
+// An agent's words with the web address in them, when they name one, as a link that opens in the browser.
+function withLink(id: HarnessId, words: string): (Node | string)[] {
+  const page = AGENT_PAGES[id];
+  const at = page === undefined ? -1 : words.indexOf(page);
+  if (page === undefined || at === -1) return [words];
+  const link = el("button", "s-link", page);
+  link.type = "button";
+  link.setAttribute("role", "link");
+  link.dataset.key = `page:${id}`;
+  link.addEventListener("click", () => void api.openAgentPage(id).catch(() => undefined));
+  return [words.slice(0, at), link, words.slice(at + page.length)];
+}
+
+// The file or folder an installer's plan names on its first line, with the home folder written ~.
+function planPlace(plan: string): string | undefined {
+  return /\bin (\/.+):$/u.exec(plan.split("\n")[0] ?? "")?.[1]?.replace(/^\/(?:Users|home)\/[^/]+\//u, "~/");
+}
+
+// The installer's exact plan, behind "Exact changes", after the facts.
+function factsAndPlan(facts: HTMLElement, plan: string): HTMLElement {
   const exact = el("pre", "c-code s-plan", plan);
   exact.hidden = true;
   const toggle = el("button", "s-more");
@@ -627,66 +667,97 @@ function confirmConnect(name: string, plan: string, then?: string, plugin = fals
     exact.hidden = !exact.hidden;
     toggle.setAttribute("aria-expanded", String(!exact.hidden));
   });
-  const more = el("div", "s-connect");
-  more.append(facts, toggle, exact);
-  return confirmAsk(`Connect ${name}?`, `Apps can then see your ${name} sessions: each one's folder, title and status. Only apps you allow can see them.`, "Connect", "primary", more);
+  const box = el("div", "s-connect");
+  box.append(facts, toggle, exact);
+  return box;
 }
 
-// "Let my agent operate Lobby" for Claude Code (Task 29, ADR 0021): its sessions get Lobby's tools and the tools of
-// every app whose "Share tools with your agents" switch is on. Only Claude Code has the connector so far.
-const OPERATOR = "claude-code";
-const OPERATOR_OFF = "Lets your Claude Code sessions use Lobby's tools, and the tools of apps you share with your agents, such as Ask-me desk.";
-const OPERATOR_ON = "New Claude Code sessions get Lobby's tools and your shared apps' tools. A session that was already running gets them when you start it again.";
+// What connecting does, in a dialog over the page so the row never moves: why, three plain facts, and the installer's
+// exact plan behind "Exact changes". The plan's first line names the settings file.
+// A plugin (OpenCode, ADR 0076) is a file of Lobby's own, so its facts say that no file of the person's changes.
+function confirmConnect(name: string, plan: string, then?: string, plugin = false): Promise<boolean> {
+  const file = planPlace(plan);
+  const facts = el("ul", "s-facts");
+  const changes = el("li");
+  if (plugin) {
+    changes.append("Adds Lobby's plugin to ", file === undefined ? "its plugins folder" : el("code", "s-path", file));
+    facts.append(changes, el("li", undefined, "Changes no file of yours"), el("li", undefined, `${name} picks it up the next time it starts`));
+  } else {
+    changes.append("Adds hooks to ", file === undefined ? "its settings file" : el("code", "s-path", file));
+    facts.append(changes, el("li", undefined, "Saves a copy of that file first"), el("li", undefined, "Keeps your other hooks and settings"));
+  }
+  if (then !== undefined) facts.append(el("li", undefined, `Then: ${then}`));
+  return confirmAsk(`Connect ${name}?`, `Apps can then see your ${name} sessions: each one's folder, title and status. Only apps you allow can see them.`, "Connect", "primary", factsAndPlan(facts, plan));
+}
 
-function operatorRow(): Node {
-  const name = HARNESS_NAMES[OPERATOR]!;
-  const installed = harnesses.find((h) => h.id === OPERATOR)?.installed ?? false;
-  const on = operator?.on ?? false;
-  const word = on ? (operator!.reachable ? "On" : "Not reachable") : "";
-  const detail = on && !operator!.reachable ? (operator!.reason ?? "Lobby could not start its connector.") : on ? OPERATOR_ON : OPERATOR_OFF;
-  const sw = toggle(`Let ${name} use Lobby's tools`, on, `operate:${OPERATOR}`, (next) => {
-    void attempt(`operate:${OPERATOR}`, async () => {
+// "Let my agent operate Lobby" (Task 29, ADR 0021, 0084): an agent's sessions get Lobby's tools and the tools of every
+// app whose "Share tools with your agents" switch is on. How each agent takes Lobby's server: with its own mcp command,
+// in its own file of MCP servers, or from a plugin file of Lobby's. Grok Build reads its file only when it starts.
+// asks: the agent asks before each MCP tool call unless told otherwise, as its docs say.
+type ToolsWay = { by: "command"; command: string } | { by: "file" } | { by: "plugin" };
+const TOOLS_WAYS: Record<HarnessId, { way: ToolsWay; restart?: string; asks: boolean }> = {
+  "claude-code": { way: { by: "command", command: "claude mcp" }, asks: true },
+  codex: { way: { by: "command", command: "codex mcp" }, asks: false },
+  cursor: { way: { by: "file" }, restart: "Grok Build", asks: true },
+  opencode: { way: { by: "plugin" }, asks: false },
+  antigravity: { way: { by: "file" }, asks: true },
+};
+
+function operatorRow(id: HarnessId): Node {
+  const name = HARNESS_NAMES[id]!;
+  const status = operators.get(id);
+  const on = status?.on ?? false;
+  const installed = status?.installed ?? false;
+  const { restart } = TOOLS_WAYS[id];
+  const word = on ? (!installed ? "Not installed" : status!.reachable ? "On" : "Not reachable") : "";
+  const detail = on && !installed ? "Lobby's entry is still there. Turn this off to take it out."
+    : on && !status!.reachable ? (status!.reason ?? "Lobby could not start its connector.")
+    : on ? (restart !== undefined
+      ? `${restart} gets Lobby's tools and your shared apps' tools when you restart it.`
+      : `New ${name} sessions get Lobby's tools and your shared apps' tools. A session that was already running gets them when you start it again.`)
+    : `Lets your ${name} sessions use Lobby's tools, and the tools of apps you share with your agents, such as Ask-me desk.`;
+  const sw = toggle(`Let ${name} use Lobby's tools`, on, `operate:${id}`, (next) => {
+    void attempt(`operate:${id}`, async () => {
       if (next) {
-        const plan = await api.agentPlan(OPERATOR);
-        if (!await confirmOperate(name, plan)) return;
-        operator = await api.agentConnect(OPERATOR);
+        const plan = await api.agentPlan(id);
+        if (!await confirmOperate(id, plan)) return;
+        operators.set(id, await api.agentConnect(id));
       } else {
-        operator = await api.agentDisconnect(OPERATOR);
+        operators.set(id, await api.agentDisconnect(id));
       }
     });
-  }, !installed || operator === undefined);
-  const r = row(agentName(name, word, on && operator!.reachable ? "on" : ""), detail, sw);
-  r.dataset.operator = OPERATOR;
-  r.prepend(logo(HARNESS_LOGOS[OPERATOR]!));
-  const failed = problemFor(`operate:${OPERATOR}`);
+  }, status === undefined || (!installed && !on));
+  const r = row(agentName(name, word, on && installed && status!.reachable ? "on" : ""), detail, sw);
+  r.dataset.operator = id;
+  r.prepend(logo(HARNESS_LOGOS[id]!));
+  const failed = problemFor(`operate:${id}`);
   if (failed) r.querySelector(".grow")!.append(failed);
   return r;
 }
 
-// What turning it on does, before it does it: Claude Code's own `claude mcp add-json` adds one server named lobby,
-// and the exact command is behind "Exact changes".
-function confirmOperate(name: string, plan: string): Promise<boolean> {
+// What turning it on does, before it does it, with the installer's exact command or change behind "Exact changes".
+function confirmOperate(id: HarnessId, plan: string): Promise<boolean> {
+  const name = HARNESS_NAMES[id]!;
+  const { way, restart, asks } = TOOLS_WAYS[id];
   const facts = el("ul", "s-facts");
+  if (way.by === "command") {
+    facts.append(
+      el("li", undefined, `Adds an MCP server named lobby to ${name}, with ${name}'s own ${way.command} command`),
+      el("li", undefined, "Keeps your other MCP servers as they are"));
+  } else if (way.by === "file") {
+    const file = planPlace(plan);
+    const adds = el("li");
+    adds.append("Adds an MCP server named lobby to ", file === undefined ? "its MCP file" : el("code", "s-path", file));
+    facts.append(adds, el("li", undefined, "Saves a copy of that file first"), el("li", undefined, "Keeps your other MCP servers as they are"));
+  } else {
+    facts.append(el("li", undefined, "Adds Lobby's plugin file to its plugins folder"), el("li", undefined, "Changes no file of yours"));
+  }
   facts.append(
-    el("li", undefined, `Adds an MCP server named lobby to ${name}, with ${name}'s own claude mcp command`),
-    el("li", undefined, "Keeps your other MCP servers as they are"),
-    el("li", undefined, `${name} still asks you before each tool call, as it does for any tool`),
-    el("li", undefined, "Then: start a new session to get the tools"));
-  const exact = el("pre", "c-code s-plan", plan);
-  exact.hidden = true;
-  const more = el("button", "s-more");
-  more.type = "button";
-  more.setAttribute("aria-expanded", "false");
-  more.append("Exact changes", icon(CHEVRON_DOWN));
-  more.addEventListener("click", () => {
-    exact.hidden = !exact.hidden;
-    more.setAttribute("aria-expanded", String(!exact.hidden));
-  });
-  const box = el("div", "s-connect");
-  box.append(facts, more, exact);
+    el("li", undefined, asks ? `${name} still asks you before each tool call, as it does for any tool` : `${name} asks before a tool call as its own approval settings say`),
+    el("li", undefined, `Then: ${restart !== undefined ? `restart ${restart}` : "start a new session"} to get the tools`));
   return confirmAsk(`Let ${name} use Lobby's tools?`,
     `Your ${name} sessions can then use Lobby's board commands and the tools of each app whose "Share tools with your agents" switch is on.`,
-    "Turn on", "primary", box);
+    "Turn on", "primary", factsAndPlan(facts, plan));
 }
 
 // A harness Lobby can't connect yet. Its button is off.
@@ -699,6 +770,7 @@ function sampleHarnessRow(s: SampleHarness): Node {
 // The agent Lobby's tasks run on, and what each agent offers, once asked. undefined: being asked now.
 let taskAgent: HarnessId = "claude-code";
 const choices = new Map<HarnessId, TaskAgentChoices | undefined>();
+const checking = new Set<HarnessId>(); // asked again on the person's click, not answered yet
 
 // Asks the main process for an agent's menus, once per open of settings or after a change; another agent's answer
 // arrives on its own, so the page draws "Asking…" until it does.
@@ -709,7 +781,10 @@ function loadChoices(id: HarnessId, again = false): void {
   void api.taskChoices(id).then(
     (c) => { choices.set(id, c); },
     () => { choices.set(id, { models: [], efforts: [], error: "Lobby could not ask this agent. Try again." }); },
-  ).then(() => render());
+  ).then(() => {
+    checking.delete(id);
+    render();
+  });
 }
 
 const nameIn = (list: { value: string; name: string }[], value: string | undefined) => list.find((o) => o.value === value)?.name ?? value;
@@ -833,15 +908,17 @@ function pickRow(): Node {
   return r;
 }
 
-// Every agent Lobby can run a task on and that the person connected (or chose before), then the other connected
-// agents, off. Claude Code is always there: tasks ran only on it before ADR 0083.
+// Every agent Lobby can run a task on and that the person connected (or chose before). One that lacks something is off,
+// with a word for what; its row above says how to put it right. Claude Code is always there: tasks ran only on it before ADR 0083.
 function agentPicker(): HTMLElement {
   const connected = (h: HarnessStatus) => h.installed && h.hooks !== "not-installed";
   const usable = TASK_HARNESSES.filter((id) => id === "claude-code" || id === taskAgent || harnesses.some((h) => h.id === id && connected(h)));
-  const others = harnesses.filter((h) => connected(h) && !TASK_HARNESSES.includes(h.id));
   return picker("agent", "Agent", HARNESS_NAMES[taskAgent] ?? taskAgent, () => [
-    ...usable.map((id) => menuItem("agent", HARNESS_NAMES[id] ?? id, id === taskAgent, () => chooseAgent(id), id)),
-    ...others.map((h) => menuItem("agent", HARNESS_NAMES[h.id] ?? h.id, false, undefined, h.id, NO_TASKS)),
+    ...usable.map((id) => {
+      const missing = choices.get(id)?.missing;
+      const lacks = missing === undefined ? undefined : LACKS[missing];
+      return menuItem("agent", HARNESS_NAMES[id] ?? id, id === taskAgent, lacks === undefined ? () => chooseAgent(id) : undefined, id, lacks);
+    }),
   ]);
 }
 
@@ -859,7 +936,7 @@ function renderAgents(): Node[] {
     ...heading("Agents"),
     group("Connected agents", ...harnesses.flatMap(harnessRows),
       ...a.harnesses.filter((x) => !harnesses.some((h) => h.id === x.id)).map(sampleHarnessRow)),
-    group("Agents that can use Lobby's tools", operatorRow()),
+    group("Agents that can use Lobby's tools", ...HARNESS_IDS.map(operatorRow)),
     group("Tasks started in Lobby",
       agentRow(),
       pickRow(),
@@ -899,6 +976,7 @@ function addWays(): HTMLElement {
   ways.append(
     way("folder", "folder", "From a folder", () => openAdd("folder")),
     way("git", "git-branch", "From git", () => openAdd("git")),
+    way("artifact", "file", "Claude artifact", () => openAdd("artifact")),
     way("community", "users", "Community apps", () => api.openCommunity()),
   );
   return ways;
@@ -924,9 +1002,11 @@ const microappPage = microappPages({
 // Drawn again on each render.
 type Adding =
   | { step: "folder"; busy: boolean; over: boolean; error?: string }
+  // `by`: which of its two ways was used last, so its spinner and its error show there.
+  | { step: "artifact"; url: string; by: "link" | "file"; claude?: true; busy: boolean; over: boolean; error?: string }
   | { step: "git"; url: string; subfolder: string; busy: boolean; error?: string }
   | { step: "community"; app: string; name: string; icon: boolean; busy: boolean; error?: string }
-  | { step: "review"; from: "folder" | "git" | "community"; app?: string; staged: Staged; on: Set<string>; busy: boolean; error?: string };
+  | { step: "review"; from: "folder" | "artifact" | "git" | "community"; app?: string; staged: Staged; on: Set<string>; busy: boolean; error?: string };
 let adding: Adding | undefined;
 const dialog = el("dialog", "c-modal s-dialog");
 dialog.setAttribute("aria-labelledby", "s-dialog-title");
@@ -941,8 +1021,9 @@ function spinner(): SVGSVGElement {
   return template.content.firstElementChild as SVGSVGElement;
 }
 
-function openAdd(way: "folder" | "git", draw = true): void {
-  adding = way === "folder" ? { step: "folder", busy: false, over: false } : { step: "git", url: "", subfolder: "", busy: false };
+function openAdd(way: "folder" | "artifact" | "git", draw = true): void {
+  adding = way === "git" ? { step: "git", url: "", subfolder: "", busy: false }
+    : way === "artifact" ? { step: "artifact", url: "", by: "link", busy: false, over: false } : { step: "folder", busy: false, over: false };
   if (draw) render();
 }
 
@@ -967,6 +1048,7 @@ async function addFromCommunity(id: string): Promise<void> {
 // it was opened only for that review.
 function closeAdd(): void {
   const app = adding?.step === "community" || adding?.step === "review" ? adding.app : undefined;
+  if (adding?.step === "artifact" && adding.busy && adding.by === "link") void api.stopArtifactLink().catch(() => undefined);
   if (adding?.step === "review") void api.discardImport(adding.staged.token).catch(() => undefined);
   adding = undefined;
   render();
@@ -977,7 +1059,7 @@ function closeAdd(): void {
 // can try another folder or address without leaving the dialog.
 // `a` is the step that started it: a dialog closed and opened again meanwhile is a new step, and the old result is not
 // its own.
-function staged(a: Extract<Adding, { step: "folder" | "git" | "community" }>, result: Staged | null): void {
+function staged(a: Extract<Adding, { step: "folder" | "artifact" | "git" | "community" }>, result: Staged | null): void {
   // Closed while it was staging, or refused: nobody will review it, so its copy goes.
   if (result !== null && (adding !== a || result.refusal !== undefined)) {
     void api.discardImport(result.token).catch(() => undefined);
@@ -995,7 +1077,7 @@ function staged(a: Extract<Adding, { step: "folder" | "git" | "community" }>, re
   render();
 }
 
-async function stageWith(from: "folder" | "git" | "community", fn: () => Promise<Staged | null>): Promise<void> {
+async function stageWith(from: "folder" | "artifact" | "git" | "community", fn: () => Promise<Staged | null>): Promise<void> {
   if (adding === undefined || adding.step !== from || adding.busy) return;
   const a = adding;
   a.busy = true;
@@ -1014,9 +1096,13 @@ async function stageWith(from: "folder" | "git" | "community", fn: () => Promise
 
 const dropFolder = (file: File) => {
   if (adding === undefined) adding = { step: "folder", busy: false, over: false };
-  if (adding.step !== "folder") return;
+  if (adding.step !== "folder" && adding.step !== "artifact") return;
   adding.over = false;
-  void stageWith("folder", () => api.importDroppedFolder(file));
+  // A page dropped where a folder is asked for is a Claude artifact: no microapp is one file.
+  if (adding.step === "folder" && /\.html?$/i.test(file.name)) adding = { step: "artifact", url: "", by: "file", busy: false, over: false };
+  if (adding.step === "artifact" && !adding.busy) adding.by = "file";
+  const step = adding.step;
+  void stageWith(step, () => step === "artifact" ? api.importDroppedArtifact(file) : api.importDroppedFolder(file));
 };
 
 function dialogTitle(title: string): HTMLElement {
@@ -1052,22 +1138,35 @@ function actions(...buttons: Node[]): HTMLElement {
   return a;
 }
 
-function addFolder(a: Extract<Adding, { step: "folder" }>): Node[] {
-  const failed = a.error !== undefined && !a.busy;
+// The two ways that take something from the person's disk: a microapp's folder, or a Claude artifact's file.
+const DROPS = {
+  folder: { title: "Add from a folder", about: "Pick a folder that has a lobby.json. You see what the app can do before you add it.",
+    choose: "Choose folder…", busy: "Reading the folder…", drop: "Drop a microapp folder here, or", again: "Drop another folder here, or" },
+  artifact: { title: "Add a Claude artifact", about: "Lobby makes an app from it. You see what the app can do before you add it.",
+    choose: "Choose file…", busy: "Making the app…", drop: "Or drop its .html file here, or", again: "Drop another file here, or" },
+};
+
+function addFolder(a: Extract<Adding, { step: "folder" | "artifact" }>): Node[] {
+  const words = DROPS[a.step];
+  const byLink = a.step === "artifact" && a.by === "link";
+  const failed = a.error !== undefined && !a.busy && !byLink;
   const zone = el("div", `s-drop${a.over ? " is-over" : ""}`);
   zone.dataset.key = "add:drop";
-  const choose = button("Choose folder…", "", "add:choose", () => void stageWith("folder", () => api.chooseFolderToImport()));
-  if (a.busy) {
-    choose.disabled = true;
-    choose.replaceChildren(spinner(), "Reading the folder…");
+  const choose = button(words.choose, "", "add:choose", () => {
+    if (a.step === "artifact") a.by = "file";
+    void stageWith(a.step, () => a.step === "artifact" ? api.chooseArtifact() : api.chooseFolderToImport());
+  });
+  choose.disabled = a.busy;
+  if (a.busy && !byLink) {
+    choose.replaceChildren(spinner(), words.busy);
   }
   // A folder that could not be read says why inside the zone, in red, above the way to try another.
   const line = el("div", "s-drop-t");
   if (failed) {
     const why = el("span", "s-drop-err", a.error);
     why.setAttribute("role", "alert");
-    line.append(why, el("br"), "Drop another folder here, or");
-  } else line.append("Drop a microapp folder here, or");
+    line.append(why, el("br"), words.again);
+  } else line.append(words.drop);
   zone.append(line, choose);
   zone.addEventListener("dragover", (event) => {
     event.preventDefault();
@@ -1081,7 +1180,47 @@ function addFolder(a: Extract<Adding, { step: "folder" }>): Node[] {
     a.over = false;
     zone.classList.remove("is-over");
   });
-  return [dialogHead("Add from a folder", "Pick a folder that has a lobby.json. You see what the app can do before you add it."), zone];
+  return [dialogHead(words.title, words.about), ...(a.step === "artifact" ? [artifactLinkField(a)] : []), zone];
+}
+
+// The artifact's link, with Get beside it: a public artifact is downloaded, and for a private one the person's
+// own Claude Code opens to save the page while Lobby waits.
+function artifactLinkField(a: Extract<Adding, { step: "artifact" }>): HTMLElement {
+  const get = () => {
+    const url = a.url.trim();
+    a.by = "link";
+    if (url === "") {
+      a.error = "Paste the artifact's link.";
+      render();
+      return;
+    }
+    a.claude = undefined;
+    void stageWith("artifact", async () => {
+      const first = await api.importArtifactLink(url, false);
+      // One that is not public: the person is told Claude Code opens to save it, as it does. Closed meanwhile, it doesn't.
+      if (first.private !== true || adding !== a) return first;
+      void api.discardImport(first.token).catch(() => undefined);
+      a.claude = true;
+      render();
+      return api.importArtifactLink(url, true);
+    });
+  };
+  const input = addInput("add:url", a.url, "https://claude.ai/artifact/…", a, (v) => (a.url = v), get);
+  const go = button("Get", "primary", "add:fetch", get);
+  go.disabled = a.busy;
+  if (a.busy && a.by === "link") go.replaceChildren(spinner(), a.claude ? "Waiting…" : "Getting…");
+  const field = labelledField("s-add-link", "Link", input);
+  const line = el("div", "s-field-line");
+  input.replaceWith(line);
+  line.append(input, go);
+  if (a.error !== undefined && a.by === "link") {
+    input.classList.add("is-error");
+    const why = el("div", "c-help err s-add-err", a.error);
+    why.setAttribute("role", "alert");
+    field.append(why);
+  } else field.append(el("div", "c-help", a.busy && a.claude ? "This one isn't public, so Claude Code is opening in your terminal to save it. If it asks about the folder, choose Yes, I trust this folder. The app shows here next."
+    : "A public artifact is added right away. For a private one, your Claude Code opens to save it."));
+  return field;
 }
 
 const subHelp = () => el("div", "c-help", "Only if the microapp isn't at the top of the repository.");
@@ -1101,30 +1240,33 @@ function labelledField(id: string, label: string | Node, input: HTMLInputElement
   return f;
 }
 
+// A text field of the dialog. Enter does what its button does.
+function addInput(key: string, value: string, placeholder: string, a: { busy: boolean; error?: string }, set: (v: string) => void, enter: () => void): HTMLInputElement {
+  const i = el("input", "c-input");
+  i.type = "text";
+  i.value = value;
+  i.placeholder = placeholder;
+  i.spellcheck = false;
+  i.autocomplete = "off";
+  i.disabled = a.busy;
+  i.dataset.key = key;
+  i.addEventListener("input", () => {
+    set(i.value);
+    // Typing again clears the last error in place; a render would take the focus away.
+    if (a.error === undefined) return;
+    a.error = undefined;
+    dialog.querySelectorAll(".is-error").forEach((e) => e.classList.remove("is-error"));
+    // The subfolder's help comes back where its error was.
+    dialog.querySelectorAll(".s-add-err").forEach((e) => e.parentElement?.querySelector("#s-add-sub") ? e.replaceWith(subHelp()) : e.remove());
+  });
+  i.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") enter();
+  });
+  return i;
+}
+
 function addGit(a: Extract<Adding, { step: "git" }>): Node[] {
-  const input = (key: string, value: string, placeholder: string, set: (v: string) => void) => {
-    const i = el("input", "c-input");
-    i.type = "text";
-    i.value = value;
-    i.placeholder = placeholder;
-    i.spellcheck = false;
-    i.autocomplete = "off";
-    i.disabled = a.busy;
-    i.dataset.key = key;
-    i.addEventListener("input", () => {
-      set(i.value);
-      // Typing again clears the last error in place; a render would take the focus away.
-      if (a.error === undefined) return;
-      a.error = undefined;
-      dialog.querySelectorAll(".is-error").forEach((e) => e.classList.remove("is-error"));
-      // The subfolder's help comes back where its error was.
-      dialog.querySelectorAll(".s-add-err").forEach((e) => e.parentElement?.querySelector("#s-add-sub") ? e.replaceWith(subHelp()) : e.remove());
-    });
-    i.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") fetch();
-    });
-    return i;
-  };
+  const input = (key: string, value: string, placeholder: string, set: (v: string) => void) => addInput(key, value, placeholder, a, set, () => fetch());
   const fetch = () => {
     const url = a.url.trim();
     if (url === "") {
@@ -1200,12 +1342,13 @@ function addReview(a: Extract<Adding, { step: "review" }>): Node[] {
   });
   if (s.ownSessionControls) rows.push(row(OWN_CONTROLS, OWN_CONTROLS_DETAIL));
   out.push(group("Permissions", ...rows));
+  if (s.notes !== undefined && s.notes.length > 0) out.push(group("What won't work in Lobby", ...s.notes.map((n) => row(n))));
   // The check's other notes (build files, unknown fields) are for the app's author: `lobby check` shows them, the review doesn't.
   if (a.error !== undefined) out.push(el("p", "s-error", a.error));
-  const add = button("Add app", "primary s-wide", "add:approve", () => void approve(a));
+  const add = button(s.update === undefined ? "Add app" : "Update app", "primary s-wide", "add:approve", () => void approve(a));
   if (a.busy) {
     add.disabled = true;
-    add.replaceChildren(spinner(), "Adding…");
+    add.replaceChildren(spinner(), s.update === undefined ? "Adding…" : "Updating…");
   }
   const back = button("Back", "ghost", "add:back", () => {
     if (a.from === "community") {
@@ -1215,6 +1358,7 @@ function addReview(a: Extract<Adding, { step: "review" }>): Node[] {
     void api.discardImport(s.token).catch(() => undefined);
     // Back to the address and subfolder as typed, so a wrong subfolder is one edit away.
     adding = a.from === "folder" ? { step: "folder", busy: false, over: false }
+      : a.from === "artifact" ? { step: "artifact", url: s.source.url ?? "", by: "link", busy: false, over: false }
       : { step: "git", url: s.source.url ?? "", subfolder: s.source.subfolder ?? "", busy: false };
     render();
   });
@@ -1285,14 +1429,14 @@ function drawAdd(): void {
   const newStep = dialog.dataset.step !== adding.step;
   dialog.dataset.step = adding.step;
   dialog.classList.toggle("is-review", adding.step === "review" || adding.step === "community");
-  dialog.replaceChildren(...(adding.step === "folder" ? addFolder(adding) : adding.step === "git" ? addGit(adding)
+  dialog.replaceChildren(...(adding.step === "folder" || adding.step === "artifact" ? addFolder(adding) : adding.step === "git" ? addGit(adding)
     : adding.step === "community" ? addCommunity(adding) : addReview(adding)));
   // A new step starts at its top; a redraw of the same step (a switch flipped) keeps where the person had scrolled.
   if (newStep) dialog.scrollTop = 0;
   if (opening) {
     dialog.showModal();
     // Without preventScroll, focusing the review's pinned Add would scroll the dialog to its end.
-    const first = adding.step === "git" ? "input" : ".primary, .c-btn";
+    const first = adding.step === "git" || adding.step === "artifact" ? "input" : ".primary, .c-btn";
     // With focusVisible off, it shows no ring till a key is pressed.
     dialog.querySelector<HTMLElement>(first)?.focus({ preventScroll: true, focusVisible: false });
   }
@@ -1318,7 +1462,7 @@ dialog.addEventListener("click", (event) => {
   const was = pressedOutside;
   pressedOutside = false;
   if (!was || event.target !== dialog || !outside(event)) return;
-  if (adding?.step === "folder" || adding?.step === "git") closeAdd();
+  if (adding?.step === "folder" || adding?.step === "artifact" || adding?.step === "git") closeAdd();
 });
 dialog.addEventListener("scroll", markScroll, { passive: true });
 window.addEventListener("resize", markScroll);
@@ -1330,7 +1474,7 @@ document.addEventListener("drop", (event) => {
   event.preventDefault();
   const file = event.dataTransfer?.files[0];
   if (file === undefined) return;
-  if (adding?.step === "folder" || (adding === undefined && section.kind === "microapps")) dropFolder(file);
+  if (adding?.step === "folder" || adding?.step === "artifact" || (adding === undefined && section.kind === "microapps")) dropFolder(file);
 });
 
 // ---- Shared sessions ----
@@ -2670,7 +2814,6 @@ async function start(): Promise<void> {
     api.launcherStatus().catch(() => undefined),
     api.updates.state().catch(() => undefined),
     api.taskAgent().then((id) => { taskAgent = id; }, () => undefined),
-    api.agentStatus(OPERATOR).then((st) => { operator = st; }, () => undefined),
     loadMicroapps(),
     loadBackups(),
     loadComponents(),
@@ -2690,6 +2833,13 @@ async function start(): Promise<void> {
     await fillFromLink(joining);
   }
   render();
+  // Whether an agent is installed can take a login shell to find out, so the tools' switches are drawn off until read.
+  for (const id of HARNESS_IDS) {
+    void api.agentStatus(id).then((st) => {
+      operators.set(id, st);
+      render();
+    }, () => undefined);
+  }
   followSessions();
   await showTabs();
   // Laid out with the real bar and every section filled: the view may be shown now, so nothing moves as it opens.
