@@ -81,6 +81,8 @@ describe.skipIf(!runs)("lobby-desk", { timeout: 60_000 }, () => {
       for (const e of [{ t: "k", c: 4, s: 1 }, { t: "k", c: 4, s: 0 }, { t: "b", n: 1, d: true }, { t: "b", n: 1, d: false }, { t: "w", x: 0, y: 120 }]) expect(watch.said).toContainEqual(e);
     }, 2000);
     await vi.waitFor(() => expect(watch.said.at(-1)).toEqual({ t: "let-go" }), 6000);
+    watch.write("open none");                                        // it is back at the right edge, where a move right is a push
+    await new Promise((r) => setTimeout(r, 200));
     const before = watch.said.length;
     person.use();
     await new Promise((r) => setTimeout(r, 300));
