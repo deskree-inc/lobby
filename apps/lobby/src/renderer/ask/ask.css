@@ -75,9 +75,23 @@ html, body {
 /* Open settings sits on the left, apart from the answers. */
 .a-settings { margin-right: auto; }
 
+/* The code that pairs two computers (ADR 0095), to be read across a desk. */
+.a-code {
+  margin: var(--lobby-space-8) 0;
+  text-align: center;
+  font-family: var(--lobby-font-mono);
+  font-size: 40px;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  user-select: text;
+}
+.a-code[hidden] { display: none; }
+
 /* The join box (ADR 0062): the invitation and the name, full width, then why the last try was refused and the address
    notice, as the settings view's join step shows them. */
 .a-join { display: flex; flex-direction: column; gap: var(--lobby-space-12); }
 .a-join[hidden], .a-join .c-callout[hidden] { display: none; }
 .a-field { width: 100%; }
 .a-join-text { font-family: var(--lobby-font-mono); resize: none; overflow-wrap: anywhere; }
+/* A pairing code is one line (ADR 0095). */
+.a-join-text[rows="1"] { height: 44px; min-height: 0; padding-block: 10px; font-size: var(--lobby-text-16); line-height: 22px; overflow: hidden; }

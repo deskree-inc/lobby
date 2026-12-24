@@ -107,6 +107,7 @@ import { testSessions } from "./test-sessions";
 import { testTools } from "./test-tools";
 import { testTransport } from "./test-transport";
 import { barFrom, loadWindowStyle, OVERLAY_BAR, overlayColors, titleBarFor, useToolbarWindowSafely, type BarChrome } from "./window-chrome";
+import { createDeskHere } from "./desk/desk-node";
 import { commandEnvNames } from "./platform";
 
 const BOARD_URL = "lobby-app://board/";
@@ -1432,8 +1433,25 @@ async function start(): Promise<void> {
   imports.onRemove(async (id) => { speech.closeAll(id); voice.hush(id); });
   app.on("will-quit", () => { speech.stop(); voice.stop(); });
 
+  // One mouse and keyboard for several computers (ADR 0095), while any microapp holds the desk switch. Both pairing
+  // dialogs are Lobby's own, so no microapp sees a code.
+  const { desk, openAccess } = createDeskHere({
+    userData, appPath: app.getAppPath(),
+    // The end-to-end tests' own port and stand-in for the program, never in a packaged Lobby.
+    ...(!app.isPackaged && process.env.LOBBY_DESK_PROGRAM ? { program: process.env.LOBBY_DESK_PROGRAM } : {}),
+    ...(!app.isPackaged && process.env.LOBBY_DESK_PORT ? { port: Number(process.env.LOBBY_DESK_PORT) } : {}),
+    allowed: () => registry.list().some((m) => grants.has(m.id, "desk") && !removing(m.id)),
+    showCode: async (details, over) => askInWindow?.deskCode(details, over),
+    askJoin: async (details) => askInWindow?.deskJoin(details) ?? "cancel",
+  });
+  grants.onChange((_id, p) => { if (p === "desk") desk.allowedChanged(); });
+  imports.onRemove(async () => desk.allowedChanged());
+  app.on("will-quit", () => desk.stop());
+  desk.allowedChanged();                                       // goes on where it was when Lobby last quit
+
   startLibrary({
     check, grants, sessions, events, notifier, previews, speech, voice,
+    desk: { service: desk, nameOf: (id) => shown(registry.get(id)?.name ?? "the same microapp"), openAccess },
     identity: { microappOf },
     widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames(), ...hostPages.frames(), ...background.frames()],
     // Where a frame runs (ADR 0068), so a page loaded unseen can tell it is not the one the person sees.

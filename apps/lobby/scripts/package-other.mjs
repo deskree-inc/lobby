@@ -24,6 +24,8 @@ const lobby = join(dirname(fileURLToPath(import.meta.url)), "..");
 const root = join(lobby, "..", "..");
 const dist = join(lobby, "dist");
 const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer"];
+// The program that shares the mouse and keyboard with other computers (ADR 0095), built by build:desk.
+const deskProgram = (platform) => `native/desk/build/lobby-desk${platform === "win32" ? ".exe" : ""}`;
 const RESOURCES = ["microapps", "design", "templates/microapp", "docs/microapps/guide.md", "docs/microapps/README.md"];
 
 class Failure extends Error {}
@@ -53,11 +55,11 @@ export async function packageOther(platform = process.platform, arch = process.a
   const pkg = JSON.parse(readFileSync(join(lobby, "package.json"), "utf8"));
   const stage = mkdtempSync(join(tmpdir(), "lobby-package-"));
   try {
-    for (const file of APP_FILES) {
+    for (const file of [...APP_FILES, deskProgram(platform)]) {
       try {
         cpSync(join(lobby, file), join(stage, file), { recursive: true });
       } catch {
-        fail(`${file} is missing: run electron-vite build first`);
+        fail(`${file} is missing: run electron-vite build and build:desk first`);
       }
     }
     let paths;
@@ -99,6 +101,7 @@ export async function packageOther(platform = process.platform, arch = process.a
     const own = relative(root, join(lobby, "resources"));
     for (const file of tracked(own)) copyTracked(file, join(resources, relative(own, file)));
     if (platform === "linux") chmodSync(join(resources, "hook-forward.sh"), 0o755);
+    if (platform === "linux") chmodSync(join(resources, "app", deskProgram(platform)), 0o755);
 
     const archive = join(dist, otherArchiveName(platform, pkg.version, arch));
     rmSync(archive, { force: true });
@@ -212,7 +215,7 @@ function deb(folder, version, arch) {
       "Maintainer: Lobby",
       "Section: devel",
       "Priority: optional",
-      "Depends: libgtk-3-0 | libgtk-3-0t64, libnss3, libxss1, libasound2 | libasound2t64, libgbm1, git",
+      "Depends: libgtk-3-0 | libgtk-3-0t64, libnss3, libxss1, libasound2 | libasound2t64, libgbm1, libxtst6, libxi6, libxrandr2, git",
       "Recommends: curl, lsof",
       "Description: Lobby",
       " A desktop app that sits beside an AI coding harness and shows which agent sessions need you.",

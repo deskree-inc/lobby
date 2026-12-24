@@ -29,6 +29,8 @@ import type { Person, SessionEvent, Sessions } from "../sessions/service";
 import type { SessionSettings } from "../sessions/settings";
 import type { Kind, SessionId } from "../sessions/wire";
 import { handleFor, handleFrameFor, type CallerCheck } from "./callers";
+import type { Desk } from "../desk/desk";
+import { LOBBY_DESK_STATUS, LOBBY_DESK_CHANGED, LOBBY_DESK_ADD, LOBBY_DESK_JOIN, LOBBY_DESK_TURN, LOBBY_DESK_PLACE, LOBBY_DESK_CHANGE, LOBBY_DESK_REMOVE, LOBBY_DESK_LEAVE, LOBBY_DESK_CLIPBOARD, LOBBY_DESK_ACCESS } from "../../shared/ipc";
 import type { EventBus } from "./events";
 import type { Notifier } from "./notify";
 import type { Voice } from "./speak";
@@ -105,7 +107,7 @@ function kindOf(opts: unknown): Kind | undefined {
 }
 
 // The names a microapp may ask for in place: every named permission but shared sessions.
-const ASKABLE: ReadonlySet<string> = new Set<PermissionName>(["sessions", "agent-read", "agent-act", "agent-projects", "commands", "servers", "outside-tools", "camera", "microphone", "screen", "speech", "notifications", "background"]);
+const ASKABLE: ReadonlySet<string> = new Set<PermissionName>(["sessions", "agent-read", "agent-act", "agent-projects", "commands", "servers", "outside-tools", "camera", "microphone", "screen", "speech", "desk", "notifications", "background"]);
 
 // start's options: none, or a plain object with a port from 1 to 65535 and replace as a boolean, each optional.
 function startOptions(opts: unknown): { port?: number; replace?: boolean } | undefined {
@@ -140,6 +142,7 @@ export function startLibrary(deps: {
   notifier?: Notifier;
   speech?: Speech;
   voice?: Voice;
+  desk?: { service: Desk; nameOf(id: string): string; openAccess(): Promise<{ ok: true } | { ok: false; reason: string }> };
   previews?: Previews;
   agent?: MicroappTasks;
   commands?: DirectCommands;
@@ -392,6 +395,38 @@ export function startLibrary(deps: {
         asking.delete(caller.id);
       }
     });
+  }
+
+  // One mouse and keyboard for several computers (ADR 0095). Every call is under the desk switch, asked again each time.
+  // The preload sends add, join, turn on, remove, leave and access only right after a click or key press in the frame.
+  // What a frame is told holds no key, click, clipboard, code or address.
+  if (deps.desk) {
+    const { service, nameOf, openAccess } = deps.desk;
+    const NOT_ON = { ok: false, reason: "Sharing the mouse and keyboard is switched off for this microapp." } as const;
+    const on = (id: string) => grants.has(id, "desk");
+    handleFor("microapp", LOBBY_DESK_STATUS, check, (caller) => (on(caller.id) ? service.status() : { state: "off" }));
+    handleFor("microapp", LOBBY_DESK_ADD, check, (caller) => (on(caller.id) ? service.add(nameOf(caller.id)) : NOT_ON));
+    handleFor("microapp", LOBBY_DESK_JOIN, check, (caller) => (on(caller.id) ? service.join(nameOf(caller.id)) : NOT_ON));
+    handleFor("microapp", LOBBY_DESK_TURN, check, (caller, to) => (on(caller.id) ? service.turn(to === true) : NOT_ON));
+    handleFor("microapp", LOBBY_DESK_PLACE, check, (caller, id, at) => (on(caller.id) ? service.place(id, at) : NOT_ON));
+    handleFor("microapp", LOBBY_DESK_CHANGE, check, (caller, id, to) => (on(caller.id) ? service.change(id, to) : NOT_ON));
+    handleFor("microapp", LOBBY_DESK_REMOVE, check, (caller, id) => (on(caller.id) ? service.remove(id) : NOT_ON));
+    handleFor("microapp", LOBBY_DESK_LEAVE, check, (caller) => (on(caller.id) ? service.leave() : NOT_ON));
+    handleFor("microapp", LOBBY_DESK_CLIPBOARD, check, (caller, to) => (on(caller.id) ? service.setClipboard(to) : NOT_ON));
+    handleFor("microapp", LOBBY_DESK_ACCESS, check, (caller) => (on(caller.id) ? openAccess() : NOT_ON));
+    const tell = (only?: string) => {
+      for (const frame of deps.widgets()) {
+        try {
+          const id = identity.microappOf(frame);
+          if (id === undefined || (only !== undefined && id !== only) || frame.isDestroyed()) continue;
+          frame.send(LOBBY_DESK_CHANGED, on(id) ? service.status() : { state: "off" });
+        } catch {
+          // The frame went away.
+        }
+      }
+    };
+    service.onChange(() => tell());
+    grants.onChange((id, p) => { if (p === "desk") tell(id); });
   }
 
   // Lobby's project list, under sessions: the folders it holds are the ones each session's record already shows. Under

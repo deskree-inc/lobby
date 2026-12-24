@@ -50,6 +50,12 @@ const NAMED: Record<Exclude<PermissionName, "shared-sessions">, { label: string;
   screen: { label: "Show your screen", text: "macOS asks which screen or window each time. It can send the picture to other machines.", weight: "strong" },
   // ADR 0090.
   speech: { label: "Transcribe and speak", text: "Turns audio into text and text into a voice, on this Mac. One-time downloads: 270 MB and 170 MB.", weight: "normal" },
+  // ADR 0095.
+  desk: {
+    label: "Share your mouse and keyboard",
+    text: "Use one mouse and keyboard, and what you copy, across computers you pair with a code. It never sees what you type.",
+    weight: "strong",
+  },
   // ADR 0068.
   notifications: { label: "Show notifications", text: "It can show you notifications, even when it is not open.", weight: "normal" },
   background: { label: "Run on its own", text: "Lobby opens it unseen every so often, even when you have not opened it.", weight: "strong" },
