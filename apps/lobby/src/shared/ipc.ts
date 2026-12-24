@@ -62,6 +62,14 @@ export const LOBBY_OPEN_SETTINGS = "lobby:open-settings" as const;
 export const LOBBY_OPEN_PAGE = "lobby:open-page" as const;
 export const LOBBY_SHOW_FOLDER = "lobby:show-folder" as const;
 export const LOBBY_CHOOSE_FOLDER = "lobby:choose-folder" as const;
+// window.lobby.folders (ADR 0094): files in a folder the person picked for the microapp.
+export const LOBBY_FOLDERS_LIST = "lobby:folders-list" as const;
+export const LOBBY_FOLDERS_PICK = "lobby:folders-pick" as const;
+export const LOBBY_FOLDERS_ENTRIES = "lobby:folders-entries" as const;
+export const LOBBY_FOLDERS_READ = "lobby:folders-read" as const;
+export const LOBBY_FOLDERS_WRITE = "lobby:folders-write" as const;
+export const LOBBY_FOLDERS_TRASH = "lobby:folders-trash" as const;
+export const LOBBY_FOLDERS_MOVE = "lobby:folders-move" as const;
 export const LOBBY_OPEN_LINK = "lobby:open-link" as const;
 // One request to a program on this Mac, at a port the microapp declares in "local" and the person switched on.
 export const LOBBY_LOCAL_FETCH = "lobby:local-fetch" as const;

@@ -3,7 +3,7 @@
 // checks the sending frame of every call. A sandboxed preload cannot import src/shared/ipc.ts, so the channel
 // names are repeated here as literals. The shared/library import is type-only, so the build erases it.
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { JsonValue, LobbyLibrary, MicroappTaskEvent, SessionsFeed, SharedNow, SpeechLine, SpeechSound, SpeechStatus, TrackpadMoment } from "../shared/library";
+import type { FolderEntry, FolderInfo, JsonValue, LobbyLibrary, MicroappTaskEvent, SessionsFeed, SharedNow, SpeechLine, SpeechSound, SpeechStatus, TrackpadMoment } from "../shared/library";
 
 const NOT_JSON = "The value is not JSON.";
 
@@ -458,6 +458,21 @@ if (onBoard) {
         : Promise.reject(new Error(NOT_JSON)),
       remove: (key: unknown) => stateCall<null>("lobby:state-remove", key).then(() => undefined),
       keys: () => stateCall<string[]>("lobby:state-keys"),
+    },
+    // Files in the folders the person picked for this microapp (ADR 0094). Each call resolves to main's value or rejects
+    // with exactly its reason, as state does. pick only right after a click or key press here, so a microapp cannot
+    // put the folder dialog up on its own.
+    folders: {
+      list: () => stateCall<FolderInfo[]>("lobby:folders-list"),
+      pick: (index: unknown) => navigator.userActivation.isActive
+        ? ipcRenderer.invoke("lobby:folders-pick", index) as Promise<Sent>
+        : Promise.resolve({ ok: false, reason: "A folder is picked only right after the person clicks or presses a key." } as const),
+      entries: (index: unknown, dir?: unknown) => stateCall<FolderEntry[]>("lobby:folders-entries", index, dir),
+      read: (index: unknown, path: unknown, opts?: unknown) => stateCall<string>("lobby:folders-read", index, path, opts),
+      write: (index: unknown, path: unknown, data: unknown, opts?: unknown) =>
+        stateCall<null>("lobby:folders-write", index, path, data, opts).then(() => undefined),
+      trash: (index: unknown, path: unknown) => stateCall<null>("lobby:folders-trash", index, path).then(() => undefined),
+      move: (index: unknown, from: unknown, to: unknown) => stateCall<null>("lobby:folders-move", index, from, to).then(() => undefined),
     },
     agent: {
       run: agentRun,

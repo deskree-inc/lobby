@@ -61,6 +61,7 @@ import { artifactFetch, artifactFolder, artifactSiteFolder, olderHandshake, Priv
 import { savedByClaude } from "./microapps/artifact-save";
 import { createDrafts } from "./microapps/drafts";
 import { loadFolderGrants, touchesOwn } from "./microapps/folders";
+import { folderFiles } from "./microapps/folder-files";
 import { fetchFromGit, systemGit, type GitHubLogin } from "./microapps/git";
 import { loadGrants, type Grants } from "./microapps/grants";
 import { createImporter, type Importer } from "./microapps/importer";
@@ -1451,6 +1452,25 @@ async function start(): Promise<void> {
     },
     openLink: (url) => openLink(url, (href) => shell.openExternal(href)),
     state,
+    // Files in a folder the person picked (ADR 0094). A deleted file goes to the system's Trash, never away for good.
+    folderFiles: folderFiles({ folders, manifestOf: (id) => registry.get(id), trashItem: (path) => shell.trashItem(path) }),
+    // Lobby's folder dialog for a declared folder, over the window the click came from, naming the microapp and the
+    // folder's purpose (the author's words, shown as theirs). A folder picked replaces any picked before.
+    pickFolder: async (id, index) => {
+      const m = registry.get(id);
+      const ask = m?.folders?.[index];
+      if (!m || !ask) return { ok: false, reason: "That microapp does not declare that folder." };
+      const window = BrowserWindow.getFocusedWindow() ?? current?.window;
+      const options = {
+        title: `Choose a folder for ${m.name}`,
+        message: `${m.name} asks for a folder${ask.write ? " it can change" : " to read"}. It says: ${ask.purpose}`,
+        buttonLabel: "Choose",
+        properties: ["openDirectory", "createDirectory"] as ("openDirectory" | "createDirectory")[],
+      };
+      const { canceled, filePaths } = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+      if (canceled || !filePaths[0]) return { ok: false, reason: "No folder was picked." };
+      return folders.choose(id, index, filePaths[0]);
+    },
     agent,
     commands: directCommands,
     projects,
