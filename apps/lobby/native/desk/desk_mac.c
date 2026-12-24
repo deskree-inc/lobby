@@ -41,6 +41,13 @@ static CGPoint pointer(void) {
   CFRelease(e);
   return p;
 }
+// macOS moves the pointer a moment after a move is posted, so moves that arrive together would each start from the same
+// old place and all but the last be lost. The last place posted counts until the moves pause; then the system's does,
+// which also knows what the person at this Mac did.
+static CGPoint g_put;
+static CFAbsoluteTime g_put_at;
+static void put(CGPoint p) { g_put = p; g_put_at = CFAbsoluteTimeGetCurrent(); }
+static CGPoint pointer_now(void) { return CFAbsoluteTimeGetCurrent() - g_put_at < 0.2 ? g_put : pointer(); }
 
 // Hiding the pointer from a program with no window needs the connection's own say-so. The two calls are not in a
 // header; without them the pointer only stays where it was, so they are looked up and may be missing.
@@ -161,14 +168,15 @@ static CGMouseButton move_button(void) {
   return kCGMouseButtonLeft;
 }
 static void move(int dx, int dy) {
-  Spot to = moved(spot(pointer()), dx, dy);
+  Spot to = moved(spot(pointer_now()), dx, dy);
+  put(point(to));
   post_mouse(move_type(), point(to), move_button(), 0, dx, dy);
   if (!g_buttons) push(to, dx, dy, 15, now_ms());
 }
 static void button(int wire, int down) {
   int n = wire == 3 ? 1 : wire == 2 ? 2 : wire - 1;
   if (wire < 1 || wire > 5 || down == ((g_buttons >> n) & 1)) return;
-  CGPoint p = pointer();
+  CGPoint p = pointer_now();
   CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
   if (down) {
     g_clicks = now - g_click_at < 0.5 && hypot(p.x - g_click_where.x, p.y - g_click_where.y) < 5 ? g_clicks + 1 : 1;
@@ -237,6 +245,7 @@ static void heard(const char *text) {
     if (side == SIDE_NONE) return;
     CGPoint p = point(inside(side, atof(l.b)));
     CGWarpMouseCursorPosition(p);
+    put(p);
     post_mouse(kCGEventMouseMoved, p, kCGMouseButtonLeft, 0, 0, 0);
     g_last_hit = now_ms();
   } else if (!strcmp(l.word, "m")) move(atoi(l.a), atoi(l.b));
