@@ -3,7 +3,7 @@
 // checks the sending frame of every call. A sandboxed preload cannot import src/shared/ipc.ts, so the channel
 // names are repeated here as literals. The shared/library import is type-only, so the build erases it.
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { FolderEntry, FolderInfo, JsonValue, LobbyLibrary, MicroappTaskEvent, SessionsFeed, SharedNow, TrackpadMoment } from "../shared/library";
+import type { FolderEntry, FolderInfo, JsonValue, LobbyLibrary, MicroappTaskEvent, SessionsFeed, SharedNow, SpeechLine, SpeechSound, SpeechStatus, TrackpadMoment } from "../shared/library";
 
 const NOT_JSON = "The value is not JSON.";
 
@@ -382,6 +382,42 @@ if (onBoard) {
       projects: () => ipcRenderer.invoke("lobby:sessions-projects"),
     },
     openSettings: () => ipcRenderer.invoke("lobby:open-settings"),
+    // Speech turned into text on this Mac (ADR 0090). The model is fetched only right after a click or key press here.
+    speech: {
+      status: () => ipcRenderer.invoke("lobby:speech-status") as Promise<SpeechStatus>,
+      prepare: () => navigator.userActivation.isActive
+        ? ipcRenderer.invoke("lobby:speech-prepare") as Promise<Sent>
+        : Promise.resolve({ ok: false, reason: "The model is fetched only right after the person clicks or presses a key." } as const),
+      open: (opts?: unknown) => ipcRenderer.invoke("lobby:speech-open", opts) as Promise<{ ok: true; stream: number } | { ok: false; reason: string }>,
+      send: (stream: unknown, samples: unknown) => {
+        // Copied to plain bytes here, so main is given nothing but the samples.
+        if (!(samples instanceof Float32Array) || samples.length === 0 || samples.length > 16_000) return;
+        ipcRenderer.invoke("lobby:speech-audio", stream, samples.buffer.slice(samples.byteOffset, samples.byteOffset + samples.byteLength)).catch(() => undefined);
+      },
+      terms: (terms: unknown) => ipcRenderer.invoke("lobby:speech-terms", terms) as Promise<Sent>,
+      close: (stream: unknown) => ipcRenderer.invoke("lobby:speech-close", stream).then(() => undefined),
+      onLine: (cb: (line: SpeechLine) => void) => listen<{ line?: SpeechLine }>("lobby:speech-event", (m) => { if (m.line) cb(m.line); }),
+      onClosed: (cb: (closed: { stream: number; reason: string }) => void) =>
+        listen<{ closed?: { stream: number; reason: string } }>("lobby:speech-event", (m) => { if (m.closed) cb(m.closed); }),
+      voiceStatus: () => ipcRenderer.invoke("lobby:speech-voice-status") as Promise<SpeechStatus>,
+      prepareVoice: () => navigator.userActivation.isActive
+        ? ipcRenderer.invoke("lobby:speech-voice-prepare") as Promise<Sent>
+        : Promise.resolve({ ok: false, reason: "The voice is fetched only right after the person clicks or presses a key." } as const),
+      say: (text: unknown, opts?: unknown) => ipcRenderer.invoke("lobby:speech-say", text, opts) as Promise<{ ok: true; say: number } | { ok: false; reason: string }>,
+      hush: () => ipcRenderer.invoke("lobby:speech-hush").then(() => undefined),
+      // Main sends 16-bit samples; the page is given the floats an AudioBuffer takes.
+      onSound: (cb: (sound: SpeechSound) => void) =>
+        listen<{ sound?: { say: number; rate: number; pcm: Uint8Array } }>("lobby:speech-event", (m) => {
+          if (!m.sound) return;
+          const bytes = m.sound.pcm;
+          const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength - (bytes.byteLength % 2));
+          const samples = new Float32Array(view.byteLength / 2);
+          for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
+          cb({ say: m.sound.say, samples, rate: m.sound.rate });
+        }),
+      onSaid: (cb: (said: { say: number; ok: boolean; reason?: string }) => void) =>
+        listen<{ said?: { say: number; ok: boolean; reason?: string } }>("lobby:speech-event", (m) => { if (m.said) cb(m.said); }),
+    },
     // A notification under the notifications switch, and the wakes of a microapp that runs on its own (ADR 0068).
     notify: (req: unknown) => ipcRenderer.invoke("lobby:notify", req) as Promise<Sent>,
     onWake: (cb: () => void) => listen<void>("lobby:wake", () => cb()),

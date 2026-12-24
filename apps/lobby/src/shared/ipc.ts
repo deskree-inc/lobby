@@ -105,6 +105,18 @@ export const LOBBY_SURFACE = "lobby:surface" as const;
 export const LOBBY_HOST_PROJECT = "lobby:host-project" as const;
 // A notification a microapp shows, and main telling a microapp's frame it was woken (ADR 0068).
 export const LOBBY_NOTIFY = "lobby:notify" as const;
+// Speech turned into text on this Mac (ADR 0090), and main telling the frame that opened a stream what was said.
+export const LOBBY_SPEECH_STATUS = "lobby:speech-status" as const;
+export const LOBBY_SPEECH_PREPARE = "lobby:speech-prepare" as const;
+export const LOBBY_SPEECH_OPEN = "lobby:speech-open" as const;
+export const LOBBY_SPEECH_AUDIO = "lobby:speech-audio" as const;
+export const LOBBY_SPEECH_TERMS = "lobby:speech-terms" as const;
+export const LOBBY_SPEECH_CLOSE = "lobby:speech-close" as const;
+export const LOBBY_SPEECH_EVENT = "lobby:speech-event" as const;
+export const LOBBY_SPEECH_VOICE_STATUS = "lobby:speech-voice-status" as const;
+export const LOBBY_SPEECH_VOICE_PREPARE = "lobby:speech-voice-prepare" as const;
+export const LOBBY_SPEECH_SAY = "lobby:speech-say" as const;
+export const LOBBY_SPEECH_HUSH = "lobby:speech-hush" as const;
 export const LOBBY_WAKE = "lobby:wake" as const;
 // A preview window for a declared local port (ADR 0068).
 export const LOBBY_PREVIEW_OPEN = "lobby:preview-open" as const;
@@ -216,5 +228,10 @@ export const BOARD_SESSION_COPY_INVITATION = "board:session-copy-invitation" as 
 export const BOARD_SESSION_REMOVE = "board:session-remove" as const;
 export const BOARD_SESSION_LEAVE = "board:session-leave" as const;
 // General settings (widget board plan Task 111), registered for the settings caller only.
+// Settings › Components (ADR 0091): the list, Delete and Show in Finder; and a push when any of it changes.
+export const SETTINGS_COMPONENTS = "settings:components" as const;
+export const SETTINGS_COMPONENTS_REMOVE = "settings:components-remove" as const;
+export const SETTINGS_COMPONENTS_SHOW_FOLDER = "settings:components-show-folder" as const;
+export const SETTINGS_COMPONENTS_CHANGED = "settings:components-changed" as const;   // main to the settings view: a push, never registered
 export const SETTINGS_GENERAL = "settings:general" as const;
 export const SETTINGS_SET_GENERAL = "settings:set-general" as const;

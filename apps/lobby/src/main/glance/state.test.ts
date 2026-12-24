@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import type { HarnessId, SessionRecord, SessionStatus } from "../../shared/types";
-import { needsYou, reduce, sweep, type GlanceEvent, type GlanceState } from "./state";
+import { callsPerson, needsYou, reduce, sweep, type GlanceEvent, type GlanceState } from "./state";
 
 type Kind = GlanceEvent["kind"];
 type EventFields = {
@@ -179,6 +179,20 @@ describe("needsYou", () => {
     expect(needsYou(rec("finished"))).toBe(true);
     expect(needsYou(rec("running"))).toBe(false);
     expect(needsYou(rec("stale"))).toBe(false);
+  });
+});
+
+describe("callsPerson", () => {
+  it("a microapp's own task calls the person only while it waits on them; any other session calls as needsYou says", () => {
+    for (const cwd of ["/data/microapp-data/notes/work", "C:\\data\\microapp-data\\notes\\work", "/data/microapp-data/notes/work/sub"]) {
+      expect(callsPerson(rec("waiting", { cwd }))).toBe(true);
+      expect(callsPerson(rec("finished", { cwd }))).toBe(false);
+      expect(callsPerson(rec("idle", { cwd }))).toBe(false);
+      expect(callsPerson(rec("running", { cwd }))).toBe(false);
+    }
+    expect(callsPerson(rec("finished"))).toBe(true);
+    expect(callsPerson(rec("finished", { cwd: "/data/microapp-data/notes/workshop" }))).toBe(true);
+    expect(callsPerson(rec("running"))).toBe(false);
   });
 });
 

@@ -14,7 +14,7 @@ const fixtures = path.join(__dirname, "../fixtures/microapps");
 const SETTINGS_URL = "lobby-app://settings/";
 const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s looking up the claude program
 const NAMES = ["agentConnect", "agentDisconnect", "agentPlan", "agentStatus", "approveImport", "checkForUpdate", "chooseArtifact", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeDocs", "closeTab",
-  "communityApp", "communityPlace", "discardImport", "docsPlace", "forgetAlwaysRun", "general", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus", "home",
+  "communityApp", "communityPlace", "components", "discardImport", "docsPlace", "forgetAlwaysRun", "general", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus", "home",
   "importArtifactLink", "importDroppedArtifact", "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "microapps", "onCommunityAdd", "onFullScreen",
   "onHarnessStatus", "onJoinStep", "onMicroappsChange", "onPanelWidth", "onShown", "onTabs", "onUpdatesChange", "openAgentPage", "openCommunity", "openDocs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
   "removeMicroapp", "separate", "sessions", "setCap", "setGeneral", "setPanelWidth", "setPermission", "setTaskAgent", "setTaskChoice", "setTaskModel", "stageDraft", "startDraft", "stopArtifactLink",
@@ -170,7 +170,7 @@ test("openSettings from the board shows the view over the whole window, and Clos
   expect(placed.bounds).toEqual({ x: 0, y: 0, width: placed.size[0], height: placed.size[1] });
 
   // The page: the gear pressed in place of a Settings tab, its sidebar, and the design tokens from its own site.
-  await expect.poll(() => inView<string>(id, "document.querySelector('.s-side')?.innerText ?? ''")).toMatch(/^General\s+Agents\s+Microapps\s+Relay\s+Privacy\s+Updates$/);
+  await expect.poll(() => inView<string>(id, "document.querySelector('.s-side')?.innerText ?? ''")).toMatch(/^General\s+Agents\s+Microapps\s+Components\s+Relay\s+Privacy\s+Updates$/);
   expect(await inView(id, "document.querySelector('.c-tab.on')")).toBeNull();
   expect(await inView(id, "document.querySelector('button.settings.on').getAttribute('aria-label')")).toBe("Settings");
   expect(await inView(id, "location.href")).toBe(SETTINGS_URL);
@@ -270,8 +270,8 @@ test("the board's globals and window.lobby hold none of the new calls", async ()
     "agentStatus", "agentPlan", "agentConnect", "agentDisconnect"];
   // window.lobbyBoard's keys, as host.spec.ts pins them.
   const boardKeys = ["addFromCommunity", "chrome", "community", "communityTab", "copyDocs", "copyInvitation", "docs", "docsTab", "editing", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
-    "onEditLayout", "onFullScreen", "onGoHome", "onOpenCommunity", "onOpenDocs", "onPanelWidth", "onSurface", "openBehind", "openSettings", "prepareSettings", "removeFromSession",
-    "run", "separate", "session", "setPanelWidth", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu"];
+    "onEditLayout", "onFullScreen", "onGoHome", "onOpenCommunity", "onOpenDocs", "onPanelWidth", "onSurface", "onUpdates", "openBehind", "openSettings", "openUpdate", "prepareSettings", "removeFromSession",
+    "run", "separate", "session", "setPanelWidth", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu", "updates"];
   const page = await launch();
   await firstFeed(page);
   expect(await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort())).toEqual(boardKeys);
@@ -687,7 +687,7 @@ test("opening settings contacts no relay, and the line reads Not checked", async
   })()`)).toEqual([true, true]);
   // Still the same document, and the sidebar still has no Shared sessions: the relay has a page of its own (ADR 0055).
   expect(await inView(id, "location.href")).toBe(`${SETTINGS_URL}#shared`);
-  expect(await inView(id, "document.querySelector('.s-side').innerText")).toMatch(/^General\s+Agents\s+Microapps\s+Relay\s+Privacy\s+Updates$/);
+  expect(await inView(id, "document.querySelector('.s-side').innerText")).toMatch(/^General\s+Agents\s+Microapps\s+Components\s+Relay\s+Privacy\s+Updates$/);
   expect(accepted()).toBe(0);
 });
 

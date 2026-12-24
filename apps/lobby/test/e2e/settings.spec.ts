@@ -513,11 +513,11 @@ test("every control is reachable and operable from the keyboard", async () => {
 
   // Tab order: the Home tab, the gear, the sidebar, then the section's controls.
   const seen: string[] = [];
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 10; i++) {
     await press(id, "Tab");
     seen.push(await focusedKey(id));
   }
-  expect(seen).toEqual(["c-tab home", "c-ibtn settings on", "side:general", "side:agents", "side:microapps", "side:relay", "side:privacy",
+  expect(seen).toEqual(["c-tab home", "c-ibtn settings on", "side:general", "side:agents", "side:microapps", "side:components", "side:relay", "side:privacy",
     "side:updates", "open-at-login"]);
 
   // Agents from the sidebar, then Tab to its first control.
@@ -525,7 +525,7 @@ test("every control is reachable and operable from the keyboard", async () => {
   await press(id, "Return");
   await expect.poll(() => text(id, ".s-content h1")).toBe("Agents");
   expect(await focusedKey(id)).toBe("side:agents");
-  for (let i = 0; i < 5; i++) await press(id, "Tab"); // past Microapps, Relay, Privacy and Updates
+  for (let i = 0; i < 6; i++) await press(id, "Tab"); // past Microapps, Components, Relay, Privacy and Updates
   expect(await focusedKey(id)).toBe("connect:claude-code");
 
   // The Model and effort menu: Enter opens it on the saved model, the arrows move, Enter chooses, Esc puts it away.

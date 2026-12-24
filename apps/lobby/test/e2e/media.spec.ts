@@ -338,3 +338,51 @@ test("a camera page's worker reaches its granted domain as the page does, and is
   expect(await fromWorker("https://granted.example.com/second")).toEqual({ ok: false, error: "TypeError", violations: [] });
   expect(await sent()).toEqual(["https://granted.example.com/first"]);
 });
+
+// media-probe, declaring the screen too, in this test's own copy.
+function declareScreen(): void {
+  const file = path.join(microapps, "media-probe", "lobby.json");
+  const manifest = JSON.parse(fs.readFileSync(file, "utf8")) as { permissions: string[] };
+  fs.writeFileSync(file, JSON.stringify({ ...manifest, permissions: [...manifest.permissions, "screen"] }));
+}
+
+// Chromium's older way to ask for the whole screen, which opens no picker (ADR 0092). Several at once, as a page that
+// hopes to win a race would.
+const oldCall = (page: Page) => page.evaluate(() => {
+  const older = { video: { mandatory: { chromeMediaSource: "desktop" } } } as unknown as MediaStreamConstraints;
+  return Promise.all([1, 2, 3].map(() => navigator.mediaDevices.getUserMedia(older)
+    .then((s) => { console.log("got a screen"); return s.getVideoTracks()[0]!.readyState as string; }, (e: Error) => e.name)));
+});
+
+test("a page that asks for the screen by the older call gets no picture and is closed; with the switch off it is only refused", async () => {
+  declareScreen();
+  const board = await launch({ camera: true, screen: true });
+  const page = await openPage(board);
+  const said: string[] = [];
+  page.on("console", (m) => said.push(m.text()));
+  const { id } = (await contentsOf(PAGE))!;
+  // The page goes before it has an answer, so the call ends with it.
+  await expect(oldCall(page)).rejects.toThrow();
+  await expect.poll(() => contentsGone(id)).toBe(true);
+  await expect.poll(() => openOf(board, "media-probe")).toBe("no");
+  expect(said).toEqual([]);
+
+  // It opens again as any page does, and the camera is untouched by any of it.
+  const again = await openPage(board);
+  expect(await ask(again, { video: true })).toEqual(live);
+  await app!.close();
+
+  const off = await openPage(await launch({ camera: true, screen: false }));
+  expect(await oldCall(off)).toEqual(["NotAllowedError", "NotAllowedError", "NotAllowedError"]);
+});
+
+test("getDisplayMedia where macOS's picker is missing shows nothing, and leaves the page open", async () => {
+  test.skip(process.platform === "darwin", "macOS's own picker would open, and no test can answer it");
+  declareScreen();
+  const board = await launch({ screen: true });
+  const page = await openPage(board);
+  await page.bringToFront();
+  await page.locator("body").click();
+  expect(await page.evaluate(() => navigator.mediaDevices.getDisplayMedia({ video: true }).then(() => "shown", () => "refused"))).toBe("refused");
+  expect(await openOf(board, "media-probe")).toBe("inside");
+});

@@ -282,9 +282,9 @@ test("the microapp's page lists every declared permission with its switch", asyn
   for (const p of entry.permissions) {
     expect(await attr(id, `[data-key="switch:full-manifest:${p.key}"]`, "aria-checked"), p.key).toBe(String(p.on));
   }
-  // With no folder chosen yet, its row says why it wants one, and its switch waits.
+  // With no folder chosen yet, its row says why it wants one, and its switch can be pressed: that chooses one.
   const folder = '[data-key="switch:full-manifest:folder:0"]';
-  expect(await inView(id, `document.querySelector('${folder}').disabled`)).toBe(true);
+  expect(await inView(id, `document.querySelector('${folder}').disabled`)).toBe(false);
   expect(await rowOf(id, folder)).toContain(entry.permissions.find((p) => p.key === "folder:0")!.text);
   expect(await has(id, '[data-key="cap:full-manifest"]')).toBe(true);
 });
@@ -378,11 +378,9 @@ test("choosing a folder shows its path, and its switch takes it out of the next 
   const id = await openPage(page, "agent-probe");
   const toggle = '[data-key="switch:agent-probe:folder:0"]';
   expect(await rowOf(id, toggle)).toContain("You pick which one, for the notes to read.");
-  expect(await inView(id, `document.querySelector('${toggle}').disabled`)).toBe(true);
 
   await click(id, '[data-key="choose:agent-probe:0"]');
   await expect.poll(() => rowOf(id, toggle), LOADED).toContain(real);
-  await expect.poll(() => inView(id, `document.querySelector('${toggle}').disabled`)).toBe(false);
   expect(await attr(id, toggle, "aria-checked")).toBe("true");
 
   // A read-only task gets the folder.
@@ -398,6 +396,47 @@ test("choosing a folder shows its path, and its switch takes it out of the next 
   await expect.poll(() => eventsIn(probe), LOADED).toContainEqual({ type: "done", outcome: "completed" });
   expect(launches()).toHaveLength(2);
   expect(launches()[1]!.args).not.toContain("--add-dir");
+});
+
+test("a folder's switch opens the folder dialog when none is chosen; the page then keeps files there until it is off", async () => {
+  test.setTimeout(60_000);
+  editManifest("agent-probe", { folders: [{ purpose: "your notes", write: true }] });
+  board([{ id: "agent-probe", size: "small" }]);
+  const page = await launch();
+  const probe = await frameOf(page, "agent-probe");
+  const id = await openPage(page, "agent-probe");
+  const toggle = '[data-key="switch:agent-probe:folder:0"]';
+  const folders = <T>(call: string): Promise<T | string> => probe.evaluate((c) =>
+    (new Function("folders", `return folders.${c}`) as (f: unknown) => Promise<T>)((window as unknown as { lobby: { folders: unknown } }).lobby.folders)
+      .catch((e: Error) => e.message), call);
+  const NOT_READY = "That folder is not picked, or it is switched off.";
+  expect(await folders(`write(0, "Work/Plan.md", "# Plan")`)).toBe(NOT_READY);
+
+  // The system's folder dialog, answered as the person would: cancelled, then with a folder.
+  const answer = (folder?: string) => app!.evaluate(({ dialog }, f) => {
+    dialog.showOpenDialog = (async () => { (globalThis as { asked?: number }).asked = ((globalThis as { asked?: number }).asked ?? 0) + 1;
+      return f === undefined ? { canceled: true, filePaths: [] } : { canceled: false, filePaths: [f] }; }) as typeof dialog.showOpenDialog;
+  }, folder);
+  const asked = () => app!.evaluate(() => (globalThis as { asked?: number }).asked ?? 0);
+  await answer();
+  await click(id, toggle);
+  await expect.poll(asked).toBe(1);
+  await expect.poll(() => attr(id, toggle, "aria-checked")).toBe("false");
+  expect(await folders("list()")).toEqual([{ index: 0, purpose: "your notes", write: true, ready: false, name: null }]);
+
+  const notes = temp("lobby-e2e-notes-");
+  await answer(notes);
+  await click(id, toggle);
+  await expect.poll(() => attr(id, toggle, "aria-checked"), LOADED).toBe("true");
+  await folders(`write(0, "Work/Plan.md", "# Plan")`);
+  expect(fs.readFileSync(path.join(notes, "Work", "Plan.md"), "utf8")).toBe("# Plan");
+  expect(await folders(`read(0, "Work/Plan.md")`)).toBe("# Plan");
+  expect(await folders(`entries(0, "Work")`)).toMatchObject([{ name: "Plan.md", kind: "file", size: 6 }]);
+  expect(await folders(`read(0, "../x")`)).toContain("The path is not valid");
+
+  await click(id, toggle);
+  await expect.poll(() => attr(id, toggle, "aria-checked")).toBe("false");
+  expect(await folders(`read(0, "Work/Plan.md")`)).toBe(NOT_READY);
 });
 
 test("a cap set to 5 is kept after a restart, and No cap removes it", async () => {

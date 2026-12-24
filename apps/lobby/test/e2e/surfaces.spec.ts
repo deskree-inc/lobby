@@ -526,6 +526,45 @@ test("closing Lobby's window closes every open page, inside and outside, and a n
   expect(await windowCount()).toBe(1);
 });
 
+// What a closing page saves as it goes is kept: its calls are still its microapp's (ADR 0093).
+const sayGoodbye = (page: Page, word: string) => page.evaluate((w) => {
+  const lobby = (window as unknown as { lobby: { state: { set(key: string, value: string): Promise<void> } } }).lobby;
+  addEventListener("beforeunload", () => undefined);
+  addEventListener("pagehide", () => { void lobby.state.set("goodbye", w); });
+}, word);
+const goodbye = async (board: Page) => {
+  await run(board, "open_microapp", { id: "keeps-state" });
+  return (await pageOf(KEEPS)).evaluate(() =>
+    (window as unknown as { lobby: { state: { get(key: string): Promise<unknown> } } }).lobby.state.get("goodbye"));
+};
+
+test("a page's goodbye reaches Lobby when its tab closes", async () => {
+  const board = await launch();
+  await run(board, "open_microapp", { id: "keeps-state" });
+  const page = await pageOf(KEEPS);
+  await sayGoodbye(page, "tab");
+  await run(board, "close_microapp", { id: "keeps-state" });
+  await expect.poll(() => page.isClosed()).toBe(true);
+  expect(await goodbye(board)).toBe("tab");
+});
+
+test("a page's goodbye reaches Lobby when Lobby's window closes", async () => {
+  test.skip(process.platform !== "darwin", "only on macOS does Lobby keep running with no window");
+  const board = await launch();
+  await run(board, "open_microapp", { id: "keeps-state" });
+  const page = await pageOf(KEEPS);
+  await sayGoodbye(page, "window");
+  await app!.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("lobby-app://board/"))!.close();
+  });
+  await expect.poll(() => page.isClosed()).toBe(true);
+  const next = app!.waitForEvent("window");
+  await app!.evaluate(({ app: electronApp }) => { electronApp.emit("activate"); });
+  const again = await next;
+  await expect.poll(() => again.evaluate(() => typeof (window as unknown as { lobbyBoard?: unknown }).lobbyBoard)).toBe("object");
+  expect(await goodbye(again)).toBe("window");
+});
+
 // The views in Lobby's window, lowest first, each named by the address of its contents.
 const stack = () => app!.evaluate(({ BrowserWindow }) => {
   const lobby = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("lobby-app://board/"))!;
