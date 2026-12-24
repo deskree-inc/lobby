@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -46,6 +46,14 @@ describe("a model file is kept only when it is the one expected (ADR 0090)", () 
     await expect(downloadChecked("https://example.test/a", dest, expect_, () => undefined, answering(body, { ok: false }))).rejects.toThrow();
     await expect(downloadChecked("https://example.test/a", dest, expect_, () => undefined, answering(body, { url: "http://example.test/a" }))).rejects.toThrow();
     await expect(downloadChecked("http://example.test/a", dest, expect_, () => undefined, answering(body))).rejects.toThrow();
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  // /dev/full takes a write and says the disk is full, as the last bytes of a file can find it.
+  it.skipIf(!existsSync("/dev/full"))("keeps nothing when the disk is full, even at the last bytes", async () => {
+    const dest = join(dir, "a.ort");
+    await symlink("/dev/full", `${dest}.part`);
+    await expect(downloadChecked("https://example.test/a", dest, { bytes: body.length, sha256 }, () => undefined, answering(body))).rejects.toThrow("ENOSPC");
     expect(await readdir(dir)).toEqual([]);
   });
 });

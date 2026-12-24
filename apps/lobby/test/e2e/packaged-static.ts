@@ -13,7 +13,8 @@ const ROOT = path.join(LOBBY, "../..");
 const VERSION = (JSON.parse(fs.readFileSync(path.join(LOBBY, "package.json"), "utf8")) as { version: string }).version;
 const ADDON = "native/window-style/build/Release/window_style.node";
 // The app's own folder holds these and nothing else.
-const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", ADDON];
+const SPEECH = "native/speech/build/lobby-speech";
+const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", ADDON, SPEECH];
 // With LOBBY_SIGN_IDENTITY set, as when it was packaged, it reads the signed release's zip instead of the preview's.
 const RELEASE = (process.env.LOBBY_SIGN_IDENTITY ?? "") !== "";
 const UPDATER = ["autoUpdater", "setFeedURL", "checkForUpdates", "quitAndInstall"];
@@ -44,7 +45,7 @@ test.afterAll(() => {
 test("the app and the add-on are signed ad hoc, and the signature verifies", () => {
   test.skip(RELEASE, "a signed release is checked by the next test");
   expect(spawnSync("codesign", ["--verify", "--deep", "--strict", app]).status).toBe(0);
-  for (const file of [app, path.join(app, "Contents/Resources/app", ADDON)]) {
+  for (const file of [app, path.join(app, "Contents/Resources/app", ADDON), path.join(app, "Contents/Resources/app", SPEECH)]) {
     const shown = spawnSync("codesign", ["-dv", file], { encoding: "utf8" });
     expect(shown.status).toBe(0);
     expect(shown.stderr).toContain("Signature=adhoc");
@@ -55,13 +56,17 @@ test("the app and the add-on are signed ad hoc, and the signature verifies", () 
 test("a signed release carries the Developer ID, the hardened runtime and a stapled ticket Gatekeeper accepts", () => {
   test.skip(!RELEASE, "the preview is signed ad hoc");
   expect(spawnSync("codesign", ["--verify", "--deep", "--strict", app]).status).toBe(0);
-  for (const file of [app, path.join(app, "Contents/Resources/app", ADDON)]) {
+  for (const file of [app, path.join(app, "Contents/Resources/app", ADDON), path.join(app, "Contents/Resources/app", SPEECH)]) {
     const shown = spawnSync("codesign", ["-dv", "--verbose=4", file], { encoding: "utf8" });
     expect(shown.status).toBe(0);
     expect(shown.stderr).toContain(`Authority=${process.env.LOBBY_SIGN_IDENTITY}`);
     expect(shown.stderr).toContain("Timestamp=");
     expect(shown.stderr).toMatch(/flags=0x10000\(runtime\)/);
   }
+  // The speech program alone may load a library Lobby did not sign (ADR 0091).
+  const rights = (file: string) => spawnSync("codesign", ["-d", "--entitlements", "-", "--xml", file], { encoding: "utf8" }).stdout;
+  expect(rights(path.join(app, "Contents/Resources/app", SPEECH))).toContain("com.apple.security.cs.disable-library-validation");
+  expect(rights(path.join(app, "Contents/Resources/app", ADDON))).not.toContain("disable-library-validation");
   expect(spawnSync("xcrun", ["stapler", "validate", app]).status).toBe(0);
   const assessed = spawnSync("spctl", ["--assess", "--type", "execute", "--verbose=4", app], { encoding: "utf8" });
   expect(assessed.status).toBe(0);
@@ -102,9 +107,10 @@ test("the app holds what a packaged start reads, and its own folder nothing else
   const outside = files(inApp).map((file) => path.relative(inApp, file))
     .filter((file) => !APP_FILES.some((allowed) => file === allowed || file.startsWith(`${allowed}/`)));
   expect(outside).toEqual([]);
-  for (const file of ["package.json", "out/main/index.js", ADDON]) expect(fs.existsSync(path.join(inApp, file))).toBe(true);
+  for (const file of ["package.json", "out/main/index.js", ADDON, SPEECH]) expect(fs.existsSync(path.join(inApp, file))).toBe(true);
   expect(entries(app).filter((e) => e.isDirectory() && e.name === "samples")).toEqual([]);
-  expect(execFileSync("lipo", ["-archs", path.join(inApp, ADDON)], { encoding: "utf8" }).trim()).toBe("arm64");
+  for (const file of [ADDON, SPEECH]) expect(execFileSync("lipo", ["-archs", path.join(inApp, file)], { encoding: "utf8" }).trim()).toBe("arm64");
+  expect(fs.statSync(path.join(inApp, SPEECH)).mode & 0o111).toBe(0o111);
 });
 
 test("no file in the app holds the home folder's path", () => {

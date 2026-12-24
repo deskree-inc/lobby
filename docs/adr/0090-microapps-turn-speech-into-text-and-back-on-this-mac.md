@@ -1,8 +1,8 @@
 # 0090. Microapps turn speech into text, and text into speech, on this Mac
 
-- **Status:** Proposed; amended by [ADR 0091](0091-components-are-downloads-apps-need-kept-in-settings.md): the library, the model and the voice are components the person agrees to in Lobby's own sheet and deletes in Settings, and the program links Moonshine's shared library from PyPI
+- **Status:** Accepted; amended by [ADR 0091](0091-components-are-downloads-apps-need-kept-in-settings.md): the library, the model and the voice are components the person agrees to in Lobby's own sheet and deletes in Settings, and the program links Moonshine's shared library from PyPI
 - **Date:** 2026-12-17
-- **Decided by:** not decided yet. A writer's proposal, built on the branch `microapp-speech` for the product owner to accept, change or refuse. The choice of model was made by the person who asked for the feature, after trying four models with their own voice.
+- **Decided by:** the product owner, 2026-12-23, by asking for it to be fixed and merged after a review of the pull request. How it is built is a writer's proposal. The choice of model was made by the person who asked for the feature, after trying four models with their own voice.
 
 ## Context
 
@@ -25,7 +25,7 @@ Models were measured on an Apple M2 Pro with twelve standup sentences in seven a
 - **The library is fetched at build time, pinned.** `pnpm --filter lobby build:speech` fetches Moonshine Voice v0.1.6's macOS arm64 archive from its GitHub release and refuses it unless its SHA-256 is the one in `scripts/speech.mjs`. Nothing is added to `dependencies` (ADR 0020 holds).
 - **The model is fetched on the person's click, pinned.** `prepare()` works only right after a click or key press in the frame. Main fetches the eight files from `https://download.moonshine.ai/` over https and keeps each only when its size and SHA-256 are the ones in `src/main/host/speech.ts`. They are kept under Lobby's own data folder, one copy for every microapp.
 - **Speaking, under the same switch.** `voiceStatus`, `prepareVoice`, `say`, `hush`, `onSound` and `onSaid`. The voice is Gradium's Phonon (31M parameters, English, Apache 2.0), which Moonshine's library already runs: nothing more is linked. The same program is started a second time in a speaking mode (`native/speech/speak.cpp`); main writes it one say at a time and it writes back 16-bit samples, which go only to the frame that asked. **Lobby plays nothing**: the page plays the samples, so it can also send them into a call. The voice's files (166 MB, four voices) are fetched and pinned the same way as the model, from `https://download.moonshine.ai/tts/`. A say is 1 to 2,000 characters, 8 may wait for a microapp, and `hush()` stops only the caller's own.
-- **Limits.** 8 streams to a microapp and 12 in all; a second of audio a call; audio no more than two seconds ahead of the clock; 100 terms of at most 40 characters; a stream given no audio for 10 seconds is closed. A stream's lines go only to the frame that opened it.
+- **Limits.** 8 streams to a microapp and 12 in all; a second of audio a call; audio no more than two seconds ahead of the clock; 100 terms of at most 40 characters; a stream given no audio for 10 seconds is closed, and so is one the program cannot go on with. A stream's lines go only to the frame that opened it, and none once the switch is off, the line being said included.
 
 ## Alternatives considered
 

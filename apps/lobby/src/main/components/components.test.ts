@@ -22,6 +22,8 @@ function setup(over: { runs?: boolean; answer?: boolean; files?: string[] } = {}
   const removed: string[] = [];
   let gate: (() => void) | undefined;
   let held = false;
+  let failing: ((url: string) => boolean) | undefined;
+  let removal: Promise<void> | undefined;
   const components = createComponents({
     root: "/c",
     runs: over.runs ?? true,
@@ -30,6 +32,7 @@ function setup(over: { runs?: boolean; answer?: boolean; files?: string[] } = {}
     download: async (url, dest, _expect, onBytes) => {
       fetched.push(url);
       if (held) await new Promise<void>((r) => { gate = r; });
+      if (failing?.(url)) throw new Error("the network dropped");
       onBytes(1);
       files.add(dest);
     },
@@ -38,7 +41,7 @@ function setup(over: { runs?: boolean; answer?: boolean; files?: string[] } = {}
     sizeOf: (p) => SIZES[p.split("/").pop()!]!.bytes,
     copyProgram: async (_from, to) => { files.add(to); },
     mark: async (p) => { files.add(p); },
-    remove: async (p) => { removed.push(p); for (const f of [...files]) if (f === p || f.startsWith(`${p}/`)) files.delete(f); },
+    remove: async (p) => { removed.push(p); if (p === LIB) await removal; for (const f of [...files]) if (f === p || f.startsWith(`${p}/`)) files.delete(f); },
     ask: async (asker, about) => { asked.push({ asker, name: about.name, download: about.download, by: about.by }); return over.answer ?? true; },
     unload: (id, reason) => { unloaded.push(`${id}: ${reason}`); },
     join: (...parts) => parts.join("/"),
@@ -47,6 +50,8 @@ function setup(over: { runs?: boolean; answer?: boolean; files?: string[] } = {}
     components, files, fetched, asked, unloaded, removed,
     hold: () => { held = true; },
     release: () => { held = false; gate?.(); },
+    failOn: (when: ((url: string) => boolean) | undefined) => { failing = when; },
+    slowLibraryRemoval: () => { let done: () => void = () => undefined; removal = new Promise<void>((r) => { done = r; }); return () => done(); },
   };
 }
 
@@ -132,6 +137,54 @@ describe("components (ADR 0091)", () => {
     expect(await s.components.remove("voice")).toEqual({ ok: true });
     expect(s.files.has(`${LIB}/checked`)).toBe(false);
     expect(s.components.view().bytes).toBe(0);
+  });
+
+  it("a download that starts while the library is being deleted waits, then fetches the library again", async () => {
+    const s = setup({ files: [...libraryFiles, ...allOf("speech")] });
+    const finish = s.slowLibraryRemoval();
+    const removing = s.components.remove("speech");
+    await new Promise((r) => setTimeout(r, 0));
+    const voice = s.components.get("voice", "Standup room");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.fetched).toEqual([]);
+    finish();
+    expect(await removing).toEqual({ ok: true });
+    expect(await voice).toEqual({ ok: true });
+    expect(s.fetched.filter((u) => u.includes("pythonhosted"))).toHaveLength(1);
+    expect(s.components.ready("voice")).toBe(true);
+  });
+
+  it("what a failed download left is counted and can be deleted; the next ask fetches only the rest", async () => {
+    const s = setup();
+    const last = SPEECH_MODEL.files.at(-1)!;
+    s.failOn((url) => url.endsWith(last.name));
+    expect(await s.components.get("speech", "Standup room")).toMatchObject({ ok: false });
+    const here = SPEECH_MODEL.files.slice(0, -1).reduce((n, f) => n + f.bytes, 0);
+    const library = Object.values(SIZES).reduce((n, f) => n + f.bytes, 0);
+    expect(s.components.view().list[0]).toMatchObject({ state: "partial", here });
+    expect(s.components.view().bytes).toBe(here + library);
+
+    s.failOn(undefined);
+    s.fetched.length = 0;
+    expect(await s.components.get("speech", "Standup room")).toEqual({ ok: true });
+    expect(s.fetched).toEqual([SPEECH_MODEL.base + last.name]);
+
+    s.files.delete(`${speechDir}/${last.name}`);
+    expect(s.components.view().list[0]!.state).toBe("partial");
+    expect(await s.components.remove("speech")).toEqual({ ok: true });
+    expect([...s.files]).toEqual([]);
+  });
+
+  it("the library alone is not left behind: not by a download whose first model file failed, nor by one Lobby quit in", async () => {
+    const s = setup();
+    s.failOn((url) => !url.includes("pythonhosted"));
+    expect(await s.components.get("speech", "Standup room")).toMatchObject({ ok: false });
+    expect([...s.files]).toEqual([]);
+
+    const half = `${speechDir}/${SPEECH_MODEL.files[0]!.name}.part`;
+    const quit = setup({ files: [...libraryFiles, half] });
+    await quit.components.start();
+    expect([...quit.files]).toEqual([]);
   });
 
   it("refuses to delete one that is downloading", async () => {

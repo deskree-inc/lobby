@@ -10,12 +10,14 @@ import { launchLobby } from "./launch-lobby";
 // main's. The microapp is written here, into a temp folder of its own. The last test runs the real program on the
 // real model, and only where both are at hand: LOBBY_SPEECH_MODEL names a folder holding the model's files and
 // LOBBY_SPEECH_WAV a 16 kHz, 16-bit, one-channel recording of someone speaking. The speaking test likewise needs
-// LOBBY_SPEECH_VOICE, a folder holding the voice's files under phonon/. Nothing here fetches a model.
+// LOBBY_SPEECH_VOICE, a folder holding the voice's files under phonon/. Both run on the shared library build:speech
+// fetched to link against, which is the one Lobby downloads. Nothing here fetches a model.
 const PROGRAM = path.join(__dirname, "../../native/speech/build/lobby-speech");
+const LIBRARY = path.join(__dirname, "../../native/speech/vendor-shared");
 const MODEL = process.env.LOBBY_SPEECH_MODEL;
 const WAV = process.env.LOBBY_SPEECH_WAV;
 const VOICE = process.env.LOBBY_SPEECH_VOICE;
-const runs = process.platform === "darwin" && process.arch === "arm64" && Number(os.release().split(".")[0]) >= 25 && fs.existsSync(PROGRAM);
+const runs = process.platform === "darwin" && process.arch === "arm64" && Number(os.release().split(".")[0]) >= 24 && fs.existsSync(PROGRAM);
 const LOADED = { timeout: 15_000 };
 
 let temps: string[] = [];
@@ -70,6 +72,25 @@ test.afterEach(async () => {
   temps = [];
 });
 
+// A component as a person's click would have left it (ADR 0091): each file in Lobby's own folder, the shared library, and
+// the marks that say they were checked. Lobby copies its own program beside the library as it starts.
+function component(model: { folder: string; files: readonly { name: string }[] }, from: string): void {
+  const put = (dir: string, names: string[], source: string) => {
+    for (const name of names) {
+      fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+      fs.symlinkSync(path.join(source, name), path.join(dir, name));
+    }
+    fs.writeFileSync(path.join(dir, "checked"), "");
+  };
+  const root = path.join(userData, "components");
+  put(path.join(root, model.folder), model.files.map((f) => f.name), from);
+  // Copied, not linked: macOS looks for the second library beside the real place of the first.
+  const lib = path.join(root, "moonshine-0.1.6");
+  fs.mkdirSync(lib, { recursive: true });
+  for (const name of ["libmoonshine.dylib", "libonnxruntime.1.23.2.dylib"]) fs.copyFileSync(path.join(LIBRARY, name), path.join(lib, name));
+  fs.writeFileSync(path.join(lib, "checked"), "");
+}
+
 type Run = (name: string, input?: unknown) => Promise<{ ok: boolean; value?: unknown; reason?: string }>;
 
 async function open(on: boolean): Promise<Page> {
@@ -115,14 +136,10 @@ test("with the switch on and no model, a page is told what is missing and gets n
 test("the real program writes down a recording a page gives it, and only for a stream the page opened", async () => {
   test.skip(!runs || !MODEL || !WAV, "needs lobby-speech, LOBBY_SPEECH_MODEL and LOBBY_SPEECH_WAV");
   test.setTimeout(90_000);
-  // The model as a person's click would have left it: each file in Lobby's own folder, and the mark that says they were checked.
-  const dir = path.join(userData, "speech", SPEECH_MODEL.folder);
-  fs.mkdirSync(dir, { recursive: true });
-  for (const f of SPEECH_MODEL.files) fs.symlinkSync(path.join(MODEL!, f.name), path.join(dir, f.name));
-  fs.writeFileSync(path.join(dir, "checked"), "");
+  component(SPEECH_MODEL, MODEL!);
 
   const page = await open(true);
-  expect(await status(page)).toEqual({ state: "ready" });
+  await expect.poll(() => status(page)).toEqual({ state: "ready" });
   const opened = await openStream(page);
   expect(opened).toEqual({ ok: true, stream: 1 });
   const pcm = fs.readFileSync(WAV!).subarray(44).toString("base64");
@@ -156,15 +173,10 @@ test("with no voice on this Mac, a page is told so and nothing is said", async (
 test("the real program makes speech from a page's text, gives the page the sound, and stops when told", async () => {
   test.skip(!runs || !VOICE, "needs lobby-speech and LOBBY_SPEECH_VOICE");
   test.setTimeout(60_000);
-  const dir = path.join(userData, "speech", VOICE_MODEL.folder);
-  for (const f of VOICE_MODEL.files) {
-    fs.mkdirSync(path.dirname(path.join(dir, f.name)), { recursive: true });
-    fs.symlinkSync(path.join(VOICE!, f.name), path.join(dir, f.name));
-  }
-  fs.writeFileSync(path.join(dir, "checked"), "");
+  component(VOICE_MODEL, VOICE!);
 
   const page = await open(true);
-  expect(await page.evaluate(() => (window as unknown as Voice).lobby.speech.voiceStatus())).toEqual({ state: "ready" });
+  await expect.poll(() => page.evaluate(() => (window as unknown as Voice).lobby.speech.voiceStatus())).toEqual({ state: "ready" });
   const began = Date.now();
   expect(await page.evaluate(() => (window as unknown as Voice).lobby.speech.say("On it. Give me a second."))).toEqual({ ok: true, say: 1 });
   await expect.poll(() => page.evaluate(() => (window as unknown as Voice).sounds.length), { timeout: 15_000 }).toBeGreaterThan(0);

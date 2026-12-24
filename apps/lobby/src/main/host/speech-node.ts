@@ -36,7 +36,10 @@ export async function downloadChecked(url: string, dest: string, expect: { bytes
       if (!out.write(value)) await Promise.race([new Promise<void>((resolve) => out.once("drain", () => resolve())), broke]);
       onBytes(bytes);
     }
-    await Promise.race([new Promise<void>((resolve) => out.end(() => resolve())), broke]);
+    await Promise.race([new Promise<void>((resolve, reject) => {
+      // The last bytes may not fit: end calls back with that error, before the stream says so itself.
+      out.end((e?: Error | null) => { if (e) reject(e); else resolve(); });
+    }), broke]);
     if (bytes !== expect.bytes || hash.digest("hex") !== expect.sha256) throw new Error("not the file expected");
     await rename(part, dest);
   } catch (e) {

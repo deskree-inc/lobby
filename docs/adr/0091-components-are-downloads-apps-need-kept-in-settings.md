@@ -1,8 +1,8 @@
 # 0091. Components: what microapps need downloaded, asked for in Lobby's own words and kept in Settings
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-18
-- **Decided by:** the product owner asked for it: Lobby ships nothing a single kind of microapp needs, the person agrees to each download, sees what was downloaded, opens its folder and deletes it, and nothing is hosted by the Lobby project. The names, the page and the sheet are a writer's proposal on the branch `microapp-speech`. Amends ADR 0090.
+- **Decided by:** the product owner asked for it: Lobby ships nothing a single kind of microapp needs, the person agrees to each download, sees what was downloaded, opens its folder and deletes it, and nothing is hosted by the Lobby project. The names, the page and the sheet were a writer's proposal, accepted by the product owner, 2026-12-23, by asking for it to be fixed and merged after a review of the pull request. Amends ADR 0090.
 
 ## Context
 
@@ -16,7 +16,7 @@ Moonshine also publishes its library as a shared library inside its Python packa
 - **Nothing is hosted by Lobby.** The library comes from PyPI (`files.pythonhosted.org`), the model and the voice from Moonshine's own host, as in ADR 0090. Lobby keeps the two shared libraries from the package and nothing else of it, each checked against its own SHA-256 too.
 - **Lobby ships a 74 KB program.** `lobby-speech` is linked against the shared library and looks for it beside itself. When the library is downloaded, Lobby copies its own program into the library's folder and runs it from there; a newer Lobby copies its newer program over it. Without the library the program does nothing.
 - **The person agrees in Lobby's own sheet.** A microapp's `prepare()` or `prepareVoice()`, still only right after a click, no longer downloads: it opens Lobby's sheet, which names the microapp and the component, the bytes to download, the memory it uses while it runs, who made it, and for Speech to text that no audio leaves this Mac. Several asks from one click show one sheet. Download fetches it; Not now resolves `{ ok: false }` with a reason the microapp can show.
-- **Settings › Components.** A page of its own lists what is downloaded or downloading: each component by name and model, its size, how far a download is, and Delete. A last row gives the total on this Mac, with Show in Finder. Only a microapp's ask downloads one. Delete asks once, says what it frees, stops whatever runs on it, and removes its files; the library goes with the last component that needs it. A file deleted by hand in Finder makes its component missing, and the next ask fetches only what is gone.
+- **Settings › Components.** A page of its own lists what is downloaded or downloading: each component by name and model, its size, how far a download is, and Delete. A last row gives the total on this Mac, with Show in Finder. Only a microapp's ask downloads one. Delete asks once, says what it frees, stops whatever runs on it, and removes its files; the library goes with the last component that needs it. A file deleted by hand in Finder makes its component missing, and the next ask fetches only what is gone. What a download that failed left is listed too, as Not finished, with its size and Delete; the library alone, with no model beside it, is deleted by Lobby.
 - **A deleted component is missing again.** `status()` says `"missing"` and open streams close with "Speech to text was deleted." A microapp shows the person what is missing and offers its own button, which opens the sheet again.
 - **Where the files are.** `components/` in Lobby's data folder: `moonshine-0.1.6/` (the two libraries and the copied program), and one folder for the model and one for the voice. Nothing of ADR 0090's `speech/` folder is kept: no build that used it shipped.
 - **macOS 15 and later.** The package's library is built for macOS 15, where ADR 0090's was built for macOS 26.

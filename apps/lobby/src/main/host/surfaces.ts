@@ -13,6 +13,7 @@ import { FULL_PAGE_HEADER, fullPageMark, SCHEME } from "./scheme";
 
 export interface SurfaceHost extends Surfaces {
   microappOf(frame: WebFrameMain | null): string | undefined;   // a full page's main frame, by its recorded token
+  isClosing(frame: WebFrameMain): boolean;                      // a page closed and still running its unload handlers
   current(): OpenInside;                                        // the pages open inside, in tab order, and which is in front
   outside(): string[];                                          // the pages open in a window of their own, the most recently moved out last
   showHome(): void;                                             // puts Home in front, keeping every page open
@@ -202,9 +203,13 @@ export function createSurfaces(deps: {
   };
 
   // Only the page in front is visible, with its other half if it is one of a pair; the others stay open, hidden.
-  const showVisible = () => {
+  // A page inside that can be seen: the one in front, or the other half of its split.
+  const isShown = (id: string) => {
     const pair = pairOf(front);
-    for (const id of inside) pages.get(id)?.view.setVisible(id === front || (pair !== undefined && (pair.left === id || pair.right === id)));
+    return id === front || (pair !== undefined && (pair.left === id || pair.right === id));
+  };
+  const showVisible = () => {
+    for (const id of inside) pages.get(id)?.view.setVisible(isShown(id));
     placeGrip();
   };
   const showFront = () => {
@@ -225,6 +230,8 @@ export function createSurfaces(deps: {
   let hadKeys: WebContents | undefined;
   let away = false;                                         // from the window going to the back until it is given back
   const ownsKeys = (wc: WebContents) => wc !== window.webContents && ![...pages.values()].some((p) => p.outside && p.view.webContents === wc);
+  const hiddenPage = (wc: WebContents) => [...closing].some((p) => p.view.webContents === wc)
+    || inside.some((id) => pages.get(id)?.view.webContents === wc && !isShown(id));
   const noteKeys = (wc: WebContents) => wc.on("focus", () => {
     if (away || window.isDestroyed() || !window.isFocused()) return;
     hadKeys = ownsKeys(wc) ? wc : undefined;
@@ -234,8 +241,11 @@ export function createSurfaces(deps: {
   window.on("blur", () => { away = true; });
   window.on("focus", () => {
     away = false;
-    if (quiet || !hadKeys || hadKeys.isDestroyed() || !ownsKeys(hadKeys)) return;
-    hadKeys.focus();
+    if (quiet || !hadKeys) return;
+    // Another page may have come to the front meanwhile, or this one closed: then the page in front gets the keyboard.
+    if (hadKeys.isDestroyed() || hiddenPage(hadKeys)) {
+      if (front !== undefined) pages.get(front)?.view.webContents.focus();
+    } else if (ownsKeys(hadKeys)) hadKeys.focus();
   });
 
   // A tab dragged down over the pages: what letting go would do, shown by a tinted box over the part of the window it
@@ -570,6 +580,19 @@ export function createSurfaces(deps: {
     changed();
   });
 
+  // The page whose recorded document this frame holds.
+  const named = (among: Iterable<Page>, frame: WebFrameMain): Page | undefined => {
+    try {
+      for (const page of among) {
+        const r = page.recorded;
+        if (r !== undefined && r.node === frame.frameTreeNodeId && r.token === frame.frameToken) return page;
+      }
+    } catch {
+      // A frame that is gone names none.
+    }
+    return undefined;
+  };
+
   const where = (id: string): "no" | Where => {
     if (!pages.has(id)) return "no";
     return inside.includes(id) ? "inside" : "outside";
@@ -639,16 +662,10 @@ export function createSurfaces(deps: {
 
     microappOf(frame) {
       if (frame === null) return undefined;
-      try {
-        for (const page of [...pages.values(), ...closing]) {
-          const r = page.recorded;
-          if (r !== undefined && r.node === frame.frameTreeNodeId && r.token === frame.frameToken) return page.id;
-        }
-      } catch {
-        // A frame that is gone names none.
-      }
-      return undefined;
+      return (named(pages.values(), frame) ?? named(closing, frame))?.id;
     },
+
+    isClosing: (frame) => named(closing, frame) !== undefined,
 
     current() {
       const tabs: OpenInside["tabs"] = [];

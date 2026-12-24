@@ -82,6 +82,7 @@ const BAD_TERMS = `Terms are at most ${SPEECH_TERMS_MAX} pieces of text of 1 to 
 const TOO_MANY = "Too many streams are open.";
 const NOT_STARTED = "The speech program did not start.";
 const STOPPED = "The speech program stopped.";
+const LOST = "The speech program could not go on with the stream.";
 const QUIET = "The stream was given no audio.";
 const SWITCHED_OFF = "Speech to text was switched off.";
 const GONE = "The page that opened the stream is gone.";
@@ -219,9 +220,13 @@ export function createSpeech(deps: {
       return;
     }
     if (e.t === "closed" && typeof e.s === "number") { closing.delete(e.s); return; }
+    // The program could not start the stream, or start it afresh: nothing more would come of it.
+    if (e.t === "lost" && typeof e.s === "number") { drop(e.s, LOST); closing.delete(e.s); return; }
     if (e.t !== "line" || typeof e.s !== "number" || typeof e.n !== "number" || typeof e.text !== "string") return;
     const s = streams.get(e.s) ?? closing.get(e.s);
     if (!s) return;
+    // The switch is read here too: the line being said when it went off is not given away.
+    if (!deps.allowed(s.id)) { drop(e.s, SWITCHED_OFF); closing.delete(e.s); return; }
     const words = e.text.replace(/\s+/g, " ").trim();
     // A stretch of sound with no words in it finishes as an empty line, which is not passed on.
     if (words === "" && e.final !== true) return;
@@ -294,8 +299,10 @@ export function createSpeech(deps: {
       if (mine >= SPEECH_STREAMS_MAX || streams.size >= SPEECH_STREAMS_TOTAL) return { ok: false, reason: TOO_MANY };
       if (!(await ensure(program))) return { ok: false, reason: NOT_STARTED };
       // The switch and the count are read again: the program took a moment to start.
-      if (!deps.allowed(id)) return { ok: false, reason: OFF };
-      if ([...streams.values()].filter((s) => s.id === id).length >= SPEECH_STREAMS_MAX || streams.size >= SPEECH_STREAMS_TOTAL) return { ok: false, reason: TOO_MANY };
+      // A refusal here leaves the program with nothing to do, so its minute starts.
+      if (!deps.allowed(id)) { rest(); return { ok: false, reason: OFF }; }
+      if ([...streams.values()].filter((s) => s.id === id).length >= SPEECH_STREAMS_MAX || streams.size >= SPEECH_STREAMS_TOTAL) { rest(); return { ok: false, reason: TOO_MANY }; }
+      if (idle !== undefined) { deps.clearTimer(idle); idle = undefined; }
       const stream = next++;
       const now = deps.now();
       streams.set(stream, { id, deliver, openedAt: now, lastAudioAt: now, samples: 0 });

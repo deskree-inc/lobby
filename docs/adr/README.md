@@ -105,10 +105,10 @@ Each record says whether the product owner made the decision in conversation, or
 | [0087](0087-a-claude-artifact-becomes-a-microapp.md) | A Claude artifact becomes a microapp, converted when it is added | Accepted, amended by 0088 |
 | [0088](0088-a-microapp-may-show-a-picture-it-made.md) | A microapp may show a picture it made | Accepted |
 | [0089](0089-a-microapp-with-no-widget-has-a-tile.md) | A microapp with no widget of its own has a tile on Home | Accepted |
-| [0090](0090-microapps-turn-speech-into-text-and-back-on-this-mac.md) | Microapps turn speech into text, and text into speech, on this Mac | Proposed; amended by 0091 |
-| [0091](0091-components-are-downloads-apps-need-kept-in-settings.md) | Components: what microapps need downloaded, asked for in Lobby's own words and kept in Settings | Proposed |
-| [0092](0092-a-microapp-shows-a-screen-that-macos-picks.md) | A microapp shows a screen under a switch of its own, and macOS's picker chooses it | Proposed |
-| [0093](0093-a-closing-page-runs-its-unload-handlers.md) | A closing page runs its unload handlers, for up to a second | Proposed |
+| [0090](0090-microapps-turn-speech-into-text-and-back-on-this-mac.md) | Microapps turn speech into text, and text into speech, on this Mac | Accepted; amended by 0091 |
+| [0091](0091-components-are-downloads-apps-need-kept-in-settings.md) | Components: what microapps need downloaded, asked for in Lobby's own words and kept in Settings | Accepted |
+| [0092](0092-a-microapp-shows-a-screen-that-macos-picks.md) | A microapp shows a screen under a switch of its own, and macOS's picker chooses it | Accepted |
+| [0093](0093-a-closing-page-runs-its-unload-handlers.md) | A closing page runs its unload handlers, for up to a second | Accepted |
 
 ## Template
 

@@ -153,7 +153,8 @@ type Page = "general" | "agents" | "microapps" | "components" | "relay" | "share
 interface ComponentItem {
   id: string; name: string;
   parts: { name: string; bytes: number; shared: boolean }[];
-  state: "unavailable" | "missing" | "downloading" | "ready";
+  state: "unavailable" | "missing" | "partial" | "downloading" | "ready";
+  here: number;
   progress?: { bytes: number; of: number };
 }
 interface ComponentsList { folder: string; bytes: number; list: ComponentItem[] }
@@ -2412,16 +2413,17 @@ function renderPrivacy(): Node[] {
 function componentRow(c: ComponentItem): HTMLDivElement {
   const at = `component:${c.id}`;
   const pct = c.progress && c.progress.of > 0 ? Math.min(99, Math.floor((c.progress.bytes / c.progress.of) * 100)) : 0;
-  // Only what is here or on its way is listed, so only a download in progress says where it stands.
-  const state = c.state === "downloading" ? status(`Downloading, ${pct}%`, "wait") : undefined;
+  // Only what is here or on its way is listed, so only a download in progress, or one that never finished, says so.
+  const partial = c.state === "partial";
+  const state = c.state === "downloading" ? status(`Downloading, ${pct}%`, "wait") : partial ? status("Not finished", "wait") : undefined;
   // The library stays while the other component is here or on its way.
   const others = components?.list.filter((x) => x.id !== c.id && (x.state === "ready" || x.state === "downloading")) ?? [];
   // Its name says what it does: the row gives only its size. The rest is in Lobby's sheet when a microapp asks for it.
-  const detail = el("div", undefined, sizeOf(c.parts.reduce((n, p) => n + p.bytes, 0)));
+  const detail = el("div", undefined, sizeOf(partial ? c.here : c.parts.reduce((n, p) => n + p.bytes, 0)));
   let act: HTMLButtonElement;
-  if (c.state === "ready") {
+  if (c.state === "ready" || partial) {
     // The library goes with the last component that needs it.
-    const frees = c.parts.reduce((n, p) => n + (p.shared && others.length > 0 ? 0 : p.bytes), 0);
+    const frees = partial ? c.here : c.parts.reduce((n, p) => n + (p.shared && others.length > 0 ? 0 : p.bytes), 0);
     act = button("Delete", "ghost", at, () => {
       void confirmAsk(`Delete ${c.name}?`, `Frees ${sizeOf(frees)}. A microapp that needs it asks again before it is downloaded.`, "Delete", "danger solid").then((yes) => {
         if (yes) void attempt(at, async () => { const r = await api.components.remove(c.id); if (!r.ok) throw new Error(r.reason); await loadComponents(); });
@@ -2440,7 +2442,7 @@ function renderComponents(): Node[] {
   const c = components;
   const head = heading("Components", "Models and libraries microapps downloaded with your approval.");
   if (c === undefined) return head;
-  const here = c.list.filter((x) => x.state === "ready" || x.state === "downloading");
+  const here = c.list.filter((x) => x.state === "ready" || x.state === "partial" || x.state === "downloading");
   return [
     ...head,
     group(undefined, ...(here.length > 0 ? here.map(componentRow) : [emptyRow("Nothing downloaded yet.")])),

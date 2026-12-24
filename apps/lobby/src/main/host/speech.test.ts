@@ -310,4 +310,46 @@ describe("speech to text (ADR 0090)", () => {
     expect(s.started[0]!.killed()).toBe(true);
     expect(s.timers).toEqual([]);
   });
+
+  it("stops the program a minute after it started when every open was refused meanwhile", async () => {
+    let on = true;
+    const s = setup({ allowed: () => on });
+    const opening = s.speech.open("a", undefined, () => true);
+    on = false;
+    expect(await opening).toMatchObject({ ok: false });
+    expect(s.started[0]!.killed()).toBe(false);
+    s.pass(SPEECH_IDLE_MS);
+    expect(s.started[0]!.killed()).toBe(true);
+  });
+
+  it("closes a stream the program could not go on with, saying so, and no other", async () => {
+    const s = setup();
+    const a = collect(), b = collect();
+    await s.speech.open("a", undefined, a.deliver);
+    await s.speech.open("b", undefined, b.deliver);
+    s.started[0]!.say({ t: "lost", s: 1, reason: "Unknown error" });
+    expect(a.events).toEqual([{ kind: "closed", stream: 1, reason: "The speech program could not go on with the stream." }]);
+    s.started[0]!.say({ t: "line", s: 2, n: 0, text: "Still here.", final: true, start: 0, duration: 1 });
+    expect(b.events).toHaveLength(1);
+    expect(b.events[0]!.kind).toBe("line");
+  });
+
+  it("gives no words away once the switch is off, not even the line being said", async () => {
+    let on = true;
+    const s = setup({ allowed: () => on });
+    const a = collect();
+    await s.speech.open("a", undefined, a.deliver);
+    const line = { t: "line", s: 1, n: 0, text: "Half a sentence", final: true, start: 0, duration: 1 };
+    on = false;
+    s.speech.closeAll("a", "Speech to text was switched off.");
+    s.started[0]!.say(line);
+    expect(a.events).toEqual([{ kind: "closed", stream: 1, reason: "Speech to text was switched off." }]);
+
+    // Read at the line too, before anything has closed the stream.
+    on = true;
+    await s.speech.open("a", undefined, a.deliver);
+    on = false;
+    s.started[0]!.say({ ...line, s: 2 });
+    expect(a.events.slice(1)).toEqual([{ kind: "closed", stream: 2, reason: "Speech to text was switched off." }]);
+  });
 });

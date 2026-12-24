@@ -19,7 +19,7 @@ import { opencodeToolsInstaller } from "./connector/opencode-tools";
 import { findGit } from "./microapps/find-git";
 import { communityArchive, isCommunityRepo } from "./microapps/community-archive";
 import { createGeneral } from "./general";
-import { needsYou } from "./glance/state";
+import { callsPerson } from "./glance/state";
 import { createPanelWidth } from "./panel-width";
 import { loginItemArgs, shortcutArgs, squirrelStep, updateExeOf } from "./squirrel";
 import { createBackgroundPages } from "./host/background";
@@ -479,6 +479,8 @@ let bar: BarChrome = barFrom(null);
 
 // The full pages of the window open now, if any. One host per window: closing the window closes its pages.
 let host: SurfaceHost | undefined;
+// The last window's host once that window closed, for the second its pages have to finish (ADR 0093).
+let closedHost: SurfaceHost | undefined;
 
 // What the commands act on: the current window's host, or nothing while Lobby has no window.
 const surfaces: Surfaces = {
@@ -500,7 +502,8 @@ function pageFrames(): WebFrameMain[] {
   for (const contents of webContents.getAllWebContents()) {
     if (contents.isDestroyed()) continue;
     const frame = contents.mainFrame;
-    if (host?.microappOf(frame) !== undefined) frames.push(frame);
+    // A page that is closing still has its own calls answered, but nothing new is sent to it.
+    if (host?.microappOf(frame) !== undefined && !host.isClosing(frame)) frames.push(frame);
   }
   return frames;
 }
@@ -678,6 +681,8 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   });
   mainWindow.on("closed", () => {
     if (host === pages) host = undefined;
+    // Its pages are running their unload handlers, and what they send is still their microapps' (ADR 0093).
+    closedHost = pages;
   });
 
   mainWindow.loadURL(BOARD_URL);
@@ -737,10 +742,7 @@ async function start(): Promise<void> {
   });
   // The number of sessions waiting on the person, recounted from the store on each change.
   // The store answers at once; state() could wait seconds on the harness lookup and come back out of order.
-  // A microapp's agent task runs in its work folder (microapp-data/<id>/work, in this Lobby's folder or another's):
-  // the microapp shows its answer, so a finished task is not waiting on the person, and rings and badges nothing.
-  const microappTask = (cwd: string) => /[\\/]microapp-data[\\/][^\\/]+[\\/]work(?:[\\/]|$)/.test(cwd);
-  const countWaiting = () => sessions.store.snapshot().filter((r) => needsYou(r) && !microappTask(r.cwd)).length;
+  const countWaiting = () => sessions.store.snapshot().filter(callsPerson).length;
   let waiting = countWaiting();
   const waitingListeners = new Set<(n: number) => void>();
   sessions.onChange(() => {
@@ -1093,7 +1095,7 @@ async function start(): Promise<void> {
   imports.onRemove((id) => sessionSettings.forgetOpen(id));
   // A frame's microapp: a widget's frame, or the main frame of an open full page, a background page or a host page.
   const microappOf = (frame: WebFrameMain | null): string | undefined =>
-    identity.microappOf(frame) ?? host?.microappOf(frame) ?? background.microappOf(frame) ?? hostPages.microappOf(frame);
+    identity.microappOf(frame) ?? host?.microappOf(frame) ?? closedHost?.microappOf(frame) ?? background.microappOf(frame) ?? hostPages.microappOf(frame);
   // A microapp in a shared session keeps its page loaded unseen for the whole session (ADR 0068), so what the session
   // sends reaches it with no widget or page open. Read every 2 seconds: a session opened, joined or ended any way.
   const keptInSession = new Set<string>();

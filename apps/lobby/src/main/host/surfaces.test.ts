@@ -98,6 +98,7 @@ vi.mock("electron", () => ({
   protocol: {},
 }));
 
+const { app } = await import("electron");
 const { createSurfaces } = await import("./surfaces");
 const { FULL_PAGE_HEADER } = await import("./scheme");
 
@@ -439,6 +440,36 @@ describe("surfaces", () => {
     expect(host.microappOf(frame(node, "first"))).toBeUndefined();
   });
 
+  it("coming back to Lobby gives the keyboard to the page that had it, unless another is in front by then", async () => {
+    const { window, host } = setup();
+    await host.open("keeps-state", "inside");
+    const first = window.contentView.children[0]!.webContents;
+    await host.open("other", "inside");
+    const second = window.contentView.children.map((v) => v.webContents).find((c) => c !== first)!;
+    // Contents made while Lobby runs are reported by the app; the page in front then takes the keyboard.
+    for (const [, heard] of vi.mocked(app.on).mock.calls as unknown as [string, (e: unknown, c: unknown) => void][]) { heard({}, first); heard({}, second); }
+    window.focused = true;
+    second.emit("focus");
+    const back = () => { first.focus.mockClear(); second.focus.mockClear(); window.emit("focus"); };
+
+    window.emit("blur");
+    back();
+    expect(second.focus).toHaveBeenCalledOnce();
+
+    // An agent brings another page to the front while Lobby is behind.
+    window.emit("blur");
+    await host.open("keeps-state", "inside");
+    back();
+    expect(first.focus).toHaveBeenCalledOnce();
+    expect(second.focus).not.toHaveBeenCalled();
+
+    // The page that had it is gone.
+    window.emit("blur");
+    await host.close("other");
+    back();
+    expect(first.focus).toHaveBeenCalledOnce();
+  });
+
   it("a closing page runs its unload handlers and is still its microapp's until it is gone; it cannot hold the close open, and after a second it is closed outright", async () => {
     const { window, host } = setup();
     await host.open("keeps-state", "inside");
@@ -459,6 +490,7 @@ describe("surfaces", () => {
       expect(window.contentView.children).toHaveLength(0);
       // What it sends while it closes still counts as its microapp's.
       expect(host.microappOf(frame)).toBe("keeps-state");
+      expect(host.isClosing(frame)).toBe(true);
 
       // A handler that asks to stay is refused.
       const stay = { preventDefault: vi.fn() };

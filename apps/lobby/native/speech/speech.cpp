@@ -12,6 +12,7 @@
 //   {"t":"ready","loadMs":n}
 //   {"t":"line","s":stream,"n":line,"text":"…","final":bool,"start":seconds,"duration":seconds,"ms":n}
 //   {"t":"closed","s":stream}
+//   {"t":"lost","s":stream,"reason":"…"}         it could not be started, or started afresh: nothing more comes of it
 //   {"t":"error","reason":"…"}
 //
 // usage: lobby-speech <model folder> <model arch number> [keyterm boost]
@@ -59,11 +60,16 @@ static void fail(const std::string &reason) {
   fflush(stdout);
 }
 
-static bool begin(Stream &s) {
+static void lost(uint32_t number, int32_t err) {
+  printf("{\"t\":\"lost\",\"s\":%u,\"reason\":%s}\n", number, quoted(moonshine_error_to_string(err)).c_str());
+  fflush(stdout);
+}
+
+static bool begin(uint32_t number, Stream &s) {
   s.handle = moonshine_create_stream(transcriber, 0);
-  if (s.handle < 0) { fail(moonshine_error_to_string(s.handle)); return false; }
+  if (s.handle < 0) { lost(number, s.handle); return false; }
   int32_t err = moonshine_start_stream(transcriber, s.handle);
-  if (err != 0) { fail(moonshine_error_to_string(err)); return false; }
+  if (err != 0) { moonshine_free_stream(transcriber, s.handle); lost(number, err); return false; }
   s.fed = 0; s.pending = 0; s.done = 0;
   return true;
 }
@@ -134,7 +140,7 @@ int main(int argc, char **argv) {
     if (kind == 'O') {
       if (streams.count(number)) continue;
       Stream s;
-      if (begin(s)) streams[number] = s;
+      if (begin(number, s)) streams[number] = s;
     } else if (kind == 'A') {
       auto it = streams.find(number);
       if (it == streams.end()) continue;
@@ -155,7 +161,7 @@ int main(int argc, char **argv) {
           moonshine_stop_stream(transcriber, s.handle);
           moonshine_free_stream(transcriber, s.handle);
           s.offset += s.fed; s.base += s.done;
-          if (!begin(s)) streams.erase(it);
+          if (!begin(number, s)) streams.erase(it);
         }
       }
     } else if (kind == 'C') {
