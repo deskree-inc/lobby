@@ -200,7 +200,7 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
     const m = id === undefined ? undefined : registry.get(id);
     if (!m) return respond(404, "default-src 'none'");
     // Every response of a microapp's site is sandboxed, whatever its type. Only the host's own load of the full
-    // page of a microapp that declares the camera or the microphone also gets its site as a real origin, which
+    // page of a microapp that declares the camera, the microphone or the screen also gets its site as a real origin, which
     // Chromium needs before it asks for media (decision 16); every other document of a microapp is opaque. A mark
     // is taken back whatever the request, so it serves once. Its domains are asked for on every response, so a
     // page loaded again gets the grants of now.
@@ -208,7 +208,7 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
     const mark = request.headers.get(FULL_PAGE_HEADER);
     const marked = mark !== null && marks.delete(mark);
     const ownOrigin = marked && m.page !== undefined && path === posix.join("/", m.page) && !path.startsWith("/_lobby/")
-      && (m.declared ?? []).some((p) => p === "camera" || p === "microphone");
+      && (m.declared ?? []).some((p) => p === "camera" || p === "microphone" || p === "screen");
     const sandbox = ownOrigin ? "; sandbox allow-scripts allow-same-origin" : "; sandbox allow-scripts";
     const policy = policyFor(url.host, deps.domainsOf?.(m.id)) + sandbox;
     if (request.method !== "GET") return respond(405, policy);

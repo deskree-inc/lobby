@@ -92,9 +92,13 @@ vi.mock("electron", () => ({
   },
   BrowserWindow: FakeWindow,
   WebContentsView: FakeView,
+  // Which contents take keys: none here are made outside these fakes.
+  app: { on: vi.fn() },
+  webContents: { getAllWebContents: () => [] },
   protocol: {},
 }));
 
+const { app } = await import("electron");
 const { createSurfaces } = await import("./surfaces");
 const { FULL_PAGE_HEADER } = await import("./scheme");
 
@@ -132,6 +136,18 @@ beforeEach(() => {
 });
 
 describe("surfaces", () => {
+  it("a page follows the window's resize at once, without the glide a rearranging drag gets", async () => {
+    const window = new FakeWindow();
+    const host = createSurfaces({ window: window as never, registry, headerHeight: 44, run: vi.fn(async () => ({ ok: true as const, value: null })), quiet: false, animate: true, scrollPhases: () => undefined });
+    await host.open("keeps-state", "inside");
+    const page = window.contentView.children.find((v) => v.bounds.y === 44)!;
+    expect(page.bounds).toEqual({ x: 0, y: 44, width: 900, height: 626 });
+    window.getContentSize = () => [1200, 800];
+    // Electron hands the listener an event; it must not be taken for "glide".
+    window.emit("resize", {});
+    expect(page.bounds).toEqual({ x: 0, y: 44, width: 1200, height: 756 });
+  });
+
   it("each microapp opened inside keeps its tab; only the one in front is visible, Home hides them all, and closing the one in front brings its neighbour", async () => {
     const { window, host } = setup();
     await host.open("keeps-state", "inside");
@@ -422,6 +438,89 @@ describe("surfaces", () => {
     await host.close("keeps-state");
     expect(contents.isDestroyed()).toBe(true);
     expect(host.microappOf(frame(node, "first"))).toBeUndefined();
+  });
+
+  it("coming back to Lobby gives the keyboard to the page that had it, unless another is in front by then", async () => {
+    const { window, host } = setup();
+    await host.open("keeps-state", "inside");
+    const first = window.contentView.children[0]!.webContents;
+    await host.open("other", "inside");
+    const second = window.contentView.children.map((v) => v.webContents).find((c) => c !== first)!;
+    // Contents made while Lobby runs are reported by the app; the page in front then takes the keyboard.
+    for (const [, heard] of vi.mocked(app.on).mock.calls as unknown as [string, (e: unknown, c: unknown) => void][]) { heard({}, first); heard({}, second); }
+    window.focused = true;
+    second.emit("focus");
+    const back = () => { first.focus.mockClear(); second.focus.mockClear(); window.emit("focus"); };
+
+    window.emit("blur");
+    back();
+    expect(second.focus).toHaveBeenCalledOnce();
+
+    // An agent brings another page to the front while Lobby is behind.
+    window.emit("blur");
+    await host.open("keeps-state", "inside");
+    back();
+    expect(first.focus).toHaveBeenCalledOnce();
+    expect(second.focus).not.toHaveBeenCalled();
+
+    // The page that had it is gone.
+    window.emit("blur");
+    await host.close("other");
+    back();
+    expect(first.focus).toHaveBeenCalledOnce();
+  });
+
+  it("a closing page runs its unload handlers and is still its microapp's until it is gone; it cannot hold the close open, and after a second it is closed outright", async () => {
+    const { window, host } = setup();
+    await host.open("keeps-state", "inside");
+    const contents = window.contentView.children[0]!.webContents;
+    contents.commit("first");
+    const frame = { frameTreeNodeId: contents.mainFrame.frameTreeNodeId, frameToken: "first" } as unknown as WebFrameMain;
+    // A page whose handlers are still running: asked to close as a tab is, it is not gone yet.
+    const asked: unknown[] = [];
+    const gone = contents.close.bind(contents);
+    contents.close = ((opts?: { waitForBeforeUnload?: boolean }) => { asked.push(opts); if (!opts?.waitForBeforeUnload) gone(); }) as never;
+
+    vi.useFakeTimers();
+    try {
+      await host.close("keeps-state");
+      expect(asked).toEqual([{ waitForBeforeUnload: true }]);
+      expect(contents.isDestroyed()).toBe(false);
+      expect(host.where("keeps-state")).toBe("no");
+      expect(window.contentView.children).toHaveLength(0);
+      // What it sends while it closes still counts as its microapp's.
+      expect(host.microappOf(frame)).toBe("keeps-state");
+      expect(host.isClosing(frame)).toBe(true);
+
+      // A handler that asks to stay is refused.
+      const stay = { preventDefault: vi.fn() };
+      contents.emit("will-prevent-unload", stay);
+      expect(stay.preventDefault).toHaveBeenCalledOnce();
+
+      vi.advanceTimersByTime(999);
+      expect(contents.isDestroyed()).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(asked).toEqual([{ waitForBeforeUnload: true }, undefined]);
+      expect(contents.isDestroyed()).toBe(true);
+      expect(host.microappOf(frame)).toBeUndefined();
+
+      // A page that closes in time is forgotten then, and is not closed a second time.
+      await host.open("other", "inside");
+      const quick = window.contentView.children[0]!.webContents;
+      quick.commit("first");
+      const quickFrame = { frameTreeNodeId: quick.mainFrame.frameTreeNodeId, frameToken: "first" } as unknown as WebFrameMain;
+      const quickAsked: unknown[] = [];
+      const quickGone = quick.close.bind(quick);
+      quick.close = ((opts?: unknown) => { quickAsked.push(opts); }) as never;
+      await host.close("other");
+      expect(host.microappOf(quickFrame)).toBe("other");
+      quickGone();
+      expect(host.microappOf(quickFrame)).toBeUndefined();
+      vi.advanceTimersByTime(1000);
+      expect(quickAsked).toEqual([{ waitForBeforeUnload: true }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a full page's view and its outside window are sandboxed with no Node, and both deny new windows", async () => {

@@ -4,7 +4,7 @@
 // The one difference: its load carries a full-page mark, so the page of a microapp that declares the
 // camera or the microphone gets its own site as its origin (decision 16).
 import { join } from "node:path";
-import { BrowserWindow, Menu, WebContentsView, webContents, type MenuItemConstructorOptions, type WebContents, type WebFrameMain } from "electron";
+import { app, BrowserWindow, Menu, WebContentsView, webContents, type MenuItemConstructorOptions, type WebContents, type WebFrameMain } from "electron";
 import type { CommandName, Result, Surfaces, Where } from "../commands";
 import { siteOf, type MicroappRegistry } from "../microapps/registry";
 import { LOBBY_TRACKPAD } from "../../shared/ipc";
@@ -13,6 +13,7 @@ import { FULL_PAGE_HEADER, fullPageMark, SCHEME } from "./scheme";
 
 export interface SurfaceHost extends Surfaces {
   microappOf(frame: WebFrameMain | null): string | undefined;   // a full page's main frame, by its recorded token
+  isClosing(frame: WebFrameMain): boolean;                      // a page closed and still running its unload handlers
   current(): OpenInside;                                        // the pages open inside, in tab order, and which is in front
   outside(): string[];                                          // the pages open in a window of their own, the most recently moved out last
   showHome(): void;                                             // puts Home in front, keeping every page open
@@ -83,6 +84,7 @@ interface Page {
 }
 
 const OUTSIDE_SIZE = { width: 900, height: 670 };
+const CLOSE_MS = 1000;      // how long a closing page has to run its unload handlers before it is closed outright
 
 export function createSurfaces(deps: {
   window: BrowserWindow;
@@ -119,6 +121,7 @@ export function createSurfaces(deps: {
     }
   });
   const pages = new Map<string, Page>();
+  const closing = new Set<Page>();   // pages closed but still running their unload handlers
   const inside: string[] = [];                             // pages open inside, in tab order
   const pairs: Pair[] = [];                                // split pairs among them
   let front: string | undefined;                           // the one in front of the board; none while Home is
@@ -200,9 +203,13 @@ export function createSurfaces(deps: {
   };
 
   // Only the page in front is visible, with its other half if it is one of a pair; the others stay open, hidden.
-  const showVisible = () => {
+  // A page inside that can be seen: the one in front, or the other half of its split.
+  const isShown = (id: string) => {
     const pair = pairOf(front);
-    for (const id of inside) pages.get(id)?.view.setVisible(id === front || (pair !== undefined && (pair.left === id || pair.right === id)));
+    return id === front || (pair !== undefined && (pair.left === id || pair.right === id));
+  };
+  const showVisible = () => {
+    for (const id of inside) pages.get(id)?.view.setVisible(isShown(id));
     placeGrip();
   };
   const showFront = () => {
@@ -213,7 +220,33 @@ export function createSurfaces(deps: {
     if (page) page.view.webContents.focus();
     else if (!window.isDestroyed()) window.webContents.focus();
   };
-  window.on("resize", fitInside);
+  // Not `fitInside` itself: Electron passes an event, which would count as `glide` and slide every page 280 ms behind.
+  window.on("resize", () => fitInside());
+
+  // A window coming back to the front (from another app, another Space or Mission Control) gets the keyboard in its
+  // own page, the tab bar, whatever had it before: Space in a microapp did nothing until the page was clicked. The page
+  // in this window that had the keyboard when it went to the back gets it back. One in a window of its own is left be.
+  // macOS takes the keyboard from every page before the window hears it went to the back, so it is noted as it moves.
+  let hadKeys: WebContents | undefined;
+  let away = false;                                         // from the window going to the back until it is given back
+  const ownsKeys = (wc: WebContents) => wc !== window.webContents && ![...pages.values()].some((p) => p.outside && p.view.webContents === wc);
+  const hiddenPage = (wc: WebContents) => [...closing].some((p) => p.view.webContents === wc)
+    || inside.some((id) => pages.get(id)?.view.webContents === wc && !isShown(id));
+  const noteKeys = (wc: WebContents) => wc.on("focus", () => {
+    if (away || window.isDestroyed() || !window.isFocused()) return;
+    hadKeys = ownsKeys(wc) ? wc : undefined;
+  });
+  for (const wc of webContents.getAllWebContents()) noteKeys(wc);
+  app.on("web-contents-created", (_event, wc) => noteKeys(wc));
+  window.on("blur", () => { away = true; });
+  window.on("focus", () => {
+    away = false;
+    if (quiet || !hadKeys) return;
+    // Another page may have come to the front meanwhile, or this one closed: then the page in front gets the keyboard.
+    if (hadKeys.isDestroyed() || hiddenPage(hadKeys)) {
+      if (front !== undefined) pages.get(front)?.view.webContents.focus();
+    } else if (ownsKeys(hadKeys)) hadKeys.focus();
+  });
 
   // A tab dragged down over the pages: what letting go would do, shown by a tinted box over the part of the window it
   // would take; the pages themselves stay put until it is let go, so nothing has to lay itself out while it moves.
@@ -433,14 +466,25 @@ export function createSurfaces(deps: {
     }
   };
 
-  // Ends a page: its view, its window, its contents and so its process, and its record.
+  // Ends a page: its view, its window, its contents and so its process, and its record. The page closes as a
+  // browser tab does, running its beforeunload, unload and pagehide, so what it sends there (a shared session's
+  // goodbye) still reaches Lobby: until its contents are gone it is still known by its frame. It is never asked to
+  // stay, and one that has not closed within CLOSE_MS is closed outright.
   const destroy = (id: string) => {
     const page = pages.get(id);
     if (!page) return;
     pages.delete(id);
     detach(page);
     const contents = page.view.webContents;
-    if (!contents.isDestroyed()) contents.close();
+    if (contents.isDestroyed()) return;
+    closing.add(page);
+    contents.once("destroyed", () => closing.delete(page));
+    contents.on("will-prevent-unload", (event) => event.preventDefault());
+    contents.close({ waitForBeforeUnload: true });
+    setTimeout(() => {
+      closing.delete(page);
+      if (!contents.isDestroyed()) contents.close();
+    }, CLOSE_MS);
   };
 
   // A new page inside gets a tab after the others and comes to the front, unless it was opened behind; the pages
@@ -536,6 +580,19 @@ export function createSurfaces(deps: {
     changed();
   });
 
+  // The page whose recorded document this frame holds.
+  const named = (among: Iterable<Page>, frame: WebFrameMain): Page | undefined => {
+    try {
+      for (const page of among) {
+        const r = page.recorded;
+        if (r !== undefined && r.node === frame.frameTreeNodeId && r.token === frame.frameToken) return page;
+      }
+    } catch {
+      // A frame that is gone names none.
+    }
+    return undefined;
+  };
+
   const where = (id: string): "no" | Where => {
     if (!pages.has(id)) return "no";
     return inside.includes(id) ? "inside" : "outside";
@@ -605,16 +662,10 @@ export function createSurfaces(deps: {
 
     microappOf(frame) {
       if (frame === null) return undefined;
-      try {
-        for (const page of pages.values()) {
-          const r = page.recorded;
-          if (r !== undefined && r.node === frame.frameTreeNodeId && r.token === frame.frameToken) return page.id;
-        }
-      } catch {
-        // A frame that is gone names none.
-      }
-      return undefined;
+      return (named(pages.values(), frame) ?? named(closing, frame))?.id;
     },
+
+    isClosing: (frame) => named(closing, frame) !== undefined,
 
     current() {
       const tabs: OpenInside["tabs"] = [];

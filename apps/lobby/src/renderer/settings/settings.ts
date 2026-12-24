@@ -92,6 +92,12 @@ interface SettingsApi extends MicroappApi {
     joinPending(name: string, token: string): Promise<JoinAnswer>;
   };
   onMicroappsChange(cb: () => void): () => void;
+  components: {
+    list(): Promise<ComponentsList>;
+    remove(id: string): Promise<{ ok: true } | { ok: false; reason: string }>;
+    showFolder(): Promise<void>;
+    onChange(cb: () => void): () => void;
+  };
   chrome(): Promise<{ barHeight: number; inset: number; end?: number; fullScreen: boolean; panelWidth?: number }>;
   setPanelWidth(width: number): void;
   onPanelWidth(cb: (width: number) => void): () => void;
@@ -142,7 +148,16 @@ const PROFILE_LINE = 'export PATH="$HOME/.local/bin:$PATH"';
 // state and contacts no relay.
 const LIST_MS = 1_000;
 
-type Page = "general" | "agents" | "microapps" | "relay" | "shared" | "privacy" | "updates";
+type Page = "general" | "agents" | "microapps" | "components" | "relay" | "shared" | "privacy" | "updates";
+// Settings › Components, as the main process reads them (src/main/components/components.ts, ADR 0091).
+interface ComponentItem {
+  id: string; name: string;
+  parts: { name: string; bytes: number; shared: boolean }[];
+  state: "unavailable" | "missing" | "partial" | "downloading" | "ready";
+  here: number;
+  progress?: { bytes: number; of: number };
+}
+interface ComponentsList { folder: string; bytes: number; list: ComponentItem[] }
 type Section = { kind: Page } | { kind: "microapp"; id: string } | { kind: "join" };
 // Settings opens on General, or on Microapps when Home's add menu asked for it: #microapps, or #add-folder, #add-git and #add-artifact
 // with that way's dialog open. It opens on Shared sessions at #shared, which nothing in Lobby sets while that section is
@@ -157,7 +172,7 @@ const MICROAPP_FROM_HASH = /^#microapp:([a-z0-9][a-z0-9-]{0,39})$/.exec(location
 let section: Section = MICROAPP_FROM_HASH !== undefined ? { kind: "microapp", id: MICROAPP_FROM_HASH }
   : location.hash === "#join" ? { kind: "join" }
   : { kind: location.hash === "#microapps" || ADD_FROM_HASH !== undefined || COMMUNITY_FROM_HASH !== undefined ? "microapps"
-    : location.hash === "#shared" ? "shared" : location.hash === "#updates" ? "updates" : "general" };
+    : location.hash === "#shared" ? "shared" : location.hash === "#updates" ? "updates" : location.hash === "#components" ? "components" : "general" };
 let harnesses: HarnessStatus[] = [];
 // "Let my agent operate Lobby" for each agent (Task 29, ADR 0084), once read.
 interface AgentStatus { on: boolean; reachable: boolean; reason?: string; covers: string; installed: boolean }
@@ -175,6 +190,7 @@ let updates: UpdatesState | undefined;
 let launcher: LauncherStatus | undefined;
 // The agent settings backups that exist, once known.
 let backups: { path: string; savedAt: number }[] | undefined;
+let components: ComponentsList | undefined;
 // A refusal or failure to show beside the row it belongs to, until the next change.
 let problem: { at: string; text: string } | undefined;
 // Which of the Agents page's menus is open: Agent, or Model and effort.
@@ -452,6 +468,8 @@ const PAGES: { kind: Page; name: string; icon: IconName }[] = [
   { kind: "general", name: "General", icon: "sliders-horizontal" },
   { kind: "agents", name: "Agents", icon: "square-terminal" },
   { kind: "microapps", name: "Microapps", icon: "layout-grid" },
+  // What microapps need downloaded, which Lobby asks for and keeps (ADR 0091).
+  { kind: "components", name: "Components", icon: "folder" },
   // The relay's settings, a page of their own (ADR 0055).
   { kind: "relay", name: "Relay", icon: "users" },
   // Shared sessions is hidden until they are built (the product owner, 2026-12-04). Its settings (Task 100), Relay line
@@ -2389,6 +2407,58 @@ function renderPrivacy(): Node[] {
   ];
 }
 
+// ---- Components ----
+
+// One component: what it is for, its parts and their sizes, what it costs to run, who uses it, and Download or Delete.
+function componentRow(c: ComponentItem): HTMLDivElement {
+  const at = `component:${c.id}`;
+  const pct = c.progress && c.progress.of > 0 ? Math.min(99, Math.floor((c.progress.bytes / c.progress.of) * 100)) : 0;
+  // Only what is here or on its way is listed, so only a download in progress, or one that never finished, says so.
+  const partial = c.state === "partial";
+  const state = c.state === "downloading" ? status(`Downloading, ${pct}%`, "wait") : partial ? status("Not finished", "wait") : undefined;
+  // The library stays while the other component is here or on its way.
+  const others = components?.list.filter((x) => x.id !== c.id && (x.state === "ready" || x.state === "downloading")) ?? [];
+  // Its name says what it does: the row gives only its size. The rest is in Lobby's sheet when a microapp asks for it.
+  const detail = el("div", undefined, sizeOf(partial ? c.here : c.parts.reduce((n, p) => n + p.bytes, 0)));
+  let act: HTMLButtonElement;
+  if (c.state === "ready" || partial) {
+    // The library goes with the last component that needs it.
+    const frees = partial ? c.here : c.parts.reduce((n, p) => n + (p.shared && others.length > 0 ? 0 : p.bytes), 0);
+    act = button("Delete", "ghost", at, () => {
+      void confirmAsk(`Delete ${c.name}?`, `Frees ${sizeOf(frees)}. A microapp that needs it asks again before it is downloaded.`, "Delete", "danger solid").then((yes) => {
+        if (yes) void attempt(at, async () => { const r = await api.components.remove(c.id); if (!r.ok) throw new Error(r.reason); await loadComponents(); });
+      });
+    });
+  } else act = inert("Downloading…", "", at, true);
+  // Named for what it does, then the model it runs, so the person can look it up.
+  const model = c.parts.find((p) => !p.shared)?.name;
+  const r = row(words(model ? `${c.name} (${model})` : c.name, state), detail, act);
+  const failed = problemFor(at);
+  if (failed) r.querySelector(".grow")!.append(failed);
+  return r;
+}
+
+function renderComponents(): Node[] {
+  const c = components;
+  const head = heading("Components", "Models and libraries microapps downloaded with your approval.");
+  if (c === undefined) return head;
+  const here = c.list.filter((x) => x.state === "ready" || x.state === "partial" || x.state === "downloading");
+  return [
+    ...head,
+    group(undefined, ...(here.length > 0 ? here.map(componentRow) : [emptyRow("Nothing downloaded yet.")])),
+    group(undefined, showRow(`Total download ${sizeOf(c.bytes)} on this Mac`, undefined,
+      "show-components", false, () => api.components.showFolder())),
+  ];
+}
+
+async function loadComponents(): Promise<void> {
+  try {
+    components = await api.components.list();
+  } catch {
+    components = undefined;
+  }
+}
+
 // ---- Updates ----
 
 // When the feed last answered, in the words the other pages use.
@@ -2489,7 +2559,7 @@ function render(): void {
   }
   if (section.kind !== "agents") picking = undefined;
   const pages: Record<Page, () => Node[]> = {
-    general: renderGeneral, agents: renderAgents, microapps: microappPage.renderMicroapps, relay: renderRelay, shared: renderShared, privacy: renderPrivacy, updates: renderUpdates,
+    general: renderGeneral, agents: renderAgents, microapps: microappPage.renderMicroapps, components: renderComponents, relay: renderRelay, shared: renderShared, privacy: renderPrivacy, updates: renderUpdates,
   };
   if (section.kind === "join") content.replaceChildren(...renderJoin());
   else if (section.kind !== "microapp") content.replaceChildren(...pages[section.kind]());
@@ -2748,6 +2818,7 @@ async function start(): Promise<void> {
     api.taskAgent().then((id) => { taskAgent = id; }, () => undefined),
     loadMicroapps(),
     loadBackups(),
+    loadComponents(),
     loadShared(),
     chrome().catch(() => undefined),
   ]);
@@ -2787,7 +2858,10 @@ async function start(): Promise<void> {
     }, () => undefined);
   });
   api.onMicroappsChange(() => {
-    void Promise.all([loadMicroapps(), loadSessions()]).then(() => render());
+    void Promise.all([loadMicroapps(), loadSessions(), loadComponents()]).then(() => render());
+  });
+  api.components.onChange(() => {
+    void loadComponents().then(() => { if (section.kind === "components") render(); });
   });
   api.openedDays().then(({ last14 }) => {
     opened = last14;

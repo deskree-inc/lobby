@@ -19,12 +19,17 @@ import { opencodeToolsInstaller } from "./connector/opencode-tools";
 import { findGit } from "./microapps/find-git";
 import { communityArchive, isCommunityRepo } from "./microapps/community-archive";
 import { createGeneral } from "./general";
-import { needsYou } from "./glance/state";
+import { callsPerson } from "./glance/state";
 import { createPanelWidth } from "./panel-width";
 import { loginItemArgs, shortcutArgs, squirrelStep, updateExeOf } from "./squirrel";
 import { createBackgroundPages } from "./host/background";
 import { createEventBus } from "./host/events";
 import { createNotifier, createWaker } from "./host/notify";
+import { createVoice, VOICE_MODEL } from "./host/speak";
+import { createSpeech, SPEECH_MODEL } from "./host/speech";
+import { downloadChecked, startSpeechProcess } from "./host/speech-node";
+import { createComponents, type ComponentId } from "./components/components";
+import { copyProgram, mark as markFile, removeAll, sha256 as sha256Of, sizeOf, unpack } from "./components/components-node";
 import { createPreviews } from "./host/preview";
 import { callerCheck, handleFor } from "./host/callers";
 import { createFrameIdentity, guardNavigation, type FrameIdentity } from "./host/frames";
@@ -474,6 +479,8 @@ let bar: BarChrome = barFrom(null);
 
 // The full pages of the window open now, if any. One host per window: closing the window closes its pages.
 let host: SurfaceHost | undefined;
+// The last window's host once that window closed, for the second its pages have to finish (ADR 0093).
+let closedHost: SurfaceHost | undefined;
 
 // What the commands act on: the current window's host, or nothing while Lobby has no window.
 const surfaces: Surfaces = {
@@ -495,7 +502,8 @@ function pageFrames(): WebFrameMain[] {
   for (const contents of webContents.getAllWebContents()) {
     if (contents.isDestroyed()) continue;
     const frame = contents.mainFrame;
-    if (host?.microappOf(frame) !== undefined) frames.push(frame);
+    // A page that is closing still has its own calls answered, but nothing new is sent to it.
+    if (host?.microappOf(frame) !== undefined && !host.isClosing(frame)) frames.push(frame);
   }
   return frames;
 }
@@ -673,6 +681,8 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   });
   mainWindow.on("closed", () => {
     if (host === pages) host = undefined;
+    // Its pages are running their unload handlers, and what they send is still their microapps' (ADR 0093).
+    closedHost = pages;
   });
 
   mainWindow.loadURL(BOARD_URL);
@@ -732,7 +742,7 @@ async function start(): Promise<void> {
   });
   // The number of sessions waiting on the person, recounted from the store on each change.
   // The store answers at once; state() could wait seconds on the harness lookup and come back out of order.
-  const countWaiting = () => sessions.store.snapshot().filter(needsYou).length;
+  const countWaiting = () => sessions.store.snapshot().filter(callsPerson).length;
   let waiting = countWaiting();
   const waitingListeners = new Set<(n: number) => void>();
   sessions.onChange(() => {
@@ -1085,7 +1095,7 @@ async function start(): Promise<void> {
   imports.onRemove((id) => sessionSettings.forgetOpen(id));
   // A frame's microapp: a widget's frame, or the main frame of an open full page, a background page or a host page.
   const microappOf = (frame: WebFrameMain | null): string | undefined =>
-    identity.microappOf(frame) ?? host?.microappOf(frame) ?? background.microappOf(frame) ?? hostPages.microappOf(frame);
+    identity.microappOf(frame) ?? host?.microappOf(frame) ?? closedHost?.microappOf(frame) ?? background.microappOf(frame) ?? hostPages.microappOf(frame);
   // A microapp in a shared session keeps its page loaded unseen for the whole session (ADR 0068), so what the session
   // sends reaches it with no widget or page open. Read every 2 seconds: a session opened, joined or ended any way.
   const keptInSession = new Set<string>();
@@ -1351,8 +1361,78 @@ async function start(): Promise<void> {
   });
   imports.onRemove(async (id) => previews.closeAll(id));
 
+  // Speech turned into text and back (ADR 0090). The program is Lobby's own 74 KB lobby-speech; Moonshine's library,
+  // the model and the voice are components (ADR 0091), downloaded only on the person's yes and kept in components/.
+  // The library is built for Apple silicon and macOS 15: elsewhere a microapp is told speech is unavailable.
+  const speechProgram = join(app.getAppPath(), "native/speech/build/lobby-speech");
+  const speechRuns = process.platform === "darwin" && process.arch === "arm64" && Number(process.getSystemVersion().split(".")[0]) >= 15
+    && existsSync(speechProgram);
+  const mb = (bytes: number) => `${bytes < 100e6 ? (bytes / 1e6).toFixed(1) : Math.round(bytes / 1e6)} MB`;
+  let speech: ReturnType<typeof createSpeech> | undefined;
+  let voice: ReturnType<typeof createVoice> | undefined;
+  const components = createComponents({
+    root: join(userData, "components"),
+    runs: speechRuns,
+    program: speechRuns ? speechProgram : undefined,
+    has: (path) => existsSync(path),
+    download: (url, dest, expect, onBytes) => downloadChecked(url, dest, expect, onBytes),
+    unpack, sha256: sha256Of, sizeOf, copyProgram, mark: markFile, remove: removeAll,
+    // Lobby's sheet, over the window the click came from: in as few words as it takes, what it costs, that it stays on
+    // this Mac, who made it, and that it can be undone.
+    ask: async (asker, about) => {
+      const name = registry.get(asker)?.name ?? "A microapp";
+      const window = BrowserWindow.getFocusedWindow() ?? current?.window;
+      const options = {
+        type: "none" as const,
+        message: `${name} needs ${about.name}`,
+        detail: [
+          `${mb(about.download)} download. Uses ${about.memory} of memory while running.`,
+          `${about.note ? `${about.note} ` : ""}${about.by} Delete anytime in Settings.`,
+        ].join("\n\n"),
+        buttons: ["Download", "Not now"], defaultId: 0, cancelId: 1,
+      };
+      const r = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
+      return r.response === 0;
+    },
+    unload: (id: ComponentId, reason) => { if (id === "speech") speech?.unload(reason); else voice?.unload(reason); },
+    join,
+  });
+  void components.start();
+  const partOf = (id: ComponentId) => ({
+    ready: () => components.ready(id),
+    progress: () => components.progress(id),
+    get: (asker: string) => components.get(id, asker),
+  });
+  speech = createSpeech({
+    allowed: (id) => grants.has(id, "speech") && !removing(id),
+    program: () => components.program(),
+    modelDir: components.dir("speech"),
+    part: partOf("speech"),
+    start: startSpeechProcess,
+    now: () => Date.now(),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (timer) => clearTimeout(timer as NodeJS.Timeout),
+  });
+  // And text into speech, by the same program in its speaking mode, with the voice as its own component.
+  voice = createVoice({
+    allowed: (id) => grants.has(id, "speech") && !removing(id),
+    program: () => components.program(),
+    voiceDir: components.dir("voice"),
+    part: partOf("voice"),
+    start: startSpeechProcess,
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (timer) => clearTimeout(timer as NodeJS.Timeout),
+  });
+  grants.onChange((id, p, on) => {
+    if (p !== "speech" || on) return;
+    speech.closeAll(id, "Speech to text was switched off.");
+    voice.hush(id);
+  });
+  imports.onRemove(async (id) => { speech.closeAll(id); voice.hush(id); });
+  app.on("will-quit", () => { speech.stop(); voice.stop(); });
+
   startLibrary({
-    check, grants, sessions, events, notifier, previews,
+    check, grants, sessions, events, notifier, previews, speech, voice,
     identity: { microappOf },
     widgets: () => [...(mainFrame()?.frames ?? []), ...pageFrames(), ...hostPages.frames(), ...background.frames()],
     // Where a frame runs (ADR 0068), so a page loaded unseen can tell it is not the one the person sees.
@@ -1510,6 +1590,7 @@ async function start(): Promise<void> {
   };
   const settingsFor = (window: BrowserWindow) => createSettingsView({
     window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
+    components: { ...components, showFolder: async () => { const folder = join(userData, "components"); await mkdir(folder, { recursive: true }); await shell.openPath(folder); } },
     agent: agentConnector,
     taskChoices: agentTaskChoices,
     openAgentPage: (id) => {

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadGrants, type Grants } from "../microapps/grants";
 import type { PermissionKey } from "../microapps/manifest";
 import { folderRegistry } from "../microapps/registry";
-import { installMediaHandlers, mediaDecision } from "./media";
+import { installMediaHandlers, mediaDecision, screenDecision } from "./media";
 import type { SurfaceHost } from "./surfaces";
 
 // A full page's main frame asking for media: each case changes only what it tests.
@@ -60,18 +60,37 @@ describe("media decision", () => {
   });
 });
 
+describe("screen decision", () => {
+  const screen = (over: Partial<{ surface: string | undefined; isMainFrame: boolean; mediaTypes: string[] }> = {}) =>
+    ({ surface: "media-probe", isMainFrame: true, mediaTypes: ["video"], ...over });
+  const on = (id: string) => id === "media-probe";
+
+  it("a full page's main frame with its screen switch on may show a screen, the picture only", () => {
+    expect(screenDecision(screen(), on)).toBe(true);
+    expect(screenDecision(screen(), () => false)).toBe(false);
+    expect(screenDecision(screen({ mediaTypes: ["video", "audio"] }), on)).toBe(false);
+    expect(screenDecision(screen({ isMainFrame: false }), on)).toBe(false);
+    expect(screenDecision(screen({ surface: undefined }), allOn)).toBe(false);
+  });
+});
+
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/microapps");
 const SITE = "lobby-app://m-media-probe/page.html";
 
 type RequestHandler = (contents: WebContents, permission: string, callback: (granted: boolean) => void, details: unknown) => void;
 type CheckHandler = (contents: WebContents | null, permission: string, origin: string, details: unknown) => boolean;
 
-// A session that keeps the two handlers it is given.
+// What a page asked with: getDisplayMedia, which has Electron choose a screen as soon as it is allowed, or the older
+// getUserMedia call, which does not.
+type DisplayHandler = (request: unknown, callback: (streams: object) => void) => void;
+
+// A session that keeps the handlers it is given.
 function fakeSession() {
-  const held: { request?: RequestHandler; check?: CheckHandler } = {};
+  const held: { request?: RequestHandler; check?: CheckHandler; display?: DisplayHandler; choose?: () => boolean | undefined } = {};
   const session = {
     setPermissionRequestHandler: (h: RequestHandler) => { held.request = h; },
     setPermissionCheckHandler: (h: CheckHandler) => { held.check = h; },
+    setDisplayMediaRequestHandler: (h: DisplayHandler, opts?: { useSystemPicker?: boolean }) => { held.display = h; held.choose = () => opts?.useSystemPicker; },
   } as unknown as Session;
   return { session, held };
 }
@@ -79,7 +98,7 @@ function fakeSession() {
 // Contents whose main frame is the given one. A page's own address is never what names it.
 const frameOf = (node: number, token: string) => ({ frameTreeNodeId: node, frameToken: token }) as unknown as WebFrameMain;
 const contentsWith = (frame: WebFrameMain, destroyed = false) =>
-  ({ mainFrame: frame, isDestroyed: () => destroyed, getURL: () => SITE }) as unknown as WebContents;
+  ({ mainFrame: frame, isDestroyed: () => destroyed, getURL: () => SITE, close: vi.fn() }) as unknown as WebContents;
 
 // A host that names one full page, media-probe's, by its recorded frame. media-probe's and full-manifest's pages are
 // open until closed.
@@ -105,9 +124,10 @@ function fakeGrants(on: Record<string, PermissionKey[]>) {
 }
 
 // One request through the handler: every answer it gave, so a second call is seen.
-function ask(handler: RequestHandler, contents: WebContents, permission: string, details: Record<string, unknown>): boolean[] {
+// `then` is what Electron does once it has the answer, before the callback returns.
+function ask(handler: RequestHandler, contents: WebContents, permission: string, details: Record<string, unknown>, then: () => unknown = () => undefined): boolean[] {
   const answers: boolean[] = [];
-  handler(contents, permission, (granted) => answers.push(granted), { requestingUrl: SITE, securityOrigin: "lobby-app://m-media-probe/", ...details });
+  handler(contents, permission, (granted) => { answers.push(granted); if (granted) then(); }, { requestingUrl: SITE, securityOrigin: "lobby-app://m-media-probe/", ...details });
   return answers;
 }
 
@@ -133,6 +153,44 @@ describe("media handlers", () => {
       expect(ask(held.request!, contentsWith(frame), "media", media(["video", "audio"]))).toEqual([false]);
     }
     expect(ask(held.request!, contentsWith(PAGE), "media", media(["video", "audio"]))).toEqual([true]);
+  });
+
+  it("a screen needs the screen switch, not the camera's, and macOS's own picker chooses it", () => {
+    const { session, held } = fakeSession();
+    installMediaHandlers({ session, surfaces: fakeHost(PAGE).surfaces, grants: fakeGrants({ "media-probe": ["camera", "microphone"] }) });
+    expect(ask(held.request!, contentsWith(PAGE), "display-capture", media(["video"]))).toEqual([false]);
+    const on = fakeSession();
+    installMediaHandlers({ session: on.session, surfaces: fakeHost(PAGE).surfaces, grants: fakeGrants({ "media-probe": ["screen"] }) });
+    const showing = contentsWith(PAGE);
+    expect(ask(on.held.request!, showing, "display-capture", media(["video"]), on.held.choose)).toEqual([true]);
+    expect(showing.close).not.toHaveBeenCalled();
+    expect(ask(on.held.request!, contentsWith(PAGE), "display-capture", media(["video", "audio"]))).toEqual([false]);
+    expect(ask(on.held.request!, contentsWith(frameOf(1, "board-token")), "display-capture", media(["video"]))).toEqual([false]);
+    // The screen switch gives no camera.
+    expect(ask(on.held.request!, contentsWith(PAGE), "media", media(["video"]))).toEqual([false]);
+    // Where macOS's picker is missing, the handler picks nothing.
+    expect(on.held.choose!()).toBe(true);
+    const got: object[] = [];
+    on.held.display!({}, (s) => got.push(s));
+    expect(got).toEqual([{}]);
+  });
+
+  it("a page that asks for the screen by the older call, which opens no picker, is closed at once", () => {
+    const { session, held } = fakeSession();
+    const { surfaces, close } = fakeHost(PAGE);
+    installMediaHandlers({ session, surfaces, grants: fakeGrants({ "media-probe": ["screen"] }) });
+    const contents = contentsWith(PAGE);
+    // One that went through the picker first changes nothing for the next.
+    ask(held.request!, contents, "display-capture", media(["video"]), held.choose);
+    expect(contents.close).not.toHaveBeenCalled();
+    ask(held.request!, contents, "display-capture", media(["video"]));
+    // Outright: no waiting for its unload handlers, and its tab goes too.
+    expect(vi.mocked(contents.close).mock.calls).toEqual([[]]);
+    expect(close.mock.calls).toEqual([["media-probe"]]);
+    // A request that was refused closes nothing.
+    const off = contentsWith(PAGE);
+    ask(held.request!, off, "display-capture", media(["video", "audio"]));
+    expect(off.close).not.toHaveBeenCalled();
   });
 
   it("a request that is not from the full page's main frame is refused", () => {

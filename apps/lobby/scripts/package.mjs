@@ -27,7 +27,11 @@ const root = join(lobby, "..", "..");
 const dist = join(lobby, "dist");
 const ADDON = "native/window-style/build/Release/window_style.node";
 // What the app's own folder holds; nothing else is staged.
-const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", ADDON];
+// The program that turns speech into text for microapps (ADR 0090), built by build:speech on Apple silicon: 74 KB,
+// since Moonshine's library is not bundled. It is a component, downloaded on the person's yes, and the program is
+// copied beside it (ADR 0091). Signed for release, it alone may load a library Lobby did not sign.
+const SPEECH = "native/speech/build/lobby-speech";
+const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", ADDON, SPEECH];
 // Each tracked file under a source goes to the same place under Contents/Resources, where a packaged start reads it.
 const RESOURCES = ["microapps", "design", "templates/microapp", "docs/microapps/guide.md", "docs/microapps/README.md"];
 
@@ -35,6 +39,7 @@ const IDENTITY = process.env.LOBBY_SIGN_IDENTITY ?? "";
 const NOTARY_PROFILE = process.env.LOBBY_NOTARY_PROFILE ?? "";
 const ENTITLEMENTS = join(lobby, "signing", "entitlements.plist");
 const PLUGIN_ENTITLEMENTS = join(lobby, "signing", "entitlements.plugin.plist");
+const SPEECH_ENTITLEMENTS = join(lobby, "signing", "entitlements.speech.plist");
 // The first four bytes of a Mach-O file, thin or universal, in either byte order.
 const MACH_O = new Set(["feedface", "feedfacf", "cefaedfe", "cffaedfe", "cafebabe", "bebafeca"]);
 
@@ -95,7 +100,9 @@ function sign(path, entitlements) {
 // app and its helpers run with entitlements; the plugin helper gets the wider set Electron's plugins need.
 function signForRelease(app) {
   const { files, bundles } = nestedCode(app);
-  for (const file of deepestFirst(files)) sign(file);
+  // The speech program loads Moonshine's library from the components folder once it is copied there (ADR 0091), a
+  // library no one at Lobby signed: it alone may load one.
+  for (const file of deepestFirst(files)) sign(file, basename(file) === "lobby-speech" ? SPEECH_ENTITLEMENTS : undefined);
   for (const bundle of deepestFirst(bundles)) {
     if (!bundle.endsWith(".app")) sign(bundle);
     else sign(bundle, basename(bundle).includes("(Plugin)") ? PLUGIN_ENTITLEMENTS : ENTITLEMENTS);
@@ -169,7 +176,7 @@ try {
     try {
       cpSync(join(lobby, file), join(stage, file), { recursive: true });
     } catch {
-      fail(`${file} is missing: run electron-vite build and build:native first`);
+      fail(`${file} is missing: run electron-vite build, build:native and build:speech first`);
     }
   }
 
@@ -209,6 +216,10 @@ try {
   const addon = join(resources, "app", ADDON);
   if (readFileSync(addon).includes(Buffer.from(homedir()))) run("strip", ["-S", "-x", addon], "Stripping the add-on");
 
+  const speech = join(resources, "app", SPEECH);
+  if (readFileSync(speech).includes(Buffer.from(homedir()))) run("strip", ["-S", "-x", speech], "Stripping the speech program");
+  chmodSync(speech, 0o755);
+
   if (release) {
     // The identity must be in the keychain before minutes go into signing every binary.
     if (!output("security", ["find-identity", "-v", "-p", "codesigning"], "Listing signing identities").includes(`"${IDENTITY}"`)) {
@@ -231,6 +242,7 @@ try {
     }
   } else {
     run("codesign", ["--force", "--sign", "-", addon], "Signing the add-on");
+    run("codesign", ["--force", "--sign", "-", speech], "Signing the speech program");
     run("codesign", ["--force", "--deep", "--sign", "-", app], "Signing the app");
     run("codesign", ["--verify", "--deep", "--strict", "--verbose=2", app], "Verifying the signature");
   }

@@ -5,3 +5,6 @@ experiments/*/captured/
 relay/target
 apps/lobby/.samples-profile
 apps/lobby/samples/
+apps/lobby/native/speech/vendor/
+apps/lobby/native/speech/vendor-shared/
+apps/lobby/native/speech/build/

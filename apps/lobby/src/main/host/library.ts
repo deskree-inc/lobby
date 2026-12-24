@@ -9,6 +9,8 @@ import { clipboard, type WebFrameMain } from "electron";
 import {
   LOBBY_AGENT_CANCEL, LOBBY_AGENT_END, LOBBY_AGENT_EVENT, LOBBY_AGENT_FOLLOW_UP, LOBBY_AGENT_RUN, LOBBY_CHOOSE_FOLDER, LOBBY_OPEN_LINK, LOBBY_LOCAL_FETCH, LOBBY_COMMANDS_RUN, LOBBY_COPY_RESUME, LOBBY_EVENTS_PUBLISH, LOBBY_HOST_PROJECT, LOBBY_NOTIFY, LOBBY_PREVIEW_OPEN, LOBBY_SURFACE, LOBBY_HOST_END, LOBBY_HOST_EVENT, LOBBY_HOST_PEOPLE,
   LOBBY_HOST_REMOVE, LOBBY_HOST_SEND, LOBBY_OPEN_PAGE, LOBBY_OPEN_SETTINGS, LOBBY_PERMISSIONS_REQUEST, LOBBY_SERVERS_BOARD, LOBBY_SERVERS_START, LOBBY_SERVERS_STOP, LOBBY_SERVERS_STOP_ALL, LOBBY_SESSIONS_CHANGED, LOBBY_SESSIONS_PROJECTS, LOBBY_SESSIONS_READ, LOBBY_SHARED_CURRENT, LOBBY_SHARED_EVENT,
+  LOBBY_SPEECH_AUDIO, LOBBY_SPEECH_CLOSE, LOBBY_SPEECH_EVENT, LOBBY_SPEECH_HUSH, LOBBY_SPEECH_OPEN, LOBBY_SPEECH_PREPARE, LOBBY_SPEECH_SAY, LOBBY_SPEECH_STATUS, LOBBY_SPEECH_TERMS,
+  LOBBY_SPEECH_VOICE_PREPARE, LOBBY_SPEECH_VOICE_STATUS,
   LOBBY_SHARED_COPY_INVITATION, LOBBY_SHARED_JOIN, LOBBY_SHARED_LEAVE, LOBBY_SHARED_OPEN, LOBBY_SHARED_SEND, LOBBY_SHOW_FOLDER, LOBBY_STATE_GET, LOBBY_STATE_KEYS, LOBBY_STATE_REMOVE, LOBBY_STATE_SET, LOBBY_TOOL_CALL,
   LOBBY_TOOL_REGISTER, LOBBY_TOOL_REPLY, LOBBY_TOOL_UNREGISTER,
 } from "../../shared/ipc";
@@ -28,6 +30,8 @@ import type { Kind, SessionId } from "../sessions/wire";
 import { handleFor, handleFrameFor, type CallerCheck } from "./callers";
 import type { EventBus } from "./events";
 import type { Notifier } from "./notify";
+import type { Voice } from "./speak";
+import type { Speech } from "./speech";
 import type { Previews } from "./preview";
 import type { FrameIdentity } from "./frames";
 import { handleForHost, type HostPages } from "./host-page";
@@ -100,7 +104,7 @@ function kindOf(opts: unknown): Kind | undefined {
 }
 
 // The names a microapp may ask for in place: every named permission but shared sessions.
-const ASKABLE: ReadonlySet<string> = new Set<PermissionName>(["sessions", "agent-read", "agent-act", "agent-projects", "commands", "servers", "outside-tools", "camera", "microphone", "notifications", "background"]);
+const ASKABLE: ReadonlySet<string> = new Set<PermissionName>(["sessions", "agent-read", "agent-act", "agent-projects", "commands", "servers", "outside-tools", "camera", "microphone", "screen", "speech", "notifications", "background"]);
 
 // start's options: none, or a plain object with a port from 1 to 65535 and replace as a boolean, each optional.
 function startOptions(opts: unknown): { port?: number; replace?: boolean } | undefined {
@@ -130,6 +134,8 @@ export function startLibrary(deps: {
   state: MicroappState;
   events?: EventBus;
   notifier?: Notifier;
+  speech?: Speech;
+  voice?: Voice;
   previews?: Previews;
   agent?: MicroappTasks;
   commands?: DirectCommands;
@@ -228,6 +234,45 @@ export function startLibrary(deps: {
   if (deps.notifier) {
     const notifier = deps.notifier;
     handleFor("microapp", LOBBY_NOTIFY, check, (caller, req) => notifier.notify(caller.id, req));
+  }
+
+  // Speech turned into text (ADR 0090). A stream's lines go only to the frame that opened it, and a frame that has
+  // gone closes its stream; the id is the check's, never the page's.
+  if (deps.speech) {
+    const speech = deps.speech;
+    handleFor("microapp", LOBBY_SPEECH_STATUS, check, (caller) => speech.status(caller.id));
+    handleFor("microapp", LOBBY_SPEECH_PREPARE, check, (caller) => speech.prepare(caller.id));
+    handleFrameFor("microapp", LOBBY_SPEECH_OPEN, check, (caller, frame, opts) => speech.open(caller.id, opts, (event) => {
+      try {
+        if (frame.isDestroyed() || identity.microappOf(frame) !== caller.id) return false;
+        frame.send(LOBBY_SPEECH_EVENT, event.kind === "line" ? { line: event.line } : { closed: { stream: event.stream, reason: event.reason } });
+        return true;
+      } catch {
+        return false;
+      }
+    }));
+    handleFor("microapp", LOBBY_SPEECH_AUDIO, check, (caller, stream, samples) => { speech.audio(caller.id, stream, samples); });
+    handleFor("microapp", LOBBY_SPEECH_TERMS, check, (caller, terms) => speech.terms(caller.id, terms));
+    handleFor("microapp", LOBBY_SPEECH_CLOSE, check, (caller, stream) => { speech.close(caller.id, stream); });
+  }
+  // Text into speech, under the same switch. The sound goes only to the frame that asked, which plays it: main
+  // opens no speaker.
+  if (deps.voice) {
+    const voice = deps.voice;
+    handleFor("microapp", LOBBY_SPEECH_VOICE_STATUS, check, (caller) => voice.status(caller.id));
+    handleFor("microapp", LOBBY_SPEECH_VOICE_PREPARE, check, (caller) => voice.prepare(caller.id));
+    handleFrameFor("microapp", LOBBY_SPEECH_SAY, check, (caller, frame, text, opts) => voice.say(caller.id, text, opts, (event) => {
+      try {
+        if (frame.isDestroyed() || identity.microappOf(frame) !== caller.id) return false;
+        frame.send(LOBBY_SPEECH_EVENT, event.kind === "sound"
+          ? { sound: { say: event.say, rate: event.rate, pcm: event.pcm } }
+          : { said: event.reason === undefined ? { say: event.say, ok: event.ok } : { say: event.say, ok: event.ok, reason: event.reason } });
+        return true;
+      } catch {
+        return false;
+      }
+    }));
+    handleFor("microapp", LOBBY_SPEECH_HUSH, check, (caller) => { voice.hush(caller.id); });
   }
 
   // An event the caller publishes (ADR 0068): the bus checks the name against the caller's own manifest, and the id is

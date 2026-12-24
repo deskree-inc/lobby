@@ -192,6 +192,31 @@ type ServerStart = {
 /** window.lobby in a microapp's frame. */
 /** What the fingers on the trackpad did, as window.lobby.onTrackpad() reports it. */
 type TrackpadMoment = "touch" | "lift" | "glide" | "glide-end" | "pinch-end";
+/** Where speech to text stands for this microapp (ADR 0090). */
+type SpeechStatus = {
+    state: "off" | "unavailable" | "missing" | "ready";
+} | {
+    state: "downloading";
+    bytes: number;
+    of: number;
+};
+/** One line of one stream of speech. startMs and durationMs are in the stream's own audio, from its first sample. */
+interface SpeechLine {
+    stream: number;
+    line: number;
+    text: string;
+    final: boolean;
+    startMs: number;
+    durationMs: number;
+}
+/** The voices Lobby can speak in: Gradium's Phonon voices of those names. */
+type SpeechVoice = "harper" | "hadley" | "miles" | "preston";
+/** One piece of the sound of a say: samples from -1 to 1, one channel, at `rate` a second. */
+interface SpeechSound {
+    say: number;
+    samples: Float32Array;
+    rate: number;
+}
 interface LobbyLibrary {
     sessions: {
         /** Reads the sessions and each harness's hook state; granted is false without the sessions permission. */
@@ -316,6 +341,75 @@ interface LobbyLibrary {
             ok: false;
             reason: string;
         }>;
+    };
+    /** Speech turned into text on this Mac, with the speech permission (ADR 0090). The audio is whatever this page already has: its own microphone, or the voices of a call. Nothing is sent anywhere. Needs a Mac with Apple silicon and macOS 15 or later. */
+    speech: {
+        /** "off": the switch is off. "unavailable": this Lobby or this Mac cannot do it. "missing": Speech to text, a download Lobby keeps in Settings › Components, is not on this Mac. "downloading": it is being fetched. "ready": a stream can open. */
+        status(): Promise<SpeechStatus>;
+        /** Asks for Speech to text when it is missing: Lobby's own sheet says what it costs, and it downloads only when the person says Download. Only right after the person clicks or presses a key in this frame. Resolves when it is on this Mac, or with why not ("Not downloaded." when they said no). */
+        prepare(): Promise<{
+            ok: true;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+        /** Opens a stream for one voice. terms are names and words to spell right: at most 100, each 1 to 40 characters with no comma; they replace this microapp's earlier list. At most 8 streams at a time. A stream given no audio for 10 seconds is closed. */
+        open(opts?: {
+            terms?: string[];
+        }): Promise<{
+            ok: true;
+            stream: number;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+        /** Gives a stream its next audio: 16 kHz, one channel, 32-bit floats from -1 to 1, at most one second a call, as it is spoken (silence too). Audio that runs more than two seconds ahead of the clock is dropped. */
+        send(stream: number, samples: Float32Array): void;
+        /** Replaces the names and words to spell right, for every stream this microapp has open. */
+        terms(terms: string[]): Promise<{
+            ok: true;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+        /** Ends a stream. The line being said is finished and still comes to onLine. */
+        close(stream: number): Promise<void>;
+        /** Calls cb with each line of a stream this frame opened: the words so far while final is false, then once with final true. A final line with no text means the sound held no words. The function it returns stops the calls. */
+        onLine(cb: (line: SpeechLine) => void): () => void;
+        /** Calls cb when Lobby closed a stream this frame opened, with why. The function it returns stops the calls. */
+        onClosed(cb: (closed: {
+            stream: number;
+            reason: string;
+        }) => void): () => void;
+        /** Where speaking stands, with the same states as status(), for Agent voice, its own download. */
+        voiceStatus(): Promise<SpeechStatus>;
+        /** Asks for Agent voice when it is missing, as prepare() does for Speech to text. Only right after the person clicks or presses a key in this frame. Resolves when it is on this Mac, or with why not. */
+        prepareVoice(): Promise<{
+            ok: true;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+        /** Makes speech from text, on this Mac: 1 to 2,000 characters, in the voice named (default "harper"). Resolves with the say's number once it is taken; its sound then comes to onSound for this page to play, since Lobby plays nothing itself, and its end to onSaid. Says are made one after another; at most 8 may wait. */
+        say(text: string, opts?: {
+            voice?: SpeechVoice;
+        }): Promise<{
+            ok: true;
+            say: number;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+        /** Stops what this microapp is having said and drops what it has waiting. Each ends in onSaid with ok false. */
+        hush(): Promise<void>;
+        /** Calls cb with each piece of a say this frame asked for, in order and faster than it plays: samples from -1 to 1, one channel, at `rate` a second. The function it returns stops the calls. */
+        onSound(cb: (sound: SpeechSound) => void): () => void;
+        /** Calls cb once for each say this frame asked for, when all of its sound has been given (ok true) or it was stopped or failed (ok false, with why). The function it returns stops the calls. */
+        onSaid(cb: (said: {
+            say: number;
+            ok: boolean;
+            reason?: string;
+        }) => void): () => void;
     };
     /** Permissions this microapp's lobby.json declares. */
     permissions: {

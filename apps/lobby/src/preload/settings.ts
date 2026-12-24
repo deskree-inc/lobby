@@ -109,6 +109,19 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     showBackups: () => ipcRenderer.invoke("settings:privacy-show-backups"),
     showFolder: () => ipcRenderer.invoke("settings:privacy-show-folder"),
   },
+  // Settings › Components (ADR 0091). The ids are checked in the main process.
+  components: {
+    list: () => ipcRenderer.invoke("settings:components"),
+    remove: (id: unknown) => ipcRenderer.invoke("settings:components-remove", id),
+    showFolder: () => ipcRenderer.invoke("settings:components-show-folder"),
+    onChange(cb: () => void): () => void {
+      const listener = () => cb();
+      ipcRenderer.on("settings:components-changed", listener);
+      return () => {
+        ipcRenderer.removeListener("settings:components-changed", listener);
+      };
+    },
+  },
   // Lobby's own updates (ADR 0071). Nothing passes anything but the automatic-checks switch.
   updates: {
     state: () => ipcRenderer.invoke("settings:updates"),

@@ -69,3 +69,12 @@ export function sweep(state: GlanceState, now: number, staleAfterMs: number = ST
 export function needsYou(r: SessionRecord): boolean {
   return r.status === "waiting" || r.status === "idle" || r.status === "finished";
 }
+
+// A microapp's agent task runs in its work folder: microapp-data/<id>/work, in this Lobby's folder or another's.
+const MICROAPP_WORK = /[\\/]microapp-data[\\/][^\\/]+[\\/]work(?:[\\/]|$)/;
+
+// Whether a session rings, badges and counts in the menu bar. A microapp shows its own task's answer, so one that ended
+// is not waiting on the person; one stopped at a permission is, whoever started it.
+export function callsPerson(r: SessionRecord): boolean {
+  return needsYou(r) && (r.status === "waiting" || !MICROAPP_WORK.test(r.cwd));
+}
