@@ -501,7 +501,7 @@ export function createDesk(deps: DeskDeps): Desk {
       let text = "", address = "", error = "";
       for (;;) {
         const answer = await deps.askJoin({ kind: "desk-join", title: "Join another computer", text, address, error,
-          note: `On the computer with the mouse and keyboard, open ${asker} and choose Add a computer. Its mouse and keyboard can then control this one, and what you copy goes between them.` });
+          note: `On the computer with the mouse and keyboard, open ${asker} and choose to add a computer. Its mouse and keyboard can then control this one, and what you copy goes between them.` });
         if (answer === "cancel") return fail(CANCELLED);
         if (!deps.allowed()) return fail(OFF);
         text = answer.text;

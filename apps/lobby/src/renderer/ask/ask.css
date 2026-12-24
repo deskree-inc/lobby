@@ -93,3 +93,5 @@ html, body {
 .a-join[hidden], .a-join .c-callout[hidden] { display: none; }
 .a-field { width: 100%; }
 .a-join-text { font-family: var(--lobby-font-mono); resize: none; overflow-wrap: anywhere; }
+/* A pairing code is one line (ADR 0095). */
+.a-join-text[rows="1"] { height: 44px; min-height: 0; padding-block: 10px; font-size: var(--lobby-text-16); line-height: 22px; overflow: hidden; }
