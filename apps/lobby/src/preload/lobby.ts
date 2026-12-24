@@ -3,7 +3,7 @@
 // checks the sending frame of every call. A sandboxed preload cannot import src/shared/ipc.ts, so the channel
 // names are repeated here as literals. The shared/library import is type-only, so the build erases it.
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { FolderEntry, FolderInfo, JsonValue, LobbyLibrary, MicroappTaskEvent, SessionsFeed, SharedNow, SpeechLine, SpeechSound, SpeechStatus, TrackpadMoment } from "../shared/library";
+import type { DeskStatus, FolderEntry, FolderInfo, JsonValue, LobbyLibrary, MicroappTaskEvent, SessionsFeed, SharedNow, SpeechLine, SpeechSound, SpeechStatus, TrackpadMoment } from "../shared/library";
 
 const NOT_JSON = "The value is not JSON.";
 
@@ -368,6 +368,10 @@ if (onBoard) {
     });
   }
 
+  const deskOnClick = (channel: string, ...args: unknown[]): Promise<Sent> => navigator.userActivation.isActive
+    ? ipcRenderer.invoke(channel, ...args) as Promise<Sent>
+    : Promise.resolve({ ok: false, reason: "Only right after the person clicks or presses a key." } as const);
+
   const library = {
     sessions: {
       read: () => ipcRenderer.invoke("lobby:sessions-read"),
@@ -417,6 +421,21 @@ if (onBoard) {
         }),
       onSaid: (cb: (said: { say: number; ok: boolean; reason?: string }) => void) =>
         listen<{ said?: { say: number; ok: boolean; reason?: string } }>("lobby:speech-event", (m) => { if (m.said) cb(m.said); }),
+    },
+    // One mouse and keyboard for several computers (ADR 0095). What opens a dialog, switches it on or forgets a computer
+    // goes only right after a click or key press in this frame.
+    desk: {
+      status: () => ipcRenderer.invoke("lobby:desk-status") as Promise<DeskStatus>,
+      onChange: (cb: (status: DeskStatus) => void) => listen<DeskStatus>("lobby:desk-changed", (status) => cb(status)),
+      add: () => deskOnClick("lobby:desk-add"),
+      join: () => deskOnClick("lobby:desk-join"),
+      turn: (on: unknown) => on === true ? deskOnClick("lobby:desk-turn", true) : ipcRenderer.invoke("lobby:desk-turn", false) as Promise<Sent>,
+      place: (id: unknown, at: unknown) => ipcRenderer.invoke("lobby:desk-place", id, at) as Promise<Sent>,
+      change: (id: unknown, to: unknown) => ipcRenderer.invoke("lobby:desk-change", id, to) as Promise<Sent>,
+      remove: (id: unknown) => deskOnClick("lobby:desk-remove", id),
+      leave: () => deskOnClick("lobby:desk-leave"),
+      setClipboard: (on: unknown) => ipcRenderer.invoke("lobby:desk-clipboard", on) as Promise<Sent>,
+      openAccess: () => deskOnClick("lobby:desk-access"),
     },
     // A notification under the notifications switch, and the wakes of a microapp that runs on its own (ADR 0068).
     notify: (req: unknown) => ipcRenderer.invoke("lobby:notify", req) as Promise<Sent>,

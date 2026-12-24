@@ -232,6 +232,58 @@ interface SpeechSound {
     samples: Float32Array;
     rate: number;
 }
+/** A computer's system. */
+type DeskOs = "mac" | "windows" | "linux";
+/** A computer on this computer's desk. at: its square on the desk, where this computer is 0, 0, x grows to the right and y grows down; two computers whose squares share a side meet there. swap: Ctrl and ⌘ (or the Windows key) trade places for it. connected: it is reached now. able: its mouse and keyboard can be moved now. active: this computer's mouse and keyboard are on it now. */
+interface DeskComputer {
+    id: string;
+    name: string;
+    os: DeskOs;
+    at: {
+        x: number;
+        y: number;
+    };
+    swap: boolean;
+    connected: boolean;
+    able: boolean;
+    active: boolean;
+}
+/** Where sharing the mouse and keyboard stands (ADR 0095). "off": the desk switch is off. "unavailable": this Lobby or this computer cannot do it, with why. Names are other computers' own words, to show as plain text. */
+type DeskStatus = {
+    state: "off";
+} | {
+    state: "unavailable";
+    reason: string;
+    here: {
+        name: string;
+        os: DeskOs;
+    };
+} | {
+    state: "ready";
+    here: {
+        name: string;
+        os: DeskOs;
+    };
+    /** The person has sharing switched on. */
+    on: boolean;
+    /** What is copied goes between the computers. */
+    clipboard: boolean;
+    /** False where this computer can be moved by another one but cannot share its own mouse and keyboard. */
+    canBeMain: boolean;
+    /** The system has not let Lobby move the mouse and keyboard yet; openAccess() shows where. */
+    needsAccess: boolean;
+    /** Why sharing does not work although it is on. */
+    trouble?: string;
+    /** The computer whose mouse and keyboard this one follows, when it joined one. moving: they are on this computer now. */
+    main?: {
+        name: string;
+        os: DeskOs;
+        connected: boolean;
+        moving: boolean;
+    };
+    /** The computers that joined this one, up to 8. */
+    computers: DeskComputer[];
+};
 interface LobbyLibrary {
     sessions: {
         /** Reads the sessions and each harness's hook state; granted is false without the sessions permission. */
@@ -451,6 +503,80 @@ interface LobbyLibrary {
             ok: boolean;
             reason?: string;
         }) => void): () => void;
+    };
+    /** One mouse and keyboard for several computers on the same network, with the desk permission (ADR 0095). Lobby reads and moves them itself: a microapp sees where the computers sit and which are connected, never a key, a click, the clipboard, a pairing code or an address. Every call resolves with ok, or with why not. */
+    desk: {
+        status(): Promise<DeskStatus>;
+        /** Calls cb with the new status each time it changes. The function it returns stops the calls. */
+        onChange(cb: (status: DeskStatus) => void): () => void;
+        /** Adds a computer that will follow this one's mouse and keyboard: Lobby's own dialog shows a code to type there, and closes once it joined. Only right after the person clicks or presses a key in this frame. */
+        add(): Promise<{
+            ok: true;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+        /** Makes this computer follow another one's mouse and keyboard: Lobby's own dialog asks for the code shown there. Only right after the person clicks or presses a key in this frame. */
+        join(): Promise<{
+            ok: true;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+        /** Switches sharing on or off. Lobby remembers it. On only right after the person clicks or presses a key in this frame. */
+        turn(on: boolean): Promise<{
+            ok: true;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+        /** Puts a computer on another square, at most 8 from the middle in each direction; a computer already there trades places with it. */
+        place(id: string, at: {
+            x: number;
+            y: number;
+        }): Promise<{
+            ok: true;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+        /** Whether Ctrl and ⌘ (or the Windows key) trade places on a computer. On from the start between a Mac and another system. */
+        change(id: string, to: {
+            swap: boolean;
+        }): Promise<{
+            ok: true;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+        /** Forgets a computer, which then needs a new code to come back. Only right after the person clicks or presses a key in this frame. */
+        remove(id: string): Promise<{
+            ok: true;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+        /** Stops following the computer this one joined, and forgets it. Only right after the person clicks or presses a key in this frame. */
+        leave(): Promise<{
+            ok: true;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+        /** Whether what is copied goes with the pointer: text, or one picture, up to 8 MB. On from the start. */
+        setClipboard(on: boolean): Promise<{
+            ok: true;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
+        /** Opens the system's settings where the person lets Lobby move the mouse and keyboard, while needsAccess is true. Only right after the person clicks or presses a key in this frame. */
+        openAccess(): Promise<{
+            ok: true;
+        } | {
+            ok: false;
+            reason: string;
+        }>;
     };
     /** Permissions this microapp's lobby.json declares. */
     permissions: {

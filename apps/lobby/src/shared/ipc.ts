@@ -103,6 +103,18 @@ export const LOBBY_TOOL_REPLY = "lobby:tool-reply" as const;
 export const LOBBY_SURFACE = "lobby:surface" as const;
 // The project the host chose when it opened the session, for host.js (ADR 0068).
 export const LOBBY_HOST_PROJECT = "lobby:host-project" as const;
+// One mouse and keyboard for several computers (ADR 0095), and main telling a microapp's frames its new status.
+export const LOBBY_DESK_STATUS = "lobby:desk-status" as const;
+export const LOBBY_DESK_CHANGED = "lobby:desk-changed" as const;
+export const LOBBY_DESK_ADD = "lobby:desk-add" as const;
+export const LOBBY_DESK_JOIN = "lobby:desk-join" as const;
+export const LOBBY_DESK_TURN = "lobby:desk-turn" as const;
+export const LOBBY_DESK_PLACE = "lobby:desk-place" as const;
+export const LOBBY_DESK_CHANGE = "lobby:desk-change" as const;
+export const LOBBY_DESK_REMOVE = "lobby:desk-remove" as const;
+export const LOBBY_DESK_LEAVE = "lobby:desk-leave" as const;
+export const LOBBY_DESK_CLIPBOARD = "lobby:desk-clipboard" as const;
+export const LOBBY_DESK_ACCESS = "lobby:desk-access" as const;
 // A notification a microapp shows, and main telling a microapp's frame it was woken (ADR 0068).
 export const LOBBY_NOTIFY = "lobby:notify" as const;
 // Speech turned into text on this Mac (ADR 0090), and main telling the frame that opened a stream what was said.

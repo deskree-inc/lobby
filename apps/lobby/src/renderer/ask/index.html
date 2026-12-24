@@ -31,13 +31,14 @@
         <button class="c-btn" id="a-not-now" type="button">Not now</button>
         <button class="c-btn primary" id="a-open" type="button">Allow</button>
       </div>
+      <p class="a-code" id="a-code" hidden></p>
       <div class="a-join" id="a-join" hidden>
         <div class="c-field a-field">
-          <label class="c-label" for="a-join-text">Invitation</label>
+          <label class="c-label" for="a-join-text" id="a-join-text-label">Invitation</label>
           <textarea class="c-textarea a-join-text" id="a-join-text" rows="3" maxlength="8192" spellcheck="false" autocomplete="off" placeholder="lobby:join#…"></textarea>
         </div>
         <div class="c-field a-field">
-          <label class="c-label" for="a-join-name">Your name</label>
+          <label class="c-label" for="a-join-name" id="a-join-name-label">Your name</label>
           <input class="c-input" id="a-join-name" type="text" maxlength="100" spellcheck="false" autocomplete="off" />
         </div>
         <div class="c-callout danger" id="a-join-error" role="alert" hidden></div>
@@ -45,6 +46,9 @@
       <div class="actions" id="a-join-actions" hidden>
         <button class="c-btn" id="a-cancel" type="button">Cancel</button>
         <button class="c-btn primary" id="a-join-go" type="button">Join</button>
+      </div>
+      <div class="actions" id="a-code-actions" hidden>
+        <button class="c-btn" id="a-code-cancel" type="button">Cancel</button>
       </div>
       <div class="actions" id="a-server-actions" hidden>
         <button class="c-btn" id="a-dont-start" type="button">Don't start</button>

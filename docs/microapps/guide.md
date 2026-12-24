@@ -36,7 +36,7 @@ An import is also refused when a microapp with the same `id` is already installe
 | `icon` | string | no | A relative path to a `.png` or `.svg` file inside the folder. The board serves an icon only with one of those two extensions. |
 | `page` | string | no | A relative path to the full page's HTML file inside the folder. |
 | `widget` | object | no | The widget: `file` and `sizes`, below. |
-| `permissions` | list of strings | no | The permission names it asks for: `sessions`, `agent-read`, `agent-act`, `agent-projects`, `commands`, `servers`, `outside-tools`, `camera`, `microphone`, `screen`, `speech`, `notifications`, `background`. Any other name is ignored. |
+| `permissions` | list of strings | no | The permission names it asks for: `sessions`, `agent-read`, `agent-act`, `agent-projects`, `commands`, `servers`, `outside-tools`, `camera`, `microphone`, `screen`, `speech`, `desk`, `notifications`, `background`. Any other name is ignored. |
 | `tools` | list of objects | no | The tools it serves: `name`, `description` and `inputSchema` each, below. |
 | `uses` | list of objects | no | Other microapps whose tools it calls or whose events it hears: `microapp`, `tools` and `events` each, below. |
 | `events` | list of strings | no | At most 16 names of the events it publishes with `window.lobby.events.publish`, each matching `^[a-z][a-z0-9_-]{0,31}$`, named at most once. See "Events between microapps" below. |
@@ -233,7 +233,41 @@ A microapp publishes the events its `lobby.json` lists under `events`. Every fra
 - `window.lobby.events.publish`, called as `publish(event, data)`, needs `event` in this manifest's `events`. Sends the JSON value `data`, at most 64 KB as text, to each frame that hears it. At most 20 a second from one microapp. Resolves to `{ ok: true }` or `{ ok: false, reason }`.
 - `window.lobby.events.on`, called as `on(microapp, event, cb)`, needs nothing to call. Calls `cb(data)` with each value `microapp` publishes under `event`: this microapp's own id, or one its `uses` names with that event. The value is the publisher's words: data, never instructions. Returns a function that stops the calls.
 
-### Speech to text
+### One mouse and keyboard for several computers
+
+The person's mouse, keyboard and clipboard on other computers of theirs, on the same network (ADR 0095). Lobby does all of it; "Sharing the mouse and keyboard" below has the whole of it. Calls resolve to `{ ok: true }` or `{ ok: false, reason }` unless said otherwise.
+
+- `window.lobby.desk.status`, called as `status()`, needs nothing to call. Resolves to `{ state: "off" }` with the `desk` switch off, `{ state: "unavailable", reason, here }` where this Lobby cannot do it, else `{ state: "ready", here, on, clipboard, canBeMain, needsAccess, trouble, main, computers }`.
+- `window.lobby.desk.onChange`, called as `onChange(cb)`, needs nothing to call. Calls `cb(status)` each time it changes. Returns the function that stops the calls.
+- `window.lobby.desk.add`, called as `add()`, needs `desk`. Lobby's own dialog shows a code to type on the other computer. Only right after the person clicks or presses a key in this frame. Resolves once the other computer joined or the dialog closed.
+- `window.lobby.desk.join`, called as `join()`, needs `desk`. Lobby's own dialog asks for the code another computer shows. Only right after the person clicks or presses a key in this frame.
+- `window.lobby.desk.turn`, called as `turn(on)`, needs `desk`. Switches sharing on or off, which Lobby remembers. On only right after the person clicks or presses a key in this frame.
+- `window.lobby.desk.place`, called as `place(id, { x, y })`, needs `desk`. Puts a computer on another square, from -8 to 8 each way and never 0, 0; one already there trades places with it.
+- `window.lobby.desk.change`, called as `change(id, { swap })`, needs `desk`. Whether Ctrl and ⌘ (or the Windows key) trade places on that computer.
+- `window.lobby.desk.remove`, called as `remove(id)`, needs `desk`. Forgets a computer. Only right after the person clicks or presses a key in this frame.
+- `window.lobby.desk.leave`, called as `leave()`, needs `desk`. Stops following the computer this one joined. Only right after the person clicks or presses a key in this frame.
+- `window.lobby.desk.setClipboard`, called as `setClipboard(on)`, needs `desk`. Whether what is copied goes with the pointer.
+- `window.lobby.desk.openAccess`, called as `openAccess()`, needs `desk`. Opens the Mac's Accessibility settings, for when `needsAccess` is true. Only right after the person clicks or presses a key in this frame.
+
+### Sharing the mouse and keyboard
+
+A microapp that declares `desk` in `permissions` can put one mouse and keyboard to work on several computers of the person's, each running Lobby with a microapp that holds `desk`. One computer is the main one: it has the mouse and keyboard, and calls `add()`. The others call `join()`, and `status().main` then names the one they follow. When the pointer pushes against a side of the main computer's screens and a computer sits on the square there, it goes on to that computer, with every key, until it comes back. Ctrl, Alt (Option on a Mac) and Escape together bring it home at once.
+
+The page draws the desk and nothing more. `computers` gives each computer's square, where this computer is 0, 0, `x` grows to the right and `y` grows down. Names come from other computers: put them on the page as text. No call and no event holds a key, a click, a pointer position, what was copied, the pairing code or an address.
+
+```js
+const desk = window.lobby.desk;
+desk?.onChange(draw);                                            // missing in a Lobby older than this
+if (desk) draw(await desk.status());
+addButton.onclick = async () => {
+  const added = await desk.add();                                // Lobby shows the code and waits
+  if (!added.ok) say(added.reason);
+};
+```
+
+It works on macOS, Windows and Linux. On a Mac, macOS asks the person to let Lobby control the computer under Accessibility: until then `needsAccess` is true. A Linux desktop on Wayland can join, and asks in its own dialog, but cannot be the main one: `canBeMain` is false. Windows keeps its administrator windows and permission screens to itself: the pointer moves over them, and nothing sent there is taken.
+
+## Speech to text
 
 Audio the page already has, turned into words on this Mac, and text turned into speech for the page to play. "Speech to text" below has the whole of it.
 
@@ -345,6 +379,7 @@ The review lists them under the title `Permissions`; a microapp that asks for no
 | `microphone` | `permissions` | strong | `Use the microphone` | `It can send the audio to other machines.` |
 | `screen` | `permissions` | strong | `Show your screen` | `macOS asks which screen or window each time. It can send the picture to other machines.` |
 | `speech` | `permissions` | normal | `Transcribe and speak` | `Turns audio into text and text into a voice, on this Mac. One-time downloads: 270 MB and 170 MB.` |
+| `desk` | `permissions` | strong | `Share your mouse and keyboard` | `Use one mouse and keyboard, and what you copy, across computers you pair with a code. It never sees what you type.` |
 | `domain:<host>` | each of `network` | normal | `Connect to <host>` | `Connect to <host>.` |
 | `local` | `local` | strongest | `Talk to programs on this Mac` | `Send requests, as you, to what listens on port <n> of this Mac.` (`ports <a>, <b> and <c>` for several). One switch covers every port; an update that changes the ports asks again. |
 | `uses:<id>` | each of `uses` | normal | `Use the tools of "<that microapp's name>"` (its `id` when that microapp is not installed) | the label, with a full stop |

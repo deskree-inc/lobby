@@ -31,7 +31,9 @@ const ADDON = "native/window-style/build/Release/window_style.node";
 // since Moonshine's library is not bundled. It is a component, downloaded on the person's yes, and the program is
 // copied beside it (ADR 0091). Signed for release, it alone may load a library Lobby did not sign.
 const SPEECH = "native/speech/build/lobby-speech";
-const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", ADDON, SPEECH];
+// The program that shares the mouse and keyboard with other computers (ADR 0095), built by build:desk.
+const DESK = "native/desk/build/lobby-desk";
+const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", ADDON, SPEECH, DESK];
 // Each tracked file under a source goes to the same place under Contents/Resources, where a packaged start reads it.
 const RESOURCES = ["microapps", "design", "templates/microapp", "docs/microapps/guide.md", "docs/microapps/README.md"];
 
@@ -176,7 +178,7 @@ try {
     try {
       cpSync(join(lobby, file), join(stage, file), { recursive: true });
     } catch {
-      fail(`${file} is missing: run electron-vite build, build:native and build:speech first`);
+      fail(`${file} is missing: run electron-vite build, build:native, build:speech and build:desk first`);
     }
   }
 
@@ -195,6 +197,8 @@ try {
       appVersion: pkg.version,
       appBundleId: "com.deskree.lobby",
       icon: join(lobby, "icon", "Lobby.icns"),
+      // What macOS says when it asks whether Lobby may reach other devices on the network: only a desk does (ADR 0095).
+      extendInfo: { NSLocalNetworkUsageDescription: "Lobby shares your mouse and keyboard with the computers you pair." },
       protocols: [{ name: "Lobby invitation", schemes: ["lobby"] }],
     });
   } catch (e) {
@@ -220,6 +224,10 @@ try {
   if (readFileSync(speech).includes(Buffer.from(homedir()))) run("strip", ["-S", "-x", speech], "Stripping the speech program");
   chmodSync(speech, 0o755);
 
+  const desk = join(resources, "app", DESK);
+  if (readFileSync(desk).includes(Buffer.from(homedir()))) run("strip", ["-S", "-x", desk], "Stripping the desk program");
+  chmodSync(desk, 0o755);
+
   if (release) {
     // The identity must be in the keychain before minutes go into signing every binary.
     if (!output("security", ["find-identity", "-v", "-p", "codesigning"], "Listing signing identities").includes(`"${IDENTITY}"`)) {
@@ -243,6 +251,7 @@ try {
   } else {
     run("codesign", ["--force", "--sign", "-", addon], "Signing the add-on");
     run("codesign", ["--force", "--sign", "-", speech], "Signing the speech program");
+    run("codesign", ["--force", "--sign", "-", desk], "Signing the desk program");
     run("codesign", ["--force", "--deep", "--sign", "-", app], "Signing the app");
     run("codesign", ["--verify", "--deep", "--strict", "--verbose=2", app], "Verifying the signature");
   }

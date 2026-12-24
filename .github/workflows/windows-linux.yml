@@ -37,8 +37,14 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: What the desk program is built with
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq libx11-dev libxtst-dev libxi-dev libxrandr-dev libglib2.0-dev xvfb
+      - run: pnpm --filter lobby build:desk
       - run: pnpm --filter lobby typecheck
-      - run: pnpm --filter lobby test
+      - name: Unit tests
+        shell: bash
+        run: if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a pnpm --filter lobby test; else pnpm --filter lobby test; fi
 
   package:
     name: Package (${{ matrix.os }})
@@ -60,6 +66,9 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: What the desk program is built with
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq libx11-dev libxtst-dev libxi-dev libxrandr-dev libglib2.0-dev xvfb
       - run: pnpm --filter lobby package
       - name: The packaged app starts and shows its board
         if: runner.os == 'Linux'

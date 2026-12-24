@@ -14,7 +14,8 @@ const VERSION = (JSON.parse(fs.readFileSync(path.join(LOBBY, "package.json"), "u
 const ADDON = "native/window-style/build/Release/window_style.node";
 // The app's own folder holds these and nothing else.
 const SPEECH = "native/speech/build/lobby-speech";
-const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", ADDON, SPEECH];
+const DESK = "native/desk/build/lobby-desk";
+const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", ADDON, SPEECH, DESK];
 // With LOBBY_SIGN_IDENTITY set, as when it was packaged, it reads the signed release's zip instead of the preview's.
 const RELEASE = (process.env.LOBBY_SIGN_IDENTITY ?? "") !== "";
 const UPDATER = ["autoUpdater", "setFeedURL", "checkForUpdates", "quitAndInstall"];
@@ -45,7 +46,7 @@ test.afterAll(() => {
 test("the app and the add-on are signed ad hoc, and the signature verifies", () => {
   test.skip(RELEASE, "a signed release is checked by the next test");
   expect(spawnSync("codesign", ["--verify", "--deep", "--strict", app]).status).toBe(0);
-  for (const file of [app, path.join(app, "Contents/Resources/app", ADDON), path.join(app, "Contents/Resources/app", SPEECH)]) {
+  for (const file of [app, path.join(app, "Contents/Resources/app", ADDON), path.join(app, "Contents/Resources/app", SPEECH), path.join(app, "Contents/Resources/app", DESK)]) {
     const shown = spawnSync("codesign", ["-dv", file], { encoding: "utf8" });
     expect(shown.status).toBe(0);
     expect(shown.stderr).toContain("Signature=adhoc");
@@ -56,7 +57,7 @@ test("the app and the add-on are signed ad hoc, and the signature verifies", () 
 test("a signed release carries the Developer ID, the hardened runtime and a stapled ticket Gatekeeper accepts", () => {
   test.skip(!RELEASE, "the preview is signed ad hoc");
   expect(spawnSync("codesign", ["--verify", "--deep", "--strict", app]).status).toBe(0);
-  for (const file of [app, path.join(app, "Contents/Resources/app", ADDON), path.join(app, "Contents/Resources/app", SPEECH)]) {
+  for (const file of [app, path.join(app, "Contents/Resources/app", ADDON), path.join(app, "Contents/Resources/app", SPEECH), path.join(app, "Contents/Resources/app", DESK)]) {
     const shown = spawnSync("codesign", ["-dv", "--verbose=4", file], { encoding: "utf8" });
     expect(shown.status).toBe(0);
     expect(shown.stderr).toContain(`Authority=${process.env.LOBBY_SIGN_IDENTITY}`);

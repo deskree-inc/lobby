@@ -6,12 +6,14 @@
 // "<microapp> wants to start <entry> in <folder>.", the program, each argument and each variable's name under a closed
 // "Show command", with Don't start and Start; and the first time a microapp opens a session (ADR 0053), with Not now
 // and Allow; and when a microapp asks to join a session on the person's click (ADR 0062), Lobby's join box, where the
-// person pastes an invitation and gives their name, with Cancel and Join. It is a window of Lobby's own, a sheet on Lobby's window, served from lobby-app://ask/ with a preload that
+// person pastes an invitation and gives their name, with Cancel and Join; and the two dialogs that pair computers
+// (ADR 0095), one showing a code until the other computer has used it, one asking for that code. It is a window of Lobby's own, a sheet on Lobby's window, served from lobby-app://ask/ with a preload that
 // answers only its own window, so no microapp can draw it, read it or click it. One dialog shows at a time; the others
 // wait. Closing it, Escape, or anything but a valid answer from its own page is "Don't run", "Don't allow", "Don't
 // start", "Not now" or "Cancel". The join box's answer is the text and name typed in its own page, which no microapp
 // sees.
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from "electron";
+import type { DeskCodeDetails, DeskJoinAnswer, DeskJoinDetails } from "../desk/desk";
 import type { ServerDetails } from "../servers/approvals";
 import type { JoinBoxAnswer, JoinBoxDetails } from "../sessions/join-box";
 import type { AskDetails, CommandAnswer } from "./run-command";
@@ -36,6 +38,8 @@ export interface AskWindow {
   server(details: ServerDetails): Promise<ServerAnswer>;
   session(details: SessionDetails): Promise<SessionAnswer>;
   join(details: JoinBoxDetails): Promise<JoinBoxAnswer>;
+  deskCode(details: DeskCodeDetails, over: Promise<void>): Promise<void>;   // closes by itself once over
+  deskJoin(details: DeskJoinDetails): Promise<DeskJoinAnswer>;
 }
 
 // The join box's answer: exactly { text, name }, both strings of a bounded length; anything else is Cancel.
@@ -53,7 +57,7 @@ function joinAnswer(choice: unknown): JoinBoxAnswer {
 export function createAskWindow(deps: { preload: string; parent(): BrowserWindow | undefined; quiet?: boolean }): AskWindow {
   const reveal = (w: BrowserWindow) => (deps.quiet ? w.showInactive() : w.show());
   type Answer = CommandAnswer | PermissionAnswer | ServerAnswer | SessionAnswer | JoinBoxAnswer;
-  type Details = AskDetails | PermissionDetails | ServerDetails | SessionDetails | JoinBoxDetails;
+  type Details = AskDetails | PermissionDetails | ServerDetails | SessionDetails | JoinBoxDetails | DeskCodeDetails | DeskJoinDetails;
   type Open = { details: Details; window: BrowserWindow; done(answer: Answer): void; valid(choice: unknown): Answer };
   const open = new Map<number, Open>();
   // Only the dialog's own window, and only its main frame.
@@ -76,7 +80,7 @@ export function createAskWindow(deps: { preload: string; parent(): BrowserWindow
   });
 
   let queue: Promise<unknown> = Promise.resolve();
-  function ask<A extends Answer>(details: Details, no: A, valid: (choice: unknown) => A): Promise<A> {
+  function ask<A extends Answer>(details: Details, no: A, valid: (choice: unknown) => A, over?: Promise<void>): Promise<A> {
     const asked = queue.then(() => new Promise<A>((resolve) => {
       const parent = deps.parent();
       const window = new BrowserWindow({
@@ -96,6 +100,7 @@ export function createAskWindow(deps: { preload: string; parent(): BrowserWindow
         if (!window.isDestroyed()) window.destroy();
         resolve(answer as A);
       };
+      void over?.then(() => done(no));
       open.set(contents.id, { details, window, done, valid });
       // Its page goes nowhere else and opens nothing.
       contents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -122,5 +127,7 @@ export function createAskWindow(deps: { preload: string; parent(): BrowserWindow
     server: (details) => ask<ServerAnswer>(details, "dont-start", (choice) => (choice === "start" ? "start" : "dont-start")),
     session: (details) => ask<SessionAnswer>(details, "not-now", (choice) => (choice === "allow" ? "allow" : "not-now")),
     join: (details) => ask<JoinBoxAnswer>(details, "cancel", joinAnswer),
+    deskCode: (details, over) => ask<"cancel">(details, "cancel", () => "cancel", over).then(() => undefined),
+    deskJoin: (details) => ask<DeskJoinAnswer>(details, "cancel", joinAnswer),
   };
 }

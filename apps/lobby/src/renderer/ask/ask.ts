@@ -15,7 +15,10 @@ type Server = {
 type Session = { kind: "session"; title: string; note: string; yes: "Allow" | "Continue" };
 // What the person typed comes back as it was, with Lobby's words on why the last try was refused.
 type Join = { kind: "join"; title: string; text: string; name: string; error: string };
-type Details = Permission | Server | Session | Join | {
+// The two dialogs that pair computers (ADR 0095).
+type DeskCode = { kind: "desk-code"; title: string; note: string; code: string };
+type DeskJoin = { kind: "desk-join"; title: string; note: string; text: string; address: string; error: string };
+type Details = Permission | Server | Session | Join | DeskCode | DeskJoin | {
   kind: "command";
   title: string;              // "<name> wants to run a command." or, with no purpose, "… on this Mac."
   says?: string;              // "It says: <purpose>.", the microapp's own words, when it gave a purpose
@@ -90,6 +93,14 @@ async function start(): Promise<void> {
   }
   if (d.kind === "join") {
     await askJoin(d);
+    return;
+  }
+  if (d.kind === "desk-code") {
+    await showDeskCode(d);
+    return;
+  }
+  if (d.kind === "desk-join") {
+    await askDeskJoin(d);
     return;
   }
   if (d.says) {
@@ -186,6 +197,11 @@ async function askJoin(d: Join): Promise<void> {
   document.title = "Join a session";
   byId("a-command-actions").hidden = true;
   byId("a-note").hidden = true;
+  await joinFields({ text: d.text, name: d.name, error: d.error });
+}
+
+// The two fields, why the last try was refused, then Cancel and Join, for either join box.
+async function joinFields(d: { text: string; name: string; error: string }): Promise<void> {
   byId("a-join").hidden = false;
   byId("a-join-actions").hidden = false;
   document.querySelector("main")!.setAttribute("aria-describedby", "a-join-error");
@@ -209,6 +225,44 @@ async function askJoin(d: Join): Promise<void> {
   await fit();
   (d.text !== "" && d.name.trim() === "" ? name : text).focus();
   setTimeout(() => { go.disabled = false; }, ARM_MS);
+}
+
+// The code another computer joins with. Lobby closes this by itself once it was used; Cancel stops waiting.
+async function showDeskCode(d: DeskCode): Promise<void> {
+  document.title = "Add a computer";
+  byId("a-command-actions").hidden = true;
+  byId("a-code-actions").hidden = false;
+  const code = byId("a-code");
+  code.textContent = d.code;
+  code.hidden = false;
+  const cancel = byId<HTMLButtonElement>("a-code-cancel");
+  cancel.addEventListener("click", () => answer("cancel"));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") answer("cancel");
+  });
+  await fit();
+  cancel.focus({ focusVisible: false });
+}
+
+// The code shown on the other computer, and its address for a network where Lobby cannot find it by itself.
+async function askDeskJoin(d: DeskJoin): Promise<void> {
+  document.title = "Join another computer";
+  byId("a-command-actions").hidden = true;
+  byId("a-join-text-label").textContent = "Code";
+  byId("a-join-name-label").textContent = "Address (only if Lobby can't find it)";
+  const text = byId<HTMLTextAreaElement>("a-join-text");
+  text.rows = 1;
+  text.maxLength = 40;
+  text.placeholder = "XXXXX-XXXXX";
+  byId<HTMLInputElement>("a-join-name").placeholder = "192.168.1.20";
+  // One line, so Enter is Join here too.
+  text.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    byId<HTMLButtonElement>("a-join-go").click();
+  });
+  await joinFields({ text: d.text, name: d.address, error: d.error });
+  if (d.text !== "") text.focus();
 }
 
 void start();
