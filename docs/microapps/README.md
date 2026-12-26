@@ -70,7 +70,7 @@ You describe it, and your agent writes it from the reference at the end of this 
 
 ### The `lobby` command
 
-Open **Settings › General › Terminal** and press **Install** beside Command-line tool. It needs Node on your Mac. In this version the command works only when Lobby runs from a checkout of its repository.
+Open **Settings › General › Terminal** and press **Install** beside Command-line tool. It works on Mac, Windows and Linux, and needs nothing else. If Lobby shows a line to run, run it once and open a new terminal.
 
 ## What an app can do
 

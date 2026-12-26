@@ -1,6 +1,6 @@
 # 0067. A packaged Lobby takes a few names from the person's login shell
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by 0100
 - **Date:** 2026-12-15
 - **Decided by:** the product owner, 2026-12-15, in chat: Obysphere worked in a Lobby started from a terminal and said "env: obysphere: No such file or directory" in the one installed from the disk image, and the preview must work out of the box. Which names are taken, how, and the rest below are the writer's call.
 
@@ -28,7 +28,7 @@ Lobby already asked the login shell for single programs: `claude` (`resolveProgr
 - **A remembered command is not offered Always while a folder the microapp can write, or a relative one, is on PATH.** A program named without its folder, through `env` or a shell, is found on PATH, which may now hold folders the person's account writes. The person's own folders are trusted as their terminal trusts them; a microapp's are not.
 - **Also from this check:**
   - Claude Code not found is looked up again, a minute later at the soonest.
-  - Settings shows the `lobby` command only when Lobby runs from the repository, as a packaged build has no tool to point it at (decision 18).
+  - Settings shows the `lobby` command only when Lobby runs from the repository, as a packaged build has no tool to point it at (decision 18). *Since [0100](0100-the-lobby-command-ships-with-lobby.md) every package holds the tool, and the row shows there too.*
   - From the disk image or Downloads, Lobby offers to move itself to Applications.
   - The version goes to 0.1.1, so a tester's newer copy wins `lobby:` links over an older one.
 

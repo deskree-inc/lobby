@@ -51,7 +51,7 @@ import { askDetails, createDirectCommands, shown, testCommandAnswer, type Comman
 import { frameToolRunner } from "./host/tool-runner";
 import { createTransport } from "./host/transport";
 import { processIds, usageByMicroapp } from "./host/usage";
-import { launcher } from "./launcher";
+import { forgetCommand, launcher } from "./launcher";
 import { createMenuBar, type TraySeam } from "./menu-bar";
 import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./microapps/agent";
 import { loadAgentGate } from "./microapps/agent-gate";
@@ -128,6 +128,8 @@ const AGENT_WINDOW_MS = 60 * 60 * 1000;
 const AGENT_CAP_RANGE: [number, number] = [1, 100];
 // At quit, how long the running tasks may take to end before Lobby quits without waiting for them.
 const QUIT_WAIT_MS = 5_000;
+// Where the Debian package puts Lobby, with a lobby command of its own in /usr/bin (scripts/package-other.mjs).
+const DEB_PROGRAM = "/opt/Lobby/lobby";
 // How long the login shell has to give its environment at start; most answer in well under a second.
 const SHELL_ENV_TIMEOUT_MS = 4_000;
 
@@ -160,7 +162,8 @@ const CHECK_MAX_NAMES = 100;
 // accessory before it opens anything.
 const quiet = testQuiet(app.isPackaged, process.env);
 quietCrashes(quiet);
-keepInBackground(quiet, app);
+// (check mode too, a packaged one's included: `lobby check --tools` puts no icon in the Dock while it runs)
+keepInBackground(quiet || process.argv.includes("--lobby-check"), app);
 
 // `--lobby-check <folder>` is check mode (src/main/check-mode.ts), chosen before all but quiet mode: no window, no
 // endpoint, no config read, and never LOBBY_USER_DATA or the default profile. Its caller makes Chromium's profile
@@ -200,6 +203,12 @@ if (squirrel !== undefined) {
   if (squirrel.kind === "uninstall") {
     app.removeAsDefaultProtocolClient("lobby");
     if (updateExe !== undefined) app.setLoginItemSettings({ openAtLogin: false, path: updateExe, args: loginItemArgs() });
+    try {
+      // The lobby command goes with the Lobby it runs (ADR 0100).
+      if (updateExe !== undefined) forgetCommand(homedir(), dirname(updateExe));
+    } catch {
+      // It stays, and says Lobby is gone.
+    }
   }
   if (updateExe !== undefined && squirrel.kind !== "quit") {
     try {
@@ -1083,16 +1092,19 @@ async function start(): Promise<void> {
     storage: { clear: (id) => clearPageStorage(session.defaultSession, id) }, approvals });
 
   // What the settings view reaches for microapps, drafts and the lobby command (Task 63). Drafts sit in a folder only
-  // the person's account can open, whatever mode it had before. The launcher runs the repository's command-line build
-  // until the app is packaged (decision 18), and is given the home folder and PATH from here only.
+  // the person's account can open, whatever mode it had before.
   const microappSettings = createMicroappSettings({ dir: userData, installed: registry, grants, gate, importer: imports,
     commands: directCommands, folders, updates: appUpdates });
   const draftsDir = join(userData, "drafts");
   await mkdir(draftsDir, { recursive: true, mode: 0o700 });
   await chmod(draftsDir, 0o700);
   const drafts = createDrafts({ dir: userData, tasks, importer: imports, templateDir: templateDir(), guideFile: guideFile() });
-  // The command is a POSIX shell script, so Windows has none (ADR 0070).
-  const lobbyCommand = launcher({ home: homedir(), pathVar: process.env.PATH ?? "", target: join(__dirname, "../cli/lobby.mjs"), available: !app.isPackaged && process.platform !== "win32" });
+  // The lobby command runs the tool beside this build: a packaged Lobby with its own executable, one run from the
+  // repository with node (ADR 0100). It is given the home folder and PATH from here only, and that PATH is the one a
+  // terminal has, without the folders Lobby adds to its own.
+  const lobbyCommand = launcher({ home: homedir(), pathVar: terminalPath, target: join(__dirname, "../cli/lobby.mjs"),
+    ...(app.isPackaged ? { program: process.execPath } : {}), inPackage: process.platform === "linux" && process.execPath === DEB_PROGRAM });
+  void lobbyCommand.refresh().catch(() => undefined);
 
   const identity = createFrameIdentity(registry);
   // The pages loaded unseen for tool calls (decision 12), one set for the app, whatever window is open.
@@ -1768,9 +1780,14 @@ const startCheckMode = () => runCheckMode({
 // PATH, LANG, the proxy and certificate settings and the harnesses' folders from the person's login shell (ADR 0067).
 // A run from a terminal already has them; a test hands its own.
 // Windows has no login shell to ask: a program started from the Start menu already has the person's PATH.
+// terminalPath is the PATH a terminal of theirs has, before Lobby adds the usual install folders to its own.
+let terminalPath = process.env.PATH ?? "";
 const shellReady = app.isPackaged && !checking && first && process.platform !== "win32" && process.env.SHELL
   ? readShellEnv(process.env.SHELL, process.env, SHELL_ENV_TIMEOUT_MS)
-    .then((got) => { Object.assign(process.env, withShellEnv(process.env, got, homedir(), Intl.DateTimeFormat().resolvedOptions().locale)); })
+    .then((got) => {
+      terminalPath = got.PATH ?? terminalPath;
+      Object.assign(process.env, withShellEnv(process.env, got, homedir(), Intl.DateTimeFormat().resolvedOptions().locale));
+    })
     .catch(() => undefined)
   : Promise.resolve();
 

@@ -1,6 +1,7 @@
 // Tries the Windows installer that `pnpm --filter lobby package` just made, on a Windows runner, as a person would get
 // it (ADR 0079): it installs Lobby for this user, Lobby makes its shortcuts and starts, Squirrel updates it to a newer
-// build, and uninstalling takes it all away again. Run by the Windows and Linux workflow, never on a person's machine:
+// build, and uninstalling takes it all away again. The lobby command goes along (ADR 0100): installed from Settings, it
+// runs the updated Lobby after the update and is gone after the uninstall. Run by the Windows and Linux workflow, never on a person's machine:
 // it installs into this user's %LOCALAPPDATA%\Lobby and stops every Lobby.exe.
 //
 // The newer build is this one with a higher version in resources\app\package.json, made into a second Squirrel
@@ -8,11 +9,13 @@
 // update.electronjs.org hands an installed Lobby from a GitHub release.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { _electron as electron } from "@playwright/test";
 import { otherFolder, setupName } from "./other-names.mjs";
 import { squirrelRelease } from "./package-other.mjs";
+import { commandFiles, pressInstall, tryCommand } from "./smoke-command.mjs";
 
 if (process.platform !== "win32") throw new Error("smoke-installer: Windows only");
 const lobby = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -79,6 +82,30 @@ stopLobby();
 await startAsShortcutDoes(version);
 stopLobby();
 
+// The lobby command, installed from Settings as a person does.
+const command = commandFiles(homedir());
+const probe = join(lobby, "test", "fixtures", "microapps", "tool-probe");
+if (command.some((file) => existsSync(file))) fail("this runner has a lobby command already");
+{
+  const app = await electron.launch({ executablePath: appExe(version), timeout: 60_000 });
+  try {
+    const page = await app.firstWindow({ timeout: 60_000 });
+    await page.locator(".x-bar").waitFor({ timeout: 30_000 });
+    // The line that Settings shows for the PATH does what it says, for the terminals opened after it.
+    const { code } = await pressInstall(app, page, homedir());
+    const powershell = (line) => run("powershell.exe", ["-NoProfile", "-Command", line]);
+    const added = powershell(code);
+    if (added.status !== 0) fail(`the line for the PATH exited ${added.status}: ${added.out}`);
+    if (!powershell('[Environment]::GetEnvironmentVariable("Path", "User")').out.split(";").includes(dirname(command[0]))) fail("the line for the PATH did not add the command's folder");
+  } finally {
+    await app.close();
+  }
+  stopLobby();
+  tryCommand(homedir(), { probe });
+}
+const commandRuns = (v) => command.every((file) => existsSync(file) && readFileSync(file, "utf8").includes(`app-${v}`));
+if (!commandRuns(version)) fail(`the lobby command does not run ${version}`);
+
 // Update: a newer release in a local folder, as update.electronjs.org would hand it over.
 const work = mkdtempSync(join(tmpdir(), "lobby-smoke-installer-"));
 try {
@@ -98,7 +125,9 @@ try {
   if (shortcuts(programs).length === 0) fail("the Start menu shortcut is gone after the update");
   // The shortcut starts Update.exe --processStart Lobby.exe, which starts the newest version.
   await startAsShortcutDoes(next);
+  await until("the lobby command runs the updated Lobby", () => commandRuns(next));
   stopLobby();
+  tryCommand(homedir(), { probe });
   say(`updated to ${next}, and the Start menu shortcut starts it`);
 
   // Uninstall: Lobby.exe --squirrel-uninstall takes away the shortcuts and the lobby: link.
@@ -106,7 +135,8 @@ try {
   if (removed.status !== 0) fail(`Update.exe --uninstall exited ${removed.status}: ${removed.out}`);
   await until("the Start menu shortcut is gone", () => shortcuts(programs).length === 0);
   await until("lobby: links no longer open Lobby", () => linkCommand() === "");
-  say("uninstalled: no shortcut and no lobby: link are left");
+  await until("the lobby command is gone", () => command.every((file) => !existsSync(file)));
+  say("uninstalled: no shortcut, no lobby: link and no lobby command are left");
 } finally {
   stopLobby();
   rmSync(work, { recursive: true, force: true });

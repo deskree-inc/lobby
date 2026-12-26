@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { APP_NAME, releaseZipName, zipName } from "../../scripts/preview-names.mjs";
+import { smokeCommand } from "../../scripts/smoke-command.mjs";
 import { launchLobby } from "./launch-lobby";
 
 // Starts the packaged preview (issue #264) from its own unzipped copy and finds the board: `pnpm --filter lobby
@@ -200,6 +201,42 @@ test("the packaged app opened with launchd's environment takes PATH and LANG fro
     expect(got.HTTPS_PROXY).toBe("http://proxy.invalid:3128");
     expect(got.key).toBeUndefined();
     expect(got.ran).toBe("found");
+  } finally {
+    await app?.close().catch(() => undefined);
+    spawnSync(LSREGISTER, ["-u", lobby]);
+    if (before !== "" && handler() !== before) setHandler(before);
+  }
+  const now = opener();
+  expect(now === "" || !now.startsWith(`${fs.realpathSync(copy)}/`)).toBe(true);
+});
+
+// Settings › General › Terminal in the packaged app (ADR 0100): Install writes the command into the test's own home
+// folder, it makes and checks a microapp with no node on the PATH, and Remove takes it away.
+test("the packaged app installs a lobby command that works with no node", async () => {
+  test.setTimeout(180_000);
+  const copy = temp("lobby-packaged-command-");
+  execFileSync("ditto", ["-x", "-k", path.join(LOBBY, "dist", ZIP), copy]);
+  const lobby = path.join(copy, APP_NAME);
+  const before = handler();
+  for (const folder of SYSTEM_PATH.split(":")) expect(fs.existsSync(path.join(folder, "node"))).toBe(false);
+
+  const home = fs.realpathSync(temp("lobby-packaged-command-home-"));
+  const env: Record<string, string> = {
+    HOME: home, USER: os.userInfo().username, LOGNAME: os.userInfo().username, SHELL: "/bin/zsh", PATH: SYSTEM_PATH,
+    LOBBY_USER_DATA: temp("lobby-packaged-command-profile-"),
+    LOBBY_CLAUDE_SETTINGS: path.join(temp("lobby-packaged-command-claude-"), "settings.json"),
+  };
+  if (process.env.TMPDIR !== undefined) env.TMPDIR = process.env.TMPDIR;
+
+  let app: ElectronApplication | undefined;
+  try {
+    app = await launchLobby({ executablePath: path.join(lobby, "Contents/MacOS/Lobby"), env }, { quiet: false });
+    const page = await app.firstWindow();
+    await expect(page.getByRole("banner").getByRole("tab", { name: "Home", selected: true })).toBeVisible();
+    // This shell's PATH has no ~/.local/bin, though Lobby adds it to its own: the row says what a terminal needs.
+    const row = await smokeCommand(app, page, home, { probe: path.join(LOBBY, "test/fixtures/microapps/tool-probe"), extra: { HOME: home } });
+    expect(row.detail).toContain("~/.local/bin/lobby");
+    expect(row.code).toBe('export PATH="$HOME/.local/bin:$PATH"');
   } finally {
     await app?.close().catch(() => undefined);
     spawnSync(LSREGISTER, ["-u", lobby]);

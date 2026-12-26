@@ -71,6 +71,9 @@ jobs:
       - name: The packaged app starts and shows its board
         if: runner.os == 'Linux'
         run: xvfb-run -a node apps/lobby/scripts/smoke-packaged.mjs
+      - name: The Debian package installs, with a lobby command that works
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -yq ./apps/lobby/dist/lobby_*.deb && xvfb-run -a node apps/lobby/scripts/smoke-deb.mjs
       - name: The packaged app starts and shows its board
         if: runner.os == 'Windows'
         run: node apps/lobby/scripts/smoke-packaged.mjs
