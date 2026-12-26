@@ -127,7 +127,7 @@ function notarise(file) {
   try {
     result = JSON.parse(answer.stdout);
   } catch {
-    fail(`notarytool gave no answer for ${basename(file)}: ${(answer.stderr ?? "").trim()}`);
+    fail(`notarytool gave no answer for ${basename(file)}: ${`${answer.stderr ?? ""}${answer.stdout ?? ""}`.trim()}`);
   }
   if (result.status !== "Accepted") {
     if (result.id) spawnSync("xcrun", ["notarytool", "log", result.id, ...NOTARY_CREDENTIALS], { stdio: "inherit" });
