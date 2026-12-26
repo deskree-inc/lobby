@@ -31,5 +31,7 @@ const POSIX_ONLY = [
 export default defineConfig({
   test: {
     exclude: [...configDefaults.exclude, ...(process.platform === "win32" ? POSIX_ONLY : [])],
+    // The Windows runner is slower at files and new processes, and tests that pass there have run past Vitest's 5 s.
+    ...(process.platform === "win32" ? { testTimeout: 30_000 } : {}),
   },
 });

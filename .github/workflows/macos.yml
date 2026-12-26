@@ -1,0 +1,99 @@
+# Lobby on macOS (ADR 0096). On every pull request and push to main it type-checks, runs the unit tests and the
+# end-to-end tests of the built app, and packages the unsigned preview and starts it. It holds no signing certificate
+# and publishes nothing: a Mac release is still made by hand (ADR 0069).
+name: macOS
+
+on:
+  pull_request:
+  push:
+    branches: [main, claude/macos-tests]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The tests of shared sessions start the real relay. Without it they are skipped.
+  LOBBY_RELAY_BIN: ${{ github.workspace }}/relay/target/release/lobby-relay
+
+jobs:
+  test:
+    name: Unit tests (macos-15)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: The relay
+        run: cargo build --release --locked
+        working-directory: relay
+      - run: pnpm --filter lobby build:desk
+      - run: pnpm --filter lobby typecheck
+      - name: Unit tests
+        run: pnpm --filter lobby test
+        env:
+          # Nobody sits at the runner, so the real lobby-desk may take its mouse and keyboard.
+          LOBBY_DESK_INPUT: "1"
+
+  e2e:
+    name: End-to-end tests (macos-15, ${{ matrix.shard }} of 3)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: The relay
+        run: cargo build --release --locked
+        working-directory: relay
+      - run: pnpm --filter lobby build:speech
+      - run: pnpm --filter lobby build:desk
+      - name: Fetch Electron before a test has to wait for it
+        run: pnpm --filter lobby exec electron --version
+      - name: End-to-end tests
+        run: pnpm --filter lobby e2e --shard=${{ matrix.shard }}/3 --reporter=list,github
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-results-${{ matrix.shard }}
+          path: apps/lobby/out/test-results
+          if-no-files-found: ignore
+
+  packaged:
+    name: Packaged app (macos-15)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter lobby package
+      - name: What the packaged app holds, and that it starts on its board
+        run: pnpm --filter lobby exec playwright test --config test/e2e/packaged.config.ts --reporter=list,github
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: packaged-results
+          path: apps/lobby/out/packaged-results
+          if-no-files-found: ignore
