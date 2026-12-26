@@ -4,9 +4,9 @@ import { createAppUpdates, FIRST_READ_MS, fromCommunity, READ_EVERY_MS, updatesF
 import type { Catalog, CatalogEntry } from "./catalog";
 
 const entry = (id: string, version: string, path = `${id}/dist`): CatalogEntry => ({
-  path, id, name: id, description: "", version, permissions: 0, asks: [], about: "", size: 0, featured: false, icon: false, banner: false, screens: 0,
+  path, id, name: id, description: "", version, permissions: 0, asks: [], about: "", size: 0, featured: false, icon: false, banner: false, screens: 0, line: "", search: "", needs: [], uses: [],
 });
-const catalog = (...entries: CatalogEntry[]): Catalog => ({ ok: true, url: COMMUNITY_REPO, entries, soon: [] });
+const catalog = (...entries: CatalogEntry[]): Catalog => ({ ok: true, url: COMMUNITY_REPO, entries, soon: [], picks: [] });
 const fromRepo = (id: string, version: string, extra: Partial<{ url: string; subfolder: string; invited: true }> = {}): InstalledApp => ({
   id, name: id.toUpperCase(), version,
   source: { kind: "git", url: extra.url ?? COMMUNITY_REPO, subfolder: extra.subfolder ?? `${id}/dist`, commit: "abc", ...(extra.invited ? { invited: true } : {}) },

@@ -1,0 +1,197 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { launchLobby } from "./launch-lobby";
+
+// The Community page (ADR 0098) in the real app, over a public repository of four small apps made here: what it opens
+// on, search, what is ready on this computer, and an app's page. Adding one is in import.spec.ts.
+
+const LOADED = { timeout: 15_000 };
+let app: ElectronApplication | undefined;
+let temps: string[] = [];
+const temp = (prefix: string) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  temps.push(dir);
+  return dir;
+};
+
+test.afterEach(async () => {
+  await app?.close().catch(() => undefined);
+  app = undefined;
+  for (const dir of temps) fs.rmSync(dir, { recursive: true, force: true });
+  temps = [];
+});
+
+// A 1x1 PNG: the page draws a picture where there is one.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+const MANIFESTS: Record<string, Record<string, unknown>> = {
+  rehearsal: { name: "Rehearsal", description: "Practise a hard conversation.", permissions: ["agent-read"] },
+  radar: { name: "PR radar", description: "Pull requests.", permissions: ["notifications", "commands", "sessions"] },
+  siege: { name: "City siege", description: "Monsters.", uses: [{ microapp: "radar", tools: ["list_prs"] }] },
+  ahead: { name: "Ahead", description: "From the future." },
+};
+const CATALOG = {
+  microapps: [
+    { path: "radar", group: "code", line: "See which pull requests wait for you.", search: ["review", "github"], needs: ["gh"], screens: ["shot.png"] },
+    { path: "rehearsal", group: "think", line: "Practise a hard conversation before you have it.", search: ["prepare", "talk"], screens: ["shot.png", "shot.png"] },
+    { path: "siege", group: "play", line: "Your real problems, as monsters." },
+    { path: "ahead", group: "play", line: "For a Lobby not made yet.", lobby: "99.0.0" },
+  ],
+  picks: ["rehearsal"],
+};
+
+// `gh` puts a stand-in gh on the PATH, which Lobby finds and never starts.
+async function openCommunity({ gh = false } = {}): Promise<{ page: Page; errors: string[]; ghRan: string }> {
+  const repo = temp("lobby-e2e-community-");
+  for (const [id, m] of Object.entries(MANIFESTS)) {
+    fs.mkdirSync(path.join(repo, id));
+    fs.writeFileSync(path.join(repo, id, "lobby.json"), JSON.stringify({ id, version: "1.0.0", page: "page.html", ...m }));
+    fs.writeFileSync(path.join(repo, id, "page.html"), "<!doctype html><title>x</title>");
+  }
+  fs.writeFileSync(path.join(repo, "shot.png"), PNG);
+  fs.writeFileSync(path.join(repo, "catalog.json"), JSON.stringify(CATALOG));
+  const bin = temp("lobby-e2e-bin-");
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Lobby", "-c", "user.email=lobby", "-C", repo, ...args]);
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "community");
+  git("archive", "--format=tar.gz", "--prefix=deskree-inc-lobby-microapps-0000000/", "-o", path.join(bin, "community.tar.gz"), "HEAD");
+  const ghRan = path.join(bin, "gh-ran");
+  if (gh) fs.writeFileSync(path.join(bin, "gh"), `#!/bin/sh\ntouch "${ghRan}"\n`, { mode: 0o755 });
+  // git and nothing else beside the stand-ins, so a gh on this machine is not found.
+  fs.symlinkSync(execFileSync("sh", ["-c", "command -v git"]).toString().trim(), path.join(bin, "git"));
+  app = await launchLobby({
+    args: ["."],
+    env: {
+      ...process.env,
+      PATH: bin,
+      SHELL: "",
+      LOBBY_USER_DATA: temp("lobby-e2e-"),
+      LOBBY_MICROAPPS_DIR: temp("lobby-e2e-microapps-"),
+      LOBBY_CLAUDE_SETTINGS: path.join(temp("lobby-e2e-claude-"), "settings.json"),
+      LOBBY_TEST_COMMUNITY_ARCHIVE: path.join(bin, "community.tar.gz"),
+    },
+  });
+  const page = await app.firstWindow();
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  await page.getByRole("button", { name: "Add apps" }).click();
+  await page.getByRole("menuitem", { name: "Community apps" }).click();
+  await expect(page.getByRole("searchbox", { name: "Search apps" })).toBeVisible(LOADED);
+  return { page, errors, ghRan };
+}
+
+const community = (page: Page) => page.locator(".x-community");
+const card = (page: Page, id: string) => community(page).locator(`.x-comm-card[data-id="${id}"]`);
+const search = (page: Page) => page.getByRole("searchbox", { name: "Search apps" });
+
+test("Community opens on the hand-picked apps, then a shelf a group with each app's picture, line and highest risk", async () => {
+  const { page, errors } = await openCommunity();
+  await expect(community(page).locator("h1")).toHaveText("What would you like to do?");
+  await expect(community(page).locator('.x-comm-pick[data-id="rehearsal"]')).toBeVisible();
+  await expect(community(page).locator(".x-comm-shelf h2")).toHaveText(["Think it through", "Understand code", "Play"]);
+  await expect(card(page, "radar").locator("img").first()).toHaveJSProperty("naturalWidth", 1);
+  await expect(card(page, "radar")).toContainText("See which pull requests wait for you.");
+  await expect(card(page, "radar")).toContainText("Runs programs");
+  await expect(card(page, "siege")).not.toContainText("Runs programs");
+  // A group's own page, and back to everything.
+  await community(page).getByRole("button", { name: "Play", exact: true }).click();
+  await expect(community(page).locator(".x-comm-card")).toHaveCount(2);
+  await expect(community(page).locator(".x-comm-pick")).toHaveCount(0);
+  await community(page).getByRole("button", { name: "Everything" }).click();
+  await expect(community(page).locator(".x-comm-card")).toHaveCount(4);
+  // As a list, and still a list after an app's page.
+  await community(page).getByRole("button", { name: "Show as a list" }).click();
+  await expect(community(page).locator(".x-comm-row")).toHaveCount(4);
+  await community(page).locator('.x-comm-row[data-id="siege"]').click();
+  await expect(community(page).locator("h1")).toHaveText("City siege");
+  await community(page).getByRole("button", { name: "Community", exact: true }).click();
+  await expect(community(page).locator('.x-comm-row[data-id="siege"]')).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test("search finds an app by what it is for, from the / key, and keeps the words through an app's page", async () => {
+  const { page } = await openCommunity();
+  await page.keyboard.press("/");
+  await expect(search(page)).toBeFocused();
+  await expect(search(page)).toHaveValue("");
+  await page.keyboard.type("prepare for a hard talk");
+  await expect(community(page).locator(".x-comm-card")).toHaveCount(1);
+  await expect(search(page)).toBeFocused();
+  await expect(community(page).getByRole("status")).toHaveText("1 app found");
+  await card(page, "rehearsal").click();
+  await community(page).getByRole("button", { name: "Community", exact: true }).click();
+  await expect(search(page)).toHaveValue("prepare for a hard talk");
+  await expect(card(page, "rehearsal")).toBeFocused();
+  await community(page).getByRole("button", { name: "Clear" }).click();
+  await expect(community(page).locator(".x-comm-card")).toHaveCount(4);
+  await expect(search(page)).toBeFocused();
+});
+
+test("when no app does it, the closest are shown and a request goes to the clipboard with Lobby's guide", async () => {
+  const { page } = await openCommunity();
+  await search(page).fill("prepare a wedding");
+  await expect(community(page).getByRole("heading", { name: "No app does this yet" })).toBeVisible();
+  await expect(card(page, "rehearsal")).toBeVisible();
+  const words = community(page).getByRole("textbox", { name: "Your request" });
+  await expect(words).toHaveValue("Make me a Lobby app for this: prepare a wedding.");
+  await words.fill("Make me a Lobby app to plan a wedding, with a guest list.");
+  await community(page).getByRole("button", { name: "Copy for your agent" }).click();
+  await expect(community(page).getByRole("button", { name: "Copied" })).toBeVisible();
+  const copied = await app!.evaluate(({ clipboard }) => clipboard.readText());
+  expect(copied.startsWith("Make me a Lobby app to plan a wedding, with a guest list.\n\n")).toBe(true);
+  expect(copied).toContain("lobby.json");
+});
+
+test("what is ready on this computer: a missing gh and a newer Lobby are steps left, and Ready only hides those apps", async () => {
+  const { page } = await openCommunity();
+  await expect(community(page).locator(".x-comm-bar")).toContainText("2 of 4 apps are ready on this computer");
+  await expect(card(page, "radar")).toContainText("One step left: GitHub’s gh tool");
+  await community(page).getByRole("switch", { name: "Ready only" }).click();
+  await expect(community(page).locator(".x-comm-card")).toHaveCount(2);
+  await community(page).getByRole("switch", { name: "Ready only" }).click();
+  await card(page, "radar").click();
+  await expect(community(page).locator(".x-comm-ready")).toContainText("Needs GitHub’s gh tool");
+  await community(page).getByRole("button", { name: "Community", exact: true }).click();
+  // Too old a Lobby: updating comes first, in place of adding.
+  await card(page, "ahead").click();
+  await expect(community(page).getByRole("button", { name: "Update Lobby first" })).toBeVisible();
+  await expect(community(page).getByRole("button", { name: "Review and add" })).toHaveCount(0);
+});
+
+test("a gh that is there is a tick, and is never started", async () => {
+  const { page, ghRan } = await openCommunity({ gh: true });
+  await expect(community(page).locator(".x-comm-bar")).toContainText("3 of 4 apps are ready on this computer");
+  await card(page, "radar").click();
+  await expect(community(page).locator(".x-comm-ready")).toContainText("GitHub’s gh tool is installed");
+  expect(fs.existsSync(ghRan)).toBe(false);
+});
+
+test("an app's page: its pictures stay where they are put, what it can reach has the riskiest first, and other apps go by name", async () => {
+  const { page } = await openCommunity();
+  await card(page, "rehearsal").click();
+  const second = community(page).getByRole("button", { name: "Picture 2 of 2" });
+  await second.click();
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  await expect(community(page).locator(".x-comm-big img")).toHaveAttribute("src", "/_community/rehearsal/screen-1");
+  await community(page).getByRole("button", { name: "Community", exact: true }).click();
+
+  await card(page, "radar").click();
+  const places = community(page).locator(".x-comm-reach > li");
+  await expect(places.locator("h3")).toHaveText(["This computer", "Your agents", "Other people", "The internet"]);
+  await expect(places.nth(0).locator("li")).toHaveText([/^Run programs/, /^Show notifications/]);
+  await expect(places.nth(0).getByText("Highest risk")).toBeAttached();
+  await expect(places.nth(2)).toContainText("Doesn’t ask for this.");
+  await expect(places.nth(3)).toContainText("Names no outside address. The programs it runs can still go online.");
+  await community(page).getByRole("button", { name: "Community", exact: true }).click();
+
+  await card(page, "siege").click();
+  const other = community(page).locator(".x-comm-with").getByRole("button", { name: /PR radar/ });
+  await other.click();
+  await expect(community(page).locator("h1")).toHaveText("PR radar");
+  await expect(community(page).locator("h1")).toBeFocused();
+});

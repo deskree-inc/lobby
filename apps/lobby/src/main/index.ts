@@ -1,11 +1,11 @@
 import { execFile, spawn } from "node:child_process";
 import { X509Certificate } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
-import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
+import { access, appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { app, autoUpdater, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, net, Notification, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, BOARD_OPEN_UPDATE, BOARD_UPDATES, BOARD_UPDATES_CHANGED, BOARD_PANEL_WIDTH, BOARD_PANEL_WIDTH_CHANGED, LOBBY_EVENT, LOBBY_HOME_SHOWN, LOBBY_WAKE, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_HERE, BOARD_COMMUNITY_REQUEST, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, BOARD_OPEN_UPDATE, BOARD_UPDATES, BOARD_UPDATES_CHANGED, BOARD_PANEL_WIDTH, BOARD_PANEL_WIDTH_CHANGED, LOBBY_EVENT, LOBBY_HOME_SHOWN, LOBBY_WAKE, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadHeld, loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -56,6 +56,8 @@ import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./
 import { loadAgentGate } from "./microapps/agent-gate";
 import { createAppUpdates } from "./microapps/app-updates";
 import { createCommunity } from "./microapps/catalog";
+import { createHere, gitHere } from "./microapps/community-here";
+import { requestWithGuide } from "../shared/community-page";
 import { docsMarkdown, type Docs } from "../shared/docs";
 import { artifactFetch, artifactFolder, artifactSiteFolder, olderHandshake, PrivateArtifact, publicArtifact } from "./microapps/artifact";
 import { savedByClaude } from "./microapps/artifact-save";
@@ -1224,6 +1226,13 @@ async function start(): Promise<void> {
   handleFor("board", BOARD_COMMUNITY_ADD, check, (_caller, id) => {
     if (typeof id === "string" && community.appOf(id) !== undefined) settings?.open(`community:${id}`);
   });
+  // What is ready on this computer (ADR 0098): looked for only while the Community tab asks, and nothing is started.
+  const communityHere = createHere({ version: app.getVersion(), now: Date.now,
+    agent: () => sessions.installed(sessions.taskAgent()),
+    git: () => gitHere(process.platform, () => (process.platform === "win32" ? findGit(process.env) : resolveProgram("git", process.env)),
+      (path) => access(path).then(() => true, () => false)),
+    gh: async () => (await gh()) !== null });
+  handleFor("board", BOARD_COMMUNITY_HERE, check, () => communityHere());
   // Docs (ADR 0061): Lobby's own README and guide, read from its own files when asked, as one Markdown text. Neither
   // call takes an argument: the board can ask for that text, or for it to go to the clipboard, and nothing else.
   const readDocs = async (): Promise<Docs> => {
@@ -1239,6 +1248,14 @@ async function start(): Promise<void> {
     const docs = await readDocs();
     if (docs.ok) clipboard.writeText(docs.markdown);
     return docs.ok;
+  });
+  // A request for an app no one has made (ADR 0098): the board gives at most a thousand characters, and main puts them
+  // on the clipboard before Lobby's own guide.
+  handleFor("board", BOARD_COMMUNITY_REQUEST, check, async (_caller, words) => {
+    const docs = await readDocs();
+    const text = docs.ok ? requestWithGuide(words, docs.markdown) : undefined;
+    if (text !== undefined) clipboard.writeText(text);
+    return text !== undefined;
   });
   // Where the board's Docs tab is, for settings' bar, as the Community tab below.
   handleFor("board", BOARD_DOCS_TAB, check, (_caller, place) => {
