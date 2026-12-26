@@ -98,6 +98,7 @@ A microapp is a small web app: a widget on Lobby's board, a full page in its own
 | Reach the outside hosts it names | `network` |
 | Work in folders you pick | `folders` |
 | Use the camera or microphone | `camera`, `microphone` |
+| Connect directly to other people, for a call | `peer-connections` |
 | Start a session that other people join | `sharedSessions` |
 
 Its agent tasks are read-only unless you allowed more, and Claude Code's own approval prompts still come to you. Other people's words, such as a message from another player, reach your agent as data and never as instructions.

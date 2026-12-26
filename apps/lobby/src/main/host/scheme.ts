@@ -79,8 +79,15 @@ export function policyFor(site: string, domains?: string[]): string {
   return `default-src 'none'; script-src ${own}; style-src ${own}; img-src ${images} ${secure}; font-src ${own} ${secure}; connect-src ${own} ${secure} ${sockets}; media-src ${secure}; frame-src 'none'; form-action 'none'; base-uri 'none'`;
 }
 
+// The browser engine's own list of where a microapp's document may connect, beside the policy above (ADR 0096). It is
+// here for one thing the policy and the network guard cannot do: a peer connection reaches neither, and the engine lets
+// none out of a document whose list says webrtc=block, nor out of one made inside it, such as an iframe's srcdoc. Every
+// address is on the list, so all else is left to the policy and the guard: a narrower list was tried, and the engine
+// then put an error page in place of a microapp that tried to leave its site, before Lobby could keep it where it was.
+export const connectionsFor = (peers: boolean): string => `("*://*:*/*"); redirects=allow; webrtc=${peers ? "allow" : "block"}`;
+
 export function handler(deps: { registry: MicroappRegistry; pagesDir: string; designDir: string;
-  domainsOf?(id: string): string[]; stagedIcon?(token: string): { dir: string; icon: string } | undefined;
+  domainsOf?(id: string): string[]; peersOf?(id: string): boolean; stagedIcon?(token: string): { dir: string; icon: string } | undefined;
   communityImage?(id: string, kind: CatalogImageKind): { type: string; bytes: Buffer } | undefined }): (request: Request) => Promise<Response> {
   const { registry, pagesDir, designDir } = deps;
 
@@ -207,20 +214,22 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
     const path = decode(url.pathname);
     const mark = request.headers.get(FULL_PAGE_HEADER);
     const marked = mark !== null && marks.delete(mark);
-    const ownOrigin = marked && m.page !== undefined && path === posix.join("/", m.page) && !path.startsWith("/_lobby/")
-      && (m.declared ?? []).some((p) => p === "camera" || p === "microphone" || p === "screen");
+    const fullPage = marked && m.page !== undefined && path === posix.join("/", m.page) && !path.startsWith("/_lobby/");
+    const ownOrigin = fullPage && (m.declared ?? []).some((p) => p === "camera" || p === "microphone" || p === "screen");
     const sandbox = ownOrigin ? "; sandbox allow-scripts allow-same-origin" : "; sandbox allow-scripts";
     const policy = policyFor(url.host, deps.domainsOf?.(m.id)) + sandbox;
-    if (request.method !== "GET") return respond(405, policy);
+    // Only that same load of the full page may make peer connections, while the person has the switch on (ADR 0096).
+    const connections = connectionsFor(fullPage && deps.peersOf?.(m.id) === true);
+    if (request.method !== "GET") return respond(405, policy, connections);
     if (path === HOST_PAGE) {
-      if (!(m.declared ?? []).includes("shared-sessions")) return respond(404, policy);
-      return new Response(HOST_BODY, { status: 200, headers: { "content-type": TYPES[".html"]!, "content-security-policy": policy } });
+      if (!(m.declared ?? []).includes("shared-sessions")) return respond(404, policy, connections);
+      return new Response(HOST_BODY, { status: 200, headers: headersOf(TYPES[".html"]!, policy, connections) });
     }
     let file: string | undefined;
     if (path === undefined || path.endsWith("/")) file = undefined;
     else if (path.startsWith("/_lobby/")) file = await designFile(path);
     else file = await inside(m.dir, path, "_lobby");
-    return serve(file, policy);
+    return serve(file, policy, connections);
   };
 }
 
@@ -250,18 +259,24 @@ async function inside(root: string, relative: string, refused?: string): Promise
   }
 }
 
-async function serve(file: string | undefined, policy: string): Promise<Response> {
-  if (file === undefined) return respond(404, policy);
+async function serve(file: string | undefined, policy: string, connections?: string): Promise<Response> {
+  if (file === undefined) return respond(404, policy, connections);
   let body: Buffer;
   try {
     body = await readFile(file);
   } catch {
-    return respond(404, policy);
+    return respond(404, policy, connections);
   }
   const type = TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
-  return new Response(new Uint8Array(body), { status: 200, headers: { "content-type": type, "content-security-policy": policy } });
+  return new Response(new Uint8Array(body), { status: 200, headers: headersOf(type, policy, connections) });
 }
 
-function respond(status: number, policy: string): Response {
-  return new Response(null, { status, headers: { "content-security-policy": policy } });
+function respond(status: number, policy: string, connections?: string): Response {
+  return new Response(null, { status, headers: headersOf(undefined, policy, connections) });
 }
+
+const headersOf = (type: string | undefined, policy: string, connections: string | undefined): Record<string, string> => ({
+  ...(type === undefined ? {} : { "content-type": type }),
+  "content-security-policy": policy,
+  ...(connections === undefined ? {} : { "connection-allowlist": connections }),
+});

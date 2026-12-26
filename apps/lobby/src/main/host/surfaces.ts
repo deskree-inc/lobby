@@ -27,6 +27,7 @@ export interface SurfaceHost extends Surfaces {
   onChange(cb: () => void): () => void;
   popUpMenu(id: string): void;                                  // the macOS menu of a page open inside
   processes(): Map<number, string>;                             // operating-system process id to microapp id, for Task 30
+  reload(id: string): boolean;                                  // Lobby's own reload of the page open for this id; false when none is
   reloadPage(contents: Electron.WebContents): boolean;          // Lobby's own reload of a full page; false when contents is none of its pages
 }
 
@@ -602,6 +603,13 @@ export function createSurfaces(deps: {
 
   return {
     where,
+
+    reload(id) {
+      const page = pages.get(id);
+      if (!page) return false;
+      load(page);
+      return true;
+    },
 
     reloadPage(contents) {
       const page = [...pages.values()].find((p) => p.view.webContents === contents);

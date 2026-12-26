@@ -41,7 +41,7 @@ An import is also refused when a microapp with the same `id` is already installe
 | `icon` | string | no | A relative path to a `.png` or `.svg` file inside the folder. The board serves an icon only with one of those two extensions. |
 | `page` | string | no | A relative path to the full page's HTML file inside the folder. |
 | `widget` | object | no | The widget: `file` and `sizes`, below. |
-| `permissions` | list of strings | no | The permission names it asks for: `sessions`, `agent-read`, `agent-act`, `agent-projects`, `commands`, `servers`, `outside-tools`, `camera`, `microphone`, `screen`, `speech`, `desk`, `notifications`, `background`. Any other name is ignored. |
+| `permissions` | list of strings | no | The permission names it asks for: `sessions`, `agent-read`, `agent-act`, `agent-projects`, `commands`, `servers`, `outside-tools`, `camera`, `microphone`, `screen`, `peer-connections`, `speech`, `desk`, `notifications`, `background`. Any other name is ignored. |
 | `tools` | list of objects | no | The tools it serves: `name`, `description` and `inputSchema` each, below. |
 | `uses` | list of objects | no | Other microapps whose tools it calls or whose events it hears: `microapp`, `tools` and `events` each, below. |
 | `events` | list of strings | no | At most 16 names of the events it publishes with `window.lobby.events.publish`, each matching `^[a-z][a-z0-9_-]{0,31}$`, named at most once. See "Events between microapps" below. |
@@ -383,6 +383,7 @@ The review lists them under the title `Permissions`; a microapp that asks for no
 | `camera` | `permissions` | strong | `Use the camera` | `It can send the video to other machines.` |
 | `microphone` | `permissions` | strong | `Use the microphone` | `It can send the audio to other machines.` |
 | `screen` | `permissions` | strong | `Show your screen` | `macOS asks which screen or window each time. It can send the picture to other machines.` |
+| `peer-connections` | `permissions` | strong | `Connect directly to other people` | `It can send anything it has to any machine. Lobby can't see where.` |
 | `speech` | `permissions` | normal | `Transcribe and speak` | `Turns audio into text and text into a voice, on this Mac. One-time downloads: 270 MB and 170 MB.` |
 | `desk` | `permissions` | strong | `Share your mouse and keyboard` | `Use one mouse and keyboard, and what you copy, across computers you pair with a code. It never sees what you type.` |
 | `domain:<host>` | each of `network` | normal | `Connect to <host>` | `Connect to <host>.` |
@@ -435,6 +436,23 @@ button.addEventListener("click", async () => {
   }
 });
 ```
+
+## Connecting directly to other people
+
+A full page can open peer connections of its own (`RTCPeerConnection`), for a call between the people in a shared session, for example. The microapp declares `peer-connections` in `permissions`, and its switch must be on; like the others it can be asked for in place. The camera, the microphone and the screen do not bring it: a microapp that sends them to other people declares both, and can ask for both in one dialog.
+
+Without it nothing the page sends by a peer connection leaves this computer, and the page gets no error: it can make the object and an offer, and the connection never opens. Only the full page as Lobby opens it can have one: not a widget, not `host.js`, not a page loaded unseen for a tool call, and not a document the page loads by itself. Do not try one from a frame inside your page while the switch is off: the browser engine ends the page's process.
+
+Switching it on loads your open page again, because the browser engine decides this once, as a page loads. So ask before the person has something to lose, and pick up from `window.lobby.state` and `window.lobby.shared.current()` when the page starts. Switching it off closes the open page. A Lobby from before this permission answers `false` at once to a request that names it, and needs no permission for peer connections, so ask for the others by themselves then (ADR 0096).
+
+```js
+join.addEventListener("click", async () => {
+  // When the person allows it just now, this page loads again. When it was on already, the call starts here.
+  if (await window.lobby.permissions.request(["microphone", "peer-connections"])) startCall();
+});
+```
+
+You need none of this to pass data between the people in a shared session: `window.lobby.shared` does that, sealed, and connects directly by itself when it can.
 
 ## Speech to text
 

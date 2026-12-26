@@ -18,6 +18,8 @@ unseen page / WebTransport: to https://127.0.0.1:<port>/ refused by the page's p
 
 # Experiment 10: what a microapp's own peer connection can reach
 
+*Note, 2026-12-26: with [ADR 0096](../adr/0096-a-microapp-connects-directly-to-others-under-a-switch.md), proposed, the peer connection, data channel and media track below are closed unless the person allows them ([experiment 13](13-connection-allowlist.md)), and `peer-probe.spec.ts` keeps only the `WebTransport` route. This page is what was seen before it.*
+
 ## The question
 
 Decision 11 of the stage 4 plan leaves a microapp's page its own `RTCPeerConnection` and `WebTransport` (ADR 0026). Task 94 asks exactly what that leaves open: from each kind of page a microapp has, which of these routes work, and whether Lobby's main process sees them in `webRequest` or in its network guard (`apps/lobby/src/main/host/network-guard.ts`, the one `onBeforeRequest` listener on the default session). It also carries out the `WebTransport` probe that Task 69 of stage 3 asked for.
