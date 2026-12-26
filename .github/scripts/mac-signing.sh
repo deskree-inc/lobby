@@ -42,10 +42,16 @@ if [ -z "$identities" ] || [ "$(printf '%s\n' "$identities" | wc -l)" -ne 1 ]; t
   exit 1
 fi
 
+# The runner's usual Xcode, 16.4, has a notarytool that crashes as soon as it uses an API key. The newest one works.
+xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+export DEVELOPER_DIR="$xcode/Contents/Developer"
+echo "Notarising with $xcode"
+
 xcrun notarytool store-credentials lobby-release --keychain "$keychain" \
   --key "$files/key.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" "$@"
 
 {
+  echo "DEVELOPER_DIR=$DEVELOPER_DIR"
   echo "LOBBY_SIGN_IDENTITY=$identities"
   echo "LOBBY_NOTARY_PROFILE=lobby-release"
   echo "LOBBY_NOTARY_KEYCHAIN=$keychain"
