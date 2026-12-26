@@ -19,6 +19,10 @@ let claudeSettings: string;
 let app: ElectronApplication | undefined;
 let dialogs: string[] = [];
 let extraEnv: Record<string, string> = {};
+let claudeBin: string;
+// PATH with a stand-in claude first, so Claude Code counts as installed whether or not this machine has it, and its
+// own program is never run.
+const pathWithClaude = () => `${claudeBin}${path.delimiter}${process.env.PATH ?? ""}`;
 
 const temp = (prefix: string) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -32,6 +36,8 @@ test.beforeEach(() => {
   fs.cpSync(fixtures, microapps, { recursive: true });
   claudeSettings = path.join(temp("lobby-e2e-claude-"), "settings.json");
   fs.writeFileSync(path.join(userData, "board.json"), JSON.stringify({ widgets: [{ id: "sessions-probe", size: "medium" }] }));
+  claudeBin = temp("lobby-e2e-claude-bin-");
+  fs.writeFileSync(path.join(claudeBin, "claude"), `#!/bin/sh\nexec "${process.execPath}" "${path.resolve(__dirname, "../fakes/fake-claude.mjs")}" "$@"\n`, { mode: 0o755 });
   dialogs = [];
   extraEnv = {};
 });
@@ -48,7 +54,7 @@ async function launch(): Promise<Page> {
     args: ["."],
     // A temp home folder of the test's own, which launchLobby keeps: the settings page reads the lobby command's
     // status from it.
-    env: { ...process.env, HOME: temp("lobby-e2e-home-"), LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings, ...extraEnv },
+    env: { ...process.env, PATH: pathWithClaude(), HOME: temp("lobby-e2e-home-"), LOBBY_USER_DATA: userData, LOBBY_MICROAPPS_DIR: microapps, LOBBY_CLAUDE_SETTINGS: claudeSettings, ...extraEnv },
   });
   const page = await app.firstWindow();
   page.on("dialog", (dialog) => {
@@ -241,7 +247,7 @@ test("Codex, Grok Build (Cursor), OpenCode and Antigravity are real rows: Connec
   extraEnv = {
     LOBBY_CODEX_HOOKS: codexHooks, LOBBY_CURSOR_HOOKS: cursorHooks, LOBBY_OPENCODE_CONFIG: opencodeConfig,
     LOBBY_ANTIGRAVITY_HOOKS: antigravityHooks,
-    PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+    PATH: `${bin}${path.delimiter}${pathWithClaude()}`,
   };
   const page = await launch();
   const id = await openFromGear(page);
@@ -316,7 +322,7 @@ test("tasks can run on a connected OpenCode: the Agent menu offers it, a signed-
   const signedIn = path.join(bin, "signed-in");
   fs.writeFileSync(path.join(bin, "codex"), `#!/bin/sh\n[ -e "${signedIn}" ] || export FAKE_SCENARIO=signed-out\nexec "${process.execPath}" "${fakeCodex}"\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, "opencode"), `#!/bin/sh\nFAKE_SCENARIO=allow-flow exec "${process.execPath}" "${fakeAgent}"\n`, { mode: 0o755 });
-  extraEnv = { LOBBY_CODEX_HOOKS: codexHooks, LOBBY_OPENCODE_CONFIG: opencodeConfig, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+  extraEnv = { LOBBY_CODEX_HOOKS: codexHooks, LOBBY_OPENCODE_CONFIG: opencodeConfig, PATH: `${bin}${path.delimiter}${pathWithClaude()}` };
   const id = await openFromGear(await launch());
   await toAgents(id);
   await expect.poll(() => text(id, '[data-harness="opencode"]'), FIRST_FEED).toContain("OpenCode");
@@ -371,7 +377,7 @@ test("a connected Antigravity without its program says where to get it, with a l
   const bin = temp("lobby-e2e-bin-");
   const agy = path.join(bin, "agy");
   fs.writeFileSync(agy, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-  extraEnv = { LOBBY_ANTIGRAVITY_HOOKS: path.join(temp("lobby-e2e-antigravity-"), "hooks.json"), PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+  extraEnv = { LOBBY_ANTIGRAVITY_HOOKS: path.join(temp("lobby-e2e-antigravity-"), "hooks.json"), PATH: `${bin}${path.delimiter}${pathWithClaude()}` };
   const id = await openFromGear(await launch());
   await toAgents(id);
   await expect.poll(() => text(id, '[data-harness="antigravity"]'), FIRST_FEED).toContain("Antigravity");
@@ -395,7 +401,7 @@ test("an agent removed after connecting shows Not installed, never Connected, an
   const codexHooks = path.join(temp("lobby-e2e-codex-"), "hooks.json");
   const bin = temp("lobby-e2e-bin-");
   fs.writeFileSync(path.join(bin, "codex"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-  extraEnv = { LOBBY_CODEX_HOOKS: codexHooks, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+  extraEnv = { LOBBY_CODEX_HOOKS: codexHooks, PATH: `${bin}${path.delimiter}${pathWithClaude()}` };
   let id = await openFromGear(await launch());
   await toAgents(id);
   const CODEX_ROW = '[data-harness="codex"]';

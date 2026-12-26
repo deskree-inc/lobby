@@ -71,6 +71,9 @@ jobs:
         run: swift .github/scripts/macos-screen.swift
       - name: End-to-end tests
         run: pnpm --filter lobby e2e --shard=${{ matrix.shard }}/3 --reporter=list,github
+        env:
+          # macOS keeps the runner off the local network, so direct connections go by address (launch-lobby.ts).
+          LOBBY_E2E_PLAIN_ADDRESSES: "1"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

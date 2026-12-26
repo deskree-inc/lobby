@@ -458,6 +458,9 @@ test("switching shared-sessions off and on, an update, and a remove each make th
   // Removed, then imported afresh.
   expect(await reloadsBoard(() => inSettings(view, `window.lobbySettings.removeMicroapp("session-probe")`))).toEqual({ ok: true });
   expect(JSON.parse(fs.readFileSync(path.join(userData, "sessions.json"), "utf8")).openAllowed).toEqual({});
+  // Its page is closed, but goes only once its unload handlers have run (ADR 0093). Until then openPage would find it in
+  // place of the new one.
+  await expect.poll(() => app!.windows().some((p) => !p.isClosed() && p.url() === PAGE_URL), LOADED).toBe(false);
   await importProbe();
   expect(await openAndLeave()).toBe(4);
   expect(await openAndLeave()).toBe(4);
@@ -499,9 +502,9 @@ test("shared is refused from the host page and host from the page, each also whe
   expect(await inHost(`window.lobby.shared.open().then(() => "resolved", (e) => e.message)`)).toContain(NOT_ALLOWED);
   expect(await inHost(`window.lobby.shared.current().then(() => "resolved", (e) => e.message)`)).toContain(NOT_ALLOWED);
   expect(await inPage(page, "typeof window.lobby.host")).toBe("undefined");
-  expect(await inHost("Object.keys(window.lobby.host).sort()")).toEqual(["end", "onJoin", "onLeave", "onMessage", "people", "remove", "send"]);
+  expect(await inHost("Object.keys(window.lobby.host).sort()")).toEqual(["end", "onJoin", "onLeave", "onMessage", "people", "project", "remove", "send"]);
 
-  const HOST = ["lobby:host-people", "lobby:host-send", "lobby:host-remove", "lobby:host-end"];
+  const HOST = ["lobby:host-people", "lobby:host-project", "lobby:host-send", "lobby:host-remove", "lobby:host-end"];
   const SHARED = ["lobby:shared-open", "lobby:shared-current", "lobby:shared-send", "lobby:shared-leave"];
   for (const channel of HOST) expect(await byHand(channel, PAGE_URL, 0, "x"), channel).toEqual({ refused: NOT_ALLOWED });
   for (const channel of SHARED) expect(await byHand(channel, HOST_URL, "x"), channel).toEqual({ refused: NOT_ALLOWED });
