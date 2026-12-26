@@ -6,7 +6,7 @@ import path from "node:path";
 import { expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
 import { launchLobby } from "./launch-lobby";
 
-// A microapp's own peer connections, in the real app (ADR 0096, threat-model row 63). The far end is a UDP socket of the
+// A microapp's own peer connections, in the real app (ADR 0097, threat-model row 63). The far end is a UDP socket of the
 // test's own on this machine: the page is given it as an address-discovery service, as a relay whose user name is the
 // page's own text, and as the other side of a connection the page made up, whose name travels in clear in every check.
 // What counts is what arrives there, whatever the page is told: with the switch off nothing does, and the same attempts

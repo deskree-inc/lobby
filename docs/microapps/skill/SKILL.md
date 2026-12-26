@@ -443,7 +443,7 @@ A full page can open peer connections of its own (`RTCPeerConnection`), for a ca
 
 Without it nothing the page sends by a peer connection leaves this computer, and the page gets no error: it can make the object and an offer, and the connection never opens. Only the full page as Lobby opens it can have one: not a widget, not `host.js`, not a page loaded unseen for a tool call, and not a document the page loads by itself. Do not try one from a frame inside your page while the switch is off: the browser engine ends the page's process.
 
-Switching it on loads your open page again, because the browser engine decides this once, as a page loads. So ask before the person has something to lose, and pick up from `window.lobby.state` and `window.lobby.shared.current()` when the page starts. Switching it off closes the open page. A Lobby from before this permission answers `false` at once to a request that names it, and needs no permission for peer connections, so ask for the others by themselves then (ADR 0096).
+Switching it on loads your open page again, because the browser engine decides this once, as a page loads. So ask before the person has something to lose, and pick up from `window.lobby.state` and `window.lobby.shared.current()` when the page starts. Switching it off closes the open page. A Lobby from before this permission answers `false` at once to a request that names it, and needs no permission for peer connections, so ask for the others by themselves then (ADR 0097).
 
 ```js
 join.addEventListener("click", async () => {

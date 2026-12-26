@@ -79,7 +79,7 @@ export function policyFor(site: string, domains?: string[]): string {
   return `default-src 'none'; script-src ${own}; style-src ${own}; img-src ${images} ${secure}; font-src ${own} ${secure}; connect-src ${own} ${secure} ${sockets}; media-src ${secure}; frame-src 'none'; form-action 'none'; base-uri 'none'`;
 }
 
-// The browser engine's own list of where a microapp's document may connect, beside the policy above (ADR 0096). It is
+// The browser engine's own list of where a microapp's document may connect, beside the policy above (ADR 0097). It is
 // here for one thing the policy and the network guard cannot do: a peer connection reaches neither, and the engine lets
 // none out of a document whose list says webrtc=block, nor out of one made inside it, such as an iframe's srcdoc. Every
 // address is on the list, so all else is left to the policy and the guard: a narrower list was tried, and the engine
@@ -218,7 +218,7 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
     const ownOrigin = fullPage && (m.declared ?? []).some((p) => p === "camera" || p === "microphone" || p === "screen");
     const sandbox = ownOrigin ? "; sandbox allow-scripts allow-same-origin" : "; sandbox allow-scripts";
     const policy = policyFor(url.host, deps.domainsOf?.(m.id)) + sandbox;
-    // Only that same load of the full page may make peer connections, while the person has the switch on (ADR 0096).
+    // Only that same load of the full page may make peer connections, while the person has the switch on (ADR 0097).
     const connections = connectionsFor(fullPage && deps.peersOf?.(m.id) === true);
     if (request.method !== "GET") return respond(405, policy, connections);
     if (path === HOST_PAGE) {

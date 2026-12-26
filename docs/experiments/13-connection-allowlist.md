@@ -6,7 +6,7 @@ Result: PASS
 
 **Answer:** it holds. With it, no packet of a peer connection left any kind of page a microapp has, or a frame made inside one. With `webrtc=allow` in the same header, everything worked as before.
 
-ADR [0096](../adr/0096-a-microapp-connects-directly-to-others-under-a-switch.md) rests on it. [Experiment 10](10-peer-connections.md) is what it was compared with.
+ADR [0097](../adr/0097-a-microapp-connects-directly-to-others-under-a-switch.md) rests on it. [Experiment 10](10-peer-connections.md) is what it was compared with.
 
 ## When and on what
 
@@ -43,9 +43,9 @@ Two Lobbys and the real relay on that one machine, with Chromium's made-up micro
 | Lobby | Standup room | The call |
 | --- | --- | --- |
 | Unchanged | 1.2.0 | connects, sound arrives on both sides |
-| With ADR 0096 | 1.2.0 | never connects: "Connecting to 1 of 1…" |
-| With ADR 0096 | declares `peer-connections`, switch on | connects, sound arrives on both sides |
-| With ADR 0096 | declares it and asks for it in the call | both allow it in Lobby's dialog, both pages load again, the call connects |
+| With ADR 0097 | 1.2.0 | never connects: "Connecting to 1 of 1…" |
+| With ADR 0097 | declares `peer-connections`, switch on | connects, sound arrives on both sides |
+| With ADR 0097 | declares it and asks for it in the call | both allow it in Lobby's dialog, both pages load again, the call connects |
 
 ## What was not tried
 

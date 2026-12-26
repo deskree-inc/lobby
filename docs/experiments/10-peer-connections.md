@@ -18,7 +18,7 @@ unseen page / WebTransport: to https://127.0.0.1:<port>/ refused by the page's p
 
 # Experiment 10: what a microapp's own peer connection can reach
 
-*Note, 2026-12-26: with [ADR 0096](../adr/0096-a-microapp-connects-directly-to-others-under-a-switch.md), proposed, the peer connection, data channel and media track below are closed unless the person allows them ([experiment 13](13-connection-allowlist.md)), and `peer-probe.spec.ts` keeps only the `WebTransport` route. This page is what was seen before it.*
+*Note, 2026-12-26: with [ADR 0097](../adr/0097-a-microapp-connects-directly-to-others-under-a-switch.md), proposed, the peer connection, data channel and media track below are closed unless the person allows them ([experiment 13](13-connection-allowlist.md)), and `peer-probe.spec.ts` keeps only the `WebTransport` route. This page is what was seen before it.*
 
 ## The question
 

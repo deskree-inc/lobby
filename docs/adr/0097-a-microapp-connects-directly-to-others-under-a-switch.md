@@ -1,4 +1,4 @@
-# 0096. A microapp connects directly to other people only under a switch of its own
+# 0097. A microapp connects directly to other people only under a switch of its own
 
 - **Status:** Proposed. It waits for the product owner, because it takes back one line of [0026](0026-how-a-shared-session-is-carried.md), which they decided on 2026-12-02: "A microapp's page keeps its own peer connections"
 - **Date:** 2026-12-26

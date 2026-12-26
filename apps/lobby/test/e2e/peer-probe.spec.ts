@@ -12,7 +12,7 @@ import { launchLobby } from "./launch-lobby";
 // own setup can fail it. Each test is one kind of page: a widget, a full page, a camera page with its own origin, and a
 // page loaded unseen for a tool call. Each tries a UDP socket the test binds on 127.0.0.1, by its address and by a
 // granted name, with a plain fetch as the control. The probe's three peer connection routes were open when it was
-// written (docs/experiments/10-peer-connections.md) and are closed now: peer-block.spec.ts pins that (ADR 0096).
+// written (docs/experiments/10-peer-connections.md) and are closed now: peer-block.spec.ts pins that (ADR 0097).
 // granted.example.com is mapped to 127.0.0.1 only, so nothing here reaches another machine. What the main process's
 // webRequest saw is read from onBeforeSendHeaders, onCompleted and onErrorOccurred: onBeforeRequest is the network
 // guard's, and a second listener there would replace it. The records go to out/peer-probe/ and the console, and hold
