@@ -16,7 +16,7 @@ Most people run Lobby on a Mac, and its Mac build is the one made by hand. Since
 - **End-to-end tests of the built app,** the whole Playwright suite in three parts at once, with the real relay, so the tests of shared sessions run too.
 - **The packaged app.** It makes the unsigned preview, checks what it holds and starts it, as `e2e:packaged` and `e2e:packaged-launch` do.
 - **The runner gets a screen Lobby fits.** Its own is so low that macOS opens the window shorter than the 748 points Lobby asks for. `.github/scripts/macos-screen.swift` picks a larger one before the end-to-end tests.
-- **Direct connections go by address there.** Chromium hides a machine's addresses behind `.local` names, and macOS 15 looks those up only for an app a person let reach the local network. With `LOBBY_E2E_PLAIN_ADDRESSES=1` the tests' Lobby offers the addresses themselves. The rest of a direct connection is the same.
+- **The tests answer `.local` names themselves there.** Chromium offers a direct connection's addresses as made-up `.local` names, and macOS 15 looks those up only for an app a person let reach the local network. With `LOBBY_E2E_LOCAL_NAMES=1` the tests start Lobby with a rule that every such name is this machine, which is true, since both ends run on it.
 - **It signs and publishes nothing.** It holds no certificate and no secret, and it uploads only a failed run's test results. A Mac release stays by hand (ADR 0069).
 - **A unit test may take 30 seconds on Windows and on any build machine, not Vitest's 5.** On 2026-12-22 two tests that write many files ran past 5 seconds on the Windows runner and passed on the next try. On the Mac runner the slowest test without a limit of its own took 3.8 seconds.
 
@@ -26,7 +26,7 @@ Most people run Lobby on a Mac, and its Mac build is the one made by hand. Since
 - The test of a signed release, since nothing is signed there.
 - The live tests of agents, which need a signed-in agent and run only when a person asks for them.
 - The file picker's test, which macOS's own picker would hold up, and the test of the shared mouse and keyboard across two X screens, which is Linux's. The real `lobby-desk` is tested on the Mac by `program.test.ts`.
-- Finding the other end by its `.local` name, as above.
+- macOS looking up the other end's `.local` name, as above.
 
 ## What the first run found
 
@@ -47,7 +47,7 @@ Most people run Lobby on a Mac, and its Mac build is the one made by hand. Since
 ## Consequences
 
 - A pull request waits for about the slowest third of the end-to-end tests, longer than for Windows and Linux.
-- GitHub runs five macOS jobs at once for the whole organization on its free plan, which is one run of this workflow. A second pull request's run waits.
+- GitHub runs at most five macOS jobs at once for an organization on its Free or Team plan, which is one run of this workflow. A second pull request's run waits for it.
 
 ## Revisit when
 

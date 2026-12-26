@@ -13,16 +13,23 @@ type LaunchOptions = NonNullable<Parameters<typeof _electron.launch>[0]>;
 // Each launch also gets a new temp home folder, removed once the app has exited, so nothing Lobby reads or writes
 // under the home folder (the lobby command in ~/.local/bin, the shell's profile) is the real one. A test that passes a
 // HOME of its own keeps it.
-// LOBBY_E2E_PLAIN_ADDRESSES=1 has Chromium offer this machine's addresses as numbers in direct connections, not as
-// made-up .local names. macOS 15 looks those names up only for an app a person let reach the local network, and on a
-// build machine nobody can: every direct connection there would end on the relay.
+// LOBBY_E2E_LOCAL_NAMES=1 says that every .local name is this machine. A direct connection offers its addresses as made-up
+// .local names, and macOS 15 looks those up only for an app that a person let reach the local network. On a build machine
+// nobody can, so every direct connection there would end on the relay. Every Lobby of a test runs on one machine, so
+// this machine's address is the right answer to each of them.
+const localNames = () => {
+  const address = Object.values(os.networkInterfaces()).flat().find((a) => a?.family === "IPv4" && !a.internal)?.address;
+  if (address === undefined) throw new Error("LOBBY_E2E_LOCAL_NAMES: this machine has no address of its own");
+  return `--host-resolver-rules=MAP *.local ${address}`;
+};
+
 export async function launchLobby(options: LaunchOptions, { quiet = true }: { quiet?: boolean } = {}): Promise<ElectronApplication> {
   const env: Record<string, string> = { ...((options.env ?? process.env) as Record<string, string>) };
   if (quiet) env.LOBBY_E2E_QUIET = "1";
   else delete env.LOBBY_E2E_QUIET;
   let home: string | undefined;
   if (env.HOME === undefined || env.HOME === process.env.HOME) env.HOME = home = fs.mkdtempSync(path.join(os.tmpdir(), "lobby-e2e-home-"));
-  const args = env.LOBBY_E2E_PLAIN_ADDRESSES === "1" ? ["--disable-features=WebRtcHideLocalIpsWithMdns", ...(options.args ?? [])] : options.args;
+  const args = env.LOBBY_E2E_LOCAL_NAMES === "1" ? [localNames(), ...(options.args ?? [])] : options.args;
   const app = await _electron.launch({ ...options, args, env }).catch((e: unknown) => {
     if (home !== undefined) fs.rmSync(home, { recursive: true, force: true });
     throw e;
