@@ -15,18 +15,19 @@ The certificate is what makes macOS trust a Lobby, and what the updater accepts 
 
 - **`.github/workflows/release.yml` makes a release when a person starts it,** on `main`: Actions, Release, Run workflow. The version is the one in `apps/lobby/package.json`. A version that has a tag or a release already is refused before anything is built.
 - **It publishes only when "Publish it" is ticked.** Not ticked, it signs, notarises and tests the Mac app, and leaves the files on the run's page for 7 days, where a person can try them first.
-- **The secrets belong to an environment named `release`,** not to the repository. The product owner sets it to wait for a person's approval and to serve `main` only. No other workflow, branch or pull request can read them.
-- **Three jobs, so that no job holds both the certificate and the right to publish:**
-  1. The Mac app. It installs and builds before the certificate is there. Then `.github/scripts/mac-signing.sh` puts the certificate and the notary key in a keychain of their own, from which the private key can't be taken out again, `scripts/package.mjs` signs and notarises as it does by hand, and the keychain is deleted. The tests of the packaged app (`packaged-static.ts`, `packaged-launch.ts`) run on the signed one.
-  2. Publishing, only when ticked. It runs no package: `publish-release.mjs --packaged` puts the first job's files on a new release.
-  3. The Windows and Linux files, from the workflow of 0070, called with the new tag. GitHub starts no workflow for a release that a workflow made, so it can't start by itself here.
-- **The actions in it are pinned to a commit, and it uses no cache.** A changed tag or a cache another run left can't change what runs beside the certificate.
+- **The secrets belong to an environment named `release`,** not to the repository. The product owner sets it to wait for a person's approval and to serve `main` only. No branch, fork or pull request can read them, and a workflow on `main` only with an approval.
+- **Four jobs, so that no job holds both the certificate and the right to publish, and Lobby isn't built beside the certificate:**
+  1. Building Lobby, with no secret.
+  2. The Mac app. It takes what the first job built and installs the packages without running their install scripts. Then `.github/scripts/mac-signing.sh` puts the certificate and the notary key in a keychain of their own, `scripts/package.mjs` signs and notarises as it does by hand, and the keychain is deleted. The tests of the packaged app (`packaged-static.ts`, `packaged-launch.ts`) run on the signed one.
+  3. Publishing, only when ticked. It runs no package: `publish-release.mjs --packaged` puts the second job's files on a new release.
+  4. The Windows and Linux files, from the workflow of 0070, called with the new tag. GitHub starts no workflow for a release that a workflow made, so it can't start by itself here.
+- **The actions in the first three jobs are pinned to a commit, and they use no cache.** A changed tag or a cache another run left can't change what runs beside the certificate.
 - **Notarising uses an App Store Connect API key,** not a person's Apple account and password. It can be revoked alone.
 - **`publish:release` still works by hand.** The script gained `--check`, which only runs its refusals, and `--packaged`.
 
 ## Setting it up, once
 
-In the repository's Settings, under Environments, make `release`. Under Required reviewers, add who may approve a release. Under Deployment branches and tags, choose Selected branches and add `main`. Then add these as environment secrets:
+Do this before the first run: GitHub makes a missing environment by itself, with nothing guarding it. In the repository's Settings, under Environments, make `release`. Under Required reviewers, add who may approve a release. Under Deployment branches and tags, choose Selected branches and add `main`. Check that the page shows both, then add these as environment secrets:
 
 | Secret | What it is |
 |---|---|
@@ -53,7 +54,10 @@ SOON
 
 - GitHub holds the certificate too. Someone who can approve a release, or administer the repository, can sign as the team. If it leaks, the certificate is revoked at Apple and every release after that needs a new one.
 - The release is out before its Windows and Linux files, by a few minutes, as before.
-- If the third job fails, its failed jobs can be run again on the same run's page, and the files join the release.
+- If the last job fails, its failed parts can be run again on the same run's page, and the files join the release.
+- GitHub makes no release of a commit that changes a workflow once `main` has moved past it. Publishing then fails with a line that says so, and the workflow is run again.
+- The Windows and Linux job can write to the release and does run the packages Lobby is built with, as it did before, and the certificate isn't there. A person who can push to the repository can still publish a release by hand; what they can't do without an approval is sign it as the team.
+- A try's files carry the version's number, and any signed-in GitHub user can download them for those 7 days. The updater won't replace such a copy with the release of the same version.
 - Changing `release.yml`, `mac-signing.sh` or `package.mjs` changes what runs beside the certificate, so such a change needs a careful read.
 
 ## Revisit when

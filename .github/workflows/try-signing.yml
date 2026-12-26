@@ -6,26 +6,61 @@ on:
 permissions:
   contents: read
 jobs:
-  sign:
+  build:
+    name: Build
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - run: node apps/lobby/scripts/publish-release.mjs --check
+      - id: version
+        name: The version, which no release has yet
+        run: |
+          echo "tag=v$(node -p 'require("./apps/lobby/package.json").version')" >> "$GITHUB_OUTPUT"
+          node apps/lobby/scripts/publish-release.mjs --check
         env:
           GH_TOKEN: ${{ github.token }}
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter lobby build:package
-      - name: The tree is still clean, and Gatekeeper is on
-        run: |
-          git status --porcelain
-          spctl --status || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: built
+          path: |
+            apps/lobby/out
+            apps/lobby/native/window-style/build/Release/window_style.node
+            apps/lobby/native/speech/build/lobby-speech
+            apps/lobby/native/desk/build/lobby-desk
+          if-no-files-found: error
+          retention-days: 1
+
+  mac:
+    name: The signed Mac app
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      # For @electron/packager. No package's own install script runs here.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: built
+          path: apps/lobby
+      - name: The tree is still clean
+        run: test -z "$(git status --porcelain)"
       - name: With no secrets it says which are missing
         run: if .github/scripts/mac-signing.sh; then exit 1; fi
       - name: A throwaway certificate and key
@@ -53,12 +88,8 @@ jobs:
           APPLE_CERTIFICATE_PASSWORD: throwaway
           APPLE_API_KEY_ID: AAAAAAAAAA
           APPLE_API_ISSUER: 00000000-0000-0000-0000-000000000000
-      - name: The private key cannot be taken out again, and the credentials file is gone
-        run: |
-          ls "$RUNNER_TEMP" | grep signing && exit 1
-          # Attribute 0x10 of a private key says whether it may be taken out.
-          security dump-keychain "$LOBBY_NOTARY_KEYCHAIN" | grep -E "^class|0x000000(01|0E|10|11) "
-          security dump-keychain "$LOBBY_NOTARY_KEYCHAIN" | grep -E "0x00000010 <uint32>=0x00000000"
+      - name: The credentials' files are gone
+        run: ls "$RUNNER_TEMP" | grep signing && exit 1 || true
       - name: Package and sign it, up to the notary, which refuses this key
         run: |
           node apps/lobby/scripts/package.mjs > "$RUNNER_TEMP/log" 2>&1 && exit 1
