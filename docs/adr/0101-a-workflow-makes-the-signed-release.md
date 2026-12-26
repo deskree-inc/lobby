@@ -27,7 +27,7 @@ The certificate is what makes macOS trust a Lobby, and what the updater accepts 
 
 ## Setting it up, once
 
-Do this before the first run: GitHub makes a missing environment by itself, with nothing guarding it. In the repository's Settings, under Environments, make `release`. Under Required reviewers, add who may approve a release. Under Deployment branches and tags, choose Selected branches and add `main`. Check that the page shows both, then add these as environment secrets:
+Do this before the first run: GitHub makes a missing environment by itself, with nothing guarding it. In the repository's Settings, under Environments, make `release`. Under Required reviewers, add who may approve a release. Leave "Prevent self-review" off if the person who starts a release is the one who approves it. Under Deployment branches and tags, choose Selected branches and add `main`. Check that the page shows both, then add these as environment secrets:
 
 | Secret | What it is |
 |---|---|
@@ -41,7 +41,15 @@ Delete the `.p12` and the `.p8` afterwards. The certificate stays in the keychai
 
 ## What was tried
 
-SOON
+On 2026-12-26, on GitHub's `macos-15` runner, with a certificate made there and a made-up notary key, in a workflow since removed:
+
+- The first two jobs up to Apple's answer: Lobby was built in one, and signed in the other with the hardened runtime and a timestamp, from the keychain `mac-signing.sh` makes. Apple's notary service was reached with the key from that keychain, and refused it, as it should.
+- The tests of the packaged app in the signing job, on the unsigned preview.
+- The Windows and Linux workflow, started by hand as before, now that it can also be called.
+
+It found that the `notarytool` of the runner's usual Xcode, 16.4, crashes when it uses an API key. `mac-signing.sh` picks the newest Xcode there.
+
+**Not tried:** a real certificate and key, Apple accepting the app, publishing, and calling the Windows and Linux workflow with a tag. A run without "Publish it" covers the first two.
 
 ## Alternatives considered
 
