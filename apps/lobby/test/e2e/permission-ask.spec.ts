@@ -50,6 +50,9 @@ async function launch(): Promise<Page> {
   });
   const page = await app.firstWindow();
   await expect(widget(page).locator("body[data-done=yes]")).toBeAttached(LOADED);
+  // The widget is a frame with a process of its own. Until it has been drawn on the board, a click over it goes to the
+  // board underneath and is lost, as settings-shown.ts says of the settings view.
+  for (const at of [await frameOf(page), page]) await at.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   return page;
 }
 
