@@ -94,7 +94,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0076](0076-opencode-connects-through-a-plugin-of-lobbys-own.md) | OpenCode connects through a plugin of Lobby's own | Accepted, amended by 0077 |
 | [0077](0077-a-harness-is-installed-when-its-program-is.md) | A harness is installed when its program or app is there | Accepted, amended by 0082 and 0086 |
 | [0078](0078-update-all-community-apps-and-git-on-windows.md) | Update all Community apps at once, and find git on Windows | Accepted, amended by 0080 |
-| [0079](0079-lobby-updates-itself-on-windows-through-its-installer.md) | Lobby updates itself on Windows through its installer | Accepted |
+| [0079](0079-lobby-updates-itself-on-windows-through-its-installer.md) | Lobby updates itself on Windows through its installer | Accepted, amended by 0096 |
 | [0080](0080-community-without-git-and-older-git.md) | Community downloads without git, Update all runs in the main process, and Git 2.37 to 2.40 work | Accepted |
 | [0081](0081-the-lobby-connector-is-switched-on-from-settings.md) | The Lobby connector is switched on from Settings | Accepted, amended by 0084 |
 | [0082](0082-agents-are-found-on-windows-and-looked-for-again.md) | Agents are found on Windows, looked for again, and a removed one never shows Connected | Accepted |
@@ -111,7 +111,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0092](0092-a-microapp-shows-a-screen-that-macos-picks.md) | A microapp shows a screen under a switch of its own, and macOS's picker chooses it | Accepted |
 | [0093](0093-a-closing-page-runs-its-unload-handlers.md) | A closing page runs its unload handlers, for up to a second | Accepted |
 | [0095](0095-one-mouse-and-keyboard-for-several-computers.md) | One mouse and keyboard for several computers | Accepted |
-| [0096](0096-lobbys-tests-run-on-a-mac-when-someone-starts-them.md) | Lobby's tests run on a Mac when someone starts them | Accepted |
+| [0096](0096-the-tests-run-only-when-someone-starts-them.md) | The tests run only when someone starts them, on a Mac too | Accepted |
 
 ## Template
 

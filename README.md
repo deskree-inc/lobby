@@ -161,6 +161,7 @@ pnpm --filter lobby typecheck
 pnpm --filter lobby cli create <folder> --id <id> --name "<name>"   # a new microapp from the template
 pnpm --filter lobby cli check <folder> --tools                      # check a microapp
 gh workflow run macos.yml --ref <branch>                            # all the tests on a Mac of GitHub's, for a pushed branch
+gh workflow run windows-linux.yml --ref <branch>                    # the unit tests and the builds on Windows and Linux
 ```
 
 Before you change anything, read [AGENTS.md](AGENTS.md): it holds the rules every change keeps, for people and coding agents alike. The [architecture](docs/architecture.md) explains the parts and who owns which state, and the [decision records](docs/adr/README.md) say why each load-bearing choice was made. Progress is tracked in the [issues](https://github.com/deskree-inc/lobby/issues) and [milestones](https://github.com/deskree-inc/lobby/milestones).

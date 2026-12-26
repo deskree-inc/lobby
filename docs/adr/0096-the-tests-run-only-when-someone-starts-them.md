@@ -1,9 +1,9 @@
-# 0096. Lobby's tests run on a Mac when someone starts them
+# 0096. The tests run only when someone starts them, on a Mac too
 
 - **Status:** Accepted, with the pull request that adds it
 - **Date:** 2026-12-26
-- **Decided by:** the product owner, 2026-12-26, in chat: asked for automated Mac tests, then, before they were merged, for a run that is started by hand. What runs, on which runner and in how many parts is the writer's call.
-- **Amends:** 0070 (macOS has a workflow too, and the Playwright suite no longer needs a Mac of one's own)
+- **Decided by:** the product owner, 2026-12-26, in chat: asked for automated Mac tests, then, before they were merged, for all the tests on GitHub to be started by hand and to block no merge: the Mac ones, and the Windows and Linux ones of 0070. What runs, on which runner and in how many parts is the writer's call.
+- **Amends:** 0070 (macOS has a workflow too, the Playwright suite no longer needs a Mac of one's own, and no pull request or push to `main` starts the Windows and Linux workflow), 0079 (nor its test of the installer)
 
 ## Context
 
@@ -12,6 +12,8 @@ Most people run Lobby on a Mac, and its Mac build is the one made by hand. Since
 ## Decision
 
 - **`.github/workflows/macos.yml` runs only when someone starts it,** on any branch that has the file: on GitHub under Actions, macOS, Run workflow, or with `gh workflow run macos.yml --ref <branch>`. No pull request, push or release starts it. It takes about 12 minutes.
+- **The Windows and Linux workflow is started the same way,** `windows-linux.yml` in place of `macos.yml`. It still starts by itself when a person publishes a release, since it is what adds the Windows and Linux files to it (0070, 0079).
+- **No test blocks a merge.** No rule on `main` requires a check.
 - **It uses GitHub's `macos-15` runner,** which is Apple silicon as Lobby's Mac build is.
 - **Unit tests,** with the type check, the real relay (`LOBBY_RELAY_BIN`) and the real `lobby-desk` (`LOBBY_DESK_INPUT=1`), since nobody sits at the runner.
 - **End-to-end tests of the built app,** the whole Playwright suite in three parts at once, with the real relay, so the tests of shared sessions run too.
@@ -47,12 +49,12 @@ The pull request's own run then found a fault in Lobby. When the settings page t
 ## Alternatives considered
 
 - **One workflow for the three systems.** Refused: the Windows and Linux one also adds files to a release, and the Mac release is made by hand.
-- **Running it on every pull request and push to `main`,** as the Windows and Linux workflow does. Built first and turned down by the product owner, 2026-12-26: a Mac run is started by hand.
+- **Running them on every pull request and push to `main`,** as the Windows and Linux workflow did until now. Turned down by the product owner, 2026-12-26: they are optional, and started by hand.
 - **Trying a failed test again by itself.** Refused: it would hide the tests that fail now and then, which is how these runs found seven of the above.
 
 ## Consequences
 
-- A pull request shows no Mac result unless someone started a run on its branch, and nothing says that one is missing. A fault that only a Mac shows can reach `main`, so a run before a Mac release is worth its 12 minutes.
+- A pull request shows no test result unless someone started a run on its branch, and nothing says that one is missing. A fault can reach `main` unseen, so a run of both workflows before a release is worth its 12 minutes: a release's own Windows and Linux run comes after it is published.
 - GitHub runs at most five macOS jobs at once for an organization on its Free or Team plan, which is one run of this workflow. A second branch's run waits for it. Starting one again on the same branch ends the one before.
 
 ## Revisit when
