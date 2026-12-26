@@ -3,11 +3,12 @@ import type { HarnessId } from "./types";
 // Why a task failed, in Lobby's own words, with what the person can do about it (ADR 0066). A microapp's task that
 // fails gives its page one of these sentences, never the harness's own text, which may name a path or carry what the
 // task read.
-export type TaskFailure = "not-installed" | "signed-out" | "limit" | "billing" | "model" | "offline" | "service" | "stopped" | "setting" | "unknown";
+export type TaskFailure = "not-installed" | "signed-out" | "login-unused" | "limit" | "billing" | "model" | "offline" | "service" | "stopped" | "setting" | "unknown";
 
 export const TASK_FAILURE_WORDS: Record<TaskFailure, string> = {
   "not-installed": "Claude Code is not installed. Install it, then try again.",
   "signed-out": "Claude Code is not signed in. Run claude in a terminal and type /login, then try again.",
+  "login-unused": "Claude Code is signed in, but it does not use that sign-in for tasks Lobby starts. Check for a Lobby update, or pick another agent under Settings, Agents, then try again.",
   limit: "Your Claude usage limit is reached. Try again once it resets.",
   billing: "Your Anthropic account is out of credit. Add credit, then try again.",
   model: "Claude Code cannot use the model Lobby asks for. Pick another under Settings, Agents, then try again.",
@@ -54,7 +55,8 @@ export function taskFailureWords(failure: TaskFailure, id: HarnessId = "claude-c
   const a = AGENTS[id];
   switch (failure) {
     case "not-installed": return a.install;
-    case "signed-out": return a.signIn;
+    case "signed-out":
+    case "login-unused": return a.signIn; // only Claude Code's connector tells the two apart (ADR 0102)
     case "limit": return `Your ${a.name} usage limit is reached. Try again once it resets.`;
     case "billing": return `Your ${a.name} account is out of credit. Add credit, then try again.`;
     case "model": return `${a.name} no longer offers the model or effort Lobby asks for. Choose again under Settings, Agents.`;

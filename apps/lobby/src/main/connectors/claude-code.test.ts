@@ -20,7 +20,7 @@ import type { ConnectorSession, PermissionAsk, SessionRequest, TaskEvent, TaskHa
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fakes/fake-claude.mjs");
 const FIXTURE_SESSION_ID = "00000000-0000-4000-8000-000000000001";
 const TIMEOUT = 20_000;
-const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_ENV_OUT", "FAKE_STDIN_OUT", "FAKE_TOOL", "FAKE_VERSION", "FAKE_LEAK", "FAKE_SPLIT", "FAKE_FAILED"] as const;
+const FAKE_VARS = ["FAKE_SCENARIO", "FAKE_ARGS_OUT", "FAKE_ENV_OUT", "FAKE_STDIN_OUT", "FAKE_TOOL", "FAKE_VERSION", "FAKE_LEAK", "FAKE_SPLIT", "FAKE_FAILED", "FAKE_SIGNED_IN"] as const;
 
 let endpoint: PermissionEndpoint;
 beforeAll(async () => {
@@ -222,6 +222,33 @@ describe("Connector", () => {
     fake("failed", { FAKE_FAILED: name });
     const result = await run(open("read-only"));
     expect(result.events).toEqual([{ type: "done", outcome: "failed", error, failure }]);
+  }, TIMEOUT);
+
+  // ADR 0102: what `claude -p` does with a plan's sign-in once bare mode is its default.
+  it("a task that finds no sign-in while Claude Code has one ends as login-unused, asked only through claude auth status", async () => {
+    fake("failed", { FAKE_FAILED: "signed-out", FAKE_SIGNED_IN: "0" });
+    const result = await run(open("read-only"));
+    expect(result.events).toEqual([{ type: "done", outcome: "failed", error: "Not logged in · Please run /login", failure: "login-unused" }]);
+    expect(launches()).toHaveLength(2);
+    expect(launches()[1]).toEqual(["auth", "status"]);
+  }, TIMEOUT);
+
+  it("a rejected key is not asked about: claude auth status answers yes for a key it has not tried", async () => {
+    fake("failed", { FAKE_FAILED: "bad-key", FAKE_SIGNED_IN: "0" });
+    const result = await run(open("read-only"));
+    expect(result.events.at(-1)).toMatchObject({ failure: "signed-out" });
+    expect(launches()).toHaveLength(1);
+  }, TIMEOUT);
+
+  it("a cancel while claude auth status is running ends the task as cancelled at once", async () => {
+    fake("failed", { FAKE_FAILED: "signed-out", FAKE_SIGNED_IN: "hangs" });
+    const events: TaskEvent[] = [];
+    const handle = open("read-only").prompt("made-up", { onEvent: (e) => events.push(e), onPermission: async () => ({ allow: false }) });
+    await expect.poll(() => launches().length, { timeout: 10_000 }).toBe(2);
+    const from = Date.now();
+    await handle.cancel();
+    expect(Date.now() - from).toBeLessThan(5_000);
+    expect(events).toEqual([{ type: "done", outcome: "cancelled" }]);
   }, TIMEOUT);
 
   it("failureOf gives the kinds no fixture shows their own word, and anything else unknown", () => {

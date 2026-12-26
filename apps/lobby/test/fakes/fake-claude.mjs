@@ -13,6 +13,8 @@
 //                  that tool of Lobby's, with no input, and on allow to call <name> on the lobby server the
 //                  --mcp-config file names
 //   FAKE_VERSION   what --version prints
+//   FAKE_SIGNED_IN what `auth status` answers, by its exit code as the real program does: 0 for yes, 1 when unset; for
+//                  hangs, it never answers
 //   FAKE_LEAK      <server>:<n>[:nl|sp], for exit-nonzero: first write to stderr the url of that server in the
 //                  --mcp-config file, then n x characters, so a test can place the cut of a long stderr inside its
 //                  token; with nl or sp, write the fake's own line first, then the url, then n line breaks or spaces
@@ -100,6 +102,12 @@ async function approve(tool) {
 if (args.length === 1 && args[0] === "--version") {
   await print(process.env.FAKE_VERSION ?? "2.1.333 (Claude Code)");
   process.exit(0);
+}
+
+if (args.length === 2 && args[0] === "auth" && args[1] === "status") {
+  if (process.env.FAKE_SIGNED_IN === "hangs") await sleep(60_000);
+  await print("fake-claude: whose sign-in it is, which Lobby never takes");
+  process.exit(process.env.FAKE_SIGNED_IN === "0" ? 0 : 1);
 }
 
 // Like `claude -p` with no prompt argument, the prompt is read from stdin up to its end.

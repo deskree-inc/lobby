@@ -82,7 +82,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0063](0063-the-preview-is-also-a-disk-image.md) | The unsigned preview is also a disk image | Accepted, amended by 0069 |
 | [0064](0064-a-joiner-is-not-shown-the-address-notice.md) | A joiner is not shown the address notice | Accepted |
 | [0065](0065-community-and-docs-move-like-an-apps-tab.md) | Community and Docs open last and move like an app's tab | Accepted |
-| [0066](0066-a-failed-task-says-why-in-lobbys-words.md) | A failed task tells its microapp why, in Lobby's own words | Accepted |
+| [0066](0066-a-failed-task-says-why-in-lobbys-words.md) | A failed task tells its microapp why, in Lobby's own words | Accepted, amended by 0102 |
 | [0067](0067-a-packaged-lobby-takes-its-environment-from-the-login-shell.md) | A packaged Lobby takes a few names from the person's login shell | Accepted, amended by 0100 |
 | [0068](0068-microapps-hear-each-other-wait-for-the-person-and-run-on-their-own.md) | Microapps hear each other, wait for the person, and run on their own | Accepted |
 | [0069](0069-the-first-signed-release-is-built-by-hand.md) | The first signed release is built by hand | Accepted |
@@ -115,6 +115,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0098](0098-community-opens-on-what-a-person-wants-to-do.md) | Community opens on what a person wants to do | Accepted |
 | [0099](0099-a-relay-of-ones-own-with-one-command.md) | A relay of one's own with one command | Accepted, with the pull request that adds it |
 | [0100](0100-the-lobby-command-ships-with-lobby.md) | The lobby command ships with Lobby, on Mac, Linux and Windows | Accepted |
+| [0102](0102-a-task-says-when-claude-code-does-not-use-its-sign-in.md) | A task says when Claude Code is signed in but does not use it | Accepted, with the pull request that adds it |
 
 ## Template
 

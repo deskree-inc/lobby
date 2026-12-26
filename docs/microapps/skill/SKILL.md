@@ -532,6 +532,7 @@ The sentences a failed task's `reason` may be, on Claude Code. On another agent 
 
 - `Claude Code is not installed. Install it, then try again.`
 - `Claude Code is not signed in. Run claude in a terminal and type /login, then try again.`
+- `Claude Code is signed in, but it does not use that sign-in for tasks Lobby starts. Check for a Lobby update, or pick another agent under Settings, Agents, then try again.`
 - `Your Claude usage limit is reached. Try again once it resets.`
 - `Your Anthropic account is out of credit. Add credit, then try again.`
 - `Claude Code cannot use the model Lobby asks for. Pick another under Settings, Agents, then try again.`

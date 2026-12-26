@@ -4,6 +4,7 @@
 - **Date:** 2026-12-15
 - **Decided by:** the product owner, 2026-12-15, in chat: a map that failed said only "Your agent stopped before it finished.", and an error should say what went wrong and what to do when the fix is on the person's side. Which failures get a sentence, their words, and keeping the harness's own text out are the writer's call.
 - **Amends:** [0060](0060-a-microapp-hears-a-tasks-text-as-it-is-written.md) ("a microapp still hears ... no error")
+- **Amended by:** [0102](0102-a-task-says-when-claude-code-does-not-use-its-sign-in.md) (a tenth sentence, for a sign-in that Claude Code has and does not use)
 
 ## Context
 

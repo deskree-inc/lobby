@@ -2,7 +2,7 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { chmod, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PermissionEndpoint, PermissionRoute } from "../permissions/mcp-endpoint";
 import type { TaskFailure } from "../../shared/task-failure";
@@ -26,6 +26,7 @@ const LOBBY_TOOL = "mcp__lobby__";
 const MIN_VERSION = [2, 1, 302];
 const VERSION_TIMEOUT_MS = 10_000;
 const KILL_AFTER_MS = 2_000;
+const SIGNED_IN_TIMEOUT_MS = 10_000;
 const STDERR_LIMIT = 2_000;
 const NOT_INSTALLED = "Claude Code is not installed";
 const ENDPOINT_STOPPED = "Lobby's approval endpoint stopped";
@@ -79,6 +80,9 @@ export function failureOf(kind: string | undefined, text: string): TaskFailure {
     default: return "unknown";
   }
 }
+
+// What Claude Code answers when it found no sign-in at all. A rejected key and an ended sign-in have words of their own.
+const NO_LOGIN = /^Not logged in\b/;
 
 export function claudeCodeConnector(opts: Options): HarnessConnector {
   let found = opts.program;
@@ -326,6 +330,29 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     });
   }
 
+  // Whether Claude Code has a sign-in of its own, by the exit code of `claude auth status` and nothing else: what it
+  // prints names the person's account, so its output is never taken (ADR 0102). It starts in the person's home
+  // folder, so no project's settings are read, and is the turn's child, so a cancel ends it.
+  function hasSignIn(turn: Turn, path: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      let child: ChildProcess;
+      try {
+        child = spawn(path, ["auth", "status"], { cwd: homedir(), windowsHide: true, stdio: "ignore", timeout: SIGNED_IN_TIMEOUT_MS, killSignal: "SIGKILL" });
+      } catch {
+        resolve(false);
+        return;
+      }
+      turn.child = child;
+      const end = (yes: boolean) => {
+        clearTimeout(turn.killTimer);
+        turn.child = undefined;
+        resolve(yes);
+      };
+      child.on("error", () => end(false));
+      child.on("close", (code) => end(code === 0));
+    });
+  }
+
   async function launch(turn: Turn, text: string, setup: { configDir?: string; url?: string }): Promise<Done> {
     const path = await program();
     if (!path) return { type: "done", outcome: "failed", error: NOT_INSTALLED, failure: "not-installed" };
@@ -372,7 +399,9 @@ function openSession(req: SessionRequest, program: () => Promise<string | null>,
     // exit code 1 and nothing on stderr: that text is the error, before stderr. Hidden before it is cut, so no part of
     // an address is left at the cut.
     const said = turn.resultText === undefined ? undefined : hidden(turn.resultText, setup.url).trim().slice(0, STDERR_LIMIT);
-    const failure = turn.resultError === undefined ? "unknown" : failureOf(turn.replyError, said ?? "");
+    let failure = turn.resultError === undefined ? "unknown" : failureOf(turn.replyError, said ?? "");
+    if (failure === "signed-out" && NO_LOGIN.test(said ?? "") && await hasSignIn(turn, path)) failure = "login-unused";
+    if (turn.stopRequested) return { type: "done", outcome: "cancelled" };
     if (exit.code !== 0) {
       const kept = exit.cut ? dropCutStart(exit.stderr, [setup.url, req.lobbyTools?.url]) : exit.stderr;
       const stderr = hidden(kept, setup.url).trim().slice(-STDERR_LIMIT);
