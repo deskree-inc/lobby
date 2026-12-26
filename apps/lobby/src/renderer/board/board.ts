@@ -7,9 +7,10 @@
 import { addAt, cellsFor, emptyCells, moveTo, rowsUsed, samePlaces, settle, type Placed } from "../../shared/board-places";
 import { iconSvg, type IconName } from "../../shared/icons";
 import type { SharedSession } from "../../shared/types";
-import { communityNodes, type CommunityList } from "./community-view";
+import { BROWSE, communityPage as drawCommunity, type Browse, type CommunityList, type CommunityPage } from "./community-view";
 import { docsNodes, markDocsRail, type DocsText } from "./docs-view";
 import { DOCS_LINK } from "../../shared/docs";
+import { isGroupId, type Here } from "../../shared/community-page";
 import { noticeWords, type UpdateNotice } from "../../shared/update-notice";
 import { cellAt, fitting } from "./grid";
 import { matches } from "./microapps-view";
@@ -32,6 +33,8 @@ interface BoardApi {
   community(): Promise<Exclude<CommunityList, "loading">>;
   onOpenCommunity(cb: (view: string | null | undefined) => void): () => void;
   communityTab(place: number | null): void;
+  communityHere(): Promise<Here>;
+  copyRequest(words: string): Promise<boolean>;
   onGoHome(cb: () => void): () => void;
   addFromCommunity(id: string): void;
   docs(): Promise<Exclude<DocsText, "loading">>;
@@ -1341,19 +1344,27 @@ function fitPanel(): void {
 // repository, and a page for each. It is this page's, not an app open inside, so main knows nothing of it: it is kept
 // in sessionStorage, so the reload that follows an install brings it back where it was. Lit only while nothing is in
 // front; an app brought to the front puts it behind, and Home or the app's closing shows Home. The list is read from main when the tab first shows it.
-interface CommunityState { open: boolean; shown: boolean; view: string | null }
+// How its list is looked at (the search, the group, ready only, pictures or a list) is kept with it.
+interface CommunityState { open: boolean; shown: boolean; view: string | null; browse: Browse }
 const COMMUNITY_KEY = "lobby.community";
 let community: CommunityState = readCommunity();
 let communityList: CommunityList | undefined;
 let communityTab: HTMLElement | undefined;
-let communityDrawn: { list: CommunityList | undefined; view: string | null } | undefined;   // what the page shows now
+let communityDrawn: { list: CommunityList | undefined; view: string | null; page: CommunityPage } | undefined;   // what the page shows now
+let communityHere: Here | undefined;     // what is ready on this computer (ADR 0098), as main last said
+let communityFrom: string | undefined;   // the card an app's page was opened from, for the keyboard to come back to
 
 function readCommunity(): CommunityState {
   try {
     const raw = JSON.parse(sessionStorage.getItem(COMMUNITY_KEY) ?? "null") as Partial<CommunityState> | null;
-    if (raw?.open === true) return { open: true, shown: raw.shown === true, view: typeof raw.view === "string" ? raw.view : null };
+    if (raw?.open === true) return { open: true, shown: raw.shown === true, view: typeof raw.view === "string" ? raw.view : null, browse: browseOf(raw.browse) };
   } catch { /* nothing kept */ }
-  return { open: false, shown: false, view: null };
+  return { open: false, shown: false, view: null, browse: { ...BROWSE } };
+}
+
+function browseOf(raw: Partial<Browse> | undefined): Browse {
+  return { query: typeof raw?.query === "string" ? raw.query : "", group: isGroupId(raw?.group) ? raw.group : null,
+    readyOnly: raw?.readyOnly === true, asList: raw?.asList === true };
 }
 
 function saveCommunity(): void {
@@ -1365,14 +1376,16 @@ function saveCommunity(): void {
 function openCommunity(view: string | null = null): void {
   cancelEdit();
   putDocsBehind();
-  community = { open: true, shown: true, view };
+  community = { open: true, shown: true, view, browse: community.browse };
   saveCommunity();
   if (open.front !== null) api.showHome();
   showCommunity();
 }
 
 function closeCommunity(): void {
-  community = { open: false, shown: false, view: null };
+  // Closed, it starts afresh next time, but for how the apps are shown.
+  community = { open: false, shown: false, view: null, browse: { ...BROWSE, asList: community.browse.asList } };
+  communityDrawn = undefined;
   saveCommunity();
   showCommunity();
   homeTab.focus();
@@ -1383,6 +1396,16 @@ function loadCommunity(): void {
   api.community().then((list) => { communityList = list; }, () => {
     communityList = { ok: false, reason: "Lobby couldn't reach the community apps. Check your connection and try again." };
   }).finally(showCommunity);
+}
+
+// Asked for each time the page is shown or changes, so a program installed meanwhile is found; main looks at most every
+// few seconds. The page draws only what a new answer changes.
+function lookHere(): void {
+  api.communityHere().then((here) => {
+    if (JSON.stringify(here) === JSON.stringify(communityHere)) return;
+    communityHere = here;
+    communityDrawn?.page.refresh();
+  }, () => undefined);
 }
 
 // The tab there or not, lit or not (Home lit when nothing is in front and it is not), and the page drawn again only
@@ -1406,22 +1429,26 @@ function showCommunity(): void {
   // Opened last, the tab lit may be past the strip's end when the tabs scroll.
   if (lit) communityTab?.scrollIntoView({ block: "nearest", inline: "nearest" });
   document.body.classList.toggle("is-community", lit);
+  if (lit && communityPage.hidden) lookHere();
   communityPage.hidden = !lit;
   if (!lit) return;
   if (communityList === undefined) loadCommunity();
   if (communityDrawn !== undefined && communityDrawn.list === communityList && communityDrawn.view === community.view) return;
-  communityDrawn = { list: communityList, view: community.view };
-  communityPage.replaceChildren(...communityNodes(communityList ?? "loading", community.view, {
+  const page = drawCommunity(communityList ?? "loading", community.view, {
+    browse: community.browse,
+    kept: saveCommunity,
+    here: () => communityHere,
     installed: (id) => entries.has(id),
     show: (view) => {
-      const from = community.view;
+      if (view !== null && community.view === null) communityFrom = (document.activeElement as HTMLElement | null)?.dataset.key;
       community.view = view;
       saveCommunity();
       showCommunity();
       communityPage.scrollTop = 0;
-      // The keyboard lands on the page's title, or back on the row it left.
-      const row = view === null && from !== null ? communityPage.querySelector<HTMLElement>(`.x-comm-row[data-id="${CSS.escape(from)}"]`) : null;
-      (row ?? communityPage.querySelector<HTMLElement>("h1"))?.focus();
+      lookHere();
+      // The keyboard lands on the page's title, or back on the card it left.
+      const card = view === null && communityFrom !== undefined ? communityPage.querySelector<HTMLElement>(`[data-key="${CSS.escape(communityFrom)}"]`) : null;
+      (card ?? communityPage.querySelector<HTMLElement>("h1"))?.focus();
     },
     open: (id) => {
       if (infos.get(id)?.hasPage) void api.run("open_microapp", { id, where: "inside" });
@@ -1429,11 +1456,14 @@ function showCommunity(): void {
     install: (id) => api.addFromCommunity(id),
     update: (id) => notice.apps.find((a) => a.id === id)?.to,
     openUpdate: (id) => api.openUpdate(id),
+    copyRequest: (words) => api.copyRequest(words),
     retry: () => {
       loadCommunity();
       communityPage.querySelector<HTMLElement>("h1")?.focus();
     },
-  }));
+  });
+  communityDrawn = { list: communityList, view: community.view, page };
+  communityPage.replaceChildren(...page.nodes);
 }
 
 // ---- Docs (ADR 0061)
@@ -1766,11 +1796,8 @@ function showNotice(next: UpdateNotice): void {
   updateButton.title = words?.detail ?? "";
   updateButton.setAttribute("aria-label", words?.detail ?? "");
   updateButton.classList.toggle("is-lobby", notice.lobby !== undefined);
-  // The Community tab marks the apps too: drawn again if it is drawn.
-  if (communityDrawn !== undefined && JSON.stringify(notice.apps) !== appsBefore) {
-    communityDrawn = undefined;
-    showCommunity();
-  }
+  // The Community tab marks the apps too.
+  if (JSON.stringify(notice.apps) !== appsBefore) communityDrawn?.page.refresh();
 }
 
 // Lobby's own first; one microapp opens its own page, several the Microapps list.
@@ -1867,6 +1894,17 @@ async function start(): Promise<void> {
   api.onGoHome(goHome);
   document.addEventListener("click", closeMenu);
   document.addEventListener("keydown", (event) => {
+    // "/" goes to Community's search, unless it is being typed somewhere.
+    if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey && !communityPage.hidden
+      && !(event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable]"))) {
+      const search = communityPage.querySelector<HTMLInputElement>(".x-comm-search > input");
+      if (search !== null) {
+        event.preventDefault();
+        search.focus();
+        communityPage.scrollTop = 0;
+      }
+      return;
+    }
     // Esc in the search box clears the search, and nothing else.
     if (event.key !== "Escape" || event.target instanceof HTMLInputElement) return;
     // An open session row closes, and the keyboard goes back to its control.

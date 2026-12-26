@@ -73,7 +73,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0054](0054-community-apps-from-lobbys-public-microapps-repository.md) | Community apps: a list read from Lobby's public microapps repository | Accepted, amended by 0056 and 0080 |
 | [0055](0055-the-relay-has-a-settings-page-of-its-own.md) | The relay has a settings page of its own | Accepted |
 | [0058](0058-a-read-only-task-may-read-a-project-the-person-clicks.md) | A read-only task may read a project the person clicks | Accepted |
-| [0056](0056-community-a-tab-of-its-own.md) | Community: a tab of its own, with a page per app | Accepted, amended by 0057, 0065 and 0080 |
+| [0056](0056-community-a-tab-of-its-own.md) | Community: a tab of its own, with a page per app | Accepted, amended by 0057, 0065, 0080 and 0098 |
 | [0057](0057-no-way-to-make-a-microapp-with-an-agent-for-now.md) | Lobby offers no way to make a microapp with an agent, for now | Accepted |
 | [0059](0059-a-full-page-is-told-what-the-fingers-on-the-trackpad-did.md) | A full page is told what the fingers on the trackpad did | Accepted |
 | [0060](0060-a-microapp-hears-a-tasks-text-as-it-is-written.md) | A microapp hears a task's text as it is written, and which message each piece is part of | Accepted, amended by 0066 |
@@ -111,6 +111,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0092](0092-a-microapp-shows-a-screen-that-macos-picks.md) | A microapp shows a screen under a switch of its own, and macOS's picker chooses it | Accepted |
 | [0093](0093-a-closing-page-runs-its-unload-handlers.md) | A closing page runs its unload handlers, for up to a second | Accepted |
 | [0095](0095-one-mouse-and-keyboard-for-several-computers.md) | One mouse and keyboard for several computers | Accepted |
+| [0098](0098-community-opens-on-what-a-person-wants-to-do.md) | Community opens on what a person wants to do | Accepted |
 
 ## Template
 
