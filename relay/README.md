@@ -2,6 +2,8 @@
 
 `lobby-relay` is the server between Lobbys in a shared session. It holds sessions in memory and forwards each data frame by its five-byte header, without looking at the sealed bytes after it. What it says and does is [the wire](../docs/relay/protocol.md); the recordings in `fixtures/` are its tests.
 
+To run one for yourself or your team, start with [running a relay of your own](../docs/relay/deploy.md): `deploy/relay.sh` does it with one command. This page is about the program itself.
+
 ## Run it
 
 ```bash
@@ -77,9 +79,9 @@ No line carries a session id, a token or any frame's bytes.
 
 ## The container
 
-[`Dockerfile`](Dockerfile) builds an image that holds one file, the statically linked `lobby-relay` program, and runs it as user `65532:65532`, listening on `0.0.0.0:8787`. It leaves the `load` program out. How to run it with a certificate and an access key is in [deploying a relay](../docs/relay/deploy.md).
+[`Dockerfile`](Dockerfile) builds an image that holds one file, the statically linked `lobby-relay` program, and runs it as user `65532:65532`, listening on `0.0.0.0:8787`. It leaves the `load` program out. [`deploy/`](deploy) runs it behind Caddy with one command ([the guide](../docs/relay/deploy.md)), and [by-hand.md](../docs/relay/by-hand.md) is every step on its own.
 
-The Dockerfile has not yet been built or run: the machine it was written on has no Docker. Whoever checks it runs these. From the repository root:
+To check a change to it, from the repository root:
 
 ```bash
 docker build -t lobby-relay relay/
@@ -97,3 +99,5 @@ And this must show `65532:65532` and a size under 20,000,000 bytes:
 ```bash
 docker image inspect lobby-relay --format '{{.Config.User}} {{.Size}}'
 ```
+
+[`relay-image.yml`](../.github/workflows/relay-image.yml) makes the same checks on GitHub, on Intel and Arm. It runs only when someone starts it, and publishes the image only when they tick Publish ([ADR 0099](../docs/adr/0099-a-relay-of-ones-own-with-one-command.md)). Nothing is published yet.
