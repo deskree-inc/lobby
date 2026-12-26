@@ -1,0 +1,20 @@
+# A Lobby relay of your own on Render, which reads this file from the repository's root. The guide is docs/relay/deploy.md.
+services:
+  - type: web
+    name: lobby-relay
+    runtime: docker
+    rootDir: relay
+    plan: 0.5c-512mb             # not the free plan: that one stops when idle, which ends every session
+    numInstances: 1              # sessions are in memory, so a second copy would not know them
+    autoDeployTrigger: "off"     # an update ends the sessions that are open, so a person starts it
+    maxShutdownDelaySeconds: 1   # the relay handles no SIGTERM, so waiting longer changes nothing
+    envVars:
+      - key: PORT
+        value: "8787"
+      - key: LOBBY_RELAY_ACCESS_KEY
+        generateValue: true
+      # Render's proxy stands in front, so everyone counts as one address. The access key keeps strangers out.
+      - key: LOBBY_RELAY_SESSIONS_PER_ADDRESS
+        value: "50"
+      - key: LOBBY_RELAY_CONNECTIONS_PER_ADDRESS
+        value: "1000"
