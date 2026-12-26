@@ -99,3 +99,11 @@ jobs:
           spctl --assess --type execute --verbose=4 apps/lobby/dist/Lobby-darwin-arm64/Lobby.app || true
       - if: always()
         run: security delete-keychain "$RUNNER_TEMP/lobby-release.keychain-db" || true
+      - name: The packaged tests run in this job too, here on the unsigned preview
+        env:
+          LOBBY_SIGN_IDENTITY: ""
+          LOBBY_NOTARY_PROFILE: ""
+        run: |
+          node apps/lobby/scripts/package.mjs
+          pnpm --filter lobby exec playwright test --config test/e2e/packaged.config.ts --reporter=list,github
+          git status --porcelain
