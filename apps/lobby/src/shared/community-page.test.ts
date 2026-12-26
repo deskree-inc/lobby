@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GROUPS, MAX_REQUEST, groupsOf, notesOf, reachOf, readiness, requestFor, requestWithGuide, searchApps, summaryOf, type Here } from "./community-page";
 
-const here: Here = { lobby: "0.1.13", agent: true, git: true, gh: true };
+const here: Here = { lobby: "0.1.13", agent: true, anyAgent: true, git: true, gh: true };
 const ask = (key: string, weight: "normal" | "strong" | "strongest" = "normal") => ({ key, label: `Label ${key}`, text: `Text ${key}.`, weight });
 
 describe("ready on this computer", () => {
@@ -28,7 +28,15 @@ describe("ready on this computer", () => {
   });
 
   it("an agent that isn't installed is a step left", () => {
-    expect(readiness({ needs: ["agent"] }, { ...here, agent: false }).steps).toEqual(["a coding agent"]);
+    expect(readiness({ needs: ["agent"] }, { ...here, agent: false, anyAgent: false }).steps).toEqual(["a coding agent"]);
+  });
+
+  it("with another agent here than the one chosen for tasks, an app that gives tasks says to choose it, and one that only follows sessions is ready", () => {
+    const other = { ...here, agent: false };
+    const asks = readiness({ needs: ["agent"], asks: [ask("agent-read")] }, other);
+    expect(asks.steps).toEqual(["choose your agent in Settings"]);
+    expect(asks.checks[1]).toMatchObject({ state: "no", label: "Choose your agent for Lobby’s tasks" });
+    expect(readiness({ needs: ["agent"], asks: [ask("sessions")] }, other).ready).toBe(true);
   });
 
   it("what the person chooses once it is open is said, and keeps nothing from being ready", () => {
@@ -75,7 +83,10 @@ describe("what an app can reach", () => {
   it("says what it doesn't ask for, and never that nothing is sent", () => {
     const [computer, , people, internet] = reachOf([]);
     expect([computer!.none, people!.none, internet!.none]).toEqual(["Doesn’t ask for this.", "Doesn’t ask for this.", "Names no outside address."]);
-    expect(reachOf([ask("commands", "strongest")])[3]!.none).toBe("Names no outside address. The programs it runs can still go online.");
+    for (const key of ["commands", "local", "servers", "agent-act"]) {
+      expect(reachOf([ask(key)])[3]!.none, key).toBe("Names no outside address. What it runs can still go online.");
+    }
+    expect(reachOf([ask("agent-read")])[3]!.none).toBe("Names no outside address.");
   });
 
   it("puts a permission it doesn't know on this computer, so none is left out", () => {
@@ -129,6 +140,35 @@ describe("search", () => {
     const r = searchApps(apps, "plan a wedding");
     expect(r.found).toEqual([]);
     expect(r.close.map((a) => a.id)).toEqual(["what-if-lab", "planning-poker"]);
+  });
+
+  it("keeps what it found while a word is half typed", () => {
+    for (const q of ["plan", "plann", "plannin", "planning"]) expect(ids(q), q).toContain("planning-poker");
+    for (const q of ["re", "reh"]) expect(ids(q), q).toContain("rehearsal");
+    // The word being typed may still become a small one, or is too short to say.
+    for (const q of ["prepare f", "prepare fo", "prepare for", "prepare wit"]) expect(ids(q), q).toEqual(["rehearsal"]);
+    expect(ids("z")).toHaveLength(4);
+  });
+
+  it("a finished word of one or two letters is that word, not the start of another", () => {
+    const two = [app("a", "PR radar", "See which pull requests wait."), app("b", "Rehearsal", "Practise a hard talk.", "prepare")];
+    expect(searchApps(two, "pr").found.map((a) => a.id)).toEqual(["a", "b"]);
+    expect(searchApps(two, "pr ").found.map((a) => a.id)).toEqual(["a"]);
+  });
+
+  it("a finished word that no app has still finds none", () => {
+    expect(ids("prepare xy ")).toEqual([]);
+    // Finished by a small word after it, too, and when it is all there is.
+    expect(ids("prepare xy with")).toEqual([]);
+    expect(ids("xy for")).toEqual([]);
+    expect(ids("xy ")).toEqual([]);
+    expect(ids("xy")).toEqual([]);
+  });
+
+  it("reads a word with an apostrophe as one word, and a contraction as a small word", () => {
+    expect(ids("what's my budget")).toEqual(["what-if-lab"]);
+    expect(ids("let’s plan")).toContain("what-if-lab");
+    expect(searchApps([app("x", "Radio", "Keep out of each other’s files.")], "others").found).toHaveLength(1);
   });
 
   it("a question's small words don't count", () => {

@@ -56,7 +56,8 @@ import { cancelOnFolderChange, cancelOnSwitchOff, createMicroappTasks } from "./
 import { loadAgentGate } from "./microapps/agent-gate";
 import { createAppUpdates } from "./microapps/app-updates";
 import { createCommunity } from "./microapps/catalog";
-import { createHere, gitHere } from "./microapps/community-here";
+import { agentsHere, createHere, gitHere } from "./microapps/community-here";
+import { TASK_HARNESSES } from "../shared/task-agents";
 import { requestWithGuide } from "../shared/community-page";
 import { docsMarkdown, type Docs } from "../shared/docs";
 import { artifactFetch, artifactFolder, artifactSiteFolder, olderHandshake, PrivateArtifact, publicArtifact } from "./microapps/artifact";
@@ -1026,6 +1027,7 @@ async function start(): Promise<void> {
   const appUpdates = createAppUpdates({
     installed: () => registry.list().map((m) => ({ id: m.id, name: m.name, version: m.version, source: registry.sourceOf(m.id) })),
     read: () => community.read(),
+    lobby: app.getVersion(),
     // The same switch as Lobby's own checks: off, only the Community tab reads the list.
     automatic: () => automaticChecks(),
     timers: { after: (ms, fn) => setTimeout(fn, ms), every: (ms, fn) => setInterval(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
@@ -1228,7 +1230,13 @@ async function start(): Promise<void> {
   });
   // What is ready on this computer (ADR 0098): looked for only while the Community tab asks, and nothing is started.
   const communityHere = createHere({ version: app.getVersion(), now: Date.now,
-    agent: () => sessions.installed(sessions.taskAgent()),
+    chosen: () => sessions.taskAgent(),
+    agent: () => agentsHere(sessions.taskAgent(), TASK_HARNESSES, {
+      // The program its tasks would start, as its connector finds it; it isn't started.
+      starts: async (id) => (id === "claude-code" ? (await resolveProgram("claude", process.env)) !== null
+        : (await { cursor: cursorAgent, opencode: opencodeAgent, codex, antigravity }[id]?.command() ?? null) !== null),
+      installed: (id) => sessions.installed(id),
+    }),
     git: () => gitHere(process.platform, () => (process.platform === "win32" ? findGit(process.env) : resolveProgram("git", process.env)),
       (path) => access(path).then(() => true, () => false)),
     gh: async () => (await gh()) !== null });

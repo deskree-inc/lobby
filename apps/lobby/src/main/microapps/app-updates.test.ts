@@ -37,6 +37,14 @@ describe("updatesFrom (ADR 0074)", () => {
     expect(fromCommunity({ kind: "git", url: `${COMMUNITY_REPO}-fork` })).toBe(false);
   });
 
+  it("offers no version that needs a newer Lobby than this one", () => {
+    const list = catalog({ ...entry("rocket", "2.0.0"), minLobby: "0.2.0" });
+    const installed = [fromRepo("rocket", "1.0.0")];
+    expect(updatesFrom(installed, list, { lobby: "0.1.13" })).toEqual([]);
+    expect(updatesFrom(installed, list, { lobby: "0.2.0" }).map((u) => u.to)).toEqual(["2.0.0"]);
+    expect(updatesFrom(installed, list).map((u) => u.to)).toEqual(["2.0.0"]);
+  });
+
   it("a list that couldn't be read offers nothing", () => {
     expect(updatesFrom([fromRepo("rocket", "1.0.0")], { ok: false, reason: "x" })).toEqual([]);
   });

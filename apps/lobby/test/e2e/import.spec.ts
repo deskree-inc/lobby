@@ -444,6 +444,11 @@ test("Review and add on a Community app's page opens its review straight away, f
   await expect(page.locator(".x-community .s-lead")).toContainText("Added");
   await expect(page.locator(".x-community").getByRole("button", { name: "Open" })).toBeVisible();
 
+  // The board has reloaded since; back on the list, the keyboard is on the app all the same.
+  await page.locator(".x-community").getByRole("button", { name: "Community", exact: true }).click();
+  await expect(page.locator('.x-comm-card[data-id="page-only"]')).toBeFocused();
+  await page.locator('.x-comm-card[data-id="page-only"]').click();
+
   // Settings' bar shows the Community tab; its Home shows Home, with Community still open behind it.
   id = await openFromGear(page);
   await expect.poll(() => has(id, ".x-commtab")).toBe(true);

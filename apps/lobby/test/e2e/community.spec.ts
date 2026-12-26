@@ -44,7 +44,7 @@ const CATALOG = {
 };
 
 // `gh` puts a stand-in gh on the PATH, which Lobby finds and never starts.
-async function openCommunity({ gh = false } = {}): Promise<{ page: Page; errors: string[]; ghRan: string }> {
+async function openCommunity({ gh = false } = {}): Promise<{ page: Page; errors: string[]; ghRan: string; bin: string }> {
   const repo = temp("lobby-e2e-community-");
   for (const [id, m] of Object.entries(MANIFESTS)) {
     fs.mkdirSync(path.join(repo, id));
@@ -82,7 +82,7 @@ async function openCommunity({ gh = false } = {}): Promise<{ page: Page; errors:
   await page.getByRole("button", { name: "Add apps" }).click();
   await page.getByRole("menuitem", { name: "Community apps" }).click();
   await expect(page.getByRole("searchbox", { name: "Search apps" })).toBeVisible(LOADED);
-  return { page, errors, ghRan };
+  return { page, errors, ghRan, bin };
 }
 
 const community = (page: Page) => page.locator(".x-community");
@@ -119,7 +119,11 @@ test("search finds an app by what it is for, from the / key, and keeps the words
   await page.keyboard.press("/");
   await expect(search(page)).toBeFocused();
   await expect(search(page)).toHaveValue("");
-  await page.keyboard.type("prepare for a hard talk");
+  // Letter by letter, it never says that no app does it on the way there.
+  for (const letter of "prepare for a hard talk") {
+    await page.keyboard.type(letter);
+    await expect(community(page).getByRole("heading", { name: "No app does this yet" })).toHaveCount(0, { timeout: 1 });
+  }
   await expect(community(page).locator(".x-comm-card")).toHaveCount(1);
   await expect(search(page)).toBeFocused();
   await expect(community(page).getByRole("status")).toHaveText("1 app found");
@@ -130,6 +134,12 @@ test("search finds an app by what it is for, from the / key, and keeps the words
   await community(page).getByRole("button", { name: "Clear" }).click();
   await expect(community(page).locator(".x-comm-card")).toHaveCount(4);
   await expect(search(page)).toBeFocused();
+});
+
+test("a finished word that no app has says so, however short", async () => {
+  const { page } = await openCommunity();
+  await search(page).fill("vr ");
+  await expect(community(page).getByRole("heading", { name: "No app does this yet" })).toBeVisible();
 });
 
 test("when no app does it, the closest are shown and a request goes to the clipboard with Lobby's guide", async () => {
@@ -163,6 +173,21 @@ test("what is ready on this computer: a missing gh and a newer Lobby are steps l
   await expect(community(page).getByRole("button", { name: "Review and add" })).toHaveCount(0);
 });
 
+test("a gh installed meanwhile is found on coming back to Lobby, and the keyboard stays where it was", async () => {
+  const { page, bin } = await openCommunity();
+  await card(page, "radar").click();
+  const ready = community(page).locator(".x-comm-ready");
+  await expect(ready).toContainText("Needs GitHub’s gh tool");
+  await expect(community(page).locator("h1")).toBeFocused();
+  fs.writeFileSync(path.join(bin, "gh"), "#!/bin/sh\n", { mode: 0o755 });
+  // Main looks at most every five seconds.
+  await expect.poll(async () => {
+    await page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
+    return ready.textContent();
+  }, LOADED).toContain("GitHub’s gh tool is installed");
+  await expect(community(page).locator("h1")).toBeFocused();
+});
+
 test("a gh that is there is a tick, and is never started", async () => {
   const { page, ghRan } = await openCommunity({ gh: true });
   await expect(community(page).locator(".x-comm-bar")).toContainText("3 of 4 apps are ready on this computer");
@@ -186,7 +211,7 @@ test("an app's page: its pictures stay where they are put, what it can reach has
   await expect(places.nth(0).locator("li")).toHaveText([/^Run programs/, /^Show notifications/]);
   await expect(places.nth(0).getByText("Highest risk")).toBeAttached();
   await expect(places.nth(2)).toContainText("Doesn’t ask for this.");
-  await expect(places.nth(3)).toContainText("Names no outside address. The programs it runs can still go online.");
+  await expect(places.nth(3)).toContainText("Names no outside address. What it runs can still go online.");
   await community(page).getByRole("button", { name: "Community", exact: true }).click();
 
   await card(page, "siege").click();

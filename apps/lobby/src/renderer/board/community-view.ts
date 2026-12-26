@@ -70,6 +70,7 @@ const ASKS = "What would you like to do?";
 function title(text: string): HTMLElement {
   const h = el("h1", "", text);
   h.tabIndex = -1;
+  h.dataset.key = "title";
   return h;
 }
 
@@ -133,11 +134,11 @@ function listPage(list: Listed, act: CommunityActions): CommunityPage {
       c.setAttribute("aria-pressed", String(on));
     }
     const here = act.here();
-    const fits = (e: CatalogEntry) => !browse.readyOnly || here === undefined || readiness(e, here).ready;
+    const fits = (e: CatalogEntry) => !browse.readyOnly || here === undefined || readiness(yours(e, act), here).ready;
     const out: Node[] = [];
     let count = "";
     if (query !== "") {
-      const { found, close } = searchApps(list.entries, query);
+      const { found, close } = searchApps(list.entries, browse.query);
       const shown = found.filter(fits);
       if (found.length === 0) {
         out.push(...noApp(query, close, act));
@@ -180,7 +181,7 @@ function listPage(list: Listed, act: CommunityActions): CommunityPage {
     const here = act.here();
     const words = el("div", "words");
     if (here !== undefined && list.entries.length > 0) {
-      const sum = summaryOf(list.entries, here);
+      const sum = summaryOf(list.entries.map((e) => yours(e, act)), here);
       words.append(icon("check", "ic is-yes"), el("span", "", sum.label));
       if (sum.rest !== "") words.append(el("span", "rest", sum.rest));
     }
@@ -188,10 +189,8 @@ function listPage(list: Listed, act: CommunityActions): CommunityPage {
     b.append(words);
     if (here !== undefined) {
       const label = el("label", "x-comm-readyonly");
-      const sw = button("", `c-switch${browse.readyOnly ? " on" : ""}`, () => {
-        look({ readyOnly: !browse.readyOnly });
-        results.querySelector<HTMLElement>(".x-comm-readyonly > button")?.focus();
-      });
+      const sw = button("", `c-switch${browse.readyOnly ? " on" : ""}`, () => redraw(results, () => look({ readyOnly: !browse.readyOnly })));
+      sw.dataset.key = "ready-only";
       sw.setAttribute("role", "switch");
       sw.setAttribute("aria-checked", String(browse.readyOnly));
       label.append(el("span", "", "Ready only"), sw);
@@ -199,10 +198,8 @@ function listPage(list: Listed, act: CommunityActions): CommunityPage {
     }
     const ways = el("div", "x-comm-ways");
     for (const [asList, name, glyph] of [[false, "Show as pictures", "layout-grid"], [true, "Show as a list", "list"]] as const) {
-      const w = button("", "x-comm-way", () => {
-        look({ asList });
-        results.querySelector<HTMLElement>(`.x-comm-way[aria-label="${name}"]`)?.focus();
-      });
+      const w = button("", "x-comm-way", () => redraw(results, () => look({ asList })));
+      w.dataset.key = `way:${glyph}`;
       w.setAttribute("aria-label", name);
       w.title = name;
       w.setAttribute("aria-pressed", String(browse.asList === asList));
@@ -238,6 +235,7 @@ function shelf(name: string, line: string, entries: CatalogEntry[], act: Communi
   if (all !== undefined) {
     const more = button(`See all ${of}`, "x-comm-link", all);
     more.setAttribute("aria-label", `See all ${of} in ${name}`);
+    more.dataset.key = `all:${name}`;
     top.append(more);
   }
   s.append(top);
@@ -259,13 +257,21 @@ function appButton(entry: CatalogEntry, className: string, act: CommunityActions
   return b;
 }
 
+// An app already added is the version that works here: a newer one that needs a newer Lobby isn't offered, so its need
+// isn't this one's.
+function yours(entry: CatalogEntry, act: CommunityActions): CatalogEntry {
+  if (entry.minLobby === undefined || !act.installed(entry.id)) return entry;
+  const { minLobby: _, ...rest } = entry;
+  return rest;
+}
+
 const lineOf = (entry: CatalogEntry) => entry.line || entry.description;
 
 function wordsOf(entry: CatalogEntry, act: CommunityActions): HTMLElement {
   const text = el("span", "text");
   text.append(el("span", "name", entry.name));
   if (lineOf(entry) !== "") text.append(el("span", "line", lineOf(entry)));
-  for (const note of notesOf(entry, act.here())) {
+  for (const note of notesOf(yours(entry, act), act.here())) {
     const n = el("span", `note is-${note.kind}`);
     n.append(icon(note.kind === "risk" ? "triangle-alert" : "info"), el("span", "", note.text));
     text.append(n);
@@ -436,13 +442,15 @@ function appPage(entry: CatalogEntry, list: Listed, act: CommunityActions): Comm
 
 function identity(entry: CatalogEntry, act: CommunityActions): Node[] {
   const here = act.here();
-  const state = here === undefined ? undefined : readiness(entry, here);
   const installed = act.installed(entry.id);
+  const state = here === undefined ? undefined : readiness(yours(entry, act), here);
+  const held = installed && here !== undefined && readiness(entry, here).tooOld;
   const newer = installed ? act.update(entry.id) : undefined;
   const top = el("div", "top");
   const name = el("div", "grow");
   name.append(title(entry.name));
-  if (installed) name.append(el("p", "s-lead", newer !== undefined ? `Added · ${newer} is out` : "Added"));
+  if (installed) name.append(el("p", "s-lead", newer !== undefined ? `Added · ${newer} is out`
+    : held ? `Added · version ${entry.version} needs Lobby ${entry.minLobby}` : "Added"));
   top.append(logo(entry.name, entry), name);
 
   const main = newer !== undefined ? button("Update", "c-btn primary", () => act.openUpdate(entry.id))

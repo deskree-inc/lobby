@@ -34,13 +34,14 @@ export type NeedKind = (typeof NEED_KINDS)[number];
 export type Need = NeedKind | { text: string };
 export const isNeedKind = (v: unknown): v is NeedKind => (NEED_KINDS as readonly unknown[]).includes(v);
 
-// All main says about this computer: Lobby's version and whether three programs are there. Which agent, which folders
-// and whether gh is signed in are not looked at.
-export interface Here { lobby: string; agent: boolean; git: boolean; gh: boolean }
+// All main says about this computer: Lobby's version and whether the programs are there. `agent` is the one chosen for
+// Lobby's tasks, `anyAgent` that one or another Lobby works with. Which it is, any folder and whether gh is signed in
+// are not said.
+export interface Here { lobby: string; agent: boolean; anyAgent: boolean; git: boolean; gh: boolean }
 
 export interface Check { state: "yes" | "no" | "later" | "unknown"; label: string; detail?: string }
 export interface Readiness { ready: boolean; tooOld: boolean; steps: string[]; checks: Check[] }
-interface Needy { needs: readonly Need[]; minLobby?: string }
+interface Needy { needs: readonly Need[]; minLobby?: string; asks?: readonly Pick<Ask, "key">[] }
 
 const LOOKED_FOR = {
   agent: { yes: "Your coding agent is here", no: "Needs a coding agent", detail: "Such as Claude Code. Settings › Agents lists the ones Lobby works with.", step: "a coding agent" },
@@ -48,7 +49,7 @@ const LOOKED_FOR = {
   gh: { yes: "GitHub’s gh tool is installed", no: "Needs GitHub’s gh tool", detail: "Install it from cli.github.com, then sign in to it once.", step: "GitHub’s gh tool" },
 } as const;
 const CHOSEN_LATER = {
-  project: { label: "A project kept in Git", detail: "You choose one when it opens." },
+  project: { label: "A project on this computer", detail: "You choose one when it opens." },
   people: { label: "Other people with Lobby", detail: "You invite them when it opens." },
   computers: { label: "A second computer with Lobby", detail: "You pair it when it opens." },
 } as const;
@@ -65,7 +66,12 @@ export function readiness(app: Needy, here: Here): Readiness {
   for (const kind of ["agent", "git", "gh"] as const) {
     if (!app.needs.includes(kind)) continue;
     const w = LOOKED_FOR[kind];
-    if (here[kind]) checks.push({ state: "yes", label: w.yes });
+    // An app that only follows sessions works with any agent; one that gives tasks needs the one chosen for them.
+    const tasks = app.asks === undefined || app.asks.some((a) => a.key.startsWith("agent-"));
+    if (kind === "agent" && !here.agent && here.anyAgent && tasks) {
+      checks.push({ state: "no", label: "Choose your agent for Lobby’s tasks", detail: "The one chosen in Settings › Agents isn’t on this computer." });
+      steps.push("choose your agent in Settings");
+    } else if (kind === "agent" ? here.anyAgent : here[kind]) checks.push({ state: "yes", label: w.yes });
     else {
       checks.push({ state: "no", label: w.no, detail: w.detail });
       steps.push(w.step);
@@ -116,20 +122,20 @@ function placeOf(key: string): ReachPlace["id"] | undefined {
 
 // The same four places for every app, in the same order, so two apps compare at a glance; in each, the riskiest first.
 export function reachOf(asks: readonly Ask[]): ReachPlace[] {
-  const runs = asks.some((a) => a.key === "commands" || a.key === "local");
+  const runs = asks.some((a) => ["commands", "local", "servers", "agent-act"].includes(a.key));
   const place = (id: ReachPlace["id"], name: string, none = "Doesn’t ask for this."): ReachPlace => {
     const own = asks.filter((a) => placeOf(a.key) === id).sort((a, b) => RISK[a.weight] - RISK[b.weight]);
     return { id, name, asks: own, highest: own.some((a) => a.weight === "strongest"), none };
   };
   return [place("computer", "This computer"), place("agents", "Your agents"), place("people", "Other people"),
     // Only what the app says it names: what a program it runs sends is not Lobby's to know.
-    place("internet", "The internet", `Names no outside address.${runs ? " The programs it runs can still go online." : ""}`)];
+    place("internet", "The internet", `Names no outside address.${runs ? " What it runs can still go online." : ""}`)];
 }
 
 // What a card says under an app's name: the steps left, then its highest risk. Nothing about steps until Lobby has looked.
 export interface Note { kind: "step" | "risk"; text: string }
 const RISK_WORDS: Record<string, string> = { commands: "Runs programs", local: "Talks to programs on this computer" };
-export function notesOf(app: Needy & { asks: readonly Ask[] }, here: Here | undefined): Note[] {
+export function notesOf(app: Omit<Needy, "asks"> & { asks: readonly Ask[] }, here: Here | undefined): Note[] {
   const out: Note[] = [];
   const steps = here === undefined ? [] : readiness(app, here).steps;
   if (steps.length > 0) out.push({ kind: "step", text: `${steps.length === 1 ? "One step" : `${steps.length} steps`} left: ${steps.join(", ")}` });
@@ -145,43 +151,60 @@ interface Findable { name: string; line: string; search: string; description: st
 // Words that say nothing about which app is meant.
 const SMALL = new Set(("a an the my me i we us our you your it its is are be do does did can could would like want need to for of on in at with and or "
   + "what which how where when who that this some something app apps help make let get "
-  + "see show find use much many am was were been have has not no any all so if").split(" "));
+  + "see show find use much many am was were been have has not no any all so if "
+  + "whats hows wheres whens whos thats its im ive id ill lets dont doesnt didnt cant couldnt wont youre were theres isnt arent").split(" "));
 
 const wordsOf = (text: string): string[] =>
-  text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w !== "");
+  text.normalize("NFD").replace(/[\p{M}'’]/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w !== "");
 // "agents" and "agent", "planning" and "plan": enough for a list this short.
 const stem = (w: string): string => w.length > 5 && w.endsWith("ing") ? w.slice(0, -3).replace(/(.)\1$/, "$1") : w.length > 3 ? w.replace(/(?<!s)s$/, "") : w;
 
-const WEIGHTS = { name: 8, search: 6, line: 4, description: 2, about: 1 } as const;
+// A match in the name comes before one everywhere else.
+const WEIGHTS = { name: 14, search: 6, line: 4, description: 2, about: 1 } as const;
 // When no app has it all, what an app is for says more than its name.
 const CLOSE_WEIGHTS = { name: 3, search: 6, line: 4, description: 1, about: 0 } as const;
 
 // The apps that have every word of the query, best first; when none has, up to two that have some of it.
 export function searchApps<T extends Findable>(apps: readonly T[], query: string): { found: T[]; close: T[] } {
-  const asked = [...new Set(wordsOf(query).filter((w) => !SMALL.has(w)).map(stem))];
-  if (asked.length === 0) return { found: [...apps], close: [] };
   const fields = Object.keys(WEIGHTS) as (keyof typeof WEIGHTS)[];
-  const scored = apps.map((app) => {
-    const words = fields.map((f) => [f, wordsOf(app[f]).map(stem)] as const);
-    let hits = 0, short = 0, score = 0, close = 0;
-    for (const w of asked) {
-      const has = words.filter(([, list]) => list.some((x) => (w.length < 3 ? x === w : x.startsWith(w))));
-      if (has.length === 0) continue;
-      hits++;
-      if (has.some(([f]) => f !== "about")) short++;
-      for (const [f] of has) {
-        score += WEIGHTS[f];
-        close += CLOSE_WEIGHTS[f];
+  const texts = apps.map((app) => ({ app, words: fields.map((f) => [f, wordsOf(app[f])] as const) }));
+  const raw = wordsOf(query);
+  // The word the query ends in, while it may still be being typed: no space or full stop after it.
+  const typing = /[\p{L}\p{N}'’]$/u.test(query) ? raw.at(-1) : undefined;
+  // As typed or by its stem, so a word half typed finds what the whole one does. A finished word of one or two letters
+  // is only itself.
+  const anyLike = (list: readonly string[], w: string) => list.some((x) => (w.length > 2 ? x.startsWith(w) || stem(x).startsWith(stem(w)) : w === typing ? x.startsWith(w) : x === w));
+  const asked = [...new Set(raw.filter((w) => !SMALL.has(w)))];
+  const whole = look(asked);
+  if (whole.found.length > 0 || typing === undefined || SMALL.has(typing)) return whole;
+  // The word being typed is left out while no app has it with the rest, if it is too short to say or may become a small
+  // word: what was found stays, instead of a "no app" that the next letter takes back.
+  const unsaid = typing.length < (asked.length > 1 ? 3 : 2) || [...SMALL].some((s) => s.startsWith(typing));
+  return unsaid ? look(asked.filter((w) => w !== typing)) : whole;
+
+  function look(asked: string[]): { found: T[]; close: T[] } {
+    if (asked.length === 0) return { found: [...apps], close: [] };
+    const scored = texts.map(({ app, words }) => {
+      let hits = 0, short = 0, score = 0, close = 0;
+      for (const w of asked) {
+        const has = words.filter(([, list]) => anyLike(list, w));
+        if (has.length === 0) continue;
+        hits++;
+        if (has.some(([f]) => f !== "about")) short++;
+        for (const [f] of has) {
+          score += WEIGHTS[f];
+          close += CLOSE_WEIGHTS[f];
+        }
       }
-    }
-    return { app, hits, short, score, close };
-  });
-  const all = scored.filter((s) => s.hits === asked.length).sort((a, b) => b.score - a.score);
-  // Its long text says many things in passing: that alone counts only when nothing better does.
-  const better = all.filter((s) => s.short === asked.length);
-  const found = better.length > 0 ? better : all;
-  if (found.length > 0) return { found: found.map((s) => s.app), close: [] };
-  return { found: [], close: scored.filter((s) => s.close > 0).sort((a, b) => b.hits - a.hits || b.close - a.close).slice(0, 2).map((s) => s.app) };
+      return { app, hits, short, score, close };
+    });
+    const all = scored.filter((s) => s.hits === asked.length).sort((a, b) => b.score - a.score);
+    // Its long text says many things in passing: that alone counts only when nothing better does.
+    const better = all.filter((s) => s.short === asked.length);
+    const found = better.length > 0 ? better : all;
+    if (found.length > 0) return { found: found.map((s) => s.app), close: [] };
+    return { found: [], close: scored.filter((s) => s.close > 0).sort((a, b) => b.hits - a.hits || b.close - a.close).slice(0, 2).map((s) => s.app) };
+  }
 }
 
 // ---- When no app does it: a request for the person's own agent

@@ -1377,6 +1377,7 @@ function openCommunity(view: string | null = null): void {
   cancelEdit();
   putDocsBehind();
   community = { open: true, shown: true, view, browse: community.browse };
+  communityFrom = undefined;
   saveCommunity();
   if (open.front !== null) api.showHome();
   showCommunity();
@@ -1386,6 +1387,7 @@ function closeCommunity(): void {
   // Closed, it starts afresh next time, but for how the apps are shown.
   community = { open: false, shown: false, view: null, browse: { ...BROWSE, asList: community.browse.asList } };
   communityDrawn = undefined;
+  communityFrom = undefined;
   saveCommunity();
   showCommunity();
   homeTab.focus();
@@ -1440,14 +1442,18 @@ function showCommunity(): void {
     here: () => communityHere,
     installed: (id) => entries.has(id),
     show: (view) => {
-      if (view !== null && community.view === null) communityFrom = (document.activeElement as HTMLElement | null)?.dataset.key;
+      const left = community.view;
+      if (view !== null && left === null) communityFrom = (document.activeElement as HTMLElement | null)?.dataset.key;
       community.view = view;
       saveCommunity();
       showCommunity();
       communityPage.scrollTop = 0;
       lookHere();
       // The keyboard lands on the page's title, or back on the card it left.
-      const card = view === null && communityFrom !== undefined ? communityPage.querySelector<HTMLElement>(`[data-key="${CSS.escape(communityFrom)}"]`) : null;
+      const back = (by: string, value: string | null | undefined) => (view === null && typeof value === "string"
+        ? communityPage.querySelector<HTMLElement>(`.x-comm-results [data-${by}="${CSS.escape(value)}"]`) : null);
+      const card = back("key", communityFrom) ?? back("id", left);
+      if (view === null) communityFrom = undefined;
       (card ?? communityPage.querySelector<HTMLElement>("h1"))?.focus();
     },
     open: (id) => {
@@ -1919,6 +1925,10 @@ async function start(): Promise<void> {
     else if (editing) cancelEdit();
   });
   new ResizeObserver(() => layOut()).observe(home);
+  // Back from another program, such as the one Community said to install.
+  window.addEventListener("focus", () => {
+    if (!communityPage.hidden) lookHere();
+  });
   // Lobby losing focus mid-drag (another app, a dialog) puts everything back.
   window.addEventListener("blur", () => {
     if (arranging) void dropWidget(true);
