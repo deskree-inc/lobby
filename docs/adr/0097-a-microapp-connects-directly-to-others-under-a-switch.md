@@ -36,7 +36,7 @@ Two things have changed. Since ADRs 0092 and 0094 a page can hold a picture of t
 - A page whose inner frame tries a peer connection while it is blocked has its process ended by the engine, on Electron 45.5.0. Nothing is sent, and the board and the other microapps go on.
 - The page may still make the object and an offer, and learns no error; its connection fails.
 - The protection is Chromium's. A later Electron that dropped or renamed the header would open the gap again with nothing on screen: `peer-block.spec.ts` would fail, so it has to run at each Electron upgrade.
-- Tests: `apps/lobby/src/main/host/scheme.test.ts` and `peers.test.ts`; `apps/lobby/test/e2e/peer-block.spec.ts`, which counts the packets that reach a socket of its own, with the switch off and on. All of it was run on Linux; not yet on macOS or Windows.
+- Tests: `apps/lobby/src/main/host/scheme.test.ts` and `peers.test.ts`; `apps/lobby/test/e2e/peer-block.spec.ts`, which counts the packets that reach a socket of its own, with the switch off and on. All of it was run on Linux and on macOS (GitHub's macos-15), and the unit tests on Windows too. A call between two computers on macOS has not been tried.
 
 ## Revisit when
 

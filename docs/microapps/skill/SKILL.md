@@ -437,7 +437,7 @@ button.addEventListener("click", async () => {
 });
 ```
 
-## Connecting directly to other people
+## Direct connections
 
 A full page can open peer connections of its own (`RTCPeerConnection`), for a call between the people in a shared session, for example. The microapp declares `peer-connections` in `permissions`, and its switch must be on; like the others it can be asked for in place. The camera, the microphone and the screen do not bring it: a microapp that sends them to other people declares both, and can ask for both in one dialog.
 
