@@ -41,6 +41,8 @@ Most people run Lobby on a Mac, and its Mac build is the one made by hand. Since
 
 Later runs found two more, each of which passes nearly every time. A click on a widget that had loaded but was not yet drawn went to the board underneath it, about once in 25 tries on Linux too. And a click on a converted artifact's button came before the page's own script had run. Both tests wait now.
 
+The pull request's own run then found a fault in Lobby. When the settings page took more than a second to load, as on the first start after an install, Lobby showed its view and told the page so before the page was listening. The page fades in on that word, so it stayed clear, with Home in sight behind it and out of reach. Lobby now tells it again once it is laid out (`src/main/settings/view.ts`).
+
 ## Alternatives considered
 
 - **One workflow for the three systems.** Refused: the Windows and Linux one also adds files to a release, and the Mac release is made by hand.

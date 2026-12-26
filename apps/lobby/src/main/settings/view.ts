@@ -130,6 +130,12 @@ export function createSettingsView(deps: {
     if (!view.webContents.isDestroyed()) view.webContents.close();
   }
 
+  // The page fades in on this word: until then it is clear, over Home.
+  function tellShown(state: State): void {
+    const main = state.view.webContents.mainFrame;
+    if (isSettings(main)) main.send(SETTINGS_SHOWN);
+  }
+
   // On screen, and the page told so it fades in. A page that never said it was ready is shown as it is, faded in or not.
   function reveal(state: State, unready: boolean): void {
     const contents = state.view.webContents;
@@ -139,8 +145,7 @@ export function createSettingsView(deps: {
     if (unready) void contents.insertCSS("body { opacity: 1 !important; }").catch(() => undefined);
     state.view.setVisible(true);
     if (!deps.quiet) contents.focus();
-    const main = contents.mainFrame;
-    if (isSettings(main)) main.send(SETTINGS_SHOWN);
+    tellShown(state);
   }
 
   // Opens on its first section, or on Microapps when asked (from Home's add menu); the page reads which from its address.
@@ -416,7 +421,10 @@ export function createSettingsView(deps: {
   handle(SETTINGS_READY, () => {
     if (open === undefined) return;
     open.ready = true;
-    if (open.wanted) reveal(open, false);
+    // Shown after its second had passed, it may not have been listening yet, or not even have loaded: told again, or it
+    // would stay clear over Home for good.
+    if (open.shown) tellShown(open);
+    else if (open.wanted) reveal(open, false);
   });
   // The Community tab: from Community apps in Microapps' ways to add, its tab in the page's bar, or a Community app's
   // review left or added. The board opens it, and settings closes over it.
