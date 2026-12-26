@@ -1,6 +1,6 @@
 # 0079. Lobby updates itself on Windows through its installer
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by 0096
 - **Date:** 2026-12-18
 - **Decided by:** the product owner, 2026-12-18, in chat: asked for Windows to update itself as the Mac does (Restart to update), and said yes to building a Windows installer for it. The installer, the tool that makes it, and shipping it unsigned until there is a Windows certificate are the writer's call.
 - **Amends:** 0070 (Windows ships an installer as well as the zip, made with electron-winstaller), 0071 (Windows checks for updates too)
@@ -19,7 +19,7 @@ Electron's `autoUpdater` on Windows is Squirrel.Windows: an app installed by a S
 - **An installed Lobby checks for updates as the Mac does:** the same switch, the same timers, the same feed address with `win32-x64`, a download in the background, then Restart to update on the Updates page and in the bar. A copy from the zip says it wasn't installed with the installer and goes on showing Download (ADR 0074). Linux is unchanged.
 - **Open at login on an installed Lobby starts `Update.exe --processStart Lobby.exe`,** which always finds the newest version, since the `app-<version>` folder changes at each update.
 - **The installer is unsigned for now.** The first install shows SmartScreen's "Windows protected your PC", and the person clicks More info, then Run anyway. Updates after that arrive through Squirrel and are not stopped. Signing waits for a certificate or an Azure Trusted Signing account from the product owner; electron-winstaller takes either.
-- **The workflow tries it on every pull request:** it installs the build on the Windows runner, starts it as the shortcut does, updates it to the same build with a higher version from a local feed, starts that, and uninstalls it (`scripts/smoke-installer.mjs`). `RELEASES` is the last file added to a release, so the feed never names a package that is not there yet.
+- **The workflow tries it on every pull request (since 0096, whenever someone starts it):** it installs the build on the Windows runner, starts it as the shortcut does, updates it to the same build with a higher version from a local feed, starts that, and uninstalls it (`scripts/smoke-installer.mjs`). `RELEASES` is the last file added to a release, so the feed never names a package that is not there yet.
 
 ## Alternatives considered
 

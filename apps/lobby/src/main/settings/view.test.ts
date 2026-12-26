@@ -334,6 +334,23 @@ describe("settings view", () => {
     }
   });
 
+  it("a page shown before it was laid out is told again once it is, or it would stay clear", async () => {
+    vi.useFakeTimers();
+    try {
+      const { host } = make();
+      host.open();
+      const late = views[0]!;
+      vi.advanceTimersByTime(1000);
+      const main = late.webContents.mainFrame;
+      // The word sent then can come before the page listens for it.
+      main.send.mockClear();
+      await call("settings:ready", main);
+      expect(main.send).toHaveBeenCalledExactlyOnceWith("settings:shown");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("in quiet mode neither the board nor the view is focused; out of it both are", async () => {
     for (const quiet of [true, false]) {
       views.length = 0;
