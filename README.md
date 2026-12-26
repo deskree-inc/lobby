@@ -102,7 +102,7 @@ A microapp is a small web app: a widget on Lobby's board, a full page in its own
 
 Its agent tasks are read-only unless you allowed more, and Claude Code's own approval prompts still come to you. Other people's words, such as a message from another player, reach your agent as data and never as instructions.
 
-**Shared sessions need no accounts.** Whoever starts a session hosts it. A small relay only introduces people, and they connect directly when the network allows. The invitation link carries the key that encrypts the session, which the relay never sees. Lobby uses the project's relay by default, and you can [run your own](docs/relay/deploy.md).
+**Shared sessions need no accounts.** Whoever starts a session hosts it. A small relay only introduces people, and they connect directly when the network allows. The invitation link carries the key that encrypts the session, which the relay never sees. Lobby uses the project's relay by default, and you can [run your own](docs/relay/deploy.md) with one command on a small server.
 
 ---
 

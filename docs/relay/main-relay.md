@@ -1,18 +1,18 @@
 # The main relay
 
-The main relay is the relay Lobby uses for shared sessions when the person has not typed in a relay of their own. Anyone can still run their own relay and use it instead ([deploying a relay](deploy.md)).
+The main relay is the relay Lobby uses for shared sessions when the person has not typed in a relay of their own. Anyone can still run their own relay and use it instead ([running a relay of your own](deploy.md)).
 
 The product owner decided the answers below on 2026-12-09 (issue #183).
 
 ## Who runs it
 
-Deskree, the company behind Lobby, runs the main relay. Whoever Deskree names deploys it, from the same image and the same guide as anyone else ([deploy.md](deploy.md)). It gets no special build and no special code path in Lobby.
+Deskree, the company behind Lobby, runs the main relay. Whoever Deskree names deploys it, from the same image as anyone else, by the steps in [by-hand.md](by-hand.md). It gets no special build and no special code path in Lobby.
 
 ## Where it runs
 
-It runs in Azure, as **one** instance that stays running, as [deploy.md section 2](deploy.md#2-where-to-run-it) requires:
+It runs in Azure, as **one** instance that stays running, as [any relay needs](deploy.md#other-hosts):
 
-- **The shape:** one Azure Linux virtual machine (Arm, 2 vCPU, Central US) running the relay's container, built from `relay/Dockerfile`, with the relay doing its own TLS ([deploy.md section 5](deploy.md#5-the-relays-own-tls)). It runs with the default limits, no access key, and `LOBBY_RELAY_TRUST_FORWARDED` unset (below). There is no load balancer, no second copy, and no scaling to zero.
+- **The shape:** one Azure Linux virtual machine (Arm, 2 vCPU, Central US) running the relay's container, built from `relay/Dockerfile`, with the relay doing its own TLS ([by-hand.md](by-hand.md#the-relays-own-tls)). It runs with the default limits, no access key, and `LOBBY_RELAY_TRUST_FORWARDED` unset (below). There is no load balancer, no second copy, and no scaling to zero.
 - **A managed container host:** acceptable only if it keeps exactly one replica running at all times, passes WebSocket upgrades through, and closes no connection that is busy or idle for less than the relay's 60 seconds. Every new revision ends the sessions the old one held.
 - **Its address:** `wss://relay.lobby.deskree.com`, on port 443. The relay does its own TLS with a Let's Encrypt certificate that renews by itself. Lobby uses this address when the person has saved no relay of their own (`MAIN_RELAY` in `apps/lobby/src/main/sessions/settings.ts`), and still contacts it only when a session is opened or joined, or the person clicks Check again in settings.
 
@@ -28,7 +28,7 @@ It runs in Azure, as **one** instance that stays running, as [deploy.md section 
 - **Network addresses:** held in the relay's memory only while they count toward the caps, and dropped once an address holds nothing. They are not logged.
 - **Azure's own records:** Deskree keeps the machine's platform and connection logs to aggregate counts and errors, and does not turn on any record of connecting addresses.
 - **Retention:** what is kept is kept for **7 days**, then deleted.
-- **Contents:** session contents are sealed end to end with a key that travels only in the invitation. Neither the relay nor Deskree can read them ([deploy.md section 9](deploy.md#9-what-the-relays-operator-can-and-cannot-see)).
+- **Contents:** session contents are sealed end to end with a key that travels only in the invitation. Neither the relay nor Deskree can read them ([what an operator can see](deploy.md#what-the-relays-operator-can-and-cannot-see)).
 
 ## The terms
 
