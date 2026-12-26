@@ -48,7 +48,7 @@ sudo apt install ./lobby_<version>_amd64.deb   # or _arm64.deb
 lobby
 ```
 
-It installs into `/opt/Lobby`, adds Lobby to your app menu, and puts `lobby` on your `PATH`.
+It installs into `/opt/Lobby`, adds Lobby to your app menu, and puts `lobby` on your `PATH`: alone it opens Lobby, and with `create` or `check` after it, it makes and checks microapps.
 
 On other distributions, use the tarball:
 

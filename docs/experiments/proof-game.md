@@ -287,7 +287,7 @@ These are about what the tool or Lobby does, not the guide's words. The guide no
 
 - **Note 1:** `check --tools` exits 1 both when the folder is not ok and when the page check could not run at all (app or Electron missing, no temp folder, no result, past 30 s), so a script cannot tell "not checked" from "not ok" by the exit code.
 - **Note 9:** nothing lets a microapp cap a session's size below 256 or refuse a join; `host.remove` lets the guest straight back.
-- **Note 19:** there is no `lobby` command outside a checkout: the one settings installs runs a checkout's command-line build, which a packaged Lobby does not ship.
+- **Note 19:** there is no `lobby` command outside a checkout: the one settings installs runs a checkout's command-line build, which a packaged Lobby does not ship. *Closed 2026-12-26: every package holds the tool, and the installed command works on macOS, Linux and Windows with no Node ([0100](../adr/0100-the-lobby-command-ships-with-lobby.md)).*
 - **Note 4, for the game:** with neither its widget on the board nor its page open, Glimmer Run's tools cannot hear `host.js`: `get_scores` answers after 3 s that the game's host did not answer in time, and `move_token` sends its steps but cannot report where the token ended. A fault of the game's design given what Lobby does, recorded and not repaired.
 
 ## The play

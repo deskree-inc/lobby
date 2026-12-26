@@ -103,13 +103,6 @@ it("install writes the launcher with mode 0755 and it runs check", async () => {
   }
 });
 
-it("a build with no tool installs nothing and says it is not available", async () => {
-  const lobby = launcher({ home, pathVar: "", target: TARGET, available: false });
-  expect(await lobby.install()).toMatchObject({ installed: false, available: false });
-  expect(await lobby.status()).toMatchObject({ installed: false, available: false });
-  await expect(lstat(join(home, ".local", "bin", "lobby"))).rejects.toThrow();
-});
-
 it("a target that starts with - is never read as a node option", async () => {
   // Without the script's `--`, node would run this as --eval and write the file.
   const target = '--eval=require("fs").writeFileSync("evaluated", "")';
@@ -135,13 +128,17 @@ it("install makes .local/bin when it is missing", async () => {
 it("a folder not on the path gives the note and installs anyway", async () => {
   const off = await launcher({ home, pathVar: "/usr/bin:/bin", target: TARGET }).install();
   expect(off).toMatchObject({ installed: true, onPath: false, path: launcherOf(home) });
-  expect(off.note).toContain(PROFILE_LINE);
+  expect(off.note).toContain("not on your PATH");
+  expect(off.line).toBe(PROFILE_LINE);
   expect(off.note).not.toContain(home);
   expect((await lstat(launcherOf(home))).isFile()).toBe(true);
 
   const on = await launcher({ home, pathVar: `/usr/bin::${binOf(home)}/:/bin`, target: TARGET }).install();
   expect(on).toEqual({ installed: true, onPath: true, path: launcherOf(home) });
-  expect("note" in on).toBe(false);
+  expect("note" in on || "line" in on).toBe(false);
+
+  // The Debian package has put a lobby command on every PATH already.
+  expect(await launcher({ home, pathVar: "/usr/bin:/bin", target: TARGET, inPackage: true }).status()).toEqual(on);
 });
 
 it("an existing lobby that Lobby did not write is left as it is and install is refused", async () => {

@@ -1,7 +1,7 @@
 // Packages Lobby for Windows and Linux (ADR 0070), as scripts/package.mjs does for macOS: `pnpm --filter lobby package`
 // on a Windows or Linux machine runs this through package.mjs. It builds for the machine it runs on, x64 or arm64.
 //
-// Each build holds the built main, preload and renderer under resources/app, and next to them the files of microapps/,
+// Each build holds the built main, preload, renderer and cli under resources/app, and next to them the files of microapps/,
 // design/, templates/microapp/, the microapp guide and apps/lobby/resources that git tracks, as the Mac's does under
 // Contents/Resources. There is no window add-on: it is macOS's alone. Nothing is signed (ADR 0070).
 //
@@ -23,7 +23,7 @@ import { debName, nupkgName, otherFolder, otherArchiveName, RELEASES, setupName 
 const lobby = join(dirname(fileURLToPath(import.meta.url)), "..");
 const root = join(lobby, "..", "..");
 const dist = join(lobby, "dist");
-const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer"];
+const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", "out/cli"];
 // The program that shares the mouse and keyboard with other computers (ADR 0095), built by build:desk.
 const deskProgram = (platform) => `native/desk/build/lobby-desk${platform === "win32" ? ".exe" : ""}`;
 const RESOURCES = ["microapps", "design", "templates/microapp", "docs/microapps/guide.md", "docs/microapps/README.md"];
@@ -59,7 +59,7 @@ export async function packageOther(platform = process.platform, arch = process.a
       try {
         cpSync(join(lobby, file), join(stage, file), { recursive: true });
       } catch {
-        fail(`${file} is missing: run electron-vite build and build:desk first`);
+        fail(`${file} is missing: run electron-vite build, build:cli and build:desk first`);
       }
     }
     let paths;
@@ -184,6 +184,19 @@ export async function squirrelRelease(appDirectory, outputDirectory, version, ar
   }
 }
 
+// /usr/bin/lobby in the Debian package: `lobby` opens Lobby, as it always has, and with words after it runs the
+// command-line tool, on Lobby's own executable run as Node (ADR 0099). src/main/launcher.ts writes the same for Linux.
+const DEB_COMMAND = [
+  "#!/bin/sh",
+  'case "${1-}" in',
+  "  -h|--help) ;;",
+  '  ""|-*|lobby:*) exec /opt/Lobby/lobby "$@" ;;',
+  "esac",
+  "export ELECTRON_RUN_AS_NODE=1",
+  'exec /opt/Lobby/lobby /opt/Lobby/resources/app/out/cli/lobby.mjs "$@"',
+  "",
+].join("\n");
+
 // The Debian package, made with dpkg-deb, which Debian and Ubuntu have.
 function deb(folder, version, arch) {
   const tree = mkdtempSync(join(tmpdir(), "lobby-deb-"));
@@ -191,6 +204,7 @@ function deb(folder, version, arch) {
     const opt = join(tree, "opt", "Lobby");
     cpSync(folder, opt, { recursive: true });
     mkdirSync(join(tree, "usr", "bin"), { recursive: true });
+    writeFileSync(join(tree, "usr", "bin", "lobby"), DEB_COMMAND, { mode: 0o755 });
     mkdirSync(join(tree, "usr", "share", "applications"), { recursive: true });
     mkdirSync(join(tree, "usr", "share", "icons", "hicolor", "512x512", "apps"), { recursive: true });
     copyFileSync(join(lobby, "icon", "dock.png"), join(tree, "usr", "share", "icons", "hicolor", "512x512", "apps", "lobby.png"));
@@ -222,13 +236,12 @@ function deb(folder, version, arch) {
       "",
     ].join("\n"));
     // Chromium's sandbox needs its helper owned by root with the setuid bit where unprivileged user namespaces are off,
-    // as on Ubuntu 24.04; the link puts lobby on the PATH.
+    // as on Ubuntu 24.04.
     writeFileSync(join(debian, "postinst"), [
       "#!/bin/sh",
       "set -e",
       "chown root:root /opt/Lobby/chrome-sandbox",
       "chmod 4755 /opt/Lobby/chrome-sandbox",
-      "ln -sf /opt/Lobby/lobby /usr/bin/lobby",
       "command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true",
       "",
     ].join("\n"), { mode: 0o755 });
@@ -236,11 +249,9 @@ function deb(folder, version, arch) {
       "#!/bin/sh",
       "set -e",
       "[ \"$1\" = remove ] || [ \"$1\" = purge ] || exit 0",
-      "[ -L /usr/bin/lobby ] && rm -f /usr/bin/lobby",
       "command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true",
       "",
     ].join("\n"), { mode: 0o755 });
-    rmSync(join(tree, "usr", "bin"), { recursive: true });
     const out = join(dist, debName(version, arch));
     rmSync(out, { force: true });
     run("dpkg-deb", ["--root-owner-group", "--build", tree, out], "Making the Debian package");
