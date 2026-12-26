@@ -111,6 +111,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0092](0092-a-microapp-shows-a-screen-that-macos-picks.md) | A microapp shows a screen under a switch of its own, and macOS's picker chooses it | Accepted |
 | [0093](0093-a-closing-page-runs-its-unload-handlers.md) | A closing page runs its unload handlers, for up to a second | Accepted |
 | [0095](0095-one-mouse-and-keyboard-for-several-computers.md) | One mouse and keyboard for several computers | Accepted |
+| [0097](0097-a-microapp-connects-directly-to-others-under-a-switch.md) | A microapp connects directly to other people only under a switch of its own | Proposed; would amend 0026 |
 
 ## Template
 

@@ -29,6 +29,7 @@ describe("permission words", () => {
       camera: ["Use the camera", "It can send the video to other machines.", "strong"],
       microphone: ["Use the microphone", "It can send the audio to other machines.", "strong"],
       screen: ["Show your screen", "macOS asks which screen or window each time. It can send the picture to other machines.", "strong"],
+      "peer-connections": ["Connect directly to other people", "It can send anything it has to any machine. Lobby can't see where.", "strong"],
       speech: ["Transcribe and speak", "Turns audio into text and text into a voice, on this Mac. One-time downloads: 270 MB and 170 MB.", "normal"],
       desk: ["Share your mouse and keyboard", "Use one mouse and keyboard, and what you copy, across computers you pair with a code. It never sees what you type.", "strong"],
       notifications: ["Show notifications", "It can show you notifications, even when it is not open.", "normal"],

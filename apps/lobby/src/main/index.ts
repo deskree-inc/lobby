@@ -37,6 +37,7 @@ import { createHostPages, handleHostCalls } from "./host/host-page";
 import { isJson, startLibrary } from "./host/library";
 import { installMediaHandlers } from "./host/media";
 import { networkGuard } from "./host/network-guard";
+import { renewOnPeers } from "./host/peers";
 import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme";
 import { showFolder } from "./host/show-folder";
 import { chooseFolder } from "./host/choose-folder";
@@ -640,6 +641,7 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   // Electron grants every web permission by default; these handlers refuse them all but `media` to a full page's
   // main frame, and are set before any page loads.
   installMediaHandlers({ session: mainWindow.webContents.session, surfaces: pages, grants });
+  renewOnPeers({ surfaces: pages, grants });
   // Sent only when it differs from what the board was last told: what is open inside, and the pages open outside in
   // the order they moved out. A board page just loaded knows nothing is open, so it is told only when something is.
   const NOTHING_OPEN = JSON.stringify({ tabs: [], front: null, outside: [] });
@@ -1534,6 +1536,7 @@ async function start(): Promise<void> {
   // A microapp's outside addresses: the domains it declared that are switched on now, and nothing else.
   const domainsOf = (id: string) => (registry.get(id)?.network ?? []).filter((host) => grants.has(id, `domain:${host}`));
   protocol.handle(SCHEME, handler({ registry, pagesDir: join(__dirname, "../renderer"), designDir: designDir(), domainsOf,
+    peersOf: (id) => grants.has(id, "peer-connections"),
     stagedIcon: (token) => imports.stagedIcon(token), communityImage: (id, kind) => community.image(id, kind) }));
   // The second guard, asked on every request of the one session the window and its pages share. Every outside
   // name it lets through is looked up with the session's own resolver, the one its connection will use.

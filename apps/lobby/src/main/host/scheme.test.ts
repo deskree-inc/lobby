@@ -7,7 +7,7 @@ import { folderRegistry } from "../microapps/registry";
 
 vi.mock("electron", () => ({ protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() } }));
 
-const { clearPageStorage, FULL_PAGE_HEADER, fullPageMark, handler, policyFor } = await import("./scheme");
+const { clearPageStorage, connectionsFor, FULL_PAGE_HEADER, fullPageMark, handler, policyFor } = await import("./scheme");
 
 const fixtures = join(__dirname, "../../../test/fixtures/microapps");
 
@@ -190,6 +190,36 @@ describe("handler", () => {
     // A microapp that declares neither, even with a mark.
     expect(await policy("lobby-app://m-keeps-state/page.html", fullPageMark())).toBe(opaque("m-keeps-state"));
     expect(await policy("lobby-app://m-page-only/page.html", fullPageMark())).toBe(opaque("m-page-only"));
+  });
+
+  it("a microapp's documents are served with a list that allows no peer connection, but for the marked full page with the switch on", async () => {
+    const registry = await folderRegistry(fixtures);
+    let on = true;
+    const serve = handler({ registry, pagesDir: empty, designDir: empty, peersOf: () => on });
+    const list = (url: string, mark?: string, method = "GET") =>
+      serve(new Request(url, { method, ...(mark === undefined ? {} : { headers: { [FULL_PAGE_HEADER]: mark } }) })).then((r) => r.headers.get("connection-allowlist"));
+    const blocked = '("*://*:*/*"); redirects=allow; webrtc=block';
+    const allowed = '("*://*:*/*"); redirects=allow; webrtc=allow';
+    expect([connectionsFor(false), connectionsFor(true)]).toEqual([blocked, allowed]);
+    const page = "lobby-app://m-peer-probe/page.html";
+
+    expect(await list(page, fullPageMark())).toBe(allowed);
+    // Not the host's load, a mark used before, and every other document of the microapp, its host page included.
+    expect(await list(page)).toBe(blocked);
+    const mark = fullPageMark();
+    expect(await list(page, mark)).toBe(allowed);
+    expect(await list(page, mark)).toBe(blocked);
+    for (const file of ["widget.html", "page.js", "nothing.html", "_lobby/tokens.css"]) {
+      expect(await list(`lobby-app://m-peer-probe/${file}`, fullPageMark()), file).toBe(blocked);
+    }
+    expect(await list("lobby-app://m-session-probe/_lobby/host.html", fullPageMark())).toBe(blocked);
+    expect(await list(page, undefined, "POST")).toBe(blocked);
+    // The switch off, asked on every load, and a handler that is not told of the switch at all.
+    on = false;
+    expect(await list(page, fullPageMark())).toBe(blocked);
+    const untold = handler({ registry, pagesDir: empty, designDir: empty });
+    const response = await untold(new Request(page, { headers: { [FULL_PAGE_HEADER]: fullPageMark() } }));
+    expect(response.headers.get("connection-allowlist")).toBe(blocked);
   });
 
   it("host.html is one script tag for host.js under the microapp's sandboxed policy", async () => {

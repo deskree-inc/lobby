@@ -47,3 +47,7 @@ A session across two networks has run (then 0006 becomes Accepted, or direct con
 ## Amended by 0052 (2026-12-10)
 
 A page can now offer its session's invitation, through `shared.copyInvitation()`, and still never sees it. The main process puts the invitation on the clipboard, only right after the person's click or key press in that frame, and only for the host's own widget or page. The call resolves with `{ ok }` and a reason, never with the invitation. A page that sets `"sessionControls": "page"` shows its session's controls itself, and Lobby's bar then shows no session button for it. See [0052](0052-a-page-copies-its-sessions-invitation-without-seeing-it.md).
+
+## Would be amended by 0097 (2026-12-26, proposed)
+
+The line "A microapp's page keeps its own peer connections" would no longer hold for `RTCPeerConnection`: a page would have one only under a switch of its own, `peer-connections`. What it says of `WebTransport`, and the note after Task 94's probe, would stand. See [0097](0097-a-microapp-connects-directly-to-others-under-a-switch.md), which waits for the product owner.
