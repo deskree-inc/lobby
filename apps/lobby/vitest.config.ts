@@ -20,7 +20,7 @@ const POSIX_ONLY = [
   "src/main/microapps/drafts.test.ts",         // fake-claude.mjs
   "src/main/sessions.test.ts",                 // written for the sh forwarder; the Windows installer has tests of its own            // a stand-in git as an executable script
   "src/main/shell-env.test.ts",                // login shells
-  "src/main/launcher.test.ts",                 // the lobby command is a sh script, not offered on Windows
+  "src/main/launcher.test.ts",                 // the sh script and links; lobby-command.test.ts covers Windows
   "test/hook-forward.test.ts",                 // hook-forward.sh; hook-forward-windows.test.ts covers Windows
   "test/publish-preview.test.ts",              // the Mac release scripts, run by hand on a Mac only
   "test/publish-release.test.ts",

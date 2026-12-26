@@ -15,7 +15,7 @@ const ADDON = "native/window-style/build/Release/window_style.node";
 // The app's own folder holds these and nothing else.
 const SPEECH = "native/speech/build/lobby-speech";
 const DESK = "native/desk/build/lobby-desk";
-const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", ADDON, SPEECH, DESK];
+const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", "out/cli", ADDON, SPEECH, DESK];
 // With LOBBY_SIGN_IDENTITY set, as when it was packaged, it reads the signed release's zip instead of the preview's.
 const RELEASE = (process.env.LOBBY_SIGN_IDENTITY ?? "") !== "";
 const UPDATER = ["autoUpdater", "setFeedURL", "checkForUpdates", "quitAndInstall"];
@@ -108,7 +108,7 @@ test("the app holds what a packaged start reads, and its own folder nothing else
   const outside = files(inApp).map((file) => path.relative(inApp, file))
     .filter((file) => !APP_FILES.some((allowed) => file === allowed || file.startsWith(`${allowed}/`)));
   expect(outside).toEqual([]);
-  for (const file of ["package.json", "out/main/index.js", ADDON, SPEECH]) expect(fs.existsSync(path.join(inApp, file))).toBe(true);
+  for (const file of ["package.json", "out/main/index.js", "out/cli/lobby.mjs", ADDON, SPEECH]) expect(fs.existsSync(path.join(inApp, file))).toBe(true);
   expect(entries(app).filter((e) => e.isDirectory() && e.name === "samples")).toEqual([]);
   for (const file of [ADDON, SPEECH]) expect(execFileSync("lipo", ["-archs", path.join(inApp, file)], { encoding: "utf8" }).trim()).toBe("arm64");
   expect(fs.statSync(path.join(inApp, SPEECH)).mode & 0o111).toBe(0o111);

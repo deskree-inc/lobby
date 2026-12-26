@@ -2,8 +2,8 @@
 // writes apps/lobby/dist/Lobby-darwin-arm64/Lobby.app, a zip of it and a disk image of it for people to drag into
 // Applications (ADR 0063), all ignored by git.
 //
-// The app holds only what a packaged start reads: the built main, preload and renderer and the add-on under
-// Contents/Resources/app, and next to it the files of microapps/, design/, templates/microapp/, the microapp guide
+// The app holds only what a packaged start reads, and the lobby command-line tool (ADR 0100): the built main, preload,
+// renderer and cli and the add-on under Contents/Resources/app, and next to it the files of microapps/, design/, templates/microapp/, the microapp guide
 // and apps/lobby/resources that git tracks, and Lobby's icon, apps/lobby/icon/Lobby.icns. It declares the `lobby:`
 // scheme.
 //
@@ -33,7 +33,7 @@ const ADDON = "native/window-style/build/Release/window_style.node";
 const SPEECH = "native/speech/build/lobby-speech";
 // The program that shares the mouse and keyboard with other computers (ADR 0095), built by build:desk.
 const DESK = "native/desk/build/lobby-desk";
-const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", ADDON, SPEECH, DESK];
+const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", "out/cli", ADDON, SPEECH, DESK];
 // Each tracked file under a source goes to the same place under Contents/Resources, where a packaged start reads it.
 const RESOURCES = ["microapps", "design", "templates/microapp", "docs/microapps/guide.md", "docs/microapps/README.md"];
 
@@ -178,7 +178,7 @@ try {
     try {
       cpSync(join(lobby, file), join(stage, file), { recursive: true });
     } catch {
-      fail(`${file} is missing: run electron-vite build, build:native, build:speech and build:desk first`);
+      fail(`${file} is missing: run electron-vite build, build:cli, build:native, build:speech and build:desk first`);
     }
   }
 

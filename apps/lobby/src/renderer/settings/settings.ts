@@ -142,8 +142,6 @@ const TASK_INHERITS: Partial<Record<HarnessId, string>> = {
 const LACKS: Partial<Record<TaskFailure, string>> = { "not-installed": "Program not found", "signed-out": "Not signed in", setting: "Needs a setting changed" };
 // A confirm button ignores a click this soon after it appears: a click meant for something else lands on nothing.
 const SETTLE_MS = 400;
-// The line the launcher's note ends with when its folder is not on the PATH, shown in a block of its own.
-const PROFILE_LINE = 'export PATH="$HOME/.local/bin:$PATH"';
 // How often the sessions open now are read again, only while Shared sessions is on screen. list() reads Lobby's own
 // state and contacts no relay.
 const LIST_MS = 1_000;
@@ -508,11 +506,10 @@ function generalToggle(label: string, key: string, name: "openAtLogin" | "menuBa
   return toggle(label, general?.[name] ?? false, key, (on) => changeGeneral({ [name]: on }), general === undefined);
 }
 
-// The launcher's note: its sentence, then the profile line it ends with as code. Any other note is all text.
-function launcherNote(note: string): HTMLElement {
-  const n = el("div", "s-note");
-  if (note.endsWith(PROFILE_LINE)) n.append(note.slice(0, -PROFILE_LINE.length).trim(), el("pre", "c-code", PROFILE_LINE));
-  else n.textContent = note;
+// The launcher's note: its sentence, then the line that puts its folder on the PATH as code.
+function launcherNote(note: string, line: string | undefined): HTMLElement {
+  const n = el("div", "s-note", note);
+  if (line !== undefined) n.append(el("pre", "c-code", line));
   return n;
 }
 
@@ -529,12 +526,13 @@ function commandRow(): HTMLDivElement {
   const detail = document.createDocumentFragment();
   let r: HTMLDivElement;
   if (s?.installed === true) {
-    detail.append(el("span", "s-mono", s.path.endsWith("/.local/bin/lobby") ? "~/.local/bin/lobby" : s.path));
-    if (s.note !== undefined) detail.append(launcherNote(s.note));
+    const short = /[\\/]\.local[\\/]bin[\\/]lobby(\.cmd)?$/.exec(s.path)?.[0];
+    detail.append(el("span", "s-mono", short === undefined ? s.path : `~${short}`));
+    if (s.note !== undefined) detail.append(launcherNote(s.note, s.line));
     r = row(words(label, status("Installed", "on")), detail, button("Remove", "ghost", at, act(() => api.removeLauncher())));
     if (s.note !== undefined) r.classList.add("top");
   } else {
-    detail.append("Adds the lobby command, to make and check microapps from Terminal.");
+    detail.append("Adds the lobby command, to make and check microapps from a terminal.");
     if (s?.note !== undefined) detail.append(el("div", "s-error", s.note));
     const install = button("Install", "", at, act(() => api.installLauncher()));
     install.disabled = s === undefined;
@@ -560,8 +558,7 @@ function renderGeneral(): Node[] {
         (t) => {
           if (THEMES[t] !== general?.theme) changeGeneral({ theme: THEMES[t] });
         }))),
-    // (a build with no command-line tool, as a packaged one, shows the row only to remove one already there)
-    ...(launcher?.available === false && !launcher.installed ? [] : [group("Terminal", commandRow())]),
+    group("Terminal", commandRow()),
   ];
 }
 
