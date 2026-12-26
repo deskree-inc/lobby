@@ -269,7 +269,7 @@ test("the board's globals and window.lobby hold none of the new calls", async ()
     "installLauncher", "removeLauncher", "onMicroappsChange", "general", "setGeneral", "openCommunity", "onCommunityAdd", "communityApp", "communityPlace", "openDocs", "docsPlace", "closeDocs",
     "agentStatus", "agentPlan", "agentConnect", "agentDisconnect"];
   // window.lobbyBoard's keys, as host.spec.ts pins them.
-  const boardKeys = ["addFromCommunity", "chrome", "community", "communityTab", "copyDocs", "copyInvitation", "docs", "docsTab", "editing", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
+  const boardKeys = ["addFromCommunity", "chrome", "community", "communityHere", "communityTab", "copyDocs", "copyInvitation", "copyRequest", "docs", "docsTab", "editing", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
     "onEditLayout", "onFullScreen", "onGoHome", "onOpenCommunity", "onOpenDocs", "onPanelWidth", "onSurface", "onUpdates", "openBehind", "openSettings", "openUpdate", "prepareSettings", "removeFromSession",
     "run", "separate", "session", "setPanelWidth", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu", "updates"];
   const page = await launch();

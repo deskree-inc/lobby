@@ -47,12 +47,12 @@ describe("community apps", () => {
     });
     const answer = await createCommunity({ git, tempDir: tmp }).read();
     expect(git.urls).toEqual([COMMUNITY_REPO]);
-    const plain = { about: "", featured: false, icon: false, banner: false, screens: 0 };
-    expect(answer).toEqual({ ok: true, url: COMMUNITY_REPO, soon: [], entries: [
+    const plain = { about: "", featured: false, icon: false, banner: false, screens: 0, line: "", search: "", needs: [], uses: [] };
+    expect(answer).toEqual({ ok: true, url: COMMUNITY_REPO, soon: [], picks: [], entries: [
       { path: "rocket/dist", id: "rocket", name: "Rocket", description: "The rocket.", version: "1.0.0", permissions: 0, asks: [],
         size: Buffer.byteLength(manifest("rocket")), ...plain },
       { path: "sketch/dist", id: "sketch", name: "Sketch", description: "The sketch.", version: "1.0.0", permissions: 1,
-        asks: [expect.objectContaining({ label: expect.any(String), text: expect.any(String) })],
+        asks: [expect.objectContaining({ key: "sessions", label: expect.any(String), text: expect.any(String) })],
         size: Buffer.byteLength(manifest("sketch", { permissions: ["sessions"] })), ...plain },
     ] });
     expect(await readdir(tmp)).toEqual([]);
@@ -183,5 +183,54 @@ describe("community apps", () => {
     expect(answer.entries.map((e) => e.screens)).toEqual([5, 5, 5, 5, 5, 5, 0, 1]);
     expect(community.image("app6", "screen-0")).toBeUndefined();
     expect(community.image("small", "screen-0")?.type).toBe("image/png");
+  });
+
+  const listOf = async (microapps: object[], top: object = {}, manifests: Record<string, Record<string, unknown>> = {}) => {
+    const files: Record<string, string> = { "catalog.json": JSON.stringify({ microapps, ...top }) };
+    for (const m of microapps as { path: string }[]) {
+      files[`${m.path}/lobby.json`] = manifest(m.path, manifests[m.path]);
+      files[`${m.path}/page.html`] = "";
+    }
+    const answer = await createCommunity({ git: fakeGit(files), tempDir: tmp }).read();
+    if (!answer.ok) throw new Error(answer.reason);
+    return answer;
+  };
+
+  it("carries an app's group, short line, search words, needs and oldest Lobby (ADR 0098)", async () => {
+    const { entries } = await listOf([{ path: "radar", group: "code", line: " See what waits for you. ", search: ["pull", "review"],
+      needs: ["gh", { text: " Obysphere open on this Mac " }], lobby: "0.1.13" }]);
+    expect(entries[0]).toMatchObject({ group: "code", line: "See what waits for you.", search: "pull review",
+      needs: ["gh", { text: "Obysphere open on this Mac" }], minLobby: "0.1.13" });
+  });
+
+  it("drops a group, need or version it doesn't know, and cuts words that are too long, keeping the app", async () => {
+    const { entries } = await listOf([{ path: "odd", group: "toys", line: "x".repeat(500), search: ["y".repeat(5000), 7],
+      needs: ["gh", "gh", "ollama", { text: "" }, { text: 3 }, null, { text: "z".repeat(500) }], lobby: "soon" },
+      { path: "odder", group: 3, line: 4, search: "words", needs: "gh", lobby: 1 }]);
+    const [odd, odder] = entries;
+    expect(odd!.group).toBeUndefined();
+    expect(odd!.minLobby).toBeUndefined();
+    expect(odd!.line).toHaveLength(80);
+    expect(odd!.search).toHaveLength(300);
+    expect(odd!.needs).toEqual(["gh", { text: "z".repeat(80) }]);
+    expect(odder).toMatchObject({ line: "", search: "", needs: [] });
+    expect(odder!.group).toBeUndefined();
+  });
+
+  it("names the other apps an app uses by their names on the list, whichever comes first, and by id when not on it", async () => {
+    const { entries } = await listOf([{ path: "siege" }, { path: "radar" }], {}, {
+      siege: { uses: [{ microapp: "radar", tools: ["list_prs"] }, { microapp: "elsewhere", tools: ["x_y"] }] },
+      radar: { name: "PR radar" },
+    });
+    expect(entries[0]!.uses).toEqual([{ id: "radar", name: "PR radar", listed: true }, { id: "elsewhere", name: "elsewhere", listed: false }]);
+    expect(entries[0]!.asks.map((a) => a.label)).toEqual(['Use the tools of "PR radar"', 'Use the tools of "elsewhere"']);
+    expect(entries[1]!.uses).toEqual([]);
+  });
+
+  it("gives at most three hand-picked apps, each on the list and once, and the featured one when none are picked", async () => {
+    const apps = ["aa", "bb", "cc", "dd"].map((path) => ({ path, featured: path === "bb" }));
+    expect((await listOf(apps, { picks: ["dd", "nope", "dd", 5, "aa", "cc", "bb"] })).picks).toEqual(["dd", "aa", "cc"]);
+    expect((await listOf(apps)).picks).toEqual(["bb"]);
+    expect((await listOf(apps, { picks: "dd" })).picks).toEqual(["bb"]);
   });
 });

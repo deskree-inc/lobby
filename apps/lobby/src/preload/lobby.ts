@@ -205,6 +205,10 @@ if (onBoard) {
       ipcRenderer.invoke("board:open-settings", section).catch(() => undefined);
     },
     community: () => ipcRenderer.invoke("board:community"),
+    // Which of an agent, git and gh are on this computer, and Lobby's version (ADR 0098).
+    communityHere: () => ipcRenderer.invoke("board:community-here"),
+    // A request for an app no one has made, with Lobby's guide, to the clipboard: main writes it.
+    copyRequest: (words: string) => ipcRenderer.invoke("board:community-request", words),
     // The Community tab from settings: on its list (null), on an app's page (its id), or where it was (undefined).
     onOpenCommunity(cb: (view: string | null | undefined) => void): () => void {
       const listener = (_event: unknown, view: unknown) => cb(typeof view === "string" || view === null ? view : undefined);

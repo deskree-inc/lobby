@@ -4,9 +4,9 @@ import { createAppUpdates, FIRST_READ_MS, fromCommunity, READ_EVERY_MS, updatesF
 import type { Catalog, CatalogEntry } from "./catalog";
 
 const entry = (id: string, version: string, path = `${id}/dist`): CatalogEntry => ({
-  path, id, name: id, description: "", version, permissions: 0, asks: [], about: "", size: 0, featured: false, icon: false, banner: false, screens: 0,
+  path, id, name: id, description: "", version, permissions: 0, asks: [], about: "", size: 0, featured: false, icon: false, banner: false, screens: 0, line: "", search: "", needs: [], uses: [],
 });
-const catalog = (...entries: CatalogEntry[]): Catalog => ({ ok: true, url: COMMUNITY_REPO, entries, soon: [] });
+const catalog = (...entries: CatalogEntry[]): Catalog => ({ ok: true, url: COMMUNITY_REPO, entries, soon: [], picks: [] });
 const fromRepo = (id: string, version: string, extra: Partial<{ url: string; subfolder: string; invited: true }> = {}): InstalledApp => ({
   id, name: id.toUpperCase(), version,
   source: { kind: "git", url: extra.url ?? COMMUNITY_REPO, subfolder: extra.subfolder ?? `${id}/dist`, commit: "abc", ...(extra.invited ? { invited: true } : {}) },
@@ -35,6 +35,14 @@ describe("updatesFrom (ADR 0074)", () => {
   it("takes the repository's address however git would: case, a trailing slash, .git", () => {
     expect(fromCommunity({ kind: "git", url: `${COMMUNITY_REPO.toUpperCase()}.git/` })).toBe(true);
     expect(fromCommunity({ kind: "git", url: `${COMMUNITY_REPO}-fork` })).toBe(false);
+  });
+
+  it("offers no version that needs a newer Lobby than this one", () => {
+    const list = catalog({ ...entry("rocket", "2.0.0"), minLobby: "0.2.0" });
+    const installed = [fromRepo("rocket", "1.0.0")];
+    expect(updatesFrom(installed, list, { lobby: "0.1.13" })).toEqual([]);
+    expect(updatesFrom(installed, list, { lobby: "0.2.0" }).map((u) => u.to)).toEqual(["2.0.0"]);
+    expect(updatesFrom(installed, list).map((u) => u.to)).toEqual(["2.0.0"]);
   });
 
   it("a list that couldn't be read offers nothing", () => {

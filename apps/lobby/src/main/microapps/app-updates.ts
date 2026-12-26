@@ -27,15 +27,17 @@ export function fromCommunity(source: Source | undefined, repo = COMMUNITY_REPO)
   return source?.kind === "git" && source.invited !== true && sameRepo(source.url, repo);
 }
 
-// The updates a catalog offers for what is installed, in the order installed.
-export function updatesFrom(installed: InstalledApp[], catalog: Catalog, repo = COMMUNITY_REPO): AppUpdate[] {
+// The updates a catalog offers for what is installed, in the order installed. A version that needs a newer Lobby than
+// this one isn't offered (ADR 0098): the one installed works, and the new one might not.
+export function updatesFrom(installed: InstalledApp[], catalog: Catalog, { repo = COMMUNITY_REPO, lobby }: { repo?: string; lobby?: string | undefined } = {}): AppUpdate[] {
   if (!catalog.ok) return [];
   const out: AppUpdate[] = [];
   for (const app of installed) {
     if (!fromCommunity(app.source, repo)) continue;
     const entry = catalog.entries.find((e) => e.id === app.id
       && (app.source as { subfolder?: string }).subfolder?.replace(/\/+$/, "") === e.path.replace(/\/+$/, ""));
-    if (entry !== undefined && isNewer(entry.version, app.version)) out.push({ id: app.id, name: app.name, version: app.version, to: entry.version });
+    if (entry === undefined || (lobby !== undefined && isNewer(entry.minLobby, lobby))) continue;
+    if (isNewer(entry.version, app.version)) out.push({ id: app.id, name: app.name, version: app.version, to: entry.version });
   }
   return out;
 }
@@ -49,6 +51,7 @@ export function createAppUpdates(deps: {
   automatic?(): boolean;
   timers: Timers;
   repo?: string;
+  lobby?: string;                    // this Lobby's version
 }): {
   list(): AppUpdate[];
   updateOf(id: string): string | undefined;
@@ -66,7 +69,7 @@ export function createAppUpdates(deps: {
 
   const key = (list: AppUpdate[]) => list.map((u) => `${u.id}@${u.version}>${u.to}`).join("\n");
   const recompute = () => {
-    const next = last === undefined ? [] : updatesFrom(deps.installed(), last, repo);
+    const next = last === undefined ? [] : updatesFrom(deps.installed(), last, { repo, lobby: deps.lobby });
     if (key(next) === key(found)) return;
     found = next;
     for (const cb of [...listeners]) {
