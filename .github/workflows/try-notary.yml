@@ -13,21 +13,15 @@ jobs:
       - run: |
           set +e
           cd "$RUNNER_TEMP"
-          I=00000000-0000-0000-0000-000000000000
-          /usr/bin/openssl ecparam -genkey -name prime256v1 | /usr/bin/openssl pkcs8 -topk8 -nocrypt -out libre.p8
-          python3 -c 'print(1)' > /dev/null
-          for o in /opt/homebrew/bin/openssl /opt/homebrew/opt/openssl@3/bin/openssl; do [ -x $o ] && $o genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out three.p8 && break; done
-          uuid=$(uuidgen | tr A-Z a-z)
-          security create-keychain -p x k.keychain-db; security set-keychain-settings -lut 7200 k.keychain-db; security unlock-keychain -p x k.keychain-db
-          for key in libre three; do for iss in $I $uuid; do
-            echo "== $key, issuer $iss, direct"
-            xcrun notarytool history --key $key.p8 --key-id 2X9R4HXF34 --issuer $iss 2>&1 | head -5
-            echo "== $key, issuer $iss, from our keychain"
-            xcrun notarytool store-credentials p-$key-$iss --keychain "$PWD/k.keychain-db" --key $key.p8 --key-id 2X9R4HXF34 --issuer $iss --no-validate > /dev/null 2>&1
-            xcrun notarytool history --keychain-profile p-$key-$iss --keychain "$PWD/k.keychain-db" 2>&1 | head -5
-          done; done
-          echo "== validating at once"
-          xcrun notarytool store-credentials v --keychain "$PWD/k.keychain-db" --key three.p8 --key-id 2X9R4HXF34 --issuer $uuid; echo "exit $?"
-          ls ~/Library/Logs/DiagnosticReports | head
-          for f in ~/Library/Logs/DiagnosticReports/notarytool*; do grep -m5 -E '"termination"|"asi"|symbol' "$f" | cut -c1-600; break; done
+          K="$PWD/k.keychain-db"
+          /opt/homebrew/opt/openssl@3/bin/openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out key.p8 || /usr/bin/openssl ecparam -genkey -name prime256v1 | /usr/bin/openssl pkcs8 -topk8 -nocrypt -out key.p8
+          head -1 key.p8; uuid=$(uuidgen | tr A-Z a-z)
+          security create-keychain -p x "$K"; security set-keychain-settings -lut 7200 "$K"; security unlock-keychain -p x "$K"
+          xcode-select -p; xcrun notarytool --version; ls -d /Applications/Xcode*
+          echo "== a key, direct"; xcrun notarytool history --key key.p8 --key-id 2X9R4HXF34 --issuer $uuid -v > o 2>&1; echo "exit $?"; tail -c 1800 o
+          echo "== an Apple account, from our keychain"
+          xcrun notarytool store-credentials acc --keychain "$K" --apple-id nobody@example.invalid --team-id TEAM000000 --password aaaa-aaaa-aaaa-aaaa --no-validate > /dev/null; echo "stored $?"
+          xcrun notarytool history --keychain-profile acc --keychain "$K" > o 2>&1; echo "exit $?"; tail -c 800 o
+          for x in $(ls -d /Applications/Xcode_*.app | sort -u | tail -4); do echo "== $x"; DEVELOPER_DIR=$x/Contents/Developer xcrun notarytool history --key key.p8 --key-id 2X9R4HXF34 --issuer $uuid > o 2>&1; echo "exit $?"; tail -c 300 o; done
+          sleep 5; find ~/Library/Logs /Library/Logs/DiagnosticReports -name 'notarytool*' 2>/dev/null | head -1 | while read f; do grep -oE '"(asi|termination)":.{0,400}' "$f"; grep -oE '"symbol":"[^"]{0,160}' "$f" | head -14; done
           exit 0
