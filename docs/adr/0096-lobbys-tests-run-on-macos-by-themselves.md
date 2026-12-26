@@ -1,0 +1,58 @@
+# 0096. Lobby's tests run on macOS by themselves
+
+- **Status:** Accepted, with the pull request that adds it
+- **Date:** 2026-12-26
+- **Decided by:** the product owner, 2026-12-26, in chat: asked for automated Mac tests. What runs, on which runner and in how many parts is the writer's call.
+- **Amends:** 0070 (macOS has a workflow too, and the Playwright suite no longer runs by hand only)
+
+## Context
+
+Most people run Lobby on a Mac, and its Mac build is the one made by hand. Since ADR 0070 a workflow has type-checked, tested and packaged Windows and Linux on every pull request, and nothing did so for macOS: the unit tests, the 35 files of end-to-end tests and the tests of the packaged app ran only when someone started them on a Mac. Speech, screen sharing, folder files and the shared mouse and keyboard (ADRs 0090 to 0095) each added code that only a Mac runs.
+
+## Decision
+
+- **`.github/workflows/macos.yml` runs on every pull request and push to `main`,** on GitHub's `macos-15` runner, which is Apple silicon as Lobby's Mac build is.
+- **Unit tests,** with the type check, the real relay (`LOBBY_RELAY_BIN`) and the real `lobby-desk` (`LOBBY_DESK_INPUT=1`), since nobody sits at the runner.
+- **End-to-end tests of the built app,** the whole Playwright suite in three parts at once, with the real relay, so the tests of shared sessions run too.
+- **The packaged app.** It makes the unsigned preview, checks what it holds and starts it, as `e2e:packaged` and `e2e:packaged-launch` do.
+- **The runner gets a screen Lobby fits.** Its own is so low that macOS opens the window shorter than the 748 points Lobby asks for. `.github/scripts/macos-screen.swift` picks a larger one before the end-to-end tests.
+- **The tests answer `.local` names themselves there.** Chromium offers a direct connection's addresses as made-up `.local` names, and macOS 15 looks those up only for an app a person let reach the local network. With `LOBBY_E2E_LOCAL_NAMES=1` the tests start Lobby with a rule that every such name is this machine, which is true, since both ends run on it.
+- **It signs and publishes nothing.** It holds no certificate and no secret, and it uploads only a failed run's test results. A Mac release stays by hand (ADR 0069).
+- **A unit test may take 30 seconds on Windows and on any build machine, not Vitest's 5.** On 2026-12-22 two tests that write many files ran past 5 seconds on the Windows runner and passed on the next try. On the Mac runner the slowest test without a limit of its own took 3.8 seconds.
+
+## Not run there
+
+- The two tests of the real speech model and voice, which need files the repository doesn't hold. The speech program is still built.
+- The test of a signed release, since nothing is signed there.
+- The live tests of agents, which need a signed-in agent and run only when a person asks for them.
+- A person sharing a screen: on a Mac macOS's own picker opens, and no test can answer it.
+- The test of the shared mouse and keyboard across two X screens, which is Linux's. The real `lobby-desk` is tested on the Mac by `program.test.ts`.
+- macOS looking up the other end's `.local` name, as above.
+
+## What the first run found
+
+317 of the 336 end-to-end tests that ran passed at the first try. None of the 19 others was a fault in Lobby:
+
+- Four tests of settings counted on the developer's own `claude` program. They have a stand-in now.
+- Three measured, or dragged to, more than the runner's screen could show.
+- Six waited for a direct connection that the `.local` names above kept from being made.
+- Three used the settings page before it was on screen, and one opened a removed microapp's page while the old one was still closing. One looked for a refused host page before Electron had taken it away.
+- One listed the calls `host.js` has without `project()`, which ADR 0068 added.
+
+Later runs found two more, each of which passes nearly every time. A click on a widget that had loaded but was not yet drawn went to the board underneath it, about once in 25 tries on Linux too. And a click on a converted artifact's button came before the page's own script had run. Both tests wait now.
+
+## Alternatives considered
+
+- **One workflow for the three systems.** Refused: the Windows and Linux one also adds files to a release, and the Mac release is made by hand.
+- **Running the end-to-end tests at night only.** Refused for now: the repository is public, so the runners cost nothing, and a pull request learns of a break while its author still has it in mind.
+- **Trying a failed test again by itself.** Refused: it would hide the tests that fail now and then, which is how these runs found seven of the above.
+
+## Consequences
+
+- A pull request waits for about the slowest third of the end-to-end tests, longer than for Windows and Linux.
+- GitHub runs at most five macOS jobs at once for an organization on its Free or Team plan, which is one run of this workflow. A second pull request's run waits for it.
+
+## Revisit when
+
+- The Mac release moves to a workflow (ADR 0032).
+- The end-to-end tests pass on Linux, where runners are faster and more of them run at once.

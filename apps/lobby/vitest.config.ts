@@ -31,5 +31,7 @@ const POSIX_ONLY = [
 export default defineConfig({
   test: {
     exclude: [...configDefaults.exclude, ...(process.platform === "win32" ? POSIX_ONLY : [])],
+    // Vitest's own limit is 5 s. Tests that pass on Windows have run past it there, and a build machine is slow too.
+    ...(process.platform === "win32" || process.env.CI ? { testTimeout: 30_000 } : {}),
   },
 });

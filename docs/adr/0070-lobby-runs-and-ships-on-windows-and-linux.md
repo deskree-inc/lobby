@@ -1,6 +1,6 @@
 # 0070. Lobby runs and ships on Windows and Linux
 
-- **Status:** Accepted, amended by 0078 and 0079
+- **Status:** Accepted, amended by 0078, 0079 and 0096
 - **Date:** 2026-12-17
 - **Decided by:** the product owner, 2026-12-17, in chat: asked for Windows 11 and Linux builds to ship alongside the Mac release, and chose one pull request for both. How each part is ported, the file names and the workflow are the writer's call.
 
