@@ -998,7 +998,7 @@ test("Add apps offers a folder and a Git URL, each opening Settings with that wa
   await expect(community).toHaveAttribute("aria-selected", "true");
   await expect(community.locator(":scope > .ic")).toHaveCount(1);   // its globe, before its name
   await expect(page.locator(".c-tab.home")).toHaveAttribute("aria-selected", "false");
-  await expect(page.locator(".x-community h1")).toHaveText("Community");
+  await expect(page.locator(".x-community h1")).toHaveText("What would you like to do?");
   await expect(page.locator(".x-home")).toBeHidden();
   await community.getByRole("button", { name: "Close Community" }).click();
   await expect(community).toHaveCount(0);

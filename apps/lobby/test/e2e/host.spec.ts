@@ -314,7 +314,7 @@ test("the board page has no harness, config or settings call on any of its globa
   const { page } = await launch();
   await firstFeed(page);
   const keys = await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort());
-  expect(keys).toEqual(["addFromCommunity", "chrome", "community", "communityTab", "copyDocs", "copyInvitation", "docs", "docsTab", "editing", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
+  expect(keys).toEqual(["addFromCommunity", "chrome", "community", "communityHere", "communityTab", "copyDocs", "copyInvitation", "copyRequest", "docs", "docsTab", "editing", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
     "onEditLayout", "onFullScreen", "onGoHome", "onOpenCommunity", "onOpenDocs", "onPanelWidth", "onSurface", "onUpdates", "openBehind", "openSettings", "openUpdate", "prepareSettings", "removeFromSession",
     "run", "separate", "session", "setPanelWidth", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu", "updates"]);
   const globals = await page.evaluate(() =>

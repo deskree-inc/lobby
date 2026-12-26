@@ -24,7 +24,7 @@ There are three ways. Each ends at the same review, where you see what the app c
 
 ### From Community
 
-Press **+ › Community apps**, choose an app and press **Install**.
+Press **+ › Community apps**, choose an app and press **Review and add**. You can look for one by what you want to do, and each says what it needs on your computer and what it can reach.
 
 ### From a GitHub address
 

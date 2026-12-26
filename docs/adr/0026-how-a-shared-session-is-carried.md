@@ -1,6 +1,6 @@
 # 0026. How a shared session is carried
 
-- **Status:** Accepted, amended by 0035 (where the shared-session warning shows, and the permission's words), by [0048](0048-hosts-see-the-address-notice-too.md) (a host sees the address notice too), by [0052](0052-a-page-copies-its-sessions-invitation-without-seeing-it.md) (a page copies its session's invitation without seeing it), and by [0062](0062-a-microapp-can-open-lobbys-join-box.md) (a page can open Lobby's join box, and never sees what is pasted in it), and by [0064](0064-a-joiner-is-not-shown-the-address-notice.md) (a joiner is not shown the address notice)
+- **Status:** Accepted, amended by 0035 (where the shared-session warning shows, and the permission's words), by [0048](0048-hosts-see-the-address-notice-too.md) (a host sees the address notice too), by [0052](0052-a-page-copies-its-sessions-invitation-without-seeing-it.md) (a page copies its session's invitation without seeing it), and by [0062](0062-a-microapp-can-open-lobbys-join-box.md) (a page can open Lobby's join box, and never sees what is pasted in it), and by [0064](0064-a-joiner-is-not-shown-the-address-notice.md) (a joiner is not shown the address notice), and by [0097](0097-a-microapp-connects-directly-to-others-under-a-switch.md) (a page has a peer connection of its own only under a switch)
 - **Date:** 2026-12-02
 - **Decided by:** the product owner, 2026-12-02, at the review of the stage 4 plan. Each line below says whether they accepted the planner's suggestion or decided against it
 - **Amends:** 0005 (how a session is sealed, joined and hosted) and 0006 (direct connections are built before experiment 5)
@@ -48,6 +48,6 @@ A session across two networks has run (then 0006 becomes Accepted, or direct con
 
 A page can now offer its session's invitation, through `shared.copyInvitation()`, and still never sees it. The main process puts the invitation on the clipboard, only right after the person's click or key press in that frame, and only for the host's own widget or page. The call resolves with `{ ok }` and a reason, never with the invitation. A page that sets `"sessionControls": "page"` shows its session's controls itself, and Lobby's bar then shows no session button for it. See [0052](0052-a-page-copies-its-sessions-invitation-without-seeing-it.md).
 
-## Would be amended by 0097 (2026-12-26, proposed)
+## Amended by 0097 (2026-12-26)
 
-The line "A microapp's page keeps its own peer connections" would no longer hold for `RTCPeerConnection`: a page would have one only under a switch of its own, `peer-connections`. What it says of `WebTransport`, and the note after Task 94's probe, would stand. See [0097](0097-a-microapp-connects-directly-to-others-under-a-switch.md), which waits for the product owner.
+The line "A microapp's page keeps its own peer connections" no longer holds for `RTCPeerConnection`: a page has one only under a switch of its own, `peer-connections`. What it says of `WebTransport`, and the note after Task 94's probe, stands. See [0097](0097-a-microapp-connects-directly-to-others-under-a-switch.md).

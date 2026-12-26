@@ -1,9 +1,9 @@
 # 0097. A microapp connects directly to other people only under a switch of its own
 
-- **Status:** Proposed. It waits for the product owner, because it takes back one line of [0026](0026-how-a-shared-session-is-carried.md), which they decided on 2026-12-02: "A microapp's page keeps its own peer connections"
+- **Status:** Accepted. It takes back one line of [0026](0026-how-a-shared-session-is-carried.md), decided on 2026-12-02: "A microapp's page keeps its own peer connections"
 - **Date:** 2026-12-26
-- **Decided by:** nobody yet. The product owner asked for a trial of closing this gap. The permission, its words and its shape are a writer's proposal
-- **Would amend:** 0026 (that line, for `RTCPeerConnection`; what it says of `WebTransport` stands)
+- **Decided by:** the product owner, 2026-12-26, who asked for a trial of closing this gap, then for the fix to be merged before a call between two Macs had been tried with it. The permission, its words and its shape are a writer's proposal
+- **Amends:** 0026 (that line, for `RTCPeerConnection`; what it says of `WebTransport` stands)
 
 ## Context
 
@@ -29,7 +29,7 @@ Two things have changed. Since ADRs 0092 and 0094 a page can hold a picture of t
 
 ## Consequences
 
-- **Standup room 1.2.0 loses its voice and its shared screen** until it is updated: it is the one community microapp that opens peer connections of its own, and it shows "Connecting to 1 of 1…". It needs `"peer-connections"` in its `lobby.json` and in the permissions it asks for as a person joins the call. Tried with those two changes: both people allow it once in Lobby's dialog, their pages load again, and the call connects. A Lobby from before this record ignores a permission name it does not know in `lobby.json`, but answers `false` at once to a request that names it, so the page should ask for the microphone by itself when that happens. **Update Standup room before the release that carries this.**
+- **Standup room 1.2.0 loses its voice and its shared screen** until it is updated: it is the one community microapp that opens peer connections of its own, and it shows "Connecting to 1 of 1…". It needs `"peer-connections"` in its `lobby.json` and in the permissions it asks for as a person joins the call. Tried with those two changes: both people allow it once in Lobby's dialog, their pages load again, and the call connects. A Lobby from before this record ignores a permission name it does not know in `lobby.json`, but answers `false` at once to a request that names it, so the page should ask for the microphone by itself when that happens. Standup room 1.3.1 has both changes, and is in Community.
 - A person who has it installed is asked about the new permission, as for any update that asks for more.
 - Lobby's shared sessions are not touched: their direct connections are made by Lobby's own transport page, which is not a microapp's and has no such header.
 - `WebTransport` stays as it was: held by the page's policy to granted domains, and not seen by the guard, so its check on local addresses does not hold there (0026, row 63). The header has no switch for it.

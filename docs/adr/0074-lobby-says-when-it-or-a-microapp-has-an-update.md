@@ -1,6 +1,6 @@
 # 0074. Lobby says when it or a microapp has an update
 
-- **Status:** Accepted, amended by 0078
+- **Status:** Accepted, amended by 0078, and by [0098](0098-community-opens-on-what-a-person-wants-to-do.md) (an update that needs a newer Lobby isn't offered)
 - **Date:** 2026-12-17
 - **Decided by:** the product owner asked, 2026-12-17, in chat, for Lobby to say when an installed microapp has an update and to make a new Lobby version more visible. How it does so is the writer's call.
 - **Number:** 0072 is taken by the side-panel record (#348) and 0073 by an open pull request (#355).

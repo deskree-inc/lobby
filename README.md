@@ -78,7 +78,7 @@ pnpm --filter lobby package    # or build an app for this machine into apps/lobb
 ## First steps
 
 1. **Connect your agents.** Open **Settings › Agents** and press **Connect** beside Claude Code, Codex, Grok Build (Cursor), OpenCode or Antigravity. Lobby shows exactly what it will add: a few hooks in the agent's own settings file that tell Lobby when a session changes, or for OpenCode a small plugin file of Lobby's own. It keeps a copy of any file it changes and leaves your other settings alone. **Disconnect** takes it out again. Codex runs a new hook only once you trust it: type `/hooks` in Codex after connecting.
-2. **Add an app.** Press **+ › Community apps**, pick one and press **Install**. You see every permission it asks for before anything runs.
+2. **Add an app.** Press **+ › Community apps**, pick one and press **Review and add**. You see every permission it asks for before anything runs.
 3. **Make your own.** Ask your agent: *"Build me a Lobby app that …"*. See [Build a microapp](#build-a-microapp).
 
 You can also add an app from a GitHub address or from a folder on your disk, in **Settings › Microapps**.
