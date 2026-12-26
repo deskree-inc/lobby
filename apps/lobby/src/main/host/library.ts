@@ -107,7 +107,7 @@ function kindOf(opts: unknown): Kind | undefined {
 }
 
 // The names a microapp may ask for in place: every named permission but shared sessions.
-const ASKABLE: ReadonlySet<string> = new Set<PermissionName>(["sessions", "agent-read", "agent-act", "agent-projects", "commands", "servers", "outside-tools", "camera", "microphone", "screen", "speech", "desk", "notifications", "background"]);
+const ASKABLE: ReadonlySet<string> = new Set<PermissionName>(["sessions", "agent-read", "agent-act", "agent-projects", "commands", "servers", "outside-tools", "camera", "microphone", "screen", "peer-connections", "speech", "desk", "notifications", "background"]);
 
 // start's options: none, or a plain object with a port from 1 to 65535 and replace as a boolean, each optional.
 function startOptions(opts: unknown): { port?: number; replace?: boolean } | undefined {
