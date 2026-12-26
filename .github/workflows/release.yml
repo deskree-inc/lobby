@@ -1,0 +1,106 @@
+# Makes a release of Lobby (ADR 0101): Actions, Release, Run workflow, on main. It takes the version in
+# apps/lobby/package.json. Without "Publish it" ticked it signs, notarises and tests the Mac app and stops, leaving the
+# files on the run's page; with it, it also publishes the release and adds the Windows and Linux files.
+#
+# The certificate and the notary key are secrets of the `release` environment, which waits for a person's approval and
+# gives them to main only. Only the signing step reads them. The actions here are pinned to a commit and no cache is
+# used, so nothing changes what runs beside the certificate but a commit to main.
+name: Release
+run-name: ${{ inputs.publish && 'Publish a release' || 'Try a release, publishing nothing' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish it (not ticked, it signs and tests the Mac app and publishes nothing)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  mac:
+    name: The signed Mac app
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 90
+    environment: release
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: version
+        name: The version, which no release has yet
+        run: |
+          echo "tag=v$(node -p 'require("./apps/lobby/package.json").version')" >> "$GITHUB_OUTPUT"
+          node apps/lobby/scripts/publish-release.mjs --check
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: Build it, before the certificate is here
+        run: pnpm --filter lobby build:package
+      - name: The certificate and the notary key
+        run: .github/scripts/mac-signing.sh
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      - name: Package, sign and notarise it
+        run: node apps/lobby/scripts/package.mjs
+      - name: Take the certificate away
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/lobby-release.keychain-db" || true
+      - name: What the signed app holds, and that it starts on its board
+        run: pnpm --filter lobby exec playwright test --config test/e2e/packaged.config.ts --reporter=list,github
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: lobby-mac
+          path: |
+            apps/lobby/dist/Lobby-*-darwin-arm64.zip
+            apps/lobby/dist/Lobby-*-arm64.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # The only job that can write to the repository runs no package and holds no certificate.
+  publish:
+    name: Publish it
+    needs: mac
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: lobby-mac
+          path: apps/lobby/dist
+      - run: node apps/lobby/scripts/publish-release.mjs --packaged
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  others:
+    name: Windows and Linux
+    needs: [mac, publish]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/windows-linux.yml
+    with:
+      tag: ${{ needs.mac.outputs.tag }}

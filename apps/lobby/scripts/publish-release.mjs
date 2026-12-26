@@ -1,6 +1,8 @@
 // Publishes a signed and notarised release of Lobby as a GitHub release of this checkout's own repository:
 // `LOBBY_SIGN_IDENTITY=… LOBBY_NOTARY_PROFILE=… pnpm --filter lobby publish:release`. A person runs it by hand on the
-// Mac whose keychain holds the Developer ID identity and the notarytool profile (see scripts/package.mjs).
+// Mac whose keychain holds the Developer ID identity and the notarytool profile (see scripts/package.mjs), or the
+// release workflow does (ADR 0101), in two steps: `--check` runs the refusals below and stops, and `--packaged`
+// publishes the signed files already in apps/lobby/dist instead of making them. Neither needs the two variables.
 //
 // It refuses, before building or publishing anything, when either variable is unset, when the tree has any change
 // (untracked files count), or when the tag v<version> exists here or on GitHub, as a release or as a bare tag. Then it
@@ -25,7 +27,11 @@ function output(command, args, cwd) {
 
 const succeeds = (command, args, cwd) => spawnSync(command, args, { cwd, stdio: "ignore" }).status === 0;
 
-if (!process.env.LOBBY_SIGN_IDENTITY || !process.env.LOBBY_NOTARY_PROFILE) {
+const args = process.argv.slice(2);
+if (args.length > 1 || (args.length === 1 && !["--check", "--packaged"].includes(args[0]))) fail("the options are --check or --packaged");
+const [option] = args;
+
+if (option === undefined && (!process.env.LOBBY_SIGN_IDENTITY || !process.env.LOBBY_NOTARY_PROFILE)) {
   fail("set LOBBY_SIGN_IDENTITY and LOBBY_NOTARY_PROFILE: a release is signed and notarised");
 }
 
@@ -39,8 +45,15 @@ if (succeeds("git", ["rev-parse", "-q", "--verify", `refs/tags/${tag}`], top)) f
 if (succeeds("gh", ["release", "view", tag], top)) fail(`a release ${tag} exists on GitHub`);
 if (succeeds("gh", ["api", `repos/{owner}/{repo}/git/ref/tags/${tag}`], top)) fail(`the tag ${tag} exists on GitHub`);
 
-if (spawnSync("pnpm", ["--filter", "lobby", "package"], { cwd: top, stdio: "inherit" }).status !== 0) fail("packaging failed");
-for (const asset of assets) if (!existsSync(asset)) fail(`${asset} is missing after packaging`);
+if (option === "--check") {
+  console.log(`${tag} can be released`);
+  process.exit(0);
+}
+
+if (option === undefined && spawnSync("pnpm", ["--filter", "lobby", "package"], { cwd: top, stdio: "inherit" }).status !== 0) {
+  fail("packaging failed");
+}
+for (const asset of assets) if (!existsSync(asset)) fail(`${asset} is missing`);
 
 const notes = [
   `Lobby ${version} for Apple Silicon Macs, signed with Deskree's Developer ID and notarised by Apple.`,

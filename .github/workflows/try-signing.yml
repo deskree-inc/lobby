@@ -1,0 +1,69 @@
+# TEMPORARY, removed before this branch is merged: tries the release workflow's steps with a throwaway certificate.
+name: Try the signing steps
+on:
+  push:
+    branches: [release-workflow]
+permissions:
+  contents: read
+jobs:
+  sign:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node apps/lobby/scripts/publish-release.mjs --check
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter lobby build:package
+      - name: The tree is still clean, and Gatekeeper is on
+        run: |
+          git status --porcelain
+          spctl --status || true
+      - name: With no secrets it says which are missing
+        run: if .github/scripts/mac-signing.sh; then exit 1; fi
+      - name: A throwaway certificate and key
+        run: |
+          cd "$RUNNER_TEMP"
+          cat > c.cnf <<'C'
+          [req]
+          distinguished_name=dn
+          x509_extensions=ext
+          prompt=no
+          [dn]
+          CN=Developer ID Application: Throwaway (TEAM000000)
+          [ext]
+          basicConstraints=critical,CA:false
+          keyUsage=critical,digitalSignature
+          extendedKeyUsage=critical,codeSigning
+          C
+          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config c.cnf -keyout k.pem -out c.pem
+          /usr/bin/openssl pkcs12 -export -inkey k.pem -in c.pem -passout pass:throwaway -out c.p12
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain c.pem
+          /usr/bin/openssl ecparam -genkey -name prime256v1 | /usr/bin/openssl pkcs8 -topk8 -nodes -out key.p8
+          { echo "APPLE_CERTIFICATE<<X"; base64 -i c.p12; echo X; echo "APPLE_API_KEY<<X"; cat key.p8; echo X; } >> "$GITHUB_ENV"
+      - run: .github/scripts/mac-signing.sh --no-validate
+        env:
+          APPLE_CERTIFICATE_PASSWORD: throwaway
+          APPLE_API_KEY_ID: AAAAAAAAAA
+          APPLE_API_ISSUER: 00000000-0000-0000-0000-000000000000
+      - name: The private key cannot be taken out again, and the credentials file is gone
+        run: |
+          ls "$RUNNER_TEMP" | grep signing && exit 1
+          security export -k "$LOBBY_NOTARY_KEYCHAIN" -t privKeys -f pkcs12 -P x -o "$RUNNER_TEMP/out.p12" || echo "not exported, as it should be"
+          test ! -s "$RUNNER_TEMP/out.p12"
+      - name: Package and sign it, up to the notary, which refuses this key
+        run: |
+          node apps/lobby/scripts/package.mjs > "$RUNNER_TEMP/log" 2>&1 && exit 1
+          tail -25 "$RUNNER_TEMP/log"
+          grep -q "Notarising Lobby.zip" "$RUNNER_TEMP/log"
+          codesign -dvv apps/lobby/dist/Lobby-darwin-arm64/Lobby.app
+          spctl --assess --type execute --verbose=4 apps/lobby/dist/Lobby-darwin-arm64/Lobby.app || true
+      - if: always()
+        run: security delete-keychain "$RUNNER_TEMP/lobby-release.keychain-db" || true
