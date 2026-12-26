@@ -1,0 +1,74 @@
+# The relay's image (ADR 0099). It builds the image on Intel and Arm, and plays the recorded exchanges against it. Nothing
+# starts it but a person: Actions, Relay image, Run workflow. It publishes to ghcr.io only when they tick Publish, and only
+# from main. The first time, someone also has to make the package public in its settings on GitHub.
+name: Relay image
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the image for everyone, as ghcr.io/deskree-inc/lobby-relay
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-image-${{ github.ref }}
+
+env:
+  IMAGE: ghcr.io/deskree-inc/lobby-relay
+
+jobs:
+  image:
+    name: Build and check (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, os: ubuntu-24.04 }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t lobby-relay relay/
+      - name: It is one small program, and not root
+        run: |
+          docker image inspect lobby-relay --format '{{.Config.User}} {{.Size}}' | tee about
+          read -r user size < about
+          test "$user" = 65532:65532
+          test "$size" -lt 20000000
+      - name: A recorded exchange plays back exactly against it
+        working-directory: relay
+        run: |
+          docker run -d --init --name relay -p 127.0.0.1:8787:8787 lobby-relay
+          RELAY_UNDER_TEST=ws://127.0.0.1:8787/ cargo test --test fixtures -- --ignored
+      - name: Publish this processor's part
+        if: inputs.publish && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag lobby-relay "$IMAGE:$GITHUB_SHA-${{ matrix.arch }}"
+          docker push "$IMAGE:$GITHUB_SHA-${{ matrix.arch }}"
+
+  publish:
+    name: Publish
+    needs: image
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - name: One name for both processors
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" \
+            "$IMAGE:$GITHUB_SHA-amd64" "$IMAGE:$GITHUB_SHA-arm64"

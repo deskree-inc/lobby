@@ -1,0 +1,17 @@
+# Caddy gets a certificate for the relay's name, renews it, and passes every connection to the relay.
+{
+	# It is on the machine's own network, and nothing needs to change its settings while it runs.
+	admin off
+	# Lobby speaks over TCP, so nothing listens on UDP.
+	servers {
+		protocols h1 h2
+	}
+	# What it says about a connection that failed would hold that person's address.
+	log {
+		exclude http.log.error http.handlers.reverse_proxy http.stdlib
+	}
+}
+
+{$RELAY_NAME} {
+	reverse_proxy 127.0.0.1:8787
+}

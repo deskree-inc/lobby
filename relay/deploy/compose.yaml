@@ -1,0 +1,33 @@
+# A relay of your own on one server: the relay, and Caddy in front of it, which gets the certificate and renews it.
+# relay.sh beside this file runs it and writes .env, which holds the relay's name and its access key.
+# The guide is docs/relay/deploy.md; why Caddy is in front is ADR 0099.
+name: lobby-relay
+
+services:
+  relay:
+    build: ..
+    image: lobby-relay
+    init: true                      # the relay handles no SIGTERM of its own, so without this a stop takes 10 seconds
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      LOBBY_RELAY_TRUST_FORWARDED: "1"   # Caddy says who connects; nothing but this machine reaches the port below
+    ports:
+      - "127.0.0.1:8787:8787"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  front:
+    image: caddy:2
+    restart: unless-stopped
+    # The machine's own network, so Caddy sees each person's address, IPv6 included, and the limits per address hold.
+    network_mode: host
+    environment:
+      RELAY_NAME: ${RELAY_NAME:?run ./relay.sh start <name>}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+
+volumes:
+  certificates:

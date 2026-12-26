@@ -3,6 +3,7 @@ out
 dist
 experiments/*/captured/
 relay/target
+relay/deploy/.env
 apps/lobby/.samples-profile
 apps/lobby/samples/
 apps/lobby/native/speech/vendor/

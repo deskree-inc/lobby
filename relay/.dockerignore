@@ -4,3 +4,4 @@ fixtures
 src/bin
 README.md
 rust-toolchain.toml
+deploy
