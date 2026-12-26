@@ -30,6 +30,9 @@ Putting the file in the packages is not enough: it would still need Node, which 
 ## Consequences
 
 - **`ELECTRON_RUN_AS_NODE` has to stay on.** Electron can be built to ignore it, a hardening that stops another program of the person's from running code as Lobby, with Lobby's own macOS permissions. It has always been on in Lobby's packages, so nothing is weaker than before, but it can no longer be switched off without another way to run the tool.
+- The hardened runtime allows it: the signed and notarised 0.1.13 app ran this tool as Node on macOS 15, `--tools` included.
+- On Linux `--tools` opens the page in Chromium's sandbox, so it needs what Lobby itself needs: a display, and on Ubuntu 24.04 the Debian package and not the tarball.
+- On Windows, a zip unpacked outside the person's own folder, in a folder whose name has letters the machine's old code page lacks, is not found by `lobby.cmd`. The installer never does that.
 - The tool runs with the person's own rights, as any program they type does. It opens no connection but `lobby artifact`'s, which fetches the libraries an artifact names.
 - The packaged tests install the command and use it, with no Node on the PATH: from sh on macOS and Linux, and from the Command Prompt, PowerShell and Git Bash on Windows, where the installer's test also updates and removes Lobby.
 - Threat-model row 57.
