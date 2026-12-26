@@ -67,6 +67,8 @@ jobs:
       - run: pnpm --filter lobby build:desk
       - name: Fetch Electron before a test has to wait for it
         run: pnpm --filter lobby exec electron --version
+      - name: A screen that Lobby's window fits
+        run: swift .github/scripts/macos-screen.swift
       - name: End-to-end tests
         run: pnpm --filter lobby e2e --shard=${{ matrix.shard }}/3 --reporter=list,github
       - uses: actions/upload-artifact@v4

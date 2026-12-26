@@ -86,7 +86,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0067](0067-a-packaged-lobby-takes-its-environment-from-the-login-shell.md) | A packaged Lobby takes a few names from the person's login shell | Accepted |
 | [0068](0068-microapps-hear-each-other-wait-for-the-person-and-run-on-their-own.md) | Microapps hear each other, wait for the person, and run on their own | Accepted |
 | [0069](0069-the-first-signed-release-is-built-by-hand.md) | The first signed release is built by hand | Accepted |
-| [0070](0070-lobby-runs-and-ships-on-windows-and-linux.md) | Lobby runs and ships on Windows and Linux | Accepted, amended by 0078 and 0079 |
+| [0070](0070-lobby-runs-and-ships-on-windows-and-linux.md) | Lobby runs and ships on Windows and Linux | Accepted, amended by 0078, 0079 and 0096 |
 | [0071](0071-lobby-updates-itself-from-its-own-releases.md) | Lobby updates itself from its own releases | Accepted, amended by 0074 and 0079 |
 | [0072](0072-one-resizable-side-panel-width-and-a-grid-that-grows.md) | One resizable side-panel width, and a Home grid that grows on wide windows | Accepted |
 | [0074](0074-lobby-says-when-it-or-a-microapp-has-an-update.md) | Lobby says when it or a microapp has an update | Accepted, amended by 0078 |
@@ -111,6 +111,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0092](0092-a-microapp-shows-a-screen-that-macos-picks.md) | A microapp shows a screen under a switch of its own, and macOS's picker chooses it | Accepted |
 | [0093](0093-a-closing-page-runs-its-unload-handlers.md) | A closing page runs its unload handlers, for up to a second | Accepted |
 | [0095](0095-one-mouse-and-keyboard-for-several-computers.md) | One mouse and keyboard for several computers | Accepted |
+| [0096](0096-lobbys-tests-run-on-macos-by-themselves.md) | Lobby's tests run on macOS by themselves | Accepted |
 
 ## Template
 

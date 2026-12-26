@@ -8,7 +8,7 @@ name: Windows and Linux
 on:
   pull_request:
   push:
-    branches: [main, claude/macos-tests]
+    branches: [main]
   release:
     types: [published]
   workflow_dispatch:
