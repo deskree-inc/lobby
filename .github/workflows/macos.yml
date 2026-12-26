@@ -1,20 +1,18 @@
-# Lobby on macOS (ADR 0096). On every pull request and push to main it type-checks, runs the unit tests and the
-# end-to-end tests of the built app, and packages the unsigned preview and starts it. It holds no signing certificate
-# and publishes nothing: a Mac release is still made by hand (ADR 0069).
+# Lobby on macOS (ADR 0096). It runs only when someone starts it: Actions, macOS, Run workflow, and the branch; or
+# `gh workflow run macos.yml --ref <branch>`. It type-checks, runs the unit tests and the end-to-end tests of the built
+# app, and packages the unsigned preview and starts it, in about 12 minutes. It holds no signing certificate and
+# publishes nothing: a Mac release is still made by hand (ADR 0069).
 name: macOS
 
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: macos-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   # The tests of shared sessions start the real relay. Without it they are skipped.

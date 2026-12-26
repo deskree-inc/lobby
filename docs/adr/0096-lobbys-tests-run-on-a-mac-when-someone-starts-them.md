@@ -1,9 +1,9 @@
-# 0096. Lobby's tests run on macOS by themselves
+# 0096. Lobby's tests run on a Mac when someone starts them
 
 - **Status:** Accepted, with the pull request that adds it
 - **Date:** 2026-12-26
-- **Decided by:** the product owner, 2026-12-26, in chat: asked for automated Mac tests. What runs, on which runner and in how many parts is the writer's call.
-- **Amends:** 0070 (macOS has a workflow too, and the Playwright suite no longer runs by hand only)
+- **Decided by:** the product owner, 2026-12-26, in chat: asked for automated Mac tests, then, before they were merged, for a run that is started by hand. What runs, on which runner and in how many parts is the writer's call.
+- **Amends:** 0070 (macOS has a workflow too, and the Playwright suite no longer needs a Mac of one's own)
 
 ## Context
 
@@ -11,7 +11,8 @@ Most people run Lobby on a Mac, and its Mac build is the one made by hand. Since
 
 ## Decision
 
-- **`.github/workflows/macos.yml` runs on every pull request and push to `main`,** on GitHub's `macos-15` runner, which is Apple silicon as Lobby's Mac build is.
+- **`.github/workflows/macos.yml` runs only when someone starts it,** on any branch that has the file: on GitHub under Actions, macOS, Run workflow, or with `gh workflow run macos.yml --ref <branch>`. No pull request, push or release starts it. It takes about 12 minutes.
+- **It uses GitHub's `macos-15` runner,** which is Apple silicon as Lobby's Mac build is.
 - **Unit tests,** with the type check, the real relay (`LOBBY_RELAY_BIN`) and the real `lobby-desk` (`LOBBY_DESK_INPUT=1`), since nobody sits at the runner.
 - **End-to-end tests of the built app,** the whole Playwright suite in three parts at once, with the real relay, so the tests of shared sessions run too.
 - **The packaged app.** It makes the unsigned preview, checks what it holds and starts it, as `e2e:packaged` and `e2e:packaged-launch` do.
@@ -46,13 +47,13 @@ The pull request's own run then found a fault in Lobby. When the settings page t
 ## Alternatives considered
 
 - **One workflow for the three systems.** Refused: the Windows and Linux one also adds files to a release, and the Mac release is made by hand.
-- **Running the end-to-end tests at night only.** Refused for now: the repository is public, so the runners cost nothing, and a pull request learns of a break while its author still has it in mind.
+- **Running it on every pull request and push to `main`,** as the Windows and Linux workflow does. Built first and turned down by the product owner, 2026-12-26: a Mac run is started by hand.
 - **Trying a failed test again by itself.** Refused: it would hide the tests that fail now and then, which is how these runs found seven of the above.
 
 ## Consequences
 
-- A pull request waits for about the slowest third of the end-to-end tests, longer than for Windows and Linux.
-- GitHub runs at most five macOS jobs at once for an organization on its Free or Team plan, which is one run of this workflow. A second pull request's run waits for it.
+- A pull request shows no Mac result unless someone started a run on its branch, and nothing says that one is missing. A fault that only a Mac shows can reach `main`, so a run before a Mac release is worth its 12 minutes.
+- GitHub runs at most five macOS jobs at once for an organization on its Free or Team plan, which is one run of this workflow. A second branch's run waits for it. Starting one again on the same branch ends the one before.
 
 ## Revisit when
 
