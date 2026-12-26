@@ -39,13 +39,13 @@ Most people run Lobby on a Mac, and its Mac build is the one made by hand. Since
 - Three used the settings page before it was on screen, and one opened a removed microapp's page while the old one was still closing. One looked for a refused host page before Electron had taken it away.
 - One listed the calls `host.js` has without `project()`, which ADR 0068 added.
 
-A later run found one more, which failed about once in 25 tries on Linux too: a click on a widget that had loaded but was not yet drawn went to the board underneath it. That test waits for the drawing now.
+Later runs found two more, each of which passes nearly every time. A click on a widget that had loaded but was not yet drawn went to the board underneath it, about once in 25 tries on Linux too. And a click on a converted artifact's button came before the page's own script had run. Both tests wait now.
 
 ## Alternatives considered
 
 - **One workflow for the three systems.** Refused: the Windows and Linux one also adds files to a release, and the Mac release is made by hand.
 - **Running the end-to-end tests at night only.** Refused for now: the repository is public, so the runners cost nothing, and a pull request learns of a break while its author still has it in mind.
-- **Trying a failed test again by itself.** Refused: it would hide the tests that fail now and then, which is how these runs found six of the above.
+- **Trying a failed test again by itself.** Refused: it would hide the tests that fail now and then, which is how these runs found seven of the above.
 
 ## Consequences
 

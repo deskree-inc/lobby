@@ -6,7 +6,7 @@ name: macOS
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, claude/macos-tests]
   workflow_dispatch:
 
 permissions:

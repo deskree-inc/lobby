@@ -229,6 +229,8 @@ test("a public artifact's link is all it takes: its page and its own files are d
   const inGifts = <T>(code: string) => inPage<T>("lobby-app://m-artifact-gift-list/", code);
   await expect.poll(() => inGifts("getComputedStyle(document.querySelector('h1')).color"), LOADED).toBe("rgb(1, 2, 3)");
   await expect.poll(() => inGifts("document.querySelector('img').naturalWidth"), LOADED).toBe(10);
+  // Its script comes last, and can still be on its way once the picture shows.
+  await expect.poll(() => inGifts("typeof document.getElementById('b').onclick"), LOADED).toBe("function");
   await inGifts("document.getElementById('b').click()");
   expect(await inGifts("document.getElementById('b').textContent")).toBe("1");
   await expect.poll(() => inGifts("document.querySelector('img').naturalWidth"), LOADED).toBe(20);
