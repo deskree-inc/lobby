@@ -358,11 +358,12 @@ test("a host.js that throws or is missing is refused and leaves no page", async 
   await launch({});
   await watchHostPages();
 
+  // The start is refused as the page is told to close; Electron takes its contents away a moment later.
   expect(await startHost()).toEqual(NOT_STARTED);
-  expect(await hostContents()).toBeUndefined();
+  await expect.poll(hostContents, LOADED).toBeUndefined();
   probe({}, null);
   expect(await startHost("b".repeat(32))).toEqual(NOT_STARTED);
-  expect(await hostContents()).toBeUndefined();
+  await expect.poll(hostContents, LOADED).toBeUndefined();
   // Both pages loaded the host document, and both of their processes are gone.
   const pids = await hostPids();
   expect(pids).toHaveLength(2);

@@ -254,7 +254,8 @@ test("page loaded unseen", async () => {
     origin ??= await probe.run("self.origin");
     url ??= await probe.run<string>("location.href");
     routes[route] = await (route === "control" ? control(probe) : webTransport(probe));
-    await probe.run("window.release()");
+    // Lobby closes the page as the call ends, which can be before this answer is back; the line below is the check.
+    await probe.run("window.release()").catch(() => undefined);
     expect(await user.evaluate(() => (window as unknown as { holding: Promise<unknown> }).holding)).toEqual({ resolved: { released: true } });
   }
   await write("unseen-page", { origin, url, routes });

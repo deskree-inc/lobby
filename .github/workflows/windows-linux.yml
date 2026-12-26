@@ -1,14 +1,12 @@
-# Lobby on Windows and Linux (ADR 0070). On every pull request and push to main it type-checks and runs the unit tests
-# on both, and packages both. When a person publishes a release (the Mac one, made by hand with publish:release or
-# publish:preview), it packages Windows and Linux from that release's tag and adds the files to it. On Windows that
-# includes the installer and what an installed Lobby updates from (ADR 0079): the setup program, the full package and
-# RELEASES, which update.electronjs.org reads from the release.
+# Lobby on Windows and Linux (ADR 0070). It type-checks and runs the unit tests on both, and packages both. No pull
+# request or push starts it (ADR 0096): someone does, with Actions, Windows and Linux, Run workflow, and the branch; or
+# with `gh workflow run windows-linux.yml --ref <branch>`. It starts by itself only when a person publishes a release
+# (the Mac one, made by hand with publish:release or publish:preview): then it packages Windows and Linux from that
+# release's tag and adds the files to it. On Windows that includes the installer and what an installed Lobby updates
+# from (ADR 0079): the setup program, the full package and RELEASES, which update.electronjs.org reads from the release.
 name: Windows and Linux
 
 on:
-  pull_request:
-  push:
-    branches: [main]
   release:
     types: [published]
   workflow_dispatch:
@@ -18,7 +16,7 @@ permissions:
 
 concurrency:
   group: windows-linux-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 jobs:
   test:
