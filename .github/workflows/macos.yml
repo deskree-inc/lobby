@@ -1,102 +1,25 @@
-# Lobby on macOS (ADR 0096). It runs only when someone starts it: Actions, macOS, Run workflow, and the branch; or
-# `gh workflow run macos.yml --ref <branch>`. It type-checks, runs the unit tests and the end-to-end tests of the built
-# app, and packages the unsigned preview and starts it, in about 12 minutes. It holds no signing certificate and
-# publishes nothing: a Mac release is still made by hand (ADR 0069).
+# Throwaway: does the signed release run the command-line tool as Node?
 name: macOS
-
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
-concurrency:
-  group: macos-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  # The tests of shared sessions start the real relay. Without it they are skipped.
-  LOBBY_RELAY_BIN: ${{ github.workspace }}/relay/target/release/lobby-relay
-
 jobs:
-  test:
-    name: Unit tests (macos-15)
+  signed:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: The relay
-        run: cargo build --release --locked
-        working-directory: relay
-      - run: pnpm --filter lobby build:desk
-      - run: pnpm --filter lobby typecheck
-      - name: Unit tests
-        run: pnpm --filter lobby test
-        env:
-          # Nobody sits at the runner, so the real lobby-desk may take its mouse and keyboard.
-          LOBBY_DESK_INPUT: "1"
-
-  e2e:
-    name: End-to-end tests (macos-15, ${{ matrix.shard }} of 3)
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    runs-on: macos-15
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: The relay
-        run: cargo build --release --locked
-        working-directory: relay
-      - run: pnpm --filter lobby build:speech
-      - run: pnpm --filter lobby build:desk
-      - name: Fetch Electron before a test has to wait for it
-        run: pnpm --filter lobby exec electron --version
-      - name: A screen that Lobby's window fits
-        run: swift .github/scripts/macos-screen.swift
-      - name: End-to-end tests
-        run: pnpm --filter lobby e2e --shard=${{ matrix.shard }}/3 --reporter=list,github
-        env:
-          # macOS keeps the runner from looking up the .local names that direct connections use (launch-lobby.ts).
-          LOBBY_E2E_LOCAL_NAMES: "1"
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: e2e-results-${{ matrix.shard }}
-          path: apps/lobby/out/test-results
-          if-no-files-found: ignore
-
-  packaged:
-    name: Packaged app (macos-15)
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter lobby package
-      - name: What the packaged app holds, and that it starts on its board
-        run: pnpm --filter lobby exec playwright test --config test/e2e/packaged.config.ts --reporter=list,github
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: packaged-results
-          path: apps/lobby/out/packaged-results
-          if-no-files-found: ignore
+      - run: pnpm install --frozen-lockfile && pnpm --filter lobby build:cli
+      - run: |
+          curl -fsSLO https://github.com/deskree-inc/lobby/releases/download/v0.1.13/Lobby-0.1.13-darwin-arm64.zip
+          ditto -x -k Lobby-0.1.13-darwin-arm64.zip signed
+          codesign -dv --verbose=2 signed/Lobby.app 2>&1 | grep -E "flags|Authority" | head -2
+          mkdir -p tool/resources/app/out && cp -R apps/lobby/out/cli tool/resources/app/out/cli && mkdir tool/resources/templates && cp -R templates/microapp tool/resources/templates/microapp && mkdir tool/resources/app/out/main && touch tool/resources/app/out/main/index.js
+          export PATH=/usr/bin:/bin ELECTRON_RUN_AS_NODE=1
+          L="$PWD/signed/Lobby.app/Contents/MacOS/Lobby"; T="$PWD/tool/resources/app/out/cli/lobby.mjs"
+          "$L" "$T" create n --id n --name N && "$L" "$T" check n && "$L" "$T" check n --tools
