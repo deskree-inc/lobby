@@ -56,8 +56,9 @@ jobs:
       - name: The private key cannot be taken out again, and the credentials file is gone
         run: |
           ls "$RUNNER_TEMP" | grep signing && exit 1
-          security export -k "$LOBBY_NOTARY_KEYCHAIN" -t privKeys -f pkcs12 -P x -o "$RUNNER_TEMP/out.p12" || echo "not exported, as it should be"
-          test ! -s "$RUNNER_TEMP/out.p12"
+          # Attribute 0x10 of a private key says whether it may be taken out.
+          security dump-keychain "$LOBBY_NOTARY_KEYCHAIN" | grep -E "^class|0x000000(01|0E|10|11) "
+          security dump-keychain "$LOBBY_NOTARY_KEYCHAIN" | grep -E "0x00000010 <uint32>=0x00000000"
       - name: Package and sign it, up to the notary, which refuses this key
         run: |
           node apps/lobby/scripts/package.mjs > "$RUNNER_TEMP/log" 2>&1 && exit 1
