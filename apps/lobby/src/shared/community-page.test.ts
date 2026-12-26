@@ -67,10 +67,10 @@ describe("what an app can reach", () => {
 
   it("puts each permission in its place, and other apps' tools in none of them", () => {
     const places = reachOf(["commands", "local", "folder:0", "desk", "microphone", "servers", "notifications", "sessions", "agent-read", "outside-tools",
-      "shared-sessions", "domain:example.com", "uses:handoff-notes"].map((k) => ask(k)));
+      "shared-sessions", "peer-connections", "domain:example.com", "uses:handoff-notes"].map((k) => ask(k)));
     expect(places.map((p) => p.asks.map((a) => a.key))).toEqual([
       ["commands", "local", "folder:0", "desk", "microphone", "servers", "notifications"],
-      ["sessions", "agent-read", "outside-tools"], ["shared-sessions"], ["domain:example.com"]]);
+      ["sessions", "agent-read", "outside-tools"], ["shared-sessions", "peer-connections"], ["domain:example.com"]]);
   });
 
   it("puts the riskiest first in its place and marks the place", () => {
