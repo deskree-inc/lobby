@@ -7,7 +7,7 @@ import { writeInvitation } from "../../src/main/sessions/invitation";
 import { newSessionKey } from "../../src/main/sessions/seal";
 import {
   BIN, current, hasPage, heard, hook, hostContents, inHost, inPage, inSettings, listenIn, LOADED, type Lobby, open, openPage, PAGE_URL, PROBE, send,
-  settingsView, startTwoLobbys, stopDirect, transportPages, type TwoLobbys,
+  settingsView, shownSettings, startTwoLobbys, stopDirect, transportPages, type TwoLobbys,
 } from "./two-lobbys";
 
 // Two Lobbys and the real relay on one machine (stage 4 Task 95). The host's session-probe page opens a session, and the
@@ -706,17 +706,6 @@ const peopleOf = async (page: Page) => ((await current(page)) as Now).people.map
 // How many settings views the app holds: none once one has closed.
 const settingsViews = (lobby: Lobby) => lobby.app.evaluate(({ webContents }, url) =>
   webContents.getAllWebContents().filter((w) => !w.isDestroyed() && w.getURL().startsWith(url)).length, SETTINGS_URL);
-// The settings view Lobby opened by itself, once its page holds window.lobbySettings.
-async function openedSettings(lobby: Lobby): Promise<number> {
-  let id: number | undefined;
-  await expect.poll(async () => {
-    id = await lobby.app.evaluate(({ webContents }, url) =>
-      webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getURL().startsWith(url))?.id, SETTINGS_URL);
-    if (id === undefined) return "none";
-    return inSettings<string>(lobby, id, "typeof window.lobbySettings").catch(() => "loading");
-  }, LOADED).toBe("object");
-  return id!;
-}
 // The host's invitation with one field changed, written again as Lobby writes one: base64url of its JSON after the prefix.
 function rewrite(invitation: string, change: (fields: { relay: string; microapp: { name: string } }) => void): string {
   const fields = JSON.parse(Buffer.from(invitation.slice(PREFIX.length), "base64url").toString("utf8"));
@@ -969,7 +958,7 @@ test("an invitation that arrived as a link is already filled in, and nothing has
   const { text, secrets } = linkInvitation();
   await secondStart(two.guest, text);
 
-  const view = await openedSettings(two.guest);
+  const view = await shownSettings(two.guest);
   await expect.poll(async () => (await joinPage(two!.guest, view)).said, LOADED).toBe("Session probe");
   const page = await joinPage(two.guest, view);
   expect(page.h1).toBe("Join a session");

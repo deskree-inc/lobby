@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, type ElectronApplication, type Page } from "@playwright/test";
 import { launchLobby } from "./launch-lobby";
+import { SHOWN } from "./settings-shown";
 
 // Two Lobbys and the real relay on one machine, for sessions.spec.ts, and any number of them for eight.ts. The relay is
 // the one LOBBY_RELAY_BIN names, on a free loopback port, and a pass-through of the test's own (Node's net) sits in front
@@ -311,14 +312,17 @@ export const inHost = <T>(lobby: Lobby, code: string): Promise<T> => lobby.app.e
 // The settings view, opened from the board, and code run in it, where window.lobbySettings is.
 export async function settingsView(lobby: Lobby): Promise<number> {
   await lobby.board.evaluate(() => (window as unknown as { lobbyBoard: { openSettings(): void } }).lobbyBoard.openSettings());
+  return shownSettings(lobby);
+}
+// The settings view once it is on screen. Before that its page is still starting, and puts the join step back as it
+// was: what a test did there sooner is lost.
+export async function shownSettings(lobby: Lobby): Promise<number> {
   let id: number | undefined;
   await expect.poll(async () => {
-    id = await lobby.app.evaluate(({ webContents }, url) => webContents.getAllWebContents().find((w) => w.getURL().startsWith(url))?.id,
-      "lobby-app://settings/");
-    if (id === undefined) return "none";
-    return lobby.app.evaluate(({ webContents }, wcId) => webContents.fromId(wcId)!.executeJavaScript("typeof window.lobbySettings"), id)
-      .catch(() => "loading");
-  }, LOADED).toBe("object");
+    id = await lobby.app.evaluate(({ webContents }, url) =>
+      webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getURL().startsWith(url))?.id, "lobby-app://settings/");
+    return id === undefined ? false : inSettings<boolean>(lobby, id, SHOWN).catch(() => false);
+  }, LOADED).toBe(true);
   return id!;
 }
 export const inSettings = <T>(lobby: Lobby, id: number, code: string): Promise<T> =>
