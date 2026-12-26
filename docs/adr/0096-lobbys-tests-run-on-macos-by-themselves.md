@@ -25,7 +25,8 @@ Most people run Lobby on a Mac, and its Mac build is the one made by hand. Since
 - The two tests of the real speech model and voice, which need files the repository doesn't hold. The speech program is still built.
 - The test of a signed release, since nothing is signed there.
 - The live tests of agents, which need a signed-in agent and run only when a person asks for them.
-- The file picker's test, which macOS's own picker would hold up, and the test of the shared mouse and keyboard across two X screens, which is Linux's. The real `lobby-desk` is tested on the Mac by `program.test.ts`.
+- A person sharing a screen: on a Mac macOS's own picker opens, and no test can answer it.
+- The test of the shared mouse and keyboard across two X screens, which is Linux's. The real `lobby-desk` is tested on the Mac by `program.test.ts`.
 - macOS looking up the other end's `.local` name, as above.
 
 ## What the first run found
