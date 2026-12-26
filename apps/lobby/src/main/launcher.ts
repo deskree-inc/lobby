@@ -10,7 +10,7 @@ export interface Launcher {
   refresh(): Promise<void>;
 }
 
-// program: the packaged Lobby's own executable, which runs the tool (ADR 0099); left out when Lobby runs from the
+// program: the packaged Lobby's own executable, which runs the tool (ADR 0100); left out when Lobby runs from the
 // repository, where `node` from the PATH does. inPackage: the Debian package Lobby came in put a lobby command of its own
 // on every PATH, so a terminal finds one whatever this folder's place on it.
 export interface LauncherDeps {

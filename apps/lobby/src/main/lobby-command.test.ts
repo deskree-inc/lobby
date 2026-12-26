@@ -1,4 +1,4 @@
-// The scripts a packaged Lobby writes for the lobby command (ADR 0099), on every system: what they run, how they stay
+// The scripts a packaged Lobby writes for the lobby command (ADR 0100), on every system: what they run, how they stay
 // right after Lobby moves or updates, and what the Windows uninstaller takes away. `node` stands in for Lobby's
 // executable: told to be Node alone, that is what it is.
 import { spawnSync } from "node:child_process";

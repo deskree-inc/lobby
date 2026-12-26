@@ -185,7 +185,7 @@ export async function squirrelRelease(appDirectory, outputDirectory, version, ar
 }
 
 // /usr/bin/lobby in the Debian package: `lobby` opens Lobby, as it always has, and with words after it runs the
-// command-line tool, on Lobby's own executable run as Node (ADR 0099). src/main/launcher.ts writes the same for Linux.
+// command-line tool, on Lobby's own executable run as Node (ADR 0100). src/main/launcher.ts writes the same for Linux.
 const DEB_COMMAND = [
   "#!/bin/sh",
   'case "${1-}" in',

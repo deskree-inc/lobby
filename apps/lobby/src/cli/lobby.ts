@@ -1,4 +1,4 @@
-// The `lobby` command-line tool, on Node alone, or on a packaged Lobby's own executable run as Node (ADR 0099): `create` copies the template microapp, `check` runs the same check as an import,
+// The `lobby` command-line tool, on Node alone, or on a packaged Lobby's own executable run as Node (ADR 0100): `create` copies the template microapp, `check` runs the same check as an import,
 // `artifact` makes a microapp's folder from a Claude artifact's .html file as Settings does.
 // It imports only Node built-ins and src/main/microapps, never Electron, so it is built on its own to out/cli/lobby.mjs.
 // `check --tools` starts the built app as a separate program, in check mode, to see which tools the page registers.

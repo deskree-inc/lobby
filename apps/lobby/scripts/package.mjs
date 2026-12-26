@@ -2,7 +2,7 @@
 // writes apps/lobby/dist/Lobby-darwin-arm64/Lobby.app, a zip of it and a disk image of it for people to drag into
 // Applications (ADR 0063), all ignored by git.
 //
-// The app holds only what a packaged start reads, and the lobby command-line tool (ADR 0099): the built main, preload,
+// The app holds only what a packaged start reads, and the lobby command-line tool (ADR 0100): the built main, preload,
 // renderer and cli and the add-on under Contents/Resources/app, and next to it the files of microapps/, design/, templates/microapp/, the microapp guide
 // and apps/lobby/resources that git tracks, and Lobby's icon, apps/lobby/icon/Lobby.icns. It declares the `lobby:`
 // scheme.

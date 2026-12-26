@@ -1,6 +1,6 @@
 // Tries the Windows installer that `pnpm --filter lobby package` just made, on a Windows runner, as a person would get
 // it (ADR 0079): it installs Lobby for this user, Lobby makes its shortcuts and starts, Squirrel updates it to a newer
-// build, and uninstalling takes it all away again. The lobby command goes along (ADR 0099): installed from Settings, it
+// build, and uninstalling takes it all away again. The lobby command goes along (ADR 0100): installed from Settings, it
 // runs the updated Lobby after the update and is gone after the uninstall. Run by the Windows and Linux workflow, never on a person's machine:
 // it installs into this user's %LOCALAPPDATA%\Lobby and stops every Lobby.exe.
 //
@@ -84,6 +84,7 @@ stopLobby();
 
 // The lobby command, installed from Settings as a person does.
 const command = commandFiles(homedir());
+const probe = join(lobby, "test", "fixtures", "microapps", "tool-probe");
 if (command.some((file) => existsSync(file))) fail("this runner has a lobby command already");
 {
   const app = await electron.launch({ executablePath: appExe(version), timeout: 60_000 });
@@ -95,7 +96,7 @@ if (command.some((file) => existsSync(file))) fail("this runner has a lobby comm
     await app.close();
   }
   stopLobby();
-  tryCommand(homedir());
+  tryCommand(homedir(), { probe });
 }
 const commandRuns = (v) => command.every((file) => existsSync(file) && readFileSync(file, "utf8").includes(`app-${v}`));
 if (!commandRuns(version)) fail(`the lobby command does not run ${version}`);
@@ -121,7 +122,7 @@ try {
   await startAsShortcutDoes(next);
   await until("the lobby command runs the updated Lobby", () => commandRuns(next));
   stopLobby();
-  tryCommand(homedir());
+  tryCommand(homedir(), { probe });
   say(`updated to ${next}, and the Start menu shortcut starts it`);
 
   // Uninstall: Lobby.exe --squirrel-uninstall takes away the shortcuts and the lobby: link.

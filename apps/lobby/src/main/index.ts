@@ -203,7 +203,7 @@ if (squirrel !== undefined) {
     app.removeAsDefaultProtocolClient("lobby");
     if (updateExe !== undefined) app.setLoginItemSettings({ openAtLogin: false, path: updateExe, args: loginItemArgs() });
     try {
-      // The lobby command goes with the Lobby it runs (ADR 0099).
+      // The lobby command goes with the Lobby it runs (ADR 0100).
       if (updateExe !== undefined) forgetCommand(homedir(), dirname(updateExe));
     } catch {
       // It stays, and says Lobby is gone.
@@ -1098,7 +1098,7 @@ async function start(): Promise<void> {
   await chmod(draftsDir, 0o700);
   const drafts = createDrafts({ dir: userData, tasks, importer: imports, templateDir: templateDir(), guideFile: guideFile() });
   // The lobby command runs the tool beside this build: a packaged Lobby with its own executable, one run from the
-  // repository with node (ADR 0099). It is given the home folder and PATH from here only, and that PATH is the one a
+  // repository with node (ADR 0100). It is given the home folder and PATH from here only, and that PATH is the one a
   // terminal has, without the folders Lobby adds to its own.
   const lobbyCommand = launcher({ home: homedir(), pathVar: terminalPath, target: join(__dirname, "../cli/lobby.mjs"),
     ...(app.isPackaged ? { program: process.execPath } : {}), inPackage: process.platform === "linux" && process.execPath === DEB_PROGRAM });

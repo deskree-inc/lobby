@@ -1,14 +1,13 @@
-// Tries the lobby command of a packaged Lobby as a person gets it (ADR 0099): Install in Settings › General › Terminal,
+// Tries the lobby command of a packaged Lobby as a person gets it (ADR 0100): Install in Settings › General › Terminal,
 // then the command from the terminals of this machine, with no Node on the PATH, then Remove. Used by
 // scripts/smoke-packaged.mjs on Windows and Linux and test/e2e/packaged-launch.ts on macOS, each with a home folder of
-// its own, and by scripts/smoke-installer.mjs, whose Lobby is installed, updated and removed.
+// its own, by scripts/smoke-installer.mjs, whose Lobby is installed, updated and removed, and by scripts/smoke-deb.mjs. `probe` is the test
+// microapp tool-probe, named by the caller: Playwright cannot load a module that reads import.meta.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
-const PROBE = join(dirname(fileURLToPath(import.meta.url)), "..", "test", "fixtures", "microapps", "tool-probe");
 const windows = process.platform === "win32";
 
 function fail(message) {
@@ -52,9 +51,8 @@ function type(terminal, line, cwd, extra = {}) {
   return { code: r.status, out: (r.stdout ?? "").replaceAll("\r", ""), err: `${r.stderr ?? ""}${r.error ?? ""}`.replaceAll("\r", "") };
 }
 
-// create, check, check --tools, artifact and a wrong use, in each terminal. `tools` is false where the machine cannot
-// show a page.
-export function tryCommand(home, { extra = {}, tools = true } = {}) {
+// create, check, check --tools and a wrong use, in each terminal. With no `probe`, --tools is left out.
+export function tryCommand(home, { probe, extra = {} }) {
   for (const terminal of terminals(join(home, ".local", "bin"))) {
     const work = mkdtempSync(join(tmpdir(), "lobby smoke "));
     try {
@@ -71,13 +69,13 @@ export function tryCommand(home, { extra = {}, tools = true } = {}) {
       if (report.ok !== true) fail(`${terminal.name}: --json says ${JSON.stringify(report)}`);
       expect("lobby check nowhere", 1, /^not ok$/m);
       expect("lobby chek", 2, /^Usage:/m);
-      if (tools) {
+      if (probe !== undefined) {
         // The template's one tool is registered; tool-probe registers a second one that its manifest does not list.
         expect('lobby check "my notes" --tools', 0, /^ok$/m);
-        cpSync(PROBE, join(work, "probe"), { recursive: true });
+        cpSync(probe, join(work, "probe"), { recursive: true });
         expect("lobby check probe --tools", 0, /tool-not-listed/);
       }
-      console.log(`smoke-command: ${terminal.name} ran lobby create and check${tools ? ", with --tools" : ""}`);
+      console.log(`smoke-command: ${terminal.name} ran lobby create and check${probe === undefined ? "" : ", with --tools"}`);
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
@@ -114,7 +112,7 @@ export async function pressInstall(app, page, home) {
 }
 
 // pressInstall, the command in every terminal, then Remove.
-export async function smokeCommand(app, page, home, options = {}) {
+export async function smokeCommand(app, page, home, options) {
   const installed = await pressInstall(app, page, home);
   tryCommand(home, options);
   await press(app);

@@ -1,6 +1,6 @@
 // Starts the Windows or Linux build that `pnpm --filter lobby package` just made, from apps/lobby/dist, on a profile of
 // its own, and checks that its window opens on the board with its bar, that Community lists apps and that the lobby command
-// installs and works (ADR 0099). Run by the Windows and Linux workflow (ADR 0070); on Linux it needs a display, such as
+// installs and works (ADR 0100). Run by the Windows and Linux workflow (ADR 0070); on Linux it needs a display, such as
 // xvfb-run's.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,7 +40,9 @@ try {
   const list = await page.evaluate(() => window.lobbyBoard.community());
   if (!list.ok || list.entries.length === 0) throw new Error(`smoke-packaged: Community did not list its apps: ${JSON.stringify(list)}`);
   console.log(`smoke-packaged: ${otherFolder(platform, process.arch)} ${version} opened its board and listed ${list.entries.length} Community apps`);
-  await smokeCommand(app, page, home, { extra: { HOME: home, ...(platform === "win32" ? { USERPROFILE: home } : {}) } });
+  // (--tools opens the page in Chromium's sandbox, which an unpacked folder does not have on Ubuntu: smoke-deb.mjs has it)
+  const probe = platform === "win32" ? join(lobby, "test", "fixtures", "microapps", "tool-probe") : undefined;
+  await smokeCommand(app, page, home, { probe, extra: { HOME: home, ...(platform === "win32" ? { USERPROFILE: home } : {}) } });
 } finally {
   await app.close();
   for (const dir of [profile, home]) rmSync(dir, { recursive: true, force: true });
