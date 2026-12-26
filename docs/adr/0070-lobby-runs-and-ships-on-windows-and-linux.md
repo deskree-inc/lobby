@@ -1,6 +1,6 @@
 # 0070. Lobby runs and ships on Windows and Linux
 
-- **Status:** Accepted, amended by 0078, 0079, 0096 and 0101
+- **Status:** Accepted, amended by 0078, 0079, 0096, 0100 and 0101
 - **Date:** 2026-12-17
 - **Decided by:** the product owner, 2026-12-17, in chat: asked for Windows 11 and Linux builds to ship alongside the Mac release, and chose one pull request for both. How each part is ported, the file names and the workflow are the writer's call.
 
@@ -16,8 +16,8 @@ Lobby was built and tested on Apple Silicon Macs only. `scripts/package.mjs` ref
 - **Ending a command.** On Windows a command a microapp runs is ended with `taskkill /T /F` on its tree; macOS and Linux still kill its process group. Children Lobby starts are hidden from the taskbar (`windowsHide`). A command on Windows also keeps `SystemRoot`, `PATHEXT`, `TEMP` and the other names Windows programs need to start.
 - **Servers.** On Linux the scan finds `lsof` in `/usr/bin` when `/usr/sbin` has none. On Windows there is no `ps` or `lsof`: the scan finds nothing, and `servers.start` answers `off`. A port of the scan to Windows is left for later.
 - **Linux desktops.** The window and the tray show `resources/appIcon.png`; the tray's count is its tooltip, and the launcher badge is `app.setBadgeCount`.
-- **The command-line tool** is a POSIX script, so Windows does not offer it.
-- **Packaging.** `pnpm --filter lobby package` on Windows or Linux runs `scripts/package-other.mjs`, which builds for the machine it runs on: `Lobby-<v>-win32-<arch>.zip`, and `Lobby-<v>-linux-<arch>.tar.gz` with `lobby_<v>_<amd64|arm64>.deb`. The `.deb` installs into `/opt/Lobby`, gives Chromium's sandbox helper the setuid bit it needs where unprivileged user namespaces are off (Ubuntu 24.04), adds a menu entry that opens `lobby:` links, and links `/usr/bin/lobby`. A packaged Lobby on Windows registers `lobby:` for the person itself. `icon/Lobby.ico` is drawn by `scripts/icon.mjs`.
+- **The command-line tool** is a POSIX script, so Windows does not offer it. *Since [0100](0100-the-lobby-command-ships-with-lobby.md) Windows has one.*
+- **Packaging.** `pnpm --filter lobby package` on Windows or Linux runs `scripts/package-other.mjs`, which builds for the machine it runs on: `Lobby-<v>-win32-<arch>.zip`, and `Lobby-<v>-linux-<arch>.tar.gz` with `lobby_<v>_<amd64|arm64>.deb`. The `.deb` installs into `/opt/Lobby`, gives Chromium's sandbox helper the setuid bit it needs where unprivileged user namespaces are off (Ubuntu 24.04), adds a menu entry that opens `lobby:` links, and links `/usr/bin/lobby` (a script since 0100). A packaged Lobby on Windows registers `lobby:` for the person itself. `icon/Lobby.ico` is drawn by `scripts/icon.mjs`.
 - **Nothing is signed.** Windows shows SmartScreen's warning on first start until a code-signing certificate or an Azure Trusted Signing account is provided; Linux packages need no signature.
 - **A workflow builds them.** `.github/workflows/windows-linux.yml` type-checks and runs the unit tests on Ubuntu and Windows, packages Linux x64, Linux arm64 and Windows x64, and starts each packaged build to check that its board opens (`scripts/smoke-packaged.mjs`), on every pull request and push to `main` (since 0096, only when someone starts it, and for a release). When a person publishes a release, by hand as ADR 0063 says (and ADR 0069, for the signed build), it builds from that release's tag and adds the files to it. The Mac build stays by hand: this amends ADR 0069 only in that the release gains files a workflow adds.
 

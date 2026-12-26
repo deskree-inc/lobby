@@ -48,7 +48,7 @@ sudo apt install ./lobby_<version>_amd64.deb   # or _arm64.deb
 lobby
 ```
 
-It installs into `/opt/Lobby`, adds Lobby to your app menu, and puts `lobby` on your `PATH`.
+It installs into `/opt/Lobby`, adds Lobby to your app menu, and puts `lobby` on your `PATH`: alone it opens Lobby, and with `create` or `check` after it, it makes and checks microapps.
 
 On other distributions, use the tarball:
 
@@ -98,6 +98,7 @@ A microapp is a small web app: a widget on Lobby's board, a full page in its own
 | Reach the outside hosts it names | `network` |
 | Work in folders you pick | `folders` |
 | Use the camera or microphone | `camera`, `microphone` |
+| Connect directly to other people, for a call | `peer-connections` |
 | Start a session that other people join | `sharedSessions` |
 
 Its agent tasks are read-only unless you allowed more, and Claude Code's own approval prompts still come to you. Other people's words, such as a message from another player, reach your agent as data and never as instructions.

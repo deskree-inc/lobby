@@ -1,4 +1,4 @@
-// The `lobby` command-line tool, on Node alone: `create` copies the template microapp, `check` runs the same check as an import,
+// The `lobby` command-line tool, on Node alone, or on a packaged Lobby's own executable run as Node (ADR 0100): `create` copies the template microapp, `check` runs the same check as an import,
 // `artifact` makes a microapp's folder from a Claude artifact's .html file as Settings does.
 // It imports only Node built-ins and src/main/microapps, never Electron, so it is built on its own to out/cli/lobby.mjs.
 // `check --tools` starts the built app as a separate program, in check mode, to see which tools the page registers.
@@ -17,10 +17,12 @@ import { MICROAPP_ID, ManifestError, parseManifest } from "../main/microapps/man
 const MAX_FILES = 2000;
 const MAX_BYTES = 50 * 1024 * 1024;
 
-// From out/cli/lobby.mjs, four levels up is the repository.
-const TEMPLATE = join(dirname(fileURLToPath(import.meta.url)), "../../../..", "templates", "microapp");
 // From out/cli/lobby.mjs, two levels up is the app folder, whose package.json names the built main.
 const APP = join(dirname(fileURLToPath(import.meta.url)), "../..");
+// Run by a packaged Lobby's own executable, whose resources folder holds the app folder and the template side by side.
+// In the repository the template is two levels above the app folder.
+const PACKAGED = process.versions.electron !== undefined;
+const TEMPLATE = join(APP, PACKAGED ? ".." : "../..", "templates", "microapp");
 // The page check waits 5 s itself (decision 27); the app as a whole gets this long before it is ended.
 const CHECK_MODE_LIMIT_MS = 30_000;
 const BUILD = "pnpm --filter lobby exec electron-vite build";
@@ -125,8 +127,10 @@ async function check(args: string[]): Promise<number> {
   return report.ok ? 0 : 1;
 }
 
-// The Electron executable, found from the installed package's own path.txt, never by requiring the package.
+// The executable that starts the app: the packaged Lobby this runs on, or the repository's Electron, found from the
+// installed package's own path.txt, never by requiring the package.
 function electronPath(): string | undefined {
+  if (PACKAGED) return process.execPath;
   try {
     const pkg = join(APP, "node_modules", "electron");
     const path = join(pkg, "dist", readFileSync(join(pkg, "path.txt"), "utf8"));
@@ -143,7 +147,7 @@ function electronPath(): string | undefined {
 async function runCheckMode(dir: string): Promise<CheckModeResult | undefined> {
   const electron = electronPath();
   if (electron === undefined || !existsSync(join(APP, "out", "main", "index.js"))) {
-    process.stderr.write(`lobby: the app or Electron is missing. Build it with: ${BUILD}\n`);
+    process.stderr.write(PACKAGED ? "lobby: part of Lobby is missing. Install Lobby again.\n" : `lobby: the app or Electron is missing. Build it with: ${BUILD}\n`);
     return undefined;
   }
   const env = { ...process.env };
@@ -158,7 +162,8 @@ async function runCheckMode(dir: string): Promise<CheckModeResult | undefined> {
   let stdout = "";
   let outcome: "done" | "failed" | "timeout";
   try {
-    const child = spawn(electron, [APP, `--user-data-dir=${profile}`, "--lobby-check", dir], { env, stdio: ["ignore", "pipe", "ignore"] });
+    // A packaged Lobby is its own app; Electron from the repository is told which one to start.
+    const child = spawn(electron, [...(PACKAGED ? [] : [APP]), `--user-data-dir=${profile}`, "--lobby-check", dir], { env, stdio: ["ignore", "pipe", "ignore"] });
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => { stdout += chunk; });
     // Settled only once the app has closed, the kill at the limit included, so nothing writes the profile after.

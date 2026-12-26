@@ -106,7 +106,7 @@ export interface ReachPlace { id: "computer" | "agents" | "people" | "internet";
 // Typed by the manifest's own names, so a new permission doesn't compile until it is given a place.
 const PLACE: Record<PermissionName, ReachPlace["id"]> = {
   sessions: "agents", "agent-read": "agents", "agent-act": "agents", "agent-projects": "agents", "outside-tools": "agents",
-  "shared-sessions": "people",
+  "shared-sessions": "people", "peer-connections": "people",
   commands: "computer", servers: "computer", camera: "computer", microphone: "computer", screen: "computer", speech: "computer",
   desk: "computer", notifications: "computer", background: "computer",
 };

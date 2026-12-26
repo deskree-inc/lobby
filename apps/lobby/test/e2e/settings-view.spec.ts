@@ -1238,7 +1238,7 @@ test("settings has no Gemini CLI row and no switch for invitation links", async 
 // ---- the lobby command (Task 76). Each test launches with HOME at a temp folder of its own, so the launcher reads and
 // writes only there.
 
-const COMMAND_DETAIL = "Adds the lobby command, to make and check microapps from Terminal.";
+const COMMAND_DETAIL = "Adds the lobby command, to make and check microapps from a terminal.";
 const FOREIGN = "A lobby command that Lobby did not write is already in .local/bin. Lobby left it as it is.";
 const PROFILE_LINE = 'export PATH="$HOME/.local/bin:$PATH"';
 
