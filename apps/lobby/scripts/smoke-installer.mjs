@@ -91,7 +91,12 @@ if (command.some((file) => existsSync(file))) fail("this runner has a lobby comm
   try {
     const page = await app.firstWindow({ timeout: 60_000 });
     await page.locator(".x-bar").waitFor({ timeout: 30_000 });
-    await pressInstall(app, page, homedir());
+    // The line that Settings shows for the PATH does what it says, for the terminals opened after it.
+    const { code } = await pressInstall(app, page, homedir());
+    const powershell = (line) => run("powershell.exe", ["-NoProfile", "-Command", line]);
+    const added = powershell(code);
+    if (added.status !== 0) fail(`the line for the PATH exited ${added.status}: ${added.out}`);
+    if (!powershell('[Environment]::GetEnvironmentVariable("Path", "User")').out.split(";").includes(dirname(command[0]))) fail("the line for the PATH did not add the command's folder");
   } finally {
     await app.close();
   }
