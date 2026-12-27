@@ -1,6 +1,6 @@
 # 0096. The tests run only when someone starts them, on a Mac too
 
-- **Status:** Accepted, with the pull request that adds it
+- **Status:** Accepted, amended by [0101](0101-a-workflow-makes-the-signed-release.md) (the release workflow holds a certificate; these two still hold none)
 - **Date:** 2026-12-26
 - **Decided by:** the product owner, 2026-12-26, in chat: asked for automated Mac tests, then, before they were merged, for all the tests on GitHub to be started by hand and to block no merge: the Mac ones, and the Windows and Linux ones of 0070. What runs, on which runner and in how many parts is the writer's call.
 - **Amends:** 0070 (macOS has a workflow too, the Playwright suite no longer needs a Mac of one's own, and no pull request or push to `main` starts the Windows and Linux workflow), 0079 (nor its test of the installer)

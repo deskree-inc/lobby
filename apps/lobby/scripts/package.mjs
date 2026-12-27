@@ -39,6 +39,10 @@ const RESOURCES = ["microapps", "design", "templates/microapp", "docs/microapps/
 
 const IDENTITY = process.env.LOBBY_SIGN_IDENTITY ?? "";
 const NOTARY_PROFILE = process.env.LOBBY_NOTARY_PROFILE ?? "";
+// Where notarytool finds the profile: the login keychain, unless LOBBY_NOTARY_KEYCHAIN names another's file, as the
+// release workflow's does (ADR 0101).
+const NOTARY_CREDENTIALS = ["--keychain-profile", NOTARY_PROFILE,
+  ...(process.env.LOBBY_NOTARY_KEYCHAIN ? ["--keychain", process.env.LOBBY_NOTARY_KEYCHAIN] : [])];
 const ENTITLEMENTS = join(lobby, "signing", "entitlements.plist");
 const PLUGIN_ENTITLEMENTS = join(lobby, "signing", "entitlements.plugin.plist");
 const SPEECH_ENTITLEMENTS = join(lobby, "signing", "entitlements.speech.plist");
@@ -117,16 +121,16 @@ function signForRelease(app) {
 // Apple's log, which names each file that failed and why.
 function notarise(file) {
   console.log(`Notarising ${basename(file)}: this usually takes a few minutes`);
-  const answer = spawnSync("xcrun", ["notarytool", "submit", file, "--keychain-profile", NOTARY_PROFILE, "--wait",
+  const answer = spawnSync("xcrun", ["notarytool", "submit", file, ...NOTARY_CREDENTIALS, "--wait",
     "--output-format", "json"], { encoding: "utf8" });
   let result;
   try {
     result = JSON.parse(answer.stdout);
   } catch {
-    fail(`notarytool gave no answer for ${basename(file)}: ${(answer.stderr ?? "").trim()}`);
+    fail(`notarytool gave no answer for ${basename(file)}: ${`${answer.stderr ?? ""}${answer.stdout ?? ""}`.trim()}`);
   }
   if (result.status !== "Accepted") {
-    if (result.id) spawnSync("xcrun", ["notarytool", "log", result.id, "--keychain-profile", NOTARY_PROFILE], { stdio: "inherit" });
+    if (result.id) spawnSync("xcrun", ["notarytool", "log", result.id, ...NOTARY_CREDENTIALS], { stdio: "inherit" });
     fail(`Apple did not accept ${basename(file)}: ${result.status ?? "no status"} ${result.message ?? ""}`.trim());
   }
 }

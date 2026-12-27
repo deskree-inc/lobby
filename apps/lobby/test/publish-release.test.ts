@@ -44,15 +44,24 @@ function standIn(name: string, body: string) {
   chmodSync(file, 0o755);
 }
 
-function publish(extra: Record<string, string> = {}): Promise<Run> {
+function publish(extra: Record<string, string> = {}, args: string[] = []): Promise<Run> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [SCRIPT], { cwd: repo, env: env(extra) });
+    const child = spawn(process.execPath, [SCRIPT, ...args], { cwd: repo, env: env(extra) });
     let output = "";
     child.stdout.on("data", (chunk: Buffer) => { output += chunk.toString("utf8"); });
     child.stderr.on("data", (chunk: Buffer) => { output += chunk.toString("utf8"); });
     child.on("error", reject);
     child.on("close", (code) => resolve({ code, output }));
   });
+}
+
+const UNSIGNED = { LOBBY_SIGN_IDENTITY: "", LOBBY_NOTARY_PROFILE: "" };
+
+// The two files a signed release has, ignored by git as dist is in Lobby's own repository.
+function packaged(...names: string[]) {
+  writeFileSync(join(repo, ".git", "info", "exclude"), "dist\n");
+  mkdirSync(join(repo, "apps", "lobby", "dist"), { recursive: true });
+  for (const name of names) writeFileSync(join(repo, "apps", "lobby", "dist", name), "file");
 }
 
 const calls = () => existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : [];
@@ -126,4 +135,43 @@ it("refuses when the tag exists on GitHub without a release and never calls gh r
   expect(run.output).toContain(`the tag ${TAG} exists on GitHub`);
   expect(calls()).toEqual([`gh release view ${TAG}`, `gh api repos/{owner}/{repo}/git/ref/tags/${TAG}`]);
   expectNothingPublished();
+});
+
+// The release workflow (ADR 0101) packages in one job and publishes in another, which holds no certificate.
+it("--check runs the refusals and stops there, with no identity needed", async () => {
+  const fine = await publish(UNSIGNED, ["--check"]);
+  expect(fine.output).toContain(`${TAG} can be released`);
+  expect(fine.code).toBe(0);
+  expect((await publish({ ...UNSIGNED, GH_RELEASE_EXISTS: "1" }, ["--check"])).code).not.toBe(0);
+  writeFileSync(join(repo, "untracked.txt"), "new\n");
+  expect((await publish(UNSIGNED, ["--check"])).code).not.toBe(0);
+  expectNothingPublished();
+});
+
+it("--packaged publishes the files that are there, and packages nothing", async () => {
+  packaged("Lobby-0.1.0-darwin-arm64.zip", "Lobby-0.1.0-arm64.dmg");
+  const run = await publish(UNSIGNED, ["--packaged"]);
+  expect(run.output).toBe("");
+  expect(run.code).toBe(0);
+  const created = calls().filter((line) => line.startsWith(`gh release create ${TAG} `));
+  expect(created).toHaveLength(1);
+  expect(created[0]).toContain("Lobby-0.1.0-darwin-arm64.zip");
+  expect(created[0]).toContain("Lobby-0.1.0-arm64.dmg");
+  expect(calls().filter((line) => line.startsWith("pnpm"))).toEqual([]);
+});
+
+it("--packaged refuses an unsigned preview's files, and still refuses a tag that exists", async () => {
+  packaged("Lobby-0.1.0-unsigned-arm64.zip", "Lobby-0.1.0-unsigned-arm64.dmg");
+  const missing = await publish(UNSIGNED, ["--packaged"]);
+  expect(missing.code).not.toBe(0);
+  expect(missing.output).toContain("Lobby-0.1.0-darwin-arm64.zip is missing");
+  packaged("Lobby-0.1.0-darwin-arm64.zip", "Lobby-0.1.0-arm64.dmg");
+  expect((await publish({ ...UNSIGNED, GH_TAG_EXISTS: "1" }, ["--packaged"])).code).not.toBe(0);
+  expectNothingPublished();
+});
+
+it("refuses an option it does not know, rather than publish", async () => {
+  const run = await publish({}, ["--dry-run"]);
+  expect(run.code).not.toBe(0);
+  expect(calls()).toEqual([]);
 });

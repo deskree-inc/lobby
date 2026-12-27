@@ -1,6 +1,6 @@
 # 0069. The first signed release is built by hand
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0101](0101-a-workflow-makes-the-signed-release.md) (a workflow makes the release; by hand is the fallback)
 - **Date:** 2026-12-17
 - **Decided by:** the product owner, 2026-12-17, in chat: sign the app with the team's Apple Developer account so an official release can ship. Signing on the product owner's Mac first, the script's shape and the names are the writer's call.
 - **Amends:** [0032](0032-lobby-updates-itself.md) (where signing runs, for now), [0063](0063-the-preview-is-also-a-disk-image.md) (its "Revisit when")

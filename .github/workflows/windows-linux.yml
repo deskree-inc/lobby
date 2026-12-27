@@ -1,22 +1,35 @@
 # Lobby on Windows and Linux (ADR 0070). It type-checks and runs the unit tests on both, and packages both. No pull
 # request or push starts it (ADR 0096): someone does, with Actions, Windows and Linux, Run workflow, and the branch; or
-# with `gh workflow run windows-linux.yml --ref <branch>`. It starts by itself only when a person publishes a release
-# (the Mac one, made by hand with publish:release or publish:preview): then it packages Windows and Linux from that
-# release's tag and adds the files to it. On Windows that includes the installer and what an installed Lobby updates
-# from (ADR 0079): the setup program, the full package and RELEASES, which update.electronjs.org reads from the release.
+# with `gh workflow run windows-linux.yml --ref <branch>`. It starts by itself only for a release: when a person
+# publishes the Mac one by hand (publish:release or publish:preview), or when the release workflow calls it with the
+# tag it has just published (ADR 0101; GitHub starts no workflow for a release that a workflow made). Then it packages
+# Windows and Linux from that tag and adds the files to the release. On Windows that includes the installer and what an
+# installed Lobby updates from (ADR 0079): the setup program, the full package and RELEASES, which
+# update.electronjs.org reads from the release.
 name: Windows and Linux
 
 on:
   release:
     types: [published]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        description: The release to package and add the files to
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+# A release's run is named for its tag, so a run someone starts on the same branch never ends it.
 concurrency:
-  group: windows-linux-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+  group: windows-linux-${{ inputs.tag || github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && !inputs.tag }}
+
+env:
+  # The release the files are for; empty in a run someone started.
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
 
 jobs:
   test:
@@ -57,7 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.sha }}
+          ref: ${{ env.TAG || github.sha }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -89,11 +102,10 @@ jobs:
             apps/lobby/dist/RELEASES
           if-no-files-found: error
       - name: Add the files to the release
-        if: github.event_name == 'release'
+        if: env.TAG != ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
         run: |
           shopt -s nullglob
           # RELEASES goes last: update.electronjs.org offers the update once it is there, and the package it names must be
@@ -103,5 +115,5 @@ jobs:
           if [ -f apps/lobby/dist/RELEASES ]; then gh release upload "$TAG" apps/lobby/dist/RELEASES --clobber; fi
       # Last, as it installs Lobby on the runner and leaves dist as it was; a release's files are already uploaded.
       - name: The installer installs Lobby, which updates to a newer build and uninstalls
-        if: runner.os == 'Windows' && github.event_name != 'release'
+        if: runner.os == 'Windows' && env.TAG == ''
         run: node apps/lobby/scripts/smoke-installer.mjs
