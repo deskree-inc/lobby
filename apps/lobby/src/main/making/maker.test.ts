@@ -113,6 +113,7 @@ describe("making an app", () => {
     await settled();
     expect(one().request).toBe(WORDS);
     expect(tasks.prompted[0]!.text).toContain(WORDS);
+    await maker.close(); // the last save has landed
     expect(await everything()).not.toContain("words-marker-not-kept");
   });
 
@@ -186,6 +187,7 @@ describe("making an app", () => {
     tasks.replies = [`${file("../state.json", "{}")}${file("/tmp/lobby-x.js", "x")}${file("../../../x.js", "x")}${APP}`, CLEAN];
     await maker.start(WORDS);
     expect((await settled()).files).toEqual(["lobby.json", "page.html"]);
+    await maker.close(); // the last save has landed
     expect((await readdir(join(dir, "making", "1"))).sort()).toEqual(["app", "guide.md", "picture.png", "state.json"]);
     expect(existsSync("/tmp/lobby-x.js")).toBe(false);
   });
