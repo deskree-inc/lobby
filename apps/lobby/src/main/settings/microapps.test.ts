@@ -2,7 +2,6 @@ import type { IpcMainInvokeEvent, WebFrameMain } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { callerCheck } from "../host/callers";
 import type { Launcher } from "../launcher";
-import type { Drafts } from "../microapps/drafts";
 import type { Staged } from "../microapps/importer";
 import type { MicroappSettings } from "../microapps/settings";
 
@@ -47,8 +46,8 @@ const CALLS: Record<string, unknown[]> = {
   "settings:update-all": [],
   "settings:update-all-state": [],
   "settings:remove-microapp": ["notes"],
-  "settings:start-draft": ["A made-up tea timer"],
-  "settings:stage-draft": ["1"],
+  "settings:stage-making": ["1"],
+  "settings:making-app": ["1"],
   "settings:launcher-status": [],
   "settings:install-launcher": [],
   "settings:remove-launcher": [],
@@ -81,17 +80,13 @@ function standIns() {
     remove: vi.fn(async () => ({ ok: true }) as const),
     onChange: vi.fn(() => () => {}),
   };
-  const drafts = {
-    start: vi.fn(async () => ({ ok: true, draft: "1", sessionId: "session-1" }) as const),
-    stage: vi.fn(async () => STAGED),
-  };
+  const making = { stage: vi.fn(async (_id: string) => STAGED), app: vi.fn((_id: string) => ({ name: "Tea timer", icon: false })) };
   const launcher = { status: vi.fn(async () => STATUS), install: vi.fn(async () => STATUS), remove: vi.fn(async () => STATUS) };
   const chooseFolder = vi.fn(async (): Promise<string | null> => "/made-up/chosen");
   const chooseArtifact = vi.fn(async (): Promise<string | null> => "/made-up/page.html");
   const usage = vi.fn((): unknown => []);
-  const openTasks = vi.fn();
   const stopArtifactLink = vi.fn();
-  return { microapps, drafts, launcher, chooseFolder, chooseArtifact, stopArtifactLink, usage, openTasks };
+  return { microapps, making, launcher, chooseFolder, chooseArtifact, stopArtifactLink, usage };
 }
 
 function make() {
@@ -106,15 +101,14 @@ function make() {
   const names = registerMicroappChannels({
     check,
     microapps: s.microapps as unknown as MicroappSettings,
-    drafts: s.drafts as unknown as Pick<Drafts, "start" | "stage">,
+    making: s.making,
     launcher: s.launcher as unknown as Launcher,
     chooseFolder: s.chooseFolder,
     chooseArtifact: s.chooseArtifact,
     stopArtifactLink: s.stopArtifactLink,
     usage: s.usage,
-    openTasks: s.openTasks,
   });
-  const asked = () => [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.chooseArtifact, s.stopArtifactLink, s.usage]
+  const asked = () => [...Object.values(s.microapps), ...Object.values(s.making), ...Object.values(s.launcher), s.chooseFolder, s.chooseArtifact, s.stopArtifactLink, s.usage]
     .filter((fn) => fn.mock.calls.length > 0);
   return { names, asked, ...s };
 }
@@ -157,19 +151,19 @@ describe("settings channels for microapps", () => {
     expect(asked()).toEqual([]);
   });
 
-  it("startDraft and installLauncher from the board's frame are refused", async () => {
-    const { drafts, launcher } = make();
-    await expect(call("settings:start-draft", boardFrame, "A made-up tea timer")).rejects.toThrow(REFUSED);
+  it("the review of an app made in Community, and installLauncher, from the board's frame are refused", async () => {
+    const { making, launcher } = make();
+    await expect(call("settings:stage-making", boardFrame, "1")).rejects.toThrow(REFUSED);
     await expect(call("settings:install-launcher", boardFrame)).rejects.toThrow(REFUSED);
-    expect(drafts.start).not.toHaveBeenCalled();
+    expect(making.stage).not.toHaveBeenCalled();
     expect(launcher.install).not.toHaveBeenCalled();
   });
 
   it("a settings call reaches its service and gives the plan's shape", async () => {
     const s = make();
-    const started = await call("settings:start-draft", settingsFrame, "A made-up tea timer");
-    expect(started).toStrictEqual({ ok: true, draft: "1" });
-    expect(s.drafts.start).toHaveBeenCalledWith("A made-up tea timer");
+    await expect(call("settings:stage-making", settingsFrame, "3")).resolves.toBe(STAGED);
+    expect(s.making.stage).toHaveBeenCalledWith("3");
+    await expect(call("settings:making-app", settingsFrame, "3")).resolves.toStrictEqual({ name: "Tea timer", icon: false });
 
     s.microapps.setPermission.mockResolvedValueOnce({ ok: false, reason: "R" } as never);
     await expect(call("settings:set-permission", settingsFrame, "notes", "sessions", true)).rejects.toThrow("R");
@@ -196,8 +190,6 @@ describe("settings channels for microapps", () => {
     expect(s.microapps.stageArtifact).toHaveBeenLastCalledWith({ path: "/made-up/page.html" });
 
     // A refusal the plan's type carries as a value is given back, not thrown.
-    s.drafts.start.mockResolvedValueOnce({ ok: false, reason: "R" } as never);
-    await expect(call("settings:start-draft", settingsFrame, "x")).resolves.toStrictEqual({ ok: false, reason: "R" });
     s.microapps.remove.mockResolvedValueOnce({ ok: false, reason: "R" } as never);
     await expect(call("settings:remove-microapp", settingsFrame, "notes")).resolves.toStrictEqual({ ok: false, reason: "R" });
 
@@ -219,8 +211,8 @@ describe("settings channels for microapps", () => {
       ["settings:import-dropped-artifact", ["relative/page.html"]],
       ["settings:import-git", ["https://example.com/made-up.git", 1]],
       ["settings:approve-import", ["token", "sessions"]],
-      ["settings:start-draft", [42]],
-      ["settings:stage-draft", [1]],
+      ["settings:stage-making", [1]],
+      ["settings:making-app", [{}]],
     ] as [string, unknown[]][]) {
       await expect(call(channel, settingsFrame, ...args), `${channel} ${JSON.stringify(args)}`).rejects.toThrow();
     }
@@ -233,29 +225,10 @@ describe("settings channels for microapps", () => {
     expect(s.microapps.stageGit).toHaveBeenLastCalledWith("https://example.com/made-up.git", undefined);
   });
 
-  it("a startDraft that succeeds opens the task view, and a refused one opens nothing", async () => {
-    const started = make();
-    await expect(call("settings:start-draft", settingsFrame, "A made-up tea timer")).resolves.toStrictEqual({ ok: true, draft: "1" });
-    expect(started.openTasks).toHaveBeenCalledTimes(1);
-
-    // Each case registers the channels afresh.
-    handlers.clear();
-    const refused = make();
-    refused.drafts.start.mockResolvedValueOnce({ ok: false, reason: "R" } as never);
-    await expect(call("settings:start-draft", settingsFrame, "A made-up tea timer")).resolves.toStrictEqual({ ok: false, reason: "R" });
-    expect(refused.openTasks).not.toHaveBeenCalled();
-
-    handlers.clear();
-    const board = make();
-    await expect(call("settings:start-draft", boardFrame, "A made-up tea timer")).rejects.toThrow(REFUSED);
-    expect(board.drafts.start).not.toHaveBeenCalled();
-    expect(board.openTasks).not.toHaveBeenCalled();
-  });
-
   it("a service's own error reaches the page as Lobby's words", async () => {
     const s = make();
     const raw = () => { throw new Error("EACCES: permission denied, open '/tmp/x/y'"); };
-    for (const fn of [...Object.values(s.microapps), ...Object.values(s.drafts), ...Object.values(s.launcher), s.chooseFolder, s.chooseArtifact, s.stopArtifactLink, s.usage]) {
+    for (const fn of [...Object.values(s.microapps), ...Object.values(s.making), ...Object.values(s.launcher), s.chooseFolder, s.chooseArtifact, s.stopArtifactLink, s.usage]) {
       fn.mockImplementation(raw as never);
     }
     for (const [channel, args] of Object.entries(CALLS)) {

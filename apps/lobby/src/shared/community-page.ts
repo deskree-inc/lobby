@@ -210,11 +210,12 @@ export function searchApps<T extends Findable>(apps: readonly T[], query: string
 // ---- When no app does it: a request for the person's own agent
 
 export const MAX_REQUEST = 1000;
-export const requestFor = (query: string): string => `Make me a Lobby app for this: ${query.trim().replace(/[.!?\s]+$/, "")}.`;
+const REQUEST = "Make me a Lobby app for this: ";
+export const requestFor = (words: string): string => `${REQUEST}${words.trim().replace(/[.!?\s]+$/, "")}.`;
 
 // What main puts on the clipboard: the person's words, a line of Lobby's own, and Lobby's guide. Undefined for anything
 // that isn't a request.
 export function requestWithGuide(words: unknown, guide: string): string | undefined {
-  if (typeof words !== "string" || words.trim() === "" || words.length > MAX_REQUEST) return undefined;
+  if (typeof words !== "string" || words.trim() === "" || words.length > REQUEST.length + MAX_REQUEST + 1) return undefined;
   return `${words.trim()}\n\nAsk me what you need to know first, then follow Lobby's guide below. When it's done, tell me the folder: I add the app to Lobby myself.\n\n${guide}`;
 }

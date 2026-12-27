@@ -66,6 +66,9 @@ contextBridge.exposeInMainWorld("lobbySettings", {
   importGit: (url: unknown, subfolder?: unknown) => ipcRenderer.invoke("settings:import-git", url, subfolder),
   openCommunity: (view?: string | null) => void ipcRenderer.invoke("settings:open-community", view).catch(() => undefined),
   communityApp: (id: string) => ipcRenderer.invoke("settings:community-app", id),
+  // An app made in Community (ADR 0104): its review, and its name and icon while that is made ready.
+  stageMaking: (id: unknown) => ipcRenderer.invoke("settings:stage-making", id),
+  makingApp: (id: unknown) => ipcRenderer.invoke("settings:making-app", id),
   communityPlace: () => ipcRenderer.invoke("settings:community-place"),
   openDocs: () => void ipcRenderer.invoke("settings:open-docs").catch(() => undefined),
   docsPlace: () => ipcRenderer.invoke("settings:docs-place"),
@@ -77,8 +80,6 @@ contextBridge.exposeInMainWorld("lobbySettings", {
   updateAll: () => ipcRenderer.invoke("settings:update-all"),
   updateAllState: () => ipcRenderer.invoke("settings:update-all-state"),
   removeMicroapp: (id: unknown) => ipcRenderer.invoke("settings:remove-microapp", id),
-  startDraft: (description: unknown) => ipcRenderer.invoke("settings:start-draft", description),
-  stageDraft: (draft: unknown) => ipcRenderer.invoke("settings:stage-draft", draft),
   launcherStatus: () => ipcRenderer.invoke("settings:launcher-status"),
   installLauncher: () => ipcRenderer.invoke("settings:install-launcher"),
   removeLauncher: () => ipcRenderer.invoke("settings:remove-launcher"),
@@ -187,6 +188,14 @@ contextBridge.exposeInMainWorld("lobbySettings", {
     ipcRenderer.on("settings:community-add", listener);
     return () => {
       ipcRenderer.removeListener("settings:community-add", listener);
+    };
+  },
+  // Review and add on an app made in Community, while settings was open (ADR 0104).
+  onMakingAdd(cb: (id: string) => void): () => void {
+    const listener = (_event: unknown, id: unknown) => { if (typeof id === "string") cb(id); };
+    ipcRenderer.on("settings:making-add", listener);
+    return () => {
+      ipcRenderer.removeListener("settings:making-add", listener);
     };
   },
   // A lobby: link came while settings was open: the page shows the join step again (Task 101).

@@ -50,7 +50,20 @@ It keeps what you save in it, and its questions to Claude go to your own agent. 
 
 ## Build an app
 
-You describe it, and your agent writes it from the reference at the end of this page.
+### In Lobby
+
+You say what you want, and the agent you chose for Lobby's tasks writes it. Nothing to install, copy or paste.
+
+1. **Say what it should do.** Open **Community** and press **Make an app**, or search for what you want: when no app does it, your words are there, ready to be made.
+2. **Leave it to work.** Your agent writes the app, Lobby checks it and opens it once, and your agent reads it again with fresh eyes. What they find is put right once. You can do something else: Lobby tells you when it's ready.
+3. **Try it.** It opens in a window of its own, with its permissions off and nothing kept. Ask for changes in your own words, as often as you like.
+4. **Add it.** **Review and add** shows what it asks for. Nothing is added or switched on before you say so.
+
+It uses your own account with that agent, as any of its tasks does. Choose the agent in **Settings › Agents › Tasks started in Lobby**.
+
+### With an agent outside Lobby
+
+Your agent writes it from the reference at the end of this page. Do it this way to change an app you already have, or to keep it in a repository.
 
 1. **Give this page to your agent.** Press **Copy for your agent** at the top of this page, paste it into your agent, and say what you want:
 

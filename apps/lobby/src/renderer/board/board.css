@@ -334,7 +334,7 @@ body {
 .x-community .c-crumbs button:hover { color: var(--lobby-color-text); }
 .x-community .c-crumbs .cur { font-weight: inherit; color: var(--lobby-color-text-muted); }
 .x-community button { font: inherit; }
-.x-community button:focus-visible { outline: 2px solid var(--lobby-input-focus-color); outline-offset: 2px; }
+.x-community button:focus-visible, .x-community summary:focus-visible { outline: 2px solid var(--lobby-input-focus-color); outline-offset: 2px; }
 .x-community .s-logo { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 9px; background: var(--lobby-color-hover); font-size: var(--lobby-text-11); line-height: 1; font-weight: var(--lobby-weight-550); color: var(--lobby-color-text-muted); }
 /* The apps draw their icons in light lines for a dark ground, so theirs is dark in the light theme too. */
 .x-community .s-logo:has(> img) { background: #1f1f1f; }
@@ -423,15 +423,84 @@ button.x-comm-pick, button.x-comm-card, button.x-comm-row, button.x-comm-other {
 .x-comm-near > .x-comm-card > .pic { flex: none; width: 128px; aspect-ratio: 16 / 10; }
 .x-comm-near > .x-comm-card > .foot { flex: 1; margin: 0; }
 .x-comm-near .s-logo { display: none; }
-.x-comm-make { display: flex; gap: var(--lobby-space-16); margin-top: var(--lobby-space-32); padding: var(--lobby-space-20); border: var(--lobby-border-1) solid var(--lobby-color-border-hover); border-radius: var(--lobby-radius-16); background: var(--lobby-color-code); }
-.x-comm-make > .mark { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: var(--lobby-radius-12); background: color-mix(in srgb, var(--lobby-color-link) 16%, transparent); color: var(--lobby-color-link); }
-.x-comm-make > .mark > .ic { width: var(--lobby-size-24); height: var(--lobby-size-24); }
-.x-comm-make > .body { flex: 1; min-width: 0; }
-.x-comm-make p { margin: var(--lobby-space-4) 0 var(--lobby-space-12); color: var(--lobby-color-text-muted); line-height: 1.45; }
-.x-comm-make textarea { display: block; width: 100%; height: auto; padding: var(--lobby-space-10) var(--lobby-space-12); resize: vertical; font-size: var(--lobby-text-14); line-height: 1.45; }
-.x-comm-make .acts { display: flex; align-items: center; gap: var(--lobby-space-12); margin-top: var(--lobby-space-12); }
-.x-comm-make .c-btn { height: 34px; }
-.x-comm-make .said { color: var(--lobby-color-text-muted); }
+/* Making an app (ADR 0104): asking for one, under a search or on a page of its own, following it, and trying it. */
+.x-comm-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--lobby-space-16); }
+.x-comm-head > .c-btn { flex: none; height: 34px; }
+.x-comm-head > .c-btn > .ic, .x-make-box .c-btn > .ic { color: inherit; }
+.x-make-instead { margin-top: var(--lobby-space-32); padding: var(--lobby-space-20); border: var(--lobby-border-1) solid var(--lobby-color-border-hover); border-radius: var(--lobby-radius-16); background: var(--lobby-color-code); }
+.x-make-lead { max-width: 62ch; margin: var(--lobby-space-4) 0 var(--lobby-space-16); color: var(--lobby-color-text-muted); font-size: var(--lobby-text-14); line-height: 1.5; }
+.x-community > h1 + .x-make-lead { margin-top: calc(-1 * var(--lobby-space-8)); }
+.x-make-label { display: block; margin-bottom: var(--lobby-space-8); font-size: var(--lobby-text-13); font-weight: 500; }
+.x-make-box textarea { display: block; width: 100%; height: auto; padding: var(--lobby-space-10) var(--lobby-space-12); resize: vertical; font-size: var(--lobby-text-14); line-height: 1.45; }
+.x-make-box textarea::placeholder { color: var(--lobby-color-text-muted); }
+.x-make-box .acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lobby-space-8) var(--lobby-space-12); margin-top: var(--lobby-space-12); }
+.x-make-box .c-btn { height: 34px; }
+.x-make-agent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lobby-space-4) var(--lobby-space-6); min-height: var(--lobby-size-24); margin: 0; color: var(--lobby-color-text-muted); font-size: var(--lobby-text-13); }
+.x-make-agent > .limit { flex-basis: 100%; }
+.x-make-line { margin-top: var(--lobby-space-10); }
+.x-make-agent > .ic { flex: none; width: var(--lobby-size-16); height: var(--lobby-size-16); }
+.x-make-agent.is-missing > .ic { color: var(--lobby-color-link); }
+.x-make-said { margin: var(--lobby-space-10) 0 0; color: var(--lobby-color-text-muted); font-size: var(--lobby-text-13); line-height: 1.45; }
+.x-make-said:empty { display: none; }
+/* The plain red is too faint for small text on white. */
+.x-make-said.is-error, .x-making-remove .x-comm-link.is-danger { color: color-mix(in srgb, var(--lobby-color-danger) 78%, var(--lobby-color-text)); }
+.x-community .x-make-h2 { margin: var(--lobby-space-40) 0 var(--lobby-space-12); font-size: 16px; }
+.x-community ol { margin: 0; padding: 0; list-style: none; }
+.x-make-next { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--lobby-space-16); }
+.x-make-next > li { padding: var(--lobby-space-16); border: var(--lobby-border-1) solid var(--lobby-color-border-strong); border-radius: var(--lobby-radius-12); }
+.x-make-next .mark, .x-make-row > .mark { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 9px; background: color-mix(in srgb, var(--lobby-color-link) 16%, transparent); color: var(--lobby-color-link); }
+.x-make-next .mark > .ic, .x-make-row > .mark > .ic { width: var(--lobby-size-16); height: var(--lobby-size-16); }
+.x-make-next .name { margin: var(--lobby-space-12) 0 var(--lobby-space-4); }
+.x-make-row { display: flex; align-items: center; gap: var(--lobby-space-12); width: 100%; margin-top: var(--lobby-space-32); padding: 14px var(--lobby-space-16); border: var(--lobby-border-1) dashed var(--lobby-color-border-hover); border-radius: var(--lobby-radius-12); background: transparent; color: var(--lobby-color-text); text-align: start; cursor: pointer; }
+.x-make-row:hover { background: var(--lobby-color-hover); }
+.x-make-row > .chev { flex: none; width: var(--lobby-size-16); height: var(--lobby-size-16); color: var(--lobby-color-text-muted); }
+.x-making-shelf { margin-bottom: var(--lobby-space-32); }
+.x-comm-row > .c-spin { width: var(--lobby-size-16); height: var(--lobby-size-16); }
+.x-community .s-logo > .ic { width: 18px; height: 18px; color: var(--lobby-color-link); }
+.x-comm-link.is-quiet { color: var(--lobby-color-text-muted); }
+.x-comm-link.is-danger { color: var(--lobby-color-danger); }
+
+/* Being made. */
+.x-making-top { display: flex; align-items: flex-start; gap: var(--lobby-space-16); margin-bottom: var(--lobby-space-20); }
+.x-making-top > .s-logo { width: 52px; height: 52px; border-radius: 13px; font-size: var(--lobby-text-15); }
+.x-making-top > .s-logo > img, .x-making-top > .s-logo > .ic { width: 28px; height: 28px; }
+.x-making-top > .grow { flex: 1; min-width: 0; }
+.x-making-top h1 { margin: 0; overflow-wrap: anywhere; }
+.x-making-top > .c-btn { flex: none; height: 34px; }
+.x-making-top .x-make-lead { margin: var(--lobby-space-8) 0 0; }
+.x-making-quote { display: -webkit-box; margin: var(--lobby-space-6) 0 0; padding-inline-start: var(--lobby-space-10); overflow: hidden; border-inline-start: 2px solid var(--lobby-color-border-hover); color: var(--lobby-color-text-muted); font-size: var(--lobby-text-14); line-height: 1.5; overflow-wrap: anywhere; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+.x-making-card { margin-bottom: var(--lobby-space-16); padding: var(--lobby-space-8) var(--lobby-space-20); border: var(--lobby-border-1) solid var(--lobby-color-border-strong); border-radius: var(--lobby-radius-12); }
+.x-making-steps > li { display: flex; align-items: flex-start; gap: var(--lobby-space-12); min-height: 44px; padding: var(--lobby-space-12) 0; }
+.x-making-steps > li + li { border-top: var(--lobby-border-1) solid var(--lobby-color-border); }
+.x-making-steps > li > .ic, .x-making-steps > li > .c-spin, .x-making-steps .ring { flex: none; width: var(--lobby-size-16); height: var(--lobby-size-16); margin-top: 1px; }
+.x-making-steps > li > .ic { color: var(--lobby-color-success); }
+.x-making-steps .ring { box-sizing: border-box; border: 1.5px solid var(--lobby-color-border-hover); border-radius: 50%; }
+.x-making-steps > li:not(.is-now) .name { color: var(--lobby-color-text-muted); font-weight: inherit; }
+.x-making-steps .time { flex: none; color: var(--lobby-color-text-muted); font-size: var(--lobby-text-13); font-variant-numeric: tabular-nums; }
+
+/* Made: its picture and what can be done with it, beside its name, what was looked at and what it asks for. */
+.x-making-pic { position: relative; display: block; width: 100%; padding: 0; overflow: hidden; border: var(--lobby-border-1) solid var(--lobby-color-border-strong); border-radius: var(--lobby-radius-12); background: var(--lobby-color-hover); color: var(--lobby-color-text); text-align: start; cursor: pointer; }
+.x-making-pic:hover { border-color: var(--lobby-color-border-hover); }
+.x-making-pic > img { display: block; width: 100%; aspect-ratio: 10 / 7; object-fit: cover; object-position: top; user-select: none; }
+.x-making-pic > .s-logo { width: 72px; height: 72px; margin: var(--lobby-space-48) auto; border-radius: 18px; }
+.x-making-pic > .cap { display: flex; align-items: center; gap: var(--lobby-space-12); padding: var(--lobby-space-12) var(--lobby-space-16); border-top: var(--lobby-border-1) solid var(--lobby-color-border-strong); background: var(--lobby-color-bg); color: var(--lobby-color-text-muted); font-size: var(--lobby-text-12); line-height: 1.4; }
+.x-making-pic > .cap > .c-btn { flex: none; color: var(--lobby-color-text); }
+.x-comm-main > .about.x-making-about { margin-top: var(--lobby-space-16); }
+.x-making-note { margin-bottom: var(--lobby-space-16); }
+.x-making-change { margin-top: var(--lobby-space-24); }
+.x-community .x-making-h2 { margin: var(--lobby-space-32) 0 var(--lobby-space-8); font-size: 16px; }
+.x-community .x-making-notes, .x-community .x-making-open ul, .x-community .x-making-fixed ul { padding-inline-start: 18px; list-style: disc; }
+.x-making-notes > li { margin-top: var(--lobby-space-4); font-size: var(--lobby-text-14); line-height: 1.5; overflow-wrap: anywhere; }
+.x-making-open { margin-top: var(--lobby-space-24); padding: var(--lobby-space-16); border: var(--lobby-border-1) solid color-mix(in srgb, var(--lobby-color-waiting) 45%, transparent); border-radius: var(--lobby-radius-12); background: color-mix(in srgb, var(--lobby-color-waiting) 8%, transparent); }
+.x-making-open > .top { display: flex; align-items: center; gap: var(--lobby-space-8); }
+.x-making-open > .top > .ic { flex: none; width: var(--lobby-size-16); height: var(--lobby-size-16); }
+.x-making-open > .top > h2 { flex: 1; font-size: 15px; }
+.x-making-open > ul > li { margin-top: var(--lobby-space-8); font-size: var(--lobby-text-13); line-height: 1.5; overflow-wrap: anywhere; }
+.x-making-fixed { margin-top: var(--lobby-space-12); font-size: var(--lobby-text-12); color: var(--lobby-color-text-muted); }
+.x-making-fixed > summary { min-height: var(--lobby-size-24); cursor: pointer; }
+.x-making-fixed li { margin-top: var(--lobby-space-4); line-height: 1.45; overflow-wrap: anywhere; }
+.x-making-remove { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lobby-space-4) var(--lobby-space-8); min-height: var(--lobby-size-24); margin: var(--lobby-space-16) 0 0; color: var(--lobby-color-text-muted); font-size: var(--lobby-text-13); }
+.x-making-remove .x-comm-link { padding-inline-start: 0; }
 
 /* An app's page: its pictures and words, and beside them what it is, whether it is ready and what it can reach. The
    side comes first in the page, so the keyboard meets the name and the button before the pictures. */
@@ -500,7 +569,12 @@ button.x-comm-pick, button.x-comm-card, button.x-comm-row, button.x-comm-other {
   .x-comm-picks { grid-template-rows: none; }
   .x-comm-pick, .x-comm-pick.is-first, .x-comm-picks.is-2 > .x-comm-pick:last-child { grid-row: auto; }
   .x-comm-pick > .pic { flex: none; aspect-ratio: 16 / 9; }
-  .x-comm-bar, .x-comm-shelf > .top { flex-wrap: wrap; }
+  .x-comm-bar, .x-comm-shelf > .top, .x-comm-head { flex-wrap: wrap; }
+  .x-make-next { grid-template-columns: minmax(0, 1fr); }
+  /* One being tried: the button to add it, then the app itself, then what it asks to reach. */
+  .x-making .x-comm-side { display: contents; }
+  .x-making .x-comm-main { order: 1; }
+  .x-making .x-comm-side > h2, .x-making .x-comm-side > .x-comm-reach { order: 2; }
 }
 
 /* While the list is read: the page it will be, in the design system's grey blocks. */
@@ -515,6 +589,8 @@ button.x-comm-pick, button.x-comm-card, button.x-comm-row, button.x-comm-other {
 .x-commtab { user-select: none; }
 /* The Community tab: a blue globe before its name (the product owner, 2026-12-16), in Home's bar and in settings'. */
 .x-commtab > .ic { color: var(--lobby-color-info); }
+/* An app the person asked for is finished and not seen yet (ADR 0104): a dot after the name, said in the tab's own name. */
+.x-commtab.has-news > .t::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-inline-start: 6px; border-radius: 50%; background: var(--lobby-color-success); vertical-align: 2px; }
 /* Something can be updated (ADR 0074): a small button beside the gear, with a dot in the link colour. It steps aside
    while Home is being edited, as the gear does. */
 .x-update { flex: none; height: var(--lobby-size-24); padding: 0 var(--lobby-space-8); margin-inline-end: var(--lobby-space-4); gap: var(--lobby-space-6); font-size: var(--lobby-text-12); line-height: var(--lobby-leading-12); letter-spacing: var(--lobby-tracking-12); -webkit-app-region: no-drag; }

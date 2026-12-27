@@ -209,6 +209,28 @@ if (onBoard) {
     communityHere: () => ipcRenderer.invoke("board:community-here"),
     // A request for an app no one has made, with Lobby's guide, to the clipboard: main writes it.
     copyRequest: (words: string) => ipcRenderer.invoke("board:community-request", words),
+    // Making an app from the person's words (ADR 0104): what there is, each thing they can press, and the list as it changes.
+    making: () => ipcRenderer.invoke("board:making"),
+    makeApp: (words: string) => ipcRenderer.invoke("board:making-start", words),
+    changeMaking: (id: string, words: string) => ipcRenderer.invoke("board:making-change", id, words),
+    fixMaking: (id: string) => ipcRenderer.invoke("board:making-fix", id),
+    retryMaking: (id: string) => ipcRenderer.invoke("board:making-retry", id),
+    stopMaking: (id: string) => ipcRenderer.invoke("board:making-stop", id),
+    deleteMaking: (id: string) => ipcRenderer.invoke("board:making-delete", id),
+    tryMaking: (id: string) => ipcRenderer.invoke("board:making-try", id),
+    addMaking(id: string): void {
+      ipcRenderer.invoke("board:making-add", id).catch(() => undefined);
+    },
+    makingAgent(): void {
+      ipcRenderer.invoke("board:making-agent").catch(() => undefined);
+    },
+    onMaking(cb: (list: unknown) => void): () => void {
+      const listener = (_event: IpcRendererEvent, list: unknown) => cb(list);
+      ipcRenderer.on("board:making-changed", listener);
+      return () => {
+        ipcRenderer.removeListener("board:making-changed", listener);
+      };
+    },
     // The Community tab from settings: on its list (null), on an app's page (its id), or where it was (undefined).
     onOpenCommunity(cb: (view: string | null | undefined) => void): () => void {
       const listener = (_event: unknown, view: unknown) => cb(typeof view === "string" || view === null ? view : undefined);

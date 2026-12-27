@@ -209,6 +209,7 @@ describe("a request for an app no one has made", () => {
   });
 
   it("is refused when it isn't words, is empty or is too long", () => {
-    for (const bad of [undefined, 7, "", "   ", "x".repeat(MAX_REQUEST + 1)]) expect(requestWithGuide(bad, "# Guide")).toBeUndefined();
+    for (const bad of [undefined, 7, "", "   ", requestFor("x".repeat(MAX_REQUEST + 1))]) expect(requestWithGuide(bad, "# Guide")).toBeUndefined();
+    expect(requestWithGuide(requestFor("x".repeat(MAX_REQUEST)), "# Guide")).toContain("# Guide");
   });
 });

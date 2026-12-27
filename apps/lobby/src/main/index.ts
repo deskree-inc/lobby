@@ -1,11 +1,11 @@
 import { execFile, spawn } from "node:child_process";
-import { X509Certificate } from "node:crypto";
+import { randomBytes, X509Certificate } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { access, appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { app, autoUpdater, BrowserWindow, clipboard, dialog, Menu, nativeImage, nativeTheme, net, Notification, protocol, session, shell, Tray, webContents, webFrameMain, type WebFrameMain } from "electron";
-import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_HERE, BOARD_COMMUNITY_REQUEST, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, BOARD_OPEN_UPDATE, BOARD_UPDATES, BOARD_UPDATES_CHANGED, BOARD_PANEL_WIDTH, BOARD_PANEL_WIDTH_CHANGED, LOBBY_EVENT, LOBBY_HOME_SHOWN, LOBBY_WAKE, LOBBY_TOOL_RUN } from "../shared/ipc";
+import { BOARD_CHANGED, BOARD_DOCS, BOARD_DOCS_COPY, BOARD_DOCS_TAB, BOARD_OPEN_DOCS, BOARD_COMMUNITY, BOARD_COMMUNITY_ADD, BOARD_COMMUNITY_HERE, BOARD_COMMUNITY_REQUEST, BOARD_COMMUNITY_TAB, BOARD_GO_HOME, BOARD_MAKING, BOARD_MAKING_ADD, BOARD_MAKING_AGENT, BOARD_MAKING_CHANGE, BOARD_MAKING_CHANGED, BOARD_MAKING_DELETE, BOARD_MAKING_FIX, BOARD_MAKING_RETRY, BOARD_MAKING_START, BOARD_MAKING_STOP, BOARD_MAKING_TRY, BOARD_OPEN_COMMUNITY, BOARD_MICROAPPS, BOARD_OPEN_SETTINGS, BOARD_RUN, BOARD_SURFACE, BOARD_SURFACE_MENU, BOARD_SHOW_HOME, BOARD_PREPARE_SETTINGS, BOARD_MOVE_TAB, BOARD_OPEN_BEHIND, BOARD_SPLIT_HOVER, BOARD_SPLIT_DROP, BOARD_SPLIT_RATIO, BOARD_SEPARATE, BOARD_HOME_MENU, BOARD_EDITING, BOARD_EDIT_LAYOUT, BOARD_CHROME, BOARD_FULL_SCREEN, BOARD_OPEN_UPDATE, BOARD_UPDATES, BOARD_UPDATES_CHANGED, BOARD_PANEL_WIDTH, BOARD_PANEL_WIDTH_CHANGED, LOBBY_EVENT, LOBBY_HOME_SHOWN, LOBBY_WAKE, LOBBY_TOOL_RUN } from "../shared/ipc";
 import { loadHeld, loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
@@ -64,6 +64,10 @@ import { docsMarkdown, type Docs } from "../shared/docs";
 import { artifactFetch, artifactFolder, artifactSiteFolder, olderHandshake, PrivateArtifact, publicArtifact } from "./microapps/artifact";
 import { savedByClaude } from "./microapps/artifact-save";
 import { createDrafts } from "./microapps/drafts";
+import { createMaker } from "./making/maker";
+import { makingNews } from "./making/news";
+import { createTrials } from "./making/trial";
+import type { MakingNow } from "../shared/making";
 import { loadFolderGrants, touchesOwn } from "./microapps/folders";
 import { folderFiles } from "./microapps/folder-files";
 import { fetchFromGit, systemGit, type GitHubLogin } from "./microapps/git";
@@ -523,6 +527,9 @@ function pageFrames(): WebFrameMain[] {
   return frames;
 }
 
+// An app being tried is closed with Lobby's window, as an added app's own window is.
+let closeTrials: () => void = () => undefined;
+
 function createWindow(identity: FrameIdentity, registry: MicroappRegistry, commands: Commands,
   settingsFor: (window: BrowserWindow) => SettingsHost, tasksFor: (window: BrowserWindow) => TasksHost, tools: ToolRegistry,
   grants: Grants): void {
@@ -640,6 +647,7 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   contents.on("destroyed", forgetAll);
   mainWindow.on("closed", () => {
     if (current === state) current = undefined;
+    closeTrials();
   });
 
   const pages = createSurfaces({
@@ -841,6 +849,7 @@ async function start(): Promise<void> {
   let closeShared: () => Promise<unknown> = async () => undefined;
   // Set once the agent connector exists: its server stops and its address file goes at quit.
   let closeAgent: () => Promise<unknown> = async () => undefined;
+  let closeMaker: () => Promise<unknown> = async () => undefined;
   let quitting = false;
   app.on("will-quit", (event) => {
     stopCommands();
@@ -848,7 +857,7 @@ async function start(): Promise<void> {
     quitting = true;
     event.preventDefault();
     const waited = new Promise((resolve) => setTimeout(resolve, QUIT_WAIT_MS));
-    const closing = Promise.all([closeTasks().catch(() => undefined), discardStaged().catch(() => undefined), closeShared().catch(() => undefined),
+    const closing = Promise.all([closeMaker().catch(() => undefined).then(() => closeTasks()).catch(() => undefined), discardStaged().catch(() => undefined), closeShared().catch(() => undefined),
       closeAgent().catch(() => undefined)]);
     void Promise.race([closing, waited])
       .then(() => sessions.close().catch(() => undefined))
@@ -1098,7 +1107,29 @@ async function start(): Promise<void> {
   const draftsDir = join(userData, "drafts");
   await mkdir(draftsDir, { recursive: true, mode: 0o700 });
   await chmod(draftsDir, 0o700);
-  const drafts = createDrafts({ dir: userData, tasks, importer: imports, templateDir: templateDir(), guideFile: guideFile() });
+  const drafts = createDrafts({ dir: userData, templateDir: templateDir(), guideFile: guideFile() });
+  // The apps made from the person's words in Community (ADR 0104): the agent only reads, Lobby writes the files, and
+  // Settings' review is the one way any of them is added.
+  const trials = createTrials({ preload: join(__dirname, "../preload/lobby.js"), pagesDir: join(__dirname, "../renderer"), designDir: designDir(), quiet });
+  const maker = createMaker({ dir: userData, tasks, agent: () => sessions.taskAgent(), guide: () => readFile(guideFile(), "utf8"), trial: trials.run,
+    limits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES }, taken: (id) => registry.sourceOf(id) !== undefined, lookup: (id) => registry.get(id) });
+  await maker.load();
+  closeTrials = () => trials.closeAll();
+  closeMaker = () => {
+    trials.closeAll();
+    return maker.close();
+  };
+  // Added: its folder here has done its work. The record keeps a name made for one review and not the app's number, which
+  // another app made later may have.
+  const reviewed = new Map<string, string>();
+  imports.onApproved((id) => {
+    const source = registry.sourceOf(id);
+    const made = source?.kind === "draft" ? reviewed.get(source.draft) : undefined;
+    if (made !== undefined) {
+      trials.closeAll(made);
+      void maker.discard(made);
+    }
+  });
   // The lobby command runs the tool beside this build: a packaged Lobby with its own executable, one run from the
   // repository with node (ADR 0100). It is given the home folder and PATH from here only, and that PATH is the one a
   // terminal has, without the folders Lobby adds to its own.
@@ -1255,6 +1286,47 @@ async function start(): Promise<void> {
       (path) => access(path).then(() => true, () => false)),
     gh: async () => (await gh()) !== null });
   handleFor("board", BOARD_COMMUNITY_HERE, check, () => communityHere());
+  // Making an app (ADR 0104). The board gives the person's words or an app's number; which agent, which folder and what
+  // is run in it are main's own. Adding one stays Settings', where the person sees what it asks for.
+  handleFor("board", BOARD_MAKING, check, async (): Promise<MakingNow> => {
+    const here = await communityHere();
+    return { list: maker.list(), with: { agent: sessions.taskAgent(), ready: here.agent, any: here.anyAgent } };
+  });
+  handleFor("board", BOARD_MAKING_START, check, (_caller, words) => maker.start(words));
+  handleFor("board", BOARD_MAKING_CHANGE, check, (_caller, id, words) => maker.change(id, words));
+  handleFor("board", BOARD_MAKING_FIX, check, (_caller, id) => maker.fix(id));
+  handleFor("board", BOARD_MAKING_RETRY, check, (_caller, id) => maker.retry(id));
+  handleFor("board", BOARD_MAKING_STOP, check, (_caller, id) => maker.stop(id));
+  handleFor("board", BOARD_MAKING_DELETE, check, (_caller, id) => {
+    if (typeof id === "string") trials.closeAll(id);
+    return maker.discard(id);
+  });
+  handleFor("board", BOARD_MAKING_TRY, check, (_caller, id) => {
+    const made = maker.appOf(id);
+    return made !== undefined && trials.open(id as string, made);
+  });
+  handleFor("board", BOARD_MAKING_ADD, check, (_caller, id) => {
+    if (maker.folderOf(id) !== undefined) settings?.open(`making:${id as string}`);
+  });
+  handleFor("board", BOARD_MAKING_AGENT, check, () => settings?.open("agents"));
+  // The board follows it, and the person is told when it ends while Lobby is not in front:
+  // in front, the Community tab shows it.
+  const news = makingNews();
+  maker.onChange((list) => {
+    const main = mainFrame();
+    if (main && isBoard(main)) main.send(BOARD_MAKING_CHANGED, list);
+    for (const m of list) if (m.state === "working") trials.closeAll(m.id);
+    const said = news(list);
+    if (said === undefined || quiet || current?.window.isFocused() === true || !Notification.isSupported()) return;
+    const n = new Notification({ title: said.title, body: said.body });
+    n.on("click", () => {
+      showWindow();
+      settings?.close();
+      const frame = mainFrame();
+      if (frame && isBoard(frame)) frame.send(BOARD_OPEN_COMMUNITY, `making:${said.id}`);
+    });
+    n.show();
+  });
   // Docs (ADR 0061): Lobby's own README and guide, read from its own files when asked, as one Markdown text. Neither
   // call takes an argument: the board can ask for that text, or for it to go to the clipboard, and nothing else.
   const readDocs = async (): Promise<Docs> => {
@@ -1574,7 +1646,8 @@ async function start(): Promise<void> {
   const domainsOf = (id: string) => (registry.get(id)?.network ?? []).filter((host) => grants.has(id, `domain:${host}`));
   protocol.handle(SCHEME, handler({ registry, pagesDir: join(__dirname, "../renderer"), designDir: designDir(), domainsOf,
     peersOf: (id) => grants.has(id, "peer-connections"),
-    stagedIcon: (token) => imports.stagedIcon(token), communityImage: (id, kind) => community.image(id, kind) }));
+    stagedIcon: (token) => imports.stagedIcon(token), communityImage: (id, kind) => community.image(id, kind),
+    makingIcon: (id) => maker.iconOf(id), makingPicture: (id) => maker.pictureOf(id) }));
   // The second guard, asked on every request of the one session the window and its pages share. Every outside
   // name it lets through is looked up with the session's own resolver, the one its connection will use.
   const cancels = networkGuard({
@@ -1667,8 +1740,21 @@ async function start(): Promise<void> {
     return canceled ? null : filePaths[0] ?? null;
   };
   const settingsFor = (window: BrowserWindow) => createSettingsView({
-    window, sessions, microapps: microappSettings, drafts, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
+    window, sessions, microapps: microappSettings, launcher: lobbyCommand, dir: userData, today, shared, general, privacy,
     components: { ...components, showFolder: async () => { const folder = join(userData, "components"); await mkdir(folder, { recursive: true }); await shell.openPath(folder); } },
+    making: {
+      stage: (id) => {
+        const folder = maker.folderOf(id);
+        if (folder === undefined) throw new Error("There is no such app.");
+        const draft = `${id}-${randomBytes(8).toString("hex")}`;
+        reviewed.set(draft, id);
+        return imports.stageFolder(folder, { kind: "draft", draft });
+      },
+      app: (id) => {
+        const m = maker.appOf(id);
+        return m === undefined ? null : { name: m.name, icon: m.icon !== undefined };
+      },
+    },
     agent: agentConnector,
     taskChoices: agentTaskChoices,
     openAgentPage: (id) => {
@@ -1718,12 +1804,11 @@ async function start(): Promise<void> {
     },
     chooseFolder: chooseFolderIn(window), chooseArtifact: chooseArtifactIn(window), stopArtifactLink: () => artifactWait.abort(),
     usage: () => usageByMicroapp(app.getAppMetrics(), processIds(identity.processes(), host?.processes() ?? new Map(), background.processes(), hostPages.processes())),
-    openTasks: () => tasksView?.open(),
     quiet,
   });
   const tasksFor = (window: BrowserWindow) => createTasksView({ window, tasks, feed: asks, chrome: () => bar, quiet });
   // A new ask brings the task view up, since nothing else in Lobby opens it for a microapp's task: the person answers
-  // it there. A draft's task opens it when it starts (settings).
+  // it there.
   let asked = new Set<string>();
   asks.onChange((pending) => {
     const fresh = pending.some((a) => !asked.has(a.id));

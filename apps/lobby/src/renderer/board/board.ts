@@ -8,6 +8,8 @@ import { addAt, cellsFor, emptyCells, moveTo, rowsUsed, samePlaces, settle, type
 import { iconSvg, type IconName } from "../../shared/icons";
 import type { SharedSession } from "../../shared/types";
 import { BROWSE, communityPage as drawCommunity, type Browse, type CommunityList, type CommunityPage } from "./community-view";
+import { MAKE, makingOf } from "./making-view";
+import type { MakeAnswer, MakeWith, Making, MakingNow } from "../../shared/making";
 import { docsNodes, markDocsRail, type DocsText } from "./docs-view";
 import { DOCS_LINK } from "../../shared/docs";
 import { isGroupId, type Here } from "../../shared/community-page";
@@ -35,6 +37,17 @@ interface BoardApi {
   communityTab(place: number | null): void;
   communityHere(): Promise<Here>;
   copyRequest(words: string): Promise<boolean>;
+  making(): Promise<MakingNow>;
+  makeApp(words: string): Promise<MakeAnswer>;
+  changeMaking(id: string, words: string): Promise<MakeAnswer>;
+  fixMaking(id: string): Promise<MakeAnswer>;
+  retryMaking(id: string): Promise<MakeAnswer>;
+  stopMaking(id: string): Promise<void>;
+  deleteMaking(id: string): Promise<void>;
+  tryMaking(id: string): Promise<boolean>;
+  addMaking(id: string): void;
+  makingAgent(): void;
+  onMaking(cb: (list: Making[]) => void): () => void;
   onGoHome(cb: () => void): () => void;
   addFromCommunity(id: string): void;
   docs(): Promise<Exclude<DocsText, "loading">>;
@@ -1410,6 +1423,74 @@ function lookHere(): void {
   }, () => undefined);
 }
 
+// ---- Apps made from the person's words (ADR 0104)
+
+let makings: Making[] = [];
+let makeWith: MakeWith | undefined;
+const unseen = new Set<string>();   // finished while the person was looking at something else
+
+function lookMaking(): Promise<void> {
+  return api.making().then((now) => {
+    makeWith = now.with;
+    heardMaking(now.list);
+  }, () => undefined);
+}
+
+// One that ends where the person can't see it leaves a dot on its tab, which is opened behind if it was closed.
+function heardMaking(list: Making[]): void {
+  const before = new Map(makings.map((m) => [m.id, m.state]));
+  makings = list;
+  const lit = community.open && community.shown && open.front === null;
+  for (const m of list) if (before.get(m.id) === "working" && (m.state === "ready" || m.state === "failed")) unseen.add(m.id);
+  for (const id of [...unseen]) if (!list.some((m) => m.id === id)) unseen.delete(id);
+  if (unseen.size > 0 && !community.open) {
+    community = { ...community, open: true, shown: false, view: null };
+    saveCommunity();
+  }
+  // Its page has nothing left to show: added or deleted, here or in settings.
+  const own = makingOf(community.view);
+  if (own !== undefined && !list.some((m) => m.id === own)) {
+    community.view = null;
+    saveCommunity();
+    showCommunity();
+    if (lit) communityPage.querySelector<HTMLElement>("h1")?.focus();
+    return;
+  }
+  communityDrawn?.page.refresh();
+  showCommunity();
+}
+
+// Whether Community, in front, shows that app now: its own page, or the list with nothing searched for or picked.
+function onShow(id: string): boolean {
+  return makingOf(community.view) === id || (community.view === null && community.browse.query === "" && community.browse.group === null);
+}
+
+function markCommunityTab(lit: boolean): void {
+  if (lit) for (const id of [...unseen]) if (onShow(id)) unseen.delete(id);
+  if (communityTab === undefined) return;
+  communityTab.classList.toggle("has-news", unseen.size > 0);
+  communityTab.title = unseen.size > 0 ? "Community: an app you asked for is finished" : "Community";
+  communityTab.setAttribute("aria-label", communityTab.title);
+}
+
+// To an app's page, the page that asks for one, one being made, or the list.
+function showView(view: string | null): void {
+  const left = community.view;
+  if (view !== null && left === null) communityFrom = (document.activeElement as HTMLElement | null)?.dataset.key;
+  community.view = view;
+  saveCommunity();
+  showCommunity();
+  communityPage.scrollTop = 0;
+  lookHere();
+  void lookMaking();
+  // The keyboard lands on the page's title, or back on the card it left.
+  const back = (by: string, value: string | null | undefined) => (view === null && typeof value === "string"
+    ? communityPage.querySelector<HTMLElement>(`.x-comm-results [data-${by}="${CSS.escape(value)}"]`) : null);
+  const card = back("key", communityFrom) ?? back("id", left);
+  if (view === null) communityFrom = undefined;
+  (card ?? communityPage.querySelector<HTMLElement>("h1"))?.focus();
+}
+
 // The tab there or not, lit or not (Home lit when nothing is in front and it is not), and the page drawn again only
 // when its list or view changed, so a surface push leaves the focus and the scroll where they are.
 function showCommunity(): void {
@@ -1428,47 +1509,65 @@ function showCommunity(): void {
   homeTab.setAttribute("aria-selected", String(homeLit));
   communityTab?.classList.toggle("on", lit);
   communityTab?.setAttribute("aria-selected", String(lit));
+  markCommunityTab(lit);
   // Opened last, the tab lit may be past the strip's end when the tabs scroll.
   if (lit) communityTab?.scrollIntoView({ block: "nearest", inline: "nearest" });
   document.body.classList.toggle("is-community", lit);
-  if (lit && communityPage.hidden) lookHere();
+  if (lit && communityPage.hidden) {
+    lookHere();
+    void lookMaking();
+  }
   communityPage.hidden = !lit;
   if (!lit) return;
   if (communityList === undefined) loadCommunity();
-  if (communityDrawn !== undefined && communityDrawn.list === communityList && communityDrawn.view === community.view) return;
-  const page = drawCommunity(communityList ?? "loading", community.view, {
+  // The pages that make an app show nothing of the list, so its coming leaves what is typed there alone. One whose app
+  // isn't known yet, or any more, is the list.
+  const own = makingOf(community.view);
+  const view = own !== undefined && !makings.some((m) => m.id === own) ? null : community.view;
+  const apart = view === MAKE || makingOf(view) !== undefined;
+  if (communityDrawn !== undefined && communityDrawn.view === view && (apart || communityDrawn.list === communityList)) return;
+  const page = drawCommunity(communityList ?? "loading", view, {
     browse: community.browse,
-    kept: saveCommunity,
+    kept: () => {
+      saveCommunity();
+      // The list may show again an app that finished while something was searched for.
+      markCommunityTab(true);
+    },
     here: () => communityHere,
     installed: (id) => entries.has(id),
-    show: (view) => {
-      const left = community.view;
-      if (view !== null && left === null) communityFrom = (document.activeElement as HTMLElement | null)?.dataset.key;
-      community.view = view;
-      saveCommunity();
-      showCommunity();
-      communityPage.scrollTop = 0;
-      lookHere();
-      // The keyboard lands on the page's title, or back on the card it left.
-      const back = (by: string, value: string | null | undefined) => (view === null && typeof value === "string"
-        ? communityPage.querySelector<HTMLElement>(`.x-comm-results [data-${by}="${CSS.escape(value)}"]`) : null);
-      const card = back("key", communityFrom) ?? back("id", left);
-      if (view === null) communityFrom = undefined;
-      (card ?? communityPage.querySelector<HTMLElement>("h1"))?.focus();
-    },
+    show: showView,
     open: (id) => {
       if (infos.get(id)?.hasPage) void api.run("open_microapp", { id, where: "inside" });
     },
     install: (id) => api.addFromCommunity(id),
     update: (id) => notice.apps.find((a) => a.id === id)?.to,
     openUpdate: (id) => api.openUpdate(id),
-    copyRequest: (words) => api.copyRequest(words),
+    making: {
+      list: () => makings,
+      with: () => makeWith,
+      // The list is asked for before the new one's page is shown: a push may come after the answer.
+      make: async (words) => {
+        const answer = await api.makeApp(words);
+        if (answer.ok) await lookMaking();
+        return answer;
+      },
+      change: (id, words) => api.changeMaking(id, words),
+      fix: (id) => api.fixMaking(id),
+      retry: (id) => api.retryMaking(id),
+      stop: (id) => void api.stopMaking(id).catch(() => undefined),
+      remove: (id) => void api.deleteMaking(id).catch(() => undefined),
+      tryIt: (id) => void api.tryMaking(id).catch(() => undefined),
+      add: (id) => api.addMaking(id),
+      chooseAgent: () => api.makingAgent(),
+      copyRequest: (words) => api.copyRequest(words),
+      show: showView,
+    },
     retry: () => {
       loadCommunity();
       communityPage.querySelector<HTMLElement>("h1")?.focus();
     },
   });
-  communityDrawn = { list: communityList, view: community.view, page };
+  communityDrawn = { list: communityList, view, page };
   communityPage.replaceChildren(...page.nodes);
 }
 
@@ -1893,6 +1992,8 @@ async function start(): Promise<void> {
   // Settings opens the same tab (ADR 0057): Community apps in its ways to add on the list, a Community app's review on
   // that app's page, and the tab in its bar where it was.
   api.onOpenCommunity((view) => openCommunity(view !== undefined ? view : community.open ? community.view : null));
+  api.onMaking(heardMaking);
+  void lookMaking();
   // The Docs tab in settings' bar, or its close button there.
   api.onOpenDocs((open) => (open ? openDocs() : closeDocs()));
   docsPage.addEventListener("scroll", () => markDocsRail(docsPage), { passive: true });
@@ -1927,7 +2028,9 @@ async function start(): Promise<void> {
   new ResizeObserver(() => layOut()).observe(home);
   // Back from another program, such as the one Community said to install.
   window.addEventListener("focus", () => {
-    if (!communityPage.hidden) lookHere();
+    if (communityPage.hidden) return;
+    lookHere();
+    void lookMaking();
   });
   // Lobby losing focus mid-drag (another app, a dialog) puts everything back.
   window.addEventListener("blur", () => {

@@ -262,27 +262,3 @@ test("an ask's summary holding markup shows as characters", async () => {
   expect(await view.locator(".t-asks img").count()).toBe(0);
   expect(await view.title()).not.toBe("x");
 });
-
-// A drafting task (stage 3 plan Task 62) is started from settings with no startedBy, so its ask is the person's own.
-test("a drafting task's ask shows Started by You", async () => {
-  const { board } = await launchProbe();
-  await board.evaluate(() => (window as unknown as { lobbyBoard: { openSettings(): void } }).lobbyBoard.openSettings());
-  let id: number | undefined;
-  await expect.poll(async () => {
-    id = await app!.evaluate(({ webContents }, url) => webContents.getAllWebContents().find((w) => w.getURL().startsWith(url))?.id,
-      "lobby-app://settings/");
-    if (id === undefined) return "none";
-    return app!.evaluate(({ webContents }, wcId) => webContents.fromId(wcId)!.executeJavaScript("typeof window.lobbySettings"), id)
-      .catch(() => "loading");
-  }, LOADED).toBe("object");
-  expect(await app!.evaluate(({ webContents }, wcId) => webContents.fromId(wcId)!.executeJavaScript(
-    `window.lobbySettings.startDraft("A made-up tea timer").then((r) => r.ok, (e) => String(e))`), id!)).toBe(true);
-  const view = await openView();
-  const ask = view.locator(".t-ask");
-  await expect(ask).toHaveCount(1, LOADED);
-  await expect(ask.locator(".t-who")).toHaveText("Started by You");
-  await expect(ask.locator(".t-who b")).toHaveText("You");
-  await expect(ask.locator("h3")).toHaveText("Allow Write?");
-  await expect(ask.locator(".t-summary")).toHaveText("hello.txt");
-  expect(await before(view, ".t-ask .t-who", ".t-ask h3")).toBe(true);
-});

@@ -514,5 +514,8 @@ describe("OpenCode", () => {
     await run(open("acting", spec), allow);
     expect(existsSync(envOut)).toBe(true);
     expect(opencodeAgent.envFor?.({ cwd, mode: "acting" })).toEqual({ OPENCODE_CONFIG_CONTENT: opencodeRules({}) });
+    // The same rules in a read-only task, which goes on after a refusal instead of ending there.
+    const readOnly = JSON.parse(opencodeAgent.envFor!({ cwd, mode: "read-only" }).OPENCODE_CONFIG_CONTENT!);
+    expect(readOnly).toEqual({ ...JSON.parse(opencodeRules({})), experimental: { continue_loop_on_deny: true } });
   }, TIMEOUT);
 });

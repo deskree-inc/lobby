@@ -85,10 +85,15 @@ export function policyFor(site: string, domains?: string[]): string {
 // address is on the list, so all else is left to the policy and the guard: a narrower list was tried, and the engine
 // then put an error page in place of a microapp that tried to leave its site, before Lobby could keep it where it was.
 export const connectionsFor = (peers: boolean): string => `("*://*:*/*"); redirects=allow; webrtc=${peers ? "allow" : "block"}`;
+// For an app that is only being tried (ADR 0104): no address at all is on its list, so not even the name of one is looked
+// up for it, which the policy and the guard never see. A page that tries to leave its site gets the engine's error page.
+export const NO_CONNECTIONS = "(); redirects=allow; webrtc=block";
 
 export function handler(deps: { registry: MicroappRegistry; pagesDir: string; designDir: string;
   domainsOf?(id: string): string[]; peersOf?(id: string): boolean; stagedIcon?(token: string): { dir: string; icon: string } | undefined;
-  communityImage?(id: string, kind: CatalogImageKind): { type: string; bytes: Buffer } | undefined }): (request: Request) => Promise<Response> {
+  communityImage?(id: string, kind: CatalogImageKind): { type: string; bytes: Buffer } | undefined;
+  makingIcon?(id: string): { dir: string; file: string } | undefined; makingPicture?(id: string): string | undefined;
+  noConnections?: true }): (request: Request) => Promise<Response> {
   const { registry, pagesDir, designDir } = deps;
 
   // An installed microapp's icon, for the board's and the settings view's /_icons/<id>. It is served only as an image:
@@ -101,6 +106,15 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
   const iconFile = async (id: string): Promise<string | undefined> => {
     const m = registry.get(id);
     return m === undefined ? undefined : iconIn(m.dir, m.icon);
+  };
+
+  // An app being made (ADR 0104): the picture Lobby took of it, and its own icon, held to an icon's rule.
+  const makingFile = async (path: string): Promise<string | undefined> => {
+    const found = /^\/_making\/([1-9][0-9]{0,8})\/(icon|picture)$/.exec(path);
+    if (!found) return undefined;
+    if (found[2] === "picture") return deps.makingPicture?.(found[1]!);
+    const own = deps.makingIcon?.(found[1]!);
+    return own === undefined ? undefined : iconIn(own.dir, own.file);
   };
 
   // /_lobby/ is Lobby's inside every site: the design files, never a microapp's own file of that name.
@@ -138,7 +152,8 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
         const image = found ? deps.communityImage?.(found[1]!, found[2] as CatalogImageKind) : undefined;
         if (image === undefined) return respond(404, boardPolicy);
         return new Response(new Uint8Array(image.bytes), { status: 200, headers: { "content-type": image.type, "content-security-policy": boardPolicy } });
-      } else if (path.startsWith("/assets/")) file = await inside(pagesDir, path);
+      } else if (path.startsWith("/_making/")) file = await makingFile(path);
+      else if (path.startsWith("/assets/")) file = await inside(pagesDir, path);
       return serve(file, boardPolicy);
     }
 
@@ -156,6 +171,8 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
         // The icon of a microapp under review, from the review's own copy, held to the same rule as an installed one's.
         const staged = deps.stagedIcon?.(path.slice("/_review-icon/".length));
         file = staged === undefined ? undefined : await iconIn(staged.dir, staged.icon);
+      } else if (/^\/_making\/[0-9]+\/icon$/.test(path)) {
+        file = await makingFile(path);
       } else if (path.startsWith("/_community/")) {
         // A Community app's icon, as the board has it, for its review while its folder is fetched.
         const found = /^\/_community\/([a-z0-9][a-z0-9-]{0,39})\/icon$/.exec(path);
@@ -219,7 +236,7 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
     const sandbox = ownOrigin ? "; sandbox allow-scripts allow-same-origin" : "; sandbox allow-scripts";
     const policy = policyFor(url.host, deps.domainsOf?.(m.id)) + sandbox;
     // Only that same load of the full page may make peer connections, while the person has the switch on (ADR 0097).
-    const connections = connectionsFor(fullPage && deps.peersOf?.(m.id) === true);
+    const connections = deps.noConnections ? NO_CONNECTIONS : connectionsFor(fullPage && deps.peersOf?.(m.id) === true);
     if (request.method !== "GET") return respond(405, policy, connections);
     if (path === HOST_PAGE) {
       if (!(m.declared ?? []).includes("shared-sessions")) return respond(404, policy, connections);
