@@ -5,7 +5,6 @@ import type { BrowserWindow, IpcMainInvokeEvent, WebFrameMain } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Launcher } from "../launcher";
 import type { GeneralSettings } from "../general";
-import type { Drafts } from "../microapps/drafts";
 import type { MicroappSettings } from "../microapps/settings";
 import type { SessionsService } from "../sessions";
 import type { createPrivacy } from "./privacy";
@@ -95,10 +94,9 @@ function standIns() {
     remove: vi.fn(async () => ({ ok: true })),
     onChange: vi.fn((_cb: () => void) => unsubscribeMicroapps),
   };
-  const drafts = { start: vi.fn(async () => ({ ok: true, draft: "1", sessionId: "s" })), stage: vi.fn(async () => ({})) };
+  const making = { stage: vi.fn(async () => ({}) as never), app: vi.fn(() => null) };
   const launcher = { status: vi.fn(async () => ({})), install: vi.fn(async () => ({})), remove: vi.fn(async () => ({})) };
   const chooseFolder = vi.fn(async (): Promise<string | null> => "/made-up/chosen");
-  const openTasks = vi.fn();
   // The shared sessions' deps (stage 4 Task 93), every one a spy.
   const shared = {
     sessions: { of: vi.fn(() => undefined), invitation: vi.fn(() => undefined), join: vi.fn(async () => ({ ok: true })), remove: vi.fn(),
@@ -129,7 +127,7 @@ function standIns() {
     install: vi.fn(() => false), setAutomatic: vi.fn(), openReleases: vi.fn(), onChange: vi.fn(() => unsubscribeUpdates),
   };
   const openAgentPage = vi.fn();
-  return { openAgentPage, sessions, microapps, unsubscribeMicroapps, drafts, launcher, chooseFolder, openTasks, shared, general, privacy, updates, unsubscribeUpdates };
+  return { openAgentPage, sessions, microapps, unsubscribeMicroapps, making, launcher, chooseFolder, shared, general, privacy, updates, unsubscribeUpdates };
 }
 
 function make(quiet?: boolean) {
@@ -139,11 +137,10 @@ function make(quiet?: boolean) {
     window: window as unknown as BrowserWindow,
     sessions: s.sessions as unknown as SessionsService,
     microapps: s.microapps as unknown as MicroappSettings,
-    drafts: s.drafts as unknown as Pick<Drafts, "start" | "stage">,
+    making: s.making,
     launcher: s.launcher as unknown as Launcher,
     chooseFolder: s.chooseFolder, chooseArtifact: s.chooseFolder, stopArtifactLink: () => {},
     usage: () => [],
-    openTasks: s.openTasks,
     openAgentPage: s.openAgentPage,
     dir: "/nonexistent",
     today: () => "2026-12-01",
@@ -172,7 +169,7 @@ beforeEach(() => {
 
 describe("settings view", () => {
   it("every settings channel is registered for the settings caller only", async () => {
-    const { host, sessions, microapps, drafts, launcher, chooseFolder, openTasks, shared, general, privacy, updates } = make();
+    const { host, sessions, microapps, making, launcher, chooseFolder, shared, general, privacy, updates } = make();
     // Open, so a settings frame exists while the others call; opening adds its listeners, cleared here.
     host.open();
     sessions.onChange.mockClear();
@@ -187,8 +184,8 @@ describe("settings view", () => {
       }
     }
     const used = [sessions.state, sessions.onChange, sessions.harnessPlan, sessions.harnessConnect, sessions.harnessDisconnect,
-      sessions.taskModel, sessions.setTaskModel, ...Object.values(microapps), ...Object.values(drafts), ...Object.values(launcher),
-      chooseFolder, openTasks, ...Object.values(shared.sessions), ...Object.values(shared.settings), shared.prepare, shared.digestOf, shared.installed,
+      sessions.taskModel, sessions.setTaskModel, ...Object.values(microapps), ...Object.values(making), ...Object.values(launcher),
+      chooseFolder, ...Object.values(shared.sessions), ...Object.values(shared.settings), shared.prepare, shared.digestOf, shared.installed,
       shared.clipboard.writeText, shared.pending, shared.clearPending, shared.connect, ...Object.values(general), ...Object.values(privacy),
       ...Object.values(updates)];
     for (const fn of used) expect(fn).not.toHaveBeenCalled();
@@ -201,7 +198,7 @@ describe("settings view", () => {
     for (const channel of ["settings:microapps", "settings:set-permission", "settings:set-cap", "settings:usage", "settings:choose-folder-for",
       "settings:forget-always-run", "settings:choose-folder-to-import", "settings:import-dropped-folder", "settings:import-git",
       "settings:approve-import", "settings:discard-import", "settings:check-for-update", "settings:update-all", "settings:update-all-state", "settings:remove-microapp",
-      "settings:start-draft", "settings:stage-draft", "settings:launcher-status", "settings:install-launcher",
+      "settings:stage-making", "settings:making-app", "settings:launcher-status", "settings:install-launcher",
       "settings:remove-launcher", "settings:sessions-settings", "settings:sessions-set-settings", "settings:sessions-read-invitation",
       "settings:sessions-pending-invitation", "settings:sessions-join", "settings:sessions-list", "settings:sessions-copy-invitation",
       "settings:sessions-remove", "settings:sessions-leave", "settings:sessions-check-relay", "settings:privacy-clear-sessions",
@@ -240,8 +237,8 @@ describe("settings view", () => {
       connect: vi.fn(async () => {}), disconnect: vi.fn(async () => {}) };
     const host = createSettingsView({
       window: window as unknown as BrowserWindow, sessions: s.sessions as unknown as SessionsService,
-      microapps: s.microapps as unknown as MicroappSettings, drafts: s.drafts as unknown as Pick<Drafts, "start" | "stage">,
-      launcher: s.launcher as unknown as Launcher, chooseFolder: s.chooseFolder, chooseArtifact: s.chooseFolder, stopArtifactLink: () => {}, usage: () => [], openTasks: s.openTasks,
+      microapps: s.microapps as unknown as MicroappSettings, making: s.making,
+      launcher: s.launcher as unknown as Launcher, chooseFolder: s.chooseFolder, chooseArtifact: s.chooseFolder, stopArtifactLink: () => {}, usage: () => [],
       dir: "/nonexistent", today: () => "2026-12-01", shared: { ...s.shared, allowLoopback: false } as unknown as Omit<SessionChannelDeps, "check">,
       general: s.general, privacy: s.privacy as unknown as ReturnType<typeof createPrivacy>,
       updates: s.updates as unknown as Parameters<typeof createSettingsView>[0]["updates"], agent,

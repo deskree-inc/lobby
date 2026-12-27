@@ -33,12 +33,14 @@ export const cursorAgent: AcpAgentSpec = {
 // The permission rules every OpenCode task runs with (ADR 0083). OpenCode runs a command or an edit without asking by
 // default, so a task's are set to ask, at the top level and for each of its two agents, whose own rules would win
 // otherwise. A read-only task denies every ask. A folder outside the work folder asks too, but one the microapp was
-// granted is allowed, so its tools can reach it; an edit there still asks.
-export function opencodeRules(req: Pick<SessionRequest, "extraFolders">): string {
+// granted is allowed, so its tools can reach it; an edit there still asks. OpenCode ends its turn at the first thing it
+// is refused; a read-only task is told so and goes on, since there nobody refused it but the mode (ADR 0104).
+export function opencodeRules(req: Pick<SessionRequest, "extraFolders"> & { mode?: SessionRequest["mode"] }): string {
   const outside: Record<string, string> = { "*": "ask" };
   for (const f of req.extraFolders ?? []) outside[join(f.path, "*")] = "allow";
   const ask = { edit: "ask", bash: "ask", webfetch: "ask", websearch: "ask", external_directory: outside };
-  return JSON.stringify({ permission: ask, agent: { build: { permission: ask }, plan: { permission: ask } } });
+  return JSON.stringify({ permission: ask, agent: { build: { permission: ask }, plan: { permission: ask } },
+    ...(req.mode === "read-only" ? { experimental: { continue_loop_on_deny: true } } : {}) });
 }
 
 async function executable(path: string): Promise<boolean> {

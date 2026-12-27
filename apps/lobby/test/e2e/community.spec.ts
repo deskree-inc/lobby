@@ -147,13 +147,13 @@ test("when no app does it, the closest are shown and a request goes to the clipb
   await search(page).fill("prepare a wedding");
   await expect(community(page).getByRole("heading", { name: "No app does this yet" })).toBeVisible();
   await expect(card(page, "rehearsal")).toBeVisible();
-  const words = community(page).getByRole("textbox", { name: "Your request" });
-  await expect(words).toHaveValue("Make me a Lobby app for this: prepare a wedding.");
-  await words.fill("Make me a Lobby app to plan a wedding, with a guest list.");
-  await community(page).getByRole("button", { name: "Copy for your agent" }).click();
-  await expect(community(page).getByRole("button", { name: "Copied" })).toBeVisible();
+  const words = community(page).getByRole("textbox", { name: "What should the app do?" });
+  await expect(words).toHaveValue("prepare a wedding");
+  await words.fill("Plan a wedding, with a guest list.");
+  await community(page).getByRole("button", { name: "Copy for another agent" }).click();
+  await expect(community(page).getByText(/^Copied, with Lobby’s guide/)).toBeVisible();
   const copied = await app!.evaluate(({ clipboard }) => clipboard.readText());
-  expect(copied.startsWith("Make me a Lobby app to plan a wedding, with a guest list.\n\n")).toBe(true);
+  expect(copied.startsWith("Make me a Lobby app for this: Plan a wedding, with a guest list.\n\n")).toBe(true);
   expect(copied).toContain("lobby.json");
 });
 

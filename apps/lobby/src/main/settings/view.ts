@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { ipcMain, WebContentsView, type BrowserWindow, type Event, type WebFrameMain } from "electron";
 import {
   AGENT_CONNECT, AGENT_DISCONNECT, AGENT_PLAN, AGENT_STATUS, CONFIG_OPENED_DAYS, CONFIG_SET_TASK_AGENT, CONFIG_SET_TASK_CHOICE, CONFIG_SET_TASK_MODEL, CONFIG_TASK_AGENT, CONFIG_TASK_CHOICES, CONFIG_TASK_MODEL, SETTINGS_AGENT_PAGE, HARNESS_CONNECT, HARNESS_DISCONNECT, HARNESS_PLAN,
-  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_COMMUNITY_ADD, SETTINGS_OPEN_COMMUNITY, SETTINGS_COMMUNITY_APP, SETTINGS_COMMUNITY_PLACE, SETTINGS_OPEN_DOCS, SETTINGS_DOCS_PLACE, SETTINGS_CLOSE_DOCS, SETTINGS_HOME, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED, SETTINGS_PANEL_WIDTH, SETTINGS_PANEL_WIDTH_CHANGED,
+  HARNESS_STATUS, HARNESS_STATUS_CHANGED, SETTINGS_CHROME, SETTINGS_CLOSE, SETTINGS_COMMUNITY_ADD, SETTINGS_MAKING_ADD, SETTINGS_OPEN_COMMUNITY, SETTINGS_COMMUNITY_APP, SETTINGS_COMMUNITY_PLACE, SETTINGS_OPEN_DOCS, SETTINGS_DOCS_PLACE, SETTINGS_CLOSE_DOCS, SETTINGS_HOME, SETTINGS_FULL_SCREEN, SETTINGS_JOIN_STEP, SETTINGS_MICROAPPS_CHANGED, SETTINGS_READY, SETTINGS_SHOWN, SETTINGS_TABS, SETTINGS_OPEN_TAB, SETTINGS_CLOSE_TAB, SETTINGS_SEPARATE, SETTINGS_TABS_CHANGED, SETTINGS_PANEL_WIDTH, SETTINGS_PANEL_WIDTH_CHANGED,
   SETTINGS_GENERAL, SETTINGS_SET_GENERAL,
   SETTINGS_PRIVACY_BACKUPS, SETTINGS_PRIVACY_CLEAR_OPENS, SETTINGS_PRIVACY_CLEAR_SESSIONS, SETTINGS_PRIVACY_SHOW_BACKUPS,
   SETTINGS_PRIVACY_SHOW_FOLDER, SETTINGS_UPDATES, SETTINGS_UPDATES_CHANGED, SETTINGS_UPDATES_CHECK, SETTINGS_UPDATES_INSTALL,
@@ -21,17 +21,18 @@ import type { AgentConnector } from "../connector/agent";
 import type { createGeneral, GeneralSettings } from "../general";
 import { callerCheck, handleFor } from "../host/callers";
 import type { Launcher } from "../launcher";
-import type { Drafts } from "../microapps/drafts";
 import type { MicroappSettings } from "../microapps/settings";
 import { openedDays } from "../opens";
 import type { SessionsService } from "../sessions";
 import { barFrom } from "../window-chrome";
-import { registerMicroappChannels } from "./microapps";
+import { registerMicroappChannels, type MakingReview } from "./microapps";
 import type { createPrivacy } from "./privacy";
 import { registerSessionChannels, type SessionChannelDeps } from "./sessions";
 import type { createUpdates } from "../updates";
 import type { CommunityApp } from "../microapps/catalog";
 
+// Where the Community tab can be asked to open: an app's page, or that of an app being made (ADR 0104).
+const isCommunityView = (view: unknown): view is string => isAppId(view) || (typeof view === "string" && /^making:[1-9][0-9]{0,8}$/.test(view));
 const isAppId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(id);
 
 // `prepare` makes the view ahead of a likely open (the pointer or the keyboard on the gear), hidden; `open` then shows
@@ -39,8 +40,8 @@ const isAppId = (id: unknown): id is string => typeof id === "string" && /^[a-z0
 // Where settings opens: Microapps, or Microapps with "Add from a folder", "Add from git" or "Add a Claude artifact" open (from Home's add menu),
 // or the join step a lobby: link fills in (Task 101). A microapp's own page in settings is microapp:<id>, opened when a
 // microapp's permission ask says Open settings. community:<id> opens the review of that app of Lobby's public microapps
-// repository, from Install in the Community tab (ADR 0056).
-export type SettingsSection = "microapps" | "updates" | "add-folder" | "add-git" | "add-artifact" | "join" | `microapp:${string}` | `community:${string}`;
+// repository, from Install in the Community tab (ADR 0056), and making:<n> the review of an app made there (ADR 0104).
+export type SettingsSection = "microapps" | "updates" | "add-folder" | "add-git" | "add-artifact" | "join" | `microapp:${string}` | `community:${string}` | `making:${string}` | "agents";
 export interface SettingsView { open(section?: SettingsSection): void; prepare(on: boolean): void; close(): void; isOpen(): boolean }
 // `panelWidth` passes on the side panels' width dragged on Home, to a view made ahead and not yet shown (ADR 0072).
 export interface SettingsHost extends SettingsView { isSettings(frame: WebFrameMain): boolean; panelWidth(width: number): void }
@@ -53,11 +54,9 @@ function harnessId(id: unknown): HarnessId {
 }
 
 export function createSettingsView(deps: {
-  window: BrowserWindow; sessions: SessionsService; microapps: MicroappSettings; drafts: Pick<Drafts, "start" | "stage">;
+  window: BrowserWindow; sessions: SessionsService; microapps: MicroappSettings; making?: MakingReview;
   launcher: Launcher; chooseFolder: () => Promise<string | null>; chooseArtifact: () => Promise<string | null>; stopArtifactLink: () => void; dir: string; today(): string;
   usage: () => unknown;                                                // what each running microapp uses, read when asked
-  // The task view, brought up over settings when a draft this page asked for has started.
-  openTasks: () => void;
   // The board's Community tab (ADR 0057): on its list (null), on an app's page (its id), or where it was (undefined).
   openCommunity?: (view: string | null | undefined) => void;
   // A Community app on the last list read, and where the board's Community tab is among the apps' tabs (null when it
@@ -159,6 +158,9 @@ export function createSettingsView(deps: {
       if (section === "join" && !contents.isDestroyed() && isSettings(contents.mainFrame)) contents.mainFrame.send(SETTINGS_JOIN_STEP);
       if (section?.startsWith("community:") && !contents.isDestroyed() && isSettings(contents.mainFrame)) {
         contents.mainFrame.send(SETTINGS_COMMUNITY_ADD, section.slice("community:".length));
+      }
+      if (section?.startsWith("making:") && !contents.isDestroyed() && isSettings(contents.mainFrame)) {
+        contents.mainFrame.send(SETTINGS_MAKING_ADD, section.slice("making:".length));
       }
       return;
     }
@@ -386,8 +388,7 @@ export function createSettingsView(deps: {
   handle(SETTINGS_UPDATES_SET_AUTOMATIC, (on) => deps.updates.setAutomatic(on));
   handle(SETTINGS_UPDATES_RELEASES, () => deps.updates.openReleases());
   channels.push(...registerMicroappChannels({
-    check, microapps, drafts: deps.drafts, launcher: deps.launcher, chooseFolder: deps.chooseFolder, chooseArtifact: deps.chooseArtifact, stopArtifactLink: deps.stopArtifactLink, usage: deps.usage,
-    openTasks: deps.openTasks,
+    check, microapps, ...(deps.making ? { making: deps.making } : {}), launcher: deps.launcher, chooseFolder: deps.chooseFolder, chooseArtifact: deps.chooseArtifact, stopArtifactLink: deps.stopArtifactLink, usage: deps.usage,
   }));
   channels.push(...registerSessionChannels({ check, ...deps.shared }));
   // The bar's size, whether the window is full screen and the side panels' width: how the page lays out its bar and
@@ -429,7 +430,7 @@ export function createSettingsView(deps: {
   // The Community tab: from Community apps in Microapps' ways to add, its tab in the page's bar, or a Community app's
   // review left or added. The board opens it, and settings closes over it.
   handle(SETTINGS_OPEN_COMMUNITY, (view) => {
-    if (view !== undefined && view !== null && !isAppId(view)) throw new Error("Not an app id");
+    if (view !== undefined && view !== null && !isCommunityView(view)) throw new Error("Not a page of Community");
     deps.openCommunity?.(view);
     setImmediate(close);
   });

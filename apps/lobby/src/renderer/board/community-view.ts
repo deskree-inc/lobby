@@ -3,10 +3,10 @@
 // that repository, so all of it is set as text; images come from main's copy, already checked, at /_community/. The
 // page adds nothing itself: Review and add asks Settings to open that microapp's review.
 import type { Catalog, CatalogEntry } from "../../main/microapps/catalog";
-import { GROUPS, MAX_REQUEST, groupsOf, notesOf, reachOf, readiness, requestFor, searchApps, summaryOf, type Check, type GroupId, type Here,
-  type ReachPlace } from "../../shared/community-page";
+import { GROUPS, groupsOf, notesOf, reachOf, readiness, searchApps, summaryOf, type Check, type GroupId, type Here } from "../../shared/community-page";
 import { iconSvg, type IconName } from "../../shared/icons";
 import { sizeWords } from "../../shared/size";
+import { MAKE, makeInstead, makePage, makingOf, makingPage, makingShelf, placeRow, type MakingActions } from "./making-view";
 
 export type CommunityList = Catalog | "loading";
 type Listed = Extract<Catalog, { ok: true }>;
@@ -25,7 +25,7 @@ export interface CommunityActions {
   install(id: string): void;          // Settings, on its review
   update(id: string): string | undefined;   // the newer version on this list of an installed one (ADR 0074)
   openUpdate(id: string): void;       // Settings, on its page, where Check for update reviews it; "lobby" for Lobby's own
-  copyRequest(words: string): Promise<boolean>;   // with Lobby's guide, by main
+  making: MakingActions;              // apps made from the person's words (ADR 0104)
   retry(): void;
 }
 
@@ -58,13 +58,33 @@ const still = (nodes: Node[]): CommunityPage => ({ nodes, refresh: () => undefin
 
 // What the page shows: the list, or one app's page when `view` names one on it.
 export function communityPage(list: CommunityList, view: string | null, act: CommunityActions): CommunityPage {
+  // Making an app needs nothing from the list, so it doesn't wait for it, nor for a connection.
+  if (view === MAKE) return makePage(act.making);
+  const making = makingOf(view);
+  if (making !== undefined) return makingPage(making, act.making);
   if (list === "loading") return still(view === null ? listSkeleton() : appSkeleton());
-  if (!list.ok) return still([title(ASKS), el("p", "x-comm-error", list.reason), button("Try again", "c-btn", act.retry)]);
+  if (!list.ok) {
+    // Without the list, the person's own apps are still here to open, and one can still be made.
+    const own = el("div", "x-comm-results");
+    const draw = () => own.replaceChildren(...[makingShelf(act.making)].filter((n) => n !== undefined));
+    draw();
+    return { nodes: [heading(act), el("p", "x-comm-error", list.reason), button("Try again", "c-btn", act.retry), own], refresh: () => redraw(own, draw) };
+  }
   const entry = view === null ? undefined : list.entries.find((e) => e.id === view);
   return entry === undefined ? listPage(list, act) : appPage(entry, list, act);
 }
 
 const ASKS = "What would you like to do?";
+
+// The list's title, with the way to an app of the person's own beside it.
+function heading(act: CommunityActions): HTMLElement {
+  const top = el("div", "x-comm-head");
+  const make = button("", "c-btn", () => act.show(MAKE));
+  make.dataset.key = "make";
+  make.append(icon("sparkle"), "Make an app");
+  top.append(title(ASKS), make);
+  return top;
+}
 
 // A page's title, where the keyboard lands when the page changes.
 function title(text: string): HTMLElement {
@@ -81,7 +101,7 @@ function listPage(list: Listed, act: CommunityActions): CommunityPage {
   const results = el("div", "x-comm-results");
   const said = el("p", "x-comm-hidden");
   said.setAttribute("role", "status");
-  if (list.entries.length === 0 && list.soon.length === 0) return still([title(ASKS), el("p", "x-comm-wait", "No community apps yet.")]);
+  if (list.entries.length === 0 && list.soon.length === 0) return still([heading(act), el("p", "x-comm-wait", "No community apps yet.")]);
 
   const box = el("div", "x-comm-search");
   const input = el("input");
@@ -123,6 +143,8 @@ function listPage(list: Listed, act: CommunityActions): CommunityPage {
     draw(true);
   }
 
+  let instead: ReturnType<typeof makeInstead> | undefined;   // the box under a search that found nothing
+
   // What is under the search, drawn again at each change; the search box itself never is, so the typing goes on.
   function draw(tell: boolean): void {
     const query = browse.query.trim();
@@ -137,25 +159,30 @@ function listPage(list: Listed, act: CommunityActions): CommunityPage {
     const fits = (e: CatalogEntry) => !browse.readyOnly || here === undefined || readiness(yours(e, act), here).ready;
     const out: Node[] = [];
     let count = "";
+    instead = undefined;
     if (query !== "") {
       const { found, close } = searchApps(list.entries, browse.query);
       const shown = found.filter(fits);
       if (found.length === 0) {
-        out.push(...noApp(query, close, act));
+        instead = makeInstead(act.making, query);
+        out.push(...noApp(query, close, act, instead.node));
         count = "No app does this yet";
       } else {
         out.push(bar(shown.length, found.length));
         if (shown.length > 0) out.push(apps(shown, act));
+        out.push(makeRow(act));
         count = `${shown.length} app${shown.length === 1 ? "" : "s"} found`;
       }
     } else if (browse.group !== null) {
       const own = list.entries.filter((e) => e.group === browse.group);
       const shown = own.filter(fits);
       const group = GROUPS.find((g) => g.id === browse.group)!;
-      out.push(bar(shown.length, own.length), shelf(group.name, group.line, shown, act));
+      out.push(bar(shown.length, own.length), shelf(group.name, group.line, shown, act), makeRow(act));
       count = `${group.name}: ${shown.length} app${shown.length === 1 ? "" : "s"}`;
     } else {
       const picks = list.picks.map((id) => list.entries.find((e) => e.id === id)).filter((e) => e !== undefined).filter(fits);
+      const own = makingShelf(act.making);
+      if (own !== undefined) out.push(own);
       if (picks.length > 0) out.push(picked(picks, act));
       const all = list.entries.filter(fits);
       out.push(bar(all.length, list.entries.length));
@@ -211,11 +238,12 @@ function listPage(list: Listed, act: CommunityActions): CommunityPage {
   }
 
   draw(false);
-  // A request the person may be writing is left as it is: nothing around it says what is ready.
+  // A request the person may be writing is left as it is, but for the agent it would go to.
   const refresh = () => {
-    if (results.querySelector("textarea") === null) redraw(results, () => draw(false));
+    if (instead !== undefined) instead.refresh();
+    else redraw(results, () => draw(false));
   };
-  return { nodes: [title(ASKS), box, ...(shelves.length > 1 ? [chips] : []), said, results], refresh };
+  return { nodes: [heading(act), box, ...(shelves.length > 1 ? [chips] : []), said, results], refresh };
 }
 
 const PER_SHELF = 3;
@@ -360,8 +388,8 @@ function soon(list: Listed["soon"]): HTMLElement {
   return s;
 }
 
-// Nothing does what was asked: the closest apps, then a request the person can hand to their own agent.
-function noApp(query: string, close: CatalogEntry[], act: CommunityActions): Node[] {
+// Nothing does what was asked: the closest apps, then the person's words made into an app of their own (ADR 0104).
+function noApp(query: string, close: CatalogEntry[], act: CommunityActions, make: Node): Node[] {
   const top = el("section", "x-comm-none");
   top.append(el("h2", "", "No app does this yet"));
   if (close.length > 0) {
@@ -369,39 +397,19 @@ function noApp(query: string, close: CatalogEntry[], act: CommunityActions): Nod
     near.append(...close.map((e) => card(e, act)));
     top.append(el("p", "line", close.length === 1 ? "This one comes closest." : "These two come closest."), near);
   }
-
-  const make = el("section", "x-comm-make");
-  const mark = el("span", "mark");
-  mark.append(icon("bot"));
-  const body = el("div", "body");
-  const words = el("textarea", "c-textarea");
-  words.setAttribute("aria-label", "Your request");
-  words.maxLength = MAX_REQUEST;
-  words.rows = 2;
-  words.value = requestFor(query);
-  const said = el("span", "said");
-  said.setAttribute("role", "status");
-  const copy = el("button", "c-btn primary");
-  copy.type = "button";
-  const label = el("span", "", "Copy for your agent");
-  copy.append(icon("copy"), label);
-  words.addEventListener("input", () => {
-    label.textContent = "Copy for your agent";
-    said.textContent = "";
-    copy.disabled = words.value.trim() === "";
-  });
-  copy.addEventListener("click", () => {
-    void act.copyRequest(words.value).catch(() => false).then((ok) => {
-      label.textContent = ok ? "Copied" : "Copy for your agent";
-      said.textContent = ok ? "Now paste it to your agent." : "That couldn’t be copied. Try again.";
-    });
-  });
-  const acts = el("div", "acts");
-  acts.append(copy, said);
-  body.append(el("h2", "", "Have your agent make it"),
-    el("p", "", "Lobby’s guide goes with your request. You add the app yourself when it’s done, after you see what it asks for."), words, acts);
-  make.append(mark, body);
   return [top, make];
+}
+
+// After what a search or a group shows: what is there may not be quite it.
+function makeRow(act: CommunityActions): HTMLElement {
+  const r = button("", "x-make-row", () => act.show(MAKE));
+  r.dataset.key = "make-row";
+  const text = el("span", "text");
+  text.append(el("span", "name", "Not quite it? Make your own"), el("span", "line", "Say what it should do. Your agent writes it, and you try it before you add it."));
+  const mark = el("span", "mark");
+  mark.append(icon("sparkle"));
+  r.append(mark, text, icon("chevron-right", "ic chev"));
+  return r;
 }
 
 // ---- An app's page
@@ -477,33 +485,6 @@ function checkRow(check: Check): HTMLElement {
   text.append(el("span", "name", check.label));
   if (check.detail !== undefined) text.append(el("span", "line", check.detail));
   r.append(icon(CHECK_ICONS[check.state]), text);
-  return r;
-}
-
-const PLACE_ICONS: Record<ReachPlace["id"], IconName> = { computer: "monitor", agents: "bot", people: "users", internet: "globe" };
-function placeRow(place: ReachPlace): HTMLElement {
-  const r = el("li", place.asks.length === 0 ? "is-none" : "");
-  const mark = el("span", "mark");
-  mark.append(icon(PLACE_ICONS[place.id]));
-  const body = el("div", "body");
-  const h = el("h3", "", place.name);
-  body.append(h);
-  if (place.highest) {
-    h.after(icon("triangle-alert", "ic is-risk"), el("span", "x-comm-hidden", "Highest risk"));
-  }
-  if (place.asks.length === 0) body.append(el("p", "line", place.none));
-  else {
-    const asks = el("ul");
-    for (const ask of place.asks) {
-      const a = el("li");
-      a.append(el("span", "name", ask.label));
-      // A web address is said in its label alone.
-      if (ask.text !== `${ask.label}.`) a.append(el("span", "line", ask.text));
-      asks.append(a);
-    }
-    body.append(asks);
-  }
-  r.append(mark, body);
   return r;
 }
 

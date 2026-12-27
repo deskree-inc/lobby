@@ -67,14 +67,14 @@ Each record says whether the product owner made the decision in conversation, or
 | [0048](0048-hosts-see-the-address-notice-too.md) | A host sees the address notice too, and the permission's words name everyone who sees the address | Accepted, amended by 0064 |
 | [0049](0049-a-servers-microapp-sees-its-own-runs-in-full.md) | A microapp holding `servers` sees only its own runs in full, and a server's log stays in Lobby | Accepted |
 | [0050](0050-a-private-github-repository-through-the-persons-gh-login.md) | A private GitHub repository is imported through the person's own gh login | Accepted |
-| [0051](0051-no-session-glance-and-no-task-of-the-persons-own.md) | Lobby ships no session glance, and starts no task of the person's own | Accepted, amended by 0057, 0075 and 0083 |
+| [0051](0051-no-session-glance-and-no-task-of-the-persons-own.md) | Lobby ships no session glance, and starts no task of the person's own | Accepted, amended by 0057, 0075, 0083 and 0104 |
 | [0052](0052-a-page-copies-its-sessions-invitation-without-seeing-it.md) | A microapp's page can copy its session's invitation, without ever seeing it, and show its session's controls itself | Accepted, amended by 0062 |
 | [0053](0053-the-first-open-of-a-session-asks-in-lobbys-own-dialog.md) | The first open of a session asks in Lobby's own dialog | Accepted |
 | [0054](0054-community-apps-from-lobbys-public-microapps-repository.md) | Community apps: a list read from Lobby's public microapps repository | Accepted, amended by 0056 and 0080 |
 | [0055](0055-the-relay-has-a-settings-page-of-its-own.md) | The relay has a settings page of its own | Accepted |
 | [0058](0058-a-read-only-task-may-read-a-project-the-person-clicks.md) | A read-only task may read a project the person clicks | Accepted |
 | [0056](0056-community-a-tab-of-its-own.md) | Community: a tab of its own, with a page per app | Accepted, amended by 0057, 0065, 0080 and 0098 |
-| [0057](0057-no-way-to-make-a-microapp-with-an-agent-for-now.md) | Lobby offers no way to make a microapp with an agent, for now | Accepted, amended by 0098 |
+| [0057](0057-no-way-to-make-a-microapp-with-an-agent-for-now.md) | Lobby offers no way to make a microapp with an agent, for now | Superseded by 0104 |
 | [0059](0059-a-full-page-is-told-what-the-fingers-on-the-trackpad-did.md) | A full page is told what the fingers on the trackpad did | Accepted |
 | [0060](0060-a-microapp-hears-a-tasks-text-as-it-is-written.md) | A microapp hears a task's text as it is written, and which message each piece is part of | Accepted, amended by 0066 |
 | [0061](0061-docs-a-tab-of-the-boards-own.md) | Docs: a tab of the board's own, drawn from Lobby's README for apps and the microapp guide | Accepted, amended by 0065 |
@@ -98,7 +98,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0080](0080-community-without-git-and-older-git.md) | Community downloads without git, Update all runs in the main process, and Git 2.37 to 2.40 work | Accepted |
 | [0081](0081-the-lobby-connector-is-switched-on-from-settings.md) | The Lobby connector is switched on from Settings | Accepted, amended by 0084 |
 | [0082](0082-agents-are-found-on-windows-and-looked-for-again.md) | Agents are found on Windows, looked for again, and a removed one never shows Connected | Accepted |
-| [0083](0083-lobby-tasks-run-on-the-agent-chosen-in-settings.md) | Lobby's tasks run on the agent chosen in Settings, with that agent's own models and efforts | Accepted, amended by 0086 |
+| [0083](0083-lobby-tasks-run-on-the-agent-chosen-in-settings.md) | Lobby's tasks run on the agent chosen in Settings, with that agent's own models and efforts | Accepted, amended by 0086 and 0104 |
 | [0084](0084-every-connected-agent-can-use-lobbys-tools.md) | Codex, Grok Build, OpenCode and Antigravity can use Lobby's tools | Accepted, amended by 0085 |
 | [0085](0085-antigravity-connects-through-its-own-hooks.md) | Antigravity connects through its own hooks | Accepted, amended by 0086 |
 | [0086](0086-lobby-tasks-run-on-every-connected-agent.md) | Lobby's tasks run on every connected agent, and Settings says what one is missing | Accepted |
@@ -113,11 +113,12 @@ Each record says whether the product owner made the decision in conversation, or
 | [0095](0095-one-mouse-and-keyboard-for-several-computers.md) | One mouse and keyboard for several computers | Accepted |
 | [0096](0096-the-tests-run-only-when-someone-starts-them.md) | The tests run only when someone starts them, on a Mac too | Accepted, amended by 0101 |
 | [0097](0097-a-microapp-connects-directly-to-others-under-a-switch.md) | A microapp connects directly to other people only under a switch of its own | Accepted, amends 0026 |
-| [0098](0098-community-opens-on-what-a-person-wants-to-do.md) | Community opens on what a person wants to do | Accepted |
+| [0098](0098-community-opens-on-what-a-person-wants-to-do.md) | Community opens on what a person wants to do | Accepted, amended by 0104 |
 | [0099](0099-a-relay-of-ones-own-with-one-command.md) | A relay of one's own with one command | Accepted, with the pull request that adds it |
 | [0100](0100-the-lobby-command-ships-with-lobby.md) | The lobby command ships with Lobby, on Mac, Linux and Windows | Accepted |
 | [0101](0101-a-workflow-makes-the-signed-release.md) | A workflow makes the signed release | Accepted, amended by 0103 |
 | [0103](0103-every-release-says-what-is-new.md) | Every release says what is new | Accepted |
+| [0104](0104-an-app-made-in-community-from-the-persons-words.md) | An app is made in Community from the person's words, on the agent they chose | Accepted |
 
 ## Template
 

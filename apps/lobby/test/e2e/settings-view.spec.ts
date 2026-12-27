@@ -15,9 +15,9 @@ const SETTINGS_URL = "lobby-app://settings/";
 const FIRST_FEED = { timeout: 15_000 }; // the first state() can spend up to 5 s looking up the claude program
 const NAMES = ["agentConnect", "agentDisconnect", "agentPlan", "agentStatus", "approveImport", "checkForUpdate", "chooseArtifact", "chooseFolderFor", "chooseFolderToImport", "chrome", "close", "closeDocs", "closeTab",
   "communityApp", "communityPlace", "components", "discardImport", "docsPlace", "forgetAlwaysRun", "general", "harnessConnect", "harnessDisconnect", "harnessPlan", "harnessStatus", "home",
-  "importArtifactLink", "importDroppedArtifact", "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "microapps", "onCommunityAdd", "onFullScreen",
-  "onHarnessStatus", "onJoinStep", "onMicroappsChange", "onPanelWidth", "onShown", "onTabs", "onUpdatesChange", "openAgentPage", "openCommunity", "openDocs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
-  "removeMicroapp", "separate", "sessions", "setCap", "setGeneral", "setPanelWidth", "setPermission", "setTaskAgent", "setTaskChoice", "setTaskModel", "stageDraft", "startDraft", "stopArtifactLink",
+  "importArtifactLink", "importDroppedArtifact", "importDroppedFolder", "importGit", "installLauncher", "launcherStatus", "makingApp", "microapps", "onCommunityAdd", "onFullScreen",
+  "onHarnessStatus", "onJoinStep", "onMakingAdd", "onMicroappsChange", "onPanelWidth", "onShown", "onTabs", "onUpdatesChange", "openAgentPage", "openCommunity", "openDocs", "openTab", "openedDays", "privacy", "ready", "removeLauncher",
+  "removeMicroapp", "separate", "sessions", "setCap", "setGeneral", "setPanelWidth", "setPermission", "setTaskAgent", "setTaskChoice", "setTaskModel", "stageMaking", "stopArtifactLink",
   "tabs", "taskAgent", "taskChoices", "taskModel", "updateAll", "updateAllState", "updates", "usage"];
 // window.lobbySettings.sessions's keys (stage 4 Task 93).
 const SESSION_NAMES = ["checkRelay", "copyInvitation", "join", "joinPending", "leave", "list", "pendingInvitation", "readInvitation", "remove",
@@ -265,13 +265,14 @@ test("window.lobbySettings is undefined in the board's frame and in a widget's f
 test("the board's globals and window.lobby hold none of the new calls", async () => {
   // The calls Task 63 and Task 111 added to window.lobbySettings, which no other page may hold.
   const newCalls = ["setCap", "chooseArtifact", "chooseFolderFor", "forgetAlwaysRun", "chooseFolderToImport", "importArtifactLink", "importDroppedArtifact", "importDroppedFolder", "importGit",
-    "approveImport", "discardImport", "checkForUpdate", "removeMicroapp", "startDraft", "stageDraft", "launcherStatus",
+    "approveImport", "discardImport", "checkForUpdate", "removeMicroapp", "stageMaking", "makingApp", "launcherStatus",
     "installLauncher", "removeLauncher", "onMicroappsChange", "general", "setGeneral", "openCommunity", "onCommunityAdd", "communityApp", "communityPlace", "openDocs", "docsPlace", "closeDocs",
     "agentStatus", "agentPlan", "agentConnect", "agentDisconnect"];
   // window.lobbyBoard's keys, as host.spec.ts pins them.
-  const boardKeys = ["addFromCommunity", "chrome", "community", "communityHere", "communityTab", "copyDocs", "copyInvitation", "copyRequest", "docs", "docsTab", "editing", "homeMenu", "leaveSession", "microapps", "moveTab", "onBoard",
-    "onEditLayout", "onFullScreen", "onGoHome", "onOpenCommunity", "onOpenDocs", "onPanelWidth", "onSurface", "onUpdates", "openBehind", "openSettings", "openUpdate", "prepareSettings", "removeFromSession",
-    "run", "separate", "session", "setPanelWidth", "showHome", "splitDrop", "splitHover", "splitRatio", "surfaceMenu", "updates"];
+  const boardKeys = ["addFromCommunity", "addMaking", "changeMaking", "chrome", "community", "communityHere", "communityTab", "copyDocs", "copyInvitation", "copyRequest", "deleteMaking", "docs", "docsTab", "editing",
+    "fixMaking", "homeMenu", "leaveSession", "makeApp", "making", "makingAgent", "microapps", "moveTab", "onBoard", "onEditLayout", "onFullScreen", "onGoHome", "onMaking", "onOpenCommunity",
+    "onOpenDocs", "onPanelWidth", "onSurface", "onUpdates", "openBehind", "openSettings", "openUpdate", "prepareSettings", "removeFromSession", "retryMaking", "run", "separate", "session",
+    "setPanelWidth", "showHome", "splitDrop", "splitHover", "splitRatio", "stopMaking", "surfaceMenu", "tryMaking", "updates"];
   const page = await launch();
   await firstFeed(page);
   expect(await page.evaluate(() => Object.keys((window as unknown as { lobbyBoard: object }).lobbyBoard).sort())).toEqual(boardKeys);

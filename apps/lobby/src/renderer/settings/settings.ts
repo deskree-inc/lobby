@@ -78,6 +78,9 @@ interface SettingsApi extends MicroappApi {
   openCommunity(view?: string | null): void;
   communityApp(id: string): Promise<{ name: string; path: string; icon: boolean } | null>;
   communityPlace(): Promise<number | null>;
+  stageMaking(id: string): Promise<Staged>;
+  makingApp(id: string): Promise<{ name: string; icon: boolean } | null>;
+  onMakingAdd(cb: (id: string) => void): () => void;
   openDocs(): void;
   docsPlace(): Promise<number | null>;
   closeDocs(): void;
@@ -165,11 +168,14 @@ const ADD_FROM_HASH = location.hash === "#add-folder" ? "folder" : location.hash
 // #community:<id> opens the review of that app of Lobby's public microapps repository, from Install in the Community
 // tab (ADR 0056).
 const COMMUNITY_FROM_HASH = /^#community:([a-z0-9][a-z0-9-]{0,39})$/.exec(location.hash)?.[1];
+// #making:<n> opens the review of an app made in the Community tab (ADR 0104).
+const MAKING_FROM_HASH = /^#making:([1-9][0-9]{0,8})$/.exec(location.hash)?.[1];
 // #microapp:<id> opens on that microapp's own page, from its permission ask's Open settings.
 const MICROAPP_FROM_HASH = /^#microapp:([a-z0-9][a-z0-9-]{0,39})$/.exec(location.hash)?.[1];
 let section: Section = MICROAPP_FROM_HASH !== undefined ? { kind: "microapp", id: MICROAPP_FROM_HASH }
   : location.hash === "#join" ? { kind: "join" }
-  : { kind: location.hash === "#microapps" || ADD_FROM_HASH !== undefined || COMMUNITY_FROM_HASH !== undefined ? "microapps"
+  : { kind: location.hash === "#microapps" || ADD_FROM_HASH !== undefined || COMMUNITY_FROM_HASH !== undefined || MAKING_FROM_HASH !== undefined ? "microapps"
+    : location.hash === "#agents" ? "agents"
     : location.hash === "#shared" ? "shared" : location.hash === "#updates" ? "updates" : location.hash === "#components" ? "components" : "general" };
 let harnesses: HarnessStatus[] = [];
 // "Let my agent operate Lobby" for each agent (Task 29, ADR 0084), once read.
@@ -996,7 +1002,8 @@ const microappPage = microappPages({
 // ---- Adding a microapp: a dialog over settings ----
 
 // The dialog's step: choosing a folder, typing a git address, a Community app being fetched, or the review any of them
-// leads to. A Community app's steps keep its id (`app`): leaving them goes back to its page in the Community tab.
+// leads to. A Community app's steps keep its id (`app`): leaving them goes back to its page in the Community tab. So do
+// those of an app made there, whose id is making:<n>.
 // Drawn again on each render.
 type Adding =
   | { step: "folder"; busy: boolean; over: boolean; error?: string }
@@ -1040,6 +1047,16 @@ async function addFromCommunity(id: string): Promise<void> {
     return;
   }
   void stageWith("community", () => api.importGit(COMMUNITY_REPO, app.path));
+}
+
+// Review and add on an app made in the Community tab (ADR 0104): the same steps, from the folder Lobby made it in.
+async function addMaking(id: string): Promise<void> {
+  if (adding?.busy === true && adding.step !== "community") return;
+  if (adding?.step === "review") void api.discardImport(adding.staged.token).catch(() => undefined);
+  const app = await api.makingApp(id).catch(() => null);
+  section = { kind: "microapps" };
+  adding = { step: "community", app: `making:${id}`, name: app?.name ?? "", icon: app?.icon ?? false, busy: false };
+  void stageWith("community", () => api.stageMaking(id));
 }
 
 // Cancel, the x, Esc or Back. A Community app's steps go back to its page in the Community tab, and settings closes:
@@ -1369,15 +1386,17 @@ function addReview(a: Extract<Adding, { step: "review" }>): Node[] {
   return out;
 }
 
+const iconOf = (app: string): string => (app.startsWith("making:") ? `/_making/${app.slice("making:".length)}/icon` : `/_community/${encodeURIComponent(app)}/icon`);
+
 // A Community app's review while its folder is fetched: the review's own head, from the list's name and logo, with the
 // fetch, or its refusal, under the name. Back and Cancel go back to its page in the Community tab.
 function addCommunity(a: Extract<Adding, { step: "community" }>): Node[] {
   const top = el("div", "s-dialog-head");
-  top.append(appLogo(a.name, a.icon ? `/_community/${encodeURIComponent(a.app)}/icon` : undefined), closeButton());
+  top.append(appLogo(a.name, a.icon ? iconOf(a.app) : undefined), closeButton());
   const head = el("div", "s-review-head");
   const meta = el("div", "s-review-meta s-review-wait");
-  if (a.error === undefined) meta.append(spinner(), `Fetching ${a.name}…`);
-  head.append(top, dialogTitle(a.name || "Community app"), meta);
+  if (a.error === undefined) meta.append(spinner(), a.app.startsWith("making:") ? `Reading ${a.name}…` : `Fetching ${a.name}…`);
+  head.append(top, dialogTitle(a.name || (a.app.startsWith("making:") ? "Your app" : "Community app")), meta);
   const out: Node[] = [head];
   if (a.error !== undefined) out.push(el("p", "s-error", a.error));
   const foot = el("div", "actions s-dialog-foot");
@@ -1407,7 +1426,8 @@ async function approve(a: Extract<Adding, { step: "review" }>): Promise<void> {
   adding = undefined;
   // From the Community tab: back to the app's page there, which now says Installed and has Open. The board reloads
   // after an install and keeps that page.
-  if (a.app !== undefined) {
+  // One made there has gone from its list, so its own page here is where it is opened and changed from.
+  if (a.app !== undefined && !a.app.startsWith("making:")) {
     render();
     api.openCommunity(a.app);
     return;
@@ -2784,6 +2804,9 @@ api.onJoinStep(() => void showJoin(true, invitationShown()));
 api.onCommunityAdd((id) => {
   if (/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) void addFromCommunity(id);
 });
+api.onMakingAdd((id) => {
+  if (/^[1-9][0-9]{0,8}$/.test(id)) void addMaking(id);
+});
 // A click anywhere but an open menu puts it away.
 document.addEventListener("click", () => {
   if (picking === undefined) return;
@@ -2826,6 +2849,7 @@ async function start(): Promise<void> {
   updates = u;
   if (ADD_FROM_HASH !== undefined) openAdd(ADD_FROM_HASH, false);
   if (COMMUNITY_FROM_HASH !== undefined) await addFromCommunity(COMMUNITY_FROM_HASH);
+  if (MAKING_FROM_HASH !== undefined) await addMaking(MAKING_FROM_HASH);
   // Opened on the join step, it is filled in from a link before the view is shown.
   if (section.kind === "join") {
     joining = newJoining();

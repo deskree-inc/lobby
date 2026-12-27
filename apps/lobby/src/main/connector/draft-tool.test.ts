@@ -12,10 +12,9 @@ import { createCommands, type Commands } from "../commands";
 import { loadAgentGate } from "../microapps/agent-gate";
 import { createDrafts, type Drafts } from "../microapps/drafts";
 import { loadGrants, type Grants } from "../microapps/grants";
-import { createImporter } from "../microapps/importer";
+import { createImporter, type Importer } from "../microapps/importer";
 import { loadInstalled, type InstalledMicroapps } from "../microapps/installed";
 import { stateStore } from "../microapps/state";
-import type { TaskService } from "../tasks/service";
 import { callDraftTool, DRAFT_TOOL } from "./draft-tool";
 import { startConnectorServer, type ConnectorServer } from "./server";
 
@@ -33,6 +32,7 @@ let installed: InstalledMicroapps;
 let grants: Grants;
 let commands: Commands;
 let drafts: Drafts;
+let importer: Importer;
 const servers: ConnectorServer[] = [];
 const clients: Client[] = [];
 
@@ -50,11 +50,9 @@ beforeEach(async () => {
   });
   const surfaces = { where: () => "no" as const, open: async () => {}, close: async () => {}, bringForward: () => undefined };
   commands = createCommands({ registry: installed, dir, layout: { widgets: [] }, surfaces, removing: () => false });
-  const importer = createImporter({ installed, grants, state: stateStore(join(dir, "microapp-data"), { maxBytes: 64 * 1024 }), gate,
+  importer = createImporter({ installed, grants, state: stateStore(join(dir, "microapp-data"), { maxBytes: 64 * 1024 }), gate,
     commands, stagingDir: join(dir, "staging"), importLimits: LIMITS });
-  // No session is opened here: the drafts service only listens for task events when it is made.
-  const tasks = { onTaskEvent: () => () => {} } as unknown as TaskService;
-  drafts = createDrafts({ dir, tasks, importer, templateDir: TEMPLATE, guideFile: GUIDE });
+  drafts = createDrafts({ dir, templateDir: TEMPLATE, guideFile: GUIDE });
 });
 
 afterEach(async () => {
@@ -163,14 +161,13 @@ describe("the draft tool", () => {
     expect((await readdir(join(dir, "drafts"))).sort()).toEqual(["1", "2"]);
   });
 
-  it("a draft made this way shows in settings as a draft ready to review", async () => {
+  it("a draft made this way is reviewed like a folder the person drops", async () => {
     const client = await clientOver(drafts);
     const reply = await callTool(client);
     const path = join(dir, "drafts", "1");
     expect(reply.content[0]!.text.startsWith(`Lobby made a new draft folder for a microapp at ${path}\n`)).toBe(true);
-    const staged = await drafts.stage(basename(path));
+    const staged = await importer.stageFolder(path, { kind: "draft", draft: basename(path) });
     expect(staged.refusal).toBeUndefined();
-    expect(staged.source).toEqual({ kind: "draft", draft: basename(path) });
     expect(staged.id).toBe("my-microapp");
   });
 

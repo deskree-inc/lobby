@@ -1,6 +1,6 @@
 # 0057. Lobby offers no way to make a microapp with an agent, for now
 
-- **Status:** Accepted, amended by [0098](0098-community-opens-on-what-a-person-wants-to-do.md) (Community offers a request to copy for the person's own agent; Lobby still starts no agent to make one)
+- **Status:** Superseded by [0104](0104-an-app-made-in-community-from-the-persons-words.md) (Lobby starts an agent to make an app, in Community; Settings still has no way of its own), and before that amended by [0098](0098-community-opens-on-what-a-person-wants-to-do.md) (Community offers a request to copy for the person's own agent; Lobby still starts no agent to make one)
 - **Date:** 2026-12-14
 - **Decided by:** the product owner, 2026-12-14, in chat: "'With your agent' … thats what we need to replace with 'Community apps' and then link that to the Community page we built", and "people will build their own apps with their own agents. no need to manage sessions here for now. later we will allow session management but that's in the future". Keeping the main-process draft service and its two settings channels, and taking Community's list out of Settings' add dialog, are the writer's calls, open to correction.
 - **Amends:** [0051](0051-no-session-glance-and-no-task-of-the-persons-own.md) (a draft's task no longer opens the task view, since nothing in Lobby starts one), [0056](0056-community-a-tab-of-its-own.md) (Community's one page is the tab), and the stage 3 plan's decision 17 and Task 67 ("Make one with my agent")

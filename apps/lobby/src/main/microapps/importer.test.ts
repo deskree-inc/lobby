@@ -947,7 +947,7 @@ describe("importer", () => {
       expect((await w.importer.stageUpdate(id)).refusal).toBe("There is no imported microapp with that id to update.");
     }
     await imported(w, await app(join(sources, "drafty"), { id: "drafty" }), [], { kind: "draft", draft: "made-up-draft" });
-    expect((await w.importer.stageUpdate("drafty")).refusal).toBe("A draft is updated from its draft folder.");
+    expect((await w.importer.stageUpdate("drafty")).refusal).toBe("This app was made here, so there is nowhere to look for a newer version.");
     const from = await app(join(sources, "renamed"), { id: "renamed" });
     await imported(w, from);
     await app(from, { id: "now-another" });
