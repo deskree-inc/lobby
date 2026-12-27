@@ -188,7 +188,7 @@ test("stopped, it keeps what was written and goes on from it; deleted, it is gon
   await ask(page, "a timer for tea");
   await expect(community(page).locator(".x-making-steps .line")).toContainText("so far", LOADED);
   await community(page).getByRole("button", { name: "Stop" }).click();
-  await expect(heading(page)).toHaveText("You stopped this one", LOADED);
+  await expect(heading(page)).toHaveText("You stopped Tea timer", LOADED);
   await expect(community(page)).toContainText("kept for the next try");
   fs.rmSync(path.join(answers, "hold"));
   await expect(community(page).getByRole("textbox", { name: "What it should do" })).toHaveValue("a timer for tea");
@@ -243,6 +243,45 @@ test("a search that finds nothing has its words ready to be made, and an agent t
   await expect.poll(() => app!.windows().some((w) => w.url().startsWith("lobby-app://settings/")), LOADED).toBe(true);
   const settings = app!.windows().find((w) => w.url().startsWith("lobby-app://settings/"))!;
   await expect(settings.getByRole("heading", { name: "Agents", exact: true }).first()).toBeVisible(LOADED);
+});
+
+test("made from a search, it is on the list again and not behind the search, and the tab says when it finishes out of sight", async () => {
+  const { page, answers } = await open();
+  say(answers, "write", APP);
+  fs.writeFileSync(path.join(answers, "hold"), "");
+  const search = page.getByRole("searchbox", { name: "Search apps" });
+  await search.fill("water my plants");
+  await community(page).getByRole("button", { name: "Make this app" }).click();
+  await expect(community(page).locator(".x-making-steps .line")).toContainText("so far", LOADED);
+  await community(page).getByRole("button", { name: "Community", exact: true }).click();
+  await expect(search).toHaveValue("");
+  await expect(community(page).locator(".x-making-shelf .x-comm-row")).toBeVisible();
+  // Another request can't be sent meanwhile, and the page says so before it is written.
+  await search.fill("walk my dog");
+  await expect(community(page).getByText("Lobby is making another app.")).toBeVisible();
+  await expect(community(page).getByRole("button", { name: "Make this app" })).toBeDisabled();
+  await expect(page.locator(".x-commtab")).not.toHaveClass(/has-news/);
+  fs.rmSync(path.join(answers, "hold"));
+  await expect(page.locator(".x-commtab")).toHaveClass(/has-news/, LOADED);
+  await expect(community(page).getByRole("textbox", { name: "What should the app do?" })).toHaveValue("walk my dog");
+  await expect(community(page).getByRole("button", { name: "Make this app" })).toBeEnabled();
+  await search.fill("");
+  await expect(page.locator(".x-commtab")).not.toHaveClass(/has-news/);
+  await expect(community(page).locator(".x-making-shelf .x-comm-row")).toContainText("Ready to try");
+});
+
+test("a window that tries an app closes with Lobby's", async () => {
+  const { page, answers } = await open();
+  say(answers, "write", APP);
+  await ask(page, "a timer for tea");
+  await ready(page);
+  await community(page).getByRole("button", { name: "Try Tea timer" }).click();
+  const titles = () => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.getTitle()));
+  await expect.poll(titles, LOADED).toContain("Trying Tea timer: nothing is kept");
+  // Kept running without a window, as on a Mac, so what is left can be looked at.
+  await app!.evaluate(({ app: electron }) => { electron.removeAllListeners("window-all-closed"); electron.on("window-all-closed", () => undefined); });
+  await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("lobby-app://board/"))!.close());
+  await expect.poll(titles, LOADED).toEqual([]);
 });
 
 test("an app that asks for the web isn't faulted for being without it while it is tried, and no name is looked up for it", async () => {

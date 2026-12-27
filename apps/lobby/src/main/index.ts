@@ -527,6 +527,9 @@ function pageFrames(): WebFrameMain[] {
   return frames;
 }
 
+// An app being tried is closed with Lobby's window, as an added app's own window is.
+let closeTrials: () => void = () => undefined;
+
 function createWindow(identity: FrameIdentity, registry: MicroappRegistry, commands: Commands,
   settingsFor: (window: BrowserWindow) => SettingsHost, tasksFor: (window: BrowserWindow) => TasksHost, tools: ToolRegistry,
   grants: Grants): void {
@@ -644,6 +647,7 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   contents.on("destroyed", forgetAll);
   mainWindow.on("closed", () => {
     if (current === state) current = undefined;
+    closeTrials();
   });
 
   const pages = createSurfaces({
@@ -1110,6 +1114,7 @@ async function start(): Promise<void> {
   const maker = createMaker({ dir: userData, tasks, agent: () => sessions.taskAgent(), guide: () => readFile(guideFile(), "utf8"), trial: trials.run,
     limits: { maxFiles: IMPORT_MAX_FILES, maxBytes: IMPORT_MAX_BYTES }, taken: (id) => registry.sourceOf(id) !== undefined, lookup: (id) => registry.get(id) });
   await maker.load();
+  closeTrials = () => trials.closeAll();
   closeMaker = () => {
     trials.closeAll();
     return maker.close();

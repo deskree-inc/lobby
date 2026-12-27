@@ -91,10 +91,12 @@ interface Entry {
   once: boolean;                     // it has been ready: from here on a turn changes an app, and is kept only whole
   assumed: string[];
   read: Making["read"];
+  readBy?: HarnessId;                // who did that reading, when there was one
   open: Problem[];
   fixed: Problem[];
   stop?: AbortController;            // while working
-  done?: Promise<void>;              // the work under way, settled once nothing of it runs
+  done?: Promise<void>;              // the last work, settled once nothing of it runs and its state is saved
+  saved?: Promise<void>;             // the last save, each after the one before
   writer?: Session;
   gone?: true;
 }
@@ -122,13 +124,13 @@ export function createMaker(deps: { dir: string; tasks: TaskService; agent(): Ha
   function shown(e: Entry): Making {
     const m = e.app;
     return {
-      id: e.id, state: e.state, agent: e.agent, files: [...e.files], assumed: [...e.assumed], read: e.read, tried: e.tried,
+      id: e.id, state: e.state, agent: e.agent, files: [...e.files], assumed: [...e.assumed], read: e.read, ...(e.readBy === undefined ? {} : { readBy: e.readBy }), tried: e.tried,
       open: [...e.open], fixed: [...e.fixed],
       asks: m === undefined ? [] : permissionsOf(m).map((key) => {
         const w = wordsFor(key, { microapp: m, lookup: (id) => (id === m.id ? m : deps.lookup(id)) });
         return { key, label: w.label, text: w.text, weight: w.weight };
       }),
-      ...(e.step === undefined ? {} : { step: e.step }), ...(e.again ? { again: true as const } : {}), ...(e.state === "working" && e.once ? { change: true as const } : {}),
+      ...(e.step === undefined ? {} : { step: e.step }), ...(e.again ? { again: true as const } : {}), ...(e.state === "working" && e.once ? { change: true as const, ...(e.last === undefined || e.last.words === "" ? {} : { asked: e.last.words }) } : {}),
       ...(e.unsent === undefined ? {} : { unsent: e.unsent }), ...(e.words === undefined ? {} : { request: e.words }),
       ...(e.since === undefined ? {} : { since: e.since }), ...(e.writing === undefined ? {} : { writing: e.writing }),
       ...(e.reason === undefined ? {} : { reason: e.reason }),
@@ -153,11 +155,13 @@ export function createMaker(deps: { dir: string; tasks: TaskService; agent(): Ha
   }
 
   // What outlives Lobby: never the person's words. A state that can't be saved costs only what is shown after a restart.
-  async function save(e: Entry): Promise<void> {
-    if (e.gone) return;
-    const kept = { v: 1, state: e.state, agent: e.agent, assumed: e.assumed, read: e.read, open: e.open, fixed: e.fixed, once: e.once, tried: e.tried,
+  // One after another, so an older state never lands on a newer one.
+  function save(e: Entry): Promise<void> {
+    const kept = { v: 1, state: e.state, agent: e.agent, assumed: e.assumed, read: e.read, readBy: e.readBy, open: e.open, fixed: e.fixed, once: e.once, tried: e.tried,
       picture: e.picture !== undefined, ...(e.reason === undefined ? {} : { reason: e.reason }) };
-    await writePrivate(home(e), STATE, JSON.stringify(kept)).catch(() => undefined);
+    const text = JSON.stringify(kept);
+    e.saved = (e.saved ?? Promise.resolve()).then(() => (e.gone ? undefined : writePrivate(home(e), STATE, text))).catch(() => undefined);
+    return e.saved;
   }
 
   // ---- One turn of an agent
@@ -278,15 +282,17 @@ export function createMaker(deps: { dir: string; tasks: TaskService; agent(): Ha
 
   // The agent asked for files, again when it was cut off or gave none, and the files written. A first try's are kept as
   // each is finished, so a stop loses little; a change's only once the whole answer is in, so a stop leaves the app as it
-  // was. `before` is called once the app is about to be other than it was looked at. Answers how many changed, and how
-  // many the answer had that Lobby doesn't take.
-  async function write(e: Entry, prompt: string, whole: boolean, signal: AbortSignal, before: () => Promise<void>): Promise<{ written: number; refused: number }> {
+  // was, and so does an answer that is still cut off after the last turn. `before` is called once the app is about to be
+  // other than it was looked at. With `maybe`, an answer without files is one: nothing was wrong. Answers how many
+  // changed, how many the answer had that Lobby doesn't take, and whether it ended cut off.
+  async function write(e: Entry, prompt: string, whole: boolean, signal: AbortSignal, before: () => Promise<void>, maybe = false): Promise<{ written: number; refused: number; cut: boolean }> {
     let kept = e.writer !== undefined;
     e.writer ??= await openSession(e, signal);
     if (e.writer.idle !== undefined) clearTimeout(e.writer.idle);
     const held = new Map<string, string | undefined>();
     let written = 0;
     let refused = 0;
+    let cut = false;
     let unsaved = false;
     let queue: Promise<void> = Promise.resolve();
     const store = (path: string, text: string | undefined) => {
@@ -331,15 +337,17 @@ export function createMaker(deps: { dir: string; tasks: TaskService; agent(): Ha
       kept = false;
       const end = answer.end();
       refused = end.refused;
+      cut = end.cut;
       if (end.notes.length > 0) e.assumed = end.notes;
-      if (!end.cut && (given > 0 || n > 0)) break;
-      next = goOnPrompt(end.cut);
+      if (!cut && (given > 0 || n > 0 || maybe)) break;
+      next = goOnPrompt(cut);
     }
+    if (whole && cut) throw new Failed("Your agent's answer stopped in the middle of a file each time, so nothing was changed. Try again, or ask for something smaller.");
     if (written > 0 || held.size > 0) await before();
     for (const [path, text] of held) store(path, text);
     await queue;
     if (unsaved) throw new Failed(NOT_SAVED);
-    return { written, refused };
+    return { written, refused, cut };
   }
 
   // ---- Looking it over
@@ -419,11 +427,11 @@ export function createMaker(deps: { dir: string; tasks: TaskService; agent(): Ha
 
   // `words` is all that was asked for, this time's with it. `onWhole` says the app is what this work makes of it from
   // here on, whatever happens next.
-  async function work(e: Entry, prompt: string, first: boolean, words: string | undefined, signal: AbortSignal, onWhole: () => void): Promise<void> {
+  async function work(e: Entry, prompt: string, first: boolean, fixing: boolean, words: string | undefined, signal: AbortSignal, onWhole: () => void): Promise<void> {
     const second = reader(e, words, signal);
     // Nothing has looked at the files as they are now. Saved before they change, so a crash can't leave them vouched for.
     const changed = async () => {
-      Object.assign(e, { read: "no", tried: false, picture: undefined });
+      Object.assign(e, { read: "no", readBy: undefined, tried: false, picture: undefined });
       await save(e);
     };
     // Everything known of the files as they are: the check, the unseen opening, and the reading once both are clear.
@@ -433,31 +441,33 @@ export function createMaker(deps: { dir: string; tasks: TaskService; agent(): Ha
       if (seen.some(hard)) return [...seen, ...before.filter((p) => p.by === "trial" || p.by === "reader")];
       e.open = [...seen, ...before.filter((p) => p.by === "reader")];
       const { read, found } = await second.read(before.filter((p) => p.by === "reader"));
-      e.read = read;
+      Object.assign(e, { read, readBy: e.agent });
       return [...seen, ...found];
     };
     try {
       step(e, first ? "writing" : "changing");
-      const { written, refused } = await write(e, prompt, !first, signal, async () => {
+      const { written, refused, cut } = await write(e, prompt, !first, signal, async () => {
         e.open = [];
         e.fixed = [];
         await changed();
-      });
+      }, fixing);
       if (written === 0) {
         if (first) throw new Failed("Your agent answered without the app's files. Try again, or say it another way.");
+        if (fixing) throw new Failed("Your agent looked at it again and changed nothing.");
         throw new Failed("Nothing was changed. Say it another way, or say more about what you want.");
       }
       onWhole();
       const left: Problem[] = refused === 0 ? [] : [{ by: "files", text: `${refused === 1 ? "One file" : `${refused} files`} in the agent's answer had a name or a size Lobby doesn't take, so ${refused === 1 ? "it was" : "they were"} left out.` }];
+      if (cut) left.push({ by: "files", text: "The agent's answer stopped in the middle of a file each time, so a file may be missing." });
       const before = [...left, ...await see([])];
       e.open = before;
       if (before.length > 0) {
         e.again = true;
         step(e, "fixing");
         // One round: what is still there after it is shown, and the person decides.
-        const fix = await write(e, fixPrompt(before.map((p) => p.text)), true, signal, changed).catch((error) => {
+        const fix = await write(e, fixPrompt(before.map((p) => p.text)), true, signal, changed, true).catch((error) => {
           if (error instanceof Stopped) throw error;
-          return { written: 0, refused: 0 };
+          return { written: 0 };
         });
         if (fix.written > 0) {
           e.open = await see(before);
@@ -489,7 +499,7 @@ export function createMaker(deps: { dir: string; tasks: TaskService; agent(): Ha
         await save(e);
         if (other) await dropWriter(e);
         await writePrivate(home(e), GUIDE, await deps.guide());
-        await work(e, ask.prompt ?? (first ? writePrompt(ask.words, e.files.length > 0) : changePrompt(ask.words)), first, words, stop.signal, () => {
+        await work(e, ask.prompt ?? (first ? writePrompt(ask.words, e.files.length > 0) : changePrompt(ask.words)), first, ask.prompt !== undefined, words, stop.signal, () => {
           whole = true;
           e.words = words;
         });
@@ -513,12 +523,13 @@ export function createMaker(deps: { dir: string; tasks: TaskService; agent(): Ha
         }
       } finally {
         if (state === "ready") e.once = true;
-        Object.assign(e, { state, step: undefined, again: undefined, since: undefined, writing: undefined, stop: undefined, done: undefined });
+        Object.assign(e, { state, step: undefined, again: undefined, since: undefined, writing: undefined, stop: undefined });
         const s = e.writer;
         if (s !== undefined) s.idle = setTimeout(() => void (e.writer === s ? dropWriter(e) : closeSession(s)), deps.idleMs ?? WRITER_IDLE_MS);
         if (!e.gone) {
           await save(e);
-          push();
+          // Lobby is quitting: there is nobody to tell.
+          if (!closing) push();
         }
       }
     })();
@@ -552,7 +563,7 @@ export function createMaker(deps: { dir: string; tasks: TaskService; agent(): Ha
           .map((p) => ({ by: p.by, text: plain(p.text, 300) })).slice(0, 24);
         const e: Entry = { id: name, state: "stopped", agent: isHarnessId(kept.agent) ? kept.agent : "claude-code", files: [],
           assumed: texts(kept.assumed, 200), read: ["no", "clean", "found", "unclear", "failed"].includes(kept.read as string) ? kept.read as Making["read"] : "no",
-          open: problems(kept.open), fixed: problems(kept.fixed), rev: 0, once: kept.once === true, tried: kept.tried === true };
+          open: problems(kept.open), fixed: problems(kept.fixed), rev: 0, once: kept.once === true, tried: kept.tried === true, ...(isHarnessId(kept.readBy) ? { readBy: kept.readBy } : {}) };
         const report = await check(e).catch(() => undefined);
         if (kept.picture === true) e.picture = 0;
         if ((kept.state === "ready" || e.once) && report?.microapp !== undefined) Object.assign(e, { state: "ready", once: true });
@@ -579,6 +590,12 @@ export function createMaker(deps: { dir: string; tasks: TaskService; agent(): Ha
       } catch {
         entries.delete(id);
         return { ok: false, reason: NOT_SAVED };
+      }
+      // Deleted, or Lobby quit, while its folder was being made.
+      if (e.gone || closing) {
+        entries.delete(id);
+        await rm(join(root, id), { recursive: true, force: true }).catch(() => undefined);
+        return { ok: false, reason: NOT_STARTED };
       }
       begin(e, { words: given.words });
       return { ok: true, id };

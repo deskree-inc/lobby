@@ -102,7 +102,7 @@ function agentLine(act: MakingActions, action = "Runs on"): HTMLElement {
   other.dataset.key = "agent";
   if (agent.ready) {
     other.setAttribute("aria-label", "Change which agent makes it");
-    line.append(icon("bot"), el("span", "", `${action} ${name}, with your own account.`), other);
+    line.append(icon("bot"), el("span", "", `${action} ${name} and uses your plan or credit.`), other);
     const limit = AGENT_LIMITS[agent.agent];
     if (limit !== undefined) line.append(el("span", "limit", limit));
   } else {
@@ -115,8 +115,14 @@ function agentLine(act: MakingActions, action = "Runs on"): HTMLElement {
 // What the person has typed and not sent yet, kept while this page of the board lives: never written anywhere.
 let unsent = "";
 
-// The box itself: on its own page, and under a search that found nothing. `refresh` draws only what the agent changes.
-export function makeBox(act: MakingActions, prefill?: string): { node: HTMLElement; refresh(): void } {
+// What was searched for, as the start of a request, unless one is already half written.
+export function startWith(words: string): void {
+  if (unsent.trim() === "") unsent = words.trim().slice(0, MAX_REQUEST);
+}
+
+// The box itself: on its own page, and under a search that found nothing, which `made` clears once its words have been
+// taken. `refresh` draws only what the agent and an app under way change.
+export function makeBox(act: MakingActions, prefill?: string, made?: () => void): { node: HTMLElement; refresh(): void } {
   const form = el("form", "x-make-box");
   const words = el("textarea", "c-textarea");
   words.id = "x-make-words";
@@ -139,10 +145,11 @@ export function makeBox(act: MakingActions, prefill?: string): { node: HTMLEleme
   }, "copy");
   copy.title = "Your request with Lobby’s guide, for an agent outside Lobby";
   const line = el("div", "x-make-line");
+  const busy = () => act.list().find((m) => m.state === "working");
   let sending = false;
   const sync = () => {
     const empty = words.value.trim() === "";
-    make.disabled = empty || sending || act.with()?.ready !== true;
+    make.disabled = empty || sending || act.with()?.ready !== true || busy() !== undefined;
     copy.disabled = empty;
   };
   words.addEventListener("input", () => {
@@ -164,6 +171,7 @@ export function makeBox(act: MakingActions, prefill?: string): { node: HTMLEleme
       sync();
       if (answer.ok) {
         unsent = "";
+        made?.();
         act.show(makingView(answer.id));
         return;
       }
@@ -176,7 +184,14 @@ export function makeBox(act: MakingActions, prefill?: string): { node: HTMLEleme
   form.append(label, words, line, acts, said);
   const refresh = () => {
     const had = line.contains(document.activeElement);
-    line.replaceChildren(agentLine(act));
+    const other = busy();
+    if (other === undefined || sending) line.replaceChildren(agentLine(act));
+    else {
+      const see = button("See it", "x-comm-link", () => act.show(makingView(other.id)));
+      const p = el("p", "x-make-agent");
+      p.append(icon("info"), el("span", "", "Lobby is making another app. You can ask for this one when it has finished."), see);
+      line.replaceChildren(p);
+    }
     if (had) line.querySelector("button")?.focus();
     sync();
   };
@@ -186,7 +201,7 @@ export function makeBox(act: MakingActions, prefill?: string): { node: HTMLEleme
 
 const NEXT: [IconName, string, string][] = [
   ["pencil", "Your agent writes it", "It only reads and answers. Lobby saves the files, in a folder of their own."],
-  ["search", "It is looked over", "Lobby checks it and opens it once, then your agent reads it again with fresh eyes. What they find is put right."],
+  ["search", "Lobby checks it", "It opens the app once, then your agent reads it again with fresh eyes. What is found goes back to be put right."],
   ["play", "You try it and decide", "Ask for changes as often as you like. It is only added when you have seen what it asks for and said yes."],
 ];
 
@@ -208,9 +223,9 @@ export function makePage(act: MakingActions): { nodes: Node[]; refresh(): void }
 }
 
 // Under a search: the words are the person's search, ready to be made into an app.
-export function makeInstead(act: MakingActions, query: string): { node: HTMLElement; refresh(): void } {
+export function makeInstead(act: MakingActions, query: string, made: () => void): { node: HTMLElement; refresh(): void } {
   const s = el("section", "x-make-instead");
-  const box = makeBox(act, query);
+  const box = makeBox(act, query, made);
   s.append(el("h2", "", "Have your agent make it"), el("p", "x-make-lead", "Your agent writes it, Lobby looks it over, and you try it before you add it."), box.node);
   return { node: s, refresh: box.refresh };
 }
@@ -279,7 +294,7 @@ export function makingPage(id: string, act: MakingActions): { nodes: Node[]; ref
     const m = act.list().find((x) => x.id === id);
     if (m === undefined) return;
     const agent = act.with();
-    const key = m.state === "working" ? JSON.stringify([m.state, m.step, m.again, m.change, m.name, m.request])
+    const key = m.state === "working" ? JSON.stringify([m.state, m.step, m.again, m.change, m.name, m.asked, m.request])
       : JSON.stringify([{ ...m, picture: m.picture, writing: undefined, since: undefined }, agent]);
     if (key === drawn) return live?.(m);
     const was = first ? "" : drawn.slice(0, 14);
@@ -298,7 +313,8 @@ export function makingPage(id: string, act: MakingActions): { nodes: Node[]; ref
     const top = el("div", "x-making-top");
     const words = el("div", "grow");
     words.append(title(m.name ?? "Making your app"));
-    if (m.request !== undefined) words.append(quote(m.request));
+    const about = m.asked ?? m.request;
+    if (about !== undefined) words.append(quote(about));
     const stop = button("Stop", "c-btn", () => {
       stop.disabled = true;
       act.stop(m.id);
@@ -378,12 +394,18 @@ function ready(m: Making, act: MakingActions): Node[] {
   box.append(looked(m));
   const reach = el("ul", "x-comm-reach");
   for (const place of reachOf(m.asks)) reach.append(placeRow(place));
-  side.append(box, el("h2", "", "What it asks to reach"), reach, removeRow(m, act));
+  side.append(box, el("h2", "", "What it asks to reach"), reach);
 
   const main = el("div", "x-comm-main");
   if (m.reason !== undefined) {
     const note = el("div", "c-callout warning x-making-note");
-    note.append(icon("info"), el("span", "", m.reason));
+    note.append(icon("info"), el("span", "grow", m.reason));
+    // The box to say it in is further down: the words that didn't happen are in it.
+    if (m.unsent !== undefined) {
+      const again = button("Say it again", "x-comm-link", () => main.querySelector<HTMLElement>("#x-making-words")?.focus());
+      again.dataset.key = "again";
+      note.append(again);
+    }
     main.append(note);
   }
   main.append(picture(m, act));
@@ -397,6 +419,7 @@ function ready(m: Making, act: MakingActions): Node[] {
     main.append(list);
   }
   if (m.request !== undefined) main.append(el("h2", "x-making-h2", "What you asked for"), quote(m.request));
+  main.append(removeRow(m, act));
   const cols = el("div", "x-comm-app");
   cols.append(side, main);
   return [cols];
@@ -441,7 +464,7 @@ function looked(m: Making): HTMLElement {
   if (!m.tried) row("no", "It wasn’t opened to see that it starts");
   else if (by("trial", m.open) > 0) row("no", "It opens, with an error");
   else row("yes", "It opens without an error");
-  const reader = AGENT_NAMES[m.agent];
+  const reader = AGENT_NAMES[m.readBy ?? m.agent];
   if (m.read === "clean") row("yes", `${reader} read it through`, by("reader", m.fixed) > 0 ? "What it found is put right" : "It found nothing");
   else if (m.read === "found") row("no", `${reader} read it through`, `It found ${things(by("reader", m.open))}`);
   else if (m.read === "unclear") row("no", `${reader} read it through`, "Its answer wasn’t clear");
@@ -550,7 +573,7 @@ function ended(m: Making, act: MakingActions): Node[] {
   const top = el("div", "x-making-top");
   const words = el("div", "grow");
   const files = m.files.length === 0 ? "" : ` ${m.files.length === 1 ? "The file it wrote is" : `The ${m.files.length} files it wrote are`} kept for the next try.`;
-  words.append(title(m.state === "failed" ? `${nameOf(m)} couldn’t be made` : m.reason !== undefined ? "This app wasn’t finished" : "You stopped this one"),
+  words.append(title(m.state === "failed" ? `${nameOf(m)} couldn’t be made` : m.reason !== undefined ? "This app wasn’t finished" : `You stopped ${m.name ?? "this one"}`),
     el("p", "x-make-lead", `${m.reason ?? ""}${files}`.trim()));
   top.append(logo(m), words);
 

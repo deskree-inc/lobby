@@ -334,7 +334,7 @@ body {
 .x-community .c-crumbs button:hover { color: var(--lobby-color-text); }
 .x-community .c-crumbs .cur { font-weight: inherit; color: var(--lobby-color-text-muted); }
 .x-community button { font: inherit; }
-.x-community button:focus-visible { outline: 2px solid var(--lobby-input-focus-color); outline-offset: 2px; }
+.x-community button:focus-visible, .x-community summary:focus-visible { outline: 2px solid var(--lobby-input-focus-color); outline-offset: 2px; }
 .x-community .s-logo { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 9px; background: var(--lobby-color-hover); font-size: var(--lobby-text-11); line-height: 1; font-weight: var(--lobby-weight-550); color: var(--lobby-color-text-muted); }
 /* The apps draw their icons in light lines for a dark ground, so theirs is dark in the light theme too. */
 .x-community .s-logo:has(> img) { background: #1f1f1f; }
@@ -432,7 +432,7 @@ button.x-comm-pick, button.x-comm-card, button.x-comm-row, button.x-comm-other {
 .x-community > h1 + .x-make-lead { margin-top: calc(-1 * var(--lobby-space-8)); }
 .x-make-label { display: block; margin-bottom: var(--lobby-space-8); font-size: var(--lobby-text-13); font-weight: 500; }
 .x-make-box textarea { display: block; width: 100%; height: auto; padding: var(--lobby-space-10) var(--lobby-space-12); resize: vertical; font-size: var(--lobby-text-14); line-height: 1.45; }
-.x-make-box textarea::placeholder { color: var(--lobby-color-text-muted); opacity: .8; }
+.x-make-box textarea::placeholder { color: var(--lobby-color-text-muted); }
 .x-make-box .acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lobby-space-8) var(--lobby-space-12); margin-top: var(--lobby-space-12); }
 .x-make-box .c-btn { height: 34px; }
 .x-make-agent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lobby-space-4) var(--lobby-space-6); min-height: var(--lobby-size-24); margin: 0; color: var(--lobby-color-text-muted); font-size: var(--lobby-text-13); }
@@ -442,7 +442,8 @@ button.x-comm-pick, button.x-comm-card, button.x-comm-row, button.x-comm-other {
 .x-make-agent.is-missing > .ic { color: var(--lobby-color-link); }
 .x-make-said { margin: var(--lobby-space-10) 0 0; color: var(--lobby-color-text-muted); font-size: var(--lobby-text-13); line-height: 1.45; }
 .x-make-said:empty { display: none; }
-.x-make-said.is-error { color: var(--lobby-color-danger); }
+/* The plain red is too faint for small text on white. */
+.x-make-said.is-error, .x-making-remove .x-comm-link.is-danger { color: color-mix(in srgb, var(--lobby-color-danger) 78%, var(--lobby-color-text)); }
 .x-community .x-make-h2 { margin: var(--lobby-space-40) 0 var(--lobby-space-12); font-size: 16px; }
 .x-community ol { margin: 0; padding: 0; list-style: none; }
 .x-make-next { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--lobby-space-16); }
@@ -570,6 +571,10 @@ button.x-comm-pick, button.x-comm-card, button.x-comm-row, button.x-comm-other {
   .x-comm-pick > .pic { flex: none; aspect-ratio: 16 / 9; }
   .x-comm-bar, .x-comm-shelf > .top, .x-comm-head { flex-wrap: wrap; }
   .x-make-next { grid-template-columns: minmax(0, 1fr); }
+  /* One being tried: the button to add it, then the app itself, then what it asks to reach. */
+  .x-making .x-comm-side { display: contents; }
+  .x-making .x-comm-main { order: 1; }
+  .x-making .x-comm-side > h2, .x-making .x-comm-side > .x-comm-reach { order: 2; }
 }
 
 /* While the list is read: the page it will be, in the design system's grey blocks. */

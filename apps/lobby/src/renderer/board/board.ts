@@ -1436,12 +1436,12 @@ function lookMaking(): Promise<void> {
   }, () => undefined);
 }
 
-// One that ends while Community isn't in front leaves a dot on its tab, which is opened behind if it was closed.
+// One that ends where the person can't see it leaves a dot on its tab, which is opened behind if it was closed.
 function heardMaking(list: Making[]): void {
   const before = new Map(makings.map((m) => [m.id, m.state]));
   makings = list;
   const lit = community.open && community.shown && open.front === null;
-  for (const m of list) if (before.get(m.id) === "working" && (m.state === "ready" || m.state === "failed") && !lit) unseen.add(m.id);
+  for (const m of list) if (before.get(m.id) === "working" && (m.state === "ready" || m.state === "failed")) unseen.add(m.id);
   for (const id of [...unseen]) if (!list.some((m) => m.id === id)) unseen.delete(id);
   if (unseen.size > 0 && !community.open) {
     community = { ...community, open: true, shown: false, view: null };
@@ -1460,8 +1460,13 @@ function heardMaking(list: Making[]): void {
   showCommunity();
 }
 
+// Whether Community, in front, shows that app now: its own page, or the list with nothing searched for or picked.
+function onShow(id: string): boolean {
+  return makingOf(community.view) === id || (community.view === null && community.browse.query === "" && community.browse.group === null);
+}
+
 function markCommunityTab(lit: boolean): void {
-  if (lit) unseen.clear();
+  if (lit) for (const id of [...unseen]) if (onShow(id)) unseen.delete(id);
   if (communityTab === undefined) return;
   communityTab.classList.toggle("has-news", unseen.size > 0);
   communityTab.title = unseen.size > 0 ? "Community: an app you asked for is finished" : "Community";
@@ -1523,7 +1528,11 @@ function showCommunity(): void {
   if (communityDrawn !== undefined && communityDrawn.view === view && (apart || communityDrawn.list === communityList)) return;
   const page = drawCommunity(communityList ?? "loading", view, {
     browse: community.browse,
-    kept: saveCommunity,
+    kept: () => {
+      saveCommunity();
+      // The list may show again an app that finished while something was searched for.
+      markCommunityTab(true);
+    },
     here: () => communityHere,
     installed: (id) => entries.has(id),
     show: showView,

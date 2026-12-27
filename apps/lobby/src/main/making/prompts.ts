@@ -67,9 +67,9 @@ const LOOK_FOR = `Look for what would let the person down once it is added:
 
 Leave out matters of taste. Give only what you are sure of from the files.`;
 
-const ANSWER = `Answer with one line for each problem and nothing else, at most six, the worst first. Say what goes wrong for the person, then where, in one or two plain sentences:
+const ANSWER = `Answer with one line for each problem and nothing else, at most six, the worst first. Say what the person would notice and why it happens, in one or two plain sentences. They may not write code, so name no file and no function:
 
-PROBLEM: The timer starts over when the page is closed, because page.js never saves it.
+PROBLEM: The timer starts over when the page is closed, because it is never saved.
 
 If there is nothing, answer with this line alone:
 

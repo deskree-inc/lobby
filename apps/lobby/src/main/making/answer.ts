@@ -20,7 +20,7 @@ const TYPES = ["html", "js", "mjs", "css", "json", "svg", "md", "txt"];
 // Each part starts with a letter, a digit or an underscore, so no part is hidden, "." or "..".
 const PART = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$/;
 // Files that agents take instructions from when they find them. The second look must take none from the app it reads.
-const FOR_AGENTS = /^(?:agents|claude|gemini|codex|copilot-instructions)(?:\.[a-z0-9-]+)?\.md$/i;
+const FOR_AGENTS = /^(?:agents?|claude|context|gemini|codex|copilot-instructions)(?:\.[a-z0-9-]+)?\.md$/i;
 // Names Windows keeps for devices, with any extension.
 const DEVICE = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i;
 

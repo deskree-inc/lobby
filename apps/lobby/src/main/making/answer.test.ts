@@ -108,7 +108,7 @@ describe("a path inside an app", () => {
   it("drops ./ and app/ in front", () => expect([appPath("./page.js"), appPath("app/page.js")]).toEqual(["page.js", "page.js"]));
   it.each(["", "/etc/passwd", "../a.js", "a/../../b.js", "a//b.js", "a/./b.js", ".env", ".git/config.txt", "a/.hidden.js", "C:/a.js", "a\\b.js",
     "~/a.js", "a.sh", "a", "a.js/", "nul.js", "COM1.txt", "a/aux.md", "a.js ​x.js", "a b.js", "a.exe", "_lobby/lobby.js", "a/b/c/d/e/f.js",
-    "a./b.js", `${"a".repeat(80)}.js`, "a\u0000.js", "ä.js", "$HOME/a.js", "AGENTS.md", "lib/Claude.md", "GEMINI.md", "agents.override.md"])("refuses %j", (p) => expect(appPath(p)).toBeUndefined());
+    "a./b.js", `${"a".repeat(80)}.js`, "a\u0000.js", "ä.js", "$HOME/a.js", "AGENTS.md", "lib/Claude.md", "GEMINI.md", "agents.override.md", "CONTEXT.md", "lib/Agent.md"])("refuses %j", (p) => expect(appPath(p)).toBeUndefined());
 });
 
 describe("a read-through", () => {

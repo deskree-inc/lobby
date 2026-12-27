@@ -245,6 +245,23 @@ describe("what the person is told", () => {
       open: [{ by: "trial", text: "It stopped." }, { by: "reader", text: "It sends your notes out." }] });
   });
 
+  it("says when the answer to a first try never ended", async () => {
+    tasks.replies = [`${APP}\n=== FILE more.js ===\nlet a`, "=== FILE more.js ===\nlet a", "=== FILE more.js ===\nlet a", "=== FILE more.js ===\nlet a", CLEAN, "Nothing is wrong with it."];
+    await maker.start(WORDS);
+    expect(await settled()).toMatchObject({ state: "ready", files: ["lobby.json", "page.html"], open: [{ by: "files", text: expect.stringMatching(/a file may be missing/) }] });
+  });
+
+  it("takes an answer without files as nothing to put right, and asks for none", async () => {
+    tasks.replies = [APP, "PROBLEM: One.", "I looked, and this is meant.", "never asked"];
+    await maker.start(WORDS);
+    expect(await settled()).toMatchObject({ state: "ready", open: [{ text: "One." }], fixed: [] });
+    expect(tasks.prompted).toHaveLength(3);
+    tasks.replies = ["It is still meant.", "never asked"];
+    await maker.fix("1");
+    expect(await settled()).toMatchObject({ state: "ready", open: [{ text: "One." }], reason: "Your agent looked at it again and changed nothing." });
+    expect(tasks.prompted).toHaveLength(4);
+  });
+
   it("says when files of the answer were left out", async () => {
     tasks.replies = [`${APP}\n${file("photo.png", "x")}`, CLEAN, file("page.html", "<p>x</p>"), CLEAN];
     await maker.start(WORDS);
@@ -340,6 +357,48 @@ describe("a ready app", () => {
     expect((await settled()).unsent).toBeUndefined();
     expect(tasks.prompted.at(-1)!.text).toContain("make it blue");
     expect(tasks.prompted.at(-1)!.text).not.toContain("make it green");
+  });
+
+  it("is left as it was by a change whose answer never ended, though some of its files had", async () => {
+    const cut = "=== FILE big.js ===\nlet a";
+    tasks.replies = [`${file("page.html", "<script src=big.js></script>")}${cut}`, cut, cut, cut];
+    await maker.change("1", "make it big");
+    expect(await settled()).toMatchObject({ state: "ready", read: "clean", tried: true, files: ["lobby.json", "page.html"], unsent: "make it big",
+      reason: expect.stringMatching(/^Your agent's answer stopped in the middle of a file each time, so nothing was changed\./) });
+    expect(await readFile(join(dir, "making", "1", "app", "page.html"), "utf8")).toBe("<p>Tea</p>\n");
+  });
+
+  it("says who read it, though a change has gone to another agent since, and shows that change's words", async () => {
+    agent = "claude-code";
+    tasks.replies = ["hang"];
+    await maker.change("1", "make it green");
+    await vi.waitFor(() => expect(tasks.prompted).toHaveLength(3));
+    expect(one()).toMatchObject({ state: "working", change: true, asked: "make it green" });
+    await maker.stop("1");
+    expect(one()).toMatchObject({ agent: "claude-code", read: "clean", readBy: "codex" });
+    expect(one().asked).toBeUndefined();
+  });
+
+  it("is saved before Lobby quits, though it had only just finished", async () => {
+    tasks.replies = [file("page.html", "<p>Green</p>"), CLEAN];
+    await maker.change("1", "make it green");
+    while (one().state === "working") await new Promise((r) => setImmediate(r));
+    await maker.close();
+    maker = make();
+    await maker.load();
+    expect(one()).toMatchObject({ state: "ready", read: "clean", tried: true });
+    expect(one().reason).toBeUndefined();
+  });
+
+  it("tells nobody of a change that quitting stopped", async () => {
+    tasks.replies = ["hang"];
+    await maker.change("1", "make it green");
+    await vi.waitFor(() => expect(tasks.prompted).toHaveLength(3));
+    const heard = vi.fn();
+    maker.onChange(heard);
+    await maker.close();
+    expect(heard).not.toHaveBeenCalled();
+    maker = make();
   });
 
   it("asks once more in a new session when the kept one had ended", async () => {

@@ -6,7 +6,7 @@ import type { Catalog, CatalogEntry } from "../../main/microapps/catalog";
 import { GROUPS, groupsOf, notesOf, reachOf, readiness, searchApps, summaryOf, type Check, type GroupId, type Here } from "../../shared/community-page";
 import { iconSvg, type IconName } from "../../shared/icons";
 import { sizeWords } from "../../shared/size";
-import { MAKE, makeInstead, makePage, makingOf, makingPage, makingShelf, placeRow, type MakingActions } from "./making-view";
+import { MAKE, makeInstead, makePage, makingOf, makingPage, makingShelf, placeRow, startWith, type MakingActions } from "./making-view";
 
 export type CommunityList = Catalog | "loading";
 type Listed = Extract<Catalog, { ok: true }>;
@@ -164,7 +164,11 @@ function listPage(list: Listed, act: CommunityActions): CommunityPage {
       const { found, close } = searchApps(list.entries, browse.query);
       const shown = found.filter(fits);
       if (found.length === 0) {
-        instead = makeInstead(act.making, query);
+        // Once it is being made the search is over: going back to the list shows the app.
+        instead = makeInstead(act.making, query, () => {
+          browse.query = "";
+          act.kept();
+        });
         out.push(...noApp(query, close, act, instead.node));
         count = "No app does this yet";
       } else {
@@ -402,7 +406,10 @@ function noApp(query: string, close: CatalogEntry[], act: CommunityActions, make
 
 // After what a search or a group shows: what is there may not be quite it.
 function makeRow(act: CommunityActions): HTMLElement {
-  const r = button("", "x-make-row", () => act.show(MAKE));
+  const r = button("", "x-make-row", () => {
+    startWith(act.browse.query);
+    act.show(MAKE);
+  });
   r.dataset.key = "make-row";
   const text = el("span", "text");
   text.append(el("span", "name", "Not quite it? Make your own"), el("span", "line", "Say what it should do. Your agent writes it, and you try it before you add it."));

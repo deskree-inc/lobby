@@ -19,6 +19,7 @@ export interface Making {
   agent: HarnessId;            // the one it was last given to
   request?: string;            // the person's words, while Lobby runs: never written to disk
   change?: true;               // working on an app that has been ready before
+  asked?: string;              // the words of the change under way
   unsent?: string;             // the change that didn't happen, to ask again: memory only, as request is
   since?: number;              // when the work under way began
   writing?: string;            // the file being written now
@@ -33,6 +34,7 @@ export interface Making {
   asks: Ask[];                 // what it asks for, in the review's own words
   assumed: string[];           // what the agent decided where the request didn't say
   read: "no" | "clean" | "found" | "unclear" | "failed";   // the last read-through: not done, nothing found, something, no clear answer, or it didn't finish
+  readBy?: HarnessId;          // who did it
   open: Problem[];             // found and still there
   fixed: Problem[];            // found, and no longer found after a change
 }
