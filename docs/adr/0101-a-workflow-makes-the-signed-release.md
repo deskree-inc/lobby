@@ -1,6 +1,6 @@
 # 0101. A workflow makes the signed release
 
-- **Status:** Accepted, with the pull request that adds it
+- **Status:** Accepted, amended by [0103](0103-every-release-says-what-is-new.md) (the release takes its What's new text from the repository, and stops without it)
 - **Date:** 2026-12-26
 - **Decided by:** the product owner, 2026-12-26, in chat: asked why a release needs their Mac, and chose to have the workflow built. That signing runs in a release workflow was already their answer in 0032. How it starts, what guards the certificate and the steps are the writer's call.
 - **Amends:** 0032 (a person starts the workflow; a pushed tag doesn't), 0069 (by hand is now the fallback), 0070 (the release workflow calls the Windows and Linux one), 0096 (one workflow does hold a certificate)
@@ -71,4 +71,4 @@ It found that the `notarytool` of the runner's usual Xcode, 16.4, crashes when i
 ## Revisit when
 
 - A Windows signing certificate is available: it belongs in the same environment.
-- Releases need notes written with them, which are fixed text now.
+- ~~Releases need notes written with them, which are fixed text now.~~ Done in 0103.

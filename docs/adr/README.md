@@ -85,7 +85,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0066](0066-a-failed-task-says-why-in-lobbys-words.md) | A failed task tells its microapp why, in Lobby's own words | Accepted |
 | [0067](0067-a-packaged-lobby-takes-its-environment-from-the-login-shell.md) | A packaged Lobby takes a few names from the person's login shell | Accepted, amended by 0100 |
 | [0068](0068-microapps-hear-each-other-wait-for-the-person-and-run-on-their-own.md) | Microapps hear each other, wait for the person, and run on their own | Accepted |
-| [0069](0069-the-first-signed-release-is-built-by-hand.md) | The first signed release is built by hand | Accepted, amended by 0101 |
+| [0069](0069-the-first-signed-release-is-built-by-hand.md) | The first signed release is built by hand | Accepted, amended by 0101 and 0103 |
 | [0070](0070-lobby-runs-and-ships-on-windows-and-linux.md) | Lobby runs and ships on Windows and Linux | Accepted, amended by 0078, 0079, 0096, 0100 and 0101 |
 | [0071](0071-lobby-updates-itself-from-its-own-releases.md) | Lobby updates itself from its own releases | Accepted, amended by 0074 and 0079 |
 | [0072](0072-one-resizable-side-panel-width-and-a-grid-that-grows.md) | One resizable side-panel width, and a Home grid that grows on wide windows | Accepted |
@@ -116,7 +116,8 @@ Each record says whether the product owner made the decision in conversation, or
 | [0098](0098-community-opens-on-what-a-person-wants-to-do.md) | Community opens on what a person wants to do | Accepted |
 | [0099](0099-a-relay-of-ones-own-with-one-command.md) | A relay of one's own with one command | Accepted, with the pull request that adds it |
 | [0100](0100-the-lobby-command-ships-with-lobby.md) | The lobby command ships with Lobby, on Mac, Linux and Windows | Accepted |
-| [0101](0101-a-workflow-makes-the-signed-release.md) | A workflow makes the signed release | Accepted |
+| [0101](0101-a-workflow-makes-the-signed-release.md) | A workflow makes the signed release | Accepted, amended by 0103 |
+| [0103](0103-every-release-says-what-is-new.md) | Every release says what is new | Accepted |
 
 ## Template
 

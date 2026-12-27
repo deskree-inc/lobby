@@ -7,3 +7,4 @@ export declare function tagName(version: string): string;
 export declare function releaseZipName(version: string): string;
 export declare function releaseDmgName(version: string): string;
 export declare function releaseTagName(version: string): string;
+export declare function releaseText(file: string): string;

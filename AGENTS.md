@@ -51,5 +51,6 @@ pnpm --filter lobby cli check <folder> [--json] [--tools]                # check
 
 - **Issues.** When a task's last step is committed, tick its issue's "done when" boxes and close it with a comment naming the commit and the evidence. See [scripts/tracking/README.md](scripts/tracking/README.md).
 - **Plan changes.** If a task is added, renamed or re-planned, change `scripts/tracking/items.json` in the same commit, then run `sync --write` and `check`.
+- **Releases.** The pull request that raises Lobby's version also writes what is new in it, for the people who use Lobby, in `docs/releases/<version>.md` ([how](docs/releases/README.md)). A release stops without it (ADR 0103).
 - **Decisions.** Never edit a decision away. Write a new record under [docs/adr/](docs/adr/README.md), mark the old one amended or superseded, and update the index. Say whether the product owner decided it or it was a writer's call.
 - **Security.** A change to a protection updates its row in the [threat model](docs/security/threat-model.md) in the same commit.

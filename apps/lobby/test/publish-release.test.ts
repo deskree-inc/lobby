@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { releaseText } from "../scripts/preview-names.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../scripts/publish-release.mjs", import.meta.url));
 const TAG = "v0.1.0";
+const TEXT = "- **Boards** have `tabs`.\n- It's \"quicker\" to $start.";
 
 // The signed release's publisher (scripts/publish-release.mjs), held to the same refusals as the preview's, plus one:
 // it never starts without a signing identity and a notary profile.
@@ -85,6 +87,8 @@ beforeEach(() => {
   ].join("\n"));
   standIn("pnpm", "exit 0");
   writeFileSync(join(repo, "apps", "lobby", "package.json"), JSON.stringify({ name: "lobby", version: "0.1.0" }));
+  mkdirSync(join(repo, "docs", "releases"), { recursive: true });
+  writeFileSync(join(repo, "docs", "releases", "0.1.0.md"), `${TEXT}\n`);
   git("init", "-q");
   git("add", "-A");
   git("commit", "-q", "-m", "fixture");
@@ -168,6 +172,47 @@ it("--packaged refuses an unsigned preview's files, and still refuses a tag that
   packaged("Lobby-0.1.0-darwin-arm64.zip", "Lobby-0.1.0-arm64.dmg");
   expect((await publish({ ...UNSIGNED, GH_TAG_EXISTS: "1" }, ["--packaged"])).code).not.toBe(0);
   expectNothingPublished();
+});
+
+// What changed, for the people who use Lobby, in docs/releases/<version>.md (ADR 0103).
+it("puts the version's What's new text on the release, above how to install it", async () => {
+  standIn("gh", [
+    "case \"$1 $2\" in",
+    `  "release create") while [ "$#" -gt 1 ]; do [ "$1" = --notes ] && printf %s "$2" > "${join(dir, "notes")}"; shift; done; exit 0 ;;`,
+    "esac",
+    "exit 1",
+  ].join("\n"));
+  packaged("Lobby-0.1.0-darwin-arm64.zip", "Lobby-0.1.0-arm64.dmg");
+  expect((await publish(UNSIGNED, ["--packaged"])).code).toBe(0);
+  const notes = readFileSync(join(dir, "notes"), "utf8");
+  expect(notes.startsWith(`## What's new\n\n${TEXT}\n\n## Install\n\nLobby 0.1.0 for Apple Silicon Macs`)).toBe(true);
+});
+
+it("--check shows the text the release will have", async () => {
+  expect((await publish(UNSIGNED, ["--check"])).output).toContain(TEXT);
+});
+
+it("refuses without a What's new text for the version, however it is run, and says where to write it", async () => {
+  packaged("Lobby-0.1.0-darwin-arm64.zip", "Lobby-0.1.0-arm64.dmg");
+  const file = join(repo, "docs", "releases", "0.1.0.md");
+  for (const text of [undefined, "", " \n\n", "## What's new\n", "<!-- to write -->\n", "-\n- \n"]) {
+    rmSync(file, { force: true });
+    if (text !== undefined) writeFileSync(file, text);
+    git("add", "-A");
+    git("commit", "-q", "--allow-empty", "-m", "text");
+    for (const args of [[], ["--check"], ["--packaged"]]) {
+      const run = await publish({}, args);
+      expect(run.code, `${text} ${args}`).not.toBe(0);
+      expect(run.output).toContain("docs/releases/0.1.0.md");
+    }
+  }
+  expectNothingPublished();
+});
+
+it("Lobby's own version has its What's new text", () => {
+  const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+  const text = readFileSync(new URL(`../../../docs/releases/${version}.md`, import.meta.url), "utf8");
+  expect(releaseText(text)).not.toBe("");
 });
 
 it("refuses an option it does not know, rather than publish", async () => {
