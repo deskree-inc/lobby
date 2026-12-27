@@ -1,6 +1,7 @@
-# Makes a release of Lobby (ADR 0101): Actions, Release, Run workflow, on main. It takes the version in
-# apps/lobby/package.json. Without "Publish it" ticked it signs, notarises and tests the Mac app and stops, leaving the
-# files on the run's page; with it, it also publishes the release and adds the Windows and Linux files.
+# Makes a release of Lobby (ADR 0101): Actions, Release, Run workflow, on main. It takes the version from
+# apps/lobby/package.json, and what's new in it from docs/releases/<version>.md (ADR 0103). Without "Publish it" ticked
+# it signs, notarises and tests the Mac app and stops, leaving the files on the run's page; with it, it also publishes
+# the release and adds the Windows and Linux files.
 #
 # The certificate and the notary key are secrets of the `release` environment, which must be set to wait for a person's
 # approval and to serve main only before the first run. Lobby is built in a job of its own, so the packages it is built
@@ -35,11 +36,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      # The text shows on the run's page, for the person who approves the release.
       - id: version
-        name: The version, which no release has yet
+        name: The version, which no release has yet, and what it says is new
+        shell: bash
         run: |
           echo "tag=v$(node -p 'require("./apps/lobby/package.json").version')" >> "$GITHUB_OUTPUT"
-          node apps/lobby/scripts/publish-release.mjs --check
+          node apps/lobby/scripts/publish-release.mjs --check | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           GH_TOKEN: ${{ github.token }}
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4

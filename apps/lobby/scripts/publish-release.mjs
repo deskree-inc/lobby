@@ -5,14 +5,14 @@
 // publishes the signed files already in apps/lobby/dist instead of making them. Neither needs the two variables.
 //
 // It refuses, before building or publishing anything, when either variable is unset, when the tree has any change
-// (untracked files count), or when the tag v<version> exists here or on GitHub, as a release or as a bare tag. Then it
-// packages the clean HEAD, which signs, notarises and staples the app and the disk image, and creates the release from
-// that commit with the zip and the disk image as its files. It names no owner or repository: gh takes both from the
-// checkout.
+// (untracked files count), when docs/releases/<version>.md doesn't say what is new (ADR 0103), or when the tag
+// v<version> exists here or on GitHub, as a release or as a bare tag. Then it packages the clean HEAD, which signs,
+// notarises and staples the app and the disk image, and creates the release from that commit with the zip and the disk
+// image as its files and that text on its page. It names no owner or repository: gh takes both from the checkout.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { releaseDmgName, releaseTagName, releaseZipName } from "./preview-names.mjs";
+import { releaseDmgName, releaseTagName, releaseText, releaseZipName } from "./preview-names.mjs";
 
 function fail(message) {
   console.error(`publish:release: ${message}`);
@@ -41,12 +41,15 @@ const tag = releaseTagName(version);
 const assets = [releaseZipName(version), releaseDmgName(version)].map((name) => join(top, "apps", "lobby", "dist", name));
 
 if (output("git", ["status", "--porcelain"], top) !== "") fail("the tree has changes or untracked files: commit or remove them first");
+const textFile = `docs/releases/${version}.md`;
+const text = existsSync(join(top, textFile)) ? releaseText(readFileSync(join(top, textFile), "utf8")) : "";
+if (text === "") fail(`${version} doesn't say what is new: write it in ${textFile}, as docs/releases/README.md says, and commit it`);
 if (succeeds("git", ["rev-parse", "-q", "--verify", `refs/tags/${tag}`], top)) fail(`the tag ${tag} exists in this checkout`);
 if (succeeds("gh", ["release", "view", tag], top)) fail(`a release ${tag} exists on GitHub`);
 if (succeeds("gh", ["api", `repos/{owner}/{repo}/git/ref/tags/${tag}`], top)) fail(`the tag ${tag} exists on GitHub`);
 
 if (option === "--check") {
-  console.log(`${tag} can be released`);
+  console.log(`${tag} can be released. What's new, on its page:\n\n${text}`);
   process.exit(0);
 }
 
@@ -56,6 +59,9 @@ if (option === undefined && spawnSync("pnpm", ["--filter", "lobby", "package"], 
 for (const asset of assets) if (!existsSync(asset)) fail(`${asset} is missing`);
 
 const notes = [
+  "## What's new",
+  text,
+  "## Install",
   `Lobby ${version} for Apple Silicon Macs, signed with Deskree's Developer ID and notarised by Apple.`,
   "Open the disk image and drag Lobby into Applications.",
   "Run from the Applications folder, it checks this repository's releases for updates and installs them itself (ADR 0071). "
