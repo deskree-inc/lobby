@@ -1,6 +1,6 @@
 # 0104. An app is made in Community from the person's words, on the agent they chose
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0107](0107-apps-carry-no-demo-data.md) (the agent is told to put no demo data in the app, and the second reading looks for it)
 - **Date:** 2026-12-27
 - **Decided by:** the product owner, 2026-12-27, in chat. Shown a design in which an agent makes the app from Community's "Have your agent make it" and it is reviewed before it is added: "build it, but it should work with any of the ai harnesses connected not only for claude code; also if possible improve the UI/UX of what you proposed". That the files come back as text, that an app is opened unseen, one round of putting right, one app at a time, the words and the screens are the writer's calls, open to correction.
 - **Supersedes:** [0057](0057-no-way-to-make-a-microapp-with-an-agent-for-now.md) (Lobby starts an agent to make an app again). What 0057 took out of Settings stays out: Settings has three ways to add an app, and Community is where one is made.

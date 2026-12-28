@@ -20,7 +20,8 @@ ${END_NOTES}`;
 const RULES = `Keep to these:
 - Follow guide.md. Where it tells you to run a command, test in Lobby or save a file, leave that out: Lobby checks the app, opens it and has it read through once you have answered.
 - Ask for the fewest permissions that do the job, and for none where none is needed. No program to install, no build step, nothing loaded from an outside address the request doesn't call for.
-- Make it finished: it should work on its first opening with nothing in it yet, say what to do when it is empty, and be easy to look at, with Lobby's own styles, in light and in dark.
+- Make it finished: it should work on its first opening with nothing in it yet, say what it does and what to do when it is empty, and be easy to look at, with Lobby's own styles, in light and in dark.
+- Put no demo data in it: no sample, example or made-up entry, not even one the person can delete, unless they asked for one.
 - Its name and description are for a person who doesn't code. Its name can't start with Lobby.`;
 
 export const writePrompt = (words: string, some: boolean): string => `Make a small app for Lobby, called a microapp. Read guide.md in this folder first: it says how one is made.${some ? " The folder app holds what an earlier try left. Read it, keep what is good and give the rest." : ""}
@@ -62,6 +63,7 @@ const LOOK_FOR = `Look for what would let the person down once it is added:
 - code that fails: a wrong name, a call guide.md doesn't have, an answer that is never checked, something lost when the app is closed
 - a permission in lobby.json it doesn't need, or one it needs and doesn't ask for
 - anything it sends, runs or keeps that its description doesn't say
+- demo data: sample, example or made-up entries it shows as if they were the person's, that they didn't ask for
 - text put on the page as HTML that came from the person, a file or another program
 - something that can't be used with the keyboard or can't be read in the dark
 

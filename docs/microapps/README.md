@@ -113,7 +113,8 @@ Everything from here down is for the agent that writes the app. It is what this 
 3. Scripts go in `.js` files and styles in `.css` files. No inline `<script>`, `onclick=`, `style=""` or `<style>`, and nothing from a CDN.
 4. Put text on the page with `textContent`, never `innerHTML`.
 5. Ask for the fewest permissions the microapp needs.
-6. Run `lobby check <folder> --tools` and fix every error before you hand it over.
+6. Ship no demo data. It opens empty, and says what it does and what to give it.
+7. Run `lobby check <folder> --tools` and fix every error before you hand it over.
 
 <!-- In Lobby's Docs tab the guide follows here. -->
 
