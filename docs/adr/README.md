@@ -113,12 +113,13 @@ Each record says whether the product owner made the decision in conversation, or
 | [0095](0095-one-mouse-and-keyboard-for-several-computers.md) | One mouse and keyboard for several computers | Accepted |
 | [0096](0096-the-tests-run-only-when-someone-starts-them.md) | The tests run only when someone starts them, on a Mac too | Accepted, amended by 0101 |
 | [0097](0097-a-microapp-connects-directly-to-others-under-a-switch.md) | A microapp connects directly to other people only under a switch of its own | Accepted, amends 0026 |
-| [0098](0098-community-opens-on-what-a-person-wants-to-do.md) | Community opens on what a person wants to do | Accepted, amended by 0104 |
+| [0098](0098-community-opens-on-what-a-person-wants-to-do.md) | Community opens on what a person wants to do | Accepted, amended by 0104 and 0105 |
 | [0099](0099-a-relay-of-ones-own-with-one-command.md) | A relay of one's own with one command | Accepted, with the pull request that adds it |
 | [0100](0100-the-lobby-command-ships-with-lobby.md) | The lobby command ships with Lobby, on Mac, Linux and Windows | Accepted |
 | [0101](0101-a-workflow-makes-the-signed-release.md) | A workflow makes the signed release | Accepted, amended by 0103 |
 | [0103](0103-every-release-says-what-is-new.md) | Every release says what is new | Accepted |
 | [0104](0104-an-app-made-in-community-from-the-persons-words.md) | An app is made in Community from the person's words, on the agent they chose | Accepted |
+| [0105](0105-community-fits-the-window.md) | Community fits the window: larger pictures and more apps to a row on a wide one | Accepted |
 
 ## Template
 

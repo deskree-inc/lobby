@@ -43,16 +43,20 @@ const CATALOG = {
   picks: ["rehearsal"],
 };
 
-// `gh` puts a stand-in gh on the PATH, which Lobby finds and never starts.
-async function openCommunity({ gh = false } = {}): Promise<{ page: Page; errors: string[]; ghRan: string; bin: string }> {
+// `gh` puts a stand-in gh on the PATH, which Lobby finds and never starts; `agents` is how many apps the group "Follow my
+// agents" has, each with a picture.
+async function openCommunity({ gh = false, agents = 0 } = {}): Promise<{ page: Page; errors: string[]; ghRan: string; bin: string }> {
   const repo = temp("lobby-e2e-community-");
-  for (const [id, m] of Object.entries(MANIFESTS)) {
+  const more = Array.from({ length: agents }, (_, i) => `agent-${i + 1}`);
+  const manifests = { ...MANIFESTS, ...Object.fromEntries(more.map((id) => [id, { name: id, description: "One more." }])) };
+  const microapps = [...CATALOG.microapps, ...more.map((id) => ({ path: id, group: "agents", line: "One more.", screens: ["shot.png"] }))];
+  for (const [id, m] of Object.entries(manifests)) {
     fs.mkdirSync(path.join(repo, id));
     fs.writeFileSync(path.join(repo, id, "lobby.json"), JSON.stringify({ id, version: "1.0.0", page: "page.html", ...m }));
     fs.writeFileSync(path.join(repo, id, "page.html"), "<!doctype html><title>x</title>");
   }
   fs.writeFileSync(path.join(repo, "shot.png"), PNG);
-  fs.writeFileSync(path.join(repo, "catalog.json"), JSON.stringify(CATALOG));
+  fs.writeFileSync(path.join(repo, "catalog.json"), JSON.stringify({ ...CATALOG, microapps }));
   const bin = temp("lobby-e2e-bin-");
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Lobby", "-c", "user.email=lobby", "-C", repo, ...args]);
   git("init", "-q");
@@ -219,4 +223,65 @@ test("an app's page: its pictures stay where they are put, what it can reach has
   await other.click();
   await expect(community(page).locator("h1")).toHaveText("PR radar");
   await expect(community(page).locator("h1")).toBeFocused();
+});
+
+// The page at a window's size, in the page's own pixels: zooming out makes room that a build machine's screen hasn't.
+async function sized(page: Page, width: number, height: number): Promise<void> {
+  await app!.evaluate(({ BrowserWindow }, [w, h]) => {
+    const window = BrowserWindow.getAllWindows()[0]!;
+    const zoom = Math.max(0.4, 1220 / w!);
+    window.setMinimumSize(1, 1);
+    window.setContentSize(Math.round(w! * zoom), Math.round(h! * zoom));
+    window.webContents.setZoomFactor(zoom);
+  }, [width, height]);
+  // The least a window's height can be on a small screen is taken as it comes: what is checked goes by the width.
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeGreaterThan(width - 6);
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThan(width + 6);
+}
+const width = async (page: Page, selector: string) => (await community(page).locator(selector).first().boundingBox())!.width;
+const sideways = (page: Page) => community(page).evaluate((e) => e.scrollWidth - e.clientWidth);
+
+test("the page fits the window: wider, its pictures grow and a shelf shows a full row; narrower, nothing is cut off", async () => {
+  const { page } = await openCommunity({ agents: 6 });
+  const shelf = community(page).locator(".x-comm-shelf", { has: page.getByRole("heading", { name: "Follow my agents" }) });
+  const shown = shelf.locator(".x-comm-card:visible");
+  const cards: number[] = [];
+  for (const [w, h, apps] of [[1220, 748, 3], [2517, 1351, 4], [3000, 1600, 5], [800, 700, 4], [540, 700, 3]] as const) {
+    await sized(page, w, h);
+    await expect(shown, `apps on a shelf at ${w}`).toHaveCount(apps);
+    await expect(shelf.getByRole("button", { name: "See all 6" })).toBeVisible();
+    expect(await sideways(page), `the list at ${w}`).toBe(0);
+    cards.push(await width(page, ".x-comm-card > .pic"));
+  }
+  expect(cards[1]! / cards[0]!).toBeGreaterThan(1.4);
+  await sized(page, 1220, 748);
+  await shelf.getByRole("button", { name: "See all 6" }).click();
+  await expect(community(page).locator(".x-comm-card:visible")).toHaveCount(6);
+
+  // An app's page: the picture grows, and stays whole in the window with its name and the button beside it.
+  await community(page).getByRole("button", { name: "Think it through" }).click();
+  await card(page, "rehearsal").click();
+  const pictures: number[] = [];
+  for (const [w, h] of [[1220, 748], [2517, 1351], [800, 700], [540, 700]] as const) {
+    await sized(page, w, h);
+    expect(await sideways(page), `an app's page at ${w}`).toBe(0);
+    pictures.push(await width(page, ".x-comm-big"));
+    if (w < 1220) continue;
+    const big = (await community(page).locator(".x-comm-big").boundingBox())!;
+    const add = (await community(page).getByRole("button", { name: "Review and add" }).boundingBox())!;
+    expect(add.x).toBeGreaterThan(big.x + big.width);
+    expect(big.y + big.height).toBeLessThan(await page.evaluate(() => window.innerHeight));
+  }
+  expect(pictures[1]! / pictures[0]!).toBeGreaterThan(1.4);
+  expect(pictures[1]).toBeLessThanOrEqual(1600);
+});
+
+test("a shelf that shows all of its group has no See all", async () => {
+  const { page } = await openCommunity({ agents: 4 });
+  const shelf = community(page).locator(".x-comm-shelf", { has: page.getByRole("heading", { name: "Follow my agents" }) });
+  await expect(shelf.locator(".x-comm-card:visible")).toHaveCount(3);
+  await expect(shelf.getByRole("button", { name: "See all 4" })).toBeVisible();
+  await sized(page, 2000, 1100);
+  await expect(shelf.locator(".x-comm-card:visible")).toHaveCount(4);
+  await expect(shelf.getByRole("button", { name: "See all 4" })).toHaveCount(0);
 });
