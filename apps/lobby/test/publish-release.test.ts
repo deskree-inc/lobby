@@ -185,7 +185,10 @@ it("puts the version's What's new text on the release, above how to install it",
   packaged("Lobby-0.1.0-darwin-arm64.zip", "Lobby-0.1.0-arm64.dmg");
   expect((await publish(UNSIGNED, ["--packaged"])).code).toBe(0);
   const notes = readFileSync(join(dir, "notes"), "utf8");
-  expect(notes.startsWith(`## What's new\n\n${TEXT}\n\n## Install\n\nLobby 0.1.0 for Apple Silicon Macs`)).toBe(true);
+  expect(notes.startsWith(`## What's new\n\n${TEXT}\n\n## Install\n\n- **Mac with Apple silicon:**`)).toBe(true);
+  for (const system of ["Mac", "Windows", "Linux"]) expect(notes).toContain(`- **${system}`);
+  // What a person needs to install it, not how it was made (docs/releases/README.md).
+  expect(notes).not.toMatch(/signed|notari/i);
 });
 
 it("--check shows the text the release will have", async () => {
