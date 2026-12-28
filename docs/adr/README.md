@@ -118,9 +118,10 @@ Each record says whether the product owner made the decision in conversation, or
 | [0100](0100-the-lobby-command-ships-with-lobby.md) | The lobby command ships with Lobby, on Mac, Linux and Windows | Accepted |
 | [0101](0101-a-workflow-makes-the-signed-release.md) | A workflow makes the signed release | Accepted, amended by 0103 |
 | [0103](0103-every-release-says-what-is-new.md) | Every release says what is new | Accepted |
-| [0104](0104-an-app-made-in-community-from-the-persons-words.md) | An app is made in Community from the person's words, on the agent they chose | Accepted |
+| [0104](0104-an-app-made-in-community-from-the-persons-words.md) | An app is made in Community from the person's words, on the agent they chose | Accepted, amended by 0107 |
 | [0105](0105-community-fits-the-window.md) | Community fits the window: larger pictures and more apps to a row on a wide one | Accepted |
 | [0106](0106-agents-on-windows-reach-lobbys-tools-through-a-program.md) | Agents on Windows reach Lobby's tools through a small program | Accepted |
+| [0107](0107-apps-carry-no-demo-data.md) | Apps carry no demo data | Accepted |
 
 ## Template
 
