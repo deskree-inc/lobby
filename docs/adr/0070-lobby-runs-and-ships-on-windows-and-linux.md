@@ -1,6 +1,6 @@
 # 0070. Lobby runs and ships on Windows and Linux
 
-- **Status:** Accepted, amended by 0078, 0079, 0096, 0100 and 0101
+- **Status:** Accepted, amended by 0078, 0079, 0096, 0100, 0101 and 0106
 - **Date:** 2026-12-17
 - **Decided by:** the product owner, 2026-12-17, in chat: asked for Windows 11 and Linux builds to ship alongside the Mac release, and chose one pull request for both. How each part is ported, the file names and the workflow are the writer's call.
 
@@ -23,7 +23,7 @@ Lobby was built and tested on Apple Silicon Macs only. `scripts/package.mjs` ref
 
 ## Not built
 
-- **The MCP bridge** (`lobby-bridge.sh`) stays a bash script. It is not wired into the app yet; when it is, Windows needs a bridge of its own.
+- **The MCP bridge** (`lobby-bridge.sh`) stays a bash script. It is not wired into the app yet; when it is, Windows needs a bridge of its own. *Since [0106](0106-agents-on-windows-reach-lobbys-tools-through-a-program.md) Windows has one.*
 - **The Servers scan on Windows.**
 - **End-to-end tests on Windows and Linux.** The Playwright suite runs on macOS. On Linux, under `xvfb-run`, the app starts and most of it passes, but some board drags fail there; making the suite pass off macOS is left for later.
 - **Updates.** The updater of ADR 0071 checks only on macOS; Windows and Linux builds do not update themselves. Fitting them to update.electronjs.org would need Squirrel.Windows output (`.nupkg` and `RELEASES`) for Windows, and Electron's updater does not cover Linux at all.

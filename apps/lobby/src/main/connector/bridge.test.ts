@@ -488,6 +488,30 @@ describe.skipIf(WINDOWS && !existsSync(BUILT) && !process.env.CI)("the bridge", 
     }
   });
 
+  it("an answer that is cut short returns BRIDGE_DOWN, never half a line", async () => {
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "x".repeat(5000) }] } });
+    let asked = 0;
+    const server = createHttpServer((req, res) => {
+      asked++;
+      const way = asked;
+      req.resume().on("end", () => {
+        // Cut while in pieces, cut before the length it said, and ended as if whole.
+        res.writeHead(200, way === 2 ? { "content-length": body.length } : {});
+        res.write(body.slice(0, 3000), () => (way === 3 ? res.end() : res.destroy()));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      await writeBridgeAddress(support, `http://127.0.0.1:${(server.address() as { port: number }).port}/mcp/${newToken()}`);
+      const ways = WINDOWS ? [1, 2, 3] : [1, 2];               // the script passes on the third as it is
+      const { out } = await runBridge(ways.map((id) => rpc(id, "tools/call", { name: "read_board", arguments: {} })));
+      expect(out.map((l) => JSON.parse(l))).toEqual(ways.map(down));
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
   it("a long answer that isn't plain ASCII comes back whole", async () => {
     const said = "h\u00e9llo \u2713 \u{1F511} ".repeat(20_000);
     const commands: Commands = { run: async () => ({ ok: true, value: { said } }) as never, onBoardChange: () => () => {} };

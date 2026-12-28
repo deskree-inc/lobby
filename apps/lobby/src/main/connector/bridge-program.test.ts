@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Commands } from "../commands";
 import { createAgentConnector, type AgentConnector } from "./agent";
-import { BRIDGE_ADDRESS_FILE, BRIDGE_PROGRAM_FILE, BRIDGE_TOOLS_FILE, writeBridgeProgram } from "./bridge";
+import { BRIDGE_ADDRESS_FILE, BRIDGE_PROGRAM_FILE, BRIDGE_TOOLS_FILE, NO_BRIDGE_PROGRAM, writeBridgeProgram } from "./bridge";
 import { mcpFileInstaller } from "./mcp-file";
 import { opencodeToolsInstaller } from "./opencode-tools";
 import { connectorTools } from "./tools";
@@ -58,10 +58,51 @@ describe("the bridge program in Lobby's folder", () => {
     expect(await files()).toEqual([BRIDGE_TOOLS_FILE, BRIDGE_PROGRAM_FILE, "lobby-bridge.old-mine.exe"].sort());
   });
 
-  it("a program that is missing from this Lobby is an error, and the one in place stays", async () => {
+  it("when this Lobby's own is missing, the one in place goes on being used, and with none it is an error", async () => {
+    await expect(writeBridgeProgram(dir, [], join(root, "gone.exe"))).rejects.toThrow(NO_BRIDGE_PROGRAM);
     await writeBridgeProgram(dir, [], built);
-    await expect(writeBridgeProgram(dir, [], join(root, "gone.exe"))).rejects.toThrow();
+    await writeFile(join(dir, ".lobby-bridge.exe.0123456789abcdef.tmp"), "half");
+    await writeBridgeProgram(dir, connectorTools(), join(root, "gone.exe"));
     expect(await readFile(join(dir, BRIDGE_PROGRAM_FILE), "utf8")).toBe("one");
+    expect(JSON.parse(await readFile(join(dir, BRIDGE_TOOLS_FILE), "utf8")).tools).toHaveLength(connectorTools().length);
+    expect(await files()).toEqual([BRIDGE_TOOLS_FILE, BRIDGE_PROGRAM_FILE].sort());
+  });
+});
+
+describe("the switches when the bridge program is missing", () => {
+  const grok = () => join(root, ".cursor", "mcp.json");
+  const connectorWith = (bridgeProgram: string) => createAgentConnector({ dir, bridgeProgram, installed: async () => true,
+    commands: { run: async () => ({ ok: true, value: {} }) as never, onBoardChange: () => () => {} },
+    installers: { cursor: mcpFileInstaller({ name: "Grok Build", file: grok(), entry: { type: "stdio", command: join(dir, BRIDGE_PROGRAM_FILE) } }) } });
+  const address = () => existsSync(join(dir, BRIDGE_ADDRESS_FILE));
+
+  it("one can't be turned on, says why, and leaves nothing listening and nothing written in the agent's file", async () => {
+    const connector = connectorWith(join(root, "gone.exe"));
+    await expect(connector.connect("cursor")).rejects.toThrow(NO_BRIDGE_PROGRAM);
+    expect(await connector.status("cursor")).toMatchObject({ on: false, reachable: false, reason: NO_BRIDGE_PROGRAM });
+    expect(address()).toBe(false);
+    expect(existsSync(grok())).toBe(false);
+    await connector.close();
+  });
+
+  it("one that was on goes on working with the copy in place; without a copy it says why, and can be turned off", async () => {
+    const before = connectorWith(built);
+    await before.connect("cursor");
+    await before.close();
+    const next = connectorWith(join(root, "gone.exe"));
+    await next.start();
+    expect(await next.status("cursor")).toMatchObject({ on: true, reachable: true });
+    expect(address()).toBe(true);
+    await next.close();
+    await rm(join(dir, BRIDGE_PROGRAM_FILE));
+    const last = connectorWith(join(root, "gone.exe"));
+    await last.start();
+    expect(await last.status("cursor")).toMatchObject({ on: true, reachable: false, reason: NO_BRIDGE_PROGRAM });
+    expect(address()).toBe(false);
+    await last.disconnect("cursor");
+    expect(await last.status("cursor")).toMatchObject({ on: false });
+    expect(JSON.parse(await readFile(grok(), "utf8")).mcpServers?.lobby).toBeUndefined();
+    await last.close();
   });
 });
 

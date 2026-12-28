@@ -1220,13 +1220,13 @@ async function start(): Promise<void> {
   // commands and the tools of every microapp whose "Share tools with your agents" switch is on. It listens only while
   // a harness's switch is on; Lobby's start runs no harness program. A session reads the tool list when it starts, so
   // the bridge is rewritten whenever that list can change: an install, an update, a removal or that switch.
-  // On Windows the bridge is a program that comes with Lobby (ADR 0106). A Lobby run from the repository without it says
-  // at each switch that it can't connect yet.
+  // On Windows the bridge is a program that comes with Lobby (ADR 0106). Where it is missing, as in a Lobby run from the
+  // repository without build:bridge, a switch can't be turned on and says so; one that is on can still be turned off.
   const bridgeProgram = process.platform === "win32" ? join(app.getAppPath(), "native", "bridge", "build", BRIDGE_PROGRAM_FILE) : undefined;
   const bridgePath = join(userData, bridgeProgram === undefined ? BRIDGE_FILE : BRIDGE_PROGRAM_FILE);
   const agentConnector: AgentConnector = createAgentConnector({
     dir: userData, commands, drafts, bridgeProgram,
-    installers: bridgeProgram !== undefined && !existsSync(bridgeProgram) ? {} : {
+    installers: {
       "claude-code": claudeCodeAgentInstaller({ program: () => claudeProgram(agentEnv()), env: agentEnv(), bridgePath }),
       codex: codexAgentInstaller({ program: () => codexProgram(codexEnv(), appFolders), env: codexEnv(), bridgePath }),
       cursor: mcpFileInstaller({ name: "Grok Build", file: cursorMcpPath(), entry: { type: "stdio", command: bridgePath } }),

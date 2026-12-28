@@ -13,6 +13,7 @@ import { writePrivate } from "../private-file";
 export const BRIDGE_FILE = "lobby-bridge.sh";
 export const BRIDGE_PROGRAM_FILE = "lobby-bridge.exe";
 export const BRIDGE_TOOLS_FILE = "lobby-bridge-tools.json";    // read by the program at each tools/list
+export const NO_BRIDGE_PROGRAM = "Lobby could not put the program that connects your agents in place. A security program may be holding it back.";
 export const BRIDGE_ADDRESS_FILE = "connector-address";
 export const BRIDGE_DOWN = "Lobby is not running or not reachable";
 
@@ -236,51 +237,66 @@ export function bridgeScript(tools: McpTool[]): string {
   ].join("\n");
 }
 
-// A bridge program an agent was running when a newer one took its place: lobby-bridge.old-<16 hex>.exe.
-const ASIDE = /^lobby-bridge\.old-[0-9a-f]{16}\.exe$/;
+// What a replacement can leave: a program that a session was still running, lobby-bridge.old-<16 hex>.exe, or one that was
+// never finished.
+const LEFT = /^(?:lobby-bridge\.old-[0-9a-f]{16}\.exe|\.lobby-bridge\.exe\.[0-9a-f]{16}\.tmp)$/;
 
 // The program's path, once it and its tool list are in Lobby's folder. `built` is the one that came with this Lobby. The
 // copy's path stays the same from one Lobby to the next, where the installed Lobby's own folder changes at each update,
-// so an agent's entry stays right. A copy that is the same already is left alone.
+// so an agent's entry stays right. A copy that is the same already is left alone, and one that can't be replaced just
+// now goes on being used: every Lobby's answers the same way. With no copy at all it rejects.
 export async function writeBridgeProgram(supportDir: string, tools: McpTool[], built: string): Promise<string> {
   const path = join(supportDir, BRIDGE_PROGRAM_FILE);
-  await replacing(() => writePrivate(supportDir, BRIDGE_TOOLS_FILE, JSON.stringify({ tools })));
-  // Read and written, not copied: a copy would keep the mark Windows puts on a file that came in a downloaded zip.
-  const program = await readFile(built);
-  const current = await readFile(path).catch(() => undefined);
-  if (current === undefined || !current.equals(program)) {
-    const temp = join(supportDir, `.${BRIDGE_PROGRAM_FILE}.${randomBytes(8).toString("hex")}.tmp`);
-    const aside = join(supportDir, `lobby-bridge.old-${randomBytes(8).toString("hex")}.exe`);
-    try {
-      await writeFile(temp, program, { flag: "wx", mode: 0o700 });
-      // Windows lets a program that is running be renamed, never replaced.
-      if (current !== undefined) await rename(path, aside);
-      try {
-        await rename(temp, path);
-      } catch (error) {
-        if (current !== undefined) await rename(aside, path);
-        throw error;
-      }
-    } catch (error) {
-      await rm(temp, { force: true });
-      throw error;
-    }
+  await patiently(() => writePrivate(supportDir, BRIDGE_TOOLS_FILE, JSON.stringify({ tools })));
+  try {
+    await replaceProgram(supportDir, path, built);
+  } catch {
+    const there = await stat(path).then((s) => s.isFile(), () => false);
+    if (!there) throw new Error(NO_BRIDGE_PROGRAM);
   }
   // One still running can't be deleted: it goes the next time, once its session is over.
   for (const name of await readdir(supportDir)) {
-    if (ASIDE.test(name)) await rm(join(supportDir, name), { force: true }).catch(() => {});
+    if (LEFT.test(name)) await rm(join(supportDir, name), { force: true }).catch(() => {});
   }
   return path;
 }
 
-// Windows refuses to replace a file while a program has it open, which a bridge does for a moment at each read.
-async function replacing(write: () => Promise<void>): Promise<void> {
+async function replaceProgram(supportDir: string, path: string, built: string): Promise<void> {
+  // Read and written, not copied: a copy would keep the mark Windows puts on a file that came in a downloaded zip.
+  const program = await patiently(() => readFile(built));
+  const current = await patiently(() => readFile(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  }));
+  if (current?.equals(program)) return;
+  const temp = join(supportDir, `.${BRIDGE_PROGRAM_FILE}.${randomBytes(8).toString("hex")}.tmp`);
+  try {
+    await writeFile(temp, program, { flag: "wx", mode: 0o700 });
+    if (current === undefined) return await patiently(() => rename(temp, path));
+    // Windows lets a program that is running be renamed, never replaced.
+    const aside = join(supportDir, `lobby-bridge.old-${randomBytes(8).toString("hex")}.exe`);
+    await patiently(() => rename(path, aside));
+    try {
+      await patiently(() => rename(temp, path));
+    } catch (error) {
+      await patiently(() => rename(aside, path));
+      throw error;
+    }
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+// Windows refuses to rename or replace a file while a program has it open, which a bridge does for a moment at each read
+// and a virus scanner as soon as a program is written.
+async function patiently<T>(work: () => Promise<T>): Promise<T> {
   for (let tries = 1; ; tries++) {
     try {
-      return await write();
+      return await work();
     } catch (error) {
       if (tries === 10 || !["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await new Promise((resolve) => setTimeout(resolve, 20 * tries));
     }
   }
 }
@@ -303,8 +319,8 @@ export async function writeBridge(supportDir: string, tools: McpTool[]): Promise
 // The connector's address, one line, mode 0600. null removes the file; a missing file is not an error.
 export async function writeBridgeAddress(supportDir: string, url: string | null): Promise<void> {
   if (url === null) {
-    await rm(join(supportDir, BRIDGE_ADDRESS_FILE), { force: true, maxRetries: 10, retryDelay: 20 });
+    await patiently(() => rm(join(supportDir, BRIDGE_ADDRESS_FILE), { force: true }));
     return;
   }
-  await replacing(() => writePrivate(supportDir, BRIDGE_ADDRESS_FILE, `${url}\n`));
+  await patiently(() => writePrivate(supportDir, BRIDGE_ADDRESS_FILE, `${url}\n`));
 }

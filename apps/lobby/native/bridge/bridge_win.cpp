@@ -28,6 +28,7 @@ const size_t FILE_MAX = 64u << 20;                             // more than Lobb
 // repeats the id, or has none that is a string or a number, gets no answer at all.
 class Message {
  public:
+  bool whole = false;                                          // the line is one JSON object and nothing else
   bool answered = false;                                       // it has an id to answer to
   bool invalid = false;
   std::string id;                                              // as written, quotes included
@@ -40,6 +41,7 @@ class Message {
     value(0, false);
     skip();
     if (bad || p < s.size()) return;
+    whole = true;
     if (ids != 1 || !(id[0] == '"' || id[0] == '-' || digit(id[0]))) return;
     answered = true;
     invalid = methods > 1 || odd;
@@ -177,8 +179,9 @@ std::string contents(const wchar_t* name) {
   return text;
 }
 
+// One line that is one JSON object: an answer that was cut short is not.
 bool oneObject(const std::string& text) {
-  return !text.empty() && text[0] == '{' && text.find_first_of("\r\n") == std::string::npos;
+  return text.find_first_of("\r\n") == std::string::npos && Message(text).whole;
 }
 
 // Lobby's own address and nothing else: http://127.0.0.1:<port>/mcp/<64 hex characters>.
@@ -286,7 +289,16 @@ int main() {
   size_t looked = 0;                                           // of `held`, already known to hold no line's end
   char part[65536];
   DWORD got = 0;
-  while (ReadFile(in, part, sizeof part, &got, nullptr) && got > 0) {
+  // The end of a pipe is an error, and nothing read is an agent that wrote nothing. A few of those in a row are taken for
+  // the end all the same, as another kind of stream says it that way.
+  const bool pipe = GetFileType(in) == FILE_TYPE_PIPE;
+  for (int empty = 0; ReadFile(in, part, sizeof part, &got, nullptr);) {
+    if (got == 0) {
+      if (!pipe || ++empty > 100) break;
+      Sleep(10);
+      continue;
+    }
+    empty = 0;
     held.append(part, got);
     size_t start = 0, end;
     while ((end = held.find('\n', looked)) != std::string::npos) {

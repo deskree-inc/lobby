@@ -133,7 +133,7 @@ All **Planned**. Paths are under `apps/lobby/`.
 | Task view | The permission prompt for the tasks microapps start; it starts no task of its own (ADR 0051) | `src/main/tasks/`, `src/renderer/tasks/` | 13 |
 | Glance microapp | Removed by ADR 0051. It was the "Needs you" widget and the full list of sessions | (none) | 27 |
 | Lobby's MCP server | One small hand-written server for the approval tool and the Lobby connector | `src/main/mcp/server.ts` | 20 |
-| Lobby connector | The commands as tools for the person's agent, and Lobby's entry in a harness's MCP configuration: through `claude mcp` and `codex mcp`, in Grok Build's and Antigravity's JSON file of MCP servers, or from a plugin file of Lobby's for OpenCode (ADR 0084) | `src/main/connector/` | 29 |
+| Lobby connector | The commands as tools for the person's agent, and Lobby's entry in a harness's MCP configuration: through `claude mcp` and `codex mcp`, in Grok Build's and Antigravity's JSON file of MCP servers, or from a plugin file of Lobby's for OpenCode (ADR 0084). What the harness starts is the bridge: a bash script, and on Windows a small program (`native/bridge`, ADR 0106) | `src/main/connector/` | 29 |
 | Usage | What each running microapp is using, read only while the microapps view shows it | `src/main/host/usage.ts` | 30 |
 | Config | Lobby's own port and token, and one address file per harness | `src/main/config.ts` | 9 |
 | Local event endpoint | Receives hook events on a loopback address. Always answers with an empty body, so it can never carry a decision | `src/main/glance/ingest-server.ts` | 9 |
@@ -337,6 +337,8 @@ sequenceDiagram
 | Lobby's own folder: `board.json` | The widgets on the board, their order and sizes. It also holds the entries of blocked microapps' widgets | Owner only | Commands, Task 23 |
 | Lobby's own folder: `grants.json` | Which permissions each microapp holds | Owner only | Grants, Task 23 |
 | Lobby's own folder: `config.json`, two more fields | The Lobby connector's port and secret, made when its switch is first turned on | Owner only | Connector, Task 29 |
+| Lobby's own folder: `lobby-bridge.sh`; on Windows `lobby-bridge.exe` and `lobby-bridge-tools.json` | The bridge a harness starts as Lobby's MCP server, and the list of tools it offers: inside the script, beside the program. No address and no secret | Owner only, executable | Connector, Task 29b; ADR 0106 |
+| Lobby's own folder: `connector-address` | The connector's full local address, its secret included, only while it listens | Owner only | Connector, Task 29b |
 | Lobby's own folder: `general.json` | Open at login, the menu bar, sound, the Dock badge, theme, and Use my GitHub login (issue #320) | Owner only | General settings, Task 111 |
 | Lobby's own folder: `desk.json` | The computers that share a mouse and keyboard with this one: their names, squares and the key of each pair, whether sharing is on, and Wayland's own token for allowing it again | Owner only, 0600 | The desk, ADR 0095 |
 | The file that holds Claude Code's or Codex's MCP servers (Codex: `config.toml` in `CODEX_HOME`) | Lobby's one entry, beside the person's own, added and removed only through `claude mcp` and `codex mcp`. Lobby never opens the file | The file's own | Connector's installer, Task 29; ADR 0081, 0084 |

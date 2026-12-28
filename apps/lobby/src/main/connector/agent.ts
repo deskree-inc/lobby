@@ -17,7 +17,7 @@ import type { McpTool } from "../mcp/server";
 import type { Drafts } from "../microapps/drafts";
 import type { MicroappRegistry } from "../microapps/registry";
 import type { ToolRegistry } from "../microapps/tools";
-import { BRIDGE_ADDRESS_FILE, writeBridge, writeBridgeAddress, writeBridgeProgram } from "./bridge";
+import { BRIDGE_ADDRESS_FILE, NO_BRIDGE_PROGRAM, writeBridge, writeBridgeAddress, writeBridgeProgram } from "./bridge";
 import type { AgentInstaller } from "./installer";
 import { microappConnectorTools } from "./microapp-tools";
 import { startConnectorServer, type ConnectorServer } from "./server";
@@ -78,7 +78,8 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; br
   // file. A failed listen keeps its reason, removes the address file and rejects with that reason.
   async function listen(): Promise<void> {
     const cfg = await ensureConnectorAddress(dir, await loadOrCreateConfig(dir));
-    if (!listening()) {
+    const fresh = !listening();
+    if (fresh) {
       server = undefined;
       let made: ConnectorServer | undefined;
       // A server that stops on its own takes the address file with it, at once and before anything else runs.
@@ -103,8 +104,18 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; br
       reason = undefined;
     }
     const current = server!;
-    await bridge();
-    await writeBridgeAddress(dir, current.url());
+    try {
+      await bridge();
+      await writeBridgeAddress(dir, current.url());
+    } catch (error) {
+      // Without a bridge or its address no call can come in, so nothing goes on listening and status says why. A server
+      // that was already in use keeps both as they were.
+      if (fresh) {
+        reason = error instanceof Error && error.message === NO_BRIDGE_PROGRAM ? NO_BRIDGE_PROGRAM : NOT_LISTENING;
+        await stop().catch(() => {});
+      }
+      throw error;
+    }
     // The server may have stopped on its own while the files were written: then no address is left behind.
     if (server !== current || current.stopped()) {
       await writeBridgeAddress(dir, null);
@@ -115,8 +126,11 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; br
   async function stop(): Promise<void> {
     const closing = server;
     server = undefined;
-    await writeBridgeAddress(dir, null);
-    await closing?.close();
+    try {
+      await writeBridgeAddress(dir, null);
+    } finally {
+      await closing?.close();
+    }
   }
 
   return {
