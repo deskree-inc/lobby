@@ -7,7 +7,7 @@
 ![macOS · Windows · Linux](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-lightgrey)
 
 - **See what needs you.** The menu bar, the Dock and the tray count the agent sessions waiting on you, including the ones you started in a terminal.
-- **Run microapps.** Games, standups, dashboards, tools for your team. Install one from Community in two clicks, or ask your agent to build one.
+- **Run microapps.** Games, standups, dashboards, tools for your team. Install one from Community in two clicks, or say what you want there and your agent makes it.
 - **Your agent, your login.** Lobby uses the Claude Code already signed in on your machine. It has no model access of its own and never sees your login, key or token.
 - **Nothing by default.** Every app lists the permissions it wants before you add it, and each one has its own switch.
 
@@ -79,7 +79,7 @@ pnpm --filter lobby package    # or build an app for this machine into apps/lobb
 
 1. **Connect your agents.** Open **Settings › Agents** and press **Connect** beside Claude Code, Codex, Grok Build (Cursor), OpenCode or Antigravity. Lobby shows exactly what it will add: a few hooks in the agent's own settings file that tell Lobby when a session changes, or for OpenCode a small plugin file of Lobby's own. It keeps a copy of any file it changes and leaves your other settings alone. **Disconnect** takes it out again. Codex runs a new hook only once you trust it: type `/hooks` in Codex after connecting.
 2. **Add an app.** Press **+ › Community apps**, pick one and press **Review and add**. You see every permission it asks for before anything runs.
-3. **Make your own.** Ask your agent: *"Build me a Lobby app that …"*. See [Build a microapp](#build-a-microapp).
+3. **Make your own.** In Community, press **Make an app** and say what it should do. Your agent writes it, Lobby checks it, and you try it before you add it. See [Build a microapp](#build-a-microapp).
 
 You can also add an app from a GitHub address or from a folder on your disk, in **Settings › Microapps**.
 
@@ -118,7 +118,9 @@ my-app/
   widget.html   its widget on the board (a page, a widget, or both)
 ```
 
-The fastest way is to let your agent write it:
+The fastest way is in Lobby: open **Community**, press **Make an app** and say what you want. The agent you chose in **Settings › Agents** writes it, Lobby checks it and opens it once, and you try it, ask for changes and add it.
+
+To change an app you already have, or to keep one in a repository, let your agent write it outside Lobby:
 
 1. Open Lobby's **Docs** tab and press **Copy for your agent**, or point your agent at [docs/microapps/README.md](docs/microapps/README.md).
 2. Tell it what you want. From a clone of this repository, it can check the app with `pnpm --filter lobby cli check <folder> --tools` before it hands it over.
@@ -131,7 +133,7 @@ The full reference is [the microapp guide](docs/microapps/guide.md).
 
 ## Privacy and security
 
-- **No telemetry.** Lobby goes online only to check for updates on a signed Mac build (on by default, one switch turns it off), to fetch Community's catalog, to reach the hosts an app declares and you allow, and to reach the relay when you share a session.
+- **No telemetry.** Lobby goes online only to check for updates (on by default, one switch turns it off), to fetch Community's catalog, to reach the hosts an app declares and you allow, and to reach the relay when you share a session.
 - **No credentials.** Lobby starts the installed `claude` program and exchanges messages with it. It never reads, stores or forwards a harness login or token, and a Lobby hook never answers for you.
 - **Sandboxed apps.** Each microapp runs in its own sandboxed frame. The main process checks which frame sent every call, and only the settings view can connect an agent or change a setting.
 
@@ -143,12 +145,12 @@ The [threat model](docs/security/threat-model.md) lists what Lobby protects, aga
 
 | | macOS (Apple Silicon) | Windows 11 | Linux |
 |---|---|---|---|
-| Download | Signed and notarised `.dmg` | Unsigned `.zip` | `.deb` and `.tar.gz` |
-| Updates itself | Yes | Not yet | Not yet |
+| Download | Signed and notarised `.dmg` | Unsigned installer, or a `.zip` | `.deb` and `.tar.gz` |
+| Updates itself | Yes | Yes, with the installer | Not yet |
 | Session status from Claude Code, Codex, Grok Build (Cursor), OpenCode and Antigravity | Yes | Yes | Yes |
 | Local servers app | Yes | Not yet | Yes |
 
-Lobby reads session status from Claude Code, Codex and Grok Build (Cursor) through their own hooks ([ADR 0075](docs/adr/0075-codex-and-cursor-connect-through-their-own-hooks.md)), from Antigravity through its hooks too ([ADR 0085](docs/adr/0085-antigravity-connects-through-its-own-hooks.md); so far run only with its `agy` program on Linux, and on Windows and Linux Lobby finds only `agy`, not the desktop app), and from OpenCode through a plugin of its own ([ADR 0076](docs/adr/0076-opencode-connects-through-a-plugin-of-lobbys-own.md)). Agent tasks that microapps start run on Claude Code.
+Lobby reads session status from Claude Code, Codex and Grok Build (Cursor) through their own hooks ([ADR 0075](docs/adr/0075-codex-and-cursor-connect-through-their-own-hooks.md)), from Antigravity through its hooks too ([ADR 0085](docs/adr/0085-antigravity-connects-through-its-own-hooks.md); so far run only with its `agy` program on Linux, and on Windows and Linux Lobby finds only `agy`, not the desktop app), and from OpenCode through a plugin of its own ([ADR 0076](docs/adr/0076-opencode-connects-through-a-plugin-of-lobbys-own.md)). The tasks that microapps start, and the apps you make in Community, run on the agent you choose in **Settings › Agents** ([ADR 0086](docs/adr/0086-lobby-tasks-run-on-every-connected-agent.md)).
 
 ---
 
