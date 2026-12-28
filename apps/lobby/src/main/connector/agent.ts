@@ -17,7 +17,7 @@ import type { McpTool } from "../mcp/server";
 import type { Drafts } from "../microapps/drafts";
 import type { MicroappRegistry } from "../microapps/registry";
 import type { ToolRegistry } from "../microapps/tools";
-import { BRIDGE_ADDRESS_FILE, writeBridge, writeBridgeAddress } from "./bridge";
+import { BRIDGE_ADDRESS_FILE, writeBridge, writeBridgeAddress, writeBridgeProgram } from "./bridge";
 import type { AgentInstaller } from "./installer";
 import { microappConnectorTools } from "./microapp-tools";
 import { startConnectorServer, type ConnectorServer } from "./server";
@@ -39,7 +39,8 @@ const NOT_INSTALLED = "It isn't installed on this computer";
 const NOT_LISTENING = "Lobby could not start its connector.";
 
 // installed: whether the harness's program or desktop app is found (ADR 0077). A switch turns on only for one that is.
-export function createAgentConnector(deps: { dir: string; commands: Commands; installers: Partial<Record<HarnessId, AgentInstaller>>;
+// bridgeProgram: on Windows, the bridge program that came with this Lobby (ADR 0106); elsewhere the bridge is a script.
+export function createAgentConnector(deps: { dir: string; commands: Commands; bridgeProgram?: string; installers: Partial<Record<HarnessId, AgentInstaller>>;
   installed(id: HarnessId): Promise<boolean>;
   microapps?: { registry: MicroappRegistry; tools: ToolRegistry; outside(id: string): boolean };
   drafts?: Pick<Drafts, "newFolder"> }): AgentConnector {
@@ -71,6 +72,8 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
   // reads the bridge's list when it starts, so a rewrite reaches only the sessions started after it.
   const tools = (): McpTool[] => [...connectorTools(), ...(deps.microapps ? microappConnectorTools(deps.microapps) : [])];
 
+  const bridge = () => (deps.bridgeProgram === undefined ? writeBridge(dir, tools()) : writeBridgeProgram(dir, tools(), deps.bridgeProgram));
+
   // Listens on the saved port with a new token unless already listening, then writes the bridge and the address
   // file. A failed listen keeps its reason, removes the address file and rejects with that reason.
   async function listen(): Promise<void> {
@@ -100,7 +103,7 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
       reason = undefined;
     }
     const current = server!;
-    await writeBridge(dir, tools());
+    await bridge();
     await writeBridgeAddress(dir, current.url());
     // The server may have stopped on its own while the files were written: then no address is left behind.
     if (server !== current || current.stopped()) {
@@ -187,7 +190,7 @@ export function createAgentConnector(deps: { dir: string; commands: Commands; in
     refreshTools() {
       return serial(async () => {
         if ((await switchedOn()).length === 0) return;
-        await writeBridge(dir, tools());
+        await bridge();
       });
     },
   };

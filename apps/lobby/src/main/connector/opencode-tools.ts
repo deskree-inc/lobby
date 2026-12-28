@@ -15,7 +15,7 @@ export const OPENCODE_TOOLS_MARKER = "// Lobby's OpenCode tools plugin (ADR 0084
 // A server named lobby in the person's own settings is left as it is.
 export function opencodeToolsPlugin(bridgePath: string): string {
   return `${OPENCODE_TOOLS_MARKER}
-// Adds one MCP server, lobby, to OpenCode's list as it starts. It runs Lobby's bridge script, which reads Lobby's address
+// Adds one MCP server, lobby, to OpenCode's list as it starts. It runs Lobby's bridge, which reads Lobby's address
 // at each call.
 const BRIDGE = ${JSON.stringify(bridgePath)};
 
@@ -57,7 +57,7 @@ export function opencodeToolsInstaller(opts: { configDir: string; bridgePath: st
         `Lobby will add one file, its tools plugin, in ${folder}:`,
         "  lobby-tools.js",
         "OpenCode loads it at its next start. It adds an MCP server named lobby to OpenCode's list, unless your settings",
-        "already have one, which runs only Lobby's bridge script:",
+        "already have one, which runs only Lobby's bridge:",
         `  ${opts.bridgePath}`,
         "No address, port or secret is in it. No file of yours is changed. Turning the switch off deletes lobby-tools.js.",
       ].join("\n");

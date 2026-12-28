@@ -52,6 +52,7 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -yq libx11-dev libxtst-dev libxi-dev libxrandr-dev libglib2.0-dev xvfb
       - run: pnpm --filter lobby build:desk
+      - run: pnpm --filter lobby build:bridge
       - run: pnpm --filter lobby typecheck
       - name: Unit tests
         shell: bash

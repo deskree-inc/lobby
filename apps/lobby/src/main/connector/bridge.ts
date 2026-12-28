@@ -2,12 +2,17 @@
 // on standard input and output, one JSON object per line. It answers the opening exchange itself, so a session
 // that starts while Lobby is closed stays connected, and it passes each tools/call to Lobby at the address in
 // the 0600 file beside it, read at the moment of the call. The script holds the tool list and no secret.
-import { readFile, rm, stat } from "node:fs/promises";
+// Windows has no bash, so there the bridge is a small program with the same behaviour (native/bridge, ADR 0106), which
+// Lobby copies into the same folder, with the tool list in a file beside it.
+import { randomBytes } from "node:crypto";
+import { readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { McpTool } from "../mcp/server";
 import { writePrivate } from "../private-file";
 
 export const BRIDGE_FILE = "lobby-bridge.sh";
+export const BRIDGE_PROGRAM_FILE = "lobby-bridge.exe";
+export const BRIDGE_TOOLS_FILE = "lobby-bridge-tools.json";    // read by the program at each tools/list
 export const BRIDGE_ADDRESS_FILE = "connector-address";
 export const BRIDGE_DOWN = "Lobby is not running or not reachable";
 
@@ -231,6 +236,55 @@ export function bridgeScript(tools: McpTool[]): string {
   ].join("\n");
 }
 
+// A bridge program an agent was running when a newer one took its place: lobby-bridge.old-<16 hex>.exe.
+const ASIDE = /^lobby-bridge\.old-[0-9a-f]{16}\.exe$/;
+
+// The program's path, once it and its tool list are in Lobby's folder. `built` is the one that came with this Lobby. The
+// copy's path stays the same from one Lobby to the next, where the installed Lobby's own folder changes at each update,
+// so an agent's entry stays right. A copy that is the same already is left alone.
+export async function writeBridgeProgram(supportDir: string, tools: McpTool[], built: string): Promise<string> {
+  const path = join(supportDir, BRIDGE_PROGRAM_FILE);
+  await replacing(() => writePrivate(supportDir, BRIDGE_TOOLS_FILE, JSON.stringify({ tools })));
+  // Read and written, not copied: a copy would keep the mark Windows puts on a file that came in a downloaded zip.
+  const program = await readFile(built);
+  const current = await readFile(path).catch(() => undefined);
+  if (current === undefined || !current.equals(program)) {
+    const temp = join(supportDir, `.${BRIDGE_PROGRAM_FILE}.${randomBytes(8).toString("hex")}.tmp`);
+    const aside = join(supportDir, `lobby-bridge.old-${randomBytes(8).toString("hex")}.exe`);
+    try {
+      await writeFile(temp, program, { flag: "wx", mode: 0o700 });
+      // Windows lets a program that is running be renamed, never replaced.
+      if (current !== undefined) await rename(path, aside);
+      try {
+        await rename(temp, path);
+      } catch (error) {
+        if (current !== undefined) await rename(aside, path);
+        throw error;
+      }
+    } catch (error) {
+      await rm(temp, { force: true });
+      throw error;
+    }
+  }
+  // One still running can't be deleted: it goes the next time, once its session is over.
+  for (const name of await readdir(supportDir)) {
+    if (ASIDE.test(name)) await rm(join(supportDir, name), { force: true }).catch(() => {});
+  }
+  return path;
+}
+
+// Windows refuses to replace a file while a program has it open, which a bridge does for a moment at each read.
+async function replacing(write: () => Promise<void>): Promise<void> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await write();
+    } catch (error) {
+      if (tries === 10 || !["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+}
+
 // The script's path. It is written through a 0700 temp file and a rename, so it is never on disk without its
 // execute bit, and it is left alone when it already holds exactly this text with that mode.
 export async function writeBridge(supportDir: string, tools: McpTool[]): Promise<string> {
@@ -249,8 +303,8 @@ export async function writeBridge(supportDir: string, tools: McpTool[]): Promise
 // The connector's address, one line, mode 0600. null removes the file; a missing file is not an error.
 export async function writeBridgeAddress(supportDir: string, url: string | null): Promise<void> {
   if (url === null) {
-    await rm(join(supportDir, BRIDGE_ADDRESS_FILE), { force: true });
+    await rm(join(supportDir, BRIDGE_ADDRESS_FILE), { force: true, maxRetries: 10, retryDelay: 20 });
     return;
   }
-  await writePrivate(supportDir, BRIDGE_ADDRESS_FILE, `${url}\n`);
+  await replacing(() => writePrivate(supportDir, BRIDGE_ADDRESS_FILE, `${url}\n`));
 }

@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -9,14 +10,24 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCommands, type Commands, type Surfaces, type Where } from "../commands";
+import type { McpTool } from "../mcp/server";
 import type { Microapp, ToolDef } from "../microapps/manifest";
 import { folderRegistry, type MicroappRegistry } from "../microapps/registry";
 import { createToolRegistry } from "../microapps/tools";
-import { BRIDGE_ADDRESS_FILE, BRIDGE_DOWN, BRIDGE_FILE, bridgeScript, writeBridge, writeBridgeAddress } from "./bridge";
+import {
+  BRIDGE_ADDRESS_FILE, BRIDGE_DOWN, BRIDGE_FILE, BRIDGE_PROGRAM_FILE, BRIDGE_TOOLS_FILE, bridgeScript, writeBridge, writeBridgeAddress, writeBridgeProgram,
+} from "./bridge";
 import { microappConnectorTools } from "./microapp-tools";
 import { startConnectorServer, type ConnectorServer } from "./server";
 import { connectorTools } from "./tools";
 import { expectMode } from "../../../test/mode";
+
+// The bridge of the system the tests run on: the script on macOS and Linux, the program on Windows (ADR 0106), where
+// `pnpm --filter lobby build:bridge` builds it. The same tests hold for both, but for the few about the script's text.
+const WINDOWS = process.platform === "win32";
+const BUILT = join(dirname(fileURLToPath(import.meta.url)), "../../../native/bridge/build", BRIDGE_PROGRAM_FILE);
+const here = (dir: string, tools: McpTool[]) => (WINDOWS ? writeBridgeProgram(dir, tools, BUILT) : writeBridge(dir, tools));
+const start = (): [string, string[]] => (WINDOWS ? [script, []] : ["/bin/bash", [script]]);
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../test/fixtures/microapps");
 
@@ -33,15 +44,18 @@ beforeEach(async () => {
   boardDir = join(root, "board");
   await mkdir(support);
   await mkdir(boardDir);
-  script = await writeBridge(support, connectorTools());
+  script = await here(support, connectorTools());
 });
 
 afterEach(async () => {
-  for (const bridge of bridges.splice(0)) bridge.kill();
+  for (const bridge of bridges.splice(0)) {
+    const over = new Promise((resolve) => bridge.once("exit", resolve));
+    if (bridge.exitCode === null && bridge.signalCode === null && bridge.kill()) await over;
+  }
   for (const server of servers.splice(0)) await server.close();
   // Nothing but the bridge's own files was made in its folder.
-  for (const name of await readdir(support)) expect([BRIDGE_FILE, BRIDGE_ADDRESS_FILE]).toContain(name);
-  await rm(root, { recursive: true, force: true });
+  for (const name of await readdir(support)) expect([WINDOWS ? BRIDGE_PROGRAM_FILE : BRIDGE_FILE, ...(WINDOWS ? [BRIDGE_TOOLS_FILE] : []), BRIDGE_ADDRESS_FILE]).toContain(name);
+  await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
 function standInSurfaces(): Surfaces {
@@ -87,7 +101,7 @@ async function startServer(commands: Commands, token = newToken()): Promise<Conn
 // Every line the bridge prints for the given input, once it has read to the end and exited.
 function runBridge(lines: string[]): Promise<{ out: string[]; code: number | null; err: string }> {
   return new Promise((resolve, reject) => {
-    execFile("/bin/bash", [script], { env: {}, cwd: root }, (error, stdout, stderr) => {
+    execFile(...start(), { env: {}, cwd: root, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error && typeof error.code !== "number") reject(error);
       else resolve({ out: stdout.split("\n").filter((l) => l !== ""), code: error ? (error.code as unknown as number) : 0, err: String(stderr) });
     }).stdin!.end(lines.join("\n"));
@@ -96,7 +110,7 @@ function runBridge(lines: string[]): Promise<{ out: string[]; code: number | nul
 
 // A bridge kept running, which is sent one line at a time and answers with its next output line.
 function openBridge(): { send(line: string): Promise<string>; err(): string } {
-  const child = spawn("/bin/bash", [script], { env: {}, cwd: root });
+  const child = spawn(...start(), { env: {}, cwd: root });
   bridges.push(child);
   let err = "";
   child.stderr.on("data", (chunk: Buffer) => { err += chunk.toString("utf8"); });
@@ -118,7 +132,7 @@ const PING_LAST = rpc("last", "ping");
 const pong = (id: unknown) => ({ jsonrpc: "2.0", id, result: {} });
 const down = (id: unknown) => ({ jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: BRIDGE_DOWN }] } });
 
-describe("the bridge", () => {
+describe.skipIf(WINDOWS && !existsSync(BUILT) && !process.env.CI)("the bridge", () => {
   it("tools/list from the bridge equals connectorTools()", async () => {
     const { out, code } = await runBridge([rpc(1, "tools/list")]);
     expect(code).toBe(0);
@@ -311,7 +325,7 @@ describe("the bridge", () => {
     const registry: MicroappRegistry = { list: () => [app], get: (id) => (id === "weather" ? app : undefined) };
     const tools = createToolRegistry({ registry, mayUse: () => true, runner: { run: async () => "done" }, maxResultBytes: 1024, timeoutMs: 1000 });
     const listed = [...connectorTools(), ...microappConnectorTools({ registry, tools, outside: () => true })];
-    script = await writeBridge(support, listed);
+    script = await here(support, listed);
     const { out, code } = await runBridge([rpc(1, "tools/list"), PING_LAST]);
     expect(code).toBe(0);
     expect(out).toHaveLength(2);
@@ -324,7 +338,7 @@ describe("the bridge", () => {
     expect(existsSync(marker)).toBe(false);
   });
 
-  it("the secret is in no command line while a call is held", async () => {
+  it.skipIf(WINDOWS)("the secret is in no command line while a call is held", async () => {
     let release!: () => void;
     let held!: () => void;
     const isHeld = new Promise<void>((resolve) => { held = resolve; });
@@ -353,7 +367,7 @@ describe("the bridge", () => {
     expect(JSON.parse(await reply).result.isError).toBeUndefined();
   });
 
-  it("the script holds no secret and no port", async () => {
+  it.skipIf(WINDOWS)("the script holds no secret and no port", async () => {
     const token = newToken();
     const server = await startServer(await fixtureCommands(), token);
     await writeBridgeAddress(support, server.url());
@@ -370,7 +384,7 @@ describe("the bridge", () => {
     }
   });
 
-  it("the script calls no node, jq or python", async () => {
+  it.skipIf(WINDOWS)("the script calls no node, jq or python", async () => {
     const text = bridgeScript(connectorTools());
     const lines = text.split("\n");
     expect(lines[0]).toBe("#!/bin/bash");
@@ -391,7 +405,7 @@ describe("the bridge", () => {
     });
   });
 
-  it("writeBridge makes the file 0700 and leaves an identical file untouched", async () => {
+  it.skipIf(WINDOWS)("writeBridge makes the file 0700 and leaves an identical file untouched", async () => {
     const path = join(support, BRIDGE_FILE);
     expect(script).toBe(path);
     expectMode((await stat(path)), 0o700);
@@ -450,5 +464,77 @@ describe("the bridge", () => {
       pong("last"),
     ]);
     expect(runs).toBe(1);
+  });
+
+  it("an answer that isn't a plain 200, a redirect included, returns BRIDGE_DOWN, and none is followed", async () => {
+    const asked: string[] = [];
+    const server = createHttpServer((req, res) => {
+      asked.push(req.url!);
+      req.resume().on("end", () => {
+        res.writeHead(asked.length === 1 ? 500 : 302, { location: "/elsewhere" });
+        res.end("");
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const path = `/mcp/${newToken()}`;
+      await writeBridgeAddress(support, `http://127.0.0.1:${(server.address() as { port: number }).port}${path}`);
+      const { out } = await runBridge([1, 2].map((id) => rpc(id, "tools/call", { name: "read_board", arguments: {} })));
+      expect(out.map((l) => JSON.parse(l))).toEqual([down(1), down(2)]);
+      expect(asked).toEqual([path, path]);
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it("a long answer that isn't plain ASCII comes back whole", async () => {
+    const said = "h\u00e9llo \u2713 \u{1F511} ".repeat(20_000);
+    const commands: Commands = { run: async () => ({ ok: true, value: { said } }) as never, onBoardChange: () => () => {} };
+    await writeBridgeAddress(support, (await startServer(commands)).url());
+    const { out } = await runBridge([rpc("\u00e9", "tools/call", { name: "read_board", arguments: {} })]);
+    const reply = JSON.parse(out[0]!);
+    expect(reply.id).toBe("\u00e9");
+    expect(JSON.parse(reply.result.content[0].text).value.said).toBe(said);
+  });
+
+  it.skipIf(!WINDOWS)("the program calls nothing but Lobby's own address, whatever the file holds", async () => {
+    const asked: string[] = [];
+    const server = createHttpServer((req, res) => { asked.push(req.url!); res.end("{}"); });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const { port } = server.address() as { port: number };
+      const token = newToken();
+      for (const address of [`http://localhost:${port}/mcp/${token}`, `http://127.0.0.1:${port}/${token}`, `http://127.0.0.1:${port}/mcp/${token}/x`, `http://127.0.0.1:${port}/mcp/${token.slice(1)}`,
+        `http://127.0.0.1:${port}@127.0.0.1:${port}/mcp/${token}`, `https://127.0.0.1:${port}/mcp/${token}`, `http://127.0.0.1:0/mcp/${token}`, `http://127.0.0.1:${port + 65536}/mcp/${token}`, "x"]) {
+        await writeBridgeAddress(support, address);
+        const { out } = await runBridge([rpc(1, "tools/call", { name: "read_board", arguments: {} })]);
+        expect(JSON.parse(out[0]!), address).toEqual(down(1));
+      }
+      expect(asked).toEqual([]);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  // WinHTTP's own limit for an answer is 90 seconds, and a tool may wait for the person for an hour (ADR 0068). A build
+  // machine's time only.
+  it.skipIf(!WINDOWS || !process.env.CI)("a call that is answered after 95 seconds still gets its answer", async () => {
+    const commands: Commands = { run: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 95_000));
+      return { ok: true, value: { widgets: [] } };
+    }, onBoardChange: () => () => {} };
+    await writeBridgeAddress(support, (await startServer(commands)).url());
+    const { out } = await runBridge([rpc(1, "tools/call", { name: "read_board", arguments: {} })]);
+    expect(JSON.parse(out[0]!).result.isError).toBeUndefined();
+  }, 150_000);
+
+  it.skipIf(!WINDOWS)("the program holds no address or secret, and shows no console", async () => {
+    const bytes = await readFile(BUILT);
+    for (const text of [bytes.toString("latin1"), bytes.toString("utf16le"), bytes.subarray(1).toString("utf16le")]) expect(text).not.toMatch(/[0-9a-f]{64}/);
+    // The PE header's subsystem: 2 is a program with windows of its own, 3 one that gets a console.
+    const pe = bytes.readUInt32LE(0x3c);
+    expect(bytes.toString("latin1", pe, pe + 4)).toBe("PE\0\0");
+    expect(bytes.readUInt16LE(pe + 24 + 68)).toBe(2);
   });
 });

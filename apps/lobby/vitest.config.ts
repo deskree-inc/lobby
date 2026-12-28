@@ -5,8 +5,7 @@ import { configDefaults, defineConfig } from "vitest/config";
 const POSIX_ONLY = [
   "src/main/connectors/claude-code.test.ts",   // fake-claude.mjs as the claude program
   "src/main/connectors/acp.test.ts",           // fake-acp-agent.mjs as the agent program
-  "src/main/connector/bridge.test.ts",         // the bash bridge, not wired in yet
-  "src/main/connector/agent.test.ts",
+  "src/main/connector/agent.test.ts",          // the bash bridge; bridge-program.test.ts covers Windows
   "src/main/connector/installer.test.ts",      // claude-mcp.mjs as the claude program
   "src/main/connector/microapp-tools.test.ts",
   "src/main/connector/draft-tool.test.ts",
