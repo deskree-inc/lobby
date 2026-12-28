@@ -321,9 +321,19 @@ body {
 /* Community (ADRs 0056 and 0098): a page of the board's own in place of Home and the list of apps. Its words are the
    design system's text and muted text only: the faint text is too low in contrast on the dark ground. */
 .is-community .x-main > .x-home, .is-community .x-main > .x-apps, .is-community .x-main > .x-edit-end, .is-community .x-main > .x-panel-edge { display: none; }
-.x-community { --lobby-settings-content-width: 880px; grid-column: 1 / -1; min-height: 0; overflow: hidden auto;
-  padding: var(--lobby-space-32) max(var(--lobby-space-40), calc((100% - var(--lobby-settings-content-width)) / 2)) var(--lobby-space-48); }
-.x-community > * { max-width: var(--lobby-settings-content-width); }
+/* It fits the window (ADR 0105). Asking for an app is a page to read and write on, so it stays a column; the list of
+   apps takes the window's width; an app's page takes what its picture, at a height that leaves room for what is under
+   it, and the column beside that need. --comm-cols is how many pictures a row of apps has. */
+.x-community { --comm-gutter: clamp(var(--lobby-space-24), 4vw, 96px); --comm-read: clamp(880px, 50vw, 1120px); --comm-width: var(--comm-read);
+  --comm-cols: 3; --comm-side: clamp(316px, 20vw, 420px); --comm-gap: clamp(28px, 2.5vw, 56px);
+  grid-column: 1 / -1; min-height: 0; overflow: hidden auto;
+  padding: var(--lobby-space-32) max(var(--comm-gutter), calc((100% - var(--comm-width)) / 2)) var(--lobby-space-48); }
+.x-community > * { max-width: var(--comm-width); }
+.x-community:has(> .x-comm-results, > .x-comm-picks) { --comm-width: 2880px; }
+/* 16:10 at two thirds of the window's height, and never wider than the 1600 px an app's pictures have. */
+.x-community:has(> .x-comm-app) { --comm-width: calc(clamp(536px, 66vh * 1.6, 1600px) + var(--comm-gap) + var(--comm-side)); }
+/* 10:7, and no wider than the picture Lobby takes of an app being made. */
+.x-community:has(> .x-making > .x-comm-app) { --comm-width: calc(clamp(536px, 60vh * 10 / 7, 1000px) + var(--comm-gap) + var(--comm-side)); }
 .x-community [hidden] { display: none; }
 .x-community h1:focus { outline: none; } /* the keyboard lands here when the page changes; nothing to act on */
 .x-community h1 { margin: 0 0 var(--lobby-space-16); font-size: 28px; line-height: 1.2; letter-spacing: -.01em; font-weight: var(--lobby-weight-550); }
@@ -374,8 +384,8 @@ button.x-comm-pick, button.x-comm-card, button.x-comm-row, button.x-comm-other {
 .x-community .foot { display: flex; align-items: flex-start; gap: var(--lobby-space-10); }
 .x-comm-results { margin-top: var(--lobby-space-32); }
 
-.x-comm-picks { display: grid; grid-template-columns: minmax(0, 580fr) minmax(0, 284fr); grid-template-rows: 174px 174px; gap: var(--lobby-space-16); }
-.x-comm-picks.is-1 { grid-template-columns: minmax(0, 1fr); }
+.x-comm-picks { display: grid; grid-template-columns: minmax(0, 580fr) minmax(0, 284fr); grid-template-rows: repeat(2, clamp(174px, min(17vw, 27vh), 400px)); gap: var(--lobby-space-16); }
+.x-comm-picks.is-1 { grid-template-columns: minmax(0, 1fr); max-width: 1600px; }
 .x-comm-pick { display: flex; flex-direction: column; min-width: 0; padding: 0; overflow: hidden; border: var(--lobby-border-1) solid var(--lobby-color-border-strong); border-radius: var(--lobby-radius-16); background: var(--lobby-color-code); }
 .x-comm-pick.is-first { grid-row: 1 / 3; }
 .x-comm-picks.is-2 > .x-comm-pick:last-child { grid-row: 1 / 3; }
@@ -404,7 +414,9 @@ button.x-comm-pick, button.x-comm-card, button.x-comm-row, button.x-comm-other {
 .x-comm-shelf + .x-comm-shelf { margin-top: var(--lobby-space-40); }
 .x-comm-shelf > .top { display: flex; align-items: baseline; gap: var(--lobby-space-10); margin-bottom: var(--lobby-space-12); }
 .x-comm-shelf > .top > .line { flex: 1; }
-.x-comm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--lobby-space-24) var(--lobby-space-16); }
+.x-comm-grid { display: grid; grid-template-columns: repeat(var(--comm-cols), minmax(0, 1fr)); gap: var(--lobby-space-24) var(--lobby-space-16); }
+/* A shelf is one full row of its group, or three apps where a row is shorter, and See all goes once that is all of them. */
+.x-comm-shelf.is-some .x-comm-card:nth-child(n + 4) { display: none; }
 .x-comm-card { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; min-width: 0; padding: 0; border: 0; border-radius: var(--lobby-radius-12); background: transparent; }
 .x-comm-card > .pic { aspect-ratio: 282 / 164; border: var(--lobby-border-1) solid var(--lobby-color-border-strong); border-radius: var(--lobby-radius-12); }
 .x-comm-card:hover > .pic { border-color: var(--lobby-color-border-hover); }
@@ -420,12 +432,12 @@ button.x-comm-pick, button.x-comm-card, button.x-comm-row, button.x-comm-other {
 .x-comm-none > .line { margin: 2px 0 var(--lobby-space-16); }
 .x-comm-near { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lobby-space-16); }
 .x-comm-near > .x-comm-card { flex-direction: row; align-items: center; gap: 14px; }
-.x-comm-near > .x-comm-card > .pic { flex: none; width: 128px; aspect-ratio: 16 / 10; }
+.x-comm-near > .x-comm-card > .pic { flex: none; width: clamp(128px, 12vw, 200px); aspect-ratio: 16 / 10; }
 .x-comm-near > .x-comm-card > .foot { flex: 1; margin: 0; }
 .x-comm-near .s-logo { display: none; }
 /* Making an app (ADR 0104): asking for one, under a search or on a page of its own, following it, and trying it. */
 .x-comm-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--lobby-space-16); }
-.x-comm-head > .c-btn { flex: none; height: 34px; }
+.x-comm-head > .c-btn { flex: none; height: 34px; margin-bottom: var(--lobby-space-16); }
 .x-comm-head > .c-btn > .ic, .x-make-box .c-btn > .ic { color: inherit; }
 .x-make-instead { margin-top: var(--lobby-space-32); padding: var(--lobby-space-20); border: var(--lobby-border-1) solid var(--lobby-color-border-hover); border-radius: var(--lobby-radius-16); background: var(--lobby-color-code); }
 .x-make-lead { max-width: 62ch; margin: var(--lobby-space-4) 0 var(--lobby-space-16); color: var(--lobby-color-text-muted); font-size: var(--lobby-text-14); line-height: 1.5; }
@@ -504,14 +516,14 @@ button.x-comm-pick, button.x-comm-card, button.x-comm-row, button.x-comm-other {
 
 /* An app's page: its pictures and words, and beside them what it is, whether it is ready and what it can reach. The
    side comes first in the page, so the keyboard meets the name and the button before the pictures. */
-.x-comm-app { display: grid; grid-template-columns: minmax(0, 1fr) 316px; column-gap: 28px; align-items: start; }
+.x-comm-app { display: grid; grid-template-columns: minmax(0, 1fr) var(--comm-side); column-gap: var(--comm-gap); align-items: start; }
 .x-comm-side { grid-area: 1 / 2; min-width: 0; }
 .x-comm-main { grid-area: 1 / 1; min-width: 0; }
 .x-comm-big { display: block; aspect-ratio: 16 / 10; margin: 0; overflow: hidden; border: var(--lobby-border-1) solid var(--lobby-color-border-strong); border-radius: var(--lobby-radius-12); background: var(--lobby-color-hover); }
 .x-comm-big > img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; }
-.x-comm-thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--lobby-space-10); margin-top: var(--lobby-space-12); }
-.x-comm-thumbs.is-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.x-comm-thumbs.is-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.x-comm-thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 220px)); gap: var(--lobby-space-10); margin-top: var(--lobby-space-12); }
+.x-comm-thumbs.is-4 { grid-template-columns: repeat(4, minmax(0, 220px)); }
+.x-comm-thumbs.is-5 { grid-template-columns: repeat(5, minmax(0, 220px)); }
 .x-comm-thumbs > button { aspect-ratio: 16 / 10; padding: 0; overflow: hidden; border: 2px solid var(--lobby-color-border-strong); border-radius: var(--lobby-radius-10); background: var(--lobby-color-hover); cursor: pointer; }
 .x-comm-thumbs > button:hover { border-color: var(--lobby-color-border-hover); }
 .x-comm-thumbs > button[aria-pressed="true"] { border-color: var(--lobby-color-text); }
@@ -519,9 +531,11 @@ button.x-comm-pick, button.x-comm-card, button.x-comm-row, button.x-comm-other {
 .x-comm-main > h2 { margin: var(--lobby-space-32) 0 var(--lobby-space-8); font-size: 22px; line-height: 1.25; }
 .x-comm-main > h2:first-child { margin-top: 0; }
 .x-comm-main > h2.x-comm-second { margin-bottom: 0; font-size: 16px; }
-.x-comm-main > .about { margin: 0 0 var(--lobby-space-12); font-size: var(--lobby-text-14); line-height: 1.55; max-width: 62ch; }
+/* Its paragraphs side by side where two fit, so a line stays short enough to read. */
+.x-comm-about { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 44ch), 62ch)); column-gap: var(--lobby-space-40); font-size: var(--lobby-text-14); }
+.x-comm-main .about { margin: 0 0 var(--lobby-space-12); font-size: var(--lobby-text-14); line-height: 1.55; max-width: 62ch; }
 .x-comm-fine { margin: var(--lobby-space-6) 0 0; color: var(--lobby-color-text-muted); font-size: var(--lobby-text-12); line-height: 1.45; overflow-wrap: anywhere; }
-.x-comm-with { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lobby-space-12); margin-top: var(--lobby-space-12); }
+.x-comm-with { display: grid; grid-template-columns: repeat(2, minmax(0, 420px)); gap: var(--lobby-space-12); margin-top: var(--lobby-space-12); }
 .x-comm-other { display: flex; align-items: center; gap: var(--lobby-space-10); padding: var(--lobby-space-12); border: var(--lobby-border-1) solid var(--lobby-color-border-strong); border-radius: var(--lobby-radius-12); background: var(--lobby-color-code); }
 .x-comm-other .name { font-size: var(--lobby-text-13); }
 .x-comm-other .line { font-size: var(--lobby-text-12); }
@@ -561,20 +575,69 @@ button.x-comm-pick, button.x-comm-card, button.x-comm-row, button.x-comm-other {
 .x-comm-reach li li { margin-top: var(--lobby-space-6); }
 .x-comm-reach li li .name { font-size: var(--lobby-text-12); font-weight: inherit; }
 
+/* More room: a search no wider than its words need, a list in two columns, then more apps to a row and larger words. */
+@media (min-width: 1400px) {
+  .x-community > .x-comm-search, .x-comm-skel-search, .x-make-row { max-width: var(--comm-read); }
+  .x-comm-results .x-setlist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: hidden; }
+  .x-comm-results .x-setlist:not(:has(> :nth-child(2))) { grid-template-columns: minmax(0, 1fr); max-width: 50%; }
+  .x-community .x-setlist > .x-comm-row:nth-child(2) { border-top: 0; }
+  .x-community .x-setlist > .x-comm-row:nth-child(even) { border-left: var(--lobby-border-1) solid var(--lobby-color-border); }
+}
+@media (min-width: 1800px) {
+  .x-community { --comm-cols: 4; --lobby-text-11: 12px; --lobby-text-12: 13px; --lobby-text-13: 14px; --lobby-text-14: 15px; --lobby-text-15: 16px; --lobby-text-18: 20px;
+    font-size: var(--lobby-text-13); line-height: 1.4; }
+  .x-community h1 { font-size: 32px; }
+  .x-comm-id h1 { font-size: 22px; }
+  .x-comm-main > h2 { font-size: 24px; }
+  .x-comm-shelf.is-some .x-comm-card:nth-child(4) { display: flex; }
+  .x-comm-shelf.is-of-4 > .top > .x-comm-link { display: none; }
+  /* The closest apps, with their pictures as large as on the list, beside the box to ask for one. */
+  .x-comm-results:has(> .x-comm-none) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--comm-gap); align-items: start; }
+  .x-comm-results > .x-comm-none:not(:has(.x-comm-near)) { grid-column: 1 / -1; }
+  .x-comm-results > .x-make-instead { margin-top: 0; }
+  .x-comm-near > .x-comm-card { flex-direction: column; align-items: stretch; }
+  .x-comm-near > .x-comm-card > .pic { width: auto; }
+}
+@media (min-width: 2900px) {
+  .x-community { --comm-cols: 5; }
+  .x-comm-shelf.is-some .x-comm-card:nth-child(5) { display: flex; }
+  .x-comm-shelf.is-of-5 > .top > .x-comm-link { display: none; }
+}
+/* Wide and low, where two rows of the hand-picked apps would fill the window, or so wide that the first would be larger
+   than its picture: they share one row. */
+@media (min-width: 1000px) and (min-aspect-ratio: 11 / 5), (min-width: 2600px) {
+  .x-comm-picks.is-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto; }
+  .x-comm-picks.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto; }
+  .x-comm-picks:not(.is-1) > .x-comm-pick.x-comm-pick { grid-row: auto; }
+  .x-comm-picks:not(.is-1) > .x-comm-pick > .pic { flex: none; aspect-ratio: 16 / 9; max-height: 45vh; }
+}
+
 /* A narrow page, as when the window is zoomed in: one column, the name and the button first. */
 @media (max-width: 860px) {
-  .x-comm-app, .x-comm-picks, .x-comm-near, .x-comm-with { grid-template-columns: minmax(0, 1fr); }
+  .x-community { --comm-cols: 2; }
+  .x-comm-shelf.is-some .x-comm-card:nth-child(4) { display: flex; }
+  .x-comm-shelf.is-of-4 > .top > .x-comm-link { display: none; }
+  .x-comm-app, .x-comm-near, .x-comm-with { grid-template-columns: minmax(0, 1fr); }
   .x-comm-side, .x-comm-main { grid-area: auto; }
   .x-comm-main { margin-top: var(--lobby-space-24); }
-  .x-comm-picks { grid-template-rows: none; }
+  /* The first across the page, the next two under it, side by side. */
+  .x-comm-picks { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; }
   .x-comm-pick, .x-comm-pick.is-first, .x-comm-picks.is-2 > .x-comm-pick:last-child { grid-row: auto; }
+  .x-comm-pick.is-first, .x-comm-picks.is-2 > .x-comm-pick:last-child { grid-column: 1 / -1; }
   .x-comm-pick > .pic { flex: none; aspect-ratio: 16 / 9; }
   .x-comm-bar, .x-comm-shelf > .top, .x-comm-head { flex-wrap: wrap; }
   .x-make-next { grid-template-columns: minmax(0, 1fr); }
-  /* One being tried: the button to add it, then the app itself, then what it asks to reach. */
-  .x-making .x-comm-side { display: contents; }
-  .x-making .x-comm-main { order: 1; }
-  .x-making .x-comm-side > h2, .x-making .x-comm-side > .x-comm-reach { order: 2; }
+  /* The button to add it, then the app itself, then what it asks to reach. */
+  .x-comm-side { display: contents; }
+  .x-comm-main { order: 1; }
+  .x-comm-side > * { order: 2; }
+  .x-comm-side > .x-comm-id { order: 0; }
+}
+@media (max-width: 560px) {
+  .x-community { --comm-cols: 1; }
+  .x-comm-picks { grid-template-columns: minmax(0, 1fr); }
+  .x-comm-shelf.is-some .x-comm-card:nth-child(4) { display: none; }
+  .x-comm-shelf.is-of-4 > .top > .x-comm-link { display: inline; }
 }
 
 /* While the list is read: the page it will be, in the design system's grey blocks. */

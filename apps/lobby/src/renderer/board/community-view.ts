@@ -191,9 +191,10 @@ function listPage(list: Listed, act: CommunityActions): CommunityPage {
       const all = list.entries.filter(fits);
       out.push(bar(all.length, list.entries.length));
       for (const s of groupsOf(all)) {
-        // Three to a shelf, the rest behind See all; a list shows them all, being short already.
-        const some = browse.asList || s.id === "more" || s.apps.length <= PER_SHELF ? s.apps : s.apps.slice(0, PER_SHELF);
-        out.push(shelf(s.name, s.line, some, act, some.length === s.apps.length ? undefined
+        // A row to a shelf, the rest behind See all; how many are in a row is the stylesheet's, by the window's width. A
+        // list shows them all, being short already.
+        const some = browse.asList || s.id === "more" || s.apps.length <= PER_SHELF ? s.apps : s.apps.slice(0, MOST_IN_ROW);
+        out.push(shelf(s.name, s.line, some, act, some === s.apps ? undefined
           : () => {
             look({ group: s.id as GroupId });
             chips.querySelector<HTMLElement>(`[data-group="${s.id}"]`)?.focus();
@@ -250,7 +251,8 @@ function listPage(list: Listed, act: CommunityActions): CommunityPage {
   return { nodes: [heading(act), box, ...(shelves.length > 1 ? [chips] : []), said, results], refresh };
 }
 
-const PER_SHELF = 3;
+const PER_SHELF = 3;    // the fewest a shelf shows
+const MOST_IN_ROW = 5;  // on the widest window
 
 // Draws again and puts the keyboard back on what it was on, when that is still there.
 function redraw(within: HTMLElement, draw: () => void): void {
@@ -265,6 +267,7 @@ function shelf(name: string, line: string, entries: CatalogEntry[], act: Communi
   const top = el("div", "top");
   top.append(el("h2", "", name), el("span", "line", line));
   if (all !== undefined) {
+    s.classList.add("is-some", `is-of-${of}`);
     const more = button(`See all ${of}`, "x-comm-link", all);
     more.setAttribute("aria-label", `See all ${of} in ${name}`);
     more.dataset.key = `all:${name}`;
@@ -447,7 +450,9 @@ function appPage(entry: CatalogEntry, list: Listed, act: CommunityActions): Comm
   if (entry.line !== "") main.append(el("h2", "", entry.line.replace(/\.$/, "")));
   const paragraphs = entry.about.split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p !== "");
   if (paragraphs.length === 0 && entry.description !== "") paragraphs.push(entry.description);
-  for (const p of paragraphs) main.append(el("p", "about", p));
+  const about = el("div", "x-comm-about");
+  about.append(...paragraphs.map((p) => el("p", "about", p)));
+  if (paragraphs.length > 0) main.append(about);
   if (entry.uses.length > 0) main.append(...worksWith(entry, list, act));
 
   const cols = el("div", "x-comm-app");
