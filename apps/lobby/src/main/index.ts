@@ -10,9 +10,9 @@ import { loadHeld, loadLayout } from "./board/layout";
 import { runCheckMode } from "./check-mode";
 import { createCommands, type Commands, type Surfaces } from "./commands";
 import { claudeCodeConnector } from "./connectors/claude-code";
-import { resolveProgram } from "./connectors/resolve-program";
+import { claudeProgram, resolveProgram } from "./connectors/resolve-program";
 import { createAgentConnector, type AgentConnector } from "./connector/agent";
-import { BRIDGE_FILE } from "./connector/bridge";
+import { BRIDGE_FILE, BRIDGE_PROGRAM_FILE } from "./connector/bridge";
 import { claudeCodeAgentInstaller, codexAgentInstaller } from "./connector/installer";
 import { mcpFileInstaller } from "./connector/mcp-file";
 import { opencodeToolsInstaller } from "./connector/opencode-tools";
@@ -1220,12 +1220,14 @@ async function start(): Promise<void> {
   // commands and the tools of every microapp whose "Share tools with your agents" switch is on. It listens only while
   // a harness's switch is on; Lobby's start runs no harness program. A session reads the tool list when it starts, so
   // the bridge is rewritten whenever that list can change: an install, an update, a removal or that switch.
-  const bridgePath = join(userData, BRIDGE_FILE);
+  // On Windows the bridge is a program that comes with Lobby (ADR 0106). Where it is missing, as in a Lobby run from the
+  // repository without build:bridge, a switch can't be turned on and says so; one that is on can still be turned off.
+  const bridgeProgram = process.platform === "win32" ? join(app.getAppPath(), "native", "bridge", "build", BRIDGE_PROGRAM_FILE) : undefined;
+  const bridgePath = join(userData, bridgeProgram === undefined ? BRIDGE_FILE : BRIDGE_PROGRAM_FILE);
   const agentConnector: AgentConnector = createAgentConnector({
-    dir: userData, commands, drafts,
-    // The bridge is a bash script, which no harness on Windows can start: there each switch says it can't connect yet.
-    installers: process.platform === "win32" ? {} : {
-      "claude-code": claudeCodeAgentInstaller({ program: () => resolveProgram("claude", agentEnv()), env: agentEnv(), bridgePath }),
+    dir: userData, commands, drafts, bridgeProgram,
+    installers: {
+      "claude-code": claudeCodeAgentInstaller({ program: () => claudeProgram(agentEnv()), env: agentEnv(), bridgePath }),
       codex: codexAgentInstaller({ program: () => codexProgram(codexEnv(), appFolders), env: codexEnv(), bridgePath }),
       cursor: mcpFileInstaller({ name: "Grok Build", file: cursorMcpPath(), entry: { type: "stdio", command: bridgePath } }),
       opencode: opencodeToolsInstaller({ configDir: opencodeConfigDir(), bridgePath }),

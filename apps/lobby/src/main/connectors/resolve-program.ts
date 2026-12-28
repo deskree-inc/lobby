@@ -60,3 +60,18 @@ export async function resolveOnWindows(name: string, env: NodeJS.ProcessEnv): Pr
   }
   return null;
 }
+
+// Claude Code's program for its `claude mcp` commands. On Windows, when it isn't on the PATH as a .exe, also where its
+// own installer puts it (which leaves the PATH to the person), and inside npm's package, whose shim can't be started.
+export async function claudeProgram(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): Promise<string | null> {
+  const found = await resolveProgram("claude", env, platform);
+  if (found !== null || platform !== "win32") return found;
+  const places = [
+    env.USERPROFILE && join(env.USERPROFILE, ".local", "bin", "claude.exe"),
+    env.APPDATA && join(env.APPDATA, "npm", "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe"),
+  ];
+  for (const place of places) {
+    if (place && (await isExecutableFile(place))) return place;
+  }
+  return null;
+}

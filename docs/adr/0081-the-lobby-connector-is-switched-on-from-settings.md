@@ -1,6 +1,6 @@
 # 0081. The Lobby connector is switched on from Settings
 
-- **Status:** Accepted, amended by [0084](0084-every-connected-agent-can-use-lobbys-tools.md) (Codex, Grok Build, OpenCode and Antigravity get a row too)
+- **Status:** Accepted, amended by [0084](0084-every-connected-agent-can-use-lobbys-tools.md) (Codex, Grok Build, OpenCode and Antigravity get a row too) and [0106](0106-agents-on-windows-reach-lobbys-tools-through-a-program.md) (Windows has a bridge of its own)
 - **Date:** 2026-12-18
 - **Decided by:** the product owner, 2026-12-18, in chat: reported that an agent session in Claude Code could not see Ask-me desk's tools, and asked for it to work. Where the switch sits, its words, and building Task 29 now are the writer's call.
 - **Builds on:** 0021 (the board's actions are commands and the Lobby connector ships in stage 2)

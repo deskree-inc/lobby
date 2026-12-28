@@ -2,12 +2,18 @@
 // on standard input and output, one JSON object per line. It answers the opening exchange itself, so a session
 // that starts while Lobby is closed stays connected, and it passes each tools/call to Lobby at the address in
 // the 0600 file beside it, read at the moment of the call. The script holds the tool list and no secret.
-import { readFile, rm, stat } from "node:fs/promises";
+// Windows has no bash, so there the bridge is a small program with the same behaviour (native/bridge, ADR 0106), which
+// Lobby copies into the same folder, with the tool list in a file beside it.
+import { randomBytes } from "node:crypto";
+import { readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { McpTool } from "../mcp/server";
 import { writePrivate } from "../private-file";
 
 export const BRIDGE_FILE = "lobby-bridge.sh";
+export const BRIDGE_PROGRAM_FILE = "lobby-bridge.exe";
+export const BRIDGE_TOOLS_FILE = "lobby-bridge-tools.json";    // read by the program at each tools/list
+export const NO_BRIDGE_PROGRAM = "Lobby could not put the program that connects your agents in place. A security program may be holding it back.";
 export const BRIDGE_ADDRESS_FILE = "connector-address";
 export const BRIDGE_DOWN = "Lobby is not running or not reachable";
 
@@ -231,6 +237,70 @@ export function bridgeScript(tools: McpTool[]): string {
   ].join("\n");
 }
 
+// What a replacement can leave: a program that a session was still running, lobby-bridge.old-<16 hex>.exe, or one that was
+// never finished.
+const LEFT = /^(?:lobby-bridge\.old-[0-9a-f]{16}\.exe|\.lobby-bridge\.exe\.[0-9a-f]{16}\.tmp)$/;
+
+// The program's path, once it and its tool list are in Lobby's folder. `built` is the one that came with this Lobby. The
+// copy's path stays the same from one Lobby to the next, where the installed Lobby's own folder changes at each update,
+// so an agent's entry stays right. A copy that is the same already is left alone, and one that can't be replaced just
+// now goes on being used: every Lobby's answers the same way. With no copy at all it rejects.
+export async function writeBridgeProgram(supportDir: string, tools: McpTool[], built: string): Promise<string> {
+  const path = join(supportDir, BRIDGE_PROGRAM_FILE);
+  await patiently(() => writePrivate(supportDir, BRIDGE_TOOLS_FILE, JSON.stringify({ tools })));
+  try {
+    await replaceProgram(supportDir, path, built);
+  } catch {
+    const there = await stat(path).then((s) => s.isFile(), () => false);
+    if (!there) throw new Error(NO_BRIDGE_PROGRAM);
+  }
+  // One still running can't be deleted: it goes the next time, once its session is over.
+  for (const name of await readdir(supportDir)) {
+    if (LEFT.test(name)) await rm(join(supportDir, name), { force: true }).catch(() => {});
+  }
+  return path;
+}
+
+async function replaceProgram(supportDir: string, path: string, built: string): Promise<void> {
+  // Read and written, not copied: a copy would keep the mark Windows puts on a file that came in a downloaded zip.
+  const program = await patiently(() => readFile(built));
+  const current = await patiently(() => readFile(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  }));
+  if (current?.equals(program)) return;
+  const temp = join(supportDir, `.${BRIDGE_PROGRAM_FILE}.${randomBytes(8).toString("hex")}.tmp`);
+  try {
+    await writeFile(temp, program, { flag: "wx", mode: 0o700 });
+    if (current === undefined) return await patiently(() => rename(temp, path));
+    // Windows lets a program that is running be renamed, never replaced.
+    const aside = join(supportDir, `lobby-bridge.old-${randomBytes(8).toString("hex")}.exe`);
+    await patiently(() => rename(path, aside));
+    try {
+      await patiently(() => rename(temp, path));
+    } catch (error) {
+      await patiently(() => rename(aside, path));
+      throw error;
+    }
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+// Windows refuses to rename or replace a file while a program has it open, which a bridge does for a moment at each read
+// and a virus scanner as soon as a program is written.
+async function patiently<T>(work: () => Promise<T>): Promise<T> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await work();
+    } catch (error) {
+      if (tries === 10 || !["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 20 * tries));
+    }
+  }
+}
+
 // The script's path. It is written through a 0700 temp file and a rename, so it is never on disk without its
 // execute bit, and it is left alone when it already holds exactly this text with that mode.
 export async function writeBridge(supportDir: string, tools: McpTool[]): Promise<string> {
@@ -249,8 +319,8 @@ export async function writeBridge(supportDir: string, tools: McpTool[]): Promise
 // The connector's address, one line, mode 0600. null removes the file; a missing file is not an error.
 export async function writeBridgeAddress(supportDir: string, url: string | null): Promise<void> {
   if (url === null) {
-    await rm(join(supportDir, BRIDGE_ADDRESS_FILE), { force: true });
+    await patiently(() => rm(join(supportDir, BRIDGE_ADDRESS_FILE), { force: true }));
     return;
   }
-  await writePrivate(supportDir, BRIDGE_ADDRESS_FILE, `${url}\n`);
+  await patiently(() => writePrivate(supportDir, BRIDGE_ADDRESS_FILE, `${url}\n`));
 }

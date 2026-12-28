@@ -86,7 +86,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0067](0067-a-packaged-lobby-takes-its-environment-from-the-login-shell.md) | A packaged Lobby takes a few names from the person's login shell | Accepted, amended by 0100 |
 | [0068](0068-microapps-hear-each-other-wait-for-the-person-and-run-on-their-own.md) | Microapps hear each other, wait for the person, and run on their own | Accepted |
 | [0069](0069-the-first-signed-release-is-built-by-hand.md) | The first signed release is built by hand | Accepted, amended by 0101 and 0103 |
-| [0070](0070-lobby-runs-and-ships-on-windows-and-linux.md) | Lobby runs and ships on Windows and Linux | Accepted, amended by 0078, 0079, 0096, 0100 and 0101 |
+| [0070](0070-lobby-runs-and-ships-on-windows-and-linux.md) | Lobby runs and ships on Windows and Linux | Accepted, amended by 0078, 0079, 0096, 0100, 0101 and 0106 |
 | [0071](0071-lobby-updates-itself-from-its-own-releases.md) | Lobby updates itself from its own releases | Accepted, amended by 0074 and 0079 |
 | [0072](0072-one-resizable-side-panel-width-and-a-grid-that-grows.md) | One resizable side-panel width, and a Home grid that grows on wide windows | Accepted |
 | [0074](0074-lobby-says-when-it-or-a-microapp-has-an-update.md) | Lobby says when it or a microapp has an update | Accepted, amended by 0078 and 0098 |
@@ -96,10 +96,10 @@ Each record says whether the product owner made the decision in conversation, or
 | [0078](0078-update-all-community-apps-and-git-on-windows.md) | Update all Community apps at once, and find git on Windows | Accepted, amended by 0080 and 0098 |
 | [0079](0079-lobby-updates-itself-on-windows-through-its-installer.md) | Lobby updates itself on Windows through its installer | Accepted, amended by 0096 |
 | [0080](0080-community-without-git-and-older-git.md) | Community downloads without git, Update all runs in the main process, and Git 2.37 to 2.40 work | Accepted |
-| [0081](0081-the-lobby-connector-is-switched-on-from-settings.md) | The Lobby connector is switched on from Settings | Accepted, amended by 0084 |
+| [0081](0081-the-lobby-connector-is-switched-on-from-settings.md) | The Lobby connector is switched on from Settings | Accepted, amended by 0084 and 0106 |
 | [0082](0082-agents-are-found-on-windows-and-looked-for-again.md) | Agents are found on Windows, looked for again, and a removed one never shows Connected | Accepted |
 | [0083](0083-lobby-tasks-run-on-the-agent-chosen-in-settings.md) | Lobby's tasks run on the agent chosen in Settings, with that agent's own models and efforts | Accepted, amended by 0086 and 0104 |
-| [0084](0084-every-connected-agent-can-use-lobbys-tools.md) | Codex, Grok Build, OpenCode and Antigravity can use Lobby's tools | Accepted, amended by 0085 |
+| [0084](0084-every-connected-agent-can-use-lobbys-tools.md) | Codex, Grok Build, OpenCode and Antigravity can use Lobby's tools | Accepted, amended by 0085 and 0106 |
 | [0085](0085-antigravity-connects-through-its-own-hooks.md) | Antigravity connects through its own hooks | Accepted, amended by 0086 |
 | [0086](0086-lobby-tasks-run-on-every-connected-agent.md) | Lobby's tasks run on every connected agent, and Settings says what one is missing | Accepted |
 | [0087](0087-a-claude-artifact-becomes-a-microapp.md) | A Claude artifact becomes a microapp, converted when it is added | Accepted, amended by 0088 |
@@ -120,6 +120,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0103](0103-every-release-says-what-is-new.md) | Every release says what is new | Accepted |
 | [0104](0104-an-app-made-in-community-from-the-persons-words.md) | An app is made in Community from the person's words, on the agent they chose | Accepted |
 | [0105](0105-community-fits-the-window.md) | Community fits the window: larger pictures and more apps to a row on a wide one | Accepted |
+| [0106](0106-agents-on-windows-reach-lobbys-tools-through-a-program.md) | Agents on Windows reach Lobby's tools through a small program | Accepted |
 
 ## Template
 

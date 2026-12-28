@@ -62,7 +62,7 @@ export function mcpFileInstaller(opts: { name: string; file: string; entry: Json
         "",
         `  ${member}`,
         "",
-        "The entry holds only the path of Lobby's bridge script. No address, port or secret is in it.",
+        "The entry holds only the path of Lobby's bridge. No address, port or secret is in it.",
         `Before the file's first change, a copy is saved as ${backup}.`,
         "Your other MCP servers are kept as they are, and nothing else in the file changes.",
       ].join("\n");

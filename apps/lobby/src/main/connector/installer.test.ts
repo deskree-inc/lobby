@@ -277,7 +277,7 @@ describe("the Codex agent installer", () => {
     const lobby = codex({}, CODEX, bridge);
     const plan = await lobby.plan();
     expect(plan.split("\n")[0]).toBe("Lobby will run Codex's own command:");
-    expect(plan).toContain(`that runs only this script:\n\n  ${bridge}\n`);
+    expect(plan).toContain(`that runs only this bridge of Lobby's:\n\n  ${bridge}\n`);
     expect(await runs()).toHaveLength(0);
     const line = plan.split("\n")[2]!.trim();
     const words = await new Promise<string[]>((resolve, reject) => {

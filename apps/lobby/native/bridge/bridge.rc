@@ -1,0 +1,18 @@
+// What Windows shows about lobby-bridge.exe, in Task Manager among other places.
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILETYPE 1
+{
+  BLOCK "StringFileInfo" {
+    BLOCK "040904b0" {
+      VALUE "CompanyName", "Deskree"
+      VALUE "FileDescription", "Lobby's tools for your agents"
+      VALUE "FileVersion", "1.0.0"
+      VALUE "InternalName", "lobby-bridge"
+      VALUE "OriginalFilename", "lobby-bridge.exe"
+      VALUE "ProductName", "Lobby"
+    }
+  }
+  BLOCK "VarFileInfo" { VALUE "Translation", 0x409, 1200 }
+}

@@ -656,7 +656,8 @@ function withLink(id: HarnessId, words: string): (Node | string)[] {
 
 // The file or folder an installer's plan names on its first line, with the home folder written ~.
 function planPlace(plan: string): string | undefined {
-  return /\bin (\/.+):$/u.exec(plan.split("\n")[0] ?? "")?.[1]?.replace(/^\/(?:Users|home)\/[^/]+\//u, "~/");
+  return /\bin (\/.+|[A-Z]:\\.+):$/iu.exec(plan.split("\n")[0] ?? "")?.[1]
+    ?.replace(/^\/(?:Users|home)\/[^/]+\//u, "~/").replace(/^[A-Z]:\\Users\\[^\\]+\\/iu, "~\\");
 }
 
 // The installer's exact plan, behind "Exact changes", after the facts.

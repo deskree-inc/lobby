@@ -135,7 +135,7 @@ function mcpCommandInstaller(opts: Opts, commands: McpCommands): AgentInstaller 
         "",
         ...commands.adds,
         "",
-        "The entry holds only the path of Lobby's bridge script. No address, port or secret is in it.",
+        "The entry holds only the path of Lobby's bridge. No address, port or secret is in it.",
       ].join("\n");
     },
 
@@ -199,6 +199,6 @@ export function codexAgentInstaller(opts: Opts): AgentInstaller {
       const noArgs = args === undefined || args === null || (Array.isArray(args) && args.length === 0);
       return type === "stdio" && command === opts.bridgePath && noArgs ? "lobbys" : "other";
     },
-    adds: ["which adds a server named lobby to Codex's config.toml, for every project, that runs only this script:", "", `  ${opts.bridgePath}`],
+    adds: ["which adds a server named lobby to Codex's config.toml, for every project, that runs only this bridge of Lobby's:", "", `  ${opts.bridgePath}`],
   });
 }

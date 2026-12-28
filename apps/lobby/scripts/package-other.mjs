@@ -26,6 +26,8 @@ const dist = join(lobby, "dist");
 const APP_FILES = ["package.json", "out/main", "out/preload", "out/renderer", "out/cli"];
 // The program that shares the mouse and keyboard with other computers (ADR 0095), built by build:desk.
 const deskProgram = (platform) => `native/desk/build/lobby-desk${platform === "win32" ? ".exe" : ""}`;
+// What an agent starts on Windows to reach Lobby's tools (ADR 0106), built by build:bridge.
+const BRIDGE = "native/bridge/build/lobby-bridge.exe";
 const RESOURCES = ["microapps", "design", "templates/microapp", "docs/microapps/guide.md", "docs/microapps/README.md"];
 
 class Failure extends Error {}
@@ -55,11 +57,11 @@ export async function packageOther(platform = process.platform, arch = process.a
   const pkg = JSON.parse(readFileSync(join(lobby, "package.json"), "utf8"));
   const stage = mkdtempSync(join(tmpdir(), "lobby-package-"));
   try {
-    for (const file of [...APP_FILES, deskProgram(platform)]) {
+    for (const file of [...APP_FILES, deskProgram(platform), ...(platform === "win32" ? [BRIDGE] : [])]) {
       try {
         cpSync(join(lobby, file), join(stage, file), { recursive: true });
       } catch {
-        fail(`${file} is missing: run electron-vite build, build:cli and build:desk first`);
+        fail(`${file} is missing: run electron-vite build, build:cli, build:desk and build:bridge first`);
       }
     }
     let paths;
