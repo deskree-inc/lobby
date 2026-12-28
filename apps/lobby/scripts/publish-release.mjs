@@ -62,10 +62,13 @@ const notes = [
   "## What's new",
   text,
   "## Install",
-  `Lobby ${version} for Apple Silicon Macs, signed with Deskree's Developer ID and notarised by Apple.`,
-  "Open the disk image and drag Lobby into Applications.",
-  "Run from the Applications folder, it checks this repository's releases for updates and installs them itself (ADR 0071). "
-    + "A copy of an unsigned preview never updates: replace it with this release by hand.",
+  [
+    "- **Mac with Apple silicon:** open the `.dmg` file and drag Lobby into Applications.",
+    "- **Windows 11:** open the `-setup.exe` file. If Windows warns you, choose **More info**, then **Run anyway**.",
+    "- **Linux:** on Debian or Ubuntu install the `.deb` file; on others unpack the `.tar.gz`.",
+  ].join("\n"),
+  "On a Mac, from the Applications folder, and on Windows, from the setup file, Lobby updates itself. On Linux, download each release here. "
+    + "An early preview copy never updates: replace it with this release by hand.",
 ].join("\n\n");
 const head = output("git", ["rev-parse", "HEAD"], top);
 const created = spawnSync("gh", [
