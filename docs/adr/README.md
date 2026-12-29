@@ -40,7 +40,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0021](0021-board-actions-are-commands-and-the-lobby-connector-ships-in-stage-2.md) | Every board action is a command, and the Lobby connector ships in stage 2 | Accepted (experiment 8 decides how far it reaches) |
 | [0022](0022-a-microapps-acting-tasks-start-on-the-grant-given-at-import.md) | A microapp's acting tasks start on the grant given at import | Accepted, amended by 0060 |
 | [0023](0023-how-a-microapp-is-imported-and-where-it-lives.md) | How a microapp is imported, and where it lives | Accepted, amended by 0050 and 0054 |
-| [0024](0024-how-a-direct-command-is-approved.md) | How a direct command is approved | Accepted, amended by 0034 and 0038 |
+| [0024](0024-how-a-direct-command-is-approved.md) | How a direct command is approved | Accepted, amended by 0034, 0038 and 0109 |
 | [0025](0025-agent-tasks-a-microapp-starts.md) | Agent tasks a microapp starts | Accepted, amended by 0051, 0083 and 0094 |
 | [0026](0026-how-a-shared-session-is-carried.md) | How a shared session is carried | Accepted, amended by 0035, 0048, 0052, 0062, 0064 and 0097 |
 | [0027](0027-the-relay-its-limits-and-its-tls.md) | The relay: its limits, its crates and its TLS | Accepted, amended by 0045 and 0099 |
@@ -50,7 +50,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0031](0031-what-the-settings-view-holds.md) | What the settings view holds | Accepted |
 | [0032](0032-lobby-updates-itself.md) | Lobby updates itself | Proposed (an Apple account, a public repository and an experiment), amended by 0041, 0069, 0071 and 0101 |
 | [0033](0033-a-microapp-can-show-a-folder-without-asking.md) | A microapp can show a folder without asking | Accepted |
-| [0034](0034-always-run-comes-back-in-a-new-empty-folder.md) | "Always run" comes back, in a new, empty folder | Accepted, amended by 0038 |
+| [0034](0034-always-run-comes-back-in-a-new-empty-folder.md) | "Always run" comes back, in a new, empty folder | Accepted, amended by 0038 and 0109 |
 | [0035](0035-shorter-permission-words.md) | Shorter permission words, and the shared-session warning as a confirmation | Accepted, amended by 0048 |
 | [0036](0036-lobby-starts-and-stops-dev-servers.md) | Lobby starts and stops dev servers, behind a `servers` permission | Accepted, amended by 0040, 0044 and 0049 |
 | [0037](0037-a-microapp-asks-for-a-permission-in-lobbys-dialog.md) | A microapp asks for a permission in Lobby's own dialog | Accepted |
@@ -86,7 +86,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0067](0067-a-packaged-lobby-takes-its-environment-from-the-login-shell.md) | A packaged Lobby takes a few names from the person's login shell | Accepted, amended by 0100 |
 | [0068](0068-microapps-hear-each-other-wait-for-the-person-and-run-on-their-own.md) | Microapps hear each other, wait for the person, and run on their own | Accepted |
 | [0069](0069-the-first-signed-release-is-built-by-hand.md) | The first signed release is built by hand | Accepted, amended by 0101 and 0103 |
-| [0070](0070-lobby-runs-and-ships-on-windows-and-linux.md) | Lobby runs and ships on Windows and Linux | Accepted, amended by 0078, 0079, 0096, 0100, 0101 and 0106 |
+| [0070](0070-lobby-runs-and-ships-on-windows-and-linux.md) | Lobby runs and ships on Windows and Linux | Accepted, amended by 0078, 0079, 0096, 0100, 0101, 0106 and 0109 |
 | [0071](0071-lobby-updates-itself-from-its-own-releases.md) | Lobby updates itself from its own releases | Accepted, amended by 0074 and 0079 |
 | [0072](0072-one-resizable-side-panel-width-and-a-grid-that-grows.md) | One resizable side-panel width, and a Home grid that grows on wide windows | Accepted |
 | [0074](0074-lobby-says-when-it-or-a-microapp-has-an-update.md) | Lobby says when it or a microapp has an update | Accepted, amended by 0078 and 0098 |
@@ -123,6 +123,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0106](0106-agents-on-windows-reach-lobbys-tools-through-a-program.md) | Agents on Windows reach Lobby's tools through a small program | Accepted |
 | [0107](0107-apps-carry-no-demo-data.md) | Apps carry no demo data | Accepted |
 | [0108](0108-every-agent-is-told-its-folders-and-numbers-its-messages.md) | Every agent is told a task's folders, and every agent's messages are numbered | Accepted |
+| [0109](0109-git-and-gh-in-a-microapps-command-run-on-windows.md) | git and gh in a microapp's command run on Windows | Accepted |
 
 ## Template
 
