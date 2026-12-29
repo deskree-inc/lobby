@@ -1,5 +1,5 @@
 // Two whole desks on this computer, over the real encrypted connection, each with a stand-in for its input program.
-import { connect as tcpConnect, createServer } from "node:net";
+import { connect as tcpConnect, createServer, type Socket } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeskStatus } from "../../shared/library";
 import type { Clip } from "./clip";
@@ -108,6 +108,35 @@ describe("a desk", () => {
     await vi.waitFor(() => expect(mac.told.slice(-2)).toEqual(["release", "open none"]));
     expect(mac.ready().computers[0]).toMatchObject({ connected: false, active: false });
   });
+
+  // A computer that sleeps, freezes or loses its network says nothing, not even goodbye. A relay that stops passing
+  // anything on, with both its connections left open, stands in for that.
+  it("comes home when the other computer goes silent, lets go there, and joins again", async () => {
+    const port = await freePort(), pipes: Socket[] = [];
+    const relay = createServer((from) => {
+      const to = tcpConnect(port, "127.0.0.1");
+      for (const s of [from, to]) s.on("error", () => undefined);
+      from.pipe(to).pipe(from);
+      pipes.push(from, to);
+    });
+    const at = await new Promise<number>((resolve) => { relay.listen(0, "127.0.0.1", () => { const a = relay.address(); resolve(typeof a === "object" && a ? a.port : 0); }); });
+    try {
+      const mac = computer("Mac", "mac", port), pc = computer("PC", "windows", port, { findTo: () => [] });
+      await pair(mac, pc, `127.0.0.1:${at}`);
+      mac.say({ t: "hit", side: "right", at: 0.5 });
+      mac.say({ t: "k", c: 4, s: 1 });
+      await vi.waitFor(() => expect(pc.told.at(-1)).toBe("k 4 1"));
+      await new Promise((r) => setTimeout(r, 8000));              // quiet hands are not a silent computer
+      expect(mac.ready().computers[0].active).toBe(true);
+      for (const s of pipes) { s.unpipe(); s.pause(); }
+      await vi.waitFor(() => expect(mac.told).toContain("release"), 12_000);
+      await vi.waitFor(() => expect(pc.told.at(-1)).toBe("leave"), 5000);
+      await vi.waitFor(() => expect(mac.ready().computers[0]).toMatchObject({ connected: true, able: true, active: false }), 5000);
+    } finally {
+      for (const s of pipes) s.destroy();
+      relay.close();
+    }
+  }, 40_000);
 
   it("finds the main computer by itself, and again after both were restarted", async () => {
     const port = await freePort();
