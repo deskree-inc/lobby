@@ -1,8 +1,8 @@
 # 0110. A microapp's document names where it may connect, and a domain switched off is out of reach at once
 
-- **Status:** Proposed. Built and tested on Linux. The product owner asked for the pull request on 2026-12-29 and has not decided on the record yet
+- **Status:** Accepted
 - **Date:** 2026-12-29
-- **Decided by:** a writer's proposal, after the product owner asked for a try of the network permission
+- **Decided by:** the product owner, 2026-12-29, who had the network permission tried and then said to merge the fix. How it is done is a writer's proposal
 - **Amends:** [0097](0097-a-microapp-connects-directly-to-others-under-a-switch.md) (its header does more than peer connections, and the narrow list it turned down is taken), and decision 26 of the stage 3 plan (a socket open when its domain is switched off is ended)
 
 ## Context

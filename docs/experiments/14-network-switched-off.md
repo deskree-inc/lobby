@@ -39,6 +39,6 @@ The guard looks a name up only after it has checked the switch, so a refused req
 
 ## What was not tried
 
-- macOS and Windows. The engine is the same, but each system resolves names in its own way.
+- macOS and Windows, with this method. The engine is the same, but each system resolves names in its own way. `lookups.spec.ts` was run on macOS later that day, and passed.
 - `host.js` and a page loaded unseen for a tool call. They are served by the same handler with the same headers.
 - How much a real name server passes on: lookups are cached, and some networks filter them.

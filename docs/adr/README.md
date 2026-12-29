@@ -112,7 +112,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0093](0093-a-closing-page-runs-its-unload-handlers.md) | A closing page runs its unload handlers, for up to a second | Accepted |
 | [0095](0095-one-mouse-and-keyboard-for-several-computers.md) | One mouse and keyboard for several computers | Accepted |
 | [0096](0096-the-tests-run-only-when-someone-starts-them.md) | The tests run only when someone starts them, on a Mac too | Accepted, amended by 0101 |
-| [0097](0097-a-microapp-connects-directly-to-others-under-a-switch.md) | A microapp connects directly to other people only under a switch of its own | Accepted, amends 0026, amended by 0110 (proposed) |
+| [0097](0097-a-microapp-connects-directly-to-others-under-a-switch.md) | A microapp connects directly to other people only under a switch of its own | Accepted, amends 0026, amended by 0110 |
 | [0098](0098-community-opens-on-what-a-person-wants-to-do.md) | Community opens on what a person wants to do | Accepted, amended by 0104 and 0105 |
 | [0099](0099-a-relay-of-ones-own-with-one-command.md) | A relay of one's own with one command | Accepted, with the pull request that adds it |
 | [0100](0100-the-lobby-command-ships-with-lobby.md) | The lobby command ships with Lobby, on Mac, Linux and Windows | Accepted |
@@ -124,7 +124,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0107](0107-apps-carry-no-demo-data.md) | Apps carry no demo data | Accepted |
 | [0108](0108-every-agent-is-told-its-folders-and-numbers-its-messages.md) | Every agent is told a task's folders, and every agent's messages are numbered | Accepted |
 | [0109](0109-git-and-gh-in-a-microapps-command-run-on-windows.md) | git and gh in a microapp's command run on Windows | Accepted |
-| [0110](0110-a-microapps-document-names-where-it-may-connect.md) | A microapp's document names where it may connect, and a domain switched off is out of reach at once | Proposed |
+| [0110](0110-a-microapps-document-names-where-it-may-connect.md) | A microapp's document names where it may connect, and a domain switched off is out of reach at once | Accepted |
 
 ## Template
 
