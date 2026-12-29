@@ -149,7 +149,9 @@ The [threat model](docs/security/threat-model.md) lists what Lobby protects, aga
 | Updates itself | Yes | Yes, with the installer | Not yet |
 | Session status from Claude Code, Codex, Grok Build (Cursor), OpenCode and Antigravity | Yes | Yes | Yes |
 | Those agents using Lobby's tools and your shared apps' tools | Yes | Yes | Yes |
+| Community apps that read your projects with Git or GitHub's gh | Yes | Yes | Yes |
 | Local servers app | Yes | Not yet | Yes |
+| Spend meter app | Yes | Not yet | Yes |
 
 Lobby reads session status from Claude Code, Codex and Grok Build (Cursor) through their own hooks ([ADR 0075](docs/adr/0075-codex-and-cursor-connect-through-their-own-hooks.md)), from Antigravity through its hooks too ([ADR 0085](docs/adr/0085-antigravity-connects-through-its-own-hooks.md); so far run only with its `agy` program on Linux, and on Windows and Linux Lobby finds only `agy`, not the desktop app), and from OpenCode through a plugin of its own ([ADR 0076](docs/adr/0076-opencode-connects-through-a-plugin-of-lobbys-own.md)). The tasks that microapps start, and the apps you make in Community, run on the agent you choose in **Settings › Agents** ([ADR 0086](docs/adr/0086-lobby-tasks-run-on-every-connected-agent.md)). Your own agent sessions use Lobby's tools, and those of the apps you share, once you turn their switch on there; what an agent starts for that is a script on macOS and Linux and a small program on Windows ([ADR 0106](docs/adr/0106-agents-on-windows-reach-lobbys-tools-through-a-program.md)).
 
