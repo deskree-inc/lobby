@@ -20,11 +20,19 @@ export interface AcpAgentSpec {
   peer?(fromAgent: NodeJS.ReadableStream, toAgent: NodeJS.WritableStream, req: SessionRequest): WirePeer;
 }
 
-// Cursor's `agent acp` runs on the person's existing sign-in: nothing is added to its arguments or environment.
+// Cursor's `agent acp` runs on the person's existing sign-in: nothing is added to its arguments or environment. Now
+// Grok Build, whose installer on Windows puts agent.exe in a folder of its own, which an app opened from Start may not
+// have on its PATH. (An older Cursor there has only agent.cmd, which cannot be started.)
+export async function cursorProgram(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): Promise<string | null> {
+  const found = await resolveProgram("agent", env, platform);
+  if (found || platform !== "win32") return found;
+  return firstExecutable([env.USERPROFILE && join(env.USERPROFILE, ".grok", "bin", "agent.exe")]);
+}
+
 export const cursorAgent: AcpAgentSpec = {
   id: "cursor",
   async command() {
-    const file = await resolveProgram("agent", process.env);
+    const file = await cursorProgram(process.env);
     return file ? { file, args: ["acp"], env: {} } : null;
   },
   modeFor: (mode) => ({ setModeId: mode === "read-only" ? "ask" : "agent" }),
@@ -58,17 +66,20 @@ async function firstExecutable(candidates: (string | null | undefined)[]): Promi
 }
 
 // OpenCode's `opencode acp` runs on the person's own providers and sign-ins. The program is looked for on the PATH,
-// then where its install script puts it, then inside its desktop app.
+// then where its install script puts it, then on Windows inside npm's package, whose .cmd shim cannot be started (its
+// own install step puts the program at bin/opencode.exe there), then on macOS inside its desktop app.
+export async function opencodeProgram(env: NodeJS.ProcessEnv, home: string, platform: NodeJS.Platform = process.platform): Promise<string | null> {
+  return await resolveProgram("opencode", env, platform) ?? firstExecutable([
+    join(home, ".opencode", "bin", platform === "win32" ? "opencode.exe" : "opencode"),
+    ...(platform === "win32" ? [env.APPDATA && join(env.APPDATA, "npm", "node_modules", "opencode-ai", "bin", "opencode.exe")] : []),
+    ...(platform === "darwin" ? ["/Applications/OpenCode.app/Contents/MacOS/opencode-cli", join(home, "Applications", "OpenCode.app", "Contents", "MacOS", "opencode-cli")] : []),
+  ]);
+}
+
 export const opencodeAgent: AcpAgentSpec = {
   id: "opencode",
   async command() {
-    const found = await resolveProgram("opencode", process.env);
-    const candidates = [
-      found,
-      join(homedir(), ".opencode", "bin", process.platform === "win32" ? "opencode.exe" : "opencode"),
-      ...(process.platform === "darwin" ? ["/Applications/OpenCode.app/Contents/MacOS/opencode-cli", join(homedir(), "Applications", "OpenCode.app", "Contents", "MacOS", "opencode-cli")] : []),
-    ];
-    const file = await firstExecutable(candidates);
+    const file = await opencodeProgram(process.env, homedir());
     return file ? { file, args: ["acp"], env: besideOnPath(file) } : null;
   },
   modeFor: (mode) => ({ setModeId: mode === "read-only" ? "plan" : "build" }),

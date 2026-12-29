@@ -908,7 +908,7 @@ async function start(): Promise<void> {
   });
   // What each agent offers in Settings' model and effort menu (ADR 0083), asked in an empty folder of Lobby's own.
   const agentTaskChoices = taskChoices({
-    saved: (id) => sessions.taskChoice(id), claudeInstalled: async () => (await resolveProgram("claude", process.env)) !== null, specs: { cursor: cursorAgent, opencode: opencodeAgent, codex, antigravity },
+    saved: (id) => sessions.taskChoice(id), claudeInstalled: async () => (await claudeProgram(process.env)) !== null, specs: { cursor: cursorAgent, opencode: opencodeAgent, codex, antigravity },
     probeDir: join(userData, "agent-probe"), probe: acpChoices, now: Date.now,
   });
   // Every pending ask, with the microapp or draft that started its task, as the task view shows them (Task 13).
@@ -1018,7 +1018,7 @@ async function start(): Promise<void> {
       if (site !== undefined) return artifactSiteFolder(site, stagingDir, fetchFile);
       if (from.claude !== true) throw new PrivateArtifact();
       return savedByClaude(from.url, wait.signal, { dir: join(userData, "from-claude-code"), platform: process.platform,
-        program: () => resolveProgram("claude", process.env),
+        program: () => claudeProgram(process.env),
         canOpen: (scheme) => app.getApplicationNameForProtocol(`${scheme}//`) !== "", openLink: (link) => shell.openExternal(link),
         openFile: (path) => shell.openPath(path) }, (path) => artifactFolder(path, stagingDir, fetchFile));
     },
@@ -1280,7 +1280,7 @@ async function start(): Promise<void> {
     chosen: () => sessions.taskAgent(),
     agent: () => agentsHere(sessions.taskAgent(), TASK_HARNESSES, {
       // The program its tasks would start, as its connector finds it; it isn't started.
-      starts: async (id) => (id === "claude-code" ? (await resolveProgram("claude", process.env)) !== null
+      starts: async (id) => (id === "claude-code" ? (await claudeProgram(process.env)) !== null
         : (await { cursor: cursorAgent, opencode: opencodeAgent, codex, antigravity }[id]?.command() ?? null) !== null),
       installed: (id) => sessions.installed(id),
     }),

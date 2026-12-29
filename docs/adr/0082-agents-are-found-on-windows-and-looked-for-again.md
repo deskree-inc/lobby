@@ -1,6 +1,6 @@
 # 0082. Agents are found on Windows, looked for again, and a removed one never shows Connected
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0108](0108-every-agent-is-told-its-folders-and-numbers-its-messages.md) (a task finds the programs npm installs)
 - **Date:** 2026-12-18
 - **Decided by:** the product owner reported, on 2026-12-18, that on Windows no agent could be connected, and that on macOS Settings still showed agents as connected after they were removed. The rules below are the writer's call.
 - **Amends:** [0077](0077-a-harness-is-installed-when-its-program-is.md) (how a harness is found, and how often)
