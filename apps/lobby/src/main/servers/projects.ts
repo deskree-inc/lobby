@@ -47,7 +47,8 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
     if (typeof cwd !== "string" || !isAbsolute(cwd)) return undefined;
     // A trailing separator goes (a backslash too on Windows, where normalize writes "/" as one), but never the root's own.
     const folder = normalize(cwd).replace(sep === "\\" ? /(?<=[^:\\])\\+$/ : /\/+$/, "") || "/";
-    if (folder === home || !inside(folder, home) || inside(folder, join(home, sep === "\\" ? "AppData" : "Library"))) return undefined;
+    const at = sameAs(folder), top = sameAs(home);
+    if (at === top || !inside(at, top) || inside(at, sameAs(join(home, sep === "\\" ? "AppData" : "Library")))) return undefined;
     return folder;
   };
   const save = () => {

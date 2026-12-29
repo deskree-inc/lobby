@@ -145,6 +145,7 @@ describe("projects", () => {
     p.add(main);
     p.add(other);
     if (process.platform === "win32") p.add(main[0].toLowerCase() + main.slice(1));
+    expect(p.folders()).toHaveLength(process.platform === "win32" ? 3 : 2);
     const list = await p.list();
     expect(list).toHaveLength(1);
     expect(list[0].name).toBe("orbit");
