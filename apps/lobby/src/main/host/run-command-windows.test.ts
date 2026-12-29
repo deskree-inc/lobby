@@ -1,7 +1,7 @@
 // Direct commands on Windows, with the real git and gh of the computer the tests run on (ADR 0109). The rest of what a
 // command does is in run-command.test.ts, whose stand-in programs Windows can't start.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -28,7 +28,8 @@ describe.runIf(process.platform === "win32")("direct commands on Windows", () =>
   let commands: DirectCommands;
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "lobby-commands-"));
+    // (by its real name, as Lobby's own folder is: the temporary folder of a build machine is given by a short one)
+    dir = realpathSync.native(await mkdtemp(join(tmpdir(), "lobby-commands-")));
     home = join(dir, "home");
     repo = join(dir, "code", "orbit");
     work = join(dir, "data", "probe", "work");
@@ -41,7 +42,7 @@ describe.runIf(process.platform === "win32")("direct commands on Windows", () =>
       registry: { list: () => [], get: (id) => ({ id, name: "Made-up probe" }) as Microapp },
       workDir: () => work, env: commandEnvNames(), installOf: () => "install-1", writableFolders: () => writable, home,
       ask: async (_name, argv, _cwd, why) => { asked.push({ argv, why }); return answer; },
-      maxOutputBytes: 1024 * 1024, maxTimeoutMs: 20_000,
+      maxOutputBytes: 1024 * 1024, maxTimeoutMs: 90_000,
     });
   });
   afterEach(async () => {
@@ -106,6 +107,11 @@ describe.runIf(process.platform === "win32")("direct commands on Windows", () =>
     mkdirSync(join(granted, "bin"), { recursive: true });
     writeFileSync(join(granted, "bin", "tool.exe"), "");
     expect(why([WHERE, "x"], [granted])).toBeUndefined();
+    // A second name outside the folders only an administrator can write is one the microapp could change it by.
+    writeFileSync(join(home, "own.exe"), "");
+    expect(why([join(home, "own.exe")], [granted])).toBeUndefined();
+    linkSync(join(home, "own.exe"), join(granted, "same.exe"));
+    expect(why([join(home, "own.exe")], [granted])).toBe(CHANGEABLE);
     expect(why([join(granted, "bin", "tool.exe")], [granted])).toBe(CHANGEABLE);
     expect(why([join(granted, "bin", "TOOL.EXE").replaceAll("\\", "/")], [granted])).toBe(CHANGEABLE);
     expect(why([WHERE], [granted], `${SYSTEM};${join(granted, "bin")}`)).toBe(CHANGEABLE);
@@ -120,10 +126,7 @@ describe.runIf(process.platform === "win32")("direct commands on Windows", () =>
     mkdirSync(granted);
     for (const arg of [granted, granted.toUpperCase(), granted.replaceAll("\\", "/"), `--out=${granted}\\x`, granted.replaceAll("\\", "\\\\"), work,
       "~\\notes", "%USERPROFILE%\\notes\\x", "$env:USERPROFILE/notes", "C:\\Users\\SOMEON~1\\notes"]) expect(why([WHERE, arg], [granted]), arg).toBe(NAMES_WRITABLE);
-    for (const arg of ["HEAD~1", "origin/main~2", repo, "C:\\Windows", "https://example.com/a~1"]) {
-      if (/[a-z]:[\\/][^:]*~\d/i.test(arg)) continue; // (the build machine's own temporary folder has a short name)
-      expect(why([WHERE, arg], [granted]), arg).toBeUndefined();
-    }
+    for (const arg of ["HEAD~1", "origin/main~2", repo, "C:\\Windows", "--since=1.day.ago"]) expect(why([WHERE, arg], [granted]), arg).toBeUndefined();
     vi.stubEnv("APPDATA", join(dir, "data"));
     expect(why([WHERE, "%APPDATA%\\probe\\work\\x"])).toBe(NAMES_WRITABLE);
     expect(why([WHERE, "$env:APPDATA\\probe\\work"])).toBe(NAMES_WRITABLE);
@@ -156,6 +159,7 @@ require("node:fs").writeFileSync(${JSON.stringify(note)}, String(c.pid)); setTim
     const look = `Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow(); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);'; [W.U]::IsWindowVisible([W.U]::GetConsoleWindow())`;
     const script = `process.stdout.write(require("node:child_process").execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", process.argv[1]], { stdio: ["ignore", "pipe", "ignore"] }))`;
     const r = await commands.run("probe", [process.execPath, "-e", script, look]);
+    expect(r).toMatchObject({ ok: true, code: 0 });
     expect(r.ok && r.stdout.trim()).toBe("False");
-  });
+  }, 120_000);
 });

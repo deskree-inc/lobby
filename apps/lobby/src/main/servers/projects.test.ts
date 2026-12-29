@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HARNESS_IDS } from "../../shared/harness-ids";
 import { systemRun } from "./index";
@@ -134,21 +135,20 @@ describe("projects", () => {
 
   // git on Windows writes "C:/Users/…" where a session's folder is "C:\\Users\\…".
   it("a repository and its worktree are one project, each place written as a session's folder is", async () => {
-    const main = join(home, "code", "orbit"), other = join(home, "code", "orbit-fix");
+    // (by its real name: the system's temporary folder can have a second one, on macOS and Windows alike)
+    const real = realpathSync.native(home), main = join(real, "code", "orbit"), other = join(real, "code", "orbit-fix");
     const git = (...args: string[]) => execFileSync("git", ["-C", main, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { stdio: "pipe" });
     git("init", "-q", "-b", "main");
     git("commit", "-q", "--allow-empty", "-m", "first");
     git("worktree", "add", "-q", "-b", "fix", other);
-    const p = await create({ dir: state, home, run: systemRun(process.env), now: () => 0 });
-    p.add(join(main));
+    const p = await create({ dir: state, home: real, run: systemRun(process.env), now: () => 0 });
+    p.add(main);
     p.add(other);
+    if (process.platform === "win32") p.add(main[0].toLowerCase() + main.slice(1));
     const list = await p.list();
     expect(list).toHaveLength(1);
     expect(list[0].name).toBe("orbit");
-    // (by the last two folders: the system's temporary folder can have a second name, on macOS and Windows alike)
-    expect(list[0].places.map((x) => ({ ...x, folder: x.folder.slice(x.folder.indexOf(join("home", "code"))) }))).toEqual([
-      { folder: join("home", "code", "orbit"), branch: "main", worktree: false }, { folder: join("home", "code", "orbit-fix"), branch: "fix", worktree: true },
-    ]);
+    expect(list[0].places).toEqual([{ folder: main, branch: "main", worktree: false }, { folder: other, branch: "fix", worktree: true }]);
   });
 
   it("once saved() resolves, the list is written and no temporary file is left", async () => {

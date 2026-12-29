@@ -164,7 +164,7 @@ export function whyNoAlways(argv: string[], cwd: string, writable: string[], off
   if (!isAbsolute(program)) return NOT_FULL_PATH;
   const folders = [cwd, ...writable];
   const roots = new Set(folders.flatMap((folder) => identityOf(folder) ?? []));
-  if (onTheWay(program).some((id) => roots.has(id)) || links(program) > 1) return CHANGEABLE;
+  if (onTheWay(program).some((id) => roots.has(id)) || (links(program) > 1 && !administrators(program))) return CHANGEABLE;
   // A program named without its folder, through env or a shell, is found on PATH (the person's, ADR 0067): a folder
   // the microapp can write on it, or one named from wherever the command runs, could put another in its place.
   if (path !== "" && pathFolders(path).some((dir) => !isAbsolute(dir) || onTheWay(dir).some((id) => roots.has(id)))) return CHANGEABLE;
@@ -295,6 +295,16 @@ function above(path: string): string[] {
     if (id !== undefined) ids.push(id);
     if (dirname(up) === up) return ids;
   }
+}
+
+// Windows gives most of its own programs a second name, and Git's installer gives git one. A file in the folders only an
+// administrator can write is as closed to the person's account under its other names, wherever they are.
+function administrators(program: string): boolean {
+  if (!WINDOWS) return false;
+  const at = real(program).toLowerCase();
+  const { SystemRoot, ProgramFiles, ProgramW6432 } = process.env;
+  if (SystemRoot && dirname(at) === join(SystemRoot, "System32").toLowerCase()) return true;
+  return [ProgramFiles, ProgramW6432, process.env["ProgramFiles(x86)"]].some((folder) => folder && at.startsWith(normalize(folder).toLowerCase() + sep));
 }
 
 // A file with a second name could be changed through a name inside the microapp's folders.
