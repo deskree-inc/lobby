@@ -58,6 +58,35 @@ jobs:
         shell: bash
         run: if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a pnpm --filter lobby test; else pnpm --filter lobby test; fi
 
+  # For this branch's test only: taken out before review.
+  apps:
+    name: Six apps on Windows
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: lobby }
+      - uses: actions/checkout@v4
+        with: { repository: deskree-inc/lobby-microapps, ref: windows-folders, path: apps }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: lobby/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: pnpm install --frozen-lockfile
+        working-directory: lobby
+      - run: pnpm exec electron-vite build --logLevel error
+        working-directory: lobby/apps/lobby
+      - run: npm ci
+        working-directory: apps/verify
+      - run: node run.mjs --lobby ../../lobby/apps/lobby --only change-replay,code-city,lost-in-the-city,pit-crew,review-roulette,pr-radar --software-3d --shots ../../shots
+        working-directory: apps/verify
+      - if: always()
+        run: node run.mjs --lobby ../../lobby/apps/lobby --only change-replay,code-city,lost-in-the-city,pit-crew,review-roulette,pr-radar --software-3d --always
+        working-directory: apps/verify
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: shots, path: shots }
+
   package:
     name: Package (${{ matrix.os }})
     strategy:
