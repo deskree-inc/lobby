@@ -67,8 +67,10 @@ const taken = new Set<string>();
 const make = () => createMaker({ dir, tasks, agent: () => agent, guide: async () => "the guide", trial, limits: { maxFiles: 500, maxBytes: 10_000_000 },
   taken: (id) => taken.has(id), lookup: () => undefined, idleMs: 60_000 });
 const one = (): Making => maker.list()[0]!;
+// (vi.waitFor gives up after 1 s by itself, which a build machine with a slow disk can take to write an app's files)
+const SLOW = { timeout: 10_000 };
 async function settled(): Promise<Making> {
-  await vi.waitFor(() => expect(one().state).not.toBe("working"));
+  await vi.waitFor(() => expect(one().state).not.toBe("working"), SLOW);
   return one();
 }
 // Every file under the folder, as one text.
@@ -241,7 +243,7 @@ describe("what the person is told", () => {
     trial.mockResolvedValueOnce({ problems: ["It stopped."] });
     tasks.replies = [APP, "PROBLEM: It sends your notes out.", "hang"];
     await maker.start(WORDS);
-    await vi.waitFor(() => expect(tasks.prompted).toHaveLength(3));
+    await vi.waitFor(() => expect(tasks.prompted).toHaveLength(3), SLOW);
     await maker.stop("1");
     expect(one()).toMatchObject({ state: "ready", read: "found", reason: "You stopped it before what was found was put right.",
       open: [{ by: "trial", text: "It stopped." }, { by: "reader", text: "It sends your notes out." }] });
@@ -288,9 +290,9 @@ describe("while it works", () => {
   it("stops, keeps the files that were finished, and goes on from them", async () => {
     tasks.replies = ["hang"];
     await maker.start(WORDS);
-    await vi.waitFor(() => expect(tasks.prompted).toHaveLength(1));
+    await vi.waitFor(() => expect(tasks.prompted).toHaveLength(1), SLOW);
     tasks.emit("t1", { type: "text", text: `${file("lobby.json", manifest())}=== FILE page.html ===\n<p>`, message: 0 });
-    await vi.waitFor(() => expect(one()).toMatchObject({ writing: "page.html", files: ["lobby.json"], step: "writing" }));
+    await vi.waitFor(() => expect(one()).toMatchObject({ writing: "page.html", files: ["lobby.json"], step: "writing" }), SLOW);
     await maker.stop("1");
     expect(one()).toMatchObject({ state: "stopped", files: ["lobby.json"] });
     expect(tasks.closed).toEqual(["s1"]);
@@ -330,7 +332,7 @@ describe("a ready app", () => {
   it("stays as it was when a change is stopped or fails before it is whole", async () => {
     tasks.replies = ["hang"];
     await maker.change("1", "make it green");
-    await vi.waitFor(() => expect(tasks.prompted).toHaveLength(3));
+    await vi.waitFor(() => expect(tasks.prompted).toHaveLength(3), SLOW);
     tasks.emit("t3", { type: "text", text: file("page.html", "<p>Green</p>"), message: 0 });
     await maker.stop("1");
     expect(one()).toMatchObject({ state: "ready", read: "clean", reason: "You stopped the change. The app is as it was." });
@@ -345,7 +347,7 @@ describe("a ready app", () => {
     trial.mockImplementationOnce((_app, signal) => new Promise((resolve) => signal.addEventListener("abort", () => resolve({ problems: [] }))));
     tasks.replies = [file("page.html", "<p>Green</p>")];
     await maker.change("1", "make it green");
-    await vi.waitFor(() => expect(one().step).toBe("trying"));
+    await vi.waitFor(() => expect(one().step).toBe("trying"), SLOW);
     await maker.stop("1");
     expect(one()).toMatchObject({ state: "ready", read: "no", tried: false, reason: "You stopped it before it was read through." });
   });
@@ -374,7 +376,7 @@ describe("a ready app", () => {
     agent = "claude-code";
     tasks.replies = ["hang"];
     await maker.change("1", "make it green");
-    await vi.waitFor(() => expect(tasks.prompted).toHaveLength(3));
+    await vi.waitFor(() => expect(tasks.prompted).toHaveLength(3), SLOW);
     expect(one()).toMatchObject({ state: "working", change: true, asked: "make it green" });
     await maker.stop("1");
     expect(one()).toMatchObject({ agent: "claude-code", read: "clean", readBy: "codex" });
@@ -395,7 +397,7 @@ describe("a ready app", () => {
   it("tells nobody of a change that quitting stopped", async () => {
     tasks.replies = ["hang"];
     await maker.change("1", "make it green");
-    await vi.waitFor(() => expect(tasks.prompted).toHaveLength(3));
+    await vi.waitFor(() => expect(tasks.prompted).toHaveLength(3), SLOW);
     const heard = vi.fn();
     maker.onChange(heard);
     await maker.close();
@@ -427,7 +429,7 @@ describe("a ready app", () => {
   it("is not vouched for after a crash in the middle of a change", async () => {
     tasks.replies = [file("page.html", "<p>Green</p>"), "hang"];
     await maker.change("1", "make it green");
-    await vi.waitFor(() => expect(tasks.prompted).toHaveLength(4));
+    await vi.waitFor(() => expect(tasks.prompted).toHaveLength(4), SLOW);
     const next = make();
     await next.load();
     expect(next.list()[0]).toMatchObject({ state: "ready", read: "no", tried: false });
@@ -475,9 +477,9 @@ describe("a ready app", () => {
 it("shows work that a restart ended as stopped, with the files it had", async () => {
   tasks.replies = ["hang"];
   await maker.start(WORDS);
-  await vi.waitFor(() => expect(tasks.prompted).toHaveLength(1));
+  await vi.waitFor(() => expect(tasks.prompted).toHaveLength(1), SLOW);
   tasks.emit("t1", { type: "text", text: `${file("lobby.json", manifest())}`, message: 0 });
-  await vi.waitFor(() => expect(one().files).toEqual(["lobby.json"]));
+  await vi.waitFor(() => expect(one().files).toEqual(["lobby.json"]), SLOW);
   // Another run reads the folder while the first is gone without a word, as after a crash.
   const next = make();
   await next.load();
