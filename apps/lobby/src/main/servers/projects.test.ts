@@ -1,8 +1,10 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { execFileSync } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HARNESS_IDS } from "../../shared/harness-ids";
+import { systemRun } from "./index";
 import { createProjects, type Projects } from "./projects";
 import { expectMode } from "../../../test/mode";
 
@@ -40,7 +42,7 @@ describe("projects", () => {
     p.add(join(home, "code", "orbit"));
     p.add(join(home, "code", "orbit") + "/");
     p.add(home);
-    p.add(join(home, "Library", "Thing"));
+    p.add(join(home, process.platform === "win32" ? "AppData" : "Library", "Thing"));
     p.add("/etc");
     p.add("relative/path");
     p.add(42);
@@ -128,6 +130,25 @@ describe("projects", () => {
     const list = await p.list();
     expect(list.map((x) => x.name).sort()).toEqual(["atlas", "orbit"]);
     expect(list.find((x) => x.name === "orbit")?.places).toEqual([{ folder: join(home, "code", "orbit"), branch: null, worktree: false }]);
+  });
+
+  // git on Windows writes "C:/Users/…" where a session's folder is "C:\\Users\\…".
+  it("a repository and its worktree are one project, each place written as a session's folder is", async () => {
+    const main = join(home, "code", "orbit"), other = join(home, "code", "orbit-fix");
+    const git = (...args: string[]) => execFileSync("git", ["-C", main, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { stdio: "pipe" });
+    git("init", "-q", "-b", "main");
+    git("commit", "-q", "--allow-empty", "-m", "first");
+    git("worktree", "add", "-q", "-b", "fix", other);
+    const p = await create({ dir: state, home, run: systemRun(process.env), now: () => 0 });
+    p.add(join(main));
+    p.add(other);
+    const list = await p.list();
+    expect(list).toHaveLength(1);
+    expect(list[0].name).toBe("orbit");
+    // (by the last two folders: the system's temporary folder can have a second name, on macOS and Windows alike)
+    expect(list[0].places.map((x) => ({ ...x, folder: x.folder.slice(x.folder.indexOf(join("home", "code"))) }))).toEqual([
+      { folder: join("home", "code", "orbit"), branch: "main", worktree: false }, { folder: join("home", "code", "orbit-fix"), branch: "fix", worktree: true },
+    ]);
   });
 
   it("once saved() resolves, the list is written and no temporary file is left", async () => {

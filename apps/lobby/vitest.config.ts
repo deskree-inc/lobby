@@ -11,7 +11,7 @@ const POSIX_ONLY = [
   "src/main/connector/draft-tool.test.ts",
   "src/main/servers/start.test.ts",            // the Servers service is off on Windows
   "src/main/servers/scan.test.ts",
-  "src/main/host/run-command.test.ts",         // commands are sh scripts and executable files without .exe
+  "src/main/host/run-command.test.ts",         // commands are executable scripts; run-command-windows.test.ts covers Windows
   "src/main/tasks/service.test.ts",            // fake-claude.mjs
   "src/main/microapps/agent-gate.test.ts",
   "src/main/microapps/agent.test.ts",

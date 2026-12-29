@@ -44,7 +44,7 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
     if (typeof cwd !== "string" || !isAbsolute(cwd)) return undefined;
     // A trailing separator goes (a backslash too on Windows, where normalize writes "/" as one), but never the root's own.
     const folder = normalize(cwd).replace(sep === "\\" ? /(?<=[^:\\])\\+$/ : /\/+$/, "") || "/";
-    if (folder === home || !inside(folder, home) || inside(folder, join(home, "Library"))) return undefined;
+    if (folder === home || !inside(folder, home) || inside(folder, join(home, sep === "\\" ? "AppData" : "Library"))) return undefined;
     return folder;
   };
   const save = () => {
@@ -86,11 +86,13 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
     let v = { root: folder, places: [{ folder, branch: null as string | null, worktree: false }] };
     if (lines.length === 2 && lines[0]) {
       const common = resolve(folder, lines[1]);
-      const main = basename(common) === ".git" ? dirname(common) : lines[0];
+      // (git on Windows writes every path with "/", and a session's folder has "\\": normalize makes them one)
+      const main = basename(common) === ".git" ? dirname(common) : normalize(lines[0]);
       const out = await run("/usr/bin/git", ["-C", main, "worktree", "list", "--porcelain"]);
       const places: Place[] = [];
       for (const block of out.split("\n\n")) {
-        const path = /^worktree (.+)$/m.exec(block)?.[1];
+        const named = /^worktree (.+)$/m.exec(block)?.[1];
+        const path = named && normalize(named);
         const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? null;
         if (path && !/^prunable/m.test(block) && (await isDir(path))) places.push({ folder: path, branch, worktree: path !== main });
       }
