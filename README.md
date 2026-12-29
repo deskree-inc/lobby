@@ -35,7 +35,7 @@ The release is signed with a Developer ID and notarised by Apple, so it opens wi
 2. The Windows build is not code-signed yet, so SmartScreen warns the first time. Choose **More info › Run anyway**.
 3. It installs Lobby for you alone, with no administrator, adds it to the Start menu and the desktop, and opens it.
 
-Installed this way, Lobby checks this repository's releases and updates itself: when a new version has downloaded, **Restart to update** appears in the bar and in **Settings › Updates**. You can turn automatic checks off there. Remove Lobby from **Settings › Apps** in Windows; your Lobby settings stay.
+Installed this way, Lobby checks this repository's releases and updates itself: when a new version has downloaded, **Restart to update** appears in the bar and in **Settings › Updates**. You can turn automatic checks off there. Remove Lobby from **Settings › Apps** in Windows; your Lobby settings stay. If your agents use Lobby's tools, turn their switches off in **Settings › Agents** first, or they go on listing tools that no longer answer.
 
 If you'd rather not install, the release also has **`Lobby-<version>-win32-x64.zip`**: unzip it wherever you keep apps and open **`Lobby.exe`**. That copy doesn't update itself; it tells you when a new release is out. If you used the zip before, install with the setup file instead: it keeps your settings and apps. On Windows the Local servers app cannot see the servers running on your machine yet.
 
