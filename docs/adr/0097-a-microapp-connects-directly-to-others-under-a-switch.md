@@ -1,6 +1,6 @@
 # 0097. A microapp connects directly to other people only under a switch of its own
 
-- **Status:** Accepted. It takes back one line of [0026](0026-how-a-shared-session-is-carried.md), decided on 2026-12-02: "A microapp's page keeps its own peer connections"
+- **Status:** Accepted, amended by [0110](0110-a-microapps-document-names-where-it-may-connect.md) (proposed: the list names the granted domains). It takes back one line of [0026](0026-how-a-shared-session-is-carried.md), decided on 2026-12-02: "A microapp's page keeps its own peer connections"
 - **Date:** 2026-12-26
 - **Decided by:** the product owner, 2026-12-26, who asked for a trial of closing this gap, then for the fix to be merged before a call between two Macs had been tried with it. The permission, its words and its shape are a writer's proposal
 - **Amends:** 0026 (that line, for `RTCPeerConnection`; what it says of `WebTransport` stands)

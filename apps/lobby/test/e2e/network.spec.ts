@@ -171,13 +171,15 @@ test("a script from a granted domain does not run", async () => {
   expect(seen).toEqual([]);
 });
 
-test("a domain switched off while the page runs is refused at its next fetch", async () => {
+test("a domain switched off while the page runs loads the widget again, and is refused at its next fetch", async () => {
   const page = await launch();
   const frame = await probe(page);
   await fetchIn(frame, "https://granted.example.com/first");
   expect(await sent()).toEqual(["https://granted.example.com/first"]);
 
-  // Switched off through the settings view's own call, as settings-view.spec.ts makes it. The widget is not reloaded.
+  // Switched off through the settings view's own call, as settings-view.spec.ts makes it. The widget loads again, so its
+  // policy no longer names the domain (ADR 0110). What the guard does in between is network-guard.test.ts's.
+  await frame.evaluate("window.before = true");
   await page.evaluate(() => (window as unknown as { lobbyBoard: { openSettings(): void } }).lobbyBoard.openSettings());
   let id: number | undefined;
   await expect.poll(async () => {
@@ -189,9 +191,11 @@ test("a domain switched off while the page runs is refused at its next fetch", a
   expect(await app!.evaluate(({ webContents }, wcId) => webContents.fromId(wcId)!.executeJavaScript(
     `window.lobbySettings.setPermission("net-probe", "domain:granted.example.com", false).then(() => "ok", (e) => String(e))`), id!)).toBe("ok");
 
-  expect(await fetchIn(frame, "https://granted.example.com/second")).toEqual({ rejected: expect.stringContaining("TypeError") });
-  // The page's policy still lists the domain, so it was the main process's guard that refused the fetch.
-  expect(await violations(frame)).toEqual([]);
+  await expect.poll(async () => (await page.locator('iframe[data-microapp="net-probe"]').elementHandle().then((h) => h!.contentFrame()))!
+    .evaluate("window.before === undefined && document.body.dataset.done === 'yes'").catch(() => false), LOADED).toBe(true);
+  const again = await probe(page);
+  expect(await fetchIn(again, "https://granted.example.com/second")).toEqual({ rejected: expect.stringContaining("TypeError") });
+  await expect.poll(() => violations(again)).toEqual(["connect-src https://granted.example.com/second"]);
   expect(await sent()).toEqual(["https://granted.example.com/first"]);
   expect(seen).toEqual([]);
 });

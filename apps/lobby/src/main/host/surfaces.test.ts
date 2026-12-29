@@ -440,6 +440,34 @@ describe("surfaces", () => {
     expect(host.microappOf(frame(node, "first"))).toBeUndefined();
   });
 
+  it("a full page that tries to leave its site is loaded again as Lobby opened it; one that leaves again at once keeps the engine's page", async () => {
+    vi.useFakeTimers();
+    try {
+      const { window, host } = setup();
+      await host.open("keeps-state", "inside");
+      const contents = window.contentView.children[0]!.webContents;
+      contents.commit("first");
+      const fail = (code: number, isMainFrame: boolean) => contents.emit("did-fail-load", {}, code, "", "https://outside.example.com/", isMainFrame);
+      // A frame inside it, or a load that failed for another reason, changes nothing.
+      fail(-33, false);
+      fail(-3, true);
+      expect(contents.loadURL).toHaveBeenCalledTimes(1);
+      fail(-33, true);
+      expect(contents.loadURL).toHaveBeenCalledTimes(2);
+      expect(contents.loadURL.mock.calls[1]).toEqual(["lobby-app://m-keeps-state/page.html", { extraHeaders: expect.stringMatching(new RegExp(`^${FULL_PAGE_HEADER}: [0-9a-f]{64}$`)) }]);
+      // Its new document is its microapp's.
+      contents.commit("second");
+      expect(host.microappOf(contents.mainFrame as unknown as WebFrameMain)).toBe("keeps-state");
+      fail(-33, true);
+      expect(contents.loadURL).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(10_000);
+      fail(-33, true);
+      expect(contents.loadURL).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("coming back to Lobby gives the keyboard to the page that had it, unless another is in front by then", async () => {
     const { window, host } = setup();
     await host.open("keeps-state", "inside");

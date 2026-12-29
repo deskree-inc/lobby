@@ -10,7 +10,8 @@
 // dedicated worker's requests carry the page's own main frame, so they are named as that page and held to its
 // granted domains; a SharedWorker's carry no frame and are refused for that reason; and a service worker cannot
 // register, as the scheme does not allow them. A socket or a streaming response opened before a domain is switched
-// off is not cut: it stays open until it closes or the page reloads.
+// off is not cut here: domains.ts loads the page and the widget again, which ends it. A name looked up without a request
+// is never seen here either: the engine's own list in scheme.ts stops it (ADR 0110).
 //
 // Every outside request it lets through is also looked up first, and refused unless each address the name gives
 // is global unicast, so a granted domain cannot be pointed at a service on this machine or its network. Electron

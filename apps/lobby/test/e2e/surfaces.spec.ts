@@ -292,7 +292,7 @@ test("nothing opens outside unless outside was asked for", async () => {
   expect(await openOf(board, "keeps-state")).toBe("inside");
 });
 
-test("a full page has an opaque origin and no storage, cannot leave its site in three attempts, and its sessions read is refused without the permission", async () => {
+test("a full page has an opaque origin and no storage, is loaded again when it tries to leave its site, and its sessions read is refused without the permission", async () => {
   const board = await launch();
   await run(board, "open_microapp", { id: "keeps-state" });
   const page = await pageOf(KEEPS);
@@ -306,22 +306,12 @@ test("a full page has an opaque origin and no storage, cannot leave its site in 
     }
   })).toBe("SecurityError");
 
-  // Each navigation the main process stops is counted, so a test waits on the stop, not on a time.
-  await app!.evaluate(({ webContents }) => {
-    const c = webContents.getAllWebContents().find((w) => w.getURL().startsWith("lobby-app://m-keeps-state/"))!;
-    const g = globalThis as unknown as { stopped: number };
-    g.stopped = 0;
-    c.on("will-frame-navigate", (event) => { if (event.defaultPrevented) g.stopped++; });
-  });
-  const stopped = () => app!.evaluate(() => (globalThis as unknown as { stopped: number }).stopped);
-
-  // The same target three times: a guard that read the address a blocked frame reports would let one through.
-  for (let i = 1; i <= 3; i++) {
-    await page.evaluate(() => { location.href = "lobby-app://m-sessions-probe/widget.html"; });
-    await expect.poll(stopped).toBe(i);
-  }
-  await page.evaluate(() => { location.href = "http://outside.invalid/"; });
-  await expect.poll(stopped).toBe(4);
+  // The engine refuses the other site before the main process could keep the page where it was, so Lobby loads the page
+  // again as it first did (ADR 0110; lookups.spec.ts tries an outside address too).
+  const field = () => page.evaluate(() => (document.querySelector(".field") as HTMLInputElement | null)?.value).catch(() => "loading");
+  await page.evaluate(() => { location.href = "lobby-app://m-sessions-probe/widget.html"; }).catch(() => undefined);
+  await expect.poll(field).toBe("");
+  await page.fill(".field", "still here");
   expect(await page.evaluate(() => window.open("lobby-app://m-page-only/page.html"))).toBeNull();
 
   expect(await page.evaluate(() => location.href)).toBe(KEEPS);
@@ -336,8 +326,7 @@ test("a full page has an opaque origin and no storage, cannot leave its site in 
 
   // A navigation within its own site is allowed, and the new document is not recorded.
   await page.evaluate(() => { location.href = "lobby-app://m-keeps-state/page.html"; });
-  await expect.poll(() => page.evaluate(() => (document.querySelector(".field") as HTMLInputElement | null)?.value).catch(() => "loading")).toBe("");
-  expect(await stopped()).toBe(4);
+  await expect.poll(field).toBe("");
   expect(await page.evaluate(() => (window as unknown as { lobby: { sessions: { read(): Promise<unknown> } } })
     .lobby.sessions.read().then(() => "answered", () => "refused"))).toBe("refused");
 });

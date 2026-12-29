@@ -82,9 +82,12 @@ interface Page {
   recorded: { node: number; token: string } | undefined;
   committed: boolean;
   url: string;                                                  // the page Lobby loads for this id, and loads again on Reload
+  leftAt: number;                                               // when it last tried to leave its site and was loaded again
 }
 
 const OUTSIDE_SIZE = { width: 900, height: 670 };
+const LEFT = -33;           // ERR_NETWORK_ACCESS_REVOKED: a page tried to go to an address not on its list (scheme.ts)
+const LEFT_AGAIN_MS = 10_000;   // a page that leaves again this soon keeps the engine's error page, so none loads for ever
 const CLOSE_MS = 1000;      // how long a closing page has to run its unload handlers before it is closed outright
 
 export function createSurfaces(deps: {
@@ -545,7 +548,7 @@ export function createSurfaces(deps: {
       },
     });
     const path = file.split("/").map(encodeURIComponent).join("/");
-    const page: Page = { id, view, outside: undefined, recorded: undefined, committed: false, url: `${SCHEME}://${siteOf(id)}/${path}` };
+    const page: Page = { id, view, outside: undefined, recorded: undefined, committed: false, url: `${SCHEME}://${siteOf(id)}/${path}`, leftAt: -Infinity };
     const contents = view.webContents;
     contents.setWindowOpenHandler(() => ({ action: "deny" }));
     guard(contents, `${SCHEME}://${siteOf(id)}`);
@@ -568,6 +571,14 @@ export function createSurfaces(deps: {
       } catch {
         // A frame that is gone records nothing.
       }
+    });
+    // A page that tries to leave its site is replaced by the engine's error page (ADR 0110), so Lobby loads it again.
+    contents.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => {
+      if (!isMainFrame || code !== LEFT || contents.isDestroyed() || pages.get(id) !== page) return;
+      const now = Date.now();
+      if (now - page.leftAt < LEFT_AGAIN_MS) return;
+      page.leftAt = now;
+      load(page);
     });
     pages.set(id, page);
     load(page);

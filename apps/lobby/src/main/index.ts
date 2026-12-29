@@ -37,6 +37,7 @@ import { createHostPages, handleHostCalls } from "./host/host-page";
 import { isJson, startLibrary } from "./host/library";
 import { installMediaHandlers } from "./host/media";
 import { networkGuard } from "./host/network-guard";
+import { renewOnDomains } from "./host/domains";
 import { renewOnPeers } from "./host/peers";
 import { clearPageStorage, handler, registerScheme, SCHEME } from "./host/scheme";
 import { showFolder } from "./host/show-folder";
@@ -662,6 +663,11 @@ function createWindow(identity: FrameIdentity, registry: MicroappRegistry, comma
   // main frame, and are set before any page loads.
   installMediaHandlers({ session: mainWindow.webContents.session, surfaces: pages, grants });
   renewOnPeers({ surfaces: pages, grants });
+  renewOnDomains({ surfaces: pages, grants, reloadWidget: (id) => {
+    for (const frame of mainFrame()?.frames ?? []) {
+      if (identity.microappOf(frame) === id) { try { frame.reload(); } catch { /* gone */ } }
+    }
+  } });
   // Sent only when it differs from what the board was last told: what is open inside, and the pages open outside in
   // the order they moved out. A board page just loaded knows nothing is open, so it is told only when something is.
   const NOTHING_OPEN = JSON.stringify({ tabs: [], front: null, outside: [] });

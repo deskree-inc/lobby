@@ -229,6 +229,17 @@ describe("host pages", () => {
     expect(gone).toEqual([[SESSION, CRASHED]]);
   });
 
+  it("a host.js that tries to leave its site has stopped, and its session ends", async () => {
+    const { pages, gone } = setup();
+    const { contents } = await running(pages);
+    contents.emit("did-fail-load", {}, -33, "ERR_NETWORK_ACCESS_REVOKED", "https://outside.example.com/", false);
+    contents.emit("did-fail-load", {}, -3, "ERR_ABORTED", "https://outside.example.com/", true);
+    expect(gone).toEqual([]);
+    contents.emit("did-fail-load", {}, -33, "ERR_NETWORK_ACCESS_REVOKED", "https://outside.example.com/", true);
+    expect(contents.isDestroyed()).toBe(true);
+    expect(gone).toEqual([[SESSION, CRASHED]]);
+  });
+
   it("the web preferences are a background page's, with the host argument and timers not slowed while hidden", () => {
     const { pages } = setup();
     void pages.start("session-probe", SESSION);
