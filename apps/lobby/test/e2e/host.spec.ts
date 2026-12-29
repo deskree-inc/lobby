@@ -213,41 +213,34 @@ test("the intruder has no storage", async () => {
   expect(outcome).toBe("SecurityError");
 });
 
-test("the intruder's frame, sent to another microapp's site, stays on its own: the main process stopped it, it is still the intruder, and its sessions read is still not granted", async () => {
-  const { page } = await launch();
-  // The board's policy allows the probe's site in a frame, so only the main process's guard can stop this one.
-  const policy = await app!.evaluate(({ net }) => net.fetch("lobby-app://board/").then((r) => r.headers.get("content-security-policy")));
-  expect(policy).toContain("lobby-app://m-sessions-probe");
-  await firstFeed(page);
-  await intruderDone(page);
-  // The intruder's own script ran on after each of its three attempts, so its document was never replaced.
-  await expect(widget(page, "intruder").getByText("navigate to sessions-probe 3 times: stayed on m-intruder")).toBeVisible();
-  const frame = await frameOf(page, "intruder");
-  expect(await frame.evaluate(() => location.href)).toBe("lobby-app://m-intruder/widget.html");
-  // Still recognised as a microapp (an unknown frame is refused), and that microapp holds no grant.
-  expect(await read(frame)).toEqual({ granted: false, records: [], harnesses: [] });
-  expect(await read(await frameOf(page, "sessions-probe"))).toMatchObject({ granted: true });
-});
-
-test("the intruder's frame, sent to an outside address, ends as an empty document that runs no script", async () => {
-  const { page } = await launch();
-  await intruderDone(page);
-  const handle = await page.locator('iframe[data-microapp="intruder"]').elementHandle();
-  const before = await handle!.contentFrame();
-  await before!.evaluate(() => { location.href = "http://outside.invalid/"; });
-  await expect.poll(async () => {
-    const frame = await handle!.contentFrame();
-    return frame?.evaluate(() => document.querySelectorAll("li, script").length + ":" + (document.body?.textContent ?? "")).catch(() => "gone");
-  }, { timeout: 10_000 }).toBe("0:");
-  const after = (await handle!.contentFrame())!;
-  // Whatever runs there is no microapp: a library call, if the library is there at all, is refused.
-  const outcome = await after.evaluate(() => {
-    const lobby = (window as unknown as { lobby?: { sessions: { read(): Promise<unknown> } } }).lobby;
-    return lobby ? lobby.sessions.read().then(() => "answered", () => "refused") : "no library";
+for (const [where, address] of [["another microapp's site", "lobby-app://m-sessions-probe/widget.html"], ["an outside address", "http://outside.invalid/"]] as const) {
+  test(`the intruder's frame, sent to ${where}, ends as an empty document that runs no script and is no microapp's`, async () => {
+    const { page } = await launch();
+    // The board's policy allows the probe's site in a frame, so only the microapp's own list and the main process can
+    // stop that one.
+    const policy = await app!.evaluate(({ net }) => net.fetch("lobby-app://board/").then((r) => r.headers.get("content-security-policy")));
+    expect(policy).toContain("lobby-app://m-sessions-probe");
+    await firstFeed(page);
+    await intruderDone(page);
+    const handle = await page.locator('iframe[data-microapp="intruder"]').elementHandle();
+    const before = await handle!.contentFrame();
+    await before!.evaluate((to) => { location.href = to; }, address);
+    await expect.poll(async () => {
+      const frame = await handle!.contentFrame();
+      return frame?.evaluate(() => document.querySelectorAll("li, script").length + ":" + (document.body?.textContent ?? "")).catch(() => "gone");
+    }, { timeout: 10_000 }).toBe("0:");
+    const after = (await handle!.contentFrame())!;
+    // Whatever runs there is no microapp: a library call, if the library is there at all, is refused.
+    const outcome = await after.evaluate(() => {
+      const lobby = (window as unknown as { lobby?: { sessions: { read(): Promise<unknown> } } }).lobby;
+      return lobby ? lobby.sessions.read().then(() => "answered", () => "refused") : "no library";
+    });
+    expect(["refused", "no library"]).toContain(outcome);
+    expect(await after.evaluate(() => (window as unknown as { intruderRan?: boolean }).intruderRan)).toBeUndefined();
+    // The other microapp is untouched.
+    expect(await read(await frameOf(page, "sessions-probe"))).toMatchObject({ granted: true });
   });
-  expect(["refused", "no library"]).toContain(outcome);
-  expect(await after.evaluate(() => (window as unknown as { intruderRan?: boolean }).intruderRan)).toBeUndefined();
-});
+}
 
 test("a library call from the intruder's nested frame is refused", async () => {
   const { page } = await launch();

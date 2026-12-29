@@ -15,6 +15,8 @@ import { handleFrameFor, type Caller, type CallerCheck } from "./callers";
 import { HOST_PAGE, SCHEME } from "./scheme";
 import { guard } from "./surfaces";
 
+const LEFT = -33;           // ERR_NETWORK_ACCESS_REVOKED: the page tried to go to an address not on its list (scheme.ts)
+
 export const HOST_ARGUMENT = "--lobby-surface=host";
 
 // Fixed words: none carries anything from the page.
@@ -128,8 +130,11 @@ export function createHostPages(deps: { registry: MicroappRegistry; preload: str
           // A frame that is gone records nothing.
         }
       });
-      contents.on("did-fail-load", (_event, _code, _description, _url, isMainFrame) => {
-        if (isMainFrame && page.starting !== undefined) destroy(page);
+      // A host page that tries to leave its site is replaced by the engine's error page (ADR 0110): it has stopped.
+      contents.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => {
+        if (!isMainFrame) return;
+        if (page.starting !== undefined) destroy(page);
+        else if (code === LEFT && pages.get(session) === page) gone(page, CRASHED);
       });
       contents.on("render-process-gone", () => {
         if (pages.get(session) === page) gone(page, CRASHED);

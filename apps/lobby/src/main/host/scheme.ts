@@ -79,12 +79,17 @@ export function policyFor(site: string, domains?: string[]): string {
   return `default-src 'none'; script-src ${own}; style-src ${own}; img-src ${images} ${secure}; font-src ${own} ${secure}; connect-src ${own} ${secure} ${sockets}; media-src ${secure}; frame-src 'none'; form-action 'none'; base-uri 'none'`;
 }
 
-// The browser engine's own list of where a microapp's document may connect, beside the policy above (ADR 0097). It is
-// here for one thing the policy and the network guard cannot do: a peer connection reaches neither, and the engine lets
-// none out of a document whose list says webrtc=block, nor out of one made inside it, such as an iframe's srcdoc. Every
-// address is on the list, so all else is left to the policy and the guard: a narrower list was tried, and the engine
-// then put an error page in place of a microapp that tried to leave its site, before Lobby could keep it where it was.
-export const connectionsFor = (peers: boolean): string => `("*://*:*/*"); redirects=allow; webrtc=${peers ? "allow" : "block"}`;
+// The browser engine's own list of where a microapp's document may connect, beside the policy above (ADRs 0097 and 0110):
+// its own site and the domains it holds, the same hosts the policy names. It stops what neither the policy nor the network
+// guard sees: a name looked up for a dns-prefetch link or for a link under the pointer, whose name alone can carry what a
+// microapp holds, and a peer connection, which goes out only where the list says webrtc=allow. It also holds in a document
+// made inside this one, such as an iframe's srcdoc. A document that tries to leave its site gets the engine's error page,
+// before Lobby could keep it where it was: surfaces.ts loads a full page again then.
+export const connectionsFor = (peers: boolean, domains: string[] = []): string => {
+  const hosts = [...new Set(domains.filter((host) => isAllowedDomain(host)))];
+  const list = ["response-origin", ...hosts.flatMap((host) => [`"https://${host}/*"`, `"wss://${host}/*"`])].join(" ");
+  return `(${list}); redirects=allow; webrtc=${peers ? "allow" : "block"}`;
+};
 // For an app that is only being tried (ADR 0104): no address at all is on its list, so not even the name of one is looked
 // up for it, which the policy and the guard never see. A page that tries to leave its site gets the engine's error page.
 export const NO_CONNECTIONS = "(); redirects=allow; webrtc=block";
@@ -234,9 +239,10 @@ export function handler(deps: { registry: MicroappRegistry; pagesDir: string; de
     const fullPage = marked && m.page !== undefined && path === posix.join("/", m.page) && !path.startsWith("/_lobby/");
     const ownOrigin = fullPage && (m.declared ?? []).some((p) => p === "camera" || p === "microphone" || p === "screen");
     const sandbox = ownOrigin ? "; sandbox allow-scripts allow-same-origin" : "; sandbox allow-scripts";
-    const policy = policyFor(url.host, deps.domainsOf?.(m.id)) + sandbox;
+    const domains = deps.domainsOf?.(m.id);
+    const policy = policyFor(url.host, domains) + sandbox;
     // Only that same load of the full page may make peer connections, while the person has the switch on (ADR 0097).
-    const connections = deps.noConnections ? NO_CONNECTIONS : connectionsFor(fullPage && deps.peersOf?.(m.id) === true);
+    const connections = deps.noConnections ? NO_CONNECTIONS : connectionsFor(fullPage && deps.peersOf?.(m.id) === true, domains);
     if (request.method !== "GET") return respond(405, policy, connections);
     if (path === HOST_PAGE) {
       if (!(m.declared ?? []).includes("shared-sessions")) return respond(404, policy, connections);

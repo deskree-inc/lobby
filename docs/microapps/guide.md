@@ -398,7 +398,8 @@ A microapp reaches nothing outside its own folder until it lists a host in `netw
 - A host is an exact name over `https` and `wss` only (the rules are under `network` above). No wildcard, port, path, IP address, `localhost`, or name ending in `.local`, `.localhost`, `.internal` or `.test`. `http` and `ws` are always refused.
 - A granted host opens `fetch` and `WebSocket` (`https://<host>` and `wss://<host>`), images, fonts, and audio and video. Never scripts or styles: a script from a granted host is still refused.
 - Before each request goes out, Lobby looks the name up. When any address it gives is private, loopback, link-local or otherwise not a public address, the request is refused, so a granted name cannot be pointed at the person's own machine or network.
-- Switching a host off takes effect at the next request. A socket already open stays open until it closes.
+- Switching a host off takes effect at once: the open page and the widget load again, which closes their sockets. Keep what must last in `window.lobby.state`.
+- A page stays on its own site. One that goes to another address, by a plain link or `location`, is loaded again and loses what it had not saved, and a widget that does is left empty. Open a web page with `window.lobby.openLink`.
 
 **The remote must accept an opaque origin.** A microapp's widget and page have an opaque origin (the one exception is under "Camera and microphone"), so a request they send carries `Origin: null`. The remote must answer with CORS headers that allow it: for example `Access-Control-Allow-Origin: *` on its responses and on its answers to preflight requests. A remote that allows only listed origins refuses the page. The page has no cookies and no storage of its own, so a request sends no cookie: pass what the remote needs (a key the person typed in, say) in a header or the body, and keep it in `window.lobby.state`.
 

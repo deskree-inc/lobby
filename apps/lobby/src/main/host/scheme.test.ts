@@ -198,8 +198,8 @@ describe("handler", () => {
     const serve = handler({ registry, pagesDir: empty, designDir: empty, peersOf: () => on });
     const list = (url: string, mark?: string, method = "GET") =>
       serve(new Request(url, { method, ...(mark === undefined ? {} : { headers: { [FULL_PAGE_HEADER]: mark } }) })).then((r) => r.headers.get("connection-allowlist"));
-    const blocked = '("*://*:*/*"); redirects=allow; webrtc=block';
-    const allowed = '("*://*:*/*"); redirects=allow; webrtc=allow';
+    const blocked = "(response-origin); redirects=allow; webrtc=block";
+    const allowed = "(response-origin); redirects=allow; webrtc=allow";
     expect([connectionsFor(false), connectionsFor(true)]).toEqual([blocked, allowed]);
     const page = "lobby-app://m-peer-probe/page.html";
 
@@ -220,6 +220,18 @@ describe("handler", () => {
     const untold = handler({ registry, pagesDir: empty, designDir: empty });
     const response = await untold(new Request(page, { headers: { [FULL_PAGE_HEADER]: fullPageMark() } }));
     expect(response.headers.get("connection-allowlist")).toBe(blocked);
+  });
+
+  it("the engine's list names a microapp's own site and the domains it holds at that load, and no other", async () => {
+    const registry = await folderRegistry(fixtures);
+    let held = ["granted.example.com"];
+    const serve = handler({ registry, pagesDir: empty, designDir: empty, domainsOf: () => held });
+    const list = async () => (await serve(new Request("lobby-app://m-net-probe/widget.html"))).headers.get("connection-allowlist");
+    expect(await list()).toBe('(response-origin "https://granted.example.com/*" "wss://granted.example.com/*"); redirects=allow; webrtc=block');
+    held = [];
+    expect(await list()).toBe("(response-origin); redirects=allow; webrtc=block");
+    // Only a name isAllowedDomain accepts gets into the header, whoever passed it, each once.
+    expect(connectionsFor(false, ["a.example.com", "*", 'x" "*://*:*/*', "a.example.com", "127.0.0.1"])).toBe('(response-origin "https://a.example.com/*" "wss://a.example.com/*"); redirects=allow; webrtc=block');
   });
 
   it("host.html is one script tag for host.js under the microapp's sandboxed policy", async () => {

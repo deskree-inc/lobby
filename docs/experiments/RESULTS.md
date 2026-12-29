@@ -17,6 +17,7 @@ Plan Task 6, written 2026-11-30. Part B (stage 2) needs experiments 3 and 4. Tas
 | 11 | What a page can learn about a trackpad gesture ([11](11-trackpad-phases.md)) | **RECORDED**, run on 2026-12-13. The main process sees the end of a pinch exactly and can pass it on; it sees nothing that says when two fingers lift from a pan, so those come from the native add-on | None | ADR 0059 |
 | 12 | What Claude Code prints while it writes a message ([12](12-partial-messages.md)) | **RECORDED**, run on 2026-12-14. With `--include-partial-messages` it prints each piece of a message's text as it is written, and each message begins with a line that carries its id | None | ADR 0060 |
 | 13 | Whether the `Connection-Allowlist` header stops a microapp's own peer connection ([13](13-connection-allowlist.md)) | **PASS**, run on 2026-12-26 on Linux. With `webrtc=block` no packet left a widget, a full page, a camera page, a page loaded unseen or a frame inside one; `WebTransport` to a granted name is unchanged. Not run on macOS or Windows | None. Standup room needs an update first | ADR 0097 |
+| 14 | What gets out of a microapp whose network switches are off ([14](14-network-switched-off.md)) | **FAIL**, run on 2026-12-29 on Linux. No request got out of about forty ways tried, but a `dns-prefetch` link, or a link under the pointer, had any name looked up, and `WebTransport` to a domain switched off went on until the page was loaded again. Both closed in ADR 0110 | None | ADR 0110 |
 
 ## Scrubbing check (step 2)
 
