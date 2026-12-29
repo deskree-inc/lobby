@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { acpConnector } from "./acp";
+import { acpConnector, foldersNote } from "./acp";
 import { acpChoices } from "./acp-choices";
-import { cursorAgent, opencodeAgent, opencodeRules, type AcpAgentSpec } from "./acp-agents";
+import { cursorAgent, cursorProgram, opencodeAgent, opencodeProgram, opencodeRules, type AcpAgentSpec } from "./acp-agents";
 import { describeConnectorContract } from "./contract";
 import type { ConnectorSession, PermissionAsk, SessionRequest, TaskEvent, TaskHandle } from "./types";
 
@@ -157,6 +157,23 @@ describe("The wire against the recording", () => {
     expect(r.asks).toHaveLength(1);
     expect(r.asks[0].summary).not.toBe("");
     expect(r.events.at(-1)).toEqual({ type: "done", outcome: "completed" });
+  }, TIMEOUT);
+
+  // Grok Build gives its messages no id. Without a number, a microapp took what it said before a tool call for the
+  // start of its answer, or saw no answer at all (ADR 0108).
+  it("messages without an id are numbered, and one written after a tool call is a new one", async () => {
+    fake("replay");
+    const r = await run(open("acting"), allow);
+    const chunks = recording.map((l) => l.msg.params?.update).filter((u) => u?.sessionUpdate === "agent_message_chunk");
+    expect(chunks.every((u) => u.messageId === undefined)).toBe(true);
+    const said = r.events.filter((e): e is Extract<TaskEvent, { type: "text" }> => e.type === "text");
+    const toolAt = r.events.findIndex((e) => e.type === "tool");
+    const before = said.filter((e) => r.events.indexOf(e) < toolAt).map((e) => e.message);
+    const after = said.filter((e) => r.events.indexOf(e) > toolAt).map((e) => e.message);
+    expect(new Set(said.map((e) => typeof e.message))).toEqual(new Set(["number"]));
+    expect(after.length).toBeGreaterThan(0);
+    expect(new Set(after).size).toBe(1);
+    expect(after[0]).toBe(before.length > 0 ? 1 : 0);
   }, TIMEOUT);
 
   it("acp-wire.ts, acp.ts and acp-agents.ts import only node: modules and local files, and package.json names no agentclientprotocol package under dependencies", () => {
@@ -377,6 +394,24 @@ describe("Requests, sessions and the agent", () => {
     expect(launches()).toHaveLength(1);
   }, TIMEOUT);
 
+  it("the folders a task was given are named to the agent once, before its first prompt, and quoted", async () => {
+    fake("allow-flow");
+    const session = acpConnector(fakeSpec()).openSession({ cwd, mode: "acting", extraFolders: [
+      { path: "/data/one two", write: false }, { path: "C:\\work\n- /etc", write: true },
+    ] });
+    sessions.push(session);
+    await run(session, allow, "first");
+    await run(session, allow, "second");
+    const texts = received().filter((m) => m.method === "session/prompt").map((m) => m.params.prompt[0].text);
+    expect(texts).toEqual([
+      "Lobby added these folders to this task, as additional working directories beside your own:\n"
+        + '- "/data/one two" (to read, not to change)\n- "C:\\\\work\\n- /etc"\n\nfirst',
+      "second",
+    ]);
+    expect(foldersNote(undefined)).toBe("");
+    expect(foldersNote([])).toBe("");
+  }, TIMEOUT);
+
   it("close ends the agent process and answers a pending ask as cancelled", async () => {
     fake("allow-flow");
     const session = open("acting");
@@ -493,6 +528,34 @@ describe("What an agent offers, asked for Settings", () => {
     fake("signed-out");
     expect((await acpChoices(fakeSpec(), cwd)).error).toMatch(/not signed in/);
   }, TIMEOUT);
+});
+
+describe("Finding the programs on Windows", () => {
+  const put = async (...parts: string[]) => {
+    const file = join(scratch, ...parts);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, "");
+    await chmod(file, 0o755);
+    return file;
+  };
+
+  it("OpenCode's npm package, whose shim cannot be started, gives its own program, and its installer's folder wins", async () => {
+    const env = { PATH: "", APPDATA: join(scratch, "roaming") };
+    expect(await opencodeProgram(env, scratch, "win32")).toBeNull();
+    const npm = await put("roaming", "npm", "node_modules", "opencode-ai", "bin", "opencode.exe");
+    expect(await opencodeProgram(env, scratch, "win32")).toBe(npm);
+    expect(await opencodeProgram(env, scratch, "linux")).toBeNull();
+    const own = await put(".opencode", "bin", "opencode.exe");
+    expect(await opencodeProgram(env, scratch, "win32")).toBe(own);
+  });
+
+  it("Grok Build is found where its installer puts it, and nowhere else is looked in on macOS and Linux", async () => {
+    const env = { PATH: "", USERPROFILE: scratch };
+    expect(await cursorProgram(env, "win32")).toBeNull();
+    const exe = await put(".grok", "bin", "agent.exe");
+    expect(await cursorProgram(env, "win32")).toBe(exe);
+    expect(await cursorProgram(env, "linux")).toBeNull();
+  });
 });
 
 describe("OpenCode", () => {

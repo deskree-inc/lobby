@@ -1,6 +1,6 @@
 # 0086. Lobby's tasks run on every connected agent, and Settings says what one is missing
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0108](0108-every-agent-is-told-its-folders-and-numbers-its-messages.md) (each agent is told its folders)
 - **Date:** 2026-12-22
 - **Decided by:** the product owner, 2026-12-22: everything shown under Connected agents should work properly, running Lobby's tasks included, and Lobby should tell the person when something is missing. How it is built is the writer's call.
 - **Amends:** [0083](0083-lobby-tasks-run-on-the-agent-chosen-in-settings.md) (only Claude Code, Grok Build and OpenCode could run a task), [0042](0042-codex-moves-past-v1.md) (Codex waits for a client of its own), [0077](0077-a-harness-is-installed-when-its-program-is.md) (where Codex's app is looked for) and [0085](0085-antigravity-connects-through-its-own-hooks.md) (Antigravity runs no task)

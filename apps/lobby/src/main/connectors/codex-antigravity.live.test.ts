@@ -116,6 +116,24 @@ describe.skipIf(CODEX === "")("Codex, live", () => {
     expect(await readdir(cwd)).toEqual([]);
   }, TIMEOUT);
 
+  // Codex tells its model nothing of the folders it may use, so Lobby does (ADR 0108).
+  it("a granted folder's path reaches the model, for a read-only task and an acting one", async () => {
+    command(`cat '${join(outside, "o.txt")}'`);
+    const answer = reply;
+    const asked: string[] = [];
+    reply = (body) => { asked.push(JSON.stringify(body.input)); return answer(body); };
+    for (const mode of ["read-only", "acting"] as const) {
+      asked.length = 0;
+      const { end } = await run(spec(), { mode, extraFolders: [{ path: outside, write: mode === "acting" }] }, true);
+      expect(end).toEqual(COMPLETED);
+      expect(asked[0]).toContain(outside);
+      expect(asked.at(-1)).toMatch(/function_call_output.*outside/);
+    }
+    asked.length = 0;
+    await run(spec(), { mode: "read-only" }, true);
+    expect(asked.some((a) => a.includes("Lobby added these folders"))).toBe(false);
+  }, TIMEOUT);
+
   it("deleting a file is asked as that", async () => {
     await writeFile(join(cwd, "precious.txt"), "x\n");
     command("apply_patch <<'EOF'\n*** Begin Patch\n*** Delete File: precious.txt\n*** End Patch\nEOF");

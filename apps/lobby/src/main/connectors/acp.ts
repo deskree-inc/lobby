@@ -51,6 +51,7 @@ type Turn = {
   endedTools: Set<string>;                                                // tool call ids that had their completed or failed
   denied: Set<string>;                                                    // tool call ids Lobby denied
   messages: Map<string, number>;                                          // message id to its number, in the order they began
+  unnamed?: string;                                                       // stands in for the id of the message being written, when the agent gives none
 };
 
 const fields = (v: unknown): Fields => (typeof v === "object" && v !== null ? (v as Fields) : {});
@@ -70,6 +71,15 @@ function exitText(exit: Exit, req: SessionRequest): string {
   const stderr = hideAddress(kept, req.lobbyTools?.url, TOOLS_PLACEHOLDER).trim().slice(-STDERR_LIMIT);
   if (stderr) return stderr;
   return exit.code === null ? `the agent was ended by ${exit.signal}` : `the agent exited with code ${exit.code}`;
+}
+
+// What the agent is told of the folders its task was given beside its work folder. Naming them to its program, where
+// that can be done at all, only lets it in: Codex, OpenCode and Grok Build tell their model nothing of it, and a
+// microapp can't, since it never learns a folder's path (ADR 0108). Each path is quoted, so none reads as more words.
+export function foldersNote(folders: SessionRequest["extraFolders"]): string {
+  if (!folders?.length) return "";
+  const lines = folders.map((f) => `- ${JSON.stringify(f.path)}${f.write ? "" : " (to read, not to change)"}`);
+  return `Lobby added these folders to this task, as additional working directories beside your own:\n${lines.join("\n")}\n\n`;
 }
 
 function refused(taskId: string, error: Error): TaskHandle {
@@ -152,6 +162,7 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest, choice: TaskChoice
   let graceTimer: ReturnType<typeof setTimeout> | undefined;
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   let sessionId: string | undefined;              // the protocol's session id
+  let prompted = false;                           // the protocol session has had its first prompt
   let draining: Promise<void> | undefined;        // a cancelled session/prompt the agent has not answered yet
 
   function sendTerm(): void {
@@ -285,10 +296,12 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest, choice: TaskChoice
     emit(turn, { type: "tool", id, name: turn.started.get(id)!, status });
   }
 
-  function messageNumber(turn: Turn, id: unknown): { message?: number } {
-    if (typeof id !== "string") return {};
-    if (!turn.messages.has(id)) turn.messages.set(id, turn.messages.size);
-    return { message: turn.messages.get(id)! };
+  // An agent that gives its messages no id, as Grok Build does, begins a new one when it writes again after a tool
+  // call: so a microapp can tell the answer from what was said on the way (ADR 0108).
+  function messageNumber(turn: Turn, id: unknown): { message: number } {
+    const key = typeof id === "string" ? id : (turn.unnamed ??= `\0${turn.messages.size}`);
+    if (!turn.messages.has(key)) turn.messages.set(key, turn.messages.size);
+    return { message: turn.messages.get(key)! };
   }
 
   function remember(turn: Turn, id: string, call: Fields): void {
@@ -320,6 +333,7 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest, choice: TaskChoice
     if (kind !== "tool_call" && kind !== "tool_call_update") return;
     const id = update.toolCallId;
     if (typeof id !== "string") return;
+    if (!turn.titles.has(id) && !turn.started.has(id)) turn.unnamed = undefined; // a new call: what is written next is a new message
     remember(turn, id, update);
     if (turn.denied.has(id)) return; // Cursor reports a rejected call as completed
     const status = update.status;
@@ -432,7 +446,10 @@ function openSession(spec: AcpAgentSpec, req: SessionRequest, choice: TaskChoice
     while (draining) await draining;
     if (turn.ended) return undefined;
     if (exit || !peer) return { type: "done", outcome: "failed", error: AGENT_GONE };
-    turn.reply = peer.request("session/prompt", { sessionId, prompt: [{ type: "text", text: prompt }] });
+    // Said once: a follow-up is in the same conversation.
+    const told = prompted ? "" : foldersNote(req.extraFolders);
+    prompted = true;
+    turn.reply = peer.request("session/prompt", { sessionId, prompt: [{ type: "text", text: told + prompt }] });
     try {
       const reason = fields(await turn.reply).stopReason;
       if (turn.ended) return undefined;

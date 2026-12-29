@@ -76,7 +76,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0056](0056-community-a-tab-of-its-own.md) | Community: a tab of its own, with a page per app | Accepted, amended by 0057, 0065, 0080 and 0098 |
 | [0057](0057-no-way-to-make-a-microapp-with-an-agent-for-now.md) | Lobby offers no way to make a microapp with an agent, for now | Superseded by 0104 |
 | [0059](0059-a-full-page-is-told-what-the-fingers-on-the-trackpad-did.md) | A full page is told what the fingers on the trackpad did | Accepted |
-| [0060](0060-a-microapp-hears-a-tasks-text-as-it-is-written.md) | A microapp hears a task's text as it is written, and which message each piece is part of | Accepted, amended by 0066 |
+| [0060](0060-a-microapp-hears-a-tasks-text-as-it-is-written.md) | A microapp hears a task's text as it is written, and which message each piece is part of | Accepted, amended by 0066 and 0108 |
 | [0061](0061-docs-a-tab-of-the-boards-own.md) | Docs: a tab of the board's own, drawn from Lobby's README for apps and the microapp guide | Accepted, amended by 0065 |
 | [0062](0062-a-microapp-can-open-lobbys-join-box.md) | A microapp can open Lobby's join box, and never sees what is pasted in it | Accepted |
 | [0063](0063-the-preview-is-also-a-disk-image.md) | The unsigned preview is also a disk image | Accepted, amended by 0069 |
@@ -97,11 +97,11 @@ Each record says whether the product owner made the decision in conversation, or
 | [0079](0079-lobby-updates-itself-on-windows-through-its-installer.md) | Lobby updates itself on Windows through its installer | Accepted, amended by 0096 |
 | [0080](0080-community-without-git-and-older-git.md) | Community downloads without git, Update all runs in the main process, and Git 2.37 to 2.40 work | Accepted |
 | [0081](0081-the-lobby-connector-is-switched-on-from-settings.md) | The Lobby connector is switched on from Settings | Accepted, amended by 0084 and 0106 |
-| [0082](0082-agents-are-found-on-windows-and-looked-for-again.md) | Agents are found on Windows, looked for again, and a removed one never shows Connected | Accepted |
+| [0082](0082-agents-are-found-on-windows-and-looked-for-again.md) | Agents are found on Windows, looked for again, and a removed one never shows Connected | Accepted, amended by 0108 |
 | [0083](0083-lobby-tasks-run-on-the-agent-chosen-in-settings.md) | Lobby's tasks run on the agent chosen in Settings, with that agent's own models and efforts | Accepted, amended by 0086 and 0104 |
 | [0084](0084-every-connected-agent-can-use-lobbys-tools.md) | Codex, Grok Build, OpenCode and Antigravity can use Lobby's tools | Accepted, amended by 0085 and 0106 |
 | [0085](0085-antigravity-connects-through-its-own-hooks.md) | Antigravity connects through its own hooks | Accepted, amended by 0086 |
-| [0086](0086-lobby-tasks-run-on-every-connected-agent.md) | Lobby's tasks run on every connected agent, and Settings says what one is missing | Accepted |
+| [0086](0086-lobby-tasks-run-on-every-connected-agent.md) | Lobby's tasks run on every connected agent, and Settings says what one is missing | Accepted, amended by 0108 |
 | [0087](0087-a-claude-artifact-becomes-a-microapp.md) | A Claude artifact becomes a microapp, converted when it is added | Accepted, amended by 0088 |
 | [0088](0088-a-microapp-may-show-a-picture-it-made.md) | A microapp may show a picture it made | Accepted |
 | [0089](0089-a-microapp-with-no-widget-has-a-tile.md) | A microapp with no widget of its own has a tile on Home | Accepted |
@@ -122,6 +122,7 @@ Each record says whether the product owner made the decision in conversation, or
 | [0105](0105-community-fits-the-window.md) | Community fits the window: larger pictures and more apps to a row on a wide one | Accepted |
 | [0106](0106-agents-on-windows-reach-lobbys-tools-through-a-program.md) | Agents on Windows reach Lobby's tools through a small program | Accepted |
 | [0107](0107-apps-carry-no-demo-data.md) | Apps carry no demo data | Accepted |
+| [0108](0108-every-agent-is-told-its-folders-and-numbers-its-messages.md) | Every agent is told a task's folders, and every agent's messages are numbered | Accepted |
 
 ## Template
 

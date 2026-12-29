@@ -507,7 +507,7 @@ A microapp that needs the person's own files declares each folder in `folders`, 
 A granted folder that is switched on reaches the microapp two ways:
 
 - **Its page and widget**, through `window.lobby.folders` (ADR 0094): they list, read, write, move and trash files inside it, never above it. A path is checked on disk at each call, so a link inside the folder that leads out of it is refused, as is a hidden name such as `.git`. Writing, moving and trashing need the folder declared with `write: true`; a deleted file goes to the Trash. The page asks the person to pick a folder with `pick(index)`, on a click, and learns only the folder's own name, never its path.
-- **Its agent tasks**: Lobby adds it to each task the microapp starts (a read-only task gets every such folder; an acting task gets only those declared with `write: true`).
+- **Its agent tasks**: Lobby adds it to each task the microapp starts (a read-only task gets every such folder; an acting task gets only those declared with `write: true`), and tells the agent, whichever it is, where it is. In the prompt, call it "the folder Lobby added to this task".
 
 A folder switched off is refused at the page's next call and left out of the next task.
 
@@ -583,6 +583,16 @@ A microapp that works on whichever project the person chooses, rather than one f
 - These refusals come before the cap counts the start. The task still needs `agent-read`, and counts against the cap like any other.
 
 The task gets the project beside its own work folder, so tell the agent in `prompt` which folder to read. The page still never reads the project itself.
+
+### Working with every agent
+
+The person connects whichever agents they use, and picks the one that runs tasks. A microapp says "your agent", not one agent's name, and works with all of them (ADR 0108):
+
+- **An agent you don't know is fine.** `harness` is one of five today, and `"cursor"` is Grok Build. Look its name or colour up with a fallback, so a sixth one doesn't break the page.
+- **Take the text of the highest `message` as the answer,** with `e.message ?? 0`: a Lobby before 0.1.17 gave no number on Grok Build. Read what you asked for out of the text around it, since one agent answers with bare JSON and another puts words before it.
+- **Expect less from some agents.** Only sessions of Claude's desktop app have a `title`. Grok Build and Antigravity never tell Lobby that they wait for a permission, so their sessions are never `"waiting"`. When a turn ends, a Codex or OpenCode session is `"finished"` where another agent's is `"idle"`: it is still open.
+- **An agent may give up on a slow tool,** some after a minute. See "A tool that waits for the person".
+- **Say on the page when a part works with some agents only,** and why.
 
 ## Direct commands
 

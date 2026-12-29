@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { PermissionEndpoint, PermissionRoute } from "../permissions/mcp-endpoint";
 import type { TaskFailure } from "../../shared/task-failure";
 import { CLAUDE_EFFORTS } from "../../shared/task-agents";
-import { resolveProgram } from "./resolve-program";
+import { claudeProgram } from "./resolve-program";
 import {
   dropCutStart, hideAddress, SessionBusyError, SessionClosedError,
   type ConnectorSession, type HarnessConnector, type PermissionAsk, type SessionRequest, type TaskEvent,
@@ -83,7 +83,7 @@ export function failureOf(kind: string | undefined, text: string): TaskFailure {
 export function claudeCodeConnector(opts: Options): HarnessConnector {
   let found = opts.program;
   const program = async (): Promise<string | null> => {
-    found ??= (await resolveProgram("claude", process.env)) ?? undefined;
+    found ??= (await claudeProgram(process.env)) ?? undefined;
     return found ?? null;
   };
   return {
