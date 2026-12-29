@@ -2,6 +2,8 @@
 
 **A desktop home for your AI coding agents.** Lobby sits beside Claude Code, Codex, Grok Build (Cursor), OpenCode and Antigravity, shows which of your agent sessions are waiting on you, and runs small apps that your agent can both power and use.
 
+See it and try four of its apps in your browser: **[lobby.deskree.com](https://lobby.deskree.com)**
+
 [![Latest release](https://img.shields.io/github/v/release/deskree-inc/lobby?label=release)](https://github.com/deskree-inc/lobby/releases/latest)
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
 ![macOS · Windows · Linux](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-lightgrey)
