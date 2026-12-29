@@ -330,12 +330,17 @@ test("a camera page's worker reaches its granted domain as the page does, and is
   expect(await fromWorker("https://granted.example.com/first")).toEqual({ ok: false, error: "TypeError", violations: [] });
   expect(await sent()).toEqual(["https://granted.example.com/first"]);
 
-  // Switched off: the worker's own policy, fixed when it loaded, still allows the name, so it is the guard that
-  // cancels the request before it is sent. The page stays open: only camera and microphone close it.
+  // Switched off: the page stays open, as only the camera and the microphone close it, and loads again (ADR 0110). Its
+  // old worker ends with the old document, and its new one's policy no longer names the domain. What the guard does
+  // with a request made in between is network-guard.test.ts's.
+  await page.evaluate("window.before = true");
   const view = await openSettings(board);
   expect(await settings(view, `setPermission("media-probe", "domain:granted.example.com", false)`)).toEqual({ ok: true, value: undefined });
+  await expect.poll(() => page.evaluate("window.before === undefined && document.body.dataset.done === 'yes'").catch(() => false), LOADED).toBe(true);
   expect(await openOf(board, "media-probe")).toBe("inside");
-  expect(await fromWorker("https://granted.example.com/second")).toEqual({ ok: false, error: "TypeError", violations: [] });
+  expect(await fromWorker("https://granted.example.com/second")).toMatchObject({ ok: false, error: "TypeError" });
+  // The worker hears of a violation just after its fetch is refused, so the next answer holds it.
+  await expect.poll(async () => (await fromWorker("https://granted.example.com/third")).violations).toContain("connect-src https://granted.example.com/second");
   expect(await sent()).toEqual(["https://granted.example.com/first"]);
 });
 
