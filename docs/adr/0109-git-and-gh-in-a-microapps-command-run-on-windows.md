@@ -39,6 +39,10 @@ Always had never worked on Windows either. The check split `PATH` on `:`, so `C:
 - `/usr/bin/find` and `/usr/bin/perl` still don't start on Windows. Architecture map uses the first for a folder outside git, and Spend meter the second for everything.
 - The project list still holds only folders inside the home folder, on every system. A repository on `D:\` or in `C:\dev` isn't on it, so Code city, Lost in the city and PR radar don't list it. Change replay, Pit crew and Review roulette read the folder a session ran in, wherever that is.
 
+## What was run
+
+On GitHub's Windows Server 2025 machine: the unit tests, among them commands with its real Git and its real gh, Always, the time limit and the hidden console; and the six apps opened in the real Lobby and driven through reading a made-up repository (`verify/` in lobby-microapps, a stand-in gh), once with Run once and once with Always. The same on Linux, but for the Windows tests. On macOS, the unit and end-to-end tests. **Not run:** a person's own Windows 11, the dialog itself on Windows, a gh that is signed in, and a Git installed for one person only.
+
 ## Revisit when
 
 A third program is wanted on Windows by more than one app, or people keep their projects outside the home folder.
