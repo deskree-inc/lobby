@@ -29,6 +29,9 @@ const MAX_FOLDERS = 2_000;
 const REPO_TTL_MS = 60_000;
 const PAST_TTL_MS = 60_000;
 
+// Windows takes a path's two cases as one, and an agent can write the drive "c:" where git writes "C:".
+const sameAs = (path: string) => (sep === "\\" ? path.toLowerCase() : path);
+
 // past: the agents' own folders whose session files list() reads, ~/.claude and ~/.codex as a rule.
 export async function createProjects(opts: { dir: string; home: string; run: Run; now(): number; past?: { claude: string[]; codex: string[] } }): Promise<Projects> {
   const { dir, home, run, now } = opts;
@@ -44,7 +47,8 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
     if (typeof cwd !== "string" || !isAbsolute(cwd)) return undefined;
     // A trailing separator goes (a backslash too on Windows, where normalize writes "/" as one), but never the root's own.
     const folder = normalize(cwd).replace(sep === "\\" ? /(?<=[^:\\])\\+$/ : /\/+$/, "") || "/";
-    if (folder === home || !inside(folder, home) || inside(folder, join(home, "Library"))) return undefined;
+    const at = sameAs(folder), top = sameAs(home);
+    if (at === top || !inside(at, top) || inside(at, sameAs(join(home, sep === "\\" ? "AppData" : "Library")))) return undefined;
     return folder;
   };
   const save = () => {
@@ -86,13 +90,15 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
     let v = { root: folder, places: [{ folder, branch: null as string | null, worktree: false }] };
     if (lines.length === 2 && lines[0]) {
       const common = resolve(folder, lines[1]);
-      const main = basename(common) === ".git" ? dirname(common) : lines[0];
+      // (git on Windows writes every path with "/", and a session's folder has "\\": normalize makes them one)
+      const main = basename(common) === ".git" ? dirname(common) : normalize(lines[0]);
       const out = await run("/usr/bin/git", ["-C", main, "worktree", "list", "--porcelain"]);
       const places: Place[] = [];
       for (const block of out.split("\n\n")) {
-        const path = /^worktree (.+)$/m.exec(block)?.[1];
+        const named = /^worktree (.+)$/m.exec(block)?.[1];
+        const path = named && normalize(named);
         const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? null;
-        if (path && !/^prunable/m.test(block) && (await isDir(path))) places.push({ folder: path, branch, worktree: path !== main });
+        if (path && !/^prunable/m.test(block) && (await isDir(path))) places.push({ folder: path, branch, worktree: sameAs(path) !== sameAs(main) });
       }
       v = { root: main, places: places.length > 0 ? places : [{ folder: main, branch: null, worktree: false }] };
     }
@@ -151,9 +157,10 @@ export async function createProjects(opts: { dir: string; home: string; run: Run
       for (const folder of folders) {
         if (!(await isDir(folder))) continue;
         const r = await repoOf(folder);
-        const ran = repos.get(r.root)?.ran ?? new Set<HarnessId>();
+        const seen = repos.get(sameAs(r.root));
+        const ran = seen?.ran ?? new Set<HarnessId>();
         for (const h of agents.get(folder) ?? []) ran.add(h);
-        repos.set(r.root, { ...r, ran });
+        repos.set(sameAs(r.root), { ...(seen ?? r), ran });
       }
       return [...repos.values()].map((r) => ({ id: r.root, name: basename(r.root), places: r.places,
         harnesses: HARNESS_IDS.filter((h) => r.ran.has(h)) }));

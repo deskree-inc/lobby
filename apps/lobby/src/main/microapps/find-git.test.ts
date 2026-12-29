@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCommunity, NEEDS_GIT } from "./catalog";
-import { findGit } from "./find-git";
+import { findGh, findGit } from "./find-git";
 import { NO_GIT, systemGit } from "./git";
 
 let tmp: string;
@@ -45,6 +45,16 @@ describe("finding git", () => {
 
   it("on Windows is null when there is no git", async () => {
     expect(await findGit({ PATH: tmp, ProgramFiles: join(tmp, "pf"), LOCALAPPDATA: join(tmp, "local") }, "win32")).toBeNull();
+  });
+});
+
+describe("finding GitHub's gh", () => {
+  it("on Windows is gh.exe from the PATH, then the one its installer puts in Program Files, or null", async () => {
+    const installed = await gitAt("pf", "GitHub CLI", "gh.exe");
+    expect(await findGh({ PATH: join(tmp, "bin"), ProgramFiles: join(tmp, "pf") }, "win32")).toBe(installed);
+    const onPath = await gitAt("bin", "gh.exe");
+    expect(await findGh({ PATH: join(tmp, "bin"), ProgramFiles: join(tmp, "pf") }, "win32")).toBe(onPath);
+    expect(await findGh({ PATH: join(tmp, "nothing"), ProgramFiles: join(tmp, "none") }, "win32")).toBeNull();
   });
 });
 

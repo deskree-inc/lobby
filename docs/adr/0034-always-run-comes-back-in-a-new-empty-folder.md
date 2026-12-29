@@ -1,6 +1,6 @@
 # 0034. "Always run" comes back, in a new, empty folder
 
-- **Status:** Accepted, amended by 0038 (no "Show full command")
+- **Status:** Accepted, amended by 0038 (no "Show full command") and by [0109](0109-git-and-gh-in-a-microapps-command-run-on-windows.md) (Always on Windows)
 - **Date:** 2026-12-06
 - **Decided by:** the product owner, 2026-12-06, in chat: a microapp that measures the disk on every open asked every time, and they chose to bring Always back in the shape 0024's amendment named, and to have the dialog say plainly what a command is for. The rules for offering Always, the wording and the length of the microapp's words are the writer's calls.
 - **Amends:** 0024 (its 2026-12-02 amendment, "Always is off")

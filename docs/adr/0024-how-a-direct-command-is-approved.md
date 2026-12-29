@@ -1,6 +1,6 @@
 # 0024. How a direct command is approved
 
-- **Status:** Accepted, amended by 0034 (Always is back, in a new, empty folder) and 0038 (the dialog shows the purpose, not the command)
+- **Status:** Accepted, amended by 0034 (Always is back, in a new, empty folder) and 0038 (the dialog shows the purpose, not the command) and by [0109](0109-git-and-gh-in-a-microapps-command-run-on-windows.md) (git and gh on Windows)
 - **Date:** 2026-12-02
 - **Decided by:** the product owner, 2026-12-02
 - **Amends:** 0016 (settles its open question of how a direct command is approved)

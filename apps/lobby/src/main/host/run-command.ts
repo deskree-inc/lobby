@@ -9,16 +9,19 @@
 // Run once runs in the microapp's own work folder. A command the person chose to always run runs, that first time and
 // every time after, in a new, empty folder Lobby makes for that run outside every folder the microapp can write, and
 // removes after: nothing the microapp left anywhere can change what the remembered command does (ADR 0034).
+// On Windows a command for git or gh is given the installed program's full path before any of this (windows-command.ts,
+// ADR 0109).
 import { spawn, type ChildProcess } from "node:child_process";
 import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, normalize, parse, resolve, sep } from "node:path";
 import { writePrivate } from "../private-file";
 import type { Grants } from "../microapps/grants";
 import { isPlainObject } from "../microapps/manifest";
 import type { MicroappRegistry } from "../microapps/registry";
 import { endTree } from "../platform";
+import { windowsCommand } from "./windows-command";
 
 export type CommandAnswer = "dont-run" | "run-once" | "always";
 export interface RememberedCommand { argv: string[]; cwd: string; since: number }
@@ -34,7 +37,10 @@ export interface DirectCommands {
 
 const FILE = "always-run.json";
 
-// No reason names the program, an argument, a path or any output.
+const WINDOWS = process.platform === "win32";
+
+// No reason names the program, an argument, a path or any output. (windows-command.ts has two of its own, which name git
+// or gh and nothing the microapp gave.)
 const NOT_VALID = "This command is not valid.";
 const OFF = "Direct commands are switched off for this microapp.";
 const DECLINED = "The person chose not to run this command.";
@@ -139,12 +145,16 @@ const HOME_WRITABLE = "the microapp can change the settings programs read from y
 const OFFER_ALWAYS = true;
 
 // A folder the microapp can write that is the home folder, holds it, or lies in one of the home folder's hidden folders
-// or its Library: programs read their settings from there without being told.
+// or its Library: programs read their settings from there without being told. On Windows its AppData takes Library's
+// place, and PowerShell reads its profile from a folder of its own in Documents (which may sit in OneDrive).
 function holdsSettings(folder: string, home: string): boolean {
   if (folder === home || home.startsWith(folder + sep)) return true;
   if (!folder.startsWith(home + sep)) return false;
-  const first = folder.slice(home.length + 1).split(sep)[0];
-  return first.startsWith(".") || first === "Library";
+  const parts = folder.slice(home.length + 1).split(sep);
+  if (parts[0].startsWith(".")) return true;
+  if (!WINDOWS) return parts[0] === "Library";
+  const names = parts.map((part) => part.toLowerCase());
+  return names[0] === "appdata" || names.at(-1) === "documents" || names.includes("powershell") || names.includes("windowspowershell");
 }
 
 export function whyNoAlways(argv: string[], cwd: string, writable: string[], offerAlways = OFFER_ALWAYS, home = homedir(),
@@ -154,10 +164,10 @@ export function whyNoAlways(argv: string[], cwd: string, writable: string[], off
   if (!isAbsolute(program)) return NOT_FULL_PATH;
   const folders = [cwd, ...writable];
   const roots = new Set(folders.flatMap((folder) => identityOf(folder) ?? []));
-  if (onTheWay(program).some((id) => roots.has(id)) || links(program) > 1) return CHANGEABLE;
+  if (onTheWay(program).some((id) => roots.has(id)) || (links(program) > 1 && !administrators(program))) return CHANGEABLE;
   // A program named without its folder, through env or a shell, is found on PATH (the person's, ADR 0067): a folder
   // the microapp can write on it, or one named from wherever the command runs, could put another in its place.
-  if (path !== "" && path.split(":").some((dir) => !isAbsolute(dir) || onTheWay(dir).some((id) => roots.has(id)))) return CHANGEABLE;
+  if (path !== "" && pathFolders(path).some((dir) => !isAbsolute(dir) || onTheWay(dir).some((id) => roots.has(id)))) return CHANGEABLE;
   const realHome = real(home);
   // The microapp's own data folder, which holds its work folder, sits in Lobby's folder: Lobby's, not a program's settings.
   // Only that data folder and what lies inside it: a granted folder that merely holds it (the home folder, its
@@ -168,16 +178,42 @@ export function whyNoAlways(argv: string[], cwd: string, writable: string[], off
   // Each folder by the path it was given and the one it really is, and from the home folder as "~/" and "$HOME/".
   const names = folders.flatMap((folder) => {
     const paths = [...new Set([folder, real(folder)])];
+    if (WINDOWS) return paths.flatMap((path) => [path, ...fromVariables(path, home, realHome)]);
     return paths.flatMap((path) => (path.startsWith(realHome + sep) || path.startsWith(home + sep)
       ? [path, `~${path.slice((path.startsWith(realHome + sep) ? realHome : home).length)}`, `$HOME${path.slice((path.startsWith(realHome + sep) ? realHome : home).length)}`]
       : [path]));
   });
-  const lower = names.map((name) => name.toLowerCase());
+  const lower = names.map(folded);
   for (const arg of argv.slice(1)) {
-    const text = arg.toLowerCase();
-    if (lower.some((name) => text.includes(name))) return NAMES_WRITABLE;
+    const text = folded(arg);
+    if (lower.some((name) => text.includes(name)) || (WINDOWS && SHORT_NAME.test(arg))) return NAMES_WRITABLE;
   }
   return undefined;
+}
+
+// Text as it is compared for a folder's path: in one case and, on Windows, with either slash, once or doubled, the same.
+const folded = (text: string) => (WINDOWS ? text.replace(/[\\/]+/g, "/") : text).toLowerCase();
+
+// A full Windows path with a short name in it ("C:/Users/SOMEON~1"). Every folder can have one, which no comparison of
+// names would catch, so an argument with one is never remembered.
+const SHORT_NAME = /[a-z]:[\\/][^:]*~\d/i;
+
+// The folders of PATH. On Windows one may be in quotes, and an empty one is nothing; elsewhere it is the folder the
+// command runs in.
+function pathFolders(path: string): string[] {
+  const dirs = path.split(delimiter);
+  return WINDOWS ? dirs.map((dir) => dir.trim().replace(/^"(.*)"$/, "$1")).filter((dir) => dir !== "") : dirs;
+}
+
+// The ways Windows writes a folder of the person's without its path: from the home folder, and from each of its variables,
+// as cmd and as PowerShell read them.
+function fromVariables(path: string, home: string, realHome: string): string[] {
+  const from: [string, string[]][] = [home, realHome].map((at) => [at, ["~", "$HOME", "%USERPROFILE%", "$env:USERPROFILE"]]);
+  for (const name of ["APPDATA", "LOCALAPPDATA"]) {
+    const at = process.env[name];
+    if (at) from.push([normalize(at), [`%${name}%`, `$env:${name}`]]);
+  }
+  return from.flatMap(([at, ways]) => (path.startsWith(at + sep) ? ways.map((way) => way + path.slice(at.length)) : []));
 }
 
 // The device and inode of the file a program path reaches now, links followed, or "" when it reaches none.
@@ -213,9 +249,12 @@ function real(path: string): string {
 // so neither a folder on the way nor a link on the way can lie in a folder the microapp can write.
 function onTheWay(path: string): string[] {
   const ids: string[] = [];
-  const parts = path.split(sep).filter((part) => part !== "");
+  // (Windows itself takes ".." out of a path before it looks; elsewhere it is followed, through links)
+  const whole = WINDOWS ? normalize(path) : path;
+  const { root } = parse(whole);
+  const parts = whole.slice(root.length).split(sep).filter((part) => part !== "");
   for (let i = 1; i <= parts.length; i += 1) {
-    const at = sep + parts.slice(0, i).join(sep);
+    const at = root + parts.slice(0, i).join(sep);
     try {
       const { dev, ino } = lstatSync(at, { bigint: true });
       ids.push(`${dev}:${ino}`);
@@ -256,6 +295,16 @@ function above(path: string): string[] {
     if (id !== undefined) ids.push(id);
     if (dirname(up) === up) return ids;
   }
+}
+
+// Windows gives most of its own programs a second name, and Git's installer gives git one. A file in the folders only an
+// administrator can write is as closed to the person's account under its other names, wherever they are.
+function administrators(program: string): boolean {
+  if (!WINDOWS) return false;
+  const at = real(program).toLowerCase();
+  const { SystemRoot, ProgramFiles, ProgramW6432 } = process.env;
+  if (SystemRoot && dirname(at) === join(SystemRoot, "System32").toLowerCase()) return true;
+  return [ProgramFiles, ProgramW6432, process.env["ProgramFiles(x86)"]].some((folder) => folder && at.startsWith(normalize(folder).toLowerCase() + sep));
 }
 
 // A file with a second name could be changed through a name inside the microapp's folders.
@@ -392,8 +441,9 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
     return new Promise((resolve) => {
       let child: ChildProcess;
       try {
-        // detached: the command leads a process group of its own, which endGroup ends as a whole.
-        child = spawn(argv[0], argv.slice(1), { cwd, env: envOf(), detached: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+        // detached: the command leads a process group of its own, which endGroup ends as a whole. Windows has no groups,
+        // and there a detached program has no console at all, so each program it starts would open a window of its own.
+        child = spawn(argv[0], argv.slice(1), { cwd, env: envOf(), detached: !WINDOWS, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
       } catch {
         resolve({ ok: false, reason: NOT_STARTED });
         return;
@@ -502,7 +552,12 @@ export function createDirectCommands(deps: { dir: string; grants: Grants; regist
       if (m === undefined || install === undefined || !isArgv(argv) || !isOpts(opts)) return { ok: false, reason: NOT_VALID };
       if (!grants.has(id, "commands")) return { ok: false, reason: OFF };
       if (deps.removing?.(id) === true) return { ok: false, reason: REMOVING };
-      const args = [...argv];
+      let args = [...argv];
+      if (WINDOWS) {
+        const found = await windowsCommand(args, process.env);
+        if ("missing" in found) return { ok: false, reason: found.missing };
+        args = found.argv;
+      }
       const cwd = deps.workDir(id);
       const timeoutMs = Math.min(opts?.timeoutMs ?? deps.maxTimeoutMs, deps.maxTimeoutMs);
       const purpose = opts?.purpose;
