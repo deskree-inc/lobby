@@ -9,7 +9,7 @@ import { cleanName, isId, lineReader, readMessage, type Message } from "./wire";
 
 export const DESK_PORT = 24817;
 const TLS = { minVersion: "TLSv1.2", maxVersion: "TLSv1.2", ciphers: "ECDHE-PSK-CHACHA20-POLY1305" } as const;
-const QUIET_MS = 7000;                                         // a connection that says nothing for this long is dropped
+const QUIET_MS = 7000;                                         // a connection that hears nothing for this long is dropped
 const PING_MS = 2000;
 const CONNECT_MS = 4000;
 const MAX_WAITING = 32 * 1024 * 1024;                          // bytes not yet sent before a connection counts as stuck
@@ -48,7 +48,10 @@ function linkOf(socket: TLSSocket): Link {
     if (socket.writableLength > MAX_WAITING) { close(); return; }
     socket.write(`${JSON.stringify(m)}\n`);
   };
-  const ping = setInterval(() => send({ t: "ping" }), PING_MS);
+  // Counted from what was heard, not with the socket's own timeout, which every ping sent from here would start again: a
+  // computer asleep or off the network would keep the mouse until the system gave up on it, minutes later.
+  let heard = performance.now();
+  const ping = setInterval(() => { if (performance.now() - heard > QUIET_MS) close(); else send({ t: "ping" }); }, PING_MS);
   const read = lineReader((line) => {
     if (closed) return;
     const m = readMessage(line);
@@ -59,8 +62,7 @@ function linkOf(socket: TLSSocket): Link {
     else close();
   });
   socket.setNoDelay(true);
-  socket.setTimeout(QUIET_MS, close);
-  socket.on("data", (chunk) => { if (!read(chunk)) close(); });
+  socket.on("data", (chunk) => { heard = performance.now(); if (!read(chunk)) close(); });
   socket.on("error", close);
   socket.on("close", close);
   return {
